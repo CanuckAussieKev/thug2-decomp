@@ -1,7 +1,7 @@
 #pragma once
 
 // NOT ORIGINAL - a script file's data in the game unpacked ([features] ts_scripts=1, docs/qb-ts.md "Data"): its globals
-// are <name>.json beside its <name>.ts (tools/qbjs/qb_data.ts - the format; emit_data.ts writes it). The JSON is read
+// are <name>.json beside its <name>.ts (thug2-level-converter-core's level_port/qb_data.ts - the format; emit_data.ts writes it). The JSON is read
 // straight into the script heap's cells - structures, arrays, strings, pairs, vectors - as the TypeScript bridge made
 // them from the runtime's value objects (ts_bridge.cpp js_to_cell), with no JavaScript run for them.
 
@@ -24,7 +24,7 @@ struct DataHooks {
     std::function<bool(std::string_view key, Component& component, std::string& error)> script_value;
     // A global read: its symbol defined (the cell taken over).
     std::function<void(uint32_t name, QbValueKind kind, Cell& cell)> define;
-    // A script's trigger data ("triggers": tools/qbjs/trigger_data.ts, engine/script/declared_calls.h): its JSON text
+    // A script's trigger data ("triggers": thug2-level-converter-core's level_port/qbts/trigger_data.ts, engine/script/declared_calls.h): its JSON text
     // (read with read_value when asked).
     std::function<void(uint32_t script, std::string_view json)> declare;
 };

@@ -15,7 +15,7 @@ only when BUILD_TESTING is enabled.
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npx tsc -p tools/qbjs/tsconfig.json
-npx biome check tools/qbjs tools/qb_checksum.ts
+npx biome check tools/qbjs
 cmake -S scripting -B work/qb-js-build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build work/qb-js-build --parallel 2
 ctest --test-dir work/qb-js-build --output-on-failure
@@ -40,7 +40,7 @@ ctest --test-dir work/qb-js-build --output-on-failure
 
 ## Translation and helpers
 
-`node tools/qbjs/reader.ts INPUT.qb OUTPUT.ir.json` produces format-2 IR;
+`node node_modules/thug2-level-converter-core/level_port/qbts/reader.ts INPUT.qb OUTPUT.ir.json` produces format-2 IR;
 `node tools/qbjs/emitter.ts INPUT.qb OUTPUT.js` emits generators. Native Runtime
 embeds numeric.js, random.js, values.js and runtime.js once before loading any
 module. Generated production modules contain no helper copies. Manually loading

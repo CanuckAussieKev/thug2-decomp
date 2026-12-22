@@ -21,11 +21,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { readManifest, STAGINGS } from "thug2-level-converter-core/level_port/ported_levels.ts";
 import { Name, QbFile, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { member, type QbDataValue, readQbData } from "thug2-level-converter-core/level_port/qb_data.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { GAME_EXE_NAMES, GAME_PROCESS_NAMES, LAUNCH_EXE_NAME } from "thug2-level-converter-core/lib/decomp.ts";
 import { getCloseMatches } from "thug2-level-converter-core/lib/difflib.ts";
 import { findInstall } from "thug2-level-converter-core/lib/install.ts";
-import { member, type QbDataValue, readQbData } from "../qbjs/qb_data.ts";
 import { ensureWorkspaceMuted } from "./workspace_ini.ts";
 
 const USAGE = `usage: edit_level.ts [-h] [--game GAME] [--list] [level]
@@ -140,7 +140,7 @@ export function formatList(levels: readonly Level[]): string[] {
     return lines;
 }
 
-// The levels of a Levels.json (the script's data once the game runs TypeScript scripts - tools/qbjs/qb_data.ts:
+// The levels of a Levels.json (the script's data once the game runs TypeScript scripts - thug2-level-converter-core's level_port/qb_data.ts:
 // `[features] ts_scripts=1` installs keep no Levels.qb): the same rule as levelsOf, its translated texts read through
 // the language file (`text`).
 export function levelsOfData(

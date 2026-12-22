@@ -3,10 +3,16 @@
 // game's globals: node tools/qbjs/qb_data_check.ts --game <folder>.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { moduleGlobals } from "./emit_data.ts";
-import { emitTS } from "./emit_ts.ts";
-import type { Expr, Field, ModuleIR } from "./ir.ts";
-import { hasFlag, member, nameChecksum, readQbData, writeQbData } from "./qb_data.ts";
+import {
+    hasFlag,
+    member,
+    nameChecksum,
+    readQbData,
+    writeQbData,
+} from "thug2-level-converter-core/level_port/qb_data.ts";
+import { moduleGlobals } from "thug2-level-converter-core/level_port/qbts/emit_data.ts";
+import { emitTS } from "thug2-level-converter-core/level_port/qbts/emit_ts.ts";
+import type { Expr, Field, ModuleIR } from "thug2-level-converter-core/level_port/qbts/ir.ts";
 import { checkModule, valueText } from "./qb_data_check.ts";
 
 const bits = (x: number) => new Uint32Array(new Float32Array([x]).buffer)[0]!;

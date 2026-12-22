@@ -219,7 +219,7 @@ globalThis.qbTs = (() => {
     const listOf = (p) => p[PARAMS] ?? p;
 
     let source = "<qb>";
-    // The module's script values its data file names ({"$script": key} - tools/qbjs/qb_data.ts): the game reads them
+    // The module's script values its data file names ({"$script": key} - thug2-level-converter-core's level_port/qb_data.ts): the game reads them
     // as it defines the data's globals, after the module has run (ts_bridge.cpp load_data).
     const scriptValues = new Map();
     function script(name, defaults, fn) {

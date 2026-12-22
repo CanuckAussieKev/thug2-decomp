@@ -2,15 +2,15 @@
 // JavaScript does, on every synthetic fixture module: same command calls, arguments, waits, endings and parameters.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksum } from "../qb_checksum.ts";
+import { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
+import { emitTS } from "thug2-level-converter-core/level_port/qbts/emit_ts.ts";
+import type { ModuleIR } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { differential } from "./differential.ts";
-import { emitTS } from "./emit_ts.ts";
 import { emitterQB } from "./emitter-fixtures.ts";
 import { expressionResultFixture } from "./expression-result-fixtures.ts";
 import { command, conditional, field, fixture, integer, name, param, script } from "./fixtures.ts";
-import type { ModuleIR } from "./ir.ts";
 import { randomChoice, randomFixture } from "./random-fixtures.ts";
-import { readIR } from "./reader.ts";
 
 // <...> as a value (a copy of the parameters) and commands named by a parameter: <x> args, <...> args, in a
 // condition, a parameter holding no name, one holding a structure, and one naming a script of the module.

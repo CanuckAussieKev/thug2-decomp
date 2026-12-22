@@ -1,7 +1,7 @@
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { emitIR } from "./emitter.ts";
 import { command, field, integer, param, script, word } from "./fixtures.ts";
 import { helperSource } from "./helper-sources.ts";
-import { readIR } from "./reader.ts";
 import { checksum } from "./translate.ts";
 
 export const randomRange = (a: number, b: number, second = false) => [

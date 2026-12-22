@@ -381,7 +381,7 @@ The ini sits in the game folder. Every key is optional; the default applies when
 | `thaw_bmx_wheels` | 1 | The bike finds the ground under both wheels, as THAW does (0 = the skater's own ground check) |
 | `thaw_bmx_shadow` | 1 | The bike drawn into the rider's shadow |
 | `anteara_mod` | 0 | Plays Anteara Mod from the overlay (`tools/anteara/README.md`) |
-| `ts_scripts` | 0 | The game's scripts: 0 = the `.qb` files (in the `.pre` / `.prx` archives), 1 = the unpacked game - no archives, no `.qb`, each script file from its `.ts` (its scripts) and `.json` (its globals) (`node tools/qbjs/unpack_game.ts --game <folder>`; `--restore` puts the archives and `.qb` files back, which 0 needs) - [docs/qb-ts.md](docs/qb-ts.md) |
+| `ts_scripts` | 0 | The game's script engine: 0 = the `.qb` files (in the `.pre` / `.prx` archives, or loose in an unpacked game), 1 = their TypeScript - each script file from its `.ts` (its scripts) and `.json` (its globals) beside its `.qb`, which needs the game unpacked (`node tools/qbjs/unpack_game.ts --game <folder>`: the archives' files loose, every `.qb` with its `.ts`; either value runs that folder; `--restore` puts the game back as installed) - [docs/qb-ts.md](docs/qb-ts.md) |
 | `language` | (the game's) | With `ts_scripts=1`: the scripts' text from `Data\lang\<code>.json` - `en`, `fr`, `de` (English where a table has no text) |
 | `create_100_cas` | 1 | GAME OPTIONS > CREATE 100% CAS |
 | `thugpro_parts` | 1 | THUGPRO's extra CAS parts and boards, read from your THUGPRO install by reference (2 also shows them in CAS, 0 off; `thugpro_folder=` another install) |

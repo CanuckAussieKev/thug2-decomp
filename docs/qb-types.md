@@ -3,7 +3,7 @@
 `node tools/qbjs/typecheck.ts --game <folder> [--json out.json] [--doc docs/qb-types-unknowns.md]` works out, for every
 parameter read in every script of the game, the set of kinds (int, float, string, localised string, pair, vector,
 script, name, structure, array, none) it can hold - on every path, run or not. It is an abstract interpretation of the
-whole program's IR (tools/qbjs/reader.ts) to a fixed point: deterministic - the same scripts give the same answer - and
+whole program's IR (thug2-level-converter-core's level_port/qbts/reader.ts) to a fixed point: deterministic - the same scripts give the same answer - and
 sound - types only grow, so a proven type covers every value that can reach the read.
 
 What it can't see it never assumes: an **unknown**, carried with the type as its reason, so a read is either proven or

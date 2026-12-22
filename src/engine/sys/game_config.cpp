@@ -349,7 +349,7 @@ void read_registry(Arguments /*unused*/)
         break;
     }
     // NOT ORIGINAL - thug2-decomp.ini [features] language= (a language code: en, fr, de...) over the registry's. The
-    // scripts' text comes from Data\lang\<code>.json (an unpacked game - tools/qbjs/localize.ts); the codes the game
+    // scripts' text comes from Data\lang\<code>.json (an unpacked game - thug2-level-converter-core's level_port/qbts/localize.ts); the codes the game
     // has its own language for set it too, any other leaves English.
     const std::string code = config_text("features", "language", "");
     if (code == "fr") {

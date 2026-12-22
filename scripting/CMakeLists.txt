@@ -44,7 +44,7 @@ if(BUILD_TESTING)
   function(qb_generate output generator)
     add_custom_command(OUTPUT "${output}"
       COMMAND "${NODE_EXECUTABLE}" "${QBJS_DIR}/${generator}" ${ARGN} "${output}"
-      DEPENDS ${QBJS_SOURCES} ${QBJS_DIR}/../qb_checksum.ts runtime.js values.js random.js numeric.js tests/values.test.js tests/random.test.js
+      DEPENDS ${QBJS_SOURCES} runtime.js values.js random.js numeric.js tests/values.test.js tests/random.test.js
         tests/expression_result.test.js tests/review.test.js VERBATIM)
   endfunction()
   set(FIXTURES ${CMAKE_CURRENT_BINARY_DIR}/fixtures.js)
@@ -82,7 +82,7 @@ if(BUILD_TESTING)
     set(HELPER_FIXTURE ${CMAKE_CURRENT_BINARY_DIR}/real-helper.js)
     add_custom_command(OUTPUT "${HELPER_FIXTURE}"
       COMMAND "${NODE_EXECUTABLE}" "${QBJS_DIR}/real-helper.ts" "${QB_GAME_DATA_DIR}" "${HELPER_FIXTURE}"
-      DEPENDS ${QBJS_SOURCES} ${QBJS_DIR}/../qb_checksum.ts "${HELPER_INPUT}" values.js VERBATIM)
+      DEPENDS ${QBJS_SOURCES} "${HELPER_INPUT}" values.js VERBATIM)
     add_executable(qb-js-real-helper-tests tests/real_helper_tests.cpp ${HELPER_FIXTURE})
     target_link_libraries(qb-js-real-helper-tests PRIVATE thug2_js)
     add_test(NAME qb-js-real-helper COMMAND qb-js-real-helper-tests ${HELPER_FIXTURE})

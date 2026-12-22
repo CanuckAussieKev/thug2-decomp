@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { Expr } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { command, conditional, field, fixture, integer, name, param, script, word } from "./fixtures.ts";
-import type { Expr } from "./ir.ts";
-import { readIR } from "./reader.ts";
 import { checksum, translate } from "./translate.ts";
 
 const module = (...data: number[][]) => Uint8Array.from([...data.flat(), 0]);
@@ -529,7 +529,7 @@ test("CLI writes deterministic IR and preserves input, including same-path/hardl
             alias = join(dir, "alias.qb");
         const bytes = Buffer.from(module(global("g", array(integer(1), integer(2)))));
         writeFileSync(input, bytes);
-        const cli = fileURLToPath(new URL("./reader.ts", import.meta.url));
+        const cli = fileURLToPath(import.meta.resolve("thug2-level-converter-core/level_port/qbts/reader.ts"));
         const run = (target: string) => execFileSync(process.execPath, [cli, input, target], { stdio: "pipe" });
         run(output);
         const first = readFileSync(output, "utf8");

@@ -6,12 +6,12 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
+import { emitTS } from "thug2-level-converter-core/level_port/qbts/emit_ts.ts";
+import type { ModuleIR } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { compileTS } from "./compile_ts.ts";
-import { emitTS } from "./emit_ts.ts";
 import { emitIR } from "./emitter.ts";
 import { helperSource } from "./helper-sources.ts";
-import type { ModuleIR } from "./ir.ts";
-import { readIR } from "./reader.ts";
 
 const runtimeSource = () =>
     `if (globalThis.qb?.runtimeVersion !== 2) {\n${readFileSync(new URL("../../scripting/runtime.js", import.meta.url), "utf8")}\n}\n`;

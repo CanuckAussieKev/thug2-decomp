@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { emitIR } from "./emitter.ts";
 import { expressionResultBundle, expressionResultFixture } from "./expression-result-fixtures.ts";
 import { field, integer, param, script } from "./fixtures.ts";
 import { helperSource } from "./helper-sources.ts";
-import { readIR } from "./reader.ts";
 
 const completions = (value: unknown): number => {
     if (!value || typeof value !== "object") return 0;

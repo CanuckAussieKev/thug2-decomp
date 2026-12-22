@@ -1990,6 +1990,24 @@ bool read_game_file(const std::string& name_text, std::string* text)
     return data && size > 0;
 }
 
+// The hash of game file `filename` (a .qb) as QB mode would read it - read as the game reads a file (the data overlay's,
+// else a loaded archive's, else Data's), patched as load_qb patches it (patched.h) - the hash a .ts's manifest names
+// (tools/qbjs/game_scripts.ts fileHash over the same bytes). False when there's no such file.
+bool game_qb_hash(const char* filename, uint32_t* hash)
+{
+    std::array<char, file::kOverlayPathSize> overlay{};
+    if (!packs::find_pre_entry(checksums::hash_from_text(filename)) && !file::is_present(filename) &&
+        !frontend::data_overlay::get_overlay_path(filename, overlay)) {
+        return false;
+    }
+    memory::enter_heap_scope(memory::Hub::get_pull()->top_down_heap());
+    const std::span<const uint8_t> bytes = script::load_patched_script(filename);
+    memory::leave_heap_scope();
+    *hash = file_hash(bytes);
+    packs::offload(filename);
+    return !bytes.empty();
+}
+
 // A JSON string's end: the index past its closing quote (`at`: its opening quote), npos if it has none.
 size_t json_string_end(const std::string& text, size_t at)
 {
@@ -2088,7 +2106,7 @@ std::string& check_data_next()
 // load_qb's hook ([features] ts_scripts=1): the file defined by its TypeScript - its globals, its scripts and its
 // checksum names - in place of reading the .qb. Never the .qb: a file with no .ts, or one that fails, is logged as an
 // error and not loaded (true either way - the loader reads nothing); false only for the script check's own data.
-// The scripts' text (tools/qbjs/localize.ts): Data\lang\<the language's code>.json as globalThis.qbText and
+// The scripts' text (thug2-level-converter-core's level_port/qbts/localize.ts): Data\lang\<the language's code>.json as globalThis.qbText and
 // Data\lang\en.json as qbTextEnglish - a token missing from the language is read in English (qb_ts.js tr). Read once,
 // before the first module.
 void load_text_tables()
@@ -2151,12 +2169,12 @@ bool load_standalone(const char* filename, bool temporary)
                 data_name.c_str(), static_cast<unsigned>(globals));
         return true;
     }
-    // (a .qb where the game would look - an overlay made again since by make_menu_level.ts or a converter -: never
-    // read; the .ts may be older than it - tools/qbjs/unpack_game.ts --refresh)
-    std::array<char, file::kOverlayPathSize> overlay{};
-    if (!chosen && (file::is_present(filename) || frontend::data_overlay::get_overlay_path(filename, overlay))) {
-        get_log("ts: WARNING - a %s is there beside its .ts (not read; unpack_game.ts --refresh makes the .ts again)",
-                filename);
+    // (the .qb the game would read - beside its .ts in an unpacked game, where QB mode reads it -: the .ts must be made
+    // from it, its manifest's hash; one rewritten since - make_menu_level.ts, a converter - leaves the .ts behind it)
+    if (uint32_t qb_hash = 0; !chosen && game_qb_hash(filename, &qb_hash) && qb_hash != from) {
+        get_log("ts: ERROR - %s wasn't made from the %s beside it (made from %08x, the .qb is %08x) - its scripts may "
+                "differ from QB mode's: node tools/qbjs/unpack_game.ts --game <this folder> --refresh",
+                name.c_str(), filename, static_cast<unsigned>(from), static_cast<unsigned>(qb_hash));
     }
     register_name_hash(checksums::hash_from_text(filename), filename); // (as read_qb_file does)
     std::array<char, 24> cache{};
@@ -2244,21 +2262,23 @@ void save_types_now_and_then()
     save_types();
 }
 
-// Whether the game folder is unpacked (tools/qbjs/unpack_game.ts): the boot scripts' archive, Data\pre\qb_scripts.prx,
-// moved out (every unpack moves it; one there again means the archives are back - not unpacked), and either the
-// unpack's record, thug2-decomp-backup\unpacked.json (removed by --restore), or the boot scripts' .ts there
-// (Data\scripts\game\levels.ts - the backup folder may have been moved away by hand).
-bool folder_unpacked()
+// What the folder holds of the boot scripts - the files the game loads first (scripts\game\levels.qb is one of
+// qb_scripts' files) -, by what is in the game's own folders, never the backup (tools/qbjs/unpack_game.ts: nothing
+// reads that but its --restore): their TypeScript (an unpacked game: each .qb with its .ts beside it), their .qb (the
+// archive Data\pre\qb_scripts.prx, or loose - an unpacked game's). An unpacked folder runs either script engine.
+bool folder_has(const char* name)
 {
-    const auto is_file = [](const char* name) {
-        return fs::disk().kind(game_folder_path(name).c_str()) == fs::PathKind::kFile;
-    };
-    return !is_file("Data\\pre\\qb_scripts.prx") &&
-           (is_file("thug2-decomp-backup\\unpacked.json") || is_file("Data\\scripts\\game\\levels.ts"));
+    return fs::disk().kind(game_folder_path(name).c_str()) == fs::PathKind::kFile;
+}
+bool boot_scripts_ts() { return folder_has("Data\\scripts\\game\\levels.ts"); }
+bool boot_scripts_qb()
+{
+    return folder_has("Data\\pre\\qb_scripts.prx") || folder_has("Data\\scripts\\game\\levels.qb");
 }
 
-// The scripts' mode and the game folder disagree - TypeScript mode with the archives and .qb files there (no file
-// would load: the game can't start), or QB mode with the game unpacked (no .qb to read). Logged, shown in a message
+// The scripts' mode and the game folder disagree - TypeScript mode in a folder that isn't unpacked (no .ts: no file
+// would load, the game can't start), or QB mode in one unpacked by an earlier unpack_game.ts that took the .qb files
+// away (no .qb to read). Logged, shown in a message
 // box (not with the test-automation channel on: nothing may wait for a click there) and the game ended with exit code 1.
 [[noreturn]] void stop_for_mismatch(const std::string& text)
 {
@@ -2279,20 +2299,19 @@ bool folder_unpacked()
 
 void check_folder_matches(bool ts_scripts)
 {
-    const bool unpacked = folder_unpacked();
-    if (ts_scripts == unpacked) {
+    if (ts_scripts ? boot_scripts_ts() : boot_scripts_qb()) {
         return;
     }
     const std::string game = game_folder_path("");
     const std::string folder = game.size() > 1 && game.back() == '\\' ? game.substr(0, game.size() - 1) : game;
     if (ts_scripts) {
-        stop_for_mismatch("[features] ts_scripts=1 needs the game unpacked (TypeScript scripts), and this game folder "
-                          "still has its archives and .qb files.\n\nUnpack it: node tools/qbjs/unpack_game.ts --game \"" +
+        stop_for_mismatch("[features] ts_scripts=1 needs the game unpacked (the .qb scripts' TypeScript beside them), and "
+                          "this game folder has no .ts files.\n\nUnpack it: node tools/qbjs/unpack_game.ts --game \"" +
                           folder + "\"\nor set [features] ts_scripts=0 in thug2-decomp.ini.");
     }
-    stop_for_mismatch("The game folder is unpacked (TypeScript scripts, no .qb files) - set [features] ts_scripts=1 in "
-                      "thug2-decomp.ini,\nor put the archives back: node tools/qbjs/unpack_game.ts --game \"" + folder +
-                      "\" --restore");
+    stop_for_mismatch("The game folder has no .qb scripts (unpacked by an earlier tools/qbjs/unpack_game.ts, which took "
+                      "them away) - set [features] ts_scripts=1 in thug2-decomp.ini,\nor unpack it again with the .qb "
+                      "files beside their .ts: node tools/qbjs/unpack_game.ts --game \"" + folder + "\" --refresh");
 }
 
 } // namespace

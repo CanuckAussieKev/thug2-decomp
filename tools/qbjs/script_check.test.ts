@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { emitTS } from "./emit_ts.ts";
-import type { Definition, Expr, ModuleIR, Statement } from "./ir.ts";
+import { emitTS } from "thug2-level-converter-core/level_port/qbts/emit_ts.ts";
+import type { Definition, Expr, ModuleIR, Statement } from "thug2-level-converter-core/level_port/qbts/ir.ts";
 import { nativeRuntimeBundle } from "./runtime-fixtures.ts";
 import { fixedArmCode, statementPlaces, unreachable } from "./script_check.ts";
 

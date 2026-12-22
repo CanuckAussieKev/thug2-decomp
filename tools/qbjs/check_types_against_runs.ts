@@ -4,7 +4,7 @@
 // (types.json readKinds). A kind outside the proven set is a bug in the checker or a model.
 import { createReadStream, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { checksum } from "../qb_checksum.ts";
+import { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
 
 // The kind of one value as the trace writes it (script_check.cpp text_of_value).
 export function traceKind(v: string): string {

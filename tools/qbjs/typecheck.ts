@@ -19,12 +19,19 @@ import inspector from "node:inspector";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
+import { checksum, foldChecksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
+import type {
+    Call,
+    Definition,
+    Expr,
+    Field,
+    ModuleIR,
+    Statement,
+} from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { CFUNC_NAMES } from "thug2-level-converter-core/level_port/thug2_cfuncs.ts";
-import { checksum, foldChecksum } from "../qb_checksum.ts";
 import { gameRoot } from "./game_scripts.ts";
 import { helperSource } from "./helper-sources.ts";
-import type { Call, Definition, Expr, Field, ModuleIR, Statement } from "./ir.ts";
-import { readIR } from "./reader.ts";
 
 export const KINDS = [
     "int",

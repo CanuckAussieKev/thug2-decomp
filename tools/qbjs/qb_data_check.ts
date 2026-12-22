@@ -10,15 +10,15 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
+import { type QbDataValue, readQbData, writeQbData } from "thug2-level-converter-core/level_port/qb_data.ts";
+import { moduleGlobals } from "thug2-level-converter-core/level_port/qbts/emit_data.ts";
+import { emitTS } from "thug2-level-converter-core/level_port/qbts/emit_ts.ts";
+import type { ModuleIR } from "thug2-level-converter-core/level_port/qbts/ir.ts";
+import { Localizer, notLocalised } from "thug2-level-converter-core/level_port/qbts/localize.ts";
+import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { compileTS } from "./compile_ts.ts";
-import { moduleGlobals } from "./emit_data.ts";
-import { emitTS } from "./emit_ts.ts";
 import { gameRoot, qbVersions, scriptBytes } from "./game_scripts.ts";
 import { helperSource } from "./helper-sources.ts";
-import type { ModuleIR } from "./ir.ts";
-import { Localizer, notLocalised } from "./localize.ts";
-import { type QbDataValue, readQbData, writeQbData } from "./qb_data.ts";
-import { readIR } from "./reader.ts";
 
 // A value as comparable text: a script value by its place among the global's script values (the data names it by
 // key, the runtime by a made-up number).

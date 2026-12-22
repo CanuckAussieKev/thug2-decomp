@@ -14,7 +14,7 @@ export type Statement =
     | { kind: "if"; offset: number; condition: Call | Value; yes: Statement[]; no: Statement[] };
 export type Script = { name: number; offset: number; defaults: Field[]; body: Statement[] };
 export type Module = { source: string; scripts: Script[] };
-export { checksum } from "../qb_checksum.ts";
+export { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
 
 export function parse(bytes: Uint8Array, source = "input.qb"): Module {
     if (bytes.length > 4 * 1024 * 1024) throw new Error(`${source}: module exceeds 4 MiB`);
