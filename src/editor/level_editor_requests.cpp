@@ -40,6 +40,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_internal.h"
+#include "editor/level_editor_organize.h"
 
 namespace frontend::level_editor {
 // What the source file's anonymous namespace held that its pieces share (level_editor_internal.h): visible
@@ -377,6 +378,31 @@ void scale_done_request()
     undo_steps().has_pending_ = false;
 }
 
+// The Inspector's Position: the selection (objects or scenery, with what it carries) put there as the nudge keys put
+// it; one undo step until let go.
+void position_set_request(const ui::Request& request)
+{
+    if (!(get_primary() || scenery::has_selection()) || picked_node_index() >= 0 || drag_session().dragging_ ||
+        fly_camera().key_moving_ || organize::selection_locked(true)) {
+        return;
+    }
+    if (!picked_set().field_editing_) {
+        begin_change();
+        picked_set().field_editing_ = true;
+    }
+    place_selection({.x = core::at(request.a, 0), .y = core::at(request.a, 1), .z = core::at(request.a, 2)});
+}
+
+void position_done_request()
+{
+    if (!picked_set().field_editing_) {
+        return;
+    }
+    picked_set().field_editing_ = false;
+    end_change();
+    get_settle();
+}
+
 // The Inspector's Rotation (level_editor_rotate.h): objects' rows made from the three angles outright (nothing drifts),
 // scenery turned about its pivot to the heading asked for.
 void rotation_set_request(const ui::Request& request)
@@ -640,6 +666,12 @@ void apply_request(const ui::Request& request, const RequestFrame& request_frame
         break;
     case ui::Request::Kind::kRotationDone:
         rotation_done_request();
+        break;
+    case ui::Request::Kind::kPositionSet:
+        position_set_request(request);
+        break;
+    case ui::Request::Kind::kPositionDone:
+        position_done_request();
         break;
     case ui::Request::Kind::kReset:
         if (!no_change) {

@@ -569,6 +569,35 @@ void rotation_fields(const ShapeMesh::Selection& selection)
     ImGui::PopFont();
 }
 
+// The selection's place: X / Y / Z dragged to scrub, Ctrl+click to type; one undo step a field (was shown only - the
+// nodes' were fields already).
+void position_fields(const ShapeMesh::Selection& selection)
+{
+    const std::array<float, 3> values = {{selection.pos.x, selection.pos.y, selection.pos.z}};
+    static const std::array<const char*, 3> kIds = {{"##posx", "##posy", "##posz"}};
+    static const std::array<const char*, 3> kFormats = {{"x %.1f", "y %.1f", "z %.1f"}};
+    ImGui::PushFont(imgui_setup().mono_);
+    for (int axis = 0; axis < 3; ++axis) {
+        ImGui::SetNextItemWidth(kScaleFieldWidth * imgui_setup().scale_);
+        float value = core::at(values, axis);
+        if (ImGui::DragFloat(core::at(kIds, axis), &value, 1.0F, 0.0F, 0.0F, core::at(kFormats, axis))) {
+            Request request = {.kind = Request::Kind::kPositionSet};
+            for (int component = 0; component < 3; ++component) {
+                core::at(request.a, component) = core::at(values, component);
+            }
+            core::at(request.a, axis) = value;
+            input_routing().requests_.push_back(request);
+        }
+        if (ImGui::IsItemDeactivated()) {
+            get_ask(Request::Kind::kPositionDone);
+        }
+        if (ImGui::IsItemHovered()) {
+            gui::tooltip("%c position (Ctrl+click to type)", core::at(kAxisLetters, axis));
+        }
+    }
+    ImGui::PopFont();
+}
+
 // The selection's place, heading, scale and count.
 void selection_transform(const ShapeMesh::Selection& selection)
 {
@@ -577,7 +606,7 @@ void selection_transform(const ShapeMesh::Selection& selection)
         ImGui::TableNextColumn();
         get_muted("Position");
         ImGui::TableNextColumn();
-        get_mono("x %10.1f\ny %10.1f\nz %10.1f", selection.pos.x, selection.pos.y, selection.pos.z);
+        position_fields(selection);
         if (selection.has_heading_) {
             rotation_fields(selection);
         }

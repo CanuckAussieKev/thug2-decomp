@@ -463,14 +463,15 @@ void pane(PaneArea area, float scale)
     if (!level_editor_gap_wizard_state().form_open_) {
         return;
     }
+    ImGuiWindowFlags fit = 0;
     if (ui::app::place_floating("Gap Wizard###gapWizard", false)) {
         ImGui::SetNextWindowPos(ImVec2(view_x + (view_width * kHalf), view_y + (kWindowTopOffset * scale)),
                                 ImGuiCond_Appearing, ImVec2(kWindowPivotX, 0.0F));
-        ImGui::SetNextWindowSize(ImVec2(kWindowWidth * scale, 0.0F), ImGuiCond_Appearing);
+        fit = ui::app::fit_floating(kWindowWidth * scale);
     }
     bool open = true;
     if (!ImGui::Begin("Gap Wizard###gapWizard", &open,
-                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse)) {
+                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | fit)) {
         ImGui::End();
         if (!open) {
             level_editor_gap_wizard_state().queue_.emplace_back([] { set_armed(false); });

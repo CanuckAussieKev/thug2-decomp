@@ -340,6 +340,8 @@ struct Request {
         kCarry,            // value: 0 / 1 - the toolbar's Carry objects (level_editor_carry.h)
         kRotationSet,      // the Inspector's Rotation: a[0..2] = the degrees asked for (x, y, z - level_editor_rotate.h)
         kRotationDone,     // that field let go (the changes since its first kRotationSet: one undo step)
+        kPositionSet,      // the Inspector's Position (objects, scenery): a[0..2] = where the selection is put
+        kPositionDone,     // that field let go (the changes since its first kPositionSet: one undo step)
     } kind{};
     int value = 0;
     uint32_t id = 0;

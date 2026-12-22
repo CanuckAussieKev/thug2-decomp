@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's HUD (ours). See level_editor_hud.h.
 
 #include "editor/level_editor_hud.h"
+#include "platform/run_log.h"
 
 #include <SDL3/SDL.h>
 
@@ -115,6 +116,10 @@ void change_strand(int line, const std::string& text)
 
 void get_message(const std::string& text, double seconds)
 {
+    // (each new message in the log too: what the user was told, for a crash report and the automation channel's tests)
+    if (!text.empty() && text != level_editor_hud_state().message_) {
+        get_log("level editor: message - %s", text.c_str());
+    }
     level_editor_hud_state().message_ = text;
     level_editor_hud_state().message_until_ = platform::ticks_ms() + static_cast<uint32_t>(seconds * kMillisecondsPerSecond);
     change_strand(kMessageStrand, text);

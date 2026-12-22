@@ -67,6 +67,7 @@
 #include "engine/memory/mem.h"
 #include "base/core/format.h"
 #include "devtools/automation_internal.h"
+#include "engine/ui/ui_probe.h"
 
 namespace frontend::automation {
 // What the source file's anonymous namespace held that its pieces share (automation_internal.h): visible as it was. (In
@@ -629,7 +630,9 @@ void get_fail(Runner& runner, const std::string& result, bool refused)
     } else {
         ++runner.errors;
     }
-    get_finish(runner, (refused ? "refused: " : "error: ") + result);
+    // (a command's own answer may already say so - "refused: ..." from fe editor: not twice)
+    const std::string prefix = refused ? "refused: " : "error: ";
+    get_finish(runner, result.starts_with(prefix) ? result : prefix + result);
     if (!runner.queue.empty()) {
         get_log("automation: %d command line(s) after it skipped", static_cast<int>(runner.queue.size()));
     }
@@ -995,6 +998,9 @@ void tick_frame(modules::FrontEnd* front_end)
     }
     if (!is_switched_on() && requested_run().empty()) {
         return;
+    }
+    if (is_switched_on() && !ui_probe::on()) {
+        ui_probe::enable(); // (the UI probe: the `console ui ...` commands - engine/ui/ui_probe.h)
     }
     Runner& runner = get_state();
     static bool s_named = false;

@@ -52,7 +52,8 @@ void kickoff()
     step.category = "View";
     step.tip = "Show the level's lights; tag, untag and set them";
     step.kind = actions::Kind::kPress;
-    step.defaults = {{.scancode = SDL_SCANCODE_L, .mods = 0}};
+    // (Shift+L: L alone is Lock - level_editor_keys.cpp; both fired on one press)
+    step.defaults = {{.scancode = SDL_SCANCODE_L, .mods = actions::kShift}};
     step.keys = step.defaults;
     step.run = [] { flip(); };
     step.checked = [] { return editor_mode() != nullptr ? 1 : 0; };

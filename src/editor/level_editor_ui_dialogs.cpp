@@ -314,7 +314,9 @@ void browser_body(const ShapeMesh& model, bool hosted)
     }
     ImGui::SetNextItemWidth(-1.0F);
     ImGui::InputTextWithHint("##filter", "Filter\xE2\x80\xA6", panel_state().browser_search_.data(), sizeof(panel_state().browser_search_));
-    const float buttons = ImGui::GetFrameHeightWithSpacing() * 3.0F; // (UX7: a row of the arrange tools')
+    // (the buttons and the hint below the entries: one row - three left the docked browser's grid shorter than a
+    // thumbnail with its name)
+    const float buttons = ImGui::GetFrameHeightWithSpacing();
     const std::vector<BrowserItem>& items = *model.browser_items_;
     const bool follow = model.browser_index_ != panel_state().browser_shown_index_; // (the keys moved it: keep it in view)
     panel_state().browser_shown_index_ = model.browser_index_;
@@ -344,8 +346,11 @@ void browser_body(const ShapeMesh& model, bool hosted)
     if (ImGui::Button("Focus")) {
         get_ask(Request::Kind::kBrowserFocus);
     }
+    ImGui::SameLine();
     arrange::browser_extras(imgui_setup().scale_); // (UX7: Replace selection, Click places - level_editor_arrange.h)
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
     ImGui::PushFont(imgui_setup().small_);
     get_muted("Enter: place at the cursor");
     ImGui::PopFont();

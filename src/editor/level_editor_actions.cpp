@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <span>
 #include <string>
 #include <utility>
@@ -680,6 +681,12 @@ struct LevelEditorActionsState {
     std::vector<bool> triggered_;
     int capture_ = -1;
     int capture_slot_ = 0;
+    int refused_ = -1; // (an action whose key was pressed while it couldn't run - take_refused)
+    struct Requirement {
+        std::function<bool()> enabled;
+        std::string needs;
+    };
+    std::map<std::string, Requirement> requirements_; // (by action id - require)
 };
 
 LevelEditorActionsState& level_editor_actions_state()
@@ -740,6 +747,29 @@ int get_find(const std::string& id)
     return -1;
 }
 
+namespace {
+
+// The requirement for the action at `index`, if one was given for its id (require).
+void apply_requirement(int index)
+{
+    ActStep* act_step = get_pull(index);
+    if (act_step == nullptr) {
+        return;
+    }
+    const auto& requirements = level_editor_actions_state().requirements_;
+    const auto found = requirements.find(act_step->id);
+    if (found == requirements.end() || act_step->needs == found->second.needs) {
+        return; // (none, or applied already: enrol replaces an action whole, its needs with it)
+    }
+    // (with the action's own condition, if it has one: both must hold)
+    act_step->enabled = [own = act_step->enabled, need = found->second.enabled] {
+        return need() && (!own || own());
+    };
+    act_step->needs = found->second.needs;
+}
+
+} // namespace
+
 int enrol(const ActStep& action)
 {
     std::vector<ActStep>& registry = get_registry();
@@ -748,9 +778,11 @@ int enrol(const ActStep& action)
         const std::vector<Chord> keys = core::at(registry, at).keys;
         core::at(registry, at) = action;
         core::at(registry, at).keys = keys;
+        apply_requirement(at);
         return at;
     }
     registry.push_back(action);
+    apply_requirement(static_cast<int>(registry.size()) - 1);
     // (its keys from the ini, as the built-ins')
     std::array<char, kIniValueSize> text = {""};
     GetPrivateProfileStringA("editor_keys", action.id.c_str(), "", text.data(), sizeof(text), ini_path().c_str());
@@ -767,6 +799,12 @@ void set_run(int index, std::function<void()> run)
         act_step->run = std::move(run);
     }
 }
+void require(const std::string& id, std::function<bool()> enabled, const std::string& needs)
+{
+    level_editor_actions_state().requirements_[id] = {.enabled = std::move(enabled), .needs = needs};
+    apply_requirement(get_find(id));
+}
+
 void set_enabled(int index, std::function<bool()> enabled)
 {
     if (ActStep* act_step = get_pull(index)) {
@@ -895,6 +933,11 @@ void begin_frame(input::KeyState keys)
             have_bound = true;
         }
         for (const int index : settle_up(bound, scancode, held)) {
+            // (as its menu item and the command search: not while it can't run - its `needs` said instead)
+            if (!is_switched_on(index)) {
+                level_editor_actions_state().refused_ = index;
+                continue;
+            }
             core::at(level_editor_actions_state().fired_, index) = true;
         }
     }
@@ -904,6 +947,13 @@ void seed_keys(input::KeyState keys)
 {
     core::copy_into(keys.first(level_editor_actions_state().was_.size()), std::span(level_editor_actions_state().was_));
     level_editor_actions_state().triggered_.assign(level_editor_actions_state().triggered_.size(), false);
+}
+
+int take_refused()
+{
+    const int index = level_editor_actions_state().refused_;
+    level_editor_actions_state().refused_ = -1;
+    return index;
 }
 
 bool squeezed(int index) { return index >= 0 && std::cmp_less(index, level_editor_actions_state().fired_.size()) && core::at(level_editor_actions_state().fired_, index); }

@@ -13,6 +13,7 @@
 #include "base/core/packed_colour.h"
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/ui_backend.h"
+#include "engine/ui/ui_probe.h"
 #include "engine/ui/ui_viewports.h"
 #include "imgui.h"
 #include "platform/run_log.h"
@@ -66,7 +67,9 @@ bool get_ready() { return context_ready(); }
 
 bool process_event(const SDL_Event* event)
 {
-    if (!context_ready()) {
+    // (an event without the source's own - one kept for later, or made by the test automation's probe, which feeds Dear
+    // ImGui itself: nothing to hand on)
+    if (event == nullptr || !context_ready()) {
         return false;
     }
     SDL_Event copy{}; // (with platform windows: the mouse in the game window's space - ui_viewports.h)
@@ -77,6 +80,7 @@ void new_frame()
 {
     render::ui_backend().new_frame();
     viewports::after_frame_start();
+    ui_probe::begin_frame(ImGui::GetCurrentContext()); // (the automation channel's - ui_probe.h; nothing otherwise)
 }
 
 bool enable_viewports() { return context_ready() && viewports::enable(); }

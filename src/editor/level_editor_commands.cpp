@@ -701,6 +701,85 @@ void go_to_node(int index)
 
 // G: down onto the ground below it (the collision ray from just under the scenery's bottom - not to hit itself - or
 // from above an object's feet).
+namespace {
+
+constexpr float kOwnFaceStep = 0.5F; // (past a face of the selection's own: the ray goes on from this far below it)
+constexpr int kMostOwnFaces = 64;    // (the selection's own faces passed over before giving up)
+constexpr float kOnGround = 0.5F;      // (a drop of less than this: already on the ground)
+constexpr int kFootprintSamples = 5;  // (a 5 x 5 grid over the footprint)
+constexpr float kFootprintInset = 0.05F;
+constexpr float kDropDepth = 5000.0F; // (how far below the ground is looked for - as level_editor.cpp kGroundProbeDepth)
+
+// The first face met going down from `from` that isn't one of `own` (the selection's sectors / wall: their collision
+// moves with them, so it is passed over); its height.
+bool ground_below_skipping(V3 from, const std::vector<uint32_t>& own, float* ground_y)
+{
+    for (int passed = 0; passed < kMostOwnFaces; ++passed) {
+        render::ProbeRay ray;
+        const maths::Vec4 start = {.x = from.x, .y = from.y, .z = from.z, .w = 1.0F};
+        const maths::Vec4 end = {.x = from.x, .y = from.y - kDropDepth, .z = from.z, .w = 1.0F};
+        if (ray.get_collision_along(&start, &end, false) == 0) {
+            return false;
+        }
+        const render::CollisionHit& hit = ray.hit();
+        if (hit.object == nullptr || std::ranges::find(own, hit.object_checksum_) == own.end()) {
+            *ground_y = hit.point.y;
+            return true;
+        }
+        from.y = hit.point.y - kOwnFaceStep;
+    }
+    return false;
+}
+
+// The ground scenery or a wall comes to rest on, as a box let fall: the highest surface under its footprint (a grid
+// over its boxes' extent seen from above) - not its own collision, which moves with it. A ray from just under its base
+// alone (as before) went through the ground a piece already stood on, and under a building's middle there is often no
+// ground but its own floor: the Library dropped 1780 units into the level's underside.
+bool ground_below_own(V3 pos, float base, V3* ground)
+{
+    const std::vector<uint32_t> own = edit::get_selection().ids;
+    float min_x = pos.x;
+    float max_x = pos.x;
+    float min_z = pos.z;
+    float max_z = pos.z;
+    for (const uint32_t sector : own) {
+        OrientedBox box{};
+        if (!scenery::cuboid(sector, &box)) {
+            continue;
+        }
+        for (int corner = 0; corner < 8; ++corner) {
+            const V3 at = box.origin + core::at(box.axes, 0) * ((corner & 1) != 0 ? box.max.x : box.min.x) +
+                          core::at(box.axes, 1) * ((corner & 2) != 0 ? box.max.y : box.min.y) +
+                          core::at(box.axes, 2) * ((corner & 4) != 0 ? box.max.z : box.min.z);
+            min_x = std::min(min_x, at.x);
+            max_x = std::max(max_x, at.x);
+            min_z = std::min(min_z, at.z);
+            max_z = std::max(max_z, at.z);
+        }
+    }
+    const float from_y = ground_ray_start(pos, base, true).y;
+    bool found = false;
+    float highest = 0.0F;
+    for (int i = 0; i < kFootprintSamples; ++i) {
+        for (int j = 0; j < kFootprintSamples; ++j) {
+            // (inset from the edges: a wall's foot standing on the kerb beside it isn't under it)
+            const float u = kFootprintInset + ((1.0F - 2.0F * kFootprintInset) * static_cast<float>(i) / (kFootprintSamples - 1));
+            const float v = kFootprintInset + ((1.0F - 2.0F * kFootprintInset) * static_cast<float>(j) / (kFootprintSamples - 1));
+            float y = 0.0F;
+            if (ground_below_skipping({.x = min_x + (max_x - min_x) * u, .y = from_y, .z = min_z + (max_z - min_z) * v}, own,
+                                      &y) &&
+                (!found || y > highest)) {
+                highest = y;
+                found = true;
+            }
+        }
+    }
+    *ground = {.x = pos.x, .y = highest, .z = pos.z};
+    return found;
+}
+
+} // namespace
+
 void drop_selection()
 {
     if (!have_selection() || drag_session().dragging_) {
@@ -709,12 +788,20 @@ void drop_selection()
     const V3 pos = selection_pos();
     const float base = get_selection_base();
     V3 ground{};
-    const V3 from = ground_ray_start(pos, base, (get_primary() != nullptr) || picked_node_index() >= 0);
-    if (ground_below(from, &ground) && ground.y != base) {
+    const bool object_or_node = (get_primary() != nullptr) || picked_node_index() >= 0;
+    const bool found = object_or_node ? ground_below(ground_ray_start(pos, base, true), &ground)
+                                      : ground_below_own(pos, base, &ground);
+    if (found && std::fabs(ground.y - base) < kOnGround) {
+        hud::get_message("Already on the ground", hud::kShortMessageSeconds); // (no undo step for no move)
+        return;
+    }
+    if (found) {
         push_undo(get_snapshot(), "Drop to ground");
         place_selection(dropped_to(pos, base, ground.y));
         note_action("dropped to the ground (G): %s", describe_selection().c_str());
         get_settle();
+    } else {
+        hud::get_message("No ground below", hud::kShortMessageSeconds);
     }
 }
 
@@ -794,7 +881,13 @@ void ask_reset_level()
 void toggle_help()
 {
     tool_options().help_ = !tool_options().help_;
-    stored_browser().open = false;
+    if (ui::underway()) {
+        // (the UI's Keyboard Shortcuts window - level_editor_ui_dialogs.cpp: a window of its own beside the Content
+        // Browser, which hosts the browser's state - closing that here made the Content Browser open it again next
+        // frame, and that took the help away: F1 never showed while the browser was on This Level)
+        return;
+    }
+    stored_browser().open = false; // (the old HUD: the help and the browser share the panel)
     if (tool_options().help_) {
         show_help();
     } else {
@@ -808,7 +901,9 @@ void toggle_browser()
         return;
     }
     stored_browser().open = !stored_browser().open;
-    tool_options().help_ = false;
+    if (!ui::underway()) {
+        tool_options().help_ = false; // (the old HUD's shared panel; the UI's windows stand side by side)
+    }
     if (stored_browser().open) {
         fill_browser();
     } else {

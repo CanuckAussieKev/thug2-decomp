@@ -1332,7 +1332,7 @@ void register_actions()
         add_action("adjust_last", "Adjust Last Operation", "Panels", "Edit the parameters of the last operation",
                    {Chord{.scancode = SDL_SCANCODE_F4, .mods = 0}}, [] { flip_over(&adjust::get_shown()); });
     arrange_actions().act_edge_rail_ = add_action("edge_rail", "Rail Along Edge", "Edit", "Click a scenery edge to add a rail along it",
-                                 {Chord{.scancode = SDL_SCANCODE_R, .mods = actions::kAlt}}, [] { set_edge_picking(!stored_edge_picking()); });
+                                 {Chord{.scancode = SDL_SCANCODE_T, .mods = actions::kAlt}}, [] { set_edge_picking(!stored_edge_picking()); });
     arrange_actions().act_linked_ =
         add_action("linked_duplicate", "Duplicate Linked", "Edit", "Duplicate; copies follow the source's changes",
                    {Chord{.scancode = SDL_SCANCODE_D, .mods = ctrl_alt}}, [] { links::linked_duplicate(); });

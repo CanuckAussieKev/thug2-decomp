@@ -432,7 +432,9 @@ UndoStep at_hand(const UndoStep& step)
         }
         break;
     case UndoStep::Kind::kScenery: {
-        scenery::set_selection(step.scenery.selection);
+        // (the same pieces and rail points as the step's - found again from where the pieces are now, a rail point a
+        // scale had taken off its piece's box was left out, and the redo left it behind)
+        scenery::select_as(step.scenery);
         now.scenery = scenery::save_state();
         now.carried_objects_.clear();
         for (const object_edit::State& state : step.carried_objects_) {

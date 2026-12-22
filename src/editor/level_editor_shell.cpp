@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <string_view>
@@ -19,11 +20,13 @@
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_actions.h"
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_content.h"
 #include "editor/level_editor_import.h"
 #include "editor/level_editor_internal.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_modules.h"
 #include "editor/level_editor_open.h"
 #include "editor/level_editor_play.h"
 #include "editor/level_editor_playtest.h"
@@ -1028,6 +1031,88 @@ std::string save_command()
     return saved ? "ok " + message : "error: " + message;
 }
 
+// `fe editor actions [text]`: the registry's actions (those whose id or name hold `text`), a line each in the log -
+// id, name, category, keys, whether it can run now and its check; the result their count.
+std::string actions_command(const std::string& text)
+{
+    const auto lower = [](std::string word) {
+        std::ranges::transform(word, word.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return word;
+    };
+    const std::string wanted = lower(text);
+    int listed = 0;
+    for (int index = 0; index < static_cast<int>(actions::get_all().size()); ++index) {
+        const actions::ActStep* action = actions::get_pull(index);
+        if (!wanted.empty() && lower(action->id).find(wanted) == std::string::npos &&
+            lower(action->name).find(wanted) == std::string::npos) {
+            continue;
+        }
+        const int checked = actions::get_checked(index);
+        get_log("level editor: action %s | %s | %s | %s |%s%s", action->id.c_str(), action->name.c_str(),
+                action->category.c_str(), actions::get_keys_text(index).c_str(),
+                actions::is_switched_on(index) ? " enabled" : " disabled",
+                checked < 0 ? "" : (checked == 1 ? " on" : " off"));
+        ++listed;
+    }
+    return "ok " + std::to_string(listed) + " actions (in the log)";
+}
+
+// `fe editor action <id>`: the action run as its menu item runs it (actions::get_run: its `run`, else its key's press
+// next frame); refused when it can't run now.
+std::string action_command(const std::string& id)
+{
+    const int index = actions::get_find(id);
+    if (index < 0) {
+        return "error: no action " + id;
+    }
+    if (!actions::is_switched_on(index)) {
+        return "refused: " + id + " can't run now";
+    }
+    actions::get_run(index);
+    get_log("level editor: automation ran action %s", id.c_str());
+    return "ok " + id;
+}
+
+// `fe editor state`: the selection, the undo steps, unsaved changes and the camera, on one line.
+std::string state_command()
+{
+    const internal::UndoSteps& steps = internal::undo_steps();
+    const internal::FlyCamera& camera = internal::fly_camera();
+    std::array<char, 128> where{};
+    std::snprintf(where.data(), where.size(), "camera %.0f %.0f %.0f yaw %.2f pitch %.2f", camera.pos_.x, camera.pos_.y,
+                  camera.pos_.z, camera.yaw_, camera.pitch_);
+    static constexpr auto kKinds = std::to_array<const char*>({"none", "objects", "scenery", "node", "wall"});
+    const edit::Selected selected = edit::get_selection();
+    return "ok selection: " + std::string(core::at(kKinds, static_cast<std::size_t>(selected.kind))) + " " +
+           std::to_string(selected.ids.size()) + " (" + internal::describe_selection() + "); undo " + std::to_string(steps.undo_.size()) + " redo " + std::to_string(steps.redo_.size()) +
+           "; unsaved " + (internal::unsaved_changes().unsaved_ ? "yes" : "no") + "; changes " +
+           std::to_string(internal::unsaved_changes().moves_) + " moved " + std::to_string(scenery::get_moved_count()) +
+           " (as the status bar); " + where.data();
+}
+
+// `fe editor camera <x> <y> <z> <yaw> <pitch>`: the editor's camera put there (yaw / pitch in radians, as `state` gives
+// them) - a test's views made again.
+std::string camera_command(const std::vector<std::string>& words)
+{
+    if (words.size() < 7) {
+        return "error: camera <x> <y> <z> <yaw> <pitch>";
+    }
+    std::array<float, 5> values{};
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        char* end = nullptr;
+        core::at(values, i) = std::strtof(words.at(i + 2).c_str(), &end);
+        if (end == words.at(i + 2).c_str()) {
+            return "error: camera <x> <y> <z> <yaw> <pitch>";
+        }
+    }
+    internal::FlyCamera& camera = internal::fly_camera();
+    camera.pos_ = {.x = core::at(values, 0), .y = core::at(values, 1), .z = core::at(values, 2)};
+    camera.yaw_ = core::at(values, 3);
+    camera.pitch_ = core::at(values, 4);
+    camera.free_camera_ = true; // (flown off the selection: it no longer holds the camera round it)
+    return "ok";
+}
+
 // The verbs answered at once while a level is open in the editor (`words` from "editor"). False: not one of them.
 bool live_answer(const std::vector<std::string>& words, std::string* result)
 {
@@ -1059,6 +1144,14 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         get_log("level editor: units of %s - %s", which.c_str(), result->c_str());
     } else if (verb == "save") {
         *result = save_command();
+    } else if (verb == "actions") {
+        *result = actions_command(words.size() > 2 ? words.at(2) : std::string());
+    } else if (verb == "action" && words.size() > 2) {
+        *result = action_command(words.at(2));
+    } else if (verb == "state") {
+        *result = state_command();
+    } else if (verb == "camera") {
+        *result = camera_command(words);
     } else {
         return false;
     }
@@ -1139,7 +1232,8 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         return true;
     } else {
         *result = "error: fe editor start | open <level> [edited] | play | playhere | stop | exit | import <folder> | "
-                  "importrun <level>... | prop <level> <piece> | drag ... | save | split <layout> | pick <view> <x> <y>";
+                  "importrun <level>... | prop <level> <piece> | drag ... | save | split <layout> | pick <view> <x> <y> | "
+                  "actions [text] | action <id> | state | camera <x> <y> <z> <yaw> <pitch>";
         return true;
     }
     check_waiting();
