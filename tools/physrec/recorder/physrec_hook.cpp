@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "physrec_fields.h"
+#include "twin_thug1.h"
 
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "shell32.lib")
@@ -227,11 +228,15 @@ bool replace_function(uintptr_t at, const std::array<uint8_t, 5>& expected, cons
 }
 
 // --- the game ---
-enum class Game : uint8_t { kNone, kThps3, kThps4, kThug2 };
+enum class Game : uint8_t { kNone, kThps3, kThps4, kThug2, kThug1 };
 Game g_game = Game::kNone;
 const char* game_name()
 {
-    return g_game == Game::kThps3 ? "THPS3" : g_game == Game::kThps4 ? "THPS4" : g_game == Game::kThug2 ? "THUG2" : "?";
+    return g_game == Game::kThps3   ? "THPS3"
+           : g_game == Game::kThps4 ? "THPS4"
+           : g_game == Game::kThug2 ? "THUG2"
+           : g_game == Game::kThug1 ? "THUG1"
+                                    : "?";
 }
 
 // THPS3.exe
@@ -290,6 +295,29 @@ constexpr uintptr_t kT2SpawnScript = 0x00475670; // cdecl (const char* name, par
 constexpr uintptr_t kT2AppActive = 0x007CCBE4;   // the window proc's "active" byte (0x004E16B0): the main loop waits while clear
 constexpr uintptr_t kT2Window = 0x007D6A28;      // the game's window
 constexpr uint32_t kT2ControlData = 0x1C, kT2PortNumber = 0x0C, kT2Usable = 0x14, kT2Connected = 0xE0, kT2HeldDown = 0xEC;
+// (round T1TWIN) THUG1: THUGPM.exe - the PartyMod build of THUG.exe (PartyMod's patcher makes it; partymod.dll, loaded by
+// its WinMain, makes the window with SDL, pumps its messages and reads the pad). Started with physrec_inject --at-entry
+// (the twin's command table hooks go in before the game registers its commands). Its main loop 0x004218F0 paces itself
+// at 60 a second (QueryPerformanceCounter) and counts one vblank a pass (0x00582A00): its frames are 1/60 s whatever the
+// time - no lock needed (lock_60 does nothing more). The port's layout is THUG2's (the kT2 offsets above).
+constexpr uintptr_t kT1Pull = 0x00581A20;                         // the port's per-frame step (PartyMod's poll jumps from it)
+constexpr std::array<uintptr_t, 2> kT1PullCalls = {0x00582267, 0x00581FD9}; // the device updates' calls of it
+constexpr uintptr_t kT1PassEndCall = 0x00421BDB, kT1PassEnd = 0x00582AD0; // the loop's last call (the frame length)
+constexpr uintptr_t kT1PumpCall = 0x004219A8, kT1Pump = 0x005C30E0;       // the loop's message pump (PartyMod's SDL one)
+constexpr uintptr_t kT1AppActive = 0x00768FA9; // the "active" byte: the loop sleeps while it is clear (PartyMod clears it unfocused)
+constexpr uintptr_t kT1ObjectUpdate = 0x0041BBA0; // a composite object's update (fastcall object): its script, then its components
+constexpr uint32_t kT1ObjectFlags = 0xF4;          // (bit 0: paused - the update returns at once)
+constexpr uint32_t kT1ObjectId = 0x14;
+constexpr uintptr_t kT1ObjectManager = 0x007078A4; // the composite object manager
+constexpr uintptr_t kT1SkateModule = 0x0076A788;
+constexpr uint32_t kT1GameTypeOffset = 0x74, kT1LevelOffset = 0x398;
+constexpr uintptr_t kT1Checksum = 0x00401920;         // cdecl (const char*)
+constexpr uintptr_t kT1SetCurrentGameType = 0x004F7FB0; // fastcall (skate): "Changing Game Mode"
+constexpr uintptr_t kT1Alloc = 0x00408960;            // cdecl (size): the script heap's
+constexpr uintptr_t kT1AddChecksum = 0x004124A0;      // thiscall (structure, const char* name, value)
+constexpr uintptr_t kT1ClearStruct = 0x00411820;      // thiscall (structure)
+constexpr uintptr_t kT1Free = 0x004089A0;             // cdecl (pointer)
+constexpr uintptr_t kT1RunScript = 0x0040FE50;        // cdecl (const char* name, params, object, bool)
 
 using UpdateFn = void(__fastcall*)(void* skater);
 using T3InputFn = uint32_t(__fastcall*)(void* skater, void* edx, int mode, void* handler);
@@ -653,6 +681,8 @@ constexpr std::array<uintptr_t, 6> kT4Random = {0x005C6918, 0x005C691C, 0x005C69
 // THUG2: 0x00403DE0 (add 0x00690FD4, mul 0x00690FD8, value 0x00690FDC), 0x00403E30 (0x00690FC8 / 0x00690FCC /
 // 0x00690FD0), seeded by 0x00403DA0
 constexpr std::array<uintptr_t, 6> kT2Random = {0x00690FD4, 0x00690FD8, 0x00690FDC, 0x00690FC8, 0x00690FCC, 0x00690FD0};
+// THUG1: 0x00403440 (add 0x00698130, mul 0x00698134, value 0x00698138), 0x00403490 (0x00698124 / 0x00698128 / 0x0069812C)
+constexpr std::array<uintptr_t, 6> kT1Random = {0x00698130, 0x00698134, 0x00698138, 0x00698124, 0x00698128, 0x0069812C};
 std::array<uint32_t, 6> g_random_before{};
 int g_updates = 0;
 int g_inputs = 0;
@@ -826,6 +856,19 @@ std::string game_type_name()
     if (g_game == Game::kThug2) {
         return g_started_level ? "freeskate" : ""; // (level=: SetGameType freeskate - start_level_now)
     }
+    if (g_game == Game::kThug1) {
+        const uintptr_t skate = read<uintptr_t>(kT1SkateModule);
+        const uint32_t type = skate != 0 ? read<uint32_t>(skate + kT1GameTypeOffset) : 0;
+        const auto checksum = reinterpret_cast<ChecksumFn>(kT1Checksum);
+        for (const char* name : {"freeskate", "career", "singlesession", "parkeditor", "net"}) {
+            if (checksum(name) == type) {
+                return name;
+            }
+        }
+        char text[16];
+        std::snprintf(text, sizeof(text), "0x%08x", type);
+        return text;
+    }
     const bool t3 = g_game == Game::kThps3;
     const uintptr_t skate = read<uintptr_t>(t3 ? kT3SkateModule : kT4SkateModule);
     if (skate == 0) {
@@ -857,6 +900,9 @@ std::string skater_json()
     }
     const bool t3 = g_game == Game::kThps3;
     char text[64];
+    if (g_game == Game::kThug1) {
+        return ""; // (round T1TWIN: not read yet)
+    }
     if (g_game == Game::kThug2) {
         // (THUG2: the object - the component's +0x0C - keeps its profile's name checksum at +0x158 and its stance at
         // +0x110; its trick set is the profile's, not recorded)
@@ -1100,8 +1146,8 @@ void write_row(void* skater)
     std::snprintf(text, sizeof(text), "\t%.9g", g_time);
     row += text;
     const uint8_t* p = g_payload.data();
-    if (g_game == Game::kThug2) {
-        // (THUG2's control data: the PS2 pad's - bytes 2 / 3 the buttons in wire order, a bit clear while down; 4 / 5
+    if (g_game == Game::kThug2 || g_game == Game::kThug1) {
+        // (THUG2's control data - THUG1's is the same: the PS2 pad's - bytes 2 / 3 the buttons in wire order, a bit clear while down; 4 / 5
         // the right stick, 6 / 7 the left)
         // (+20: the extra buttons byte, black / white as bits 16 / 17)
         const unsigned wire =
@@ -1356,6 +1402,7 @@ void put_replay_random(size_t row)
     }
     const std::array<uintptr_t, 6>& words = g_game == Game::kThps3   ? kT3Random
                                             : g_game == Game::kThug2 ? kT2Random
+                                            : g_game == Game::kThug1 ? kT1Random
                                                                      : kT4Random;
     for (size_t i = 0; i < words.size(); ++i) {
         const auto v = static_cast<uint32_t>(g_replay.value(row, "rng." + std::to_string(i)));
@@ -1444,7 +1491,7 @@ void after_update(void* skater)
         const size_t source_row = g_replay_offset + static_cast<size_t>(g_frame);
         if (g_replaying && g_options.replay_random && source_row < g_replay.rows.size() &&
             (!g_replay_scripted || g_frame == 1)) {
-            if (g_game == Game::kThug2) {
+            if (g_game == Game::kThug2 || g_game == Game::kThug1) {
                 g_t2_random_row = source_row; // (put where they were noted: t2_core_update)
             } else {
                 g_t34_random_row = source_row; // (put where they were noted: t3_update / t4_update)
@@ -1663,7 +1710,7 @@ void t2_frame_begins()
         put_replay_random(g_t2_random_row);
         g_t2_random_row = SIZE_MAX;
     }
-    note_random(kT2Random);
+    note_random(g_game == Game::kThug1 ? kT1Random : kT2Random);
     g_t2_random_tick = g_ticks;
 }
 void __fastcall t2_core_update(void* component, void* edx)
@@ -1689,14 +1736,25 @@ void __fastcall t2_walk_update(void* component, void* edx)
 // or a menu has the keyboard), then the script's step written over its control data as a pad would set it - the
 // buttons in the PS2 pad's two bytes (a bit clear while down), the sticks, a pressure for each pressure button - and
 // the device marked connected. The control data as the skater will read it kept for the row.
-void __fastcall t2_pull(void* device, void* edx, int unused)
+// (round T1TWIN: THUG1's port is THUG2's - its step 0x00581A20 the same states, the same control data)
+void pad_read_done(uintptr_t port)
 {
-    reinterpret_cast<T2PullFn>(kT2Pull)(device, edx, unused);
-    const auto port = reinterpret_cast<uintptr_t>(device);
     if (read<int>(port + kT2PortNumber) != 0) {
         return;
     }
     auto* data = reinterpret_cast<uint8_t*>(port + kT2ControlData);
+    if (g_game == Game::kThug1 && twin_thug1::on()) {
+        // (a twin session: the host's pad - twin_thug1.cpp)
+        if (twin_thug1::pad_polled(data)) {
+            *reinterpret_cast<uint8_t*>(port + kT2Usable) = 1;
+            *reinterpret_cast<uint8_t*>(port + kT2Connected) = 1;
+            *reinterpret_cast<uint8_t*>(port + kT2HeldDown) = (data[2] & data[3]) != 0xFF ? 1 : 0;
+        }
+        ++g_inputs;
+        std::memcpy(g_payload.data(), data, 0x20);
+        g_have_payload = true;
+        return;
+    }
     if (!g_script.empty() && (g_phase == Phase::kRecording || g_phase == Phase::kTail)) {
         const ScriptStep* step = g_phase == Phase::kRecording ? script_step_at(g_frame) : nullptr;
         ScriptStep neutral;
@@ -1731,6 +1789,16 @@ void __fastcall t2_pull(void* device, void* edx, int unused)
     std::memcpy(g_payload.data(), data, 0x20);
     g_have_payload = true;
 }
+void __fastcall t2_pull(void* device, void* edx, int unused)
+{
+    reinterpret_cast<T2PullFn>(kT2Pull)(device, edx, unused);
+    pad_read_done(reinterpret_cast<uintptr_t>(device));
+}
+void __fastcall t1_pull(void* device, void* edx, int unused)
+{
+    reinterpret_cast<T2PullFn>(kT1Pull)(device, edx, unused);
+    pad_read_done(reinterpret_cast<uintptr_t>(device));
+}
 void frame_end();
 // The main loop's pass (0x0044EEF0: the vblank counted, then the frame's work): the frame's end hooks first.
 void __cdecl t2_refresh()
@@ -1738,6 +1806,51 @@ void __cdecl t2_refresh()
     reinterpret_cast<VoidFn>(kT2Refresh)();
     *reinterpret_cast<uint8_t*>(kT2AppActive) = 1; // (behind the user's windows: the game runs on)
     frame_end();
+}
+
+// --- THUG1 (round T1TWIN) ---
+// The loop's pass ends (its frame length 0x00582AD0, the loop body's last call): the frame's end hooks.
+uintptr_t g_t1_skater = 0; // the local skater's object (id 0), found each pass
+int g_t1_updates = 0;               // object updates since the last status line
+std::vector<uintptr_t> g_t1_seen;   // (the status line: the first objects updated, their ids)
+void __cdecl t1_pass_end()
+{
+    reinterpret_cast<VoidFn>(kT1PassEnd)();
+    twin_thug1::pass_end();
+    frame_end();
+}
+// The loop's message pump (PartyMod's): then the window counted active - the game runs on behind other windows (the
+// loop sleeps while the byte is clear, and PartyMod clears it when its window loses the focus).
+void __cdecl t1_pump()
+{
+    reinterpret_cast<VoidFn>(kT1Pump)();
+    *reinterpret_cast<uint8_t*>(kT1AppActive) = 1;
+}
+// A composite object's update: the local skater's - not paused - begins the recorder's frame (the random streams
+// noted, put in a replay) and ends it (the row).
+void __fastcall t1_object_update(void* object, void* edx)
+{
+    const auto o = reinterpret_cast<uintptr_t>(object);
+    ++g_t1_updates;
+    if (read<uint32_t>(o + 0x14) < 0x100U && g_t1_seen.size() < 12 &&
+        std::find(g_t1_seen.begin(), g_t1_seen.end(), o) == g_t1_seen.end()) {
+        g_t1_seen.push_back(o);
+    }
+    // (the local skater: the object id 0 - the manager's lookup 0x0041FBB0 doesn't find it; its update does)
+    const bool skater = o != 0 && read<uint32_t>(o + kT1ObjectId) == 0U && (read<uint32_t>(o + kT1ObjectFlags) & 1U) == 0U;
+    if (skater) {
+        g_t1_skater = o;
+    }
+    if (skater) {
+        twin_thug1::skater_updating(o);
+        t2_frame_begins();
+    }
+    twin_thug1::object_update(o, true);
+    reinterpret_cast<ThisFn>(kT1ObjectUpdate)(object, edx);
+    twin_thug1::object_update(o, false);
+    if (skater) {
+        after_update(object);
+    }
 }
 
 // The window: the reference build's is full screen, topmost, and takes the foreground. Here: a 640 x 480 window, never
@@ -1814,6 +1927,19 @@ bool patch_bytes(uintptr_t at, const std::vector<uint8_t>& expected, const std::
     return write_code(at, to.data(), to.size());
 }
 
+struct ExeImage {
+    uintptr_t code = 0;
+    uintptr_t code_end = 0;
+};
+using Image = ExeImage;
+ExeImage exe_image()
+{
+    const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + static_cast<uintptr_t>(dos->e_lfanew));
+    return {base + nt->OptionalHeader.BaseOfCode, base + nt->OptionalHeader.BaseOfCode + nt->OptionalHeader.SizeOfCode};
+}
+
 bool install_thug2()
 {
     bool ok = true;
@@ -1867,6 +1993,32 @@ bool install_thug2()
     ok = redirect(kT2PullJump, 0xE9, kT2Pull, reinterpret_cast<const void*>(&t2_pull), "the pad read") && ok;
     ok = redirect(kT2RefreshCall, 0xE8, kT2Refresh, reinterpret_cast<const void*>(&t2_refresh), "the vblank count") && ok;
     return ok;
+}
+
+// (round T1TWIN) THUG1: PartyMod makes the window (SDL - partymod.ini [Graphics] Windowed / ResolutionX / ResolutionY:
+// the twin's launcher writes them into the copy's ini) - the recorder only keeps the game running unfocused.
+bool install_thug1()
+{
+    bool ok = true;
+    for (const uintptr_t call : kT1PullCalls) {
+        ok = redirect(call, 0xE8, kT1Pull, reinterpret_cast<const void*>(&t1_pull), "the port's step") && ok;
+    }
+    ok = redirect(kT1PassEndCall, 0xE8, kT1PassEnd, reinterpret_cast<const void*>(&t1_pass_end), "the pass's end") && ok;
+    ok = redirect(kT1PumpCall, 0xE8, kT1Pump, reinterpret_cast<const void*>(&t1_pump), "the message pump") && ok;
+    twin_thug1::set_pump(reinterpret_cast<twin_thug1::PumpFn>(kT1Pump));
+    // (every call of the object update: the object manager's pass and the few that update one object)
+    const Image img = exe_image();
+    int count = 0;
+    for (uintptr_t at = img.code; at + 5 <= img.code_end; ++at) {
+        if (*reinterpret_cast<const uint8_t*>(at) == 0xE8 &&
+            at + 5 + static_cast<uintptr_t>(read<int32_t>(at + 1)) == kT1ObjectUpdate) {
+            const auto rel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(&t1_object_update) - (at + 5));
+            write_code(at + 1, &rel, 4);
+            ++count;
+        }
+    }
+    logf("THUG1: %d calls of the object update hooked", count);
+    return ok && count > 0;
 }
 
 // THPS3's clock under the lock: the counter's start plus 1/60 s per frame end.
@@ -1996,6 +2148,27 @@ void start_level_now()
         g_fire_tick = g_ticks;
         return;
     }
+    if (g_game == Game::kThug1) {
+        // (round T1TWIN) SetGameType, SetCurrentGameType (0x004F7FB0), then THUG1's change_level script with
+        // level=<the level's load script> - as its level select runs it (the front end's menus closed by it)
+        const uintptr_t skate = read<uintptr_t>(kT1SkateModule);
+        const auto checksum = reinterpret_cast<ChecksumFn>(kT1Checksum);
+        *reinterpret_cast<uint32_t*>(skate + kT1GameTypeOffset) = checksum(g_options.game_type.c_str());
+        reinterpret_cast<ThisFn>(kT1SetCurrentGameType)(reinterpret_cast<void*>(skate), nullptr);
+        auto* params = reinterpret_cast<uint32_t*>(reinterpret_cast<void*(__cdecl*)(int)>(kT1Alloc)(4));
+        *params = 0; // (the structure's constructor 0x00430620: no first component)
+        using AddFn = void(__fastcall*)(void* self, void* edx, const char* name, uint32_t value);
+        reinterpret_cast<AddFn>(kT1AddChecksum)(params, nullptr, "level", checksum(g_options.level.c_str()));
+        using RunFn = void(__cdecl*)(const char*, void*, void*, int);
+        reinterpret_cast<RunFn>(kT1RunScript)("change_level", params, nullptr, 0);
+        reinterpret_cast<ThisFn>(kT1ClearStruct)(params, nullptr);
+        reinterpret_cast<void(__cdecl*)(void*)>(kT1Free)(params);
+        logf("THUG1: SetGameType %s, SetCurrentGameType, change_level level=%s run", g_options.game_type.c_str(),
+             g_options.level.c_str());
+        g_started_level = true;
+        g_fire_tick = g_ticks;
+        return;
+    }
     if (g_game == Game::kThps3) {
         const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
         const auto checksum = reinterpret_cast<ChecksumFn>(kT3Checksum);
@@ -2023,7 +2196,26 @@ void start_level_now()
 void frame_end()
 {
     ++g_ticks;
-    if (g_ticks % 120 == 0 && g_game == Game::kThug2) {
+    if (g_ticks % 120 == 0 && g_game == Game::kThug1) {
+        const auto o = g_t1_skater;
+        logf("status tick %d: %d skater updates, %d pad reads, phase %d, skater 0x%08X id %u pos %.1f %.1f %.1f vel? %.2f "
+             "%.2f %.2f level 0x%08x",
+             g_ticks, g_updates, g_inputs, static_cast<int>(g_phase), static_cast<unsigned>(o), read<uint32_t>(o + 0x14),
+             static_cast<double>(read<float>(o + 0x40)), static_cast<double>(read<float>(o + 0x44)),
+             static_cast<double>(read<float>(o + 0x48)), static_cast<double>(read<float>(o + 0xA0)),
+             static_cast<double>(read<float>(o + 0xA4)), static_cast<double>(read<float>(o + 0xA8)),
+             read<uint32_t>(read<uintptr_t>(kT1SkateModule) + kT1LevelOffset));
+        std::string seen;
+        for (const uintptr_t object : g_t1_seen) {
+            char text[48];
+            std::snprintf(text, sizeof(text), " %08X:%08X", static_cast<unsigned>(object), read<uint32_t>(object + 0x14));
+            seen += text;
+        }
+        logf("  %d object updates; objects%s; manager 0x%08X", g_t1_updates, seen.c_str(),
+             static_cast<unsigned>(read<uintptr_t>(kT1ObjectManager)));
+        g_t1_updates = 0;
+        g_t1_seen.clear();
+    } else if (g_ticks % 120 == 0 && g_game == Game::kThug2) {
         const uintptr_t object = read<uintptr_t>(reinterpret_cast<uintptr_t>(g_skater) + 0x0C);
         logf("status tick %d: %d skater updates, %d pad reads, phase %d, skater %p pos %.1f %.1f %.1f", g_ticks,
              g_updates, g_inputs, static_cast<int>(g_phase), g_skater,
@@ -2046,9 +2238,11 @@ void frame_end()
     }
     place_window();
     // the level, straight from the front end
-    // (THUG2: the front end is up once its skater updates - the skate shop's - then start_delay frames on)
-    const uintptr_t skate = g_game == Game::kThug2 ? (g_updates > 0 ? 1U : 0U)
-                                                   : read<uintptr_t>(g_game == Game::kThps3 ? kT3SkateModule : kT4SkateModule);
+    // (THUG2: the front end is up once its skater updates - the skate shop's - then start_delay frames on; THUG1: once its
+    // skate module has a level - the front end's)
+    const uintptr_t skate = g_game == Game::kThug2   ? (g_updates > 0 ? 1U : 0U)
+                            : g_game == Game::kThug1 ? (read<uint32_t>(read<uintptr_t>(kT1SkateModule) + kT1LevelOffset) != 0U ? 1U : 0U)
+                                                     : read<uintptr_t>(g_game == Game::kThps3 ? kT3SkateModule : kT4SkateModule);
     if (!g_started_level && !g_options.level.empty()) {
         if (skate != 0 && g_skate_seen_tick < 0) {
             g_skate_seen_tick = g_ticks;
@@ -2085,7 +2279,9 @@ void frame_end()
     }
     // (THUG2 needs no lock: its main loop counts one vblank a pass and its skater's frame is the slow-motion factor x
     // 1/60 s whatever the real time - only paced, so the window isn't run at the monitor's rate)
-    if (g_game == Game::kThug2) {
+    if (g_game == Game::kThug1) {
+        // (its loop paces itself - kT1PullCalls' comment)
+    } else if (g_game == Game::kThug2) {
         if (g_options.lock_60) {
             pace_60();
         }
@@ -2238,14 +2434,19 @@ void install()
     } else if (read<uintptr_t>(kT2UpdateSlot) == kT2Update && read_bytes(kT2RefreshCall, &op, 1) && op == 0xE8 &&
                kT2RefreshCall + 5 + static_cast<uintptr_t>(read<int32_t>(kT2RefreshCall + 1)) == kT2Refresh) {
         g_game = Game::kThug2;
+    } else if (read_bytes(kT1PullCalls[0], &op, 1) && op == 0xE8 &&
+               kT1PullCalls[0] + 5 + static_cast<uintptr_t>(read<int32_t>(kT1PullCalls[0] + 1)) == kT1Pull &&
+               read<uint32_t>(0x00403405) == 0x12B9B0A1) {
+        g_game = Game::kThug1; // (the port step's call, and Rnd's seed 0x00403400 with its mul word)
     }
     if (g_game == Game::kNone) {
-        logf("not THPS3.exe, THPS4.exe or THUG2's reference build as known (the skater update differs): nothing patched");
+        logf("not THPS3.exe, THPS4.exe, THUG2's reference build or THUG1's PartyMod build as known (the skater update differs): nothing patched");
         return;
     }
     logf("game: %s", game_name());
     if (!load_field_list(g_game == Game::kThps3   ? "thps3.fields"
                          : g_game == Game::kThug2 ? "thug2.fields"
+                         : g_game == Game::kThug1 ? "thug1.fields"
                                                   : "thps4.fields")) {
         return;
     }
@@ -2266,6 +2467,13 @@ void install()
     }
     if (g_game == Game::kThug2) {
         ok = install_thug2();
+    } else if (g_game == Game::kThug1) {
+        ok = install_thug1();
+        std::array<char, 1024> env{};
+        const std::string ini = GetEnvironmentVariableA("PHYSREC_INI", env.data(), static_cast<DWORD>(env.size())) > 0
+                                    ? std::string(env.data())
+                                    : g_dll_dir + "\\physrec.ini";
+        twin_thug1::install(ini, g_options.out_dir, &logf);
     } else if (g_game == Game::kThps3) {
         ok = ok && redirect(kT3UpdateCall, 0xE8, kT3Update, reinterpret_cast<const void*>(&t3_update), "skater update");
         ok = ok && redirect(kT3InputCall, 0xE8, kT3Input, reinterpret_cast<const void*>(&t3_input), "skater input");
@@ -2296,8 +2504,49 @@ void install()
 
 } // namespace
 
+// (round T1TWIN) the game's faults logged - the first few first-chance access violations and the like (the game may
+// handle some itself), with the stack's words that point into the exe or this DLL - and the process's end.
+LONG CALLBACK fault_logger(EXCEPTION_POINTERS* info)
+{
+    static int logged = 0;
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if ((code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_STACK_OVERFLOW &&
+         code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != 0xC0000409U) ||
+        logged >= 8) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    ++logged;
+    const CONTEXT* c = info->ContextRecord;
+    logf("FAULT 0x%08lX at 0x%08lX (address 0x%08lX) eax %08lX ebx %08lX ecx %08lX edx %08lX esi %08lX edi %08lX esp %08lX",
+         code, c->Eip,
+         info->ExceptionRecord->NumberParameters > 1 ? static_cast<unsigned long>(info->ExceptionRecord->ExceptionInformation[1]) : 0UL,
+         c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Esp);
+    std::string stack = "  stack:";
+    for (int i = 0, found = 0; i < 512 && found < 16; ++i) {
+        const auto word = read<uint32_t>(c->Esp + static_cast<uint32_t>(i) * 4U);
+        HMODULE module = nullptr;
+        if (word > 0x10000 && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                                 reinterpret_cast<LPCSTR>(static_cast<uintptr_t>(word)), &module)) {
+            std::array<char, MAX_PATH> name{};
+            GetModuleFileNameA(module, name.data(), static_cast<DWORD>(name.size()));
+            const char* base = std::strrchr(name.data(), '\\');
+            char text[96];
+            std::snprintf(text, sizeof(text), " %s+%X", base != nullptr ? base + 1 : name.data(),
+                          static_cast<unsigned>(word - reinterpret_cast<uintptr_t>(module)));
+            stack += text;
+            ++found;
+        }
+    }
+    logf("%s", stack.c_str());
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID /*reserved*/)
 {
+    if (reason == DLL_PROCESS_DETACH) {
+        logf("the process ends (tick %d)", g_ticks);
+        return TRUE;
+    }
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(instance);
         std::array<char, MAX_PATH> path{};
@@ -2305,6 +2554,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID /*reserved*/)
         g_dll_dir = path.data();
         g_dll_dir.resize(g_dll_dir.find_last_of("\\/"));
         read_options();
+        AddVectoredExceptionHandler(0, fault_logger);
         install();
     }
     return TRUE;

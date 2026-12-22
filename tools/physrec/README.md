@@ -188,3 +188,50 @@ Ours' header says the `game_type` it ran in (`freeskate` / `career`); when the r
 line ends with a NOTE - a level's scripts differ between the two (objects created, moving, killed), so such a run can
 part where the physics doesn't differ: replay a run in its own mode (leave `physrec_mode` empty).
 Exit code 0 when everything is within tolerance, 1 when not, 2 when the files can't be compared.
+
+## Twin sessions: the original THUG1 and our game side by side
+
+The recorder has a THUG1 target too (THUG1's PartyMod build, `THUGPM.exe`, found by its code; addresses in
+recorder/physrec_hook.cpp and recorder/twin_thug1.cpp, the members it reads in recorder/thug1.fields). A twin session
+runs the original THUG1 and our game at the same time, in real time, from one pad:
+
+```
+node tools/game/twin.ts [--game <our game folder>] [--thug1 <THUG1 copy>] [--thug1-source <THUG1 install>\Game]
+     [--level nj] [--thug1-level load_nj] [--career] [--seed N] [--rng keyed|frame|epoch|off] [--record <pads>]
+     [--replay <pads>] [--calls a,b,...] [--size 1280x720] [--thug1-sound]
+```
+
+The THUG1 copy (default `C:\Games\THUG1-twin`, made once from `--thug1-source`; the install itself is never written)
+gets a windowed partymod.ini and `physrec-twin.ini`; the injector starts it with the recorder, our game starts with
+`-twin`. Play in our window: THUG1 gets our pad (its own devices only while its window has the focus, in menus).
+
+- **One pad, frame by frame.** Shared memory `Local\thug-twin-<session>` (src/devtools/twin_channel.h - the contract
+  both sides build from). A *sim frame* is a pass in which the local skater updated in a level that isn't a front-end
+  one; consecutive sim frames make an *epoch*. Our game writes the pad of each sim frame into a ring; THUG1 takes
+  frame k's pad before its own frame k and waits for it while our game is in that level (lockstep - a pause or a hitch
+  in either holds the other). Our game holds its loop while THUG1 is behind. A load, a level change or a gap starts a
+  new epoch: both meet at a barrier and start frame 0 together (the resync).
+- **Random numbers** (`--rng`, default `keyed`): every draw in a sim frame comes from its consumer's own stream - the
+  running script and the object it runs on (a ped, a car), or with no script the object updating - seeded the same in
+  both games at the epoch's start. An extra or missing draw anywhere (a particle, a sound, engine code the other game
+  doesn't have) then moves only that consumer's numbers; the peds' n-th choice is the same in both games, whichever
+  frame it comes on. `frame` seeds one shared stream each frame, `epoch` once an epoch, `off` leaves the games' own.
+- **Traces**, one line format from both (`twin-ours.trace` beside our exe, `twin-thug1.trace` in the copy's `twin`
+  folder): `E` an epoch (its shared number, synced or alone, the level), `F` a frame (the skater's position, the
+  buttons, the draws), `S` a script started (name, object, parameters), `C` a script command of the traced list (the
+  goal manager's, text and HUD ones - kDefaultCalls; `--calls` another), `D` a random draw (consumer, limit, value),
+  `N` a name (ours: the names its debug table knows).
+- `--record` writes the pads of every sim frame (`P <epoch> <frame> <21 bytes hex>`); `--replay` feeds them back into
+  both games, frame by frame, instead of the controller.
+
+```
+node tools/physrec/twin_compare.ts <twin-thug1.trace> <twin-ours.trace> [--names <file or folder>,...] [--window 2]
+     [--params] [--ignore regex] [--max N] [--json out.json]
+```
+
+Matches the epochs by their shared number, then per epoch: the frames each ran, the script starts and commands only
+one game made (within `--window` frames; `--params` compares their parameters too), on which frames the pads
+differed, how far apart the skaters got (context - drift is expected), and per random consumer its first draw that
+differs or how many each drew. `--names` names checksums from the words of the files given (the ported career's
+scripts: `<game>\thug2-decomp-thug1`). Exit code 0 when nothing differs, 1 when something does, 2 when the traces
+can't be compared.
