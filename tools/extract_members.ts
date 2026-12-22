@@ -33,6 +33,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
+import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -296,9 +297,7 @@ export function objectHandlers(exe: Exe): [string, number][] {
 function scriptNames(thug2: string): Map<number, string> {
     const out = new Map<number, string>();
     const pre = path.join(thug2, "Data", "pre");
-    if (!fs.existsSync(pre)) return out;
-    for (const file of fs.readdirSync(pre).sort()) {
-        if (!file.toLowerCase().endsWith(".prx")) continue;
+    for (const file of archivesIn(pre, ".prx")) {
         for (const [, data] of prx.entries(path.join(pre, file), (n) => n.toLowerCase().endsWith(".qb"))) {
             // (0x2B {u32 checksum, name\0} entries at the end of each file)
             for (let at = data.indexOf(0x2b); at >= 0 && at + 6 <= data.length; at = data.indexOf(0x2b, at + 1)) {

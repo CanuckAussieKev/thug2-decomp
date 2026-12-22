@@ -42,6 +42,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isUnpacked } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { clearAutomationFiles, launchExeOrError, resolveGameFolder, runningGames } from "./edit_level.ts";
 import { ensureWorkspaceMuted, isWorkspace, setIniValue } from "./workspace_ini.ts";
@@ -301,20 +302,19 @@ export function iniValue(text: string, section: string, key: string): string {
 }
 
 // The scripts a game folder runs: "ts" when [features] ts_scripts is set (not 0) and the folder is unpacked, "qb" when
-// neither, "mismatch" otherwise (the game refuses to start: src/script_qb/ts_bridge.cpp check_folder_matches).
+// it isn't set (packed or unpacked: QB mode reads an unpacked folder's loose .qb), "mismatch" when it is set on a packed
+// folder (the game refuses to start: src/script_qb/ts_bridge.cpp check_folder_matches).
 export function scriptsMode(iniText: string, unpacked: boolean): "qb" | "ts" | "mismatch" {
     const value = iniValue(iniText, "features", "ts_scripts");
     const ts = value !== "" && value !== "0";
-    if (ts !== unpacked) return "mismatch";
-    return ts ? "ts" : "qb";
+    if (!ts) return "qb";
+    return unpacked ? "ts" : "mismatch";
 }
 
+// (unpacked: by what the unpack makes in the game's own folders - core archive_files isUnpacked -, never the backup)
 export function folderScriptsMode(game: string): "qb" | "ts" | "mismatch" {
     const ini = path.join(game, "thug2-decomp.ini");
-    const unpacked =
-        fs.existsSync(path.join(game, "thug2-decomp-backup", "unpacked.json")) &&
-        !fs.existsSync(path.join(game, "Data", "pre", "qb_scripts.prx"));
-    return scriptsMode(fs.existsSync(ini) ? fs.readFileSync(ini, "utf8") : "", unpacked);
+    return scriptsMode(fs.existsSync(ini) ? fs.readFileSync(ini, "utf8") : "", isUnpacked(game));
 }
 
 export function referenceDemos(folder = REFERENCE_FOLDER): string[] {
@@ -365,7 +365,7 @@ async function main(): Promise<number> {
     if (values.scripts !== undefined && values.scripts !== mode)
         exitWith(
             `${game} runs ${mode === "mismatch" ? "neither (its ini and folder disagree)" : `${mode} scripts`}, not ${values.scripts} - ` +
-                "switch it: node tools/qbjs/unpack_game.ts --game <folder> (ts; [features] ts_scripts=1) or --restore (qb; ts_scripts=0)",
+                "switch it: [features] ts_scripts=1 (ts - an unpacked folder: node tools/qbjs/unpack_game.ts --game <folder>) or ts_scripts=0 (qb, packed or unpacked)",
         );
     const iniPath = path.join(game, "thug2-decomp.ini");
     const overridden = settingsOverridden(fs.existsSync(iniPath) ? fs.readFileSync(iniPath, "utf8") : "");

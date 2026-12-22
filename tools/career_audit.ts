@@ -14,7 +14,7 @@
 //   skater scripts installed over THUG2's by name), its HUD profile's scripts (career_hud.h: the THUG2 script
 //   runs the profile's), its levels' .qb and <level>_career.qb (the staging folder's), and its physics profile
 //   (career_physics.h: the source game's physics.qb values).
-// Packed files are read from the game folder or, after tools/qbjs/unpack_game.ts, from its thug2-decomp-backup.
+// The archives are read either way they are there (core archive_files: an unpacked game's by the lists in Data\\pre).
 //
 // Then every global (script or data) the source game defines (the converter's staged copy of its data\scripts,
 // careers/<trick_set.scripts>) is classed by what answers to its name in the career:
@@ -52,6 +52,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { archiveExists } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
@@ -69,7 +70,6 @@ const print = (line: string): void => {
 
 export const DEFAULT_GAME = "C:\\Games\\THUG2\\Game";
 const ROOT = path.join(import.meta.dirname, "..");
-const BACKUP = "thug2-decomp-backup";
 
 export type Kind = "script" | "data";
 export interface Global {
@@ -96,24 +96,20 @@ export interface Row {
 
 // --- reading ---------------------------------------------------------------------------------------------------------
 
-// `rel` in the game folder, else in its backup (tools/qbjs/unpack_game.ts moves packed files there).
+// `rel` in the game folder (an archive either way it is there - its file, or the list an unpack left in its place:
+// core archive_files; prx.entries reads it either way).
 function locate(game: string, rel: string): string | undefined {
-    for (const base of [game, path.join(game, BACKUP)]) {
-        const p = path.join(base, rel);
-        if (fs.existsSync(p)) return p;
-    }
-    return undefined;
+    const p = path.join(game, rel);
+    return fs.existsSync(p) || archiveExists(p) ? p : undefined;
 }
 
-// Every .qb under `rel` in the game folder and its backup, by its path under `rel` (the game folder's first).
+// Every .qb under `rel` in the game folder, by its path under `rel`.
 function qbFiles(game: string, rel: string): Map<string, string> {
     const out = new Map<string, string>();
-    for (const base of [game, path.join(game, BACKUP)]) {
-        const dir = path.join(base, rel);
-        for (const p of walk(dir)) {
-            const key = path.relative(dir, p).toLowerCase().replaceAll("/", "\\");
-            if (!out.has(key)) out.set(key, p);
-        }
+    const dir = path.join(game, rel);
+    for (const p of walk(dir)) {
+        const key = path.relative(dir, p).toLowerCase().replaceAll("/", "\\");
+        if (!out.has(key)) out.set(key, p);
     }
     return out;
 }
@@ -220,7 +216,7 @@ export function readGlobals(
 // `base` gets the names THUG2's own scripts define.
 export function thug2Namespace(game: string, names: Map<number, string>, base: Set<number>): Map<number, Global> {
     const prxPath = locate(game, path.join("Data", "pre", "qb_scripts.prx"));
-    if (!prxPath) exitWith(`no Data\\pre\\qb_scripts.prx in ${game} or its ${BACKUP}`);
+    if (!prxPath) exitWith(`no Data\\pre\\qb_scripts.prx in ${game}`);
     const byFile = new Map<string, Map<number, Global>>();
     for (const [name, data] of prx.entries(prxPath, (n) => n.toLowerCase().endsWith(".qb"))) {
         const globals = readGlobals(data, name, true, names);

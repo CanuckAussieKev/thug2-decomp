@@ -19,8 +19,14 @@ form, the layout record and the proof over every game file: thug2-level-converte
 a `.qb`, `make_menu_level.ts`, a converter: whichever side changed since the `.ts` was made is the one the other is made
 from (a `.qb` changed: its `.ts` made again; a `.ts` or `.json` edited: its `.qb` compiled, and the `.ts` made again
 from it; both: an error naming the file, nothing written; a `.qb` with no `.ts`: made; a `.ts` with no `.qb`:
-compiled). The manifest records what to tell it by - `qb` (the `.qb`'s hash on disk), `made` (a hash of the `.ts` and
-`.json` as made), `langs` (each language copy's hash) - core's README "Keeping a folder's .qb and .ts in step".
+compiled; a cutscene's `.ts` edited: compiled back into its `.cut`; a token's text edited by hand in
+`Data\lang\<language>.json`: the `.qb` - English - and the language copies using it made again with the new text). The
+manifest records what to tell it by - `qb` (the `.qb`'s hash on disk), `made` (a hash of the `.ts` and `.json` as
+made), `langs` (each language copy's hash) - and `Data\lang\synced.json` what the last whole sync saw of the tables -
+core's README "Keeping a folder's .qb and .ts in step". Every tool that writes scripts into an unpacked game does this
+itself for the folder it wrote: a converter when its convert is done (core `staging.ts finish`), `make_menu_level.ts`
+for the overlay, the pipeline's other overlay writers, Anteara Mod's install, the retail export and the level editor's
+Import Level (the converter, then make_menu_level) - on a packed game nothing changes.
 
 `node tools/qbjs/compile_ts.ts INPUT.ts OUTPUT.js` makes the JavaScript the embedded runtime loads: types stripped,
 the `"qb"` import read from `scripting/qb_ts.js` (`globalThis.qbTs`), which maps every form below onto the exact value
@@ -158,8 +164,15 @@ script changes (a copy edited by hand is an error), so both engines show the sam
 `unpack_game.ts --check` keeps every archive in its folder, `Data\pre\<archive>\` (its `.qb` and their `.ts`; the
 script check runs each version of a file). `--restore` puts everything back (its record:
 `thug2-decomp-backup\unpacked.json`, the `.ts`, `.json` and lists it made among them; restore -> the folder as it was);
-`--refresh` puts back and unpacks again (a new emitter or layout); after `make_menu_level.ts` or a converter rewrote an
-overlay, `sync_scripts.ts` is enough (until then TypeScript mode logs that file's `.ts` as not made from its `.qb`).
+`--refresh` puts back and unpacks again (a new emitter or layout); `make_menu_level.ts` and the converters keep what they
+write in step themselves (a hand edit needs `sync_scripts.ts`; until then TypeScript mode logs that file's `.ts` as not
+made from its `.qb`).
+
+Every tool reads an unpacked game as it reads a packed one: an archive by its file, or - soft-deleted - by its list
+(core `archive_files.ts`; `prx.entries` / `prx.find` and `findArchive` / `archivesIn` / `archiveAt` read either way),
+and nothing but `unpack_game.ts --restore` / `--refresh` (and the installer's uninstall, which runs them) ever looks in
+the backup. `tools/archive_reads.test.ts` holds every repository the decomp installs and its own tools to that: code
+that opens an archive's file itself, finds one by its file alone or reads the backup fails it.
 
 - **Languages** (`thug2-level-converter-core's level_port/qbts/localize.ts`): one set of scripts for every language, its text as tokens -
   `tr("bo_scripts.smash_5_tea_barrels")` - with each language's text in its table, English's too: `Data\lang\en.json`,
