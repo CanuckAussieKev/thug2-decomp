@@ -1,17 +1,21 @@
-// NOT ORIGINAL - a game folder without archives or .qb files: the game run from loose files and TypeScript
-// ([features] ts_scripts=1, docs/qb-ts.md "Unpacked"). Every archive in Data\pre (.prx, the French and German .prf /
-// .prd and their patches .ppf / .ppd) and every .qb (Data's, the data overlay's, the ported levels' overlays) is moved
-// to <game>\thug2-decomp-backup at the same path; each .qb becomes a .ts: its TypeScript (emit_ts.ts), which the game
-// runs as it loads the file (src/script_qb/ts_bridge.cpp load_standalone), and a .json beside it: its globals
-// (emit_data.ts, qb_data.ts - read by the game straight into its cells); and every file of the archives goes loose
-// where its name says in Data (Data\levels\bo\BO.scn.xbx, Data\levels\bo\BO_scripts.ts...), the archive's copy over a
-// loose one that differs (that one backed up too) - the game loads no archive and reads it all loose. The French and
-// German archives aren't unpacked: their scripts are the English ones with other text, so the scripts' text becomes
-// tokens with a table per language - Data\lang\en.json, fr.json, de.json (localize.ts). --check keeps every archive in
-// its folder, its text in the scripts - the script check runs each version of a file. The .ts's last line -
-// `// qb-file {...}` - is its manifest: the file's source name, the hash of the .qb it was made from, how many globals
-// and scripts' trigger data its .json holds and the file's checksum names. A script's trigger data - what it does when
-// a node's TriggerScript runs it: its gaps, kills, teleports... - is declared in the .json too (trigger_data.ts): the
+// NOT ORIGINAL - a game folder run from loose files, its .qb scripts and their TypeScript side by side: [features]
+// ts_scripts= picks the engine - 0 the .qb files, 1 their .ts - on the same folder (docs/qb-ts.md "Unpacked"). Every
+// .qb (Data's, the data overlay's, the ported levels' overlays) stays where it is and gets a .ts beside it: its
+// TypeScript (emit_ts.ts), which the game runs as it loads the file in TypeScript mode (src/script_qb/ts_bridge.cpp
+// load_standalone), and a .json: its globals (emit_data.ts, qb_data.ts - read by the game straight into its cells).
+// Every file of the archives in Data\pre goes loose where its name says in Data (Data\levels\bo\BO.scn.xbx,
+// Data\levels\bo\BO_scripts.qb and .ts...), the archive's copy over a loose one that differs (that one to the backup).
+// An archive whose every file is then loose as it has it is soft-deleted: moved to <game>\thug2-decomp-backup at the
+// same path, where nothing loads or reads it - it is there only for --restore -, and a list of what it held left in
+// Data\pre (<archive>.files.json: archiveFileList); one that isn't wholly redundant stays in Data\pre (logged, with
+// why). The French and German archives (.prf / .prd, their patches .ppf / .ppd) aren't unpacked: their scripts are the
+// English ones with other text, so the scripts' text becomes tokens with a table per language - Data\lang\en.json,
+// fr.json, de.json (localize.ts) - and every other file is English's; such an archive is redundant when that holds for
+// all of it. --check keeps every archive in its folder (Data\pre\<archive>\), its text in the scripts - the script
+// check runs each version of a file. The .ts's last line - `// qb-file {...}` - is its manifest: the file's source
+// name, the hash of the .qb it was made from (the game checks it against the .qb beside it), how many globals and
+// scripts' trigger data its .json holds and the file's checksum names. A script's trigger data - what it does when a
+// node's TriggerScript runs it: its gaps, kills, teleports... - is declared in the .json too (trigger_data.ts): the
 // engine reads that, never script code. A cutscene's own script file (an asset of its .cut, loaded from memory as
 // "<checksum of its name>.qb") becomes "<that checksum>.ts" at its folder's root (Data, an overlay) - cutsceneScript.
 //
@@ -24,8 +28,8 @@
 //              dictionaries and the character models' (rt_characters) (tools/pbr_maps/pbr_maps.ts), recorded with the made
 //              files so --restore removes them; none (the default) makes none
 //
-// A .qb that doesn't translate is an error (listed; the exit code 1): the game reads no .qb - that file isn't loaded. <game>\thug2-decomp-backup\
-// unpacked.json lists what was moved and made, for --restore.
+// A .qb that doesn't translate is an error (listed; the exit code 1): TypeScript mode won't load that file.
+// <game>\thug2-decomp-backup\unpacked.json lists what was moved and made, for --restore (and the archives kept).
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -45,7 +49,13 @@ import { make as makeSurfaceMaps } from "../pbr_maps/pbr_maps.ts";
 import { gameRoot, gameTriggerData, scriptBytes } from "./game_scripts.ts";
 
 const BACKUP = "thug2-decomp-backup";
-type Record = { moved: string[]; made: string[]; folders: string[] };
+type Record = {
+    moved: string[];
+    made: string[];
+    folders: string[];
+    dirs?: string[]; // (the folders the made files needed that weren't there: removed by --restore once empty)
+    kept?: { archive: string; why: string }[];
+};
 
 const walk = (path: string): string[] =>
     !existsSync(path)
@@ -194,12 +204,42 @@ export function restore(game: string): { moved: number; removed: number } {
             moved++;
         }
     }
+    // (the folders the unpack made, deepest first, when nothing else is in them)
+    for (const dir of [...(record.dirs ?? [])].sort((a, b) => b.length - a.length)) {
+        const path = join(root, dir);
+        if (existsSync(path) && readdirSync(path).length === 0) rmSync(path, { recursive: true });
+    }
     rmSync(join(root, BACKUP), { recursive: true, force: true });
     return { moved, removed: record.made.length + record.folders.length };
 }
 
 // The surface maps' generator (--pbr-maps): none or the classical one.
 export type PbrMaps = { generator: "none" | "classical" };
+
+// The list of what an archive held, written beside where it was: Data\pre\<archive file name>.files.json
+// ("qb_scripts.prx.files.json") - for the tools that enumerate an archive once it's gone (archiveFileList).
+export const FILE_LIST_SUFFIX = ".files.json";
+export type ArchiveFileList = {
+    format: "archive-files 1";
+    archive: string; // its file name in Data\pre ("qb_scripts.prx")
+    language: string; // "en", or the localised archive's ("fr", "de")
+    patch: boolean; // a patch (.ppf / .ppd) for the English archive: its files are the patched archive's
+    // (a localised archive's scripts are the English ones with its text: Data\lang\<language>.json - localize.ts)
+    scripts: string | null;
+    files: { name: string; size: number }[]; // in the archive's order; each at Data\<name>
+};
+
+// An archive's list (the archive soft-deleted by an unpack): null when there is none.
+export function archiveFileList(game: string, archive: string): ArchiveFileList | null {
+    const path = join(gameRoot(game), "Data", "pre", `${archive}${FILE_LIST_SUFFIX}`);
+    return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as ArchiveFileList) : null;
+}
+
+// Whether the folder is unpacked - by what the unpack makes in the game's own folders (the boot scripts' .ts), never
+// by the backup: nothing reads that but --restore.
+export function isUnpacked(game: string): boolean {
+    return existsSync(join(gameRoot(game), "Data", "scripts", "game", "levels.ts"));
+}
 
 export function unpack(
     game: string,
@@ -208,12 +248,9 @@ export function unpack(
 ): { record: Record; failed: string[]; different: string[] } {
     const root = gameRoot(game);
     if (readRecord(root)) throw Error(`${root}: already unpacked (--refresh to do it again, --restore to put it back)`);
-    // (unpacked with its record gone - the backup folder moved away: the boot scripts' archive missing, its .ts there -
-    // unpacking again would take the made files for originals)
-    if (
-        !existsSync(join(root, "Data", "pre", "qb_scripts.prx")) &&
-        existsSync(join(root, "Data", "scripts", "game", "levels.ts"))
-    )
+    // (unpacked with its record gone - the backup folder moved away: unpacking again would take the made files for
+    // originals)
+    if (isUnpacked(root))
         throw Error(
             `${root}: already unpacked, without ${BACKUP}\\unpacked.json (moved away?) - put that folder back first`,
         );
@@ -243,102 +280,151 @@ export function unpack(
         renameSync(path, backup(path));
         record.moved.push(rel(path));
     };
+    const dirs: string[] = [];
     const make = (path: string, data: string | Buffer) => {
+        for (let dir = dirname(path); !existsSync(dir); dir = dirname(dir)) dirs.push(rel(dir));
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, data);
         record.made.push(rel(path));
     };
+    record.dirs = dirs;
     const save = () => writeFileSync(join(root, BACKUP, "unpacked.json"), `${JSON.stringify(record, null, 1)}\n`);
     mkdirSync(join(root, BACKUP), { recursive: true });
     save(); // (first: a stopped run can still be put back)
 
-    // The archives: moved, then unpacked into their folders from the backup.
+    // The archives, read where they are (moved only at the end, and only those wholly redundant by then).
     const pre = join(root, "Data", "pre");
     const archives = existsSync(pre)
         ? readdirSync(pre).filter((name) => /\.(prx|pre|prf|prd|ppf|ppd)$/i.test(name))
         : [];
-    for (const name of archives) move(join(pre, name));
-    const backedUp = (name: string) => join(root, BACKUP, "Data", "pre", name);
     const lower = new Map(archives.map((name) => [name.toLowerCase(), name]));
+    const stemOf = (name: string) => name.replace(/\.[^.]+$/, "");
+    const englishOf = (name: string) =>
+        lower.get(`${stemOf(name)}.prx`.toLowerCase()) ?? lower.get(`${stemOf(name)}.pre`.toLowerCase());
     // The French and German archives (complete, or a patch for the English one): their scripts by archive and name -
-    // the text tables are made from them (localize.ts). They aren't unpacked: the rest of their files are English's,
-    // and the English scripts with a language's table are that language's.
+    // the text tables are made from them (localize.ts). Their other files are English's, and the English scripts with
+    // a language's table are that language's (checked below, before one is moved).
     const LANGUAGES: { [kind: string]: string } = { ".prf": "fr", ".ppf": "fr", ".prd": "de", ".ppd": "de" };
     const localized = new Map<string, { [language: string]: Buffer }>(); // ("<archive stem>|<name>", lower case)
-    for (const name of archives) {
+    const languageArchive = (name: string): Buffer | null => {
         const kind = name.slice(-4).toLowerCase();
-        const language = LANGUAGES[kind];
+        if (kind === ".prf" || kind === ".prd") return readFileSync(join(pre, name));
+        // (a patch: used only when there's no complete localised archive - as the game does)
+        const english = englishOf(name);
+        if (lower.has(`${stemOf(name)}${kind === ".ppf" ? ".prf" : ".prd"}`.toLowerCase()) || !english) return null;
+        return applyPatch(readFileSync(join(pre, english)), readFileSync(join(pre, name)));
+    };
+    for (const name of archives) {
+        const language = LANGUAGES[name.slice(-4).toLowerCase()];
         if (!language) continue;
-        const stem = name.replace(/\.[^.]+$/, "");
-        let bytes: Buffer;
-        if (kind === ".prf" || kind === ".prd") bytes = readFileSync(backedUp(name));
-        else {
-            // (a patch: used only when there's no complete localised archive)
-            const english = lower.get(`${stem}.prx`.toLowerCase());
-            if (lower.has(`${stem}${kind === ".ppf" ? ".prf" : ".prd"}`.toLowerCase()) || !english) continue;
-            bytes = applyPatch(readFileSync(backedUp(english)), readFileSync(backedUp(name)));
-        }
+        const bytes = languageArchive(name);
+        if (!bytes) continue;
         for (const entry of prx.readArchive(bytes).entries) {
             if (!/\.qb$/i.test(entry.name)) continue;
-            const key = `${stem}|${entry.name}`.toLowerCase();
+            const key = `${stemOf(name)}|${entry.name}`.toLowerCase();
             localized.set(key, { ...localized.get(key), [language]: prx.entryData(entry) });
         }
     }
     const localizer = new Localizer();
     const archiveScripts = new Set<string>(); // (the archives' scripts' names, lower case)
-    const unpackInto = (bytes: Buffer, folder: string, stem: string) => {
-        record.folders.push(rel(folder));
-        for (const entry of prx.readArchive(bytes).entries) {
-            const data = prx.entryData(entry);
-            const path = join(folder, ...entry.name.split(/[\\/]/));
-            if (/\.qb$/i.test(entry.name)) {
-                const source = `Data\\${entry.name.replace(/\//g, "\\").toLowerCase()}`;
-                const languages = check ? undefined : localized.get(`${stem}|${entry.name}`.toLowerCase());
-                const localize = (ir: ModuleIR) => {
-                    const versions = Object.entries(languages ?? {}).map(([language, version]) => [
-                        language,
-                        readIR(scriptBytes(entry.name, version), source),
-                    ]);
-                    // (a file the game patches - keyboard.qb -: the languages paired with the unpatched one)
-                    const patched = scriptBytes(entry.name, data) !== data;
-                    const unpatched = patched ? readIR(data, source) : undefined;
-                    localizer.localize(source, ir, Object.fromEntries(versions), unpatched);
-                };
-                archiveScripts.add(entry.name.replace(/\//g, "\\").toLowerCase());
-                const made = scriptTS(source, entry.name, data, triggers, check, check ? undefined : localize);
-                if (made !== null) {
-                    mkdirSync(dirname(path), { recursive: true });
-                    writeFileSync(path.replace(/\.qb$/i, ".ts"), made.ts);
-                    if (made.json !== null) writeFileSync(path.replace(/\.qb$/i, ".json"), made.json);
-                    declare(path.replace(/\.qb$/i, ".json"), made, !source.toLowerCase().startsWith("data\\levels\\"));
+    // One of an archive's scripts: its .ts (and .json) at `path` (its .qb's path) - localised with the archive's
+    // languages' versions of it (not --check).
+    const archiveScript = (entryName: string, data: Buffer, path: string, stem: string, makeFile: typeof make) => {
+        const source = `Data\\${entryName.replace(/\//g, "\\").toLowerCase()}`;
+        const languages = check ? undefined : localized.get(`${stem}|${entryName}`.toLowerCase());
+        const localize = (ir: ModuleIR) => {
+            const versions = Object.entries(languages ?? {}).map(([language, version]) => [
+                language,
+                readIR(scriptBytes(entryName, version), source),
+            ]);
+            // (a file the game patches - keyboard.qb -: the languages paired with the unpatched one)
+            const patched = scriptBytes(entryName, data) !== data;
+            const unpatched = patched ? readIR(data, source) : undefined;
+            localizer.localize(source, ir, Object.fromEntries(versions), unpatched);
+        };
+        archiveScripts.add(entryName.replace(/\//g, "\\").toLowerCase());
+        const made = scriptTS(source, entryName, data, triggers, check, check ? undefined : localize);
+        if (made === null) {
+            failed.push(rel(path));
+            return; // (no .ts: in TypeScript mode the file isn't loaded, an error in its log)
+        }
+        makeFile(path.replace(/\.qb$/i, ".ts"), made.ts);
+        if (made.json !== null) makeFile(path.replace(/\.qb$/i, ".json"), made.json);
+        declare(path.replace(/\.qb$/i, ".json"), made, !source.toLowerCase().startsWith("data\\levels\\"));
+    };
+    const english = archives.filter((name) => /\.(prx|pre)$/i.test(name));
+    // An archive's file that isn't loose as the archive has it (another archive's copy of that name took its place):
+    // that archive isn't redundant - it stays (by archive name, the first such file).
+    const notLoose = new Map<string, string>();
+    if (check) {
+        // --check: every archive in its folder, Data\pre\<archive>\ (each version of a file for the script check: the
+        // game builds the archive from its folder - archive_folder.h - once the archive file is out of the way).
+        for (const name of english) {
+            const folder = join(pre, stemOf(name));
+            record.folders.push(rel(folder));
+            for (const entry of prx.readArchive(readFileSync(join(pre, name))).entries) {
+                const data = prx.entryData(entry);
+                const path = join(folder, ...entry.name.split(/[\\/]/));
+                mkdirSync(dirname(path), { recursive: true });
+                writeFileSync(path, data);
+                if (/\.qb$/i.test(entry.name))
+                    archiveScript(entry.name, data, path, stemOf(name), (p, d) => {
+                        writeFileSync(p, d);
+                    });
+            }
+            save();
+        }
+    } else {
+        // Every file of the archives loose where its name says in Data (levels\bo\BO.scn.xbx, sounds\pcm\...,
+        // scripts\...): the game reads a loaded archive's copy of a file before the loose one and loads each archive
+        // before its files - qb_scripts at boot, a level's archives as the level loads -, so the archive's copy goes over
+        // a loose one that differs (the loose scripts' debug prints, two of Training's textures; that one to the
+        // backup). With an archive file gone and no folder for it, both loaders load nothing (archive.cpp, packs.cpp)
+        // and the game - either script engine - reads the files loose. A name an earlier archive holds differently
+        // keeps the earlier one's copy loose (that archive stays).
+        const placed = new Map<string, Buffer>(); // (by name in Data, lower case)
+        const scripts: { entryName: string; data: Buffer; path: string; stem: string }[] = [];
+        for (const name of english) {
+            for (const entry of prx.readArchive(readFileSync(join(pre, name))).entries) {
+                const data = prx.entryData(entry);
+                const inData = join(...entry.name.split(/[\\/]/));
+                const key = inData.toLowerCase();
+                const before = placed.get(key);
+                if (before) {
+                    if (!before.equals(data) && !notLoose.has(name)) notLoose.set(name, entry.name);
                     continue;
                 }
-                failed.push(`${rel(folder)}\\${entry.name}`);
-                continue; // (no .qb: the game reads none - the file isn't loaded, an error in its log)
+                placed.set(key, data);
+                const target = join(root, "Data", inData);
+                if (!existsSync(target)) make(target, data);
+                else if (!readFileSync(target).equals(data)) {
+                    move(target);
+                    make(target, data);
+                }
+                if (/\.qb$/i.test(entry.name))
+                    scripts.push({ entryName: entry.name, data, path: target, stem: stemOf(name) });
             }
-            mkdirSync(dirname(path), { recursive: true });
-            writeFileSync(path, data);
+            save();
         }
-    };
-    for (const name of archives) {
-        if (!/\.(prx|pre)$/i.test(name)) continue;
-        const stem = name.replace(/\.[^.]+$/, "");
-        unpackInto(readFileSync(backedUp(name)), join(pre, stem), stem);
+        // The archives' scripts' TypeScript beside their .qb, localised with their languages' versions
+        for (const s of scripts) archiveScript(s.entryName, s.data, s.path, s.stem, make);
         save();
     }
 
-    // The loose .qb files: Data's and the overlays', each a .ts where it was - its text as tokens too (but a loose
-    // file an archive's copy replaces below, and the check's).
+    // The loose .qb files: Data's and the overlays', each with its .ts (and .json) beside it - its text as tokens too
+    // (but an archive's, made above, and the check's).
     for (const folder of scriptFolders(root)) {
         const sources = careerSourceScripts(join(root, folder));
         for (const path of walk(join(root, folder))) {
             if (!/\.qb$/i.test(path) || path.toLowerCase().startsWith(pre.toLowerCase())) continue;
             if (sources.some((s) => path.toLowerCase().startsWith(s))) continue; // (a source game's, left as it is)
             const name = relative(join(root, folder), path).replace(/\//g, "\\").toLowerCase();
+            const archived = folder === "Data" && archiveScripts.has(name);
+            if (archived && !check) continue; // (made above, from the archive's copy - the one now loose)
             const source = `${folder}\\${name}`;
             // (Anteara Mod - the overlay's anteara folder - is English only: its text stays in its scripts)
-            const english = folder.toLowerCase() === "thug2-decomp-data" && name.startsWith("anteara\\");
-            const plain = (folder === "Data" && archiveScripts.has(name)) || notLocalised(name) || english;
+            const englishOnly = folder.toLowerCase() === "thug2-decomp-data" && name.startsWith("anteara\\");
+            const plain = archived || notLocalised(name) || englishOnly;
             const localize = (ir: ModuleIR) => {
                 localizer.localize(source, ir, {});
             };
@@ -350,7 +436,6 @@ export function unpack(
                 check,
                 check || plain ? undefined : localize,
             );
-            move(path); // (one that doesn't translate too: the game reads no .qb)
             if (made === null) {
                 failed.push(rel(path));
                 continue;
@@ -375,50 +460,9 @@ export function unpack(
     if (Object.keys(localizer.tables.en ?? {}).length)
         for (const language of Object.keys(localizer.tables))
             make(join(root, "Data", "lang", `${language}.json`), localizer.json(language));
+    const leftOut = new Set(localizer.leftOut.map((left) => left.toLowerCase()));
     for (const left of localizer.leftOut) console.log(`text not localised (not the same code as English's): ${left}`);
 
-    // No archive at all (not --check: the check runs every version, each archive's in its folder). The game reads a
-    // loaded archive's copy of a file before the loose one and loads each archive before its files - qb_scripts at boot,
-    // a level's archives as the level loads -, so every file goes where its name says in Data (levels\bo\BO.scn.xbx,
-    // sounds\pcm\..., scripts\...), the archive's copy over a loose one that differs (the loose scripts' debug prints,
-    // two of Training's textures); the archive folders go. A name two archives hold differently stays in its folder.
-    // With no archive file and no folder, both loaders load nothing
-    // (archive.cpp, packs.cpp) and the game reads the files loose.
-    if (!check) {
-        const made = new Set(record.made.map((m) => m.toLowerCase()));
-        const placed = new Map<string, Buffer>(); // (by name in Data, lower case)
-        for (const folder of record.folders) {
-            if (/.(fr|de)$/i.test(folder)) continue;
-            for (const path of walk(join(root, folder))) {
-                const inData = relative(join(root, folder), path);
-                const key = inData.toLowerCase();
-                const data = readFileSync(path);
-                const before = placed.get(key);
-                if (before) {
-                    if (before.equals(data)) rmSync(path);
-                    continue;
-                }
-                placed.set(key, data);
-                const target = join(root, "Data", inData);
-                if (!existsSync(target)) make(target, data);
-                else if (made.has(rel(target).toLowerCase())) writeFileSync(target, data);
-                else if (!readFileSync(target).equals(data)) {
-                    move(target);
-                    make(target, data);
-                }
-                rmSync(path);
-            }
-            save();
-        }
-        // (the folders left empty)
-        const prune = (path: string): boolean => {
-            const empty = readdirSync(path).every((n) => statSync(join(path, n)).isDirectory() && prune(join(path, n)));
-            if (empty) rmSync(path, { recursive: true });
-            return empty;
-        };
-        for (const folder of record.folders) if (existsSync(join(root, folder))) prune(join(root, folder));
-        save();
-    }
     // A cutscene's own script file (its CutKey event scripts, the people it makes): an asset of its .cut, loaded from
     // memory as "<checksum of the cutscene's name>.qb" (the decomp's cutscene_package.cpp load_from_bundle) - in
     // TypeScript mode as that name's .ts, read as the game reads a file (ts_bridge.cpp load_standalone). Each made at
@@ -446,6 +490,80 @@ export function unpack(
         }
         save();
     }
+
+    // The archives soft-deleted: each wholly redundant one moved to the backup (where nothing loads or reads it - only
+    // --restore, to put the game back as it was), its list of files left in Data\pre. --check: all of them (the
+    // script check reads every archive from its folder). An English archive is redundant when every file of it is loose
+    // in Data as the archive has it; a French / German one (complete, or a patch) when every file but its scripts is
+    // English's loose copy and each script is the English one with other text (its language's table, Data\lang) - and,
+    // for a patch, when its English archive goes too (it patches that one). One kept for a reason above is listed.
+    const kept = new Map<string, string>(); // archive -> why it stays
+    const files = new Map<string, ArchiveFileList>();
+    if (!check) {
+        for (const name of english) {
+            const archive = prx.readArchive(readFileSync(join(pre, name)));
+            const why =
+                notLoose.get(name) !== undefined
+                    ? `${notLoose.get(name)} is loose as another archive has it`
+                    : archive.entries
+                          .map((entry) => {
+                              const target = join(root, "Data", ...entry.name.split(/[\\/]/));
+                              return existsSync(target) && readFileSync(target).equals(prx.entryData(entry))
+                                  ? null
+                                  : `${entry.name} isn't loose as the archive has it`;
+                          })
+                          .find((w) => w !== null);
+            if (why) kept.set(name, why);
+            files.set(name, fileList(name, "en", false, archive));
+        }
+        for (const name of archives) {
+            const language = LANGUAGES[name.slice(-4).toLowerCase()];
+            if (!language) continue;
+            const patch = /\.pp[fd]$/i.test(name);
+            const bytes = languageArchive(name);
+            const base = englishOf(name);
+            if (!bytes) {
+                // (a patch the game never applies - a complete localised archive is there - or one with no English
+                // archive: it is redundant only if what it would patch is)
+                if (base && kept.has(base)) kept.set(name, `a patch for ${base}, which stays`);
+                continue;
+            }
+            const archive = prx.readArchive(bytes);
+            const why = archive.entries
+                .map((entry) => {
+                    const data = prx.entryData(entry);
+                    const target = join(root, "Data", ...entry.name.split(/[\\/]/));
+                    if (/\.qb$/i.test(entry.name)) {
+                        const source = `Data\\${entry.name.replace(/\//g, "\\").toLowerCase()}`;
+                        if (!archiveScripts.has(entry.name.replace(/\//g, "\\").toLowerCase()))
+                            return `${entry.name}: no English script of that name`;
+                        return leftOut.has(`${source} ${language}`) ? `${entry.name}: its text isn't in a table` : null;
+                    }
+                    return existsSync(target) && readFileSync(target).equals(data)
+                        ? null
+                        : `${entry.name} isn't loose as the archive has it`;
+                })
+                .find((w) => w !== null);
+            if (why) kept.set(name, why);
+            else if (patch && base && kept.has(base)) kept.set(name, `a patch for ${base}, which stays`);
+            files.set(name, fileList(name, language, patch, archive));
+        }
+        // (a patch kept keeps the English archive it patches)
+        for (const name of archives)
+            if (/\.pp[fd]$/i.test(name) && kept.has(name)) {
+                const base = englishOf(name);
+                if (base && !kept.has(base)) kept.set(base, `${name}, which stays, patches it`);
+            }
+    }
+    for (const name of archives) {
+        if (kept.has(name)) continue;
+        const list = files.get(name);
+        if (list) make(join(pre, `${name}${FILE_LIST_SUFFIX}`), `${JSON.stringify(list, null, 1)}\n`);
+        move(join(pre, name));
+    }
+    record.kept = [...kept].map(([archive, why]) => ({ archive, why }));
+    save();
+    for (const [archive, why] of kept) console.log(`archive kept in Data\\pre: ${archive} - ${why}`);
     if (pbr.generator !== "none") {
         const maps = makeSurfaceMaps(root, {
             models: "also", // (added for the characters: their maps too - used only with [Graphics] rt_characters)
@@ -455,13 +573,30 @@ export function unpack(
     }
     writeFileSync(
         join(root, BACKUP, "README.txt"),
-        "The game's archives and .qb scripts (and the loose files the archives' copies replaced), moved here by\r\n" +
-            "tools/qbjs/unpack_game.ts: the game runs from loose files and .ts scripts (ts_scripts=1).\r\n" +
-            "To put everything back: node tools/qbjs/unpack_game.ts --game <this game folder> --restore\r\n",
+        "The game's archives that its loose files now hold in full (and the loose files the archives' copies\r\n" +
+            "replaced), moved here by tools/qbjs/unpack_game.ts: the game runs from loose files - its .qb and .ts\r\n" +
+            "scripts side by side, [features] ts_scripts= choosing the engine. Nothing loads or reads this folder;\r\n" +
+            "it is only for putting the game back as it was installed:\r\n" +
+            "node tools/qbjs/unpack_game.ts --game <this game folder> --restore\r\n",
     );
     for (const script of triggers.failed) console.log(`trigger data not made (not declared): ${script}`);
     for (const script of triggers.randomDependent) console.log(`WARNING - trigger data depends on a Random: ${script}`);
     return { record, failed, different };
+}
+
+// An archive's list of files (FILE_LIST_SUFFIX).
+function fileList(archive: string, language: string, patch: boolean, read: prx.Archive): ArchiveFileList {
+    return {
+        format: "archive-files 1",
+        archive,
+        language,
+        patch,
+        scripts: language === "en" ? null : `Data\\lang\\${language}.json`,
+        files: read.entries.map((entry) => ({
+            name: entry.name.replace(/\//g, "\\"),
+            size: prx.entryData(entry).length,
+        })),
+    };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -487,8 +622,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         for (const name of failed) console.log(`ERROR - doesn't translate (the game won't load it): ${name}`);
         for (const name of different) console.log(`WARNING - its .ts doesn't compile back to its .qb's bytes: ${name}`);
         console.log(
-            `unpacked: ${record.moved.length} files moved to ${BACKUP}, ${record.made.length} files made (the .ts and the ` +
-                `archives' files, loose)`,
+            `unpacked: ${record.moved.length} files moved to ${BACKUP}, ${record.made.length} files made (the .ts, the ` +
+                `archives' files loose and their lists), ${record.kept?.length ?? 0} archives kept in Data\\pre`,
         );
         if (failed.length) process.exitCode = 1;
     }

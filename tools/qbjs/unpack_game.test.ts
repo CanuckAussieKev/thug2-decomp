@@ -1,11 +1,30 @@
 // NOT ORIGINAL - unpack_game.ts: a converter's staged source-game scripts (careers/<id>.json's trick_set.scripts) are
-// not THUG2 scripts to unpack (round BATCH7).
+// not THUG2 scripts to unpack (round BATCH7); the layout - every .qb with its .ts, the archives' files loose, a wholly
+// redundant archive soft-deleted with its list left behind, --restore the folder as it was (round QBTS-DUAL).
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { test } from "node:test";
-import { careerSourceScripts, cutsceneLabel, cutsceneScript } from "./unpack_game.ts";
+import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import {
+    archiveFileList,
+    careerSourceScripts,
+    cutsceneLabel,
+    cutsceneScript,
+    isUnpacked,
+    restore,
+    unpack,
+} from "./unpack_game.ts";
 
 test("the careers' trick-set script folders are left out, nothing else", () => {
     const root = mkdtempSync(join(tmpdir(), "unpack-careers-"));
@@ -56,4 +75,78 @@ test("a cutscene's script file is its bundle's qb asset, named by the cutscene's
     // (the game's checksum of the name, case-blind: NJ_01V's file is 677f7645.qb)
     assert.equal(cutsceneLabel("NJ_01V"), 0x677f7645);
     assert.equal(cutsceneLabel("nj_01v"), 0x677f7645);
+});
+
+// Every file under `root` with its bytes (base64), by its path.
+function contents(root: string): Map<string, string> {
+    const out = new Map<string, string>();
+    const walk = (path: string) => {
+        for (const name of readdirSync(path)) {
+            const at = join(path, name);
+            if (statSync(at).isDirectory()) walk(at);
+            else out.set(relative(root, at), readFileSync(at).toString("base64"));
+        }
+    };
+    walk(root);
+    return out;
+}
+
+test("unpacked: each .qb beside its .ts, the archives loose, a redundant archive soft-deleted; restore puts it back", () => {
+    const root = mkdtempSync(join(tmpdir(), "unpack-layout-"));
+    try {
+        // (two QB files: an empty one, and one of two line ends - the loose copy with something the archive's hasn't)
+        const archived = Buffer.from([0x01, 0x00]);
+        const loose = Buffer.from([0x01, 0x01, 0x00]);
+        const file = (path: string, data: Buffer | string) => {
+            mkdirSync(join(root, path, ".."), { recursive: true });
+            writeFileSync(join(root, path), data);
+        };
+        file("Data/scripts/game/levels.qb", loose);
+        file("Data/scripts/own.qb", loose);
+        const archive = (name: string, files: [string, Buffer][]) =>
+            file(
+                `Data/pre/${name}`,
+                prx.writeArchive({ version: prx.PRX_VERSION, entries: files.map(([n, d]) => prx.makeEntry(n, d)) }),
+            );
+        archive("qb_scripts.prx", [
+            ["scripts\\game\\levels.qb", archived],
+            ["sounds\\only_here.bin", Buffer.from("sound")],
+        ]);
+        // (an earlier archive's copy of a name is the loose one: a later archive holding it differently stays)
+        archive("same.prx", [["sounds\\only_here.bin", Buffer.from("sound")]]);
+        archive("z_other.prx", [["sounds\\only_here.bin", Buffer.from("another")]]);
+        const before = contents(root);
+
+        const { record, failed } = unpack(root);
+        assert.deepEqual(failed, []);
+        assert.ok(isUnpacked(root));
+        // (the archive's copy over the loose one that differs - that one in the backup -, each .qb with its .ts)
+        assert.deepEqual(readFileSync(join(root, "Data/scripts/game/levels.qb")), archived);
+        assert.deepEqual(readFileSync(join(root, "thug2-decomp-backup/Data/scripts/game/levels.qb")), loose);
+        assert.ok(existsSync(join(root, "Data/scripts/game/levels.ts")));
+        assert.deepEqual(readFileSync(join(root, "Data/scripts/own.qb")), loose);
+        assert.ok(existsSync(join(root, "Data/scripts/own.ts")));
+        assert.equal(readFileSync(join(root, "Data/sounds/only_here.bin"), "utf8"), "sound");
+        // (wholly redundant: moved, its list left; one whose file isn't loose as it has it stays)
+        assert.ok(!existsSync(join(root, "Data/pre/qb_scripts.prx")));
+        assert.ok(!existsSync(join(root, "Data/pre/same.prx")));
+        assert.ok(existsSync(join(root, "Data/pre/z_other.prx")));
+        assert.deepEqual(
+            record.kept?.map((k) => k.archive),
+            ["z_other.prx"],
+        );
+        assert.deepEqual(archiveFileList(root, "qb_scripts.prx")?.files, [
+            { name: "scripts\\game\\levels.qb", size: archived.length },
+            { name: "sounds\\only_here.bin", size: 5 },
+        ]);
+        assert.equal(archiveFileList(root, "z_other.prx"), null);
+
+        restore(root);
+        assert.ok(!isUnpacked(root));
+        assert.deepEqual(contents(root), before);
+        // (and no folder it made - Data\sounds was only in the archives)
+        assert.ok(!existsSync(join(root, "Data/sounds")));
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
