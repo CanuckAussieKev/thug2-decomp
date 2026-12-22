@@ -1484,10 +1484,12 @@ void Rider::launch_projectile()
         }
         auto dot = static_cast<float>((maths::X87(to_z) * heading_z) + (to_y * heading_y) +
                                       (maths::X87(to_x) * heading_x));
-        if (!(script::fetch_float(kPhysicsProjectileTargetingDist) > distance)) { // Physics_Projectile_Targeting_Dist
+        if (!(skater::career_physics::fetch_float(kPhysicsProjectileTargetingDist) >
+              distance)) { // Physics_Projectile_Targeting_Dist
             continue;
         }
-        const maths::X87 cone = maths::x87fn::cos(script::fetch_float(0x195A7DBA) * maths::X87(0.017453292F)); // ..._Angle
+        const maths::X87 cone =
+            maths::x87fn::cos(skater::career_physics::fetch_float(0x195A7DBA) * maths::X87(0.017453292F)); // ..._Angle
         if (!(cone < dot)) {
             continue;
         }

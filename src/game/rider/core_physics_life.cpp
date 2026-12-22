@@ -24,6 +24,7 @@
 #include "game/rider/skater_sound.h"
 #include "game/rider/tagging.h"
 #include "game/rider/walk_physics.h"
+#include "game/rider/career_physics.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 
@@ -160,7 +161,7 @@ void SkaterPhysicsModule::leave_skating()
         vert_air_announced_ = 0;
         static_cast<objects::Entity*>(object_of(this))->announce(kGetOffEvent, nullptr, 0.0F);
     }
-    rail_.wait = static_cast<int>(ftol(script::fetch_float(kRailWaitName)));
+    rail_.wait = static_cast<int>(ftol(skater::career_physics::fetch_float(kRailWaitName)));
     if (static_cast<uint32_t>(rail_.lip_time) > static_cast<uint32_t>(rail_.time)) {
         rail_.time = rail_.lip_time;
     }

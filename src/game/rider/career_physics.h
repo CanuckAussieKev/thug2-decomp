@@ -23,7 +23,9 @@ class GameEntity;
 //     0x00580790): get_physics_structure gives the career's structure - THUG2's skater_physics with the profile's
 //     values on top - for the local skater on its board (a vehicle keeps its own);
 //   - a global read directly (the original's script::fetch_float / fetch_int_value / read_sub_struct of a physics
-//     name): fetch_float / fetch_int / fetch_struct below - the profile's value, else the global;
+//     name): fetch_float / fetch_int / fetch_struct below - the profile's value, else the global (round T1PHYS: every
+//     such read of a physics.qb tuning value in the skater's code - the wallplant's, the point rail's, the wall push's...;
+//     not the net game's other skaters, the vehicles, nor values scripts change while playing, uber_frig_current_height);
 //   - a global THUG2 holds as a plain number that the source game scales by a stat (THPS3's and THPS4's
 //     Physics_Air_hang_Stat / Physics_Vert_hang_Stat - the hangtime stat): scaled below.
 // With no profile in use every read is the global's, as the original's: THUG2's modes, free skate in the ported levels

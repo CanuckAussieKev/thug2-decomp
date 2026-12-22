@@ -233,14 +233,14 @@ void FootMovement::check_sticker_slap()
     }
 
     // High enough, not just wallplanted, not just after leaving the ground, and the physics allows it.
-    if (script::fetch_float(kMinWallplantHeight) > skater_state_->height_above_ground()) {
+    if (skater::career_physics::fetch_float(kMinWallplantHeight) > skater_state_->height_above_ground()) {
         return;
     }
     auto since_as_float = [](int then) {
         return static_cast<float>(maths::X87(static_cast<uint32_t>(clock_since(then))));
     };
     const float since_wallplant = since_as_float(static_cast<int>(core_physics_->wallplant_time()));
-    if (script::fetch_float(kDisallowRewallplant) > since_wallplant) {
+    if (skater::career_physics::fetch_float(kDisallowRewallplant) > since_wallplant) {
         return;
     }
     const float since_state = since_as_float(phase_.changed_at);
@@ -438,14 +438,14 @@ void FootMovement::try_wallplant()
     if ((pad->pos_x().held_down() == 0U) || up_speed_ > 0.0F) {
         return;
     }
-    if (script::fetch_float(kMinWallplantHeight) > skater_state_->height_above_ground()) {
+    if (skater::career_physics::fetch_float(kMinWallplantHeight) > skater_state_->height_above_ground()) {
         return;
     }
     auto since_as_float = [](int then) {
         return static_cast<float>(maths::X87(static_cast<uint32_t>(clock_since(then))));
     };
     const float since_wallplant = since_as_float(static_cast<int>(core_physics_->wallplant_time()));
-    if (script::fetch_float(kDisallowRewallplant) > since_wallplant) {
+    if (skater::career_physics::fetch_float(kDisallowRewallplant) > since_wallplant) {
         return;
     }
     const float since_state = since_as_float(phase_.changed_at);

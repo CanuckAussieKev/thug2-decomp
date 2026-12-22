@@ -133,11 +133,11 @@ bool SkaterPhysicsModule::vert_wallplant()
         return false;
     }
     const float distance = static_cast<float>(length_unrounded(entity()->at_point() - feelers_.feeler.contact_pos()));
-    if (maths::X87(script::fetch_int_value(kWallplantDistance)) < distance) {
+    if (maths::X87(skater::career_physics::fetch_int(kWallplantDistance)) < distance) {
         return false;
     }
     object = object_of(this);
-    if (maths::X87(script::fetch_int_value(kWallplantVelocityLimit)) > object->vel().y) {
+    if (maths::X87(skater::career_physics::fetch_int(kWallplantVelocityLimit)) > object->vel().y) {
         return false;
     }
     if (state_->height_above_ground() < kMinWallplantHeight) {
@@ -157,7 +157,7 @@ bool SkaterPhysicsModule::vert_wallplant()
     object = object_of(this);
     if (object->vel().y >= 0.0F) {
         object->vel().y =
-            static_cast<float>(script::fetch_int_value(kWallplantBoost) + maths::X87(object->vel().y));
+            static_cast<float>(skater::career_physics::fetch_int(kWallplantBoost) + maths::X87(object->vel().y));
     }
     object_of(this)->post_own_event(kVertWallPlant, nullptr);
     static_cast<objects::MoveExecutor*>(trick_)->pass_to_trick_objects(feelers_.feeler.hit().object_checksum_);
@@ -256,7 +256,7 @@ bool SkaterPhysicsModule::keep_off_ceiling()
     const float head_height = tuning_float_lookup(kEyeLevelStat, object);
     const uint32_t elapsed = get_since(wallplant_.time);
     const maths::X87 reach =
-        elapsed > ints::as_unsigned(script::fetch_int_value(kIgnoreCeilings)) ? head_height : kNoHeadHeight;
+        elapsed > ints::as_unsigned(skater::career_physics::fetch_int(kIgnoreCeilings)) ? head_height : kNoHeadHeight;
     object = object_of(this);
     const maths::Vec4& up = core::at(object->basis_frame().row, 1);
     const maths::X87 x = reach * up.x;

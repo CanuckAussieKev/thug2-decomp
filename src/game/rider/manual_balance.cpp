@@ -225,13 +225,14 @@ void Balance::kickoff(BalanceKickoff balance_kickoff, bool check_flipped, bool b
             !skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRobotRail)) {
             auto inverse = static_cast<float>(1.0 / run_time);
             on_rail_seconds_ = static_cast<float>(
-                (script::fetch_float(kRobotRailAddTime) * maths::X87(inverse) * kHalf) + on_rail_seconds_);
+                (skater::career_physics::fetch_float(kRobotRailAddTime) * maths::X87(inverse) * kHalf) +
+                on_rail_seconds_);
             float side = -1.0F;
             if (!(lean_speed_ < 0.0F)) {
                 side = 1.0F;
             }
             lean_ = static_cast<float>(
-                (script::fetch_float(kRobotRailNudge) * maths::X87(inverse) * side * kHalf) + lean_);
+                (skater::career_physics::fetch_float(kRobotRailNudge) * maths::X87(inverse) * side * kHalf) + lean_);
         }
     }
     auto repeat_min = static_cast<float>(get_physics(balance_trick_, kRepeatMin));

@@ -152,7 +152,7 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
     float lift = 0.0F;
     if (walking_state(objects::RiderPoseState::PhysicsMode::kWalking)) {
         if (static_cast<uint32_t>(walk_->get_state()) == 0U) {
-            reach = script::fetch_float(kWalkSearchDistance);
+            reach = skater::career_physics::fetch_float(kWalkSearchDistance);
             lift = kWalkLift;
         } else {
             base.x = static_cast<float>(base.x - (maths::X87(direction.x) * kWalkBack));
@@ -305,7 +305,7 @@ bool SkaterPhysicsModule::find_acid_drop(bool pop, const maths::Vec4* position, 
     }
     auto air_time =
         static_cast<float>(fall_time(static_cast<float>(position->y - maths::X87(hit.y)), velocity->y));
-    if (script::fetch_float(kMinAirTime) > air_time) {
+    if (skater::career_physics::fetch_float(kMinAirTime) > air_time) {
         return fail();
     }
     if (!(hit.y < peak)) {
