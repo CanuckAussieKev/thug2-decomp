@@ -5,7 +5,7 @@
 // positions and the pads at that frame as context.
 //
 //   node tools/physrec/twin_compare.ts <thug1.trace> <ours.trace> [--window N] [--ignore regex] [--params]
-//        [--max N] [--json out.json] [--names <file or folder>,...]
+//        [--max N] [--json out.json] [--names <file or folder>,...] [--shots <folder>]
 //
 // Epochs are matched by the shared epoch number both games wrote on their E lines (an epoch one game had alone is
 // listed, not compared); in an epoch, frames by number. An event (S: a script started, C: a traced command) matches
@@ -17,11 +17,16 @@
 // debug name table knows. --params also compares the matched events' parameters (the
 // first difference reported). --ignore drops events whose name (as ours names it, or its checksum) matches. Exit code:
 // 0 no event differs, 1 some do, 2 the traces can't be compared.
+// (round T1TWIN2) The skaters: the first frame their velocities part (F lines' v=, units a second) with ours' K line
+// there (what decides the pushing and the speed); the pads compared with the sticks. --shots: the session's paired
+// shots folder (tools/game/twin.ts) - each pair made one side-by-side picture (<stem>_pair.png, THUG1 left), and the
+// report names the pair nearest each difference it lists.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { nameChecksum } from "thug2-level-converter-core/level_port/qb_data.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
+import { decodePng, encodePng } from "../pbr_maps/png.ts";
 
 const USAGE =
     "usage: twin_compare.ts <thug1.trace> <ours.trace> [--window N] [--ignore regex] [--params] [--max N] " +
@@ -55,6 +60,8 @@ export interface TwinFrame {
     buttons: string;
     draws: [number, number];
     unsynced: boolean;
+    velocity?: [number, number, number]; // (v=, units a second)
+    sticks?: string; // (the pad's bytes 4..7)
 }
 
 export interface TwinEpoch {
@@ -71,6 +78,7 @@ export interface TwinTrace {
     draws: TwinDraw[];
     frames: Map<string, TwinFrame>; // `${epoch}:${frame}`
     names: Map<string, string>; // checksum -> name (ours' N lines)
+    physics: Map<string, string>; // `${epoch}:${frame}` -> ours' K line (the skater's physics)
 }
 
 // The text of a struct as both sides write it: {key=value ...}, nesting kept.
@@ -80,7 +88,15 @@ function splitRest(rest: string): [string, string] {
 }
 
 export function parseTrace(text: string): TwinTrace {
-    const trace: TwinTrace = { header: {}, epochs: [], events: [], draws: [], frames: new Map(), names: new Map() };
+    const trace: TwinTrace = {
+        header: {},
+        epochs: [],
+        events: [],
+        draws: [],
+        frames: new Map(),
+        names: new Map(),
+        physics: new Map(),
+    };
     const lines = text.split(/\r?\n/);
     lines.forEach((raw, i) => {
         const line = raw.trimEnd();
@@ -116,14 +132,24 @@ export function parseTrace(text: string): TwinTrace {
         const frame = Number(frameText);
         if (kind === "F") {
             const p = rest.split(" ");
-            trace.frames.set(`${epoch}:${frame}`, {
+            const entry: TwinFrame = {
                 x: Number(p[0]),
                 y: Number(p[1]),
                 z: Number(p[2]),
                 buttons: p[3] ?? "",
                 draws: [Number(p[4] ?? 0), Number(p[5] ?? 0)],
-                unsynced: p[6] === "unsynced",
-            });
+                unsynced: p.slice(6).includes("unsynced"),
+            };
+            const v = p.find((word) => word.startsWith("v="));
+            if (v) {
+                const [vx = 0, vy = 0, vz = 0] = v.slice(2).split(",").map(Number);
+                entry.velocity = [vx, vy, vz];
+            }
+            const sticks = p.find((word) => word.startsWith("sticks="));
+            if (sticks) entry.sticks = sticks.slice(7);
+            trace.frames.set(`${epoch}:${frame}`, entry);
+        } else if (kind === "K") {
+            trace.physics.set(`${epoch}:${frame}`, rest);
         } else if (kind === "S") {
             const [name, afterName] = splitRest(rest);
             const [object, params] = splitRest(afterName);
@@ -169,6 +195,7 @@ export interface EpochReport {
     level: string;
     thug1Frames: number;
     oursFrames: number;
+    thug1Unsynced: number; // THUG1's frames run without the host's pad (the lockstep broken)
     events: number;
     matched: number;
     onlyThug1: number;
@@ -181,8 +208,26 @@ export interface EpochReport {
     consumersDiffer: number;
 }
 
+// The first frame of an epoch where the skaters' velocities differ by more than the tolerance (both traces with v=).
+export interface SkaterParting {
+    seq: number;
+    frame: number;
+    thug1: TwinFrame;
+    ours: TwinFrame;
+    apart: number; // their positions' distance there
+    speeds: [number, number]; // horizontal speeds, units a second
+    physics?: string; // ours' K line at that frame
+    // the horizontal speeds of the frames from the parting on (a few), and over the epoch's first 120 frames each
+    // game's steady values: its highest speed and its biggest frame-to-frame gain (a second, a second)
+    following: [number, number][];
+    topSpeed: [number, number];
+    topGain: [number, number];
+}
+
 export interface TwinComparison {
     epochs: EpochReport[];
+    partings: SkaterParting[];
+    shots?: ShotPair[]; // (--shots: the session's paired shots)
     alone: { side: "thug1" | "ours"; seq: number; level: string }[];
     divergences: Divergence[];
     draws: DrawDifference[];
@@ -193,6 +238,63 @@ export interface CompareOptions {
     window?: number;
     ignore?: RegExp;
     params?: boolean;
+    velocityTolerance?: number; // (units a second: 1)
+}
+
+const horizontal = (f: TwinFrame) => (f.velocity ? Math.hypot(f.velocity[0], f.velocity[2]) : 0);
+
+function skaterParting(
+    thug1: TwinTrace,
+    ours: TwinTrace,
+    e1: TwinEpoch,
+    e2: TwinEpoch,
+    frames: number,
+    tolerance: number,
+): SkaterParting | null {
+    const topSpeed: [number, number] = [0, 0];
+    const topGain: [number, number] = [0, 0];
+    const last: [number, number] = [-1, -1];
+    for (let k = 0; k < Math.min(frames, 120); ++k) {
+        const pair = [thug1.frames.get(`${e1.index}:${k}`), ours.frames.get(`${e2.index}:${k}`)];
+        pair.forEach((f, side) => {
+            if (!f?.velocity) return;
+            const speed = horizontal(f);
+            topSpeed[side] = Math.max(topSpeed[side]!, speed);
+            if (last[side]! >= 0) topGain[side] = Math.max(topGain[side]!, speed - last[side]!);
+            last[side] = speed;
+        });
+    }
+    for (let k = 0; k < frames; ++k) {
+        const a = thug1.frames.get(`${e1.index}:${k}`);
+        const b = ours.frames.get(`${e2.index}:${k}`);
+        if (!a?.velocity || !b?.velocity) continue;
+        const dv = Math.hypot(
+            a.velocity[0] - b.velocity[0],
+            a.velocity[1] - b.velocity[1],
+            a.velocity[2] - b.velocity[2],
+        );
+        if (dv <= tolerance) continue;
+        const following: [number, number][] = [];
+        for (let j = k; j < Math.min(frames, k + 8); ++j) {
+            const fa = thug1.frames.get(`${e1.index}:${j}`);
+            const fb = ours.frames.get(`${e2.index}:${j}`);
+            if (fa && fb) following.push([horizontal(fa), horizontal(fb)]);
+        }
+        const physics = ours.physics.get(`${e2.index}:${k}`);
+        return {
+            seq: e1.seq,
+            frame: k,
+            thug1: a,
+            ours: b,
+            apart: Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z),
+            speeds: [horizontal(a), horizontal(b)],
+            ...(physics ? { physics } : {}),
+            following,
+            topSpeed,
+            topGain,
+        };
+    }
+    return null;
 }
 
 function frameCount(trace: TwinTrace, epoch: number): number {
@@ -287,7 +389,7 @@ function compareDraws(
 export function compareTraces(thug1: TwinTrace, ours: TwinTrace, options: CompareOptions = {}): TwinComparison {
     const window = options.window ?? 2;
     const names = new Map([...thug1.names, ...ours.names]);
-    const result: TwinComparison = { epochs: [], alone: [], divergences: [], draws: [], passed: true };
+    const result: TwinComparison = { epochs: [], partings: [], alone: [], divergences: [], draws: [], passed: true };
     const oursBySeq = new Map(ours.epochs.map((e) => [e.seq, e]));
     const thug1Seqs = new Set(thug1.epochs.map((e) => e.seq));
     for (const e of ours.epochs)
@@ -306,6 +408,9 @@ export function compareTraces(thug1: TwinTrace, ours: TwinTrace, options: Compar
             level: e1.level,
             thug1Frames: frameCount(thug1, e1.index),
             oursFrames: frameCount(ours, e2.index),
+            thug1Unsynced: [...thug1.frames.entries()].filter(
+                ([key, f]) => key.startsWith(`${e1.index}:`) && f.unsynced,
+            ).length,
             events: 0,
             matched: 0,
             onlyThug1: 0,
@@ -322,12 +427,17 @@ export function compareTraces(thug1: TwinTrace, ours: TwinTrace, options: Compar
             const a = thug1.frames.get(`${e1.index}:${k}`);
             const b = ours.frames.get(`${e2.index}:${k}`);
             if (!a || !b) continue;
-            if (a.buttons !== b.buttons) {
+            if (
+                a.buttons !== b.buttons ||
+                (a.sticks !== undefined && b.sticks !== undefined && a.sticks !== b.sticks)
+            ) {
                 ++report.buttonsDiffer;
                 if (report.firstButtonsDiffer < 0) report.firstButtonsDiffer = k;
             }
             report.maxDrift = Math.max(report.maxDrift, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
         }
+        const parting = skaterParting(thug1, ours, e1, e2, frames, options.velocityTolerance ?? 1);
+        if (parting) result.partings.push(parting);
         const a = thug1.events.filter((ev) => ev.epoch === e1.index && kept(ev) && ev.frame < frames + window);
         const b = ours.events.filter((ev) => ev.epoch === e2.index && kept(ev) && ev.frame < frames + window);
         report.events = a.length + b.length;
@@ -397,7 +507,9 @@ export function reportText(comparison: TwinComparison, max = 20): string {
     out.push("epochs both games ran (by the shared epoch number):");
     for (const e of comparison.epochs) {
         out.push(
-            `  epoch ${e.seq} level ${e.level}: frames THUG1 ${e.thug1Frames} / ours ${e.oursFrames}; events ${e.events}, ` +
+            `  epoch ${e.seq} level ${e.level}: frames THUG1 ${e.thug1Frames} / ours ${e.oursFrames}` +
+                (e.thug1Unsynced ? ` (THUG1 ran ${e.thug1Unsynced} without our pad)` : "") +
+                `; events ${e.events}, ` +
                 `matched ${e.matched}, only THUG1 ${e.onlyThug1}, only ours ${e.onlyOurs}` +
                 (e.paramsDiffer ? `, params differ ${e.paramsDiffer}` : "") +
                 `; pads differ on ${e.buttonsDiffer} frames` +
@@ -408,12 +520,31 @@ export function reportText(comparison: TwinComparison, max = 20): string {
     }
     for (const a of comparison.alone)
         out.push(`  epoch ${a.seq} level ${a.level}: only ${a.side === "thug1" ? "THUG1" : "ours"} ran it`);
+    const shotOf = (seq: number, frame: number) => {
+        const shot = nearestShot(comparison, seq, frame);
+        return shot ? ` [shots: ${shot}]` : "";
+    };
+    for (const p of comparison.partings) {
+        const v = (f: TwinFrame) => (f.velocity ?? [0, 0, 0]).map((n) => n.toFixed(2)).join(", ");
+        out.push(
+            `the skaters' velocities part in epoch ${p.seq} at frame ${p.frame}: THUG1 (${v(p.thug1)}) ours (${v(p.ours)}) - ` +
+                `horizontal ${p.speeds[0].toFixed(2)} / ${p.speeds[1].toFixed(2)} a second, ${p.apart.toFixed(2)} apart${shotOf(p.seq, p.frame)}`,
+        );
+        out.push(
+            `  the next frames' speeds (THUG1 / ours): ${p.following.map(([a, b]) => `${a.toFixed(1)}/${b.toFixed(1)}`).join(" ")}`,
+        );
+        out.push(
+            `  the epoch's first 120 frames: top speed THUG1 ${p.topSpeed[0].toFixed(1)}, ours ${p.topSpeed[1].toFixed(1)}; ` +
+                `biggest gain a frame THUG1 ${p.topGain[0].toFixed(2)}, ours ${p.topGain[1].toFixed(2)}`,
+        );
+        if (p.physics) out.push(`  ours' physics there:${p.physics}`);
+    }
     if (comparison.draws.length) {
         out.push(
             `${comparison.draws.length} random consumers draw differently - the first ${Math.min(max, comparison.draws.length)}:`,
         );
         for (const d of comparison.draws.slice(0, max))
-            out.push(`  epoch ${d.seq} frame ${d.frame}: ${d.consumer}: ${d.what}`);
+            out.push(`  epoch ${d.seq} frame ${d.frame}: ${d.consumer}: ${d.what}${shotOf(d.seq, d.frame)}`);
     }
     if (comparison.divergences.length === 0) {
         out.push("no event differs");
@@ -423,11 +554,99 @@ export function reportText(comparison: TwinComparison, max = 20): string {
         `${comparison.divergences.length} events differ - the first ${Math.min(max, comparison.divergences.length)}:`,
     );
     for (const d of comparison.divergences.slice(0, max)) {
-        out.push(`  epoch ${d.seq} frame ${d.frame}: ${d.what}: ${d.event}`);
+        out.push(`  epoch ${d.seq} frame ${d.frame}: ${d.what}: ${d.event}${shotOf(d.seq, d.frame)}`);
         if (d.other !== undefined) out.push(`      ours: ${d.other}`);
         out.push(`      ${d.context}`);
     }
     return `${out.join("\n")}\n`;
+}
+
+// --- the paired shots (tools/game/twin.ts --shots) ---
+export interface ShotPair {
+    epoch: number; // the trace's epoch index (both games count them alike)
+    seq: number; // the shared epoch number (-1: not known)
+    frame: number;
+    stem: string; // e<epoch>_f<frame>_<reason>
+    thug1?: string;
+    ours?: string;
+    pair?: string; // the side-by-side picture
+}
+
+// A shot's file name: e<epoch>_f<frame>_<reason>_<thug1 | ours | pair>.png (null: not one).
+export function decodeShotName(
+    name: string,
+): { epoch: number; frame: number; stem: string; side: "thug1" | "ours" | "pair" } | null {
+    const m = /^(e(\d+)_f(\d+)_[a-z]+)_(thug1|ours|pair)\.png$/i.exec(name);
+    if (!m) return null;
+    return {
+        epoch: Number(m[2]),
+        frame: Number(m[3]),
+        stem: m[1]!,
+        side: m[4]!.toLowerCase() as "thug1" | "ours" | "pair",
+    };
+}
+
+// The pairs in a shots folder: e<epoch>_f<frame>_<reason>_thug1.png / _ours.png.
+export function findShots(folder: string): ShotPair[] {
+    const pairs = new Map<string, ShotPair>();
+    for (const name of fs.readdirSync(folder)) {
+        const shot = decodeShotName(name);
+        if (!shot) continue;
+        const entry = pairs.get(shot.stem) ?? { epoch: shot.epoch, seq: -1, frame: shot.frame, stem: shot.stem };
+        entry[shot.side] = path.join(folder, name);
+        pairs.set(shot.stem, entry);
+    }
+    return [...pairs.values()].sort((a, b) => a.epoch - b.epoch || a.frame - b.frame);
+}
+
+// Both pictures of a pair side by side (THUG1 left, ours right; the shorter one centred on black), as a PNG.
+export function composePair(left: Uint8Array, right: Uint8Array): Buffer {
+    const a = decodePng(left);
+    const b = decodePng(right);
+    const gap = 8;
+    const width = a.width + gap + b.width;
+    const height = Math.max(a.height, b.height);
+    const out = new Uint8Array(width * height * 4);
+    for (let i = 3; i < out.length; i += 4) out[i] = 255;
+    const blit = (img: { width: number; height: number; data: Uint8Array }, x0: number) => {
+        const y0 = Math.floor((height - img.height) / 2);
+        for (let y = 0; y < img.height; ++y)
+            out.set(img.data.subarray(y * img.width * 4, (y + 1) * img.width * 4), ((y + y0) * width + x0) * 4);
+    };
+    blit(a, 0);
+    blit(b, a.width + gap);
+    return encodePng(width, height, out);
+}
+
+// The pairs made side-by-side pictures (those not made yet); the shared epoch numbers filled in from the trace.
+export function pairShots(folder: string, ours: TwinTrace): ShotPair[] {
+    const pairs = findShots(folder);
+    const seqOf = new Map(ours.epochs.map((e) => [e.index, e.seq]));
+    for (const pair of pairs) {
+        pair.seq = seqOf.get(pair.epoch) ?? -1;
+        if (pair.thug1 && pair.ours && !pair.pair) {
+            try {
+                const file = path.join(folder, `${pair.stem}_pair.png`);
+                fs.writeFileSync(file, composePair(fs.readFileSync(pair.thug1), fs.readFileSync(pair.ours)));
+                pair.pair = file;
+            } catch {
+                // (a picture still being written or not a PNG we read: left unpaired)
+            }
+        }
+    }
+    return pairs;
+}
+
+// The pair nearest (epoch, frame) - its side-by-side picture's name, or one side's.
+export function nearestShot(comparison: TwinComparison, seq: number, frame: number): string | null {
+    let best: ShotPair | null = null;
+    for (const pair of comparison.shots ?? []) {
+        if (pair.seq !== seq) continue;
+        if (!best || Math.abs(pair.frame - frame) < Math.abs(best.frame - frame)) best = pair;
+    }
+    if (!best) return null;
+    const file = best.pair ?? best.ours ?? best.thug1;
+    return file ? `${path.basename(file)} (frame ${best.frame})` : null;
 }
 
 // Every word (letters, digits, _) of the files - a folder's, all of them - by its checksum.
@@ -461,6 +680,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
             max: { type: "string" },
             json: { type: "string" },
             names: { type: "string" },
+            shots: { type: "string" },
         },
     });
     if (positionals.length !== 2) {
@@ -477,11 +697,21 @@ export function main(argv: string[] = process.argv.slice(2)): number {
         }
         if (thug1.epochs.length === 0 || ours.epochs.length === 0)
             throw new Error("a trace has no epoch (no sim frame)");
+        let pairs: ShotPair[] | undefined;
+        if (values.shots) {
+            pairs = pairShots(values.shots, ours);
+            const made = pairs.filter((p) => p.pair).length;
+            print(`shots: ${pairs.length} frames in ${values.shots}, ${made} side-by-side pairs (<stem>_pair.png)`);
+            for (const p of pairs)
+                if (!p.thug1 || !p.ours)
+                    print(`  ${p.stem}: only ${p.thug1 ? "THUG1's" : "ours"} - the other wasn't taken`);
+        }
         comparison = compareTraces(thug1, ours, {
             ...(values.window ? { window: Number(values.window) } : {}),
             ...(values.ignore ? { ignore: new RegExp(values.ignore, "i") } : {}),
             params: values.params === true,
         });
+        if (pairs) comparison.shots = pairs;
     } catch (error) {
         print(`twin_compare: ${error instanceof Error ? error.message : String(error)}`);
         return 2;

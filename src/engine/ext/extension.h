@@ -176,6 +176,9 @@ public:
     // The window's close (or a quit the platform asked for): true when the extension takes it - it asks its own
     // question first (unsaved changes) and ends the game itself (engine_parts' quit request); false: the game quits.
     virtual bool holds_quit() { return false; }
+    // The game is quitting (the main loop has ended, the process ends next - ExitProcess runs no atexit functions):
+    // what the extension still has to write (round T1TWIN2: the twin session's trace, its "ended" mark).
+    virtual void game_quitting() {}
     // Whether the keyboard's Pause key (its SDL scan code, as bound) is kept from the game this frame - the extension
     // reads the key itself (the level editor: Esc while playing from here goes back to the editor, without the pause
     // menu). A pad's Start still reaches the game.
@@ -271,6 +274,7 @@ bool* feature_switch(const char* key);
 bool draws_unfocused();
 // The first extension that takes the quit (false: none - the game quits).
 bool holds_quit();
+void game_quitting();
 bool takes_pause_key(int scancode);
 void open_editor_when_up();
 void editor_opening_frame(modules::FrontEnd* front_end);

@@ -42,7 +42,9 @@ void note_view(int viewport, std::span<const float, 3> position, std::span<const
 // A picture asked for by our own debugging code (works with the key off too; [debug] collision_event_screenshots -
 // game/rider/collision_events.h): the frame being drawn, taken as the key's, `note` added to the sidecar and the
 // log's "saved" line; no message on screen. Dropped while another is being written.
-bool request_event_shot(const std::string& note); // (false: dropped)
+// `path` (added for the twin session's paired shots, devtools/twin.h): the PNG written there - a full path, its folder
+// made - and no sidecar; "" the screenshot folder's next free name, with its sidecar.
+bool request_event_shot(const std::string& note, const std::string& path = {}); // (false: dropped)
 // A short message on screen for 2 s (the "Screenshot saved" one's panel: a newer one replaces it; no sound, the game
 // carries on) - our debugging aids' notices (collision_events.h). Works with the key off too.
 void show_notice(const std::string& text);

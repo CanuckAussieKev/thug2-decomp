@@ -17,7 +17,7 @@ add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 add_library(physrec_hook SHARED physrec_hook.cpp physrec_fields.cpp twin_thug1.cpp)
 target_compile_options(physrec_hook PRIVATE /W4 /EHa)
 target_include_directories(physrec_hook PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/devtools) # twin_channel.h (shared with the game)
-target_link_libraries(physrec_hook PRIVATE winmm shell32 user32)
+target_link_libraries(physrec_hook PRIVATE winmm shell32 user32 gdi32 ole32 windowscodecs)
 
 add_executable(physrec_inject physrec_inject.cpp)
 target_compile_options(physrec_inject PRIVATE /W4 /EHsc)
