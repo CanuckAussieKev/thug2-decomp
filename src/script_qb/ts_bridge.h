@@ -1,11 +1,12 @@
 #pragma once
 
 // NOT ORIGINAL - TypeScript scripts in the game (docs/qb-ts.md "In the game"). The game unpacked
-// (tools/qbjs/unpack_game.ts): each .qb file is a .ts where it was, and a file the game loads is defined by its module
+// (tools/qbjs/unpack_game.ts): each .qb file with its .ts beside it, and a file the game loads is defined by its module
 // in place of the .qb - its globals and its scripts: each script gets a symbol whose body is one kTsBody token, and
 // when the interpreter reaches it on a call-stack level it runs that level in QuickJS (cscript_ts.cpp). Everything
 // else - the record, its Update, waits, events, spawning, objects, the call stack - stays the interpreter's: a level's
-// command calls are carried out by it. No .qb is read: a file with no .ts, or one that fails, is an error.
+// command calls are carried out by it. No .qb is run (its bytes are read only to check the .ts was made from it): a
+// file with no .ts, or one that fails, is an error. QB mode (ts_scripts=0) runs the same folder's .qb files.
 //
 // [features] ts_scripts=1 (default 0) turns it on; the modules' compiled bytecode is cached in thug2-decomp-ts\cache. [debug]
 // ts_types=1 records the types each site sees into thug2-decomp-ts\types-recorded.json (added to over sessions; read

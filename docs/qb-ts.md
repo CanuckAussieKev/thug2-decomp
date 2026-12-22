@@ -81,19 +81,24 @@ the original (the site is the script and the call's number `k` instead of its QB
 
 The game runs translated scripts in QuickJS with `[features] ts_scripts=1` (default 0: the `.qb` files; `[debug]
 ts_profile=1` logs where the time goes), in the game unpacked: each file the game loads is defined by its `.ts` - its
-scripts - and its `.json` - its globals ("Data" below) - in place of its `.qb`, and no `.qb` is ever read: a file with
+scripts - and its `.json` - its globals ("Data" below) - beside its `.qb`, which TypeScript mode never runs: a file with
 no `.ts`, whose `.ts` fails, or whose globals have no `.json`, is an error in the log (`ts: ERROR - ...`) and isn't
-loaded (`unpack_game.ts` fails on a `.qb` that doesn't
-translate; only the script check's own plan files are read as `.qb`). A module is compiled to
+loaded (`unpack_game.ts` fails on a `.qb` that doesn't translate; only the script check's own plan files are read as
+`.qb`). The `.qb` beside a `.ts` - the one the game would read, patched as QB mode patches it - is hashed and checked
+against the hash the `.ts`'s manifest names: a `.ts` not made from it (an overlay made again by `make_menu_level.ts` or a
+converter since the unpack) is `ts: ERROR - ... wasn't made from the ... beside it`, naming `unpack_game.ts --refresh`,
+and still loaded. A module is compiled to
 QuickJS bytecode the first time it loads and cached in `thug2-decomp-ts\cache` (keyed by the QuickJS version, the word
 size and the module's own bytes); later starts read the bytecode. (Until 2026-11-13 there was also a mode with the
 modules beside the `.qb` files - `install_ts.ts`, `thug2-decomp-ts\by-hash` - and the unpacked game was
-`ts_scripts=2`; any value but 0 now means the unpacked game.) The mode has to match the folder, and the game checks it
-at start-up before any script loads (`ts_bridge.cpp check_folder_matches`): unpacked means
-`thug2-decomp-backup\unpacked.json` is there and `Data\pre\qb_scripts.prx` isn't. `ts_scripts=1` in a folder that
-isn't unpacked, or `ts_scripts=0` in one that is, stops the game with what to do (unpack it / set `ts_scripts`, or
-`--restore`) - a log line, a message box (none with `[features] automation=1`) and exit code 1 - where it would
-otherwise load no scripts at all and crash.
+`ts_scripts=2`; any value but 0 now means TypeScript.) An unpacked folder runs either engine - the `.qb` and `.ts`
+files live together and `ts_scripts` only picks which one runs. At start-up, before any script loads
+(`ts_bridge.cpp check_folder_matches`), the game checks the folder has what the mode needs - by the boot scripts in the
+game's own folders, never the backup: TypeScript mode `Data\scripts\game\levels.ts` (an unpacked folder), QB mode
+`Data\pre\qb_scripts.prx` or the loose `Data\scripts\game\levels.qb`. Without it (`ts_scripts=1` in a folder never
+unpacked; `ts_scripts=0` in one unpacked before 2026-12-22, which took the `.qb` files away) the game stops with what
+to do (unpack it / set `ts_scripts`, or `--refresh`) - a log line, a message box (none with `[features] automation=1`)
+and exit code 1 - where it would otherwise load no scripts at all and crash.
 
 **What a value costs there.** Outside the game the values layer (`scripting/values.js`) counts its work and checks every
 value it is given; in the game (`__qbGame.find` there) it does not: values never change in place, so a number, name or
@@ -104,23 +109,37 @@ yielded to the game, without a generator of its own. An unloaded file's function
 collector, which looks at everything there is: it runs once, as the next frame's scripts begin
 (`ts::collect_forgotten`), not once per file. The script check (docs/script-check.md) compares what comes out.
 
-**Unpacked** (`node tools/qbjs/unpack_game.ts --game <folder>`): the game with no archive and no `.qb`. The tool moves every archive in `Data\pre` (`.prx`, the French and German `.prf` / `.prd` and their
-patches `.ppf` / `.ppd`) and every `.qb` (Data's, the data overlay's, the ported levels' overlays) to
-`<game>\thug2-decomp-backup` at the same paths, writes each `.qb` as a `.ts` (and its globals as a `.json` beside it)
-- a cutscene's own script file too, an asset inside its `.cut` that the game loads from memory as
-`<checksum of the cutscene's name>.qb`: written as `<that checksum>.ts` at its folder's root (`Data`, an overlay) -
-and puts every file of the archives loose
-where its name says in Data (`Data\levels\bo\BO.scn.xbx`, `Data\levels\bo\BO_scripts.ts`, `Data\sounds\pcm\...`). The
-PC game already ships loose copies of nearly all of them (6,453 of 6,806 names; 351 sounds and two `.bin` files were
-only in archives); the archive's copy goes over a loose one that differs - the game read a loaded archive's copy
-first, and loads each archive before its files - which is only the scripts (the archives' copies without the loose
-ones' debug prints) and two of Training's textures. With no archive file and no folder, both archive loaders load
-nothing (`archive.cpp`, `packs.cpp`) and the game reads every file loose; the loose-file table holds 4,096 files, not
-200 (a resident archive's files - `unloadableanims`' 1,006 - are held one by one). `unpack_game.ts --check` keeps every
-archive in its folder (the script check runs each version of a file). `--restore` puts everything back (its record:
-`thug2-decomp-backup\unpacked.json`, the `.ts` and `.json` it made among them); `--refresh` puts back and unpacks again - after `make_menu_level.ts` or a
-converter rewrote an overlay (until then the game reads such a file's new `.qb`, not its old `.ts`: the `.ts` names the
-hash of the `.qb` it was made from). 
+**Unpacked** (`node tools/qbjs/unpack_game.ts --game <folder>`): the game from loose files, every `.qb` with its
+TypeScript beside it, for either engine. Every `.qb` (Data's, the data overlay's, the ported levels' overlays) stays
+where it is and gets a `.ts` (and its globals as a `.json`) beside it - a cutscene's own script file too, an asset inside
+its `.cut` that the game loads from memory as `<checksum of the cutscene's name>.qb`: written as `<that checksum>.ts` at
+its folder's root (`Data`, an overlay) - and every file of the archives in `Data\pre` goes loose where its name says in
+Data (`Data\levels\bo\BO.scn.xbx`, `Data\levels\bo\BO_scripts.qb` with its `.ts`, `Data\sounds\pcm\...`). The PC
+game already ships loose copies of nearly all of them (6,453 of 6,806 names; 351 sounds and two `.bin` files were only
+in archives); the archive's copy goes over a loose one that differs - the game read a loaded archive's copy first, and
+loads each archive before its files - which is only the scripts (the archives' copies without the loose ones' debug
+prints) and two of Training's textures (the loose ones to the backup). No two archives hold one name differently.
+
+An archive is then **soft-deleted** when it is wholly redundant: moved to `<game>\thug2-decomp-backup` at the same path
+- where nothing loads or reads it; it is there only to put the game back as installed (`--restore`, the installer's
+uninstall) - with a list of what it held left in `Data\pre`: `<archive>.files.json` (`qb_scripts.prx.files.json`:
+`{"format": "archive-files 1", "archive", "language", "patch", "scripts", "files": [{"name", "size"}, ...]}`, the files
+in the archive's order, each at `Data\<name>` - `unpack_game.ts archiveFileList`, for the tools that enumerate an
+archive). An English archive (`.prx`) is redundant when every file of it is loose in Data as it has it; a French or
+German one (`.prf` / `.prd`, or a patch `.ppf` / `.ppd` for the English archive) when every file but its scripts is
+English's loose copy and each script is the English one with other text (Languages below) - and a patch only when the
+English archive it patches goes too. One that isn't stays in `Data\pre` (logged with why, and in the record's `kept`)
+and loads as it always did, its copies first. On THUG2's PC data every archive is redundant (115 English, 38
+localised). With no archive file and no folder, both archive loaders load nothing (`archive.cpp`, `packs.cpp`) and the
+game reads every file loose - in either mode; the loose-file table holds 4,096 files, not 200 (a resident archive's
+files - `unloadableanims`' 1,006 - are held one by one). QB mode has no text tables: with the localised archives
+soft-deleted it plays the English scripts in every language (TypeScript mode reads each language's table).
+
+`unpack_game.ts --check` keeps every archive in its folder, `Data\pre\<archive>\` (its `.qb` and their `.ts`; the
+script check runs each version of a file). `--restore` puts everything back (its record:
+`thug2-decomp-backup\unpacked.json`, the `.ts`, `.json` and lists it made among them; restore -> the folder as it was);
+`--refresh` puts back and unpacks again - after `make_menu_level.ts` or a converter rewrote an overlay (until then
+TypeScript mode logs that file's `.ts` as not made from its `.qb`).
 
 - **Languages** (`tools/qbjs/localize.ts`): one set of scripts for every language, its text as tokens -
   `tr("bo_scripts.smash_5_tea_barrels")` - with each language's text in its table, English's too: `Data\lang\en.json`,
@@ -141,7 +160,7 @@ hash of the `.qb` it was made from).
   folder is, both loaders (the pre manager's, the packs') build the same archive in memory from the folder - every file in it,
   stored unpacked - so an archive is in and out of memory exactly when it was, and everything after reads it as before.
 - **A file's TypeScript** (`ts_bridge.cpp load_standalone`, asked first by `load_qb` and `load_qb_data` - a level's
-  node array is read as an asset, `NodeTableResource::read_in`, and with no `.qb` parsed from nothing): `<name>.ts`
+  node array is read as an asset, `NodeTableResource::read_in`, and with no `.qb` - a cutscene's - parsed from nothing): `<name>.ts`
   read the way the game reads any file (`packs::read_in`: the data overlay, then the loaded archives, then Data), so it
   is the version the `.qb` would have been - the boot scripts' copies in `qb_scripts` (without the loose files' debug
   prints), a level's `*_scripts` copy once its archive is in, the loose file before. The `.ts`'s last line,
