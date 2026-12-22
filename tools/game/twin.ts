@@ -5,7 +5,7 @@
 //   node tools/game/twin.ts [--game <folder>] [--thug1 <copy>] [--level nj] [--thug1-level load_nj] [--career]
 //        [--session <name>] [--seed <n>] [--rng keyed|frame|epoch|off] [--calls <list>] [--record <file>] [--replay <file>]
 //        [--monitor N] [--size WxH] [--no-layout] [--shots <folder>] [--shot-seconds 5] [--shot-distance 100]
-//        [--no-shots] [--thug1-sound] [--recorder <folder>]
+//        [--no-shots] [--thug1-sound] [--recorder <folder>] [--skater hawk] [--skater-career thug1] [--thug2-skater]
 //
 // The windows (round T1TWIN2): side by side on one monitor (--monitor: 1, 2... in Windows' order; default the primary),
 // THUG1 on the left, ours on the right, each client area 16:9 - both games draw a level at their window's aspect
@@ -26,6 +26,12 @@
 // window (a pad works in either: ours reads it in the background too); THUG1 takes our pad each frame. The traces:
 // <game>\twin-ours.trace and <thug1 copy>\twin\twin-thug1.trace; then
 //   node tools/physrec/twin_compare.ts <thug1 trace> <ours trace>
+// One skater (round T1SKATER): both games skate --skater (default hawk - THUG1's free skate default, a master_skater_list
+// name): THUG1's recorder runs its load_pro_skater name=<skater> before the level; ours starts the level itself
+// (-twin-level, not -level) once its main menu settles, in free skate with the THUG1 career's skater layer
+// (-twin-career, --skater-career: THUG1's skater scripts, tricks, roster and stats - as the physics replayer's free
+// skate runs) and that roster's skater - so both skate THUG1's skater scripts with the same stats, and the drift the
+// traces show is the engines'. --thug2-skater: ours keeps THUG2's skater layer and the save's skater (-level, as before).
 // Refuses when either game already runs from its folder. Nothing goes online.
 
 import { execFileSync } from "node:child_process";
@@ -38,7 +44,7 @@ import { ensureWorkspaceMuted, isWorkspace, setIniValue } from "./workspace_ini.
 const USAGE = `usage: twin.ts [--game GAME] [--thug1 COPY] [--thug1-source FOLDER] [--level LEVEL] [--thug1-level LOAD]
   [--career] [--session NAME] [--seed N] [--rng keyed|frame|epoch|off] [--calls LIST] [--record FILE] [--replay FILE]
   [--monitor N] [--size WxH] [--no-layout] [--shots FOLDER] [--shot-seconds S] [--shot-distance D] [--no-shots]
-  [--thug1-sound] [--recorder FOLDER]
+  [--thug1-sound] [--recorder FOLDER] [--skater NAME] [--skater-career ID] [--thug2-skater]
 
 Start the original THUG1 and our game side by side, one pad for both, each writing a trace.`;
 
@@ -56,6 +62,7 @@ export function twinIni(o: {
     windowRect?: ClientRect | null;
     windowBehind?: boolean;
     shots?: string;
+    skater?: string;
 }): string {
     return [
         "; written by tools/game/twin.ts - the twin session's THUG1 side (tools/physrec/README.md)",
@@ -63,6 +70,7 @@ export function twinIni(o: {
         `out_dir=${o.outDir}`,
         `level=${o.level}`,
         `game_type=${o.gameType}`,
+        ...(o.skater ? [`skater=${o.skater}`] : []),
         "record=hotkey",
         `mute=${o.mute ? 1 : 0}`,
         `window_display=${o.windowDisplay}`,
@@ -80,6 +88,14 @@ export function twinIni(o: {
         "end_with_host=1",
         "",
     ].join("\r\n");
+}
+
+// Our side's level start: -level (THUG2's skater layer, the save's skater), or (round T1SKATER) the twin's own start
+// with a career's skater layer and a roster skater - the same skater as THUG1's side.
+export function ourLevelArgs(level: string, one: { career: string; skater: string } | null): string[] {
+    return one === null
+        ? ["-level", level]
+        : ["-twin-level", level, "-twin-career", one.career, "-twin-skater", one.skater];
 }
 
 // --- the side-by-side layout ---
@@ -217,6 +233,9 @@ function main(): number {
             "no-shots": { type: "boolean" },
             "thug1-sound": { type: "boolean" },
             recorder: { type: "string" },
+            skater: { type: "string", default: "hawk" },
+            "skater-career": { type: "string", default: "thug1" },
+            "thug2-skater": { type: "boolean" },
         },
     });
     const size = values.size === undefined ? null : /^(\d+)x(\d+)$/.exec(values.size);
@@ -288,6 +307,7 @@ function main(): number {
             windowRect: layout?.thug1 ?? null,
             windowBehind: workspace,
             shots,
+            ...(values["thug2-skater"] ? {} : { skater: values.skater }),
         }),
     );
     if (workspace && ensureWorkspaceMuted(game))
@@ -296,7 +316,12 @@ function main(): number {
     const ourArgs = ["-twin", "-twin-session", values.session, "-twin-seed", values.seed, "-twin-rng", values.rng];
     // (the game's command line is kept short: the traced commands' default list is both games' own - twin_channel.h)
     if (values.calls) ourArgs.push("-twin-calls", values.calls);
-    ourArgs.push("-level", values.level);
+    ourArgs.push(
+        ...ourLevelArgs(
+            values.level,
+            values["thug2-skater"] ? null : { career: values["skater-career"], skater: values.skater },
+        ),
+    );
     if (layout) ourArgs.push("-window-rect", rectText(layout.ours));
     if (shots) {
         ourArgs.push("-twin-shots", shots);

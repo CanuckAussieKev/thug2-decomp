@@ -521,7 +521,7 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     }
     // (round SRCDEFS) its game's own definitions of every script and global its code reaches that THUG2 defines otherwise
     // (make_menu_level's career_definitions.ts): the source layer installed as the skater layer is, the source globals as
-    // the Create-a-Skater set - every career with its game's scripts staged, a trick set or not (THUG1's has none)
+    // the Create-a-Skater set - every career with its game's scripts staged, a trick set or not
     uint32_t source_layer = 0;
     if (entry != nullptr && entry->read_hash_value(kSourceLayer, &source_layer, 0) && source_layer != 0U) {
         if (script::Struct* layer = script::read_sub_struct(source_layer)) {
