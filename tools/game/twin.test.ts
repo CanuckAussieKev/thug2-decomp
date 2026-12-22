@@ -1,0 +1,68 @@
+// The twin session's launcher (twin.ts): the side-by-side layout and the recorder's ini.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type MonitorInfo, sideBySide, twinIni } from "./twin.ts";
+
+const FULL_HD: MonitorInfo = {
+    primary: true,
+    workX: 0,
+    workY: 0,
+    workW: 1920,
+    workH: 1032,
+    dpi: 96,
+    caption: 23,
+    frameX: 4,
+    frameY: 4,
+    pad: 4,
+};
+
+test("two 16:9 windows side by side: as large as the halves allow, frames and title bars inside the work area", () => {
+    const { thug1, ours } = sideBySide(FULL_HD, 16 / 9);
+    assert.deepEqual([thug1.width, thug1.height], [944, 530]);
+    assert.deepEqual([ours.width, ours.height], [944, 530]);
+    assert.equal(thug1.x, 8);
+    assert.equal(ours.x, 968);
+    // (no overlap: THUG1's right frame edge before ours' left one)
+    assert.ok(thug1.x + thug1.width + 8 <= ours.x - 8);
+    assert.ok(thug1.y - 31 >= 0 && thug1.y + thug1.height + 8 <= 1032);
+});
+
+test("a tall-enough limit: the height decides on a wide monitor, and --size is kept", () => {
+    const wide: MonitorInfo = {
+        ...FULL_HD,
+        workX: 1920,
+        workW: 5120,
+        workH: 1400,
+        dpi: 144,
+        caption: 34,
+        frameX: 6,
+        frameY: 6,
+        pad: 6,
+    };
+    const { thug1, ours } = sideBySide(wide, 16 / 9);
+    assert.equal(thug1.height, 1400 - (34 + 6 + 6) - 12);
+    assert.equal(Math.round((thug1.width / thug1.height) * 9), 16);
+    assert.ok(thug1.x >= 1920 && ours.x >= 1920 + 2560);
+    const fixed = sideBySide(FULL_HD, 16 / 9, { width: 800, height: 450 });
+    assert.deepEqual([fixed.thug1.width, fixed.thug1.height, fixed.ours.width], [800, 450, 800]);
+});
+
+test("the recorder's ini carries the window, the shots and the close-with-the-host", () => {
+    const text = twinIni({
+        level: "load_nj",
+        gameType: "freeskate",
+        outDir: "C:\\t\\twin",
+        session: "default",
+        seed: 1,
+        rng: "keyed",
+        calls: "",
+        mute: true,
+        windowDisplay: 0,
+        windowRect: { x: 8, y: 262, width: 944, height: 530 },
+        shots: "C:\\g\\twin-shots\\x",
+    });
+    assert.match(text, /window_rect=8,262,944,530/);
+    assert.match(text, /shots=C:\\g\\twin-shots\\x/);
+    assert.match(text, /end_with_host=1/);
+});

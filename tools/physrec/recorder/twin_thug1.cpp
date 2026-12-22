@@ -4,6 +4,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <wincodec.h>
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -45,6 +47,7 @@ constexpr uint32_t kLevelOffset = 0x398;
 // An object's position at +0x40 (the composite object's debug print 0x0041BFE0 "Obj details: pos" prints +0x40..+0x48),
 // its id at +0x14
 constexpr uint32_t kObjectPosition = 0x40;
+constexpr uint32_t kObjectVelocity = 0xA0; // (its velocity, units a second: +0xA0..+0xA8 - the recorder's status line)
 constexpr uint32_t kObjectId = 0x14;
 // A script's SetScript (0x0040F8B0, thiscall (script, name, code, params, object), RET 0x10 - RunScript 0x0040FD00,
 // the spawns and the objects' scripts all start through it)
@@ -71,6 +74,13 @@ struct Options {
     int take_ms = 3000;
     std::vector<uint32_t> front_end_levels;
     bool mirror_menus = true;
+    // (round T1TWIN2) the paired shots' folder (the host decides which frames: twin_channel.h kShotByte), the window's
+    // client area (x, y, w, h in desktop pixels; w 0: left where PartyMod puts it) and whether THUG1 closes when the
+    // host has gone (else it runs on alone, as before)
+    std::string shots;
+    std::array<int, 4> window_rect{};
+    bool window_behind = false; // (a workspace's: placed behind the user's windows)
+    bool end_with_host = true;
 };
 Options g_options;
 
@@ -210,11 +220,12 @@ bool open_shared()
          g_shared->seed, g_shared->rng_mode);
     return true;
 }
-// The host is there: its process alive and its heartbeat recent.
+// The host is there: its process alive and its heartbeat recent (and not closing).
+bool g_host_seen = false; // (it has been there once: its going away then ends this side - end_with_host)
 bool host_alive()
 {
     const uint32_t pid = load(host().pid);
-    if (pid == 0) {
+    if (pid == 0 || load(host().ended) != 0) {
         return false;
     }
     if (pid != g_host_pid) {
@@ -227,7 +238,9 @@ bool host_alive()
     if (g_host_process != nullptr && WaitForSingleObject(g_host_process, 0) == WAIT_OBJECT_0) {
         return false;
     }
-    return GetTickCount() - load(host().heartbeat) < 15000U;
+    const bool alive = GetTickCount() - load(host().heartbeat) < 15000U;
+    g_host_seen = g_host_seen || alive;
+    return alive;
 }
 
 // --- the trace ---
@@ -711,6 +724,7 @@ uint32_t barrier(int timeout_ms, bool* synced)
         }
         wait_step(started);
     }
+    store(me().skater_frame, 0xFFFFFFFFU); // (no frame of the new epoch published yet)
     store(me().epoch, epoch);
     store(me().sim_frames, 0);
     store(me().want, 0);
@@ -719,6 +733,167 @@ uint32_t barrier(int timeout_ms, bool* synced)
 uint16_t wire_of(const uint8_t* data)
 {
     return static_cast<uint16_t>(~(data[2] | (data[3] << 8)) & 0xFFFF);
+}
+
+// --- the window and the paired shots (round T1TWIN2) ---
+struct OwnWindowFind {
+    DWORD pid;
+    HWND found;
+};
+BOOL CALLBACK find_own_window(HWND window, LPARAM data)
+{
+    auto* find = reinterpret_cast<OwnWindowFind*>(data);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (pid == find->pid && IsWindowVisible(window) != FALSE && GetWindow(window, GW_OWNER) == nullptr) {
+        find->found = window;
+        return FALSE;
+    }
+    return TRUE;
+}
+HWND own_window()
+{
+    static HWND window = nullptr;
+    if (window == nullptr || IsWindow(window) == FALSE) {
+        OwnWindowFind find{GetCurrentProcessId(), nullptr};
+        EnumWindows(find_own_window, reinterpret_cast<LPARAM>(&find));
+        window = find.found;
+    }
+    return window;
+}
+// The window's client area put at [twin] window_rect (checked every 60 passes; PartyMod may move it once it has made
+// its device): the frame's size measured, not assumed.
+void place_window()
+{
+    static int tries = 0;
+    static uint32_t passes = 0;
+    const std::array<int, 4>& r = g_options.window_rect;
+    if (r[2] <= 0 || tries >= 20 || ++passes % 60 != 0) {
+        return;
+    }
+    HWND window = own_window();
+    if (window == nullptr) {
+        return;
+    }
+    RECT outer{};
+    RECT client{};
+    POINT origin{0, 0};
+    GetWindowRect(window, &outer);
+    GetClientRect(window, &client);
+    ClientToScreen(window, &origin);
+    if (origin.x == r[0] && origin.y == r[1] && client.right == r[2] && client.bottom == r[3]) {
+        return;
+    }
+    ++tries;
+    const int width = (outer.right - outer.left) + (r[2] - client.right);
+    const int height = (outer.bottom - outer.top) + (r[3] - client.bottom);
+    SetWindowPos(window, g_options.window_behind ? HWND_BOTTOM : nullptr, r[0] - (origin.x - outer.left),
+                 r[1] - (origin.y - outer.top), width, height,
+                 SWP_NOACTIVATE | (g_options.window_behind ? 0U : static_cast<UINT>(SWP_NOZORDER)));
+    TLOG("twin: the window's client area put at %d,%d %dx%d (it was %ld,%ld %ldx%ld)", r[0], r[1], r[2], r[3], origin.x,
+         origin.y, client.right, client.bottom);
+}
+
+// A PNG of 24-bit BGR rows (WIC's encoder; on a thread of its own).
+void write_png(const std::string& path, int width, int height, const std::vector<uint8_t>& bgr)
+{
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    bool ok = false;
+    IWICImagingFactory* factory = nullptr;
+    IWICStream* stream = nullptr;
+    IWICBitmapEncoder* encoder = nullptr;
+    IWICBitmapFrameEncode* frame = nullptr;
+    std::wstring wide(path.begin(), path.end());
+    const UINT stride = static_cast<UINT>(width) * 3U;
+    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) &&
+        SUCCEEDED(factory->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromFilename(wide.c_str(), GENERIC_WRITE)) &&
+        SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
+        SUCCEEDED(encoder->Initialize(stream, WICBitmapEncoderNoCache)) &&
+        SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) && SUCCEEDED(frame->Initialize(nullptr)) &&
+        SUCCEEDED(frame->SetSize(static_cast<UINT>(width), static_cast<UINT>(height)))) {
+        WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+        ok = SUCCEEDED(frame->SetPixelFormat(&format)) && IsEqualGUID(format, GUID_WICPixelFormat24bppBGR) &&
+             SUCCEEDED(frame->WritePixels(static_cast<UINT>(height), stride, static_cast<UINT>(bgr.size()),
+                                          const_cast<BYTE*>(bgr.data()))) &&
+             SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
+    }
+    if (frame != nullptr) frame->Release();
+    if (encoder != nullptr) encoder->Release();
+    if (stream != nullptr) stream->Release();
+    if (factory != nullptr) factory->Release();
+    if (SUCCEEDED(init)) CoUninitialize();
+    if (!ok) {
+        TLOG("twin: the shot %s couldn't be written", path.c_str());
+    }
+}
+#ifndef PW_RENDERFULLCONTENT
+#define PW_RENDERFULLCONTENT 0x00000002
+#endif
+// The window's client area as it shows now (PrintWindow with the composed content - a Direct3D window's too), written
+// as a PNG by a thread of its own.
+void capture_window(const std::string& path)
+{
+    HWND window = own_window();
+    RECT client{};
+    if (window == nullptr || GetClientRect(window, &client) == FALSE || client.right <= 0 || client.bottom <= 0) {
+        TLOG("twin: no window for the shot %s", path.c_str());
+        return;
+    }
+    const int width = client.right;
+    const int height = client.bottom;
+    HDC window_dc = GetDC(window);
+    HDC memory = CreateCompatibleDC(window_dc);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height; // (top-down)
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(window_dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    std::vector<uint8_t> bgr;
+    if (dib != nullptr && bits != nullptr) {
+        HGDIOBJ old = SelectObject(memory, dib);
+        if (PrintWindow(window, memory, PW_CLIENTONLY | PW_RENDERFULLCONTENT) == FALSE) {
+            BitBlt(memory, 0, 0, width, height, window_dc, 0, 0, SRCCOPY);
+        }
+        GdiFlush();
+        bgr.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 3U);
+        const auto* from = static_cast<const uint8_t*>(bits);
+        for (size_t i = 0, n = static_cast<size_t>(width) * static_cast<size_t>(height); i < n; ++i) {
+            bgr[i * 3] = from[i * 4];
+            bgr[i * 3 + 1] = from[i * 4 + 1];
+            bgr[i * 3 + 2] = from[i * 4 + 2];
+        }
+        SelectObject(memory, old);
+        DeleteObject(dib);
+    }
+    DeleteDC(memory);
+    ReleaseDC(window, window_dc);
+    if (!bgr.empty()) {
+        std::thread(write_png, path, width, height, std::move(bgr)).detach();
+    }
+}
+std::string g_shot_path; // (the frame's shot, taken at the pass's end - after the frame is drawn and presented)
+
+// The host has gone (closed, or stopped beating): THUG1 closes too - its trace ends where the host's does, and a frame
+// is never run without the host's pad (end_with_host=0: it runs on alone, as before).
+void end_with_host(const char* why)
+{
+    if (!g_options.end_with_host || !g_host_seen) {
+        return;
+    }
+    TLOG("twin: the host has gone (%s) - THUG1 closes with it (epoch %d, %u frames)", why, g_epoch_index,
+         load(me().sim_frames));
+    if (g_trace != nullptr) {
+        std::fprintf(g_trace, "# ended: the host has gone (%s), epoch %d, %u frames\n", why, g_epoch_index,
+                     load(me().sim_frames));
+        std::fflush(g_trace);
+    }
+    store(me().ended, 1);
+    Sleep(500); // (a shot's thread finishing its file)
+    TerminateProcess(GetCurrentProcess(), 0);
 }
 
 } // namespace
@@ -762,6 +937,28 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     o.barrier_load_ms = number("barrier_load_seconds", 120) * 1000;
     o.barrier_ms = number("barrier_seconds", 5) * 1000;
     o.mirror_menus = number("mirror_menus", 1) != 0;
+    o.shots = text("shots", "");
+    if (!o.shots.empty() && o.shots.back() != '\\' && o.shots.back() != '/') {
+        o.shots += '\\';
+    }
+    if (!o.shots.empty()) {
+        CreateDirectoryA(o.shots.c_str(), nullptr);
+    }
+    o.end_with_host = number("end_with_host", 1) != 0;
+    o.window_behind = number("window_behind", 0) != 0;
+    {
+        const std::string rect = text("window_rect", "");
+        std::array<int, 4> r{};
+        if (std::sscanf(rect.c_str(), "%d,%d,%d,%d", &r[0], &r[1], &r[2], &r[3]) == 4 && r[2] > 0 && r[3] > 0) {
+            o.window_rect = r;
+            // (the window in desktop pixels, as the host's: per-monitor DPI aware before PartyMod makes it)
+            using SetContextFn = BOOL(WINAPI*)(HANDLE);
+            if (auto set = reinterpret_cast<SetContextFn>(
+                    GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext"))) {
+                set(reinterpret_cast<HANDLE>(static_cast<intptr_t>(-4))); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+            }
+        }
+    }
     if (!open_shared()) {
         o.on = false;
         return false;
@@ -823,6 +1020,14 @@ void pass_end()
     }
     store(me().passes, me().passes + 1);
     beat();
+    place_window();
+    if (!g_shot_path.empty()) {
+        capture_window(g_shot_path);
+        g_shot_path.clear();
+    }
+    if (me().passes % 30 == 0 && g_host_seen && !host_alive()) {
+        end_with_host("between sim frames");
+    }
 }
 
 bool pad_polled(uint8_t* data)
@@ -907,6 +1112,12 @@ bool pad_decided(uint8_t* data)
             if (load(slot.epoch) == g_epoch && load(slot.frame) == k) {
                 MemoryBarrier();
                 std::memcpy(data, slot.data.data(), 0x15);
+                const uint8_t shot = slot.data[tw::kShotByte];
+                if (shot != tw::kShotNone && !g_options.shots.empty()) {
+                    char name[96];
+                    std::snprintf(name, sizeof(name), "e%d_f%05u_%s_thug1.png", g_epoch_index, k, tw::shot_reason(shot));
+                    g_shot_path = g_options.shots + name;
+                }
                 have = true;
                 break;
             }
@@ -920,9 +1131,19 @@ bool pad_decided(uint8_t* data)
             // (lockstep: while the host plays this epoch in this level - running, held, paused, hitching - this side
             // doesn't run a frame without its pad; a load's length at most)
             const bool host_here = in_epoch && load(host().level) == level;
-            const int limit = coming ? g_options.take_ms : host_here ? g_options.barrier_load_ms : 0;
-            if (!host_alive() || static_cast<int>(GetTickCount() - started) > limit) {
+            if (!host_alive()) {
+                end_with_host("waiting for its pad");
                 break;
+            }
+            // (round T1TWIN2: no frame without the host's pad while the host plays or holds this epoch's level - the
+            // 3 s timeout let THUG1 run hundreds of frames alone; logged every take_ms)
+            if (!coming && !host_here) {
+                break;
+            }
+            if (static_cast<int>(GetTickCount() - started) > g_options.take_ms && (GetTickCount() - started) % 3000U < 2U) {
+                TLOG("twin: frame %d.%u waits for the host's pad (host epoch %u, frames %u, in_sim %u) for %lu ms",
+                     g_epoch_index, k, load(host().epoch), load(host().sim_frames), load(host().in_sim),
+                     GetTickCount() - started);
             }
             waited = true;
             wait_step(started);
@@ -945,6 +1166,14 @@ bool pad_decided(uint8_t* data)
                  load(host().epoch), load(host().sim_frames), me().unsynced);
         }
     }
+    // (the skater as this frame starts: the host's live distance check - twin_channel.h Side::skater)
+    for (int c = 0; c < 3; ++c) {
+        const float value = read<float>(g_skater + kObjectPosition + static_cast<uintptr_t>(c) * 4U);
+        uint32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        store(me().skater[static_cast<size_t>(c)], bits);
+    }
+    store(me().skater_frame, k);
     store(me().sim_frames, k + 1);
     if (g_shared->rng_mode == tw::kRngFrame) {
         seed_streams(tw::frame_seed(g_shared->seed, g_epoch, k));
@@ -956,9 +1185,13 @@ bool pad_decided(uint8_t* data)
             append_float(line, read<float>(skater + kObjectPosition + static_cast<uintptr_t>(c) * 4U));
             line += ' ';
         }
-        char text[64];
-        std::snprintf(text, sizeof(text), "%04x %u %u%s", wire_of(data) | ((data[20] & 3U) << 16), g_draws[0],
-                      g_draws[1], have ? "" : " unsynced");
+        char text[160];
+        std::snprintf(text, sizeof(text), "%04x %u %u%s v=%g,%g,%g sticks=%02x%02x%02x%02x",
+                      wire_of(data) | ((data[20] & 3U) << 16), g_draws[0], g_draws[1], have ? "" : " unsynced",
+                      static_cast<double>(read<float>(skater + kObjectVelocity)),
+                      static_cast<double>(read<float>(skater + kObjectVelocity + 4U)),
+                      static_cast<double>(read<float>(skater + kObjectVelocity + 8U)), data[4], data[5], data[6],
+                      data[7]);
         line += text;
         g_draws = {};
         trace_line(line);

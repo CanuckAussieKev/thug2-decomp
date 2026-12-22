@@ -354,6 +354,13 @@ bool holds_quit()
     return false;
 }
 
+void game_quitting()
+{
+    for (Extension* extension : registered()) {
+        extension->game_quitting();
+    }
+}
+
 bool takes_pause_key(int scancode)
 {
     for (Extension* extension : registered()) {

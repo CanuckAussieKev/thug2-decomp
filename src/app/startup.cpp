@@ -3,6 +3,7 @@
 
 #include "app/startup.h"
 #include "app/extensions.h"
+#include "engine/ext/extension.h"
 
 #include <windows.h>
 
@@ -214,6 +215,7 @@ int game_main(int argc, char** argv)
         // NOT ORIGINAL (round CAREERPROFILE): a ported career's file written as the game quits - its progress and skater
         // profile as they are now (game/skate/ported_career.h).
         ported_career::game_quitting();
+        ext::game_quitting(); // (not original: the extensions' last writes - round T1TWIN2)
         // Originally from PartyMod Fixes: the process ends here (fast_exit, in place of the original's PopMemProfile() - PartyMod's call
         // at 0x004E2492). The
         // original went on to tear everything down and, unless quitting, start again from the top.
