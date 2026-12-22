@@ -92,10 +92,10 @@ struct State {
     // the C lines' commands (their checksums) and the names written
     std::unordered_map<uint32_t, std::string> traced_commands;
     std::unordered_set<uint32_t> named;
-    // (kRngKeyed) each consumer's streams, seeded at its first draw of a sim frame; the last keyed draw's consumer
+    // (kRngKeyed) each consumer's streams, seeded at its first draw of an epoch; the last keyed draw's consumer
     struct Keyed {
         maths::RandomStreams streams{};
-        int frame = -1;
+        bool seeded = false;
         uint32_t epoch = 0;
     };
     std::unordered_map<uint64_t, Keyed> keyed;
@@ -357,10 +357,10 @@ maths::RandomStreams* keyed_streams()
         object = ticking->ident();
     }
     State::Keyed& keyed = s.keyed[(static_cast<uint64_t>(script_name) << 32U) | object];
-    if (keyed.frame != s.frame || keyed.epoch != s.epoch) {
-        const uint32_t value = key_seed(s.shared->seed, s.epoch, static_cast<uint32_t>(s.frame), script_name, object);
+    if (!keyed.seeded || keyed.epoch != s.epoch) {
+        const uint32_t value = key_seed(s.shared->seed, s.epoch, script_name, object);
         keyed.streams = {kSeedAdd, kSeedMul, value, kSeedAdd, kSeedMul, value};
-        keyed.frame = s.frame;
+        keyed.seeded = true;
         keyed.epoch = s.epoch;
     }
     s.key_script = script_name;
@@ -468,7 +468,10 @@ void start()
     if (o.trace.empty()) {
         o.trace = game_folder_path("twin-ours.trace");
     }
-    o.calls = option("twin-calls", "twin_calls");
+    o.calls = text_or(option("twin-calls", "twin_calls"), kDefaultCalls);
+    if (o.calls == "none") {
+        o.calls.clear();
+    }
     o.rng_log = !command_line_switch("twin-no-rng-log") && from_ini("twin_rng_log") != "0";
     o.record = option("twin-record", "twin_record");
     o.replay = option("twin-replay", "twin_replay");
@@ -534,7 +537,10 @@ void decide()
         s.need_barrier = false;
         return;
     }
-    s.need_barrier = s.gap >= kGapPasses || s.epoch_index < 0 || s.level != s.epoch_level;
+    // (and when THUG1 waits at the barrier for a new epoch - it came into a level, or out of a pause, while this side
+    // played on: both start one together, the resync)
+    const bool other_waits = load_word(other().want) != 0 && load_word(other().want_seq) == load_word(s.shared->epoch_seq);
+    s.need_barrier = s.gap >= kGapPasses || s.epoch_index < 0 || s.level != s.epoch_level || other_waits;
     s.gap = 0;
 }
 
@@ -597,8 +603,13 @@ bool lockstep_ready()
     }
     const DWORD spin_start = GetTickCount();
     for (;;) {
-        const bool behind = load_word(other().epoch) == s.epoch && load_word(other().in_sim) != 0 &&
-                            load_word(other().sim_frames) < s.sim_frames;
+        // (THUG1 in its sim frames, or in a gap in the same level - a moment's hold, a pause: waited for)
+        const bool other_in_sim = load_word(other().in_sim) != 0;
+        const bool behind = load_word(other().epoch) == s.epoch && load_word(other().sim_frames) < s.sim_frames &&
+                            (other_in_sim || load_word(other().level) == s.level);
+        if (behind && load_word(other().want) != 0) {
+            return true; // (THUG1 begins a new epoch: pace's next pass starts it here too)
+        }
         if (!behind || !other_alive()) {
             s.waiting = false;
             return true;
@@ -608,7 +619,7 @@ bool lockstep_ready()
             s.wait_started = GetTickCount();
             store_word(me().waits, me().waits + 1);
         }
-        if (static_cast<int>(GetTickCount() - s.wait_started) > s.options.take_ms) {
+        if (static_cast<int>(GetTickCount() - s.wait_started) > (other_in_sim ? s.options.take_ms : s.options.barrier_ms)) {
             store_word(me().unsynced, me().unsynced + 1);
             if (me().unsynced < 20 || me().unsynced % 600 == 0) {
                 get_log("twin: frame %d.%u run without THUG1 (it has taken %u) - %u so far", s.epoch_index, s.sim_frames,
@@ -638,6 +649,12 @@ bool pace(ext::LoopPace* pace)
     }
     bool hold = false;
     if (s.in_sim) {
+        // (THUG1 waits at the barrier for a new epoch - asked again while this pass is held)
+        if (!s.need_barrier && load_word(other().want) != 0 &&
+            load_word(other().want_seq) == load_word(s.shared->epoch_seq)) {
+            s.need_barrier = true;
+            s.waiting = false;
+        }
         if (s.need_barrier) {
             bool synced = false;
             if (barrier_step(&synced)) {

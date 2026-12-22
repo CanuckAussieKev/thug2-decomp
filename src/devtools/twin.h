@@ -20,7 +20,8 @@ class Source;
 //                                                     default 12345)
 //                    [debug] twin_rng=keyed|frame|epoch|off (-twin-rng: keyed, the default - each draw of a sim frame
 //                                                     from its consumer's own stream: the running script + its object,
-//                                                     or the object updating, seeded the same in both games -
+//                                                     or the object updating, seeded the same in both games at the
+//                                                     epoch's start -
 //                                                     twin_channel.h; frame: both games' streams seeded at each sim
 //                                                     frame's pad read; epoch: at each epoch's start; off)
 //                    [debug] twin_trace=<file>       (-twin-trace; default twin-ours.trace beside the exe)

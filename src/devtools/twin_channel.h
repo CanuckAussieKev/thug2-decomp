@@ -65,15 +65,23 @@ struct Shared {
     std::array<Pad, kRingFrames> ring;
 };
 
+// The script commands traced as C lines by default (twin_calls= / [twin] calls= name others: `Name*` a prefix) - the
+// goal flow and what shows on screen.
+constexpr const char* kDefaultCalls =
+    "GoalManager_*,Goal_*,CreateScreenElement,SetScreenElementProps,DestroyScreenElement,RunScriptOnScreenElement,"
+    "SpawnScript,KillSpawnedScript,StartGap,EndGap,Create,Kill,Shatter,PlaySkaterCamAnim,PlayStream,LaunchPanelMessage";
+
 // The mapping's name: Local\thug-twin-<session> (both sides take the session name from their settings; "default").
 constexpr const char* kNamePrefix = "Local\\thug-twin-";
 
 // The random seeding (rng_mode): 0 off; 1 both streams seeded at each epoch's start; 2 seeded at each sim frame's pad
 // read; 3 (the default) keyed - every draw in a sim frame comes from a stream of its consumer's own: the script running
 // (its name - a called script's while it runs) and the object it runs on (its id; kNoObject for none), or, drawn outside
-// any script, the object updating (script 0) - each seeded at its first draw of the frame from (seed, epoch, frame,
-// script, object). A draw one game makes and the other doesn't then moves only its own consumer's numbers: the peds'
-// choices stay the same whatever the particles, sounds or engine code around them draw. Outside sim frames (menus,
+// any script, the object updating (script 0) - each seeded at its first draw of the epoch from (seed, epoch, script,
+// object): a consumer's n-th draw of an epoch gets the same number in both games, on whatever frame it comes. A draw
+// one game makes and the other doesn't then moves only its own consumer's numbers: the peds' choices stay the same
+// whatever the particles, sounds or engine code around them draw, and a ped that decides a few frames later than its
+// twin still decides the same. Outside sim frames (menus,
 // pauses, loads) the games' own streams, as they are.
 constexpr uint32_t kRngOff = 0;
 constexpr uint32_t kRngEpoch = 1;
@@ -94,9 +102,9 @@ inline uint32_t mix_words(uint32_t seed, std::initializer_list<uint32_t> words)
 // The value word of both streams (the add / mul words are the games' seed values) - `epoch` the shared epoch number
 // (Shared::epoch_seq: the same in both games for an epoch they started together).
 inline uint32_t frame_seed(uint32_t seed, uint32_t epoch, uint32_t frame) { return mix_words(seed, {epoch, frame}); }
-inline uint32_t key_seed(uint32_t seed, uint32_t epoch, uint32_t frame, uint32_t script, uint32_t object)
+inline uint32_t key_seed(uint32_t seed, uint32_t epoch, uint32_t script, uint32_t object)
 {
-    return mix_words(seed, {epoch, frame, script, object});
+    return mix_words(seed, {epoch, 0xC0D5U, script, object});
 }
 
 // The games' seed words (both: THUG1's 0x00403400, ours maths::seed_random).

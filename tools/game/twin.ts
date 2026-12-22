@@ -16,7 +16,7 @@
 //   node tools/physrec/twin_compare.ts <thug1 trace> <ours trace>
 // Refuses when either game already runs from its folder. Nothing goes online.
 
-import { spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -28,10 +28,6 @@ const USAGE = `usage: twin.ts [--game GAME] [--thug1 COPY] [--thug1-source FOLDE
   [--size WxH] [--thug1-sound] [--recorder FOLDER]
 
 Start the original THUG1 and our game side by side, one pad for both, each writing a trace.`;
-
-export const DEFAULT_CALLS =
-    "GoalManager_*,Goal_*,CreateScreenElement,SetScreenElementProps,DestroyScreenElement,RunScriptOnScreenElement," +
-    "SpawnScript,KillSpawnedScript,StartGap,EndGap,Create,Kill,Shatter,PlaySkaterCamAnim,PlayStream,LaunchPanelMessage";
 
 // The recorder's ini for the THUG1 side.
 export function twinIni(o: {
@@ -61,7 +57,7 @@ export function twinIni(o: {
         `session=${o.session}`,
         `seed=${o.seed}`,
         `rng=${o.rng}`,
-        `calls=${o.calls}`,
+        ...(o.calls ? [`calls=${o.calls}`] : []),
         "",
     ].join("\r\n");
 }
@@ -72,6 +68,20 @@ export function windowedPartymod(text: string, width: number, height: number): s
     out = setIniValue(out, "Graphics", "Borderless", "0");
     out = setIniValue(out, "Graphics", "ResolutionX", String(width));
     return setIniValue(out, "Graphics", "ResolutionY", String(height));
+}
+
+// A program started on its own (PowerShell's Start-Process: it outlives this script and the console it came from), with
+// these variables added to its environment: its process id.
+export function startDetached(exe: string, args: string[], cwd: string, env: Record<string, string>): string {
+    const quote = (text: string) => `'${text.replace(/'/g, "''")}'`;
+    const list = args.map((a) => quote(/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(",");
+    const script =
+        `$p = Start-Process -FilePath ${quote(exe)} -WorkingDirectory ${quote(cwd)}` +
+        `${args.length ? ` -ArgumentList @(${list})` : ""} -PassThru; $p.Id`;
+    return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+    }).trim();
 }
 
 function main(): number {
@@ -86,7 +96,7 @@ function main(): number {
             session: { type: "string", default: "default" },
             seed: { type: "string", default: "12345" },
             rng: { type: "string", default: "keyed" },
-            calls: { type: "string", default: DEFAULT_CALLS },
+            calls: { type: "string" },
             record: { type: "string" },
             replay: { type: "string" },
             size: { type: "string", default: "1280x720" },
@@ -137,7 +147,7 @@ function main(): number {
             session: values.session,
             seed: Number(values.seed),
             rng: values.rng,
-            calls: values.calls,
+            calls: values.calls ?? "",
             mute: !values["thug1-sound"] || workspace,
             windowDisplay: workspace ? 2 : 0,
         }),
@@ -146,29 +156,23 @@ function main(): number {
         print("a workspace: [features] mute_audio=1 (its games always run muted)");
     clearAutomationFiles(game);
     const ourArgs = ["-twin", "-twin-session", values.session, "-twin-seed", values.seed, "-twin-rng", values.rng];
-    ourArgs.push("-twin-calls", values.calls, "-level", values.level);
+    // (the game's command line is kept short: the traced commands' default list is both games' own - twin_channel.h)
+    if (values.calls) ourArgs.push("-twin-calls", values.calls);
+    ourArgs.push("-level", values.level);
     if (values.record) ourArgs.push("-twin-record", path.resolve(values.record));
     if (values.replay) ourArgs.push("-twin-replay", path.resolve(values.replay));
     // (ours first: it makes the shared memory with the session's seed; a pad read in the background too)
-    const ours = spawn(found.exe, ourArgs, {
-        cwd: game,
-        detached: true,
-        stdio: "ignore",
-        env: { ...process.env, SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS: "1" },
+    const ours = startDetached(found.exe, ourArgs, game, { SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS: "1" });
+    const original = startDetached(inject, [path.join(thug1, "THUGPM.exe"), "--ini", ini, "--at-entry"], thug1, {
+        SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN: workspace ? "1" : "0",
     });
-    ours.unref();
-    const original = spawn(inject, [path.join(thug1, "THUGPM.exe"), "--ini", ini, "--at-entry"], {
-        cwd: thug1,
-        detached: true,
-        stdio: "ignore",
-        env: { ...process.env, SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN: workspace ? "1" : "0" },
-    });
-    original.unref();
-    print(`started ours: ${found.exe} ${ourArgs.join(" ")} (pid ${ours.pid ?? "?"})`);
-    print(`started THUG1: ${path.join(thug1, "THUGPM.exe")} with the recorder (${ini})`);
+    print(`started ours: ${found.exe} ${ourArgs.join(" ")} (pid ${ours})`);
+    print(
+        `started THUG1: ${path.join(thug1, "THUGPM.exe")} with the recorder (${ini}; pid ${original} - the injector)`,
+    );
     print("the traces, once you have played:");
     print(
-        `  node tools/physrec/twin_compare.ts "${path.join(outDir, "twin-thug1.trace")}" "${path.join(game, "twin-ours.trace")}"`,
+        `  node tools/physrec/twin_compare.ts "${path.join(outDir, "twin-thug1.trace")}" "${path.join(game, "twin-ours.trace")}" --names "${path.join(game, "thug2-decomp-thug1")}"`,
     );
     print(`logs: ${path.join(game, "thug2-decomp.log")} and ${path.join(outDir, "physrec_hook.log")}`);
     return 0;

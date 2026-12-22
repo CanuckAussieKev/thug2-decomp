@@ -5,17 +5,22 @@
 // positions and the pads at that frame as context.
 //
 //   node tools/physrec/twin_compare.ts <thug1.trace> <ours.trace> [--window N] [--ignore regex] [--params]
-//        [--max N] [--json out.json]
+//        [--max N] [--json out.json] [--names <file or folder>,...]
 //
 // Epochs are matched by the shared epoch number both games wrote on their E lines (an epoch one game had alone is
 // listed, not compared); in an epoch, frames by number. An event (S: a script started, C: a traced command) matches
 // one of the same name on the other side within --window frames (default 2): the games are at most a frame apart, and
 // a frame's events may fall either side of the pad read. The random draws (D lines) are compared by consumer: for each
-// (script, object) the first frame where the two games drew a different number of times or got another value. --params also compares the matched events' parameters (the
+// (script, object) its n-th draws (the keyed streams are seeded once an epoch), the first that differs - or how many
+// each game drew. --names: the checksums named from the words in these files (a folder: every file in it, e.g. the
+// ported career's scripts, <game>\thug2-decomp-thug1) - the traces write checksums, and our game names only those its
+// debug name table knows. --params also compares the matched events' parameters (the
 // first difference reported). --ignore drops events whose name (as ours names it, or its checksum) matches. Exit code:
 // 0 no event differs, 1 some do, 2 the traces can't be compared.
 
 import * as fs from "node:fs";
+import * as path from "node:path";
+import { nameChecksum } from "thug2-level-converter-core/level_port/qb_data.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 
 const USAGE =
@@ -151,7 +156,7 @@ export interface Divergence {
     context: string;
 }
 
-// A consumer whose draws differ between the games: the first frame its count or a value differs.
+// A consumer whose draws differ between the games: its first draw that differs, or how many each drew.
 export interface DrawDifference {
     seq: number;
     consumer: string; // its names where ours knows them
@@ -218,7 +223,7 @@ function consumerName(consumer: string, names: Map<string, string>): string {
     return consumer === "- -" ? "the game's own streams" : `${scriptName} on ${objectName}`;
 }
 
-// Each consumer's draws, frame by frame: the first frame its count or a value differs.
+// Each consumer's draws in order: the first that differs, or the counts.
 function compareDraws(
     thug1: TwinTrace,
     ours: TwinTrace,
@@ -246,31 +251,31 @@ function compareDraws(
     for (const consumer of consumers) {
         const da = a.get(consumer) ?? [];
         const db = b.get(consumer) ?? [];
+        // (a consumer's streams are seeded once an epoch: its n-th draws compared, on whatever frames they came)
         let difference: DrawDifference | null = null;
-        let ia = 0;
-        let ib = 0;
-        for (let k = 0; k < frames && !difference; ++k) {
-            const fa: TwinDraw[] = [];
-            const fb: TwinDraw[] = [];
-            while (ia < da.length && da[ia]!.frame === k) fa.push(da[ia++]!);
-            while (ib < db.length && db[ib]!.frame === k) fb.push(db[ib++]!);
-            if (fa.length !== fb.length) {
-                difference = { seq: e1.seq, consumer, frame: k, what: `THUG1 drew ${fa.length}, ours ${fb.length}` };
-                break;
+        const n = Math.min(da.length, db.length);
+        for (let i = 0; i < n && !difference; ++i) {
+            const x = da[i]!;
+            const y = db[i]!;
+            if (x.result !== y.result || x.limit !== y.limit) {
+                difference = {
+                    seq: e1.seq,
+                    consumer,
+                    frame: Math.min(x.frame, y.frame),
+                    what:
+                        `draw ${i + 1} (THUG1 frame ${x.frame}, ours ${y.frame}): THUG1 ${x.result} of ${x.limit}, ` +
+                        `ours ${y.result} of ${y.limit}`,
+                };
             }
-            for (let i = 0; i < fa.length; ++i) {
-                const x = fa[i]!;
-                const y = fb[i]!;
-                if (x.result !== y.result || x.limit !== y.limit) {
-                    difference = {
-                        seq: e1.seq,
-                        consumer,
-                        frame: k,
-                        what: `draw ${i + 1}: THUG1 ${x.result} of ${x.limit}, ours ${y.result} of ${y.limit}`,
-                    };
-                    break;
-                }
-            }
+        }
+        if (!difference && da.length !== db.length) {
+            const next = (da.length > db.length ? da : db)[n]!;
+            difference = {
+                seq: e1.seq,
+                consumer,
+                frame: next.frame,
+                what: `THUG1 drew ${da.length}, ours ${db.length} (the first ${n} the same)`,
+            };
         }
         if (difference) {
             ++report.consumersDiffer;
@@ -425,6 +430,26 @@ export function reportText(comparison: TwinComparison, max = 20): string {
     return `${out.join("\n")}\n`;
 }
 
+// Every word (letters, digits, _) of the files - a folder's, all of them - by its checksum.
+export function namesFrom(paths: readonly string[]): Map<string, string> {
+    const names = new Map<string, string>();
+    const visit = (file: string) => {
+        const stat = fs.statSync(file);
+        if (stat.isDirectory()) {
+            for (const entry of fs.readdirSync(file)) visit(path.join(file, entry));
+            return;
+        }
+        if (stat.size > 64 * 1024 * 1024) return;
+        const text = fs.readFileSync(file, "latin1");
+        for (const word of text.match(/[A-Za-z_][A-Za-z0-9_]{2,63}/g) ?? []) {
+            const key = `0x${nameChecksum(word).toString(16).padStart(8, "0")}`;
+            if (!names.has(key)) names.set(key, word);
+        }
+    };
+    for (const p of paths) visit(p);
+    return names;
+}
+
 export function main(argv: string[] = process.argv.slice(2)): number {
     const { positionals, values } = parseCli(USAGE, {
         args: argv,
@@ -435,6 +460,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
             params: { type: "boolean" },
             max: { type: "string" },
             json: { type: "string" },
+            names: { type: "string" },
         },
     });
     if (positionals.length !== 2) {
@@ -445,6 +471,10 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     try {
         const thug1 = parseTrace(fs.readFileSync(positionals[0]!, "utf8"));
         const ours = parseTrace(fs.readFileSync(positionals[1]!, "utf8"));
+        if (values.names) {
+            for (const [key, name] of namesFrom(values.names.split(",")))
+                if (!ours.names.has(key)) ours.names.set(key, name);
+        }
         if (thug1.epochs.length === 0 || ours.epochs.length === 0)
             throw new Error("a trace has no epoch (no sim frame)");
         comparison = compareTraces(thug1, ours, {

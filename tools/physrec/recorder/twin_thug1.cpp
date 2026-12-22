@@ -42,11 +42,8 @@ constexpr uintptr_t kChecksum = 0x00401920; // cdecl (const char*): the name's c
 // 0x004F90B0 sets it), its game type at +0x74 (SetGameType 0x004F83D0)
 constexpr uintptr_t kSkateModule = 0x0076A788;
 constexpr uint32_t kLevelOffset = 0x398;
-// The composite object manager (0x007078A4 -> it) and its lookup by id (0x0041FBB0, thiscall (manager, id) -> the
-// object, its two hash tables); an object's position at +0x40 (the "Obj details" member 0xC2404947 prints +0x40..+0x48;
-// Obj_GetPosition's 0xE90AAD2D answers them), its id at +0x14
-constexpr uintptr_t kObjectManager = 0x007078A4;
-constexpr uintptr_t kFindObject = 0x0041FBB0;
+// An object's position at +0x40 (the composite object's debug print 0x0041BFE0 "Obj details: pos" prints +0x40..+0x48),
+// its id at +0x14
 constexpr uint32_t kObjectPosition = 0x40;
 constexpr uint32_t kObjectId = 0x14;
 // A script's SetScript (0x0040F8B0, thiscall (script, name, code, params, object), RET 0x10 - RunScript 0x0040FD00,
@@ -353,13 +350,13 @@ uint32_t step(uint32_t& add, uint32_t& mul, uint32_t& value)
 
 // (tw::kRngKeyed) each consumer's streams - the running script (THUG1's 0x0069842C, set by the script's update 0x0040F0A0
 // while it runs; its name at +0xBC - a called script's while it runs -, its object at +0xB0) and its object's id, or
-// the object updating (t1_object_update) - seeded at its first draw of a sim frame
+// the object updating (t1_object_update) - seeded at its first draw of an epoch
 constexpr uintptr_t kRunningScript = 0x0069842C;
 constexpr uint32_t kScriptName = 0xBC;
 constexpr uint32_t kScriptObject = 0xB0;
 struct Keyed {
     std::array<uint32_t, 6> streams{};
-    int frame = -1;
+    bool seeded = false;
     uint32_t epoch = 0;
 };
 struct KeyHash {
@@ -387,10 +384,10 @@ uint32_t* keyed_streams()
         object = read<uint32_t>(g_updating + kObjectId);
     }
     Keyed& keyed = g_keyed[(static_cast<uint64_t>(script_name) << 32U) | object];
-    if (keyed.frame != g_frame || keyed.epoch != g_epoch) {
-        const uint32_t value = tw::key_seed(g_shared->seed, g_epoch, static_cast<uint32_t>(g_frame), script_name, object);
+    if (!keyed.seeded || keyed.epoch != g_epoch) {
+        const uint32_t value = tw::key_seed(g_shared->seed, g_epoch, script_name, object);
         keyed.streams = {tw::kSeedAdd, tw::kSeedMul, value, tw::kSeedAdd, tw::kSeedMul, value};
-        keyed.frame = g_frame;
+        keyed.seeded = true;
         keyed.epoch = g_epoch;
     }
     g_key_script = script_name;
@@ -654,15 +651,6 @@ uintptr_t g_skater = 0;
 PumpFn g_pump = nullptr;
 uint32_t g_latest_seen = 0;
 
-uintptr_t find_skater()
-{
-    const uintptr_t manager = read<uintptr_t>(kObjectManager);
-    if (manager == 0) {
-        return 0;
-    }
-    using FindFn = uintptr_t(__fastcall*)(uintptr_t manager, void* edx, uint32_t id);
-    return reinterpret_cast<FindFn>(kFindObject)(manager, nullptr, 0);
-}
 uint32_t current_level()
 {
     const uintptr_t skate = read<uintptr_t>(kSkateModule);
@@ -766,7 +754,10 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     if (o.trace.empty()) {
         o.trace = out_dir + "\\twin-thug1.trace";
     }
-    o.calls = text("calls", "");
+    o.calls = text("calls", tw::kDefaultCalls);
+    if (o.calls == "none") {
+        o.calls.clear();
+    }
     o.rng_log = number("rng_log", 1) != 0;
     o.barrier_load_ms = number("barrier_load_seconds", 120) * 1000;
     o.barrier_ms = number("barrier_seconds", 5) * 1000;
@@ -821,9 +812,8 @@ void object_update(uintptr_t object, bool begins)
 
 void skater_updating(uintptr_t object)
 {
-    if (object == g_skater && object != 0) {
-        ++g_skater_updates;
-    }
+    g_skater = object;
+    ++g_skater_updates;
 }
 
 void pass_end()
@@ -833,7 +823,6 @@ void pass_end()
     }
     store(me().passes, me().passes + 1);
     beat();
-    g_skater = find_skater();
 }
 
 bool pad_polled(uint8_t* data)
@@ -878,49 +867,69 @@ bool pad_decided(uint8_t* data)
         }
         return false;
     }
-    const bool level_changed = level != g_epoch_level;
-    if (g_gap >= tw::kGapPasses || g_epoch_index < 0 || level_changed) {
-        bool synced = false;
-        g_epoch = barrier(level_changed ? g_options.barrier_load_ms : g_options.barrier_ms, &synced);
-        ++g_epoch_index;
-        g_epoch_level = level;
-        g_frame = 0;
-        char text[160];
-        std::snprintf(text, sizeof(text), "E %d %u %s level=0x%08x pass=%u", g_epoch_index, g_epoch,
-                      synced ? "synced" : "alone", level, me().passes);
-        trace_line(text);
-        std::fflush(g_trace);
-        TLOG("twin: epoch %d (%u) %s, level 0x%08x", g_epoch_index, g_epoch, synced ? "synced with the host" : "ALONE",
-             level);
-        g_keyed.clear();
-        if (g_shared->rng_mode == tw::kRngEpoch) {
-            seed_streams(tw::frame_seed(g_shared->seed, g_epoch, 0));
-        }
-    }
+    bool level_changed = level != g_epoch_level;
+    // (and when the host waits at the barrier for a new epoch: both start one together - the resync)
+    bool need_barrier = g_gap >= tw::kGapPasses || g_epoch_index < 0 || level_changed ||
+                        (load(host().want) != 0 && load(host().want_seq) == load(g_shared->epoch_seq));
     g_gap = 0;
-    store(me().in_sim, 1);
-    const uint32_t k = me().sim_frames;
-    g_frame = static_cast<int>(k);
-    // the host's pad for (epoch, k): it publishes it before running its frame k
-    tw::Pad& slot = g_shared->ring[k % tw::kRingFrames];
-    const DWORD started = GetTickCount();
     bool have = false;
     bool waited = false;
+    uint32_t k = 0;
     for (;;) {
-        if (load(slot.epoch) == g_epoch && load(slot.frame) == k) {
-            MemoryBarrier();
-            std::memcpy(data, slot.data.data(), 0x15);
-            have = true;
+        if (need_barrier) {
+            need_barrier = false;
+            bool synced = false;
+            g_epoch = barrier(level_changed ? g_options.barrier_load_ms : g_options.barrier_ms, &synced);
+            level_changed = false;
+            ++g_epoch_index;
+            g_epoch_level = level;
+            char text[160];
+            std::snprintf(text, sizeof(text), "E %d %u %s level=0x%08x pass=%u", g_epoch_index, g_epoch,
+                          synced ? "synced" : "alone", level, me().passes);
+            trace_line(text);
+            std::fflush(g_trace);
+            TLOG("twin: epoch %d (%u) %s, level 0x%08x", g_epoch_index, g_epoch,
+                 synced ? "synced with the host" : "ALONE", level);
+            g_keyed.clear();
+            if (g_shared->rng_mode == tw::kRngEpoch) {
+                seed_streams(tw::frame_seed(g_shared->seed, g_epoch, 0));
+            }
+        }
+        store(me().in_sim, 1);
+        k = me().sim_frames;
+        g_frame = static_cast<int>(k);
+        // the host's pad for (epoch, k): it publishes it before running its frame k. Waited for while the host is in
+        // this epoch's sim frames, at the barrier that made it, or anywhere else in this epoch's level (a hold, a
+        // pause, a hitch) - and if the host then starts a new epoch, this side starts it with it.
+        const tw::Pad& slot = g_shared->ring[k % tw::kRingFrames];
+        const DWORD started = GetTickCount();
+        for (;;) {
+            if (load(slot.epoch) == g_epoch && load(slot.frame) == k) {
+                MemoryBarrier();
+                std::memcpy(data, slot.data.data(), 0x15);
+                have = true;
+                break;
+            }
+            if (load(host().want) != 0 && load(host().want_seq) == load(g_shared->epoch_seq)) {
+                need_barrier = true; // (the host begins a new epoch)
+                break;
+            }
+            const bool in_epoch = load(host().epoch) == g_epoch;
+            const bool coming = (in_epoch && load(host().in_sim) != 0) ||
+                                (load(host().want) != 0 && load(host().want_seq) + 1 == g_epoch);
+            // (lockstep: while the host plays this epoch in this level - running, held, paused, hitching - this side
+            // doesn't run a frame without its pad; a load's length at most)
+            const bool host_here = in_epoch && load(host().level) == level;
+            const int limit = coming ? g_options.take_ms : host_here ? g_options.barrier_load_ms : 0;
+            if (!host_alive() || static_cast<int>(GetTickCount() - started) > limit) {
+                break;
+            }
+            waited = true;
+            wait_step(started);
+        }
+        if (!need_barrier) {
             break;
         }
-        // (the host in this epoch's sim frames, or still at the barrier that made it: its pad is coming)
-        const bool coming = (load(host().epoch) == g_epoch && load(host().in_sim) != 0) ||
-                            (load(host().want) != 0 && load(host().want_seq) + 1 == g_epoch);
-        if (!coming || !host_alive() || static_cast<int>(GetTickCount() - started) > g_options.take_ms) {
-            break;
-        }
-        waited = true;
-        wait_step(started);
     }
     if (waited) {
         store(me().waits, me().waits + 1);

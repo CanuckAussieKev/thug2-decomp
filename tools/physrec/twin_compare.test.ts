@@ -62,7 +62,7 @@ test("--params reports matched events whose parameters differ; --ignore drops ev
     assert.equal(result.divergences[0]?.other, "{0x12345678=#0x00000002}");
 });
 
-test("draws are compared by consumer: the first frame a count or a value differs", () => {
+test("draws are compared by consumer, in order: the first that differs, or the counts", () => {
     const thug1 = parseTrace(
         `${THUG1}\nD 0 0 0xaaaa0001 0x00000010 0 100 17\nD 0 1 0xaaaa0001 0x00000010 0 100 5\nD 0 1 0x00000000 0x00000020 0 8 3`,
     );
@@ -76,8 +76,8 @@ test("draws are compared by consumer: the first frame a count or a value differs
     assert.deepEqual(
         result.draws.map((d) => [d.frame, d.consumer, d.what]),
         [
-            [0, "(no script) on (no object)", "THUG1 drew 0, ours 1"],
-            [1, "start_goal on 0x00000010", "draw 1: THUG1 5 of 100, ours 6 of 100"],
+            [0, "(no script) on (no object)", "THUG1 drew 0, ours 1 (the first 0 the same)"],
+            [1, "start_goal on 0x00000010", "draw 2 (THUG1 frame 1, ours 1): THUG1 5 of 100, ours 6 of 100"],
         ],
     );
 });

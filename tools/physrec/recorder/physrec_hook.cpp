@@ -307,7 +307,8 @@ constexpr uintptr_t kT1PumpCall = 0x004219A8, kT1Pump = 0x005C30E0;       // the
 constexpr uintptr_t kT1AppActive = 0x00768FA9; // the "active" byte: the loop sleeps while it is clear (PartyMod clears it unfocused)
 constexpr uintptr_t kT1ObjectUpdate = 0x0041BBA0; // a composite object's update (fastcall object): its script, then its components
 constexpr uint32_t kT1ObjectFlags = 0xF4;          // (bit 0: paused - the update returns at once)
-constexpr uintptr_t kT1ObjectManager = 0x007078A4, kT1FindObject = 0x0041FBB0; // thiscall (manager, id) -> the object
+constexpr uint32_t kT1ObjectId = 0x14;
+constexpr uintptr_t kT1ObjectManager = 0x007078A4; // the composite object manager
 constexpr uintptr_t kT1SkateModule = 0x0076A788;
 constexpr uint32_t kT1GameTypeOffset = 0x74, kT1LevelOffset = 0x398;
 constexpr uintptr_t kT1Checksum = 0x00401920;         // cdecl (const char*)
@@ -1810,11 +1811,11 @@ void __cdecl t2_refresh()
 // --- THUG1 (round T1TWIN) ---
 // The loop's pass ends (its frame length 0x00582AD0, the loop body's last call): the frame's end hooks.
 uintptr_t g_t1_skater = 0; // the local skater's object (id 0), found each pass
-uintptr_t t1_find_skater();
+int g_t1_updates = 0;               // object updates since the last status line
+std::vector<uintptr_t> g_t1_seen;   // (the status line: the first objects updated, their ids)
 void __cdecl t1_pass_end()
 {
     reinterpret_cast<VoidFn>(kT1PassEnd)();
-    g_t1_skater = t1_find_skater();
     twin_thug1::pass_end();
     frame_end();
 }
@@ -1825,21 +1826,21 @@ void __cdecl t1_pump()
     reinterpret_cast<VoidFn>(kT1Pump)();
     *reinterpret_cast<uint8_t*>(kT1AppActive) = 1;
 }
-uintptr_t t1_find_skater()
-{
-    const uintptr_t manager = read<uintptr_t>(kT1ObjectManager);
-    if (manager == 0) {
-        return 0;
-    }
-    using FindFn = uintptr_t(__fastcall*)(uintptr_t manager, void* edx, uint32_t id);
-    return reinterpret_cast<FindFn>(kT1FindObject)(manager, nullptr, 0);
-}
 // A composite object's update: the local skater's - not paused - begins the recorder's frame (the random streams
 // noted, put in a replay) and ends it (the row).
 void __fastcall t1_object_update(void* object, void* edx)
 {
     const auto o = reinterpret_cast<uintptr_t>(object);
-    const bool skater = o != 0 && o == g_t1_skater && (read<uint32_t>(o + kT1ObjectFlags) & 1U) == 0U;
+    ++g_t1_updates;
+    if (read<uint32_t>(o + 0x14) < 0x100U && g_t1_seen.size() < 12 &&
+        std::find(g_t1_seen.begin(), g_t1_seen.end(), o) == g_t1_seen.end()) {
+        g_t1_seen.push_back(o);
+    }
+    // (the local skater: the object id 0 - the manager's lookup 0x0041FBB0 doesn't find it; its update does)
+    const bool skater = o != 0 && read<uint32_t>(o + kT1ObjectId) == 0U && (read<uint32_t>(o + kT1ObjectFlags) & 1U) == 0U;
+    if (skater) {
+        g_t1_skater = o;
+    }
     if (skater) {
         twin_thug1::skater_updating(o);
         t2_frame_begins();
@@ -2204,6 +2205,16 @@ void frame_end()
              static_cast<double>(read<float>(o + 0x48)), static_cast<double>(read<float>(o + 0xA0)),
              static_cast<double>(read<float>(o + 0xA4)), static_cast<double>(read<float>(o + 0xA8)),
              read<uint32_t>(read<uintptr_t>(kT1SkateModule) + kT1LevelOffset));
+        std::string seen;
+        for (const uintptr_t object : g_t1_seen) {
+            char text[48];
+            std::snprintf(text, sizeof(text), " %08X:%08X", static_cast<unsigned>(object), read<uint32_t>(object + 0x14));
+            seen += text;
+        }
+        logf("  %d object updates; objects%s; manager 0x%08X", g_t1_updates, seen.c_str(),
+             static_cast<unsigned>(read<uintptr_t>(kT1ObjectManager)));
+        g_t1_updates = 0;
+        g_t1_seen.clear();
     } else if (g_ticks % 120 == 0 && g_game == Game::kThug2) {
         const uintptr_t object = read<uintptr_t>(reinterpret_cast<uintptr_t>(g_skater) + 0x0C);
         logf("status tick %d: %d skater updates, %d pad reads, phase %d, skater %p pos %.1f %.1f %.1f", g_ticks,
@@ -2493,8 +2504,49 @@ void install()
 
 } // namespace
 
+// (round T1TWIN) the game's faults logged - the first few first-chance access violations and the like (the game may
+// handle some itself), with the stack's words that point into the exe or this DLL - and the process's end.
+LONG CALLBACK fault_logger(EXCEPTION_POINTERS* info)
+{
+    static int logged = 0;
+    const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if ((code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_STACK_OVERFLOW &&
+         code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != 0xC0000409U) ||
+        logged >= 8) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    ++logged;
+    const CONTEXT* c = info->ContextRecord;
+    logf("FAULT 0x%08lX at 0x%08lX (address 0x%08lX) eax %08lX ebx %08lX ecx %08lX edx %08lX esi %08lX edi %08lX esp %08lX",
+         code, c->Eip,
+         info->ExceptionRecord->NumberParameters > 1 ? static_cast<unsigned long>(info->ExceptionRecord->ExceptionInformation[1]) : 0UL,
+         c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Esp);
+    std::string stack = "  stack:";
+    for (int i = 0, found = 0; i < 512 && found < 16; ++i) {
+        const auto word = read<uint32_t>(c->Esp + static_cast<uint32_t>(i) * 4U);
+        HMODULE module = nullptr;
+        if (word > 0x10000 && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                                 reinterpret_cast<LPCSTR>(static_cast<uintptr_t>(word)), &module)) {
+            std::array<char, MAX_PATH> name{};
+            GetModuleFileNameA(module, name.data(), static_cast<DWORD>(name.size()));
+            const char* base = std::strrchr(name.data(), '\\');
+            char text[96];
+            std::snprintf(text, sizeof(text), " %s+%X", base != nullptr ? base + 1 : name.data(),
+                          static_cast<unsigned>(word - reinterpret_cast<uintptr_t>(module)));
+            stack += text;
+            ++found;
+        }
+    }
+    logf("%s", stack.c_str());
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID /*reserved*/)
 {
+    if (reason == DLL_PROCESS_DETACH) {
+        logf("the process ends (tick %d)", g_ticks);
+        return TRUE;
+    }
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(instance);
         std::array<char, MAX_PATH> path{};
@@ -2502,6 +2554,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID /*reserved*/)
         g_dll_dir = path.data();
         g_dll_dir.resize(g_dll_dir.find_last_of("\\/"));
         read_options();
+        AddVectoredExceptionHandler(0, fault_logger);
         install();
     }
     return TRUE;
