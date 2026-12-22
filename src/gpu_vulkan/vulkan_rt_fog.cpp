@@ -3140,8 +3140,10 @@ bool skip(Backend& state, const rt::ViewDrawn& view)
     // weather's aerosol (rt_fog_air) - so that fog is no medium: the air is the weather's alone, as in a level without
     // fog, and the game's fog stays out of the draws. (As a medium, Koschmieder's from those distances, every night was
     // a 610 m mist - 66 x a clear night's extinction - that the lamps lit into glowing balls.) A level the clock doesn't
-    // light, or lit by the original's light (no current relit data), keeps its own fog as a medium.
-    state_of_fog.clock_air = rt::day_light().on && rt::cel_world().relit;
+    // light, or lit by the original's light (no current relit data), keeps its own fog as a medium. (round ONESUN: a
+    // level at its own time has a lighting state too - own_time: the fog there is the level's own, kept.)
+    const rt::DayLight fog_day = rt::day_light();
+    state_of_fog.clock_air = fog_day.on && !fog_day.own_time && rt::cel_world().relit;
     state_of_fog.haze = state_of_fog.clock_air || !view.fog.on || !(view.fog.end > view.fog.start) ||
                         !std::isfinite(view.fog.start) ||
                         !std::isfinite(view.fog.end);

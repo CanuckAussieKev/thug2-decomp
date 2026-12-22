@@ -967,8 +967,8 @@ bool record_rt_lights_pass(Backend& state, const rt::ViewDrawn& view)
     // the open sky now - the clock's, or the level's own time's); rt_lights=1 (not auto) every lamp on as the clock's
     // lamps say (all without it)
     const rt::DayLight day = rt::day_light();
-    const float open = own.settings.automatic ? rt::open_sky_lamps(day, level.get()) : (day.on ? day.lamps : 1.0F);
-    const float sky_now = own.settings.automatic ? rt::lamp_sky_now(day, level.get()) : 0.0F;
+    const float open = own.settings.automatic ? rt::open_sky_lamps(day) : (day.on ? day.lamps : 1.0F);
+    const float sky_now = own.settings.automatic ? rt::lamp_sky_now(day) : 0.0F;
     const float lamps = 1.0F; // (each light's own amount is in its intensity; the owner - set_lamps_owner - the settings')
     rt::ViewLightRequest request;
     request.sky_now = sky_now; // (forced on: 0 - every known switch on; the point lights by the clock's lamps)

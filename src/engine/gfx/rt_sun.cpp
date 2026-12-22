@@ -356,6 +356,10 @@ bool numbers_of(std::string_view text, std::size_t most, std::vector<float>* out
 
 SceneSun resolve_scene_sun(const SunInputs& in)
 {
+    if (in.outside_none) {
+        // (round LD4b: a sealed interior's light file - nothing outside lights it)
+        return {.origin = in.baked_scene == 0 ? SunOrigin::kWaiting : SunOrigin::kNone};
+    }
     if (in.override_set) {
         const SceneSun set = sun_of(SunOrigin::kOverride, in.override_toward);
         if (set.found()) {

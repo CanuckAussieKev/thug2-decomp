@@ -158,6 +158,11 @@ struct Clock {
     uint64_t took_over_settings = 0;
     bool sun_placed = false;
     rt::DayVec placed_sun{};
+    // (round ONESUN) the level's own time's day while the clock doesn't drive (publish_own): fitted again when its
+    // inputs change - the level's time-of-day state, the sun the game shows
+    bool own_day_known = false;
+    rt::NativeInputs own_day_inputs;
+    rt::NativeDay own_day;
     std::string status = "tod: level (the level as it is)";
 };
 
@@ -207,14 +212,15 @@ Clock& clock()
     return state;
 }
 
-// The level's own sun as the game shows it (the sprite's theta and phi when the clock took over), if shown.
-bool own_game_sun(const Clock& own, rt::DayVec* toward)
+// The level's own sun as the game shows it (the sprite's theta and phi - when the clock took over, where it drives),
+// if shown.
+bool own_game_sun(const sun::Placed& shown, rt::DayVec* toward)
 {
-    if (!own.own_sun.shown) {
+    if (!shown.shown) {
         return false;
     }
-    const double theta = own.own_sun.theta;
-    const double phi = own.own_sun.phi;
+    const double theta = shown.theta;
+    const double phi = shown.phi;
     *toward = {static_cast<float>(std::sin(theta) * std::cos(phi)), static_cast<float>(std::sin(phi)),
                static_cast<float>(std::cos(theta) * std::cos(phi))};
     return std::sin(phi) > 0.0;
@@ -238,30 +244,87 @@ void read_level_data(Clock& own)
     }
 }
 
-// The level's own day, from its data's baked sun - else the sun the game shows (when the clock took over), else none.
+// The level's own day's inputs (rt_daylight.h native_inputs - the one rule): the light file's sun, else the sun the game
+// shows (`shown`), else none; at the level's time-of-day state `state`.
+rt::NativeInputs own_inputs(const Clock& own, const sun::Placed& shown, uint32_t state)
+{
+    rt::OwnSunFacts facts{.file_sun = own.data.light_file && own.data.file_sun,
+                          .file_toward = own.data.file_toward,
+                          .north_set = own.data.north_set,
+                          .north_heading = own.data.north_heading};
+    facts.game_sun = own_game_sun(shown, &facts.game_toward);
+    return rt::native_inputs(facts, state_of(state));
+}
+
+void log_native(const Clock& own, const rt::NativeInputs& in, const rt::NativeDay& native)
+{
+    const rt::SkyPlace sun = rt::heading_of(native.toward);
+    get_log("tod: level %08x's own time %s - its sun %s (heading %.0f, %.0f degrees up), latitude %.1f, north at "
+            "heading %.1f%s",
+            own.level, rt::tod_text({.preset = rt::TodPreset::kClock, .hours = static_cast<float>(native.hours)}).c_str(),
+            in.from_bake ? "its light file's" : (in.have_sun ? "the game's" : "assumed"), sun.azimuth, sun.elevation,
+            native.path.latitude, native.path.north_heading, in.north_set ? " (the level's data)" : "");
+}
+
+// The level's own day where the clock drives: from its state and the sun the game showed when the clock took it over.
 void know_native(Clock& own)
 {
     if (own.native_known) {
         return;
     }
-    rt::NativeInputs in{.state = state_of(own.own_state)};
-    // (round LD1: the light file's sun - none of its own, or no file: the game's)
-    in.have_sun = own.data.light_file && own.data.file_sun;
-    in.sun = own.data.file_toward;
-    in.from_bake = in.have_sun;
-    if (!in.have_sun) {
-        in.have_sun = own_game_sun(own, &in.sun);
-    }
-    in.north_set = own.data.north_set;
-    in.north_heading = own.data.north_heading;
+    const rt::NativeInputs in = own_inputs(own, own.own_sun, own.own_state);
     own.native = rt::fit_native_day(in);
     own.native_known = true;
-    const rt::SkyPlace sun = rt::heading_of(own.native.toward);
-    get_log("tod: level %08x's own time %s - its sun %s (heading %.0f, %.0f degrees up), latitude %.1f, north at "
-            "heading %.1f%s",
-            own.level, rt::tod_text({.preset = rt::TodPreset::kClock, .hours = static_cast<float>(own.native.hours)}).c_str(),
-            in.from_bake ? "baked" : (in.have_sun ? "the game's" : "assumed"), sun.azimuth, sun.elevation,
-            own.native.path.latitude, own.native.path.north_heading, in.north_set ? " (the level's data)" : "");
+    log_native(own, in, own.native);
+}
+
+// The moon's age `days` of the clock's running after the setting's.
+double moon_age_at(const rt::TodSettings& settings, double days)
+{
+    return std::fmod(settings.moon_age + days, rt::kSynodicMonth);
+}
+
+// (round ONESUN - rt_daylight.h light_source kLevelOwn) The level's own time's lighting state published: the model's day
+// (as the clock makes it) stopped at the level's own time, for the level's time-of-day state now - the clock isn't
+// driving, so nothing of the original's is touched (its state, its parameters, its sun sprite: the level's own, or the
+// original's own day's). The state a script or the original's own day sets is followed: the day is fitted again as it
+// changes.
+void publish_own(Clock& own, const gfx::CtodManager* manager, const rt::TodChoice& choice, const rt::TodSettings& settings)
+{
+    // (where the clock had taken the level over - it waits while the original runs its day - the sun and state it found)
+    const sun::Placed shown = own.driving ? own.own_sun : sun::placed();
+    const uint32_t state = manager != nullptr ? manager->current_state() : 0U;
+    const rt::NativeInputs in = own_inputs(own, shown, state);
+    if (!own.own_day_known || in != own.own_day_inputs) {
+        own.own_day = rt::fit_native_day(in);
+        own.own_day_inputs = in;
+        own.own_day_known = true;
+        log_native(own, in, own.own_day);
+    }
+    const double hours = own.own_day.hours;
+    rt::DayLight light = rt::day_light_at(
+        own.own_day, hours,
+        {.moon_age = moon_age_at(settings, hours / rt::kHoursPerDay), .cloud_cover = rt::cloud_coverage()});
+    light.own_time = true; // (the game's own time-of-day state stands: its fog is the level's)
+    light.pre_exposure = rt::pre_exposure_for(light);
+    light.cut = cut_for(light, own.level, choice, settings);
+    rt::set_day_light(light);
+    const rt::SkyPlace sun = rt::heading_of(light.sun);
+    own.status = text::format("tod: level - the level's own time %s, the sun %.1f degrees up%s; %.4g lux on the ground, "
+                              "lamps %.2f, pre-exposure %.4g",
+                              rt::tod_text({.preset = rt::TodPreset::kClock, .hours = static_cast<float>(light.hours)}).c_str(),
+                              sun.elevation, light.moonlit ? ", moonlit" : "", static_cast<double>(light.illuminance_lux),
+                              static_cast<double>(light.lamps), static_cast<double>(rt::frame_pre_exposure()));
+}
+
+// The weather's cover - the snow's sky among its sources (rt_clouds.h: one cloud model lights the level, draws the
+// clouds and casts their shadows) - told before the lighting state is made (round S).
+void tell_weather()
+{
+    const float snow_cover = snow::overcast_share();
+    rt::set_cloud_cover(rt::CloudCoverSource::kSnow, snow_cover > 0.0F ? snow_cover : -1.0F);
+    const double rain_cover = rain::cloud_cover(rain::settings().rate); // (the rain's deck: rain.h)
+    rt::set_cloud_cover(rt::CloudCoverSource::kRain, rain_cover > 0.0 ? static_cast<float>(rain_cover) : -1.0F);
 }
 
 void read_params(Clock& own, gfx::CtodManager& manager)
@@ -523,23 +586,34 @@ void step()
     constexpr uint32_t kLoadMainMenu = 0xE92ECAFE; // load_mainmenu
     const uint32_t script = hooks.level_script == nullptr ? 0U : hooks.level_script();
     const bool front_end = script == 0U || script == kLoadMainMenu;
-    if (!own.data.read && level != 0 && !front_end) {
+    if (!own.data.read && level != 0) {
         read_level_data(own); // (the level's facts first: the settings read next may move with them)
     }
     const rt::TodSettings settings = rt::tod_settings();
     const rt::TodChoice choice = rt::tod_choice_for(settings, level, &checksums::hash_from_text);
     const bool wanted = level != 0 && !front_end && manager != nullptr && manager->params_set() &&
                         (choice.preset != rt::TodPreset::kLevel || settings.cycle);
+    // (round ONESUN - rt_daylight.h light_source: one lighting state a frame) Where the clock doesn't make it, the
+    // level's own time does wherever the light model lights the level (ray tracing on: render_pc/rt_light_world lights
+    // the world by this state alone); without the model nothing is published - the original's lighting as it is.
+    const bool model_lights = rt::ray_tracing() != nullptr;
+    const auto leave = [&own, manager, level, model_lights, &choice, &settings](const char* status) {
+        if (rt::light_source({.level = level != 0, .model_lights = model_lights}) == rt::LightSource::kLevelOwn) {
+            tell_weather();
+            publish_own(own, manager, choice, settings);
+            return;
+        }
+        own.status = status;
+        rt::set_day_light({});
+    };
     if (!wanted) {
         give_back(own, manager);
-        own.status = "tod: level (the level as it is)";
-        rt::set_day_light({});
+        leave("tod: level (the level as it is)");
         return;
     }
     // (the original runs its own day - a career level's cycle, a cutscene's temporary state: it wins, the clock waits)
     if (manager->runs_its_day() || manager->temporary_state()) {
-        own.status = "tod: waiting - the level runs its own time of day";
-        rt::set_day_light({});
+        leave("tod: waiting - the level runs its own time of day");
         return;
     }
     // (a script set the level's state since the clock took it over or last set it - the park editor's lighting,
@@ -552,8 +626,7 @@ void step()
     }
     if (own.scripts_took_over) {
         if (rt::tod_settings_serial() == own.took_over_settings) {
-            own.status = "tod: paused - the level's scripts set its time of day";
-            rt::set_day_light({});
+            leave("tod: paused - the level's scripts set its time of day");
             return;
         }
         // (tod changed: the clock takes the level over again, from its state now)
@@ -585,13 +658,9 @@ void step()
         own.hours = std::fmod(own.hours, rt::kHoursPerDay);
     }
     const double stepped = std::round(own.hours * kStepsPerHour) / kStepsPerHour;
-    // (round S) the weather's cover - the snow's sky among its sources (rt_clouds.h: one cloud model lights the level,
-    // draws the clouds and casts their shadows) - and the moon's age, a day older each day the clock runs
-    const float snow_cover = snow::overcast_share();
-    rt::set_cloud_cover(rt::CloudCoverSource::kSnow, snow_cover > 0.0F ? snow_cover : -1.0F);
-    const double rain_cover = rain::cloud_cover(rain::settings().rate); // (the rain's deck: rain.h)
-    rt::set_cloud_cover(rt::CloudCoverSource::kRain, rain_cover > 0.0 ? static_cast<float>(rain_cover) : -1.0F);
-    const double age = std::fmod(settings.moon_age + own.days + (stepped / rt::kHoursPerDay), rt::kSynodicMonth);
+    // (round S) the weather's cover and the moon's age, a day older each day the clock runs
+    tell_weather();
+    const double age = moon_age_at(settings, own.days + (stepped / rt::kHoursPerDay));
     rt::DayLight light =
         rt::day_light_at(own.native, stepped, {.moon_age = age, .cloud_cover = rt::cloud_coverage()});
     // (round PX: published physical, with the frame's pre-exposure - the camera's - latched with it, applied as it is read)

@@ -20,6 +20,7 @@
 #include "engine/gfx/rt_clouds.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_sky.h"
+#include "engine/gfx/rt_sun.h"
 #include "tests/no_error_dialogs.h"
 
 namespace {
@@ -470,6 +471,98 @@ void check_settings()
     rt::set_day_light({});
 }
 
+// (round ONESUN) One lighting state a frame, in every time-of-day mode: who makes it (light_source), the level's own
+// sun's one rule (native_inputs), and what the consumers read of it - the scene's sun (rt_sun.h resolve_scene_sun: the
+// shadows', the world surfaces', the air's), the sun's and the sky's light (the lit world's, the objects' key light, the
+// clutter's: rt_cel.h CelWorld is this, the pre-exposure divided out) and the frame's pre-exposure - for the clock off
+// and on x a level with no light file / a file with a sun / a file without one / a file that says outside none.
+void check_one_state()
+{
+    using rt::LightSource;
+    expect(rt::light_source({.level = true, .model_lights = true}) == LightSource::kLevelOwn &&
+               rt::light_source({.level = true, .model_lights = true, .clock_wanted = true, .original_holds = true}) ==
+                   LightSource::kLevelOwn,
+           "the lighting state: the level's own time's wherever the light model lights the level and the clock doesn't");
+    expect(rt::light_source({.level = true, .model_lights = true, .clock_wanted = true}) == LightSource::kClock &&
+               rt::light_source({.level = true, .clock_wanted = true}) == LightSource::kClock,
+           "the lighting state: the clock's where it drives");
+    expect(rt::light_source({.level = true}) == LightSource::kNone &&
+               rt::light_source({.level = true, .clock_wanted = true, .original_holds = true}) == LightSource::kNone &&
+               rt::light_source({.model_lights = true, .clock_wanted = true}) == LightSource::kNone,
+           "the lighting state: none without the light model at tod=level (the original's lighting as it is), none "
+           "without a level");
+
+    const rt::DayVec file_sun{-0.752F, 0.656F, -0.065F};
+    const rt::DayVec game_sun{0.5F, 0.5F, 0.70711F};
+    struct Level {
+        const char* name;
+        bool file_sun;
+        bool game_sun;
+        bool outside_none;
+    };
+    constexpr std::array<Level, 5> kLevels{{{"no light file, the game shows a sun", false, true, false},
+                                            {"no light file, the game shows none", false, false, false},
+                                            {"a file with a sun", true, true, false},
+                                            {"a file without a sun", false, true, false},
+                                            {"a file that says outside none", true, true, true}}};
+    constexpr float kCamera = 604.0F; // (the shop's camera factor the report measured)
+    for (const bool clock : {false, true}) {
+        for (const Level& level : kLevels) {
+            const rt::LightSource source =
+                rt::light_source({.level = true, .model_lights = true, .clock_wanted = clock});
+            const rt::NativeInputs in = rt::native_inputs({.file_sun = level.file_sun,
+                                                           .file_toward = file_sun,
+                                                           .game_sun = level.game_sun,
+                                                           .game_toward = game_sun},
+                                                          rt::TodState::kAfternoon);
+            const rt::NativeDay native = rt::fit_native_day(in);
+            // (the clock at noon; without it the level's own time)
+            rt::DayLight light = rt::day_light_at(native, clock ? rt::kNoonHours : native.hours);
+            rt::set_camera_exposure(kCamera);
+            light.pre_exposure = rt::pre_exposure_for(light);
+            rt::set_outside_none(level.outside_none);
+            rt::set_day_light(light);
+            const rt::DayLight state = rt::day_light();
+            const rt::SceneSun sun = rt::resolve_scene_sun({.baked_scene = 1,
+                                                            .baked_found = level.file_sun,
+                                                            .baked_toward = file_sun,
+                                                            .relight = {.relights = true},
+                                                            .clock_set = state.on,
+                                                            .clock_toward = state.light,
+                                                            .outside_none = rt::outside_none()});
+            const std::string what = std::string(clock ? "the clock on" : "tod=level") + ", " + level.name;
+            const float pre = rt::frame_pre_exposure();
+            const double sun_luma = luma_of(state.sun_light) / pre;
+            const double sky_luma = luma_of(state.sky_light) / pre;
+            expect(source == (clock ? LightSource::kClock : LightSource::kLevelOwn) && state.on && pre == kCamera &&
+                       state.pre_exposure == kCamera,
+                   what + ": a lighting state, pre-exposed by the camera (" + number(pre) + ")");
+            if (level.outside_none) {
+                expect(!sun.found() && sun_luma == 0.0 && sky_luma == 0.0,
+                       what + ": no sun for anyone - none traced, no direct light, no sky light");
+                continue;
+            }
+            expect(sun.found() && sun.origin == rt::SunOrigin::kClock && same_direction(sun.toward, state.light) &&
+                       sun_luma > 0.1 && sky_luma > 0.0,
+                   what + ": one sun - the traced direction is the state's light, its light " + number(sun_luma) +
+                       " for the world and the objects alike");
+            if (!clock) {
+                const rt::DayVec expected = level.file_sun ? file_sun : game_sun;
+                const double elevation = std::asin(static_cast<double>(core::at(state.light, 1))) * kDegrees;
+                expect(level.file_sun || level.game_sun ? same_direction(state.light, expected, 2e-3)
+                                                        : std::abs(elevation - rt::kDefaultSunElevation) < 0.01,
+                       what + ": the level's own sun - " +
+                           (level.file_sun ? "its file's" : level.game_sun ? "the one the game shows" : "the default day's"));
+            }
+        }
+    }
+    rt::set_outside_none(false);
+    rt::set_camera_exposure(0.0F);
+    rt::set_day_light({});
+    expect(rt::frame_pre_exposure() == 1.0F && !rt::day_light().on,
+           "no lighting state (the original's lighting as it is): no pre-exposure");
+}
+
 } // namespace
 
 // (added by the physical air) The light's unit: a white diffuser under the reference day (the sun 45 degrees up in the
@@ -552,6 +645,7 @@ int main()
     check_native();
     check_light();
     check_settings();
+    check_one_state(); // (round ONESUN)
     if (failures() != 0) {
         std::printf("%d check(s) failed\n", failures());
         return 1;

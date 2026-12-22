@@ -145,8 +145,55 @@ struct NativeInputs {
     TodState state = TodState::kAfternoon;
     bool north_set = false;
     double north_heading = 0.0; // degrees, round from +z toward +x
+    bool operator==(const NativeInputs&) const = default;
 };
 [[nodiscard]] NativeDay fit_native_day(const NativeInputs& in);
+// (round ONESUN) The level's own day's inputs from the level's facts - the one rule, whoever asks (the clock at any time
+// of day, the level's own time): the light file's sun; a file without one, or no file - the sun the game shows (the
+// level's own sun sprite, above the horizon); neither - none (fit_native_day's default, kDefaultSunElevation up). The
+// file's compass with it.
+struct OwnSunFacts {
+    bool file_sun = false; // the level's light file gives a sun ("sun": { "toward": ... })
+    DayVec file_toward{};
+    bool game_sun = false; // the game shows a sun above the horizon
+    DayVec game_toward{};
+    bool north_set = false;
+    double north_heading = 0.0;
+};
+[[nodiscard]] NativeInputs native_inputs(const OwnSunFacts& facts, TodState state);
+
+// --- (round ONESUN) who makes the frame's lighting state -------------------------------------------------------------
+// One lighting state a frame (DayLight, below - published by day_clock, read by everything that lights: the scene's sun,
+// the lit world's sun and sky, the shadows, ReSTIR, the reflections, the air, the sky, the objects' key light, the
+// clutter, the grass, the water, the particles, the meter, the frame's pre-exposure). Who makes it:
+//   - kClock: the time of day's clock - a time other than the level's, or the clock running, in a level whose time of
+//     day it may set (not the front end, and not while the original holds it: its own cycling day, a cutscene's
+//     temporary state, a script's set);
+//   - kLevelOwn: the level's own time - the same model stopped at the level's own time (fit_native_day's hours for its
+//     time-of-day state now) - wherever the light model lights the level (ray tracing: render_pc/rt_light_world) and the
+//     clock doesn't: tod=level, the front end's level, the original holding its day;
+//   - kNone: no level, or tod=level without the light model (the original's lighting as it is: nothing published but
+//     `on` false - the Classic look).
+// Before, the level's own time had no published state: the lit world worked its light out apart (a default sun where the
+// level had none of its own), the scene's sun came from the light file alone (none without one), and the frame's
+// pre-exposure was 1 - three answers to "what lights this frame".
+enum class LightSource : uint8_t { kNone, kClock, kLevelOwn };
+struct LightFacts {
+    bool level = false;          // a level is loaded
+    bool model_lights = false;   // the light model lights it (ray tracing is on)
+    bool clock_wanted = false;   // tod isn't level, or the clock runs - in a level whose time of day the clock may set
+    bool original_holds = false; // the original runs its own day, or a script set the level's state
+};
+[[nodiscard]] constexpr LightSource light_source(const LightFacts& facts)
+{
+    if (!facts.level) {
+        return LightSource::kNone;
+    }
+    if (facts.clock_wanted && !facts.original_holds) {
+        return LightSource::kClock;
+    }
+    return facts.model_lights ? LightSource::kLevelOwn : LightSource::kNone;
+}
 // A preset's time in that day: dawn and dusk when the sun is kDuskElevation up (rising, setting), morning 9:00, noon,
 // afternoon 15:30, night midnight, a clock time its own, level the level's.
 inline constexpr double kDuskElevation = 3.0;
@@ -201,7 +248,9 @@ inline constexpr double kLampsFullLux = 10.0;
 // set_camera_exposure), so the light every pass writes into the frame's 16-bit floats, the light store's reads and the
 // upscaler's input is already about where it is shown (middle grey near 0.18) - day or night, outdoors or in a dark hall.
 // Every pass that adds light multiplies by it (frame_pre_exposure) and the meter divides it out - what is shown is the
-// physical light (docs/design/vulkan.md round S). Before round PX it was 1 / the light on an open level surface (the
+// physical light (docs/design/vulkan.md round S). (Round ONESUN) In every time-of-day mode: the level's own time has a
+// lighting state too (light_source kLevelOwn), so it has the camera's pre-exposure - before, tod=level left it 1 and a
+// display-referred colour (a glow card, a crowd sprite) took the whole camera factor, x 604 in a dark shop. Before round PX it was 1 / the light on an open level surface (the
 // clock's daylight): inside Training by day the camera stood 12 stops over it and everything not lit by the dark hall's
 // physical light (emitters, display-referred colours) was shown x 4 300 - white. Until the camera has been read (a
 // level's first frames, no meter) the old rule. Histories kept in the frame's unit take a change into the new one (now /
@@ -242,7 +291,10 @@ struct TodBlend {
 [[nodiscard]] TodBlend tod_blend(double sun_elevation, bool afternoon);
 
 struct DayLight {
-    bool on = false;          // the clock lights the level (false: tod=level - nothing changes)
+    bool on = false;          // the frame has a lighting state (light_source: the clock's, or the level's own time's
+                              // where the light model lights it; false: none - the original's lighting as it is)
+    bool own_time = false;    // (round ONESUN) the state is the level's own time's, not the clock's: the game's own
+                              // time-of-day state still stands (its fog, its scripts) - what the clock replaces stays
     double hours = 0.0;       // the clock (solar time)
     double moon_age = kMoonFullAge; // (round S) days since the new moon
     DayVec sun{};             // toward the sun (below the horizon at night)
@@ -305,13 +357,13 @@ struct DayWeather {
 };
 [[nodiscard]] DayLight day_light_at(const NativeDay& native, double hours, const DayWeather& weather);
 [[nodiscard]] DayLight day_light_at(const NativeDay& native, double hours);
-// The pre-exposure a frame lit by light takes (above; 1 while the clock is off), and the state pre-exposed with it: its
+// The pre-exposure a frame lit by light takes (above; 1 without a lighting state), and the state pre-exposed with it: its
 // light (sun_light, sky_light, night_sky, moon_radiance and the display-referred ratios) x it. (Round PX) The published
 // state is physical with the frame's pre-exposure in its pre_exposure (day_clock: pre_exposure_for); day_light()
 // returns it pre-exposed by that (latched by set_day_light - not part of the lighting: no new serial).
 [[nodiscard]] float pre_exposure_for(const DayLight& light);
 void pre_expose(DayLight* light);
-// The frame's pre-exposure (1 while the clock is off) - what the passes that add light of their own multiply by, and the
+// The frame's pre-exposure (1 without a lighting state - DayLight::on false) - what the passes that add light of their own multiply by, and the
 // meter divides out.
 [[nodiscard]] float frame_pre_exposure();
 // (round LS2) A render-only frame (engine/sys/mlp.cpp: [Graphics] max_fps's frames between the steps, and the level's
@@ -363,8 +415,8 @@ struct CloudLight {
 // The sun's direct light (luminance of its transmittance, linear, the top of the atmosphere's 1).
 [[nodiscard]] double sun_light_at(double elevation);
 
-// What the frame's clock gives (day_clock), read by every effect; `on` false while tod=level (and before the clock's
-// first frame). A new serial each time it changes.
+// The frame's lighting state (day_clock publishes it - light_source), read by every effect; `on` false where there is
+// none (no level, the original's lighting as it is - and before the clock's first step). A new serial each time it changes.
 void set_day_light(const DayLight& light);
 [[nodiscard]] DayLight day_light();
 // (round LD4b - a light file's `"outside": "none"`) A sealed interior: the sun, the moon, the stars and the sky light

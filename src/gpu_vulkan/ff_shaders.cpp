@@ -1818,8 +1818,10 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
                   "        vec3 light = (surface_one ? max(s.light_colour[i].rgb, vec3(0.0)) : linear_from_display(s.light_colour[i].rgb)) "
                   "* surface_game_light;\n"
                   // (round V: the one light's key - light 0 - is the sun or the moon: its visibility at the pixel; the
-                  // others its indirect light's parts - the indirect visibility, as the ambient)
-                  "        if (surface_one) light *= i == 0 ? light_seen(surface_li, surface_traced >= 0.0 ? surface_traced : 1.0) : "
+                  // others its indirect light's parts - the indirect visibility, as the ambient. Round ONESUN: not
+                  // traced is no direct light, as for a world surface below - before, an object took the whole
+                  // unshadowed key where nothing traced it: a white skater in a hall whose world had no sun)
+                  "        if (surface_one) light *= i == 0 ? light_seen(surface_li, max(surface_traced, 0.0)) : "
                   "surface_li.b;"});
         if (hair) {
             add(out, {"        if (surface_fibre) {\n"
