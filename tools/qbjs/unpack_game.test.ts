@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { test } from "node:test";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
+import { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
+import { writeModule } from "thug2-level-converter-core/level_port/qbts/qb_writer.ts";
 import {
     archiveFileList,
     careerSourceScripts,
@@ -146,6 +148,84 @@ test("unpacked: each .qb beside its .ts, the archives loose, a redundant archive
         assert.deepEqual(contents(root), before);
         // (and no folder it made - Data\sounds was only in the archives)
         assert.ok(!existsSync(join(root, "Data/sounds")));
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+// (round QBTS-DUAL part C) a French archive's scripts beside English's as <name>.fr, byte for byte as the archive had
+// them (QB mode reads them in French); its other files English's; the archive soft-deleted, its list naming the suffix
+test("a localised archive's scripts loose as <name>.<language>, as it had them; restore puts it back", () => {
+    const root = mkdtempSync(join(tmpdir(), "unpack-language-"));
+    try {
+        const file = (path: string, data: Buffer | string) => {
+            mkdirSync(join(root, path, ".."), { recursive: true });
+            writeFileSync(join(root, path), data);
+        };
+        const module = (text: string) =>
+            writeModule({
+                format: 2,
+                source: "levels.qb",
+                definitions: [
+                    {
+                        kind: "script",
+                        offset: 0,
+                        name: checksum("Show_It"),
+                        defaults: [],
+                        body: [
+                            {
+                                kind: "call",
+                                offset: 0,
+                                name: checksum("Say"),
+                                fields: [
+                                    {
+                                        name: checksum("text"),
+                                        offset: 0,
+                                        value: {
+                                            kind: "literal",
+                                            offset: 0,
+                                            value: { type: 3, bytes: [...Buffer.from(text, "latin1")] },
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+                names: {},
+                nameOrder: [],
+            });
+        const englishQb = module("Choose a level");
+        const frenchQb = module("Choisis un niveau");
+        file("Data/scripts/game/levels.qb", englishQb);
+        const archive = (name: string, files: [string, Buffer][]) =>
+            file(
+                `Data/pre/${name}`,
+                prx.writeArchive({ version: prx.PRX_VERSION, entries: files.map(([n, d]) => prx.makeEntry(n, d)) }),
+            );
+        archive("qb_scripts.prx", [
+            ["scripts\\game\\levels.qb", englishQb],
+            ["images\\a.img", Buffer.from("image")],
+        ]);
+        archive("qb_scripts.prf", [
+            ["scripts\\game\\levels.qb", frenchQb],
+            ["images\\a.img", Buffer.from("image")],
+        ]);
+        const before = contents(root);
+        const { failed, record } = unpack(root);
+        assert.deepEqual(failed, []);
+        assert.deepEqual(record.kept, []);
+        assert.deepEqual(readFileSync(join(root, "Data/scripts/game/levels.qb.fr")), frenchQb);
+        assert.ok(!existsSync(join(root, "Data/images/a.img.fr")));
+        assert.ok(!existsSync(join(root, "Data/pre/qb_scripts.prf")));
+        const list = archiveFileList(root, "qb_scripts.prf");
+        assert.equal(list?.suffix, ".fr");
+        // (the text a token, French's in fr.json; the .ts's manifest records the copy)
+        const token = /tr\("([^"]+)"\)/.exec(readFileSync(join(root, "Data/scripts/game/levels.ts"), "utf8"))?.[1];
+        assert.ok(token);
+        assert.equal(JSON.parse(readFileSync(join(root, "Data/lang/fr.json"), "utf8"))[token], "Choisis un niveau");
+        restore(root);
+        assert.deepEqual(contents(root), before);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

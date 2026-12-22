@@ -116,9 +116,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine
                                                game_folder_path("thug2-decomp-start-files.txt")));
     }
     // NOT ORIGINAL: where the game's data files come from (engine/file/file_system.h), in the order the game looks: the
-    // data overlay, the loaded .pre archives, the Data folder.
+    // data overlay, the loaded .pre archives, a file's copy in the game's language (engine/file/language_copy.h), the Data
+    // folder.
     fs::file_system().add(file::overlay_source());
     fs::file_system().add(file::archive_source());
+    fs::file_system().add(file::language_copy_source());
     fs::file_system().add(file::data_folder_source());
     // NOT ORIGINAL: the network sockets and address lookups (engine/net/transport.h): Winsock's - or, with
     // [debug] net_loopback=1 (default 0), the in-process loopback over it (engine/net/loopback_transport.h: local
