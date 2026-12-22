@@ -368,14 +368,14 @@ private:
     maths::Mat4 basis_frame_{};           // +0x150 the orientation as a matrix
     int8_t contacts_hit_{};               // +0x190 contacts touching this frame
     int8_t unknown191_{};                 // +0x191 (3 or more: Integrate leaves gravity out)
-    float push_cooldown_{};               // +0x194 the time left of push_cooldown_time_
-    float radius_{};                      // +0x198 the bounding radius
-    AudioEmitterModule* audio_module_{};  // +0x19C the object's sound component (for the bounce sound)
     // NOT ORIGINAL (round BOUNCEALL): the node's bare flag CollideScriptAtRestOnly - a skater's push runs CollideScript only
     // when it found the body asleep (at rest), not again while it is still moving from a push: a bouncy object of THPS4,
     // whose game ran it so (THPS4.exe 0x004981A0). The THPS4 converter writes it on every bouncy object; absent (the
     // original's: every push) on THUG2's own and the other ports' objects.
-    bool collide_at_rest_only_{false};
+    bool collide_at_rest_only_{false}; // +0x192 (the original's padding)
+    float push_cooldown_{};               // +0x194 the time left of push_cooldown_time_
+    float radius_{};                      // +0x198 the bounding radius
+    AudioEmitterModule* audio_module_{};  // +0x19C the object's sound component (for the bounce sound)
 };
 
 // 0x0042E380: `object` (a skater) added to the objects rigid bodies feel (8 places, 0x00695150: the last free one

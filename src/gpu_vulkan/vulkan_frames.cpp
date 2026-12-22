@@ -430,7 +430,7 @@ void Frames::retire(VkAccelerationStructureKHR structure, const DeviceBuffer& me
     }
 }
 
-void Frames::retire(VkMicromapEXT micromap, const DeviceBuffer& memory, std::source_location where)
+void Frames::retire_micromap(VkMicromapEXT micromap, const DeviceBuffer& memory, std::source_location where)
 {
     slot_needed(where);
     Retired& retired = slot().retired;

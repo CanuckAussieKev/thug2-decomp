@@ -131,8 +131,9 @@ public:
     // (round GF) An acceleration structure and the buffer holding it (either may be null).
     void retire(VkAccelerationStructureKHR structure, const DeviceBuffer& memory,
                 std::source_location where = std::source_location::current());
-    // (round OM) An opacity micromap and the buffer holding it (either may be null).
-    void retire(VkMicromapEXT micromap, const DeviceBuffer& memory,
+    // (round OM) An opacity micromap and the buffer holding it (either may be null). (Its own name: on 32-bit both
+    // handle types are uint64_t, and an overload of the one above would collide.)
+    void retire_micromap(VkMicromapEXT micromap, const DeviceBuffer& memory,
                 std::source_location where = std::source_location::current());
     // Objects retired, not destroyed yet (the log's, the checks').
     [[nodiscard]] std::size_t retired_count() const;

@@ -637,7 +637,7 @@ void micromap_retire(Backend& state, MeshMicromap* micromap)
     count_live(made, *micromap, false);
     if (micromap->handle != VK_NULL_HANDLE || micromap->storage.buffer != VK_NULL_HANDLE) {
         if (state.draws_made) {
-            state.frames.retire(micromap->handle, micromap->storage);
+            state.frames.retire_micromap(micromap->handle, micromap->storage);
         } else {
             if (micromap->handle != VK_NULL_HANDLE) {
                 vkDestroyMicromapEXT(state.context.device(), micromap->handle, nullptr);
