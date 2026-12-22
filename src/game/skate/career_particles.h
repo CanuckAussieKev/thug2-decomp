@@ -28,7 +28,7 @@ class Struct;
 namespace career_particles {
 
 // CreateParticleSystem name=<name> [max=256] [texture] [blendmode] [type] [fix] [segments=8] [split=0.5] [history=1]
-// [perm] [params={...}] [emitscript] [updatescript] (0x005105A0): the system made (a second of a name: another object of
+// [perm] [MaxStreams=2] [params={...}] [emitscript] [updatescript] (0x005105A0; THUG1's 0x00521290 - the same, with MaxStreams): the system made (a second of a name: another object of
 // the same name, as THPS4's table took a second entry). True.
 bool cfunc_create_particle_system(script::Struct* params, script::Context context);
 // SetScript name=<name> [params={...}] [emitscript] [updatescript] (0x00510760): the system's scripts replaced (each

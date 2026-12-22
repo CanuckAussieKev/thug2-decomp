@@ -59,6 +59,8 @@ export const CAMERA_FLAG = "keeps_editor_camera_out";
 // C functions this project adds to THUG2's (NOT ORIGINAL - registered in src: trigger_data.test.ts checks the list
 // against the sources): a statement starting with one is prepared as a C function's.
 export const ADDED_C_FUNCTIONS = [
+    "AllowPause", // (round T1BRING2: THUG1's stub, true)
+    "SwitchToReplayIdleMode",
     "Career100_Apply",
     "Career100_Available",
     "Career_Has",
