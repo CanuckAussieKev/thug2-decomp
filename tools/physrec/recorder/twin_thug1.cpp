@@ -938,6 +938,20 @@ void end_with_host(const char* why)
 
 } // namespace
 
+void process_ends()
+{
+    if (!on() || g_shared == nullptr || load(me().ended) != 0) {
+        return;
+    }
+    TLOG("twin: THUG1 closes (epoch %d, %u frames) - the host's session ends with it", g_epoch_index, load(me().sim_frames));
+    if (g_trace != nullptr) {
+        std::fprintf(g_trace, "# ended: THUG1 closed, epoch %d, %u frames\n", g_epoch_index, load(me().sim_frames));
+        std::fflush(g_trace);
+    }
+    store(me().in_sim, 0);
+    store(me().ended, 1);
+}
+
 bool on() { return g_options.on && g_shared != nullptr; }
 bool pad_decided(uint8_t* data);
 void set_pump(PumpFn pump) { g_pump = pump; }

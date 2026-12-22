@@ -3,7 +3,7 @@
 // seeded the same on both, a trace from each for tools/physrec/twin_compare.ts.
 //
 //   node tools/game/twin.ts [--game <folder>] [--thug1 <copy>] [--level nj] [--thug1-level load_nj] [--career]
-//        [--session <name>] [--seed <n>] [--rng keyed|frame|epoch|off] [--calls <list>] [--record <file>] [--replay <file>]
+//        [--session <name>] [--seed <n>] [--rng keyed|frame|epoch|off] [--calls <list>] [--record <file> | --no-record] [--replay <file>]
 //        [--monitor N] [--size WxH] [--no-layout] [--shots <folder>] [--shot-seconds 5] [--shot-distance 100]
 //        [--no-shots] [--thug1-sound] [--recorder <folder>] [--skater hawk] [--skater-career thug1] [--thug2-skater]
 //
@@ -42,7 +42,7 @@ import { clearAutomationFiles, launchExeOrError, resolveGameFolder, runningGames
 import { ensureWorkspaceMuted, isWorkspace, setIniValue } from "./workspace_ini.ts";
 
 const USAGE = `usage: twin.ts [--game GAME] [--thug1 COPY] [--thug1-source FOLDER] [--level LEVEL] [--thug1-level LOAD]
-  [--career] [--session NAME] [--seed N] [--rng keyed|frame|epoch|off] [--calls LIST] [--record FILE] [--replay FILE]
+  [--career] [--session NAME] [--seed N] [--rng keyed|frame|epoch|off] [--calls LIST] [--record FILE | --no-record] [--replay FILE]
   [--monitor N] [--size WxH] [--no-layout] [--shots FOLDER] [--shot-seconds S] [--shot-distance D] [--no-shots]
   [--thug1-sound] [--thug1-twin-ini k=v,k=v] [--recorder FOLDER] [--skater NAME] [--skater-career ID] [--thug2-skater]
 
@@ -238,6 +238,18 @@ export function startDetached(exe: string, args: string[], cwd: string, env: Rec
     }).trim();
 }
 
+// (round T1TWIN4) Where the session's pads are written (--record), "" for none: every session keeps them by default
+// (<game>\twin-pads\<stamp>.pads) so that a divergence can be replayed - not when replaying, nor with --no-record.
+export function padsPath(
+    o: { record?: string | undefined; noRecord?: boolean | undefined; replay?: string | undefined },
+    game: string,
+    stamp: string,
+): string {
+    if (o.record) return path.resolve(o.record);
+    if (o.noRecord || o.replay) return "";
+    return path.join(game, "twin-pads", `${stamp}.pads`);
+}
+
 function main(): number {
     const { values } = parseCli(USAGE, {
         options: {
@@ -252,6 +264,7 @@ function main(): number {
             rng: { type: "string", default: "keyed" },
             calls: { type: "string" },
             record: { type: "string" },
+            "no-record": { type: "boolean" },
             replay: { type: "string" },
             size: { type: "string" },
             monitor: { type: "string" },
@@ -368,7 +381,15 @@ function main(): number {
         if (values["shot-seconds"] !== "5") ourArgs.push("-twin-shot-seconds", values["shot-seconds"]);
         if (values["shot-distance"] !== "100") ourArgs.push("-twin-shot-distance", values["shot-distance"]);
     }
-    if (values.record) ourArgs.push("-twin-record", path.resolve(values.record));
+    const record = padsPath(
+        { record: values.record, noRecord: values["no-record"], replay: values.replay },
+        game,
+        stamp,
+    );
+    if (record) {
+        fs.mkdirSync(path.dirname(record), { recursive: true });
+        ourArgs.push("-twin-record", record);
+    }
     if (values.replay) ourArgs.push("-twin-replay", path.resolve(values.replay));
     // (ours first: it makes the shared memory with the session's seed; a pad read in the background too)
     const ours = startDetached(found.exe, ourArgs, game, { SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS: "1" });
@@ -379,11 +400,12 @@ function main(): number {
     print(
         `started THUG1: ${path.join(thug1, "THUGPM.exe")} with the recorder (${ini}; pid ${original} - the injector)`,
     );
-    print("the traces, once you have played (closing ours closes THUG1 too):");
+    print("the traces, once you have played (closing either game ends the session in both):");
     print(
         `  node tools/physrec/twin_compare.ts "${path.join(outDir, "twin-thug1.trace")}" "${path.join(game, "twin-ours.trace")}" --names "${path.join(game, "thug2-decomp-thug1")}"${shots ? ` --shots "${shots}"` : ""}`,
     );
     if (shots) print(`paired shots: ${shots}`);
+    if (record) print(`the pads (for --replay): ${record}`);
     print(`logs: ${path.join(game, "thug2-decomp.log")} and ${path.join(outDir, "physrec_hook.log")}`);
     return 0;
 }

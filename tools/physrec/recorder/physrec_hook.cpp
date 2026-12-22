@@ -2562,6 +2562,7 @@ LONG CALLBACK fault_logger(EXCEPTION_POINTERS* info)
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID /*reserved*/)
 {
     if (reason == DLL_PROCESS_DETACH) {
+        twin_thug1::process_ends();
         logf("the process ends (tick %d)", g_ticks);
         return TRUE;
     }
