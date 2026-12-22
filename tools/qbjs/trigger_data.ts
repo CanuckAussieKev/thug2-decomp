@@ -20,7 +20,8 @@
 //   - for_each_script_call (0x0045C950) from the script with no arguments, down to 5 levels, for each function: a call
 //     to a script is followed (its arguments parsed with the caller's - its Randoms drawn: here a Random's choice is
 //     taken by a fixed rule; a declaration whose values depend on it is reported), SetEventHandler's scr= too, and
-//     EndGap's gapscript= when the function is EndGap;
+//     EndGap's gapscript= when the function is EndGap; a name right after a `.` is a member's key, never a call (NOT
+//     ORIGINAL - the original took a function's name there for a call and ran off its script's end);
 //   - the camera's flag (0x004E4F50): the scripts called by name at a statement's start, any depth, one of
 //     SK3_KillSkater, SK3_KillSkater_Finish, TeleportSkaterToNode, CAG_Boundary reached (EditorCamera never followed).
 // The script check proves both against the game (docs/script-check.md "Trigger data": each module's declarations made
@@ -293,6 +294,7 @@ const KEEP_OUT_MASK = 1 << DECLARED_FUNCTIONS.length;
 // Tokens (engine/script/qb.h).
 const NAME = 0x16,
     EQUALS = 0x07,
+    DOT = 0x08,
     NOT = 0x39,
     OPEN = 0x0e,
     COLON = 0x42,
@@ -767,6 +769,10 @@ export class TriggerData {
                         t = end;
                         const handler = readName(params, SCR);
                         if (handler) walk(handler, null, depth + 1);
+                    } else if (at === DOT) {
+                        // (NOT ORIGINAL - the name after a `.` a member's key, never a call: nodes.cpp kDot)
+                        t = step(b, t);
+                        if (b[t] === NAME || b[t] === MEMBER_NAME || b[t] === MEMBER) t = step(b, t);
                     } else if (at === REPEAT) t = skipToEndOfStatement(b, step(b, t));
                     else if (at === SHORT_IF) {
                         t = step(b, t);

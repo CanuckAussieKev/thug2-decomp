@@ -685,6 +685,15 @@ if(TARGET thug2_game)
                           thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
 endif()
 
+# NOT ORIGINAL - thug2_script_walk_check.exe (round WALKMEMBER): the script-call walk (level_nodes::for_each_script_call)
+# over synthetic QB - a name after a `.` is a member's key, never a call (src/tests/script_walk_check.cpp).
+if(TARGET thug2_game)
+    add_executable(thug2_script_walk_check script_walk_check.cpp)
+    target_link_libraries(thug2_script_walk_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
+                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
+                          thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
+endif()
+
 # NOT ORIGINAL - thug2_rtb_check.exe (red-team round RT-B, turned round by FIX-DATA): what a peer's data does in the
 # handlers' own code, offline - face images read through the game's texture loader into a fake Gpu with a guard after
 # each level, textures without an image edited, the cost of the rules' bounds, and the STL's hardening on. Each case
