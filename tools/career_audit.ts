@@ -56,6 +56,7 @@ import { archiveExists } from "thug2-level-converter-core/level_port/archive_fil
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, type QbValue, Struct } from "thug2-level-converter-core/level_port/qb.ts";
+import { isScriptGlobals } from "thug2-level-converter-core/level_port/qbts/game_files.ts";
 import * as scriptPort from "thug2-level-converter-core/level_port/script_port.ts";
 import { exitWith, isMain, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { type InventoryInput, inventory, inventoryLines } from "./career_trick_inventory.ts";
@@ -255,7 +256,7 @@ export function readCareersOf(game: string): Career[] {
         const folder = path.join(game, dir, "careers");
         if (!fs.existsSync(folder)) continue;
         for (const f of fs.readdirSync(folder))
-            if (f.endsWith(".json") && !f.includes("physics"))
+            if (f.endsWith(".json") && !isScriptGlobals(path.join(folder, f)))
                 out.push({
                     id: f.slice(0, -5),
                     staging: dir,

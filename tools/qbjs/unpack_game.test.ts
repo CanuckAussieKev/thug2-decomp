@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { test } from "node:test";
+import { shippedFile } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum } from "thug2-level-converter-core/level_port/qbts/checksum.ts";
 import { writeModule } from "thug2-level-converter-core/level_port/qbts/qb_writer.ts";
@@ -125,6 +126,14 @@ test("unpacked: each .qb beside its .ts, the archives loose, a redundant archive
         // (the archive's copy over the loose one that differs - that one in the backup -, each .qb with its .ts)
         assert.deepEqual(readFileSync(join(root, "Data/scripts/game/levels.qb")), archived);
         assert.deepEqual(readFileSync(join(root, "thug2-decomp-backup/Data/scripts/game/levels.qb")), loose);
+        // (and kept beside it as <name>.loose - the installed game's file, read there by the tools - and nothing else)
+        assert.deepEqual(readFileSync(join(root, "Data/scripts/game/levels.qb.loose")), loose);
+        assert.equal(
+            shippedFile(join(root, "Data/scripts/game/levels.qb")),
+            join(root, "Data/scripts/game/levels.qb.loose"),
+        );
+        assert.equal(shippedFile(join(root, "Data/scripts/own.qb")), join(root, "Data/scripts/own.qb"));
+        assert.ok(!existsSync(join(root, "Data/scripts/own.qb.loose")));
         assert.ok(existsSync(join(root, "Data/scripts/game/levels.ts")));
         assert.deepEqual(readFileSync(join(root, "Data/scripts/own.qb")), loose);
         assert.ok(existsSync(join(root, "Data/scripts/own.ts")));
