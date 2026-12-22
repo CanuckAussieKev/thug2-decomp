@@ -11,6 +11,7 @@
 #include <array>
 
 #include "editor/level_editor_ui.h"
+#include "editor/level_editor_counted.h"
 #include "base/core/checksums.h"
 #include "editor/level_editor_entities.h"
 #include "editor/level_editor_fields.h"
@@ -153,7 +154,7 @@ void physics_section(uint32_t name, script::Struct* structure, std::vector<ui::R
             ImGui::TableNextColumn();
             gui::text_disabled("contacts");
             ImGui::TableNextColumn();
-            gui::text("%u points", static_cast<unsigned>(contacts->extent()));
+            gui::text("%s", level_editor::counted(static_cast<std::size_t>(contacts->extent()), "point", "points").c_str());
         }
         ImGui::EndTable();
     }

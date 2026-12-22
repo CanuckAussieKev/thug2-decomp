@@ -44,6 +44,7 @@
 #include "editor/level_editor_split.h"
 #include "editor/level_editor_playtest.h"
 #include "game/front_end/front_end.h"
+#include "game/rider/test_view.h"
 #include "editor/level_editor_prefs.h"
 #include "editor/level_editor_ruler.h"
 #include "editor/level_editor_scale.h"
@@ -654,14 +655,10 @@ V3 get_fly_to(V3 from, V3 to)
 namespace {
 
 // Leaving the editor: the skater (hidden while editing) put on the ground below the camera, facing the way the camera
-// looked, so play goes on where the editor was left (as Obj_MoveToNode does: position, orientation, teleported).
+// looked, on its board and still - the game's own restart (test_view::jump_to: the custom restart's skating form, its
+// momentum gone), so play starts there as from a restart, not rolling on with the speed it had when the editor opened.
 void place_skater_below_camera()
 {
-    constexpr uint32_t kSkater = 0x5B8AB877; // Skater (the local skater's alias)
-    auto* skater = core::down_cast<objects::GameEntity>(objects::find_object(kSkater));
-    if (!skater) {
-        return;
-    }
     // (below the camera; else from high above it - the camera may have gone through the floor)
     V3 ground{};
     const bool found =
@@ -673,24 +670,17 @@ void place_skater_below_camera()
         ground = fly_camera().pos_;
     }
     const TickCycle frame = frame_from_yaw_pitch(fly_camera().yaw_, 0.0F);
-    V3 at = {.x = -frame.back.x, .y = 0.0F, .z = -frame.back.z};
-    const float length = std::sqrt((at.x * at.x) + (at.z * at.z));
-    if (length > kTinyForwardLength) {
-        at = {.x = at.x / length, .y = 0.0F, .z = at.z / length};
-    } else {
-        at = {.x = 0.0F, .y = 0.0F, .z = 1.0F};
+    const float heading = (std::abs(frame.back.x) + std::abs(frame.back.z) > kTinyForwardLength)
+                              ? std::atan2(-frame.back.x, -frame.back.z) * kDegreesPerHalfTurn / maths::kPi
+                              : 0.0F;
+    const std::string why = test_view::jump_to({.x = ground.x, .y = ground.y, .z = ground.z}, true, heading, nullptr,
+                                               true);
+    if (!why.empty()) {
+        get_log("level editor: the skater not put down - %s", why.c_str());
+        return;
     }
-    // (rows: right = up x at, up, at)
-    const maths::Vec4 right = {.x = at.z, .y = 0.0F, .z = -at.x, .w = 0.0F};
-    const maths::Vec4 up = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 0.0F};
-    const maths::Vec4 forward = {.x = at.x, .y = 0.0F, .z = at.z, .w = 0.0F};
-    for (maths::Mat4* matrix : {&skater->basis_frame(), &skater->display_matrix()}) {
-        core::at(matrix->row, 0) = right;
-        core::at(matrix->row, 1) = up;
-        core::at(matrix->row, 2) = forward;
-    }
-    object_edit::get_place(skater, ground);
-    get_log("level editor: the skater put at (%.0f, %.0f, %.0f)%s", ground.x, ground.y, ground.z,
+    get_log("level editor: the skater put at (%.0f, %.0f, %.0f) heading %.0f%s", ground.x, ground.y, ground.z,
+            static_cast<double>(heading),
             found ? " (the ground below the camera)" : " (the camera's place: no ground found below)");
 }
 

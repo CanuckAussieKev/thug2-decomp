@@ -718,7 +718,7 @@ void folder_row(float scale, bool busy_now)
     }
     ImGui::EndDisabled();
     if (!state.game_title.empty()) {
-        gui::text_disabled("%s - %zu levels", state.game_title.c_str(), state.levels.size());
+        gui::text_disabled("%s - %s", state.game_title.c_str(), level_editor::counted(static_cast<std::size_t>(state.levels.size()), "level", "levels").c_str());
     } else if (state.phase == Phase::kIdle && state.folder.empty()) {
         gui::text_disabled("%s", "THPS2, THPS3, THPS4, THUG, THAW, Project 8 or Proving Ground");
     } else {

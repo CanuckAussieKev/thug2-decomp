@@ -31,10 +31,11 @@ const char* group_of(const std::string& keyword);
 const std::vector<const char*>& bunches();
 // A checksum's name for summaries (`label`: the name, else "" - then the record's comment, else the hex).
 using Labeler = std::function<std::string(uint32_t checksum)>;
-// How far a piece of scenery stands from where the level has it: its centre now less its centre as loaded (false:
-// unknown - the summary then gives the record's own offset). A turn about the piece's centre moves the placement's
-// offset, not the piece: "moved" says what the player sees.
-using Mover = std::function<bool(uint32_t checksum, std::array<float, 3>* moved)>;
+// How far a record's piece of scenery stands from where the level has it - its centre now less its centre as loaded; a
+// copy's, from its source's as loaded (`record`: the record's line without its comment; false: unknown - the summary
+// then gives the record's own offset). A turn about the piece's centre moves the placement's offset, not the piece:
+// "moved" says what the player sees.
+using Mover = std::function<bool(const std::string& record, std::array<float, 3>* moved)>;
 // The changes of a layout's text, in its order.
 std::vector<TableRow> link_chain(const std::string& layout_text, const Labeler& label, const Mover& mover = {});
 // The text with line `line` taken out (the record reverted); the text unchanged when there is no such line.

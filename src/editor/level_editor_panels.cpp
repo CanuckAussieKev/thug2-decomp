@@ -2,6 +2,7 @@
 // (ours). See level_editor.h.
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_counted.h"
 #include "engine/gfx/render_device.h"
 #include "engine/pad_input/input_source.h"
 #include <SDL3/SDL.h>
@@ -220,8 +221,9 @@ void update_hud()
     hud::change_strand(1, text.data());
     hud::change_strand(2, "Selected: " + describe_selection());
     hud::change_strand(3, "Under the cursor: " + hover_text());
-    text::format_to(text, "Camera (%.0f, %.0f, %.0f)  speed %.0f    %d changes    %d pieces moved", fly_camera().pos_.x, fly_camera().pos_.y,
-                    fly_camera().pos_.z, fly_camera().speed_, unsaved_changes().moves_, scenery::get_moved_count());
+    text::format_to(text, "Camera (%.0f, %.0f, %.0f)  speed %.0f    %s    %s moved", fly_camera().pos_.x, fly_camera().pos_.y,
+                    fly_camera().pos_.z, fly_camera().speed_, level_editor::counted(static_cast<std::size_t>(unsaved_changes().moves_), "change", "changes").c_str(),
+                    level_editor::counted(static_cast<std::size_t>(scenery::get_moved_count()), "piece", "pieces").c_str());
     hud::change_strand(4, text.data());
     // (each line at most 90 characters with its colour codes - 6 a key)
     if (stored_browser().open) {

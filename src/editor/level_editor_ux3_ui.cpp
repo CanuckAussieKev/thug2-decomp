@@ -2,6 +2,7 @@
 // Only ImGui's own API here (and imgui_internal.h for the Inspector's folding state).
 
 #include "editor/level_editor_ux3.h"
+#include "editor/level_editor_counted.h"
 
 #include <SDL3/SDL.h>
 #include <cstddef>
@@ -275,7 +276,9 @@ void get_palette()
         }
         if (ImGui::IsItemHovered() && !act_step.tip.empty()) {
             gui::tooltip("%s%s", act_step.tip.c_str(),
-                         act_step.kind == actions::Kind::kDetailsOf ? "\n(mouse gesture)" : "");
+                         act_step.kind == actions::Kind::kDetailsOf ? "\n(mouse gesture)"
+                         : act_step.kind == actions::Kind::kHold    ? "\n(hold its key)"
+                                                                    : "");
         }
         ImGui::SameLine(0.0F, kRowGap * ui_scale());
         gui::text_colored(kMuted, "%s", act_step.category.c_str());
@@ -306,8 +309,11 @@ void get_palette()
         if (actions::is_switched_on(run)) {
             get_queue([run] { actions::get_run(run); });
         } else {
-            const std::string why = core::at(all, run).kind == actions::Kind::kDetailsOf
+            const actions::Kind kind = core::at(all, run).kind;
+            const std::string why = kind == actions::Kind::kDetailsOf
                                         ? core::at(all, run).name + ": " + actions::get_keys_text(run)
+                                    : kind == actions::Kind::kHold
+                                        ? core::at(all, run).name + ": hold " + actions::get_keys_text(run)
                                         : core::at(all, run).name + " is unavailable";
             get_queue([why] { show_message(why); });
         }
@@ -401,7 +407,7 @@ void changes_window()
         return;
     }
     const std::vector<ChangeRow>& rows = change_list();
-    gui::text_disabled("%d changes", static_cast<int>(rows.size()));
+    gui::text_disabled("%s", level_editor::counted(static_cast<std::size_t>(rows.size()), "change", "changes").c_str());
     ImGui::SetNextItemWidth(-1.0F);
     ImGui::InputTextWithHint("##filter", "Filter\xE2\x80\xA6", changes_filter().data(), sizeof(changes_filter()));
     ImGui::Separator();
@@ -1337,7 +1343,7 @@ void inspector_section(const ui::ShapeMesh& model)
         return;
     }
     std::array<char, kMultiHeaderSize> header{};
-    text::format_to(header, "Shared fields (%d nodes)###ux3multi", static_cast<int>(nodes.size()));
+    text::format_to(header, "Shared fields (%s)###ux3multi", level_editor::counted(static_cast<std::size_t>(nodes.size()), "node", "nodes").c_str());
     if (!ImGui::CollapsingHeader(header.data())) {
         return;
     }

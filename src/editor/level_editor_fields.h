@@ -133,6 +133,8 @@ bool valid_links(const std::vector<uint32_t>& links, uint32_t self, const std::f
 uint32_t get_key_name();
 uint32_t key_class();
 uint32_t get_key_type();
+// Our own field ed_no_skater_shadow (level_editor_lighting.h).
+uint32_t key_no_skater_shadow();
 uint32_t key_pos();
 uint32_t key_angles();
 uint32_t key_links();

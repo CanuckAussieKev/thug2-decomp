@@ -822,7 +822,9 @@ void set_checked(int index, std::function<int()> checked)
 bool is_switched_on(int index)
 {
     const ActStep* act_step = get_pull(index);
-    return (act_step != nullptr) && act_step->kind != Kind::kDetailsOf && (!act_step->enabled || act_step->enabled());
+    // (a hint and a held action can't be run once: the search and the menus name their key instead)
+    return (act_step != nullptr) && act_step->kind != Kind::kDetailsOf && act_step->kind != Kind::kHold &&
+           (!act_step->enabled || act_step->enabled());
 }
 
 int get_checked(int index)

@@ -4,6 +4,7 @@
 // level_editor_ui_<name>.cpp, sharing level_editor_ui_internal.h.
 
 #include "editor/level_editor_actions.h"
+#include "editor/level_editor_counted.h"
 #include "editor/level_editor_adjust.h"
 #include "editor/level_editor_arrange.h"
 #include "editor/level_editor_content.h"
@@ -268,8 +269,8 @@ void collision_legend(const ShapeMesh& model)
         ImGui::SameLine();
         ImGui::TextUnformatted(view::surface_name(surface));
     }
-    gui::text_disabled("%d faces, %d pieces, %d invisible walls%s", model.view.triangles, model.view.sectors,
-                        model.view.walls, model.view.capped ? " (nearest)" : "");
+    gui::text_disabled("%s, %s, %s%s", level_editor::counted(static_cast<std::size_t>(model.view.triangles), "face", "faces").c_str(), level_editor::counted(static_cast<std::size_t>(model.view.sectors), "piece", "pieces").c_str(),
+                        level_editor::counted(static_cast<std::size_t>(model.view.walls), "invisible wall", "invisible walls").c_str(), model.view.capped ? " (nearest)" : "");
     if (model.view.off > 0) {
         gui::text_disabled("Faded / dashed: collision off (%d)", model.view.off);
     }
@@ -287,7 +288,7 @@ void collision_legend(const ShapeMesh& model)
     swatch_line(view::kTakenEdge, "Original collision position (off)");
     swatch_line(view::kHoverWall, "Wall under cursor (Shift)");
     if (model.view.companions > 0 || model.view.taken > 0) {
-        gui::text_disabled("%d moved pieces, %d faces moved", model.view.companions, model.view.taken);
+        gui::text_disabled("%s moved, %s moved", level_editor::counted(static_cast<std::size_t>(model.view.companions), "piece", "pieces").c_str(), level_editor::counted(static_cast<std::size_t>(model.view.taken), "face", "faces").c_str());
     }
     if (ImGui::TreeNode("Triggers")) {
         for (int k = 0; k < triggers::kKinds; ++k) {
@@ -300,7 +301,7 @@ void collision_legend(const ShapeMesh& model)
             ImGui::SameLine();
             ImGui::TextUnformatted(triggers::kind_name(kind));
         }
-        gui::text_disabled("%d trigger faces", model.view.triggers);
+        gui::text_disabled("%s", level_editor::counted(static_cast<std::size_t>(model.view.triggers), "trigger face", "trigger faces").c_str());
         ImGui::TreePop();
     }
     gui::text_disabled("Not shown: camera pass-through, not taggable");
@@ -754,14 +755,6 @@ void tick_cycle(const ShapeMesh& model, const Overlay& overlay)
         fonts.heading = imgui_setup().heading_;
         fonts.scale = imgui_setup().scale_;
         ux3::set_fonts(fonts);
-        ux3::Settings settings;
-        settings.snap_always_ = model.snap_always_;
-        settings.carry = model.carry;
-        settings.collision = model.view.collision;
-        settings.pick_filter_ = model.pick_filter_;
-        settings.can_undo_ = model.can_undo_;
-        settings.can_redo_ = model.can_redo_;
-        ux3::note_settings(settings);
     }
     get_toolbar(model);
     status_bar(model);

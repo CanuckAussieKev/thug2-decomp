@@ -9,6 +9,7 @@
 #include <array>
 
 #include "editor/level_editor_nodes.h"
+#include "editor/level_editor_counted.h"
 #include "editor/level_editor_playtest.h"
 #include "game/skate/play_trackers.h"
 #include "imgui.h"
@@ -122,7 +123,7 @@ void runs_table(const LevelTrails* trails)
                                 core::at(run.motion_seconds_, motion));
                 text += part.data();
             }
-            gui::tooltip("%s%u points%s", text.c_str(), static_cast<unsigned>(run.samples_.size()),
+            gui::tooltip("%s%s%s", text.c_str(), level_editor::counted(static_cast<std::size_t>(run.samples_.size()), "point", "points").c_str(),
                          run.full_ ? " (full)" : "");
         }
         ImGui::TableNextColumn();

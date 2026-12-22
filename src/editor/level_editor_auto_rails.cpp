@@ -2,6 +2,7 @@
 // level_editor_auto_rails.h.
 
 #include "editor/level_editor_auto_rails.h"
+#include "editor/level_editor_counted.h"
 
 #include <algorithm>
 #include <array>
@@ -412,7 +413,7 @@ void scan()
     state.scanned = true;
     refresh_runs();
     std::array<char, kTextSize> text{};
-    text::format_to(text, "%d faces, %d edges looked at", state.faces, static_cast<int>(state.edges.size()));
+    text::format_to(text, "%s, %s looked at", level_editor::counted(static_cast<std::size_t>(state.faces), "face", "faces").c_str(), level_editor::counted(static_cast<std::size_t>(state.edges.size()), "edge", "edges").c_str());
     state.message = text.data();
     const char* area = "whole level";
     if (state.area == static_cast<int>(Area::kCamera)) {
@@ -454,7 +455,7 @@ void create()
         return;
     }
     std::array<char, kTextSize> text{};
-    text::format_to(text, "Auto Rails: %d rails, %d points", made.rails, made.points);
+    text::format_to(text, "Auto Rails: %s, %s", level_editor::counted(static_cast<std::size_t>(made.rails), "rail", "rails").c_str(), level_editor::counted(static_cast<std::size_t>(made.points), "point", "points").c_str());
     edit::chain_changed(&before, 0, text.data());
     get_log("level editor: auto rails - made %d rails, %d points, %d ends joined to rails there", made.rails,
             made.points, made.joined);
@@ -574,7 +575,7 @@ void window(float view_x, float view_y, float view_width, float scale)
         limit_controls(state);
         ImGui::Separator();
         if (state.scanned) {
-            gui::text("%d rails, %d points, %.0f long", static_cast<int>(state.runs.size()), state.points,
+            gui::text("%s, %s, %.0f long", level_editor::counted(static_cast<std::size_t>(state.runs.size()), "rail", "rails").c_str(), level_editor::counted(static_cast<std::size_t>(state.points), "point", "points").c_str(),
                       static_cast<double>(state.length));
         } else {
             gui::text_disabled("Scan to find rails");

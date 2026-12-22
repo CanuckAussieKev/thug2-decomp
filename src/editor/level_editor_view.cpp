@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's view options (ours). See level_editor_view.h.
 
 #include "editor/level_editor_view.h"
+#include "editor/level_editor_counted.h"
 
 #include <algorithm>
 #include <cmath>
@@ -961,9 +962,9 @@ std::string describe_wall(uint32_t checksum)
     std::array<char, kWallTextSize> text{};
     text::format_to(
         text,
-        "Collision only: nothing is drawn for it.\n%d faces, %d vertices\nbox (%.0f, %.0f, %.0f) to (%.0f, %.0f, "
+        "Collision only: nothing is drawn for it.\n%s, %s\nbox (%.0f, %.0f, %.0f) to (%.0f, %.0f, "
         "%.0f)\nsize %.0f x %.0f x %.0f\nface flags:",
-        tri->tri_count(), tri->num_vertices(), tri->bounds().min.x, tri->bounds().min.y, tri->bounds().min.z,
+        level_editor::counted(static_cast<std::size_t>(tri->tri_count()), "face", "faces").c_str(), level_editor::counted(static_cast<std::size_t>(tri->num_vertices()), "vertex", "vertices").c_str(), tri->bounds().min.x, tri->bounds().min.y, tri->bounds().min.z,
         tri->bounds().max.x, tri->bounds().max.y, tri->bounds().max.z, tri->bounds().max.x - tri->bounds().min.x,
         tri->bounds().max.y - tri->bounds().min.y, tri->bounds().max.z - tri->bounds().min.z);
     std::string out = text.data();

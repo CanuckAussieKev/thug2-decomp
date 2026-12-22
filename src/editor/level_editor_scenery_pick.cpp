@@ -373,6 +373,31 @@ bool centre_moved(uint32_t checksum, V3* moved)
     return true;
 }
 
+bool centre_placed(uint32_t source, const Placement& placement, V3* moved)
+{
+    render::WorldCell* sector = find_sector(source, nullptr);
+    render::Geom* geom = sector ? geom_of(sector) : nullptr;
+    if (!geom || !plain_geom(geom)) {
+        return false;
+    }
+    // (the source's box as the level has it: its track's first box once the editor has moved it)
+    V3 min{};
+    V3 max{};
+    auto it = tracks_state().find(source);
+    if (it != tracks_state().end() && it->second.geom == geom) {
+        min = it->second.min0;
+        max = it->second.max0;
+    } else if (!geom_box(geom, &min, &max)) {
+        return false;
+    }
+    const OrientedBox box = placed_box(min, max, placement);
+    const V3 loaded = (min + max) * kHalf;
+    const V3 now = box.origin + core::at(box.axes, 0) * loaded.x + core::at(box.axes, 1) * loaded.y +
+                   core::at(box.axes, 2) * loaded.z;
+    *moved = now - loaded;
+    return true;
+}
+
 const char* why_not_movable(uint32_t checksum)
 {
     render::WorldCell* sector = find_sector(checksum, nullptr);

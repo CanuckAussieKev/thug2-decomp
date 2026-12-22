@@ -5,6 +5,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -14,7 +15,9 @@
 #include <vector>
 
 #include "editor/level_editor_actions.h"
+#include "editor/level_editor_carry.h"
 #include "editor/level_editor_changes.h"
+#include "editor/level_editor_internal.h"
 #include "editor/level_editor_clip.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_modules.h"
@@ -25,6 +28,7 @@
 #include "editor/level_editor_picking.h"
 #include "editor/level_editor_scenery.h"
 #include "editor/level_editor_ui.h"
+#include "editor/level_editor_view.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "platform/sdl_time.h"
@@ -33,7 +37,7 @@ namespace frontend::level_editor::ux3 {
 
 namespace {
 
-constexpr double kSayDefaultSeconds = 5.0; // how long a message stays
+constexpr double kSayDefaultSeconds = 5.0;      // how long a message stays
 constexpr uint32_t kHistoryRefreshDelay = 1000; // milliseconds after the last change before the history refreshes
 
 // NOT ORIGINAL grouping - level_editor_ux3.cpp's state (were globals). Made on first use, never destroyed
@@ -43,7 +47,6 @@ struct LevelEditorUx3State {
     std::array<bool, kWindowCount> open_{};
     bool similar_menu_{};
     bool group_name_{};
-    Settings settings_{};
     std::vector<ChangeRow> changes_;
     uint32_t changes_at_{};
     size_t history_key_ = static_cast<size_t>(-1);
@@ -110,8 +113,6 @@ bool take_group_name()
     return asked;
 }
 
-void note_settings(const Settings& settings) { level_editor_ux3_state().settings_ = settings; }
-const Settings& settings_now() { return level_editor_ux3_state().settings_; }
 
 void prepare_all()
 {
@@ -122,39 +123,52 @@ void prepare_all()
     done = true;
     organize::prepare_all();
     using namespace actions;
-    set_enabled(kUndo, [] { return settings_now().can_undo_; });
-    set_enabled(kRedo, [] { return settings_now().can_redo_; });
+    set_enabled(kUndo, [] { return !internal::undo_steps().undo_.empty(); });
+    set_enabled(kRedo, [] { return !internal::undo_steps().redo_.empty(); });
     set_enabled(kPasteTransform, [] { return clip::have_transform(); });
     set_enabled(kPasteFields, [] { return clip::field_count() > 0; });
     // (the windows: their own flags, switched at once - nothing of the level changes)
-    set_run(kPalette, [] { core::at(level_editor_ux3_state().open_, kPaletteWindow) = !core::at(level_editor_ux3_state().open_, kPaletteWindow); });
-    set_run(kHistory, [] { core::at(level_editor_ux3_state().open_, kHistoryWindow) = !core::at(level_editor_ux3_state().open_, kHistoryWindow); });
+    set_run(kPalette, [] {
+        core::at(level_editor_ux3_state().open_, kPaletteWindow) =
+            !core::at(level_editor_ux3_state().open_, kPaletteWindow);
+    });
+    set_run(kHistory, [] {
+        core::at(level_editor_ux3_state().open_, kHistoryWindow) =
+            !core::at(level_editor_ux3_state().open_, kHistoryWindow);
+    });
     set_run(kChanges, [] {
-        core::at(level_editor_ux3_state().open_, kChangesWindow) = !core::at(level_editor_ux3_state().open_, kChangesWindow);
+        core::at(level_editor_ux3_state().open_, kChangesWindow) =
+            !core::at(level_editor_ux3_state().open_, kChangesWindow);
         level_editor_ux3_state().refresh_asked_ = true;
     });
-    set_run(kKeys, [] { core::at(level_editor_ux3_state().open_, kKeysWindow) = !core::at(level_editor_ux3_state().open_, kKeysWindow); });
-    set_run(kSnapshots, [] { core::at(level_editor_ux3_state().open_, kSnapshotsWindow) = !core::at(level_editor_ux3_state().open_, kSnapshotsWindow); });
+    set_run(kKeys, [] {
+        core::at(level_editor_ux3_state().open_, kKeysWindow) = !core::at(level_editor_ux3_state().open_, kKeysWindow);
+    });
+    set_run(kSnapshots, [] {
+        core::at(level_editor_ux3_state().open_, kSnapshotsWindow) =
+            !core::at(level_editor_ux3_state().open_, kSnapshotsWindow);
+    });
     set_checked(kPalette, [] { return core::at(level_editor_ux3_state().open_, kPaletteWindow) ? 1 : 0; });
     set_checked(kHistory, [] { return core::at(level_editor_ux3_state().open_, kHistoryWindow) ? 1 : 0; });
     set_checked(kChanges, [] { return core::at(level_editor_ux3_state().open_, kChangesWindow) ? 1 : 0; });
     set_checked(kKeys, [] { return core::at(level_editor_ux3_state().open_, kKeysWindow) ? 1 : 0; });
     set_checked(kSnapshots, [] { return core::at(level_editor_ux3_state().open_, kSnapshotsWindow) ? 1 : 0; });
-    set_checked(kCollision, [] { return settings_now().collision ? 1 : 0; });
+    set_checked(kCollision, [] { return view::show_collision() ? 1 : 0; });
     add_toggle(
-        "snap25", "Snap", "Snap moves to the grid", [] { return settings_now().snap_always_ ? 1 : 0; },
-        [] { get_ask(ui::Request::Kind::kSnapAlways, {.value = settings_now().snap_always_ ? 0 : 1}); });
+        "snap25", "Snap", "Snap moves to the grid", [] { return internal::tool_options().snap_always_ ? 1 : 0; },
+        [] { get_ask(ui::Request::Kind::kSnapAlways, {.value = internal::tool_options().snap_always_ ? 0 : 1}); });
     add_toggle(
         "carry_objects", "Carry Objects", "Move objects standing on scenery with it",
-        [] { return settings_now().carry ? 1 : 0; },
-        [] { get_ask(ui::Request::Kind::kCarry, {.value = settings_now().carry ? 0 : 1}); });
+        [] { return carry::is_switched_on() ? 1 : 0; },
+        [] { get_ask(ui::Request::Kind::kCarry, {.value = carry::is_switched_on() ? 0 : 1}); });
     struct PickToggle {
         const char *id, *name;
         uint32_t bit;
     };
-    static const auto kPicks = std::to_array<PickToggle>({{.id = "pick_nodes", .name = "Pick Nodes", .bit = picking::kNodes},
-                                        {.id = "pick_objects", .name = "Pick Objects", .bit = picking::kObjects},
-                                        {.id = "pick_scenery", .name = "Pick Scenery", .bit = picking::kScenery}});
+    static const auto kPicks =
+        std::to_array<PickToggle>({{.id = "pick_nodes", .name = "Pick Nodes", .bit = picking::kNodes},
+                                   {.id = "pick_objects", .name = "Pick Objects", .bit = picking::kObjects},
+                                   {.id = "pick_scenery", .name = "Pick Scenery", .bit = picking::kScenery}});
     // (UX4: the Overlays menu's switches; UX5: a note where the view looks, the budget meter)
     for (const overlays::BitInfo& info : overlays::get_bits()) {
         const uint32_t bit = info.bit;
@@ -186,8 +200,8 @@ void prepare_all()
         const uint32_t bit = pick.bit;
         add_toggle(
             pick.id, pick.name, "What a click in the view selects",
-            [bit] { return (settings_now().pick_filter_ & bit) ? 1 : 0; },
-            [bit] { get_ask(ui::Request::Kind::kPickFilter, {.value = 0, .id = settings_now().pick_filter_ ^ bit}); });
+            [bit] { return (internal::tool_options().pick_filter_ & bit) ? 1 : 0; },
+            [bit] { get_ask(ui::Request::Kind::kPickFilter, {.value = 0, .id = internal::tool_options().pick_filter_ ^ bit}); });
     }
 }
 
@@ -250,7 +264,8 @@ void tick_frame()
     // (other changes - a save, an autosave restored - don't move the history).
     const size_t key = (undo_history().size() * 1000003U) + redo_history().size();
     const uint32_t now = platform::ticks_ms();
-    if (key != level_editor_ux3_state().history_key_ || level_editor_ux3_state().refresh_asked_ || now - level_editor_ux3_state().changes_at_ > kHistoryRefreshDelay) {
+    if (key != level_editor_ux3_state().history_key_ || level_editor_ux3_state().refresh_asked_ ||
+        now - level_editor_ux3_state().changes_at_ > kHistoryRefreshDelay) {
         level_editor_ux3_state().history_key_ = key;
         level_editor_ux3_state().refresh_asked_ = false;
         level_editor_ux3_state().changes_at_ = now;
@@ -280,9 +295,27 @@ void refresh_changes()
         const char* name = object_edit::get_name_of(checksum);
         return std::string(name ? name : "");
     };
-    auto mover = [](uint32_t checksum, std::array<float, 3>* moved) {
+    // (the record read as the layout reads it - the text's header line first: a sector by where it is now, a copy by
+    // its record's placement of its source)
+    const auto first = std::ranges::find_if(
+        lines, [](const std::string& l) { return l.find_first_not_of(" \t\r") != std::string::npos; });
+    const std::string header = first == lines.end() ? std::string() : *first;
+    auto mover = [&header](const std::string& record, std::array<float, 3>* moved) {
+        layout::FileLoad one;
+        int line = 0;
+        if (!layout::get_take_in(header + "\n" + record + "\n", &one, &line)) {
+            return false;
+        }
         V3 by{};
-        if (!scenery::centre_moved(checksum, &by)) {
+        if (one.sectors.size() == 1) {
+            if (!scenery::centre_moved(one.sectors.front().checksum, &by)) {
+                return false;
+            }
+        } else if (one.clones.size() == 1) {
+            if (!scenery::centre_placed(one.clones.front().source, one.clones.front().placement, &by)) {
+                return false;
+            }
+        } else {
             return false;
         }
         *moved = {by.x, by.y, by.z};

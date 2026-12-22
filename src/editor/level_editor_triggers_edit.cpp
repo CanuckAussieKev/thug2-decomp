@@ -2,6 +2,7 @@
 // triggers, breakables and proximity nodes (ours). See level_editor_triggers.h.
 
 #include "editor/level_editor_triggers.h"
+#include "editor/level_editor_counted.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -357,7 +358,7 @@ std::string describe()
         off += level_trigger.off ? 1 : 0;
     }
     std::array<char, kStatusTextSize> text{};
-    text::format_to(text, "%u level trigger volumes (%d off), %d added", static_cast<unsigned>(level_trigger_set().level_.size()), off,
+    text::format_to(text, "%s (%d off), %d added", level_editor::counted(static_cast<std::size_t>(level_trigger_set().level_.size()), "level trigger volume", "level trigger volumes").c_str(), off,
                     alive);
     return text.data();
 }

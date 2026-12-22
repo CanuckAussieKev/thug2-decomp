@@ -137,6 +137,7 @@ struct RecordLine {
     std::string keyword;
     std::vector<std::string> words;
     std::string comment;
+    std::string text; // (the record as written, without its comment)
     const Labeler* label{};
     const Mover* mover{};
 };
@@ -195,7 +196,8 @@ void summarise_placed(const RecordLine& record, TableRow& table_row)
     float z = number(record, 4);
     // (a piece of scenery: how far it stands from the level's place - its offset is that only when it isn't turned)
     std::array<float, 3> moved{};
-    if (keyword == "sector" && record.mover != nullptr && *record.mover && (*record.mover)(table_row.id, &moved)) {
+    if ((keyword == "sector" || keyword == "clone") && record.mover != nullptr && *record.mover &&
+        (*record.mover)(record.text, &moved)) {
         const auto whole = [](float v) { return std::fabs(v) < kNegligibleMove ? 0.0F : v; };
         x = whole(core::at(moved, 0));
         y = whole(core::at(moved, 1));
@@ -460,6 +462,7 @@ std::vector<TableRow> link_chain(const std::string& layout_text, const Labeler& 
         }
         RecordLine record{.label = &label, .mover = &mover};
         record.comment = take_comment(line);
+        record.text = line;
         std::istringstream in(line);
         if (!(in >> record.keyword)) {
             continue;

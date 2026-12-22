@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's collision face flags (ours). See level_editor_faces.h.
 
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_counted.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -725,8 +726,8 @@ void inspector_section(ImFont* mono, ImFont* small_font)
         gui::text("face %u of %s: 0x%04X", static_cast<unsigned>(core::at(level_editor_faces_state().selection_, 0).face),
                     piece_label(core::at(level_editor_faces_state().selection_, 0).checksum).c_str(), core::to_underlying(core::at(flags, 0)));
     } else {
-        gui::text("%u faces in %u piece%s", static_cast<unsigned>(level_editor_faces_state().selection_.size()),
-                    static_cast<unsigned>(pieces.size()), pieces.size() == 1 ? "" : "s");
+        gui::text("%s in %s", level_editor::counted(static_cast<std::size_t>(level_editor_faces_state().selection_.size()), "face", "faces").c_str(),
+                    level_editor::counted(static_cast<std::size_t>(pieces.size()), "piece", "pieces").c_str());
     }
     ImGui::PopFont();
     for (int i = 0; i < kFlagCount; ++i) {

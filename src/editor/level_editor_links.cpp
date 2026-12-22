@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's linked copies (ours; see level_editor_links.h).
 
 #include "editor/level_editor_links.h"
+#include "editor/level_editor_counted.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -511,8 +512,8 @@ std::string describe()
         text::format_to(text, "Linked: the source of %d cop%s", static_cast<int>(group.members.size()),
                         group.members.size() == 1 ? "y" : "ies");
     } else {
-        text::format_to(text, "Linked copy of %s (%d copies)", object_edit::caption(group.source).c_str(),
-                        static_cast<int>(group.members.size()));
+        text::format_to(text, "Linked copy of %s (%s)", object_edit::caption(group.source).c_str(),
+                        level_editor::counted(static_cast<std::size_t>(group.members.size()), "copy", "copies").c_str());
     }
     return text.data();
 }

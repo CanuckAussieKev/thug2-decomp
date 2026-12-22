@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's prefabs (ours). See level_editor_prefabs.h.
 
 #include "editor/level_editor_prefabs.h"
+#include "editor/level_editor_counted.h"
 
 #include <algorithm>
 #include <array>
@@ -1050,11 +1051,11 @@ void tooltip(const Prefab& prefab)
     ImGui::TextUnformatted(prefab.name.c_str());
     ui::internal::get_muted(("Made in " + (prefab.level.empty() ? std::string("another level") : prefab.level)).c_str());
     gui::text("%.0f x %.0f x %.0f", prefab.max.x - prefab.min.x, prefab.max.y - prefab.min.y, prefab.max.z - prefab.min.z);
-    gui::text("%d pieces, %d objects, %d nodes, %d triggers, %d rail points", static_cast<int>(prefab.parts.clones.size()),
-              static_cast<int>(prefab.parts.copies.size()), static_cast<int>(prefab.parts.added.size()),
-              static_cast<int>(prefab.parts.triggers.size()), static_cast<int>(prefab.parts.chains.points.size()));
+    gui::text("%s, %s, %s, %s, %s", level_editor::counted(static_cast<std::size_t>(prefab.parts.clones.size()), "piece", "pieces").c_str(),
+              level_editor::counted(static_cast<std::size_t>(prefab.parts.copies.size()), "object", "objects").c_str(), level_editor::counted(static_cast<std::size_t>(prefab.parts.added.size()), "node", "nodes").c_str(),
+              level_editor::counted(static_cast<std::size_t>(prefab.parts.triggers.size()), "trigger", "triggers").c_str(), level_editor::counted(static_cast<std::size_t>(prefab.parts.chains.points.size()), "rail point", "rail points").c_str());
     if (!prefab.packs.empty()) {
-        gui::text("%d prop packs", static_cast<int>(prefab.packs.size()));
+        gui::text("%s", level_editor::counted(static_cast<std::size_t>(prefab.packs.size()), "prop pack", "prop packs").c_str());
     }
     ImGui::EndTooltip();
 }

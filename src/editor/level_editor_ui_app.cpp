@@ -473,7 +473,10 @@ void note_recent(RecentLevel level)
     if (recent.size() > kMostRecent) {
         recent.resize(kMostRecent);
     }
-    ImGui::MarkIniSettingsDirty();
+    // (kept with the UI's settings - none to write without the UI: [features] editor_ui=0 makes no ImGui context)
+    if (ImGui::GetCurrentContext() != nullptr) {
+        ImGui::MarkIniSettingsDirty();
+    }
 }
 
 void set_window_title(const std::string& level)

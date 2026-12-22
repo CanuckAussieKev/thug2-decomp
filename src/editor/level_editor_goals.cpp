@@ -2,6 +2,7 @@
 // level_editor_goals.h. The ImGui parts are in level_editor_goals_ui.cpp.
 
 #include "editor/level_editor_goals.h"
+#include "editor/level_editor_counted.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1712,7 +1713,7 @@ std::string describe()
         complete += get_complete(goal) ? 1 : 0;
     }
     std::array<char, kLineTextSize> text{};
-    text::format_to(text, "%u goals (%d complete, %u in play)", static_cast<unsigned>(level_editor_goals_state().goals_.size()), complete,
+    text::format_to(text, "%s (%d complete, %u in play)", level_editor::counted(static_cast<std::size_t>(level_editor_goals_state().goals_.size()), "goal", "goals").c_str(), complete,
                     static_cast<unsigned>(level_editor_goals_state().in_play_.size()));
     return text.data();
 }

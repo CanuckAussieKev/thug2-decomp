@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's grind-line preview (ours). See level_editor_grind_preview.h.
 
 #include "editor/level_editor_grind_preview.h"
+#include "editor/level_editor_counted.h"
 
 #include <algorithm>
 #include <cmath>
@@ -364,16 +365,16 @@ void add_overlay(const overlays::Painter& painter, int hovered, int selected)
                                                                                            : std::string("terrain ?");
     }
     std::array<char, kRailTextSize> text{};
-    text::format_to(text, "%s: %d points, %d segments, %.0f long, %s%s%s%s", nodes::caption(name).c_str(),
-                    static_cast<int>(rail.points.size()), static_cast<int>(rail.links.size()), len_of(rail, positions),
+    text::format_to(text, "%s: %s, %s, %.0f long, %s%s%s%s", nodes::caption(name).c_str(),
+                    level_editor::counted(static_cast<std::size_t>(rail.points.size()), "point", "points").c_str(), level_editor::counted(static_cast<std::size_t>(rail.links.size()), "segment", "segments").c_str(), len_of(rail, positions),
                     level_editor_grind_preview_state().terrain_.c_str(), active ? "" : ", off",
                     (speed_ups != 0) ? ", speed-ups" : "",
                     rail.links.empty() ? ", a single point (not grindable)" : "");
     painter.draw_label(core::at(positions, start), kStartColour, text.data(), kLabelOffsetX, -kRailLabelRise);
     level_editor_grind_preview_state().describe_ = text.data();
     if ((transfers != 0) || !get_branches(rail).empty()) {
-        text::format_to(text, "%d transfers within %.0f, %d branches", transfers, kTransferReach,
-                        static_cast<int>(get_branches(rail).size()));
+        text::format_to(text, "%s within %.0f, %s", level_editor::counted(static_cast<std::size_t>(transfers), "transfer", "transfers").c_str(), kTransferReach,
+                        level_editor::counted(static_cast<std::size_t>(get_branches(rail).size()), "branch", "branches").c_str());
         painter.draw_label(core::at(positions, start), kTransferColour, text.data(), kLabelOffsetX, -kTransferLabelRise);
         level_editor_grind_preview_state().describe_ += std::string("; ") + text.data();
     }
