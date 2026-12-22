@@ -2697,6 +2697,170 @@ bool cfunc_get_level_flag(script::Struct* params, script::Context /*context*/)
     return level_flag_param(params, &name) && state().flags->fetch_int_value(name, &value, 0) && value != 0;
 }
 
+// --- (round REACH-T3GOALS, port decision D-146) THPS3's career goal commands (ported_career.h) -------------------------
+
+namespace {
+
+constexpr int kScoreGoalSlots = 64; // (THPS3's table: 0x40 slots of 12 bytes from +0x15C - ClearScoreGoals' loop)
+
+struct ScoreGoal {
+    int score = 0; // 0: the slot is empty (THPS3's ClearScoreGoals zeroes the scores)
+    uint32_t script = 0;
+    uint32_t goal = 0;
+};
+
+struct GoalLayer {
+    script::StructPtr flags_at_load = script::make_struct(); // the career's flags as the level was loaded
+    std::vector<uint32_t> won_since_load;                    // goals first set won since the level was loaded
+    std::vector<ScoreGoal> score_goals;                      // in the order set (THPS3: by goal number)
+    int last_total = 0;                                      // the run's total score at the last test
+};
+
+GoalLayer& goal_layer()
+{
+    static core::NoDestroy<GoalLayer> instance;
+    return instance.get();
+}
+
+uint32_t named_goal(script::Struct* params)
+{
+    static const uint32_t kNameParam = name_hash("name");
+    uint32_t goal = 0;
+    params->read_hash_value(kNameParam, &goal, 0);
+    return goal;
+}
+
+bool set_at_load(uint32_t name)
+{
+    int value = 0;
+    return goal_layer().flags_at_load->fetch_int_value(name, &value, 0) && value != 0;
+}
+
+bool set_now(uint32_t name)
+{
+    int value = 0;
+    return state().flags->fetch_int_value(name, &value, 0) && value != 0;
+}
+
+bool goal_beaten(uint32_t goal)
+{
+    return goal != 0U && static_cast<uint8_t>(goals::get_objective_board()->has_beaten_goal(goal)) != 0;
+}
+
+// THPS3's SetGoal of the career's goal `goal`: set won (nothing when it was already), noted as got since the load.
+void set_goal_won(uint32_t goal)
+{
+    if (state().career == 0U || goal == 0U || goal_beaten(goal)) {
+        return;
+    }
+    goal_set_won(goal, 0);
+    goal_layer().won_since_load.push_back(goal);
+}
+
+} // namespace
+
+void level_launched()
+{
+    GoalLayer& layer = goal_layer();
+    layer.flags_at_load->get_clear();
+    layer.flags_at_load->append_structure_if_any(state().flags.get());
+    layer.won_since_load.clear();
+    layer.score_goals.clear();
+    layer.last_total = 0;
+}
+
+void tick_score_goals()
+{
+    GoalLayer& layer = goal_layer();
+    if (state().career == 0U || layer.score_goals.empty()) {
+        return;
+    }
+    objects::Rider* skater = modules::Skate::sole()->get_home_rider();
+    if (skater == nullptr) {
+        return;
+    }
+    const int total = skater->get_points_total()->get_total_score();
+    const int before = layer.last_total;
+    layer.last_total = total;
+    if (total <= before) {
+        return; // (the score went down - a new run - or didn't change: THPS3 tests only a change it adds to)
+    }
+    for (const ScoreGoal& goal : std::vector<ScoreGoal>(layer.score_goals)) {
+        if (goal.score == 0 || !(before < goal.score && goal.score <= total) || goal_beaten(goal.goal)) {
+            continue;
+        }
+        get_log("ported career %08x: score goal %08x reached (%d) - set, %08x spawned", state().career, goal.goal,
+                goal.score, goal.script);
+        set_goal_won(goal.goal);
+        if (goal.script != 0U && script::script_exists(goal.script)) {
+            script::spawn_script(goal.script, nullptr);
+        }
+    }
+}
+
+bool cfunc_set_goal_won(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t goal = named_goal(params);
+    if (state().career == 0U || goal == 0U) {
+        return false;
+    }
+    set_goal_won(goal);
+    return true;
+}
+
+bool cfunc_just_got_goal(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t goal = named_goal(params);
+    const std::vector<uint32_t>& got = goal_layer().won_since_load;
+    return state().career != 0U && goal_beaten(goal) && std::find(got.begin(), got.end(), goal) != got.end();
+}
+
+bool cfunc_just_got_flag(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t flag = flag_param(params);
+    return state().career != 0U && flag != 0U && set_now(flag) && !set_at_load(flag);
+}
+
+bool cfunc_just_got_level_flag(script::Struct* params, script::Context /*context*/)
+{
+    uint32_t name = 0;
+    return level_flag_param(params, &name) && set_now(name) && !set_at_load(name);
+}
+
+bool cfunc_set_score_goal(script::Struct* params, script::Context /*context*/)
+{
+    static const uint32_t kScore = name_hash("score");
+    static const uint32_t kGoalScript = name_hash("GoalScript");
+    ScoreGoal goal;
+    params->fetch_int_value(kScore, &goal.score, 0);
+    params->read_hash_value(kGoalScript, &goal.script, 0);
+    goal.goal = named_goal(params);
+    GoalLayer& layer = goal_layer();
+    if (state().career == 0U || goal.goal == 0U) {
+        return false;
+    }
+    auto same = std::find_if(layer.score_goals.begin(), layer.score_goals.end(),
+                             [&](const ScoreGoal& g) { return g.goal == goal.goal; });
+    if (same != layer.score_goals.end()) {
+        *same = goal; // (THPS3: the goal number's slot written again)
+    } else if (static_cast<int>(layer.score_goals.size()) < kScoreGoalSlots) {
+        layer.score_goals.push_back(goal);
+    }
+    // (the test counts from the score as it is now - THPS3 tests the changes after this)
+    if (objects::Rider* skater = modules::Skate::sole()->get_home_rider()) {
+        layer.last_total = skater->get_points_total()->get_total_score();
+    }
+    return true;
+}
+
+bool cfunc_clear_score_goals(script::Struct* /*params*/, script::Context /*context*/)
+{
+    for (ScoreGoal& goal : goal_layer().score_goals) {
+        goal.score = 0;
+    }
+    return true;
+}
+
 bool cfunc_reset(script::Struct* params, script::Context /*context*/)
 {
     const uint32_t career = career_param(params);
@@ -4259,6 +4423,12 @@ void register_script_functions()
         {.name = "PortedCareer_SetLevelFlag", .function = &cfunc_set_level_flag}, // (round T1BRING)
         {.name = "PortedCareer_UnSetLevelFlag", .function = &cfunc_unset_level_flag},
         {.name = "PortedCareer_GetLevelFlag", .function = &cfunc_get_level_flag},
+        {.name = "PortedCareer_SetGoalWon", .function = &cfunc_set_goal_won}, // (round REACH-T3GOALS)
+        {.name = "PortedCareer_JustGotGoal", .function = &cfunc_just_got_goal},
+        {.name = "PortedCareer_JustGotFlag", .function = &cfunc_just_got_flag},
+        {.name = "PortedCareer_JustGotLevelFlag", .function = &cfunc_just_got_level_flag},
+        {.name = "PortedCareer_SetScoreGoal", .function = &cfunc_set_score_goal},
+        {.name = "PortedCareer_ClearScoreGoals", .function = &cfunc_clear_score_goals},
         {.name = "PortedCareer_Reset", .function = &cfunc_reset},
         {.name = "PortedCareer_AddNodes", .function = &cfunc_add_nodes},
         {.name = "PortedCareer_HasSave", .function = &cfunc_has_save},

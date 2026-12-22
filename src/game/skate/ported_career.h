@@ -191,6 +191,31 @@ void goal_won_again(uint32_t goal_id);
 // rewards counted given (none run), a competition's better medal kept, counted once; saved. Nothing without a career.
 void goal_set_won(uint32_t goal_id, int medal);
 
+// (round REACH-T3GOALS, port decision D-146) THPS3's career goal commands, as its goal scripts (goal_scripts.qb,
+// translated into the career's .qb by the converter) call them - over the career's own records:
+//   PortedCareer_SetGoalWon name=<goal>     THPS3's SetGoal goal=GOAL_<x> (0x004BAF60): the level's goal set won
+//                                           (goal_set_won), no success run - THPS3's Got_ scripts show their own.
+//   PortedCareer_JustGotGoal name=<goal>    THPS3's JustGotGoal: won since the level was loaded (THPS3's CareerStartLevel
+//                                           notes the level's goals as its load script runs).
+//   PortedCareer_JustGotFlag flag=<f> / PortedCareer_JustGotLevelFlag flag=<n>: THPS3's JustGotFlag - set now and not
+//                                           when the level was loaded (a career flag by name / a level flag by number).
+//   PortedCareer_SetScoreGoal score=<n> GoalScript=<script> name=<goal> / PortedCareer_ClearScoreGoals: THPS3's
+//                                           SetScoreGoal (0x00421630: a slot per goal number - score, script, goal) and
+//                                           ClearScoreGoals (0x004215C0: every slot's score 0). THPS3 tests them each
+//                                           time the run's total score changes (0x004360E4 -> 0x0049A420, career mode
+//                                           only): a slot whose score the change reached (old < score <= new) and whose
+//                                           goal isn't got sets the goal (SetGoal) and spawns its script.
+// level_launched: a level loaded (Skate::enter_stage) - the flags noted, the goals won since then forgotten, the score
+// goals cleared. tick_score_goals: once a frame (the skate module's logic task).
+void level_launched();
+void tick_score_goals();
+bool cfunc_set_goal_won(script::Struct* params, script::Context context);
+bool cfunc_just_got_goal(script::Struct* params, script::Context context);
+bool cfunc_just_got_flag(script::Struct* params, script::Context context);
+bool cfunc_just_got_level_flag(script::Struct* params, script::Context context);
+bool cfunc_set_score_goal(script::Struct* params, script::Context context);
+bool cfunc_clear_score_goals(script::Struct* params, script::Context context);
+
 // (rounds PROGOALS, PERSKATER) A career's goal tiers - its entry's `goal_tiers`, in order: each {flag=<goal flag>
 // title="..." spendable=0|1 open_flag=<career flag> [skater_param=<goal parameter> skater_names=<global struct>]}
 // (THPS4's: pro_specific_challenge - its pro challenges -, then pro_goal - its Master goals). A goal is of the first tier
