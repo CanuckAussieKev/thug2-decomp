@@ -560,13 +560,14 @@ void window(float view_x, float view_y, float view_width, float scale)
     }
     bool open = true;
     const char* title = "Auto Rails (Experimental)###autoRails";
+    ImGuiWindowFlags fit = 0;
     if (ui::app::place_floating(title, false)) {
         ImGui::SetNextWindowPos(
             ImVec2(view_x + view_width - (kPanelRightInset * scale), view_y + (kPanelTopOffset * scale)),
             ImGuiCond_Appearing, ImVec2(1.0F, 0.0F));
-        ImGui::SetNextWindowSize(ImVec2(kPanelWidth * scale, 0.0F), ImGuiCond_Appearing);
+        fit = ui::app::fit_floating(kPanelWidth * scale);
     }
-    if (ImGui::Begin(title, &open, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin(title, &open, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | fit)) {
         gui::text_wrapped("Experimental. Finds ledges and edges to grind. Check every rail before you save.");
         ImGui::Separator();
         area_controls(state);

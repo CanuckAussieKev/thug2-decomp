@@ -61,7 +61,7 @@ pause, the screenshot key, the restart tester, mouse menus) are on. Most of it i
 - Menu camera - Insert on the main menu hides the menus and flies the same free camera round the scene (the shop's pros
   skating on); Insert again keeps it there - the main menu is seen from it from then on, from the first frame of the
   next start too (`[frontend] menu_camera`). Esc leaves it as it was.
-- Lights - L in photo mode or the level editor (View > Lights): the level's lights outlined in their colour; point at a
+- Lights - L in photo mode, Shift+L in the level editor (View > Lights): the level's lights outlined in their colour; point at a
   surface to see its light, click to select it, then GLOWS (tag / untag), COLOUR, BRIGHTNESS, GLOWS FROM (DOWN / UP,
   FRONT / BACK, or INSIDE / OUTSIDE on a shade or globe), SHAPE, ON, SAME LAMP EVERYWHERE and APPLY TO ALL. A click takes
   the smooth part of a fixture round the pointer (PICK: PART with an EDGE ANGLE, or WHOLE PIECE); Shift-click adds a part

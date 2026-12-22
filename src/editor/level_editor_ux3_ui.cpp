@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <optional>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -181,9 +182,11 @@ void palette_keys(bool enter, bool& open)
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
             --level_editor_ux3_ui_state().highlight_;
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            open = false;
-        }
+    }
+    // (Escape: the field lets go of the keys on that same press - not active any more by now - so the palette's focus
+    // decides; checked on the field, the first Escape only left the palette open without a cursor)
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        open = false;
     }
 }
 
@@ -561,13 +564,17 @@ void snapshots_window()
             gui::tooltip("Load this snapshot");
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Delete") && ImGui::GetIO().KeyShift) {
-            get_queue([name] {
-                std::string message;
-                organize::delete_snapshot(name, &message);
-                show_message(message);
-            });
-            snapshots().snapshots_stale_ = true;
+        if (ImGui::SmallButton("Delete")) {
+            if (ImGui::GetIO().KeyShift) {
+                get_queue([name] {
+                    std::string message;
+                    organize::delete_snapshot(name, &message);
+                    show_message(message);
+                });
+                snapshots().snapshots_stale_ = true;
+            } else {
+                show_message("Shift+click Delete to delete \"" + name + "\""); // (a plain click: said, not done)
+            }
         }
         if (ImGui::IsItemHovered()) {
             gui::tooltip("Shift+click to delete");
@@ -963,10 +970,13 @@ std::string row_label(uint32_t name)
 // one, right-click makes it a group of the user's (then Ctrl+Shift+G / Ungroup takes it away again).
 namespace {
 
-void auto_bunches(const std::vector<scenery::AutoGroup>& autos)
+void auto_bunches(const std::vector<scenery::AutoGroup>& autos, const organize::Filter* filter)
 {
     for (int i = 0; std::cmp_less(i, autos.size()); ++i) {
         const scenery::AutoGroup& group = core::at(autos, i);
+        if ((filter != nullptr) && !organize::group_passes(*filter, group.name)) {
+            continue;
+        }
         ImGui::PushID(kAutoBunchIdBase + i);
         std::array<char, kBunchTextSize> text{};
         text::format_to(text, "%s  (%d)", group.name.c_str(), static_cast<int>(group.sectors.size()));
@@ -1001,11 +1011,19 @@ void auto_bunches(const std::vector<scenery::AutoGroup>& autos)
 
 } // namespace
 
-void bunches()
+void bunches(const char* search)
 {
     const organize::State& state = organize::at_hand();
     const std::vector<scenery::AutoGroup>& autos = scenery::auto_groups();
-    if (state.groups.empty() && autos.empty()) {
+    // (the Outliner's search: the groups whose names it matches - level_editor_organize.h)
+    std::optional<organize::Filter> filter;
+    if (*search != '\0') {
+        filter = organize::parse_filter(search);
+    }
+    const auto passes = [&filter](const std::string& name) { return !filter || organize::group_passes(*filter, name); };
+    const bool any = std::ranges::any_of(state.groups, [&passes](const organize::GroupSet& group) { return passes(group.name); }) ||
+                     std::ranges::any_of(autos, [&passes](const scenery::AutoGroup& group) { return passes(group.name); });
+    if (!any) {
         return;
     }
     std::array<char, kBunchHeaderSize> header{};
@@ -1018,6 +1036,9 @@ void bunches()
     }
     for (int i = 0; std::cmp_less(i, state.groups.size()); ++i) {
         const organize::GroupSet& group_set = core::at(state.groups, i);
+        if (!passes(group_set.name)) {
+            continue;
+        }
         ImGui::PushID(i);
         std::array<char, kBunchTextSize> text{};
         text::format_to(text, "%s  (%d)", group_set.name.c_str(), static_cast<int>(group_set.members.size()));
@@ -1052,7 +1073,7 @@ void bunches()
         }
         ImGui::PopID();
     }
-    auto_bunches(autos);
+    auto_bunches(autos, filter ? &*filter : nullptr);
     ImGui::TreePop();
 }
 

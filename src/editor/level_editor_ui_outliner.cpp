@@ -377,7 +377,7 @@ void get_outliner(const ShapeMesh& model)
     family_chips(model);
     ImGui::Separator();
     ImGui::BeginChild("##tree");
-    ux3::bunches(); // (the user's groups - level_editor_organize.h)
+    ux3::bunches(outliner_filter().outliner_search_.data()); // (the user's groups - level_editor_organize.h)
     const std::vector<nodes::Elem>& nodes = nodes::get_all();
     if (nodes.empty()) {
         get_muted("No level loaded");

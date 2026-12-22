@@ -369,6 +369,12 @@ bool place_floating(const char* name, bool bottom)
     return false;
 }
 
+int fit_floating(float width)
+{
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0F), ImVec2(width, ImGui::GetIO().DisplaySize.y));
+    return ImGuiWindowFlags_AlwaysAutoResize;
+}
+
 void scene_panel(const Overlay* overlay, SceneOverlayFonts fonts)
 {
     AppState& state = app_state();

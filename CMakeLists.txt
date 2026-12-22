@@ -151,6 +151,9 @@ target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_D
 # One ImGui for the exe and its plugins (one context, GImGui, and one font atlas, which the new front end shares): built
 # into the exe, which exports its API (IMGUI_API); a plugin compiles its headers through imgui_import, below.
 target_compile_definitions(imgui PUBLIC "IMGUI_API=__declspec(dllexport)")
+# (its test-engine hooks: the automation channel's UI probe - src/engine/ui/ui_probe.cpp, which defines them; called only
+# for a context the probe turns them on for)
+target_compile_definitions(imgui PRIVATE IMGUI_ENABLE_TEST_ENGINE)
 target_compile_options(imgui PRIVATE /W0)
 add_library(imgui_import INTERFACE)
 target_include_directories(imgui_import INTERFACE ${imgui_SOURCE_DIR})

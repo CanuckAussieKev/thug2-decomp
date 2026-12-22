@@ -74,6 +74,11 @@ bool take_leave_request();
 //   fe editor exit                File > Exit ("refused: unsaved changes" when it would ask)
 //   fe editor import <folder>     Import Level on that folder: waits for its level list ("ok <game> <n> levels")
 //   fe editor importrun <level>...    imports those levels (the list's ids), waits until the level list is made again
+//   fe editor actions [text]      the action registry (level_editor_actions.h) listed in the log: id, name, keys, enabled
+//   fe editor action <id>         runs an action as its menu item does ("refused" when it can't run now)
+//   fe editor state               the selection, undo / redo steps, unsaved changes and the camera on one line
+//   fe editor camera <x> <y> <z> <yaw> <pitch>   the editor's camera put there (radians, as `state` gives them)
+// (with the UI probe's `console ui ...` - engine/ui/ui_probe.h - the editor's windows can be clicked by label)
 // False: not an editor command.
 bool screen_command(const std::string& line, bool* done, std::string* result);
 bool screen_result(std::string* result);

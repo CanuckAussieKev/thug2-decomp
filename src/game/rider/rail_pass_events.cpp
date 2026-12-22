@@ -141,7 +141,10 @@ bool find_node_pass(const RailFrame& before, const RailFrame& now, RailPass& pas
     float best = 2.0F;
     for (const objects::GrindPoint& node : rails->node_run()) {
         const objects::GrindPoint* next = node.succ();
-        if (!next || (node.flag_bits() & objects::kRailFlagClimbing) != 0U) {
+        // (a rail not made yet - a goal's, until its script Creates it - isn't a rail: the skater can't grind it, so
+        // going through where it will be is no pass-through)
+        if (!next || (node.flag_bits() & objects::kRailFlagClimbing) != 0U ||
+            (node.flag_bits() & objects::kRailFlagActive) == 0U) {
             continue;
         }
         const V3 a = v3_of(node.at_point());

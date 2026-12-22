@@ -53,6 +53,10 @@ void dock_space(float scale);
 // (SetNextWindowPos / Size) - false while it is docked (a position would undock it), or when it is docked now: the
 // log-type windows (`bottom`) go to the bottom strip the first time they appear (none: they float as before).
 bool place_floating(const char* name, bool bottom);
+// A floating tool panel's size, each frame place_floating says the caller places it: its designed `width`, its height
+// fitted to what it shows now (results and steps come and go - sized once, the buttons under them were cut off) up to
+// the display's. The flag to Begin it with (ImGuiWindowFlags).
+int fit_floating(float width);
 
 // The Scene panel: the last frame's picture where it was asked to be shown, `overlay` over it (back-buffer pixels: the
 // editor's projections; none in play), and the next frame's picture asked for at the panel's size. Its content rect (in

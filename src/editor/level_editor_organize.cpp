@@ -16,6 +16,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <array>
 #include <vector>
@@ -370,6 +371,24 @@ bool row_passes(const Filter& filter, nodes::Family family, const std::string& n
     return true;
 }
 
+bool group_passes(const Filter& filter, const std::string& group_name)
+{
+    if ((filter.families != 0U) || filter.labeled || filter.locked || filter.hidden) {
+        return false;
+    }
+    const std::string name = get_lower(group_name);
+    if (!filter.group.empty() && get_lower(filter.group) != name) {
+        return false;
+    }
+    std::istringstream words(get_lower(filter.text));
+    for (std::string word; words >> word;) {
+        if (name.find(word) == std::string::npos) {
+            return false;
+        }
+    }
+    return true;
+}
+
 Rect2 rect_of(float ax, float ay, float bx, float by)
 {
     return {.x0 = std::min(ax, bx), .y0 = std::min(ay, by), .x1 = std::max(ax, bx), .y1 = std::max(ay, by)};
@@ -441,7 +460,11 @@ bool alike(const Thing& a, const Thing& b, Similar by)
 
 bool valid_snapshot_name(const std::string& name)
 {
-    if (name.empty() || name.size() > kMaxSetNameLength || get_lower(name) == "autosave") {
+    // (the editor's own files for a level sit beside the snapshots, as <scene>.<name>.txt: the autosave
+    // (level_editor_layout.cpp), the camera bookmarks (level_editor_camera.cpp) and the play tests' trails
+    // (level_editor_playtest.cpp) - never snapshots: listed, "Switch to" failed; saved as one, they were overwritten)
+    static constexpr auto kReserved = std::to_array<std::string_view>({"autosave", "cameras", "trails"});
+    if (name.empty() || name.size() > kMaxSetNameLength || std::ranges::find(kReserved, get_lower(name)) != kReserved.end()) {
         return false;
     }
     return std::ranges::all_of(name, [](const char character) {

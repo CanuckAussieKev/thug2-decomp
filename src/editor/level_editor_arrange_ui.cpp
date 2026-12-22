@@ -12,6 +12,7 @@
 #include "editor/level_editor_adjust.h"
 #include "editor/level_editor_arrange.h"
 #include "editor/level_editor_links.h"
+#include "editor/level_editor_modules.h"
 #include "imgui.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
@@ -150,7 +151,7 @@ void pane(float ui_scale)
     if (ImGui::Checkbox("Pick Edge", &picking)) {
         get_later([picking] { set_edge_picking(picking); });
     }
-    get_tip("Click a top edge of the selected scenery to add a rail  (Alt+R)");
+    get_tip("Click a top edge of the selected scenery to add a rail  (Alt+T)");
 
     ImGui::SeparatorText("Options");
     ImGui::Checkbox("Edge Snapping", &settings.edge_snap_);
@@ -165,13 +166,17 @@ void pane(float ui_scale)
 void browser_extras(float ui_scale)
 {
     (void)ui_scale;
-    if (ImGui::SmallButton("Replace Selection")) {
+    if (ImGui::Button("Replace Selection")) {
         get_later([] { get_replace(); });
     }
     get_tip("Replace the selection with this item");
-    ImGui::SameLine();
-    ImGui::Checkbox("Click to Place", &at_hand().click_places_);
-    get_tip("Click in the view to place (Shift: more)");
+    // (only where a click can place: the docked Content Browser stays open on This Level, where the Scene's clicks
+    // select - a piece is dragged in, or Enter places it at the cursor - edit::browser_click_places)
+    if (edit::browser_click_places()) {
+        ImGui::SameLine();
+        ImGui::Checkbox("Click to Place", &at_hand().click_places_);
+        get_tip("Click in the view to place (Shift: more)");
+    }
 }
 
 } // namespace frontend::level_editor::arrange

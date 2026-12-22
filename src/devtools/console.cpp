@@ -53,6 +53,7 @@
 #include "platform/screenshot_files.h"
 #include "platform/sdl_keys.h"
 #include "platform/sdl_window.h"
+#include "engine/ui/ui_probe.h"
 
 namespace devtools::console {
 namespace {
@@ -505,6 +506,9 @@ std::string run_command(const std::string& line)
     }
     if (command == "help") {
         return kHelp;
+    }
+    if (command == "ui") { // (the automation channel's UI probe - engine/ui/ui_probe.h)
+        return frontend::ui_probe::command(rest);
     }
     if (command == "scripts") {
         return list_scripts(rest);

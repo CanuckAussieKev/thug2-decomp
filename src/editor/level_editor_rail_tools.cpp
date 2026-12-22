@@ -526,10 +526,14 @@ std::string terrain_name(uint8_t index)
 void set_edges_on(bool on)
 {
     EdgesTool& tool = tools().edges;
+    const bool was_on = tool.on;
     tool.on = on;
     tool.have_hover_ = false;
     if (!on) {
         tool.picked.clear();
+        if (was_on) {
+            show_message("Rail from Edges off"); // (the "click an edge" hint would stay up otherwise)
+        }
         return;
     }
     if (chains::get_drawing() != chains::Blit::kNone) {
@@ -678,13 +682,14 @@ void edges_panel(float view_x, float view_y, float view_width, float scale)
     }
     bool open = true;
     const char* title = "Rail from Edges###railFromEdges";
+    ImGuiWindowFlags fit = 0;
     if (ui::app::place_floating(title, false)) {
         ImGui::SetNextWindowPos(
             ImVec2(view_x + view_width - (kPanelRightInset * scale), view_y + (kPanelTopOffset * scale)),
             ImGuiCond_Appearing, ImVec2(1.0F, 0.0F));
-        ImGui::SetNextWindowSize(ImVec2(kPanelWidth * scale, 0.0F), ImGuiCond_Appearing);
+        fit = ui::app::fit_floating(kPanelWidth * scale);
     }
-    if (ImGui::Begin(title, &open, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin(title, &open, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | fit)) {
         const std::vector<Run> runs = join_edges(tool.picked, kWeld);
         gui::text("%d edge%s picked - %d rail%s", static_cast<int>(tool.picked.size()),
                   tool.picked.size() == 1 ? "" : "s", static_cast<int>(runs.size()), runs.size() == 1 ? "" : "s");

@@ -24,6 +24,7 @@
 #include "engine/gfx/engine_scene.h"
 #include "engine/gfx/mesh_records.h"
 #include "engine/gfx/sector.h"
+#include "base/maths/trig.h"
 #include "base/maths/vec4.h"
 #include "engine/render/probe_ray.h"
 #include "engine/script/nodes.h"
@@ -58,6 +59,7 @@ constexpr std::size_t kHoverSizeTextSize = 64;
 constexpr std::size_t kHoverLineSize = 64;
 constexpr std::size_t kSelectionMoreSize = 160;
 constexpr int kDegreesPerQuarterTurn = 90;
+constexpr float kHalfTurnDegrees = 180.0F;
 
 } // namespace
 namespace scenery {
@@ -415,13 +417,18 @@ std::string describe_selection()
     std::string text = "scenery " + caption(core::at(picked_scenery().selection_, 0));
     std::array<char, kSelectionMoreSize> more{};
     int quarters = 0;
+    float twist = 0.0F; // (radians: the turn's part between quarter turns - Z / X's steps)
     V3 scale = {.x = 1.0F, .y = 1.0F, .z = 1.0F};
     auto it = tracks_state().find(core::at(picked_scenery().selection_, 0));
     if (it != tracks_state().end()) {
         quarters = it->second.placement.quarters;
+        twist = it->second.placement.twist;
         scale = it->second.placement.scale;
     }
-    text::format_to(more, "  at (%.0f, %.0f, %.0f)  turned %d", picked_scenery().pivot_.x, picked_scenery().pivot_.y, picked_scenery().pivot_.z, quarters * kDegreesPerQuarterTurn);
+    // (the whole turn, quarters and twist: "turned 0" stayed after a 5-degree step)
+    const float degrees = static_cast<float>(quarters * kDegreesPerQuarterTurn) + (twist * kHalfTurnDegrees / maths::kPi);
+    text::format_to(more, "  at (%.0f, %.0f, %.0f)  turned %.4g", picked_scenery().pivot_.x, picked_scenery().pivot_.y,
+                    picked_scenery().pivot_.z, static_cast<double>(degrees));
     if (!is_unit_scale(scale)) {
         const size_t used = std::strlen(more.data());
         text::format_to(std::span(more).subspan(used), "  scaled %s", scale_tool::describe(scale).c_str());
