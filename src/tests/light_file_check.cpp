@@ -19,6 +19,7 @@
 #include "base/core/checked_index.h"
 #include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/light_file.h"
+#include "engine/gfx/rt_scene.h"
 #include "tests/no_error_dialogs.h"
 
 namespace {
@@ -322,6 +323,41 @@ std::vector<rt::LightTriangle> shade()
     return out;
 }
 
+// (round REMASTER) The rays that say whether a light's face sends its light out of its fixture.
+void way_out()
+{
+    // a floor's triangle wound as the game draws its top: its front is up (rt_scene.h kFrontFaceSign)
+    const rt::LightTriangle up{{{0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 3.0F}, {3.0F, 0.0F, 0.0F}}};
+    std::vector<rt::WayOutRay> rays;
+    rt::way_out_rays(up, rt::LightFaces::kFront, &rays);
+    expect(rays.size() == 1 + rt::kWayOutRound, "a front light: its normal and the rays round it");
+    bool lifted = true;
+    bool leaning = true;
+    for (const rt::WayOutRay& ray : rays) {
+        lifted = lifted && std::abs(ray.origin[1] - (rt::kFrontFaceSign * rt::kWayOutLift)) < 1e-5F && std::abs(ray.origin[0] - 1.0F) < 1e-5F;
+        const float length = std::sqrt((ray.direction[0] * ray.direction[0]) + (ray.direction[1] * ray.direction[1]) +
+                                       (ray.direction[2] * ray.direction[2]));
+        leaning = leaning && std::abs(length - 1.0F) < 1e-4F && ray.direction[1] * rt::kFrontFaceSign > 0.49F;
+    }
+    expect(lifted, "every ray starts at the centroid, lifted off the face it sends from");
+    expect(leaning, "every ray is a unit one within 60 degrees of the face's normal");
+    expect(std::abs(rays.front().direction[1] - rt::kFrontFaceSign) < 1e-5F, "the first ray is the normal itself");
+    std::vector<rt::WayOutRay> back;
+    rt::way_out_rays(up, rt::LightFaces::kBack, &back);
+    expect(back.size() == rays.size() && std::abs(back.front().direction[1] + rays.front().direction[1]) < 1e-5F &&
+               std::abs(back.front().origin[1] + rays.front().origin[1]) < 1e-5F,
+           "a back light: the same rays from the other side - a lamp tagged inside out sends them into itself");
+    std::vector<rt::WayOutRay> both;
+    rt::way_out_rays(up, rt::LightFaces::kBoth, &both);
+    expect(both.size() == 2 * rays.size(), "both faces: each side's rays");
+    std::vector<rt::WayOutRay> none;
+    rt::way_out_rays({{{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {2.0F, 0.0F, 0.0F}}}, rt::LightFaces::kBoth, &none);
+    expect(none.empty(), "a triangle without area sends nothing");
+    const std::array<rt::LightTriangle, 2> pair{up, rt::LightTriangle{{{0.0F, 4.0F, 0.0F}, {0.0F, 4.0F, 3.0F}, {3.0F, 4.0F, 0.0F}}}};
+    expect(std::abs(rt::light_extent(pair) - std::sqrt(34.0F)) < 1e-4F, "a light's size: its box's diagonal");
+    expect(rt::light_extent({}) == 0.0F, "no triangles: no size");
+}
+
 void fixture_parts()
 {
     const std::vector<rt::LightTriangle> lamp = shade();
@@ -506,6 +542,7 @@ int main()
     switches();
     shapes();
     fixture_parts();
+    way_out();
     triangles();
     cards();
     rt::request_light_file_reload();

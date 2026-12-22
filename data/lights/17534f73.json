@@ -1,0 +1,1397 @@
+{
+ "version": 1,
+ "scene": "17534f73",
+ "level": "sj",
+ "lights": [
+  {
+   "id": "pendant-01",
+   "surface": {
+    "sector": "5a40b6a4",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      50.5,
+      -448.0,
+      640.6
+     ],
+     [
+      34.5,
+      -448.0,
+      624.6
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-02",
+   "surface": {
+    "sector": "e864b4dd",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      49.9,
+      -448.0,
+      -895.9
+     ],
+     [
+      33.9,
+      -448.0,
+      -911.9
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-03",
+   "surface": {
+    "sector": "066ad5f1",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -869.2,
+      -448.0,
+      -895.9
+     ],
+     [
+      -853.2,
+      -448.0,
+      -879.9
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-04",
+   "surface": {
+    "sector": "b3231391",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      1647.3,
+      -448.0,
+      1216.5
+     ],
+     [
+      1663.3,
+      -448.0,
+      1232.5
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-05",
+   "surface": {
+    "sector": "e214700e",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1712.7,
+      -448.0,
+      -1471.8
+     ],
+     [
+      -1696.7,
+      -448.0,
+      -1455.8
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-06",
+   "surface": {
+    "sector": "9f63844b",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      49.9,
+      -448.0,
+      -1471.8
+     ],
+     [
+      33.9,
+      -448.0,
+      -1487.8
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-07",
+   "surface": {
+    "sector": "78dba94c",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      810.7,
+      -448.0,
+      -1471.8
+     ],
+     [
+      826.7,
+      -448.0,
+      -1455.8
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-08",
+   "surface": {
+    "sector": "5d2d72bd",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      1652.1,
+      -448.0,
+      -1471.8
+     ],
+     [
+      1668.1,
+      -448.0,
+      -1455.8
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-09",
+   "surface": {
+    "sector": "0fdc99da",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      887.9,
+      -448.0,
+      -895.9
+     ],
+     [
+      871.9,
+      -448.0,
+      -911.9
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-10",
+   "surface": {
+    "sector": "b44ed788",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1631.8,
+      -448.0,
+      640.6
+     ],
+     [
+      -1647.8,
+      -448.0,
+      624.6
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-11",
+   "surface": {
+    "sector": "c4242307",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      1728.3,
+      -448.0,
+      640.6
+     ],
+     [
+      1712.3,
+      -448.0,
+      624.6
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-12",
+   "surface": {
+    "sector": "24f1ca19",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1712.6,
+      -448.0,
+      1215.9
+     ],
+     [
+      -1696.6,
+      -448.0,
+      1231.9
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-13",
+   "surface": {
+    "sector": "980e4052",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1712.7,
+      -448.0,
+      -895.9
+     ],
+     [
+      -1696.7,
+      -448.0,
+      -879.9
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-14",
+   "surface": {
+    "sector": "2d478632",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      886.8,
+      -448.0,
+      640.6
+     ],
+     [
+      870.8,
+      -448.0,
+      624.6
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-15",
+   "surface": {
+    "sector": "c349e71e",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -793.8,
+      -448.0,
+      640.6
+     ],
+     [
+      -809.8,
+      -448.0,
+      624.6
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-16",
+   "surface": {
+    "sector": "2a2a422b",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      1729.3,
+      -448.0,
+      -895.9
+     ],
+     [
+      1713.3,
+      -448.0,
+      -911.9
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "pendant-17",
+   "surface": {
+    "sector": "716de567",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -791.9,
+      -448.0,
+      -1471.8
+     ],
+     [
+      -807.9,
+      -448.0,
+      -1487.8
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "flux_lm": 600000,
+   "emitting_m2": 2.1,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-01",
+   "surface": {
+    "sector": "c6fdfceb",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1335.7,
+      -943.9,
+      -306.5
+     ],
+     [
+      -1335.7,
+      -943.9,
+      -299.3
+     ],
+     [
+      -1339.1,
+      -949.8,
+      -297.0
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1977,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-02",
+   "surface": {
+    "sector": "58996948",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -331.5,
+      -943.1,
+      400.8
+     ],
+     [
+      -327.9,
+      -943.1,
+      394.6
+     ],
+     [
+      -323.9,
+      -949.1,
+      394.4
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1978,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-03",
+   "surface": {
+    "sector": "04b30a1d",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -326.9,
+      -944.8,
+      -651.3
+     ],
+     [
+      -331.5,
+      -944.8,
+      -656.8
+     ],
+     [
+      -330.3,
+      -950.8,
+      -660.7
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.198,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-04",
+   "surface": {
+    "sector": "74d9fe92",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -568.6,
+      -943.9,
+      -762.4
+     ],
+     [
+      -575.7,
+      -943.9,
+      -761.8
+     ],
+     [
+      -578.3,
+      -949.8,
+      -765.0
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1975,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-05",
+   "surface": {
+    "sector": "3f3324b4",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1031.2,
+      -944.8,
+      438.9
+     ],
+     [
+      -1026.1,
+      -944.8,
+      444.0
+     ],
+     [
+      -1026.9,
+      -950.8,
+      448.0
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1976,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-06",
+   "surface": {
+    "sector": "262815f5",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1056.0,
+      -943.9,
+      -672.1
+     ],
+     [
+      -1060.1,
+      -943.9,
+      -666.1
+     ],
+     [
+      -1064.2,
+      -949.8,
+      -666.3
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.198,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-07",
+   "surface": {
+    "sector": "d88b09b3",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -779.7,
+      -943.9,
+      504.6
+     ],
+     [
+      -772.5,
+      -943.9,
+      504.6
+     ],
+     [
+      -770.3,
+      -949.8,
+      508.0
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1974,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-08",
+   "surface": {
+    "sector": "512f2563",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1232.8,
+      -944.8,
+      -497.0
+     ],
+     [
+      -1238.7,
+      -944.8,
+      -492.9
+     ],
+     [
+      -1242.5,
+      -950.8,
+      -494.4
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1982,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-09",
+   "surface": {
+    "sector": "9ad79fbe",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -861.7,
+      -944.8,
+      -761.9
+     ],
+     [
+      -868.9,
+      -944.8,
+      -762.5
+     ],
+     [
+      -870.8,
+      -950.8,
+      -766.1
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1981,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-10",
+   "surface": {
+    "sector": "b1facc7d",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1338.2,
+      -944.8,
+      35.0
+     ],
+     [
+      -1338.2,
+      -944.8,
+      42.2
+     ],
+     [
+      -1341.6,
+      -950.8,
+      44.4
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1978,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-11",
+   "surface": {
+    "sector": "dfe6cdaa",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -148.1,
+      -943.1,
+      208.5
+     ],
+     [
+      -143.0,
+      -943.1,
+      203.4
+     ],
+     [
+      -139.0,
+      -949.1,
+      204.3
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1984,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-12",
+   "surface": {
+    "sector": "af8c3925",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -530.4,
+      -944.8,
+      509.8
+     ],
+     [
+      -523.2,
+      -944.8,
+      509.2
+     ],
+     [
+      -520.7,
+      -950.8,
+      512.4
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1983,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-13",
+   "surface": {
+    "sector": "5ff4ad51",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -1241.6,
+      -943.9,
+      230.0
+     ],
+     [
+      -1236.1,
+      -943.9,
+      234.6
+     ],
+     [
+      -1236.6,
+      -949.8,
+      238.7
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1979,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "stage-spot-14",
+   "surface": {
+    "sector": "eabd6b31",
+    "material": "f4aacbcc",
+    "texture": "8aa11638",
+    "triangles": [
+     [
+      -97.8,
+      -943.9,
+      -432.1
+     ],
+     [
+      -104.6,
+      -943.9,
+      -434.5
+     ],
+     [
+      -105.5,
+      -949.8,
+      -438.5
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 3200
+   },
+   "flux_lm": 30000,
+   "emitting_m2": 0.1978,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "lobby-downlights",
+   "surface": {
+    "sector": "cc955da0",
+    "material": "41946614",
+    "texture": "6c2bd754"
+   },
+   "colour": {
+    "kelvin": 3500
+   },
+   "flux_lm": 96000,
+   "emitting_m2": 20,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "exit-sign-1",
+   "surface": {
+    "sector": "10d638ee",
+    "material": "15443392",
+    "texture": "c0ea24b0",
+    "triangles": [
+     [
+      -4435.2,
+      -751.1,
+      3223.5
+     ],
+     [
+      -4429.3,
+      -756.7,
+      3230.2
+     ],
+     [
+      -4442.7,
+      -756.7,
+      3218.2
+     ],
+     [
+      -4441.9,
+      -751.1,
+      3217.5
+     ],
+     [
+      -4424.9,
+      -751.1,
+      3238.4
+     ],
+     [
+      -4424.1,
+      -756.7,
+      3237.6
+     ],
+     [
+      -4436.8,
+      -762.2,
+      3224.9
+     ],
+     [
+      -4430.0,
+      -762.2,
+      3230.9
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 80,
+   "emitting_m2": 0.1659,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "exit-sign-2",
+   "surface": {
+    "sector": "bc84cfcf",
+    "material": "15443392",
+    "texture": "c0ea24b0",
+    "triangles": [
+     [
+      4447.0,
+      -751.1,
+      -3479.1
+     ],
+     [
+      4441.1,
+      -756.7,
+      -3485.9
+     ],
+     [
+      4454.5,
+      -756.7,
+      -3473.9
+     ],
+     [
+      4453.7,
+      -751.1,
+      -3473.1
+     ],
+     [
+      4436.7,
+      -751.1,
+      -3494.0
+     ],
+     [
+      4435.9,
+      -756.7,
+      -3493.3
+     ],
+     [
+      4448.6,
+      -762.2,
+      -3480.6
+     ],
+     [
+      4441.8,
+      -762.2,
+      -3486.6
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 80,
+   "emitting_m2": 0.1659,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "exit-sign-3",
+   "surface": {
+    "sector": "1eea08f1",
+    "material": "15443392",
+    "texture": "c0ea24b0",
+    "triangles": [
+     [
+      -5402.8,
+      -751.1,
+      -133.0
+     ],
+     [
+      -5402.8,
+      -756.7,
+      -124.1
+     ],
+     [
+      -5404.8,
+      -756.7,
+      -142.0
+     ],
+     [
+      -5403.8,
+      -751.1,
+      -142.0
+     ],
+     [
+      -5404.8,
+      -751.1,
+      -115.1
+     ],
+     [
+      -5403.8,
+      -756.7,
+      -115.1
+     ],
+     [
+      -5404.8,
+      -762.2,
+      -133.0
+     ],
+     [
+      -5403.8,
+      -762.2,
+      -124.1
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 80,
+   "emitting_m2": 0.1655,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "exit-sign-4",
+   "surface": {
+    "sector": "e04914b7",
+    "material": "15443392",
+    "texture": "c0ea24b0",
+    "triangles": [
+     [
+      -1259.3,
+      -751.1,
+      4297.0
+     ],
+     [
+      -1250.3,
+      -756.7,
+      4297.0
+     ],
+     [
+      -1268.3,
+      -756.7,
+      4299.1
+     ],
+     [
+      -1268.3,
+      -751.1,
+      4298.1
+     ],
+     [
+      -1241.4,
+      -751.1,
+      4299.1
+     ],
+     [
+      -1241.4,
+      -756.7,
+      4298.1
+     ],
+     [
+      -1259.3,
+      -762.2,
+      4299.1
+     ],
+     [
+      -1250.3,
+      -762.2,
+      4298.1
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 80,
+   "emitting_m2": 0.1662,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "scoreboard-1",
+   "surface": {
+    "sector": "9a6c1880",
+    "material": "4104b581",
+    "texture": "0487326c",
+    "triangles": [
+     [
+      -162.7,
+      -730.9,
+      -93.8
+     ],
+     [
+      -162.7,
+      -786.9,
+      -160.6
+     ],
+     [
+      -162.7,
+      -842.9,
+      -93.8
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 6600,
+   "emitting_m2": 14.0183,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "scoreboard-2",
+   "surface": {
+    "sector": "bb357a50",
+    "material": "4104b581",
+    "texture": "0487326c",
+    "triangles": [
+     [
+      7.3,
+      -730.9,
+      -4.8
+     ],
+     [
+      -59.5,
+      -787.3,
+      -4.8
+     ],
+     [
+      7.3,
+      -843.6,
+      -4.8
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 6600,
+   "emitting_m2": 14.094,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "scoreboard-3",
+   "surface": {
+    "sector": "730fbdb5",
+    "material": "4104b581",
+    "texture": "0487326c",
+    "triangles": [
+     [
+      107.8,
+      -730.9,
+      -158.2
+     ],
+     [
+      107.8,
+      -786.9,
+      -91.3
+     ],
+     [
+      107.8,
+      -842.9,
+      -158.2
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 6600,
+   "emitting_m2": 14.0183,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "scoreboard-4",
+   "surface": {
+    "sector": "cb5f8edf",
+    "material": "4104b581",
+    "texture": "0487326c",
+    "triangles": [
+     [
+      -59.5,
+      -730.9,
+      -253.1
+     ],
+     [
+      7.3,
+      -787.3,
+      -253.1
+     ],
+     [
+      -59.5,
+      -843.6,
+      -253.1
+     ]
+    ]
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 6600,
+   "emitting_m2": 14.094,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  }
+ ],
+ "cards": {
+  "hide": [
+   "0fc885fd",
+   "172f3e6f",
+   "18669e61",
+   "1c40445c",
+   "2f18b456",
+   "4fdf3db3",
+   "54241d79",
+   "62430304",
+   "6d3a1817",
+   "7361859d",
+   "816fcfdb",
+   "84b754fb",
+   "85fd85ca",
+   "86aebe8d",
+   "9e9c6efc",
+   "a0ecd179",
+   "a880a899",
+   "c161bec2",
+   "c7469c85",
+   "c9fd8b41",
+   "d89d37ae",
+   "dd36f4c6",
+   "e94abf85",
+   "f29f9a0a"
+  ],
+  "show": []
+ },
+ "unplaced": [],
+ "glazing": [],
+ "seals": []
+}

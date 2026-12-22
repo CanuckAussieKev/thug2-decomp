@@ -260,6 +260,20 @@ out of screenshots, so the user can fix a light while framing a shot. One implem
 - **Save** writes `thug2-decomp-lights\<scene>.json`; **Undo** per edit. Every edit applies at once - the light list is
   rescanned each frame and the emission writer rewrites the touched sector's emission words - and `lights reload` on the
   console (and saving) reloads the file without restarting the level.
+- **Cards of a level without a draft** (round REMASTER): console `lights cards` lists the level's light cards by the
+  draft's rule (an additive first pass whose texture doesn't move - `rt_record::light_card_material` -, and the light
+  volumes), `lights cards hide` puts them all in the file's `cards.hide` as one edit (one UNDO). A level authored by
+  hand from nothing (Slam City Jam: no draft ever ran) gets the halo and glow cards out with it; a card the user wants
+  back goes in `show` as before.
+- **Blocked lights** (round REMASTER): console `lights blocked` lists the lights whose light never leaves their own
+  fixture. Each light's triangles send a fan of rays off the face they emit from (`light_file.h way_out_rays`: the
+  normal and six at 60 degrees round it); a ray leaves when nothing opaque stops it within the light's own size. A
+  light with under 5 % leaving is tagged on the wrong side (a closed bulb sending inward - Training's hanging cans had
+  their cord tagged, `faces: back`) or behind its own lens (Slam City Jam's pendants tagged as the shade's inside, the
+  lens disc closing it). Such a light is never reached by next event estimation: ReSTIR DI's `lamps` view is black round
+  it and what light there is arrives by the rare path that hits the emitter - dim, and speckled. Run it after tagging.
+- `rt probe` names the sector of the mesh it hit (`light store: ...; sector 10d638ee`): what a light's `surface` is
+  keyed by, for a piece the pick passes through (a see-through lens disc under a ceiling).
 - Short copy, skate-game voice: LIGHTS, GLOWS, COLOUR, BRIGHTNESS, GLOWS FROM, PICK, PART, WHOLE PIECE, EDGE ANGLE, SAME
   LAMP EVERYWHERE, OUTSIDE LIGHT, LEAK CHECK, UNDO.
 
@@ -359,6 +373,20 @@ opening a ray can find needs the renderer's light paths looked at, not a seal. S
 the follow-up.
 
 ---
+
+### 4.3 Judging a level: the sample set (round REMASTER)
+
+One spot that looks right says nothing about the next room. A level's lighting is judged at its **sample set**
+(`data/light_samples/<level>.json`, `tools/game/light_samples.ts`): places derived from the level itself - its
+collision's floor on a 120-unit grid, flood-filled from the restarts (a step up of at most a cell, any drop, nothing solid
+in the way), then spread by farthest-point sampling so every room, ramp, stand and back corridor has a place before
+any area has two - each with four views (the longest sight line, the opposite way, across, up at the roof and the
+lamps). `plan` writes the automation commands that capture the set with the world frozen, `report` gives per view the
+metered luminance and EV100, the picture's mean, its near-black and clipped shares and its lone bright pixels, worst
+first with a verdict, and contact sheets to look at. The same set is captured again after every lighting or renderer
+change; `motion_error.ts --samples <set>` takes any `<place>_<view>` as a spot for the error in motion against the
+reference. What the rule can't reach (a ledge more than a cell above everything round it, a place only a gap or a
+spine transfer leads to) is not sampled: the report says so.
 
 ## 5. Leaks: lamps-only interiors
 

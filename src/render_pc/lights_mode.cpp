@@ -994,6 +994,35 @@ std::string op_outside(bool lit)
     return st.message;
 }
 
+// CARDS (round REMASTER): the level's light cards by the draft's rule (rt_light_world rule_cards) - listed, or all put in
+// the file's `cards.hide` (one edit, one UNDO step): what a drafted level's file has from its draft, for a level that
+// never had one. A card the file's `show` keeps stays shown.
+std::string op_cards(bool hide)
+{
+    State& st = state();
+    std::vector<std::string> cards;
+    rt_light_world::rule_cards(&cards);
+    rt::LightFile before = file_now();
+    std::string listed;
+    std::size_t added = 0;
+    rt::LightFile file = before;
+    for (const std::string& card : cards) {
+        const bool hidden = std::ranges::find(before.hide, card) != before.hide.end();
+        listed += (listed.empty() ? "" : " ") + card + (hidden ? "(hidden)" : "");
+        if (hide && !hidden) {
+            file.hide.push_back(card);
+            ++added;
+        }
+    }
+    if (hide && added != 0) {
+        std::ranges::sort(file.hide);
+        push_undo(std::move(before));
+        commit(std::move(file));
+    }
+    st.message = text::format("%zu LIGHT CARDS%s", cards.size(), hide ? text::format(", %zu NOW HIDDEN", added).c_str() : "");
+    return st.message + (listed.empty() ? "" : ": " + listed);
+}
+
 // LEAK CHECK (design 5): a fan of rays from the camera - over the whole sphere and through every cell of a dense grid over
 // the picture (a thin crack in view is hit by the picture's rays, not by a sphere's few) - and the share that escape the
 // level: they hit nothing opaque (what stops light: kLeakBlockers), so the sun and the sky light whatever they reach.
@@ -1015,6 +1044,69 @@ rt::ProbeRequest leak_ray(const Vec3& origin, const Vec3& direction)
     rt::ProbeRequest ray = probe_of(origin, direction);
     ray.cull_mask = kLeakBlockers;
     return ray;
+}
+
+// BLOCKED (round REMASTER): the lights whose light never leaves their own fixture - each light's triangles (up to
+// kBlockedTriangles of them, spread over the list) send light_file.h's way-out rays; a ray leaves when nothing opaque
+// stops it within the light's own size (at least kBlockedLeast). A light with fewer than kBlockedShare of its rays
+// leaving is tagged on the wrong side or behind its own lens: listed with its count.
+constexpr std::size_t kBlockedTriangles = 48;
+constexpr float kBlockedLeast = 12.0F;
+constexpr double kBlockedShare = 0.05;
+std::string op_blocked()
+{
+    State& st = state();
+    rt::RayTracing* tracer = rt::ray_tracing();
+    if (tracer == nullptr) {
+        st.message = "NO RAYS TO CHECK WITH";
+        return st.message;
+    }
+    const rt::LightFile file = file_now();
+    std::vector<std::vector<rt_light_world::Triangle>> per_light;
+    rt_light_world::light_triangles(&per_light);
+    std::vector<rt::ProbeRequest> rays;
+    std::vector<std::pair<std::size_t, std::size_t>> spans; // (per light: its first ray, its rays)
+    std::vector<rt::WayOutRay> fan;
+    for (std::size_t li = 0; li < per_light.size() && li < file.lights.size(); ++li) {
+        const std::vector<rt_light_world::Triangle>& triangles = core::at(per_light, li);
+        const float reach = std::max(rt::light_extent(triangles), kBlockedLeast);
+        const std::size_t step = std::max<std::size_t>(1, triangles.size() / kBlockedTriangles);
+        const std::size_t first = rays.size();
+        for (std::size_t ti = 0; ti < triangles.size(); ti += step) {
+            fan.clear();
+            rt::way_out_rays(core::at(triangles, ti), core::at(file.lights, li).faces, &fan);
+            for (const rt::WayOutRay& ray : fan) {
+                rays.push_back({.origin = ray.origin, .direction = ray.direction, .max_distance = reach, .cull_mask = kLeakBlockers,
+                                .cutouts = true});
+            }
+        }
+        spans.emplace_back(first, rays.size() - first);
+    }
+    std::vector<rt::ProbeResult> answers;
+    tracer->probe_many(rays, &answers);
+    if (answers.size() != rays.size()) {
+        st.message = "THE RAYS WERE NOT TRACED";
+        return st.message;
+    }
+    std::string listed;
+    std::size_t blocked = 0;
+    for (std::size_t li = 0; li < spans.size(); ++li) {
+        const auto [first, count] = core::at(spans, li);
+        if (count == 0) {
+            continue; // (matches nothing now: the stale report's)
+        }
+        std::size_t leaving = 0;
+        for (std::size_t r = first; r < first + count; ++r) {
+            leaving += core::at(answers, r).hit ? 0U : 1U;
+        }
+        if (static_cast<double>(leaving) < kBlockedShare * static_cast<double>(count)) {
+            ++blocked;
+            listed += text::format("%s%s (%zu of %zu rays leave it)", listed.empty() ? "" : ", ", core::at(file.lights, li).id.c_str(),
+                                   leaving, count);
+        }
+    }
+    st.message = blocked == 0 ? "EVERY LIGHT GETS OUT" : text::format("%zu LIGHTS SHINE INTO THEMSELVES", blocked);
+    return st.message + (listed.empty() ? "" : ": " + listed);
 }
 
 std::string leak_text(const Leaks& leaks, const std::vector<std::pair<Vec3, std::size_t>>& places)
@@ -1723,15 +1815,23 @@ std::string console(const std::string& args)
         in >> which;
         return "lights: " + op_outside(which == "on");
     }
+    if (verb == "cards") {
+        std::string how;
+        in >> how;
+        return "lights: " + op_cards(how == "hide");
+    }
     if (verb == "leaks") {
         return "lights: " + op_leaks();
+    }
+    if (verb == "blocked") {
+        return "lights: " + op_blocked();
     }
     if (verb == "undo") {
         return undo_last() ? "lights: undone" : "lights: nothing to undo";
     }
     return "lights mode [on | off] | select <id> | pick <across> <down> [add | remove | only] | angle <degrees> | whole on | off | "
            "glows on | off | up down | up | inside | outside | both | lumens <lm> | kelvin <K> | same | apply | save | outside "
-           "on | off | leaks | undo";
+           "on | off | leaks | blocked | cards [hide] | undo";
 }
 
 // --- the photo host: the mode's own ImGui frame ---

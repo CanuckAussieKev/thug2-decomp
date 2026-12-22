@@ -210,6 +210,12 @@ struct SurfaceHit {
 // the light on it (`light`, `lit`: the first light with triangles in the copy's fixture).
 void fixture_copies(const SurfaceHit& like, std::vector<SurfaceHit>* out);
 
+// (round REMASTER - the editor's CARDS) The level's light cards as the draft's rule finds them among its sectors' meshes
+// (rt_record light_card_material - a glow card's material everywhere - and light_volume_mesh - a light volume in its
+// sector), as the keys a light file's `cards.hide` takes (light_file.h light_card_key), sorted. What a level drafted
+// from relit data gets in its file; a level without (a port) gets them here, for the editor to list and hide.
+void rule_cards(std::vector<std::string>* out);
+
 // (the console's `rt probe`, `rt census`) A mesh's store, a world mesh's bucket, the state in a line.
 [[nodiscard]] std::string describe_mesh(rt::MeshId id);
 [[nodiscard]] std::string census_bucket(const WorldMesh& world);

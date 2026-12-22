@@ -20,6 +20,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "engine/gfx/light_store.h"
+#include "engine/gfx/rt_scene.h"
 
 namespace render::rt {
 
@@ -1119,6 +1120,69 @@ uint64_t weld_key(const Point& p)
 }
 
 } // namespace
+
+void way_out_rays(const LightTriangle& triangle, LightFaces faces, std::vector<WayOutRay>* out)
+{
+    const auto& [a, b, c] = triangle;
+    const std::array<float, 3> ab{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+    const std::array<float, 3> ac{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+    std::array<float, 3> normal{((ab[1] * ac[2]) - (ab[2] * ac[1])) * kFrontFaceSign, ((ab[2] * ac[0]) - (ab[0] * ac[2])) * kFrontFaceSign,
+                                ((ab[0] * ac[1]) - (ab[1] * ac[0])) * kFrontFaceSign};
+    const float area2 = std::sqrt((normal[0] * normal[0]) + (normal[1] * normal[1]) + (normal[2] * normal[2]));
+    const float along = std::sqrt((ab[0] * ab[0]) + (ab[1] * ab[1]) + (ab[2] * ab[2]));
+    if (!(area2 > 0.0F) || !(along > 0.0F)) {
+        return; // (no area: no face to send from)
+    }
+    for (float& value : normal) {
+        value /= area2;
+    }
+    const std::array<float, 3> u{ab[0] / along, ab[1] / along, ab[2] / along};
+    const std::array<float, 3> v{(normal[1] * u[2]) - (normal[2] * u[1]), (normal[2] * u[0]) - (normal[0] * u[2]),
+                                 (normal[0] * u[1]) - (normal[1] * u[0])};
+    const std::array<float, 3> centre{(a[0] + b[0] + c[0]) / 3.0F, (a[1] + b[1] + c[1]) / 3.0F, (a[2] + b[2] + c[2]) / 3.0F};
+    constexpr float kPiF = 3.14159265F;
+    const float tilt = kWayOutDegrees * kPiF / 180.0F;
+    const auto side = [&](float sign) {
+        const std::array<float, 3> n{normal[0] * sign, normal[1] * sign, normal[2] * sign};
+        const std::array<float, 3> origin{centre[0] + (n[0] * kWayOutLift), centre[1] + (n[1] * kWayOutLift),
+                                          centre[2] + (n[2] * kWayOutLift)};
+        out->push_back({origin, n});
+        for (std::size_t k = 0; k < kWayOutRound; ++k) {
+            const float turn = 2.0F * kPiF * static_cast<float>(k) / static_cast<float>(kWayOutRound);
+            const float cu = std::sin(tilt) * std::cos(turn);
+            const float cv = std::sin(tilt) * std::sin(turn);
+            const float cn = std::cos(tilt);
+            out->push_back({origin,
+                            {(u[0] * cu) + (v[0] * cv) + (n[0] * cn), (u[1] * cu) + (v[1] * cv) + (n[1] * cn),
+                             (u[2] * cu) + (v[2] * cv) + (n[2] * cn)}});
+        }
+    };
+    if (faces != LightFaces::kBack) {
+        side(1.0F);
+    }
+    if (faces != LightFaces::kFront) {
+        side(-1.0F);
+    }
+}
+
+float light_extent(std::span<const LightTriangle> triangles)
+{
+    if (triangles.empty()) {
+        return 0.0F;
+    }
+    std::array<float, 3> low = triangles.front()[0];
+    std::array<float, 3> high = low;
+    for (const LightTriangle& triangle : triangles) {
+        for (const std::array<float, 3>& corner : triangle) {
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                core::at(low, axis) = std::min(core::at(low, axis), core::at(corner, axis));
+                core::at(high, axis) = std::max(core::at(high, axis), core::at(corner, axis));
+            }
+        }
+    }
+    return std::sqrt(((high[0] - low[0]) * (high[0] - low[0])) + ((high[1] - low[1]) * (high[1] - low[1])) +
+                     ((high[2] - low[2]) * (high[2] - low[2])));
+}
 
 void smooth_region(std::span<const LightTriangle> triangles, std::size_t seed, float crease_degrees,
                    std::vector<std::size_t>* out)

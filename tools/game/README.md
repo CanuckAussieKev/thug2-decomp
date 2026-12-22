@@ -67,6 +67,15 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
 - `node tools/game/launch_compare.ts <series> <series> [...] [--grid 8x6] [--rect x,y,w,h] [--skip N]` - is the same
   spot lit the same in different launches (or windows of one)? Each series' cells' mean luma, the cells whose series
   differ most against the frames' own noise.
+- `node tools/game/light_samples.ts derive|plan|report ...` (round REMASTER) - a level's lighting sample set: the places
+  its lighting is judged at, derived from the level (the collision's floor flood-filled from the restarts, spread by
+  farthest-point sampling; four views a place), kept as `data/light_samples/<level>.json`. `derive --col <level.col.xbx>
+  --nodes <level.json> --level <name> [--count 30]` makes the set; `plan <set> --tag <name> --out <file>` the commands
+  that capture it (`run_game.ps1 -Level <level> -Commands ((Get-Content <file>) -join ';')`, about four seconds a
+  view); `report <Screenshots\<tag>> <set> [--sheet <folder>] [--json <file>]` the table - metered cd/m2, EV100, mean,
+  black and clipped shares, specks, a verdict, worst first - and contact sheets. Rerun it after every lighting change:
+  a fix for one place must not make another worse. Its views are spots for `motion_error.ts --samples <set>`
+  (`plan sj04_long --samples data/light_samples/sj.json`).
 - `node tools/game/motion_error.ts plan|analyse|compare|motion ...` (round MV) - the picture's error while the camera
   moves, against the path-traced reference. `plan <p1|p2|p3> [--seeds N] --out <file>` writes a session's automation
   commands for one of the user's BO night spots: `console measure on` (the world frozen, every frame drawn once), per

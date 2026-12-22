@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -1975,6 +1976,12 @@ std::string describe_mesh(rt::MeshId id)
                                        entry.written == 0 ? "not written" : "written", entry.read.positions.size(),
                                        static_cast<std::size_t>(std::ranges::count(entry.read.animated, uint8_t{1})),
                                        entry.emitting.size(), entry.baked_shadow ? " - the bake's shadow: hidden" : "");
+        // (round REMASTER: what a light file's surface names it by - a see-through piece the editor's pick passes through)
+        if (const auto sector = st.sectors.find(entry.mesh); sector != st.sectors.end()) {
+            out += text::format("; sector %08x", sector->second);
+        } else {
+            out += "; an object's (no sector)";
+        }
         std::map<uint32_t, std::size_t> by_light;
         for (const Emitting& emitting : entry.emitting) {
             by_light[emitting.light] += 1;
@@ -2015,6 +2022,27 @@ std::string census_bucket(const WorldMesh& world)
     }
     const bool animated = std::ranges::any_of(entry.read.animated, [](uint8_t a) { return a != 0; });
     return animated ? "store (some vertices animated - those keep their colour)" : "store";
+}
+
+void rule_cards(std::vector<std::string>* out)
+{
+    out->clear();
+    State& st = state();
+    if (st.sectors_level != st.level || st.sectors.empty() || st.sectors_listing != st.listing) {
+        look_up_sectors(st);
+    }
+    std::set<std::string> keys;
+    for (const auto& [mesh, sector] : st.sectors) {
+        if (mesh == nullptr || mesh->material() == nullptr) {
+            continue;
+        }
+        if (rt_record::light_card_material(mesh->material())) {
+            keys.insert(rt::light_card_key(0, mesh->material()->checksum()));
+        } else if (rt_record::light_volume_mesh(mesh)) {
+            keys.insert(rt::light_card_key(sector, mesh->material()->checksum()));
+        }
+    }
+    out->assign(keys.begin(), keys.end());
 }
 
 std::string status_text()

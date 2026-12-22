@@ -2,6 +2,7 @@
 // (Ray Reconstruction's output, linear) against the path-traced reference at the same poses, per term of the light and
 // per screen region (newly revealed against kept history).
 //
+//   (every command: --samples data/light_samples/<level>.json adds that sample set's views as spots, `<place>_<view>`)
 //   node tools/game/motion_error.ts plan <spot> [--motions pan,turn,dolly] [--terms off,lamps,...] [--ref-samples N]
 //        [--seeds N] [--out commands.txt]
 //     the automation commands of a measurement session at a spot (p1, p2, p3 - BO at night, the user's three spots):
@@ -508,6 +509,30 @@ export const kSpots: Spot[] = [
     },
 ];
 
+// (round REMASTER) The spots of a level's lighting sample set (tools/game/light_samples.ts, data/light_samples/<level>.json)
+// - `<place>_<view>`: the skater at the place, the camera at its eye along the view -, so the error in motion is measured
+// on paths through a level's own places, not at hand-picked ones.
+export function sampleSpots(set: {
+    level: string;
+    places: { id: string; at: number[]; eye: number[]; views: { name: string; dir: number[] }[] }[];
+}): Spot[] {
+    const vec = (v: number[]): Vec3 => ({ x: v[0]!, y: v[1]!, z: v[2]! });
+    return set.places.flatMap((place) =>
+        place.views.map((view) => ({
+            name: `${place.id}_${view.name}`,
+            level: set.level.toLowerCase(),
+            skater: vec(place.at),
+            heading: 0,
+            camera: vec(place.eye),
+            direction: vec(view.dir),
+        })),
+    );
+}
+let spots: Spot[] = [];
+function spotNamed(name: string): Spot | undefined {
+    return kSpots.find((s) => s.name === name) ?? spots.find((s) => s.name === name);
+}
+
 export interface Motion {
     name: string;
     turn: number; // degrees a frame
@@ -662,7 +687,7 @@ function analyse(
     tag = "",
     fixedExposure = 0,
 ): number {
-    const spot = kSpots.find((s) => s.name === spotName);
+    const spot = spotNamed(spotName);
     if (!spot) {
         print(`no spot ${spotName}`);
         return 2;
@@ -1423,12 +1448,14 @@ function main(): number {
             crops: { type: "string" },
             exposure: { type: "string", default: "20000" },
             grid: { type: "string", default: "6x4" },
+            samples: { type: "string" },
         },
         allowPositionals: true,
     });
     const [verb, ...rest] = positionals;
+    if (values.samples) spots = sampleSpots(JSON.parse(fs.readFileSync(values.samples as string, "utf8")));
     if (verb === "plan" && rest.length === 1) {
-        const spot = kSpots.find((s) => s.name === rest[0]);
+        const spot = spotNamed(rest[0]!);
         if (!spot) {
             print(`no spot ${rest[0]} (p1, p2, p3)`);
             return 2;
@@ -1458,7 +1485,7 @@ function main(): number {
             Number(values.display),
         );
     if (verb === "terms" && rest.length === 1) {
-        const spot = kSpots.find((s) => s.name === rest[0]);
+        const spot = spotNamed(rest[0]!);
         if (!spot) {
             print(`no spot ${rest[0]} (p1, p2, p3)`);
             return 2;

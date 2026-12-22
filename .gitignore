@@ -35,4 +35,6 @@ node_modules/
 !/data/
 /data/*
 !/data/lights/
+# (round REMASTER: the levels' lighting sample sets - tools/game/light_samples.ts)
+!/data/light_samples/
 .DS_Store
