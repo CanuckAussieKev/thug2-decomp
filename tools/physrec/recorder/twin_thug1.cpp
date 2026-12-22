@@ -81,6 +81,11 @@ struct Options {
     std::array<int, 4> window_rect{};
     bool window_behind = false; // (a workspace's: placed behind the user's windows)
     bool end_with_host = true;
+    // (round T1TWIN3) test only: publish a made-up pad of THUG1's own devices (the left stick up, X) on the sim frames
+    // fake_from .. fake_to of each epoch - what the proof of "input in THUG1's window drives both" uses
+    int load_delay_ms = 0; // (test only: this side's level load made slower - the first pass in a level sleeps this long)
+    int fake_from = -1;
+    int fake_to = -1;
 };
 Options g_options;
 
@@ -209,12 +214,14 @@ bool open_shared()
             Sleep(5);
         }
         if (load(g_shared->magic) != tw::kMagic || g_shared->version != tw::kVersion) {
-            TLOG("twin: the shared memory %s is another version (%u) - off", name.c_str(), g_shared->version);
+            TLOG("twin: the shared memory %s is another version (%u, this recorder's is %u) - off", name.c_str(),
+                 g_shared->version, tw::kVersion);
             g_shared = nullptr;
             return false;
         }
     }
     std::memset(&me(), 0, sizeof(tw::Side));
+    store(me().heartbeat, GetTickCount());
     store(me().pid, GetCurrentProcessId());
     TLOG("twin: session %s (%s), seed %u, rng mode %u", g_options.session.c_str(), existed ? "joined" : "made",
          g_shared->seed, g_shared->rng_mode);
@@ -222,7 +229,7 @@ bool open_shared()
 }
 // The host is there: its process alive and its heartbeat recent (and not closing).
 bool g_host_seen = false; // (it has been there once: its going away then ends this side - end_with_host)
-bool host_alive()
+bool host_alive(uint32_t silence_ms = 15000U)
 {
     const uint32_t pid = load(host().pid);
     if (pid == 0 || load(host().ended) != 0) {
@@ -238,7 +245,7 @@ bool host_alive()
     if (g_host_process != nullptr && WaitForSingleObject(g_host_process, 0) == WAIT_OBJECT_0) {
         return false;
     }
-    const bool alive = GetTickCount() - load(host().heartbeat) < 15000U;
+    const bool alive = GetTickCount() - load(host().heartbeat) < silence_ms;
     g_host_seen = g_host_seen || alive;
     return alive;
 }
@@ -663,6 +670,7 @@ uint32_t g_epoch_level = 0;
 uintptr_t g_skater = 0;
 PumpFn g_pump = nullptr;
 uint32_t g_latest_seen = 0;
+bool g_pass_open = false; // (round T1TWIN3) this pass was let through the start gate: the skater's update may run
 
 uint32_t current_level()
 {
@@ -684,6 +692,7 @@ void beat()
 {
     store(me().heartbeat, GetTickCount());
 }
+void set_waiting(const char* text);
 // A wait's step: the heartbeat, the window's messages now and then, a short sleep.
 void wait_step(DWORD started)
 {
@@ -695,11 +704,12 @@ void wait_step(DWORD started)
 }
 // The barrier at an epoch's start (twin_channel.h): the epoch both sides start together, or the one this side starts
 // alone after `timeout_ms` (synced false).
-uint32_t barrier(int timeout_ms, bool* synced)
+uint32_t barrier(int /*timeout_ms: round T1TWIN3 - no timeout*/, bool* synced)
 {
     const uint32_t seq = load(g_shared->epoch_seq);
     store(me().want_seq, seq);
     store(me().want, 1);
+    store(me().gate, 1); // (round T1TWIN3: the start gate - this side holds its skater here until the host is too)
     const DWORD started = GetTickCount();
     uint32_t epoch = 0;
     *synced = true;
@@ -715,15 +725,23 @@ uint32_t barrier(int timeout_ms, bool* synced)
             epoch = seq + 1;
             break;
         }
-        if (!host_alive() || static_cast<int>(GetTickCount() - started) > timeout_ms) {
+        // (round T1TWIN3: a hard gate - no timeout while the host's process lives: its load may take as long as it takes;
+        // alone only if it has gone, or never joined at all)
+        if (!host_alive(300000U) && (load(host().pid) != 0U || static_cast<int>(GetTickCount() - started) > 900000)) {
             InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(&g_shared->epoch_seq), static_cast<LONG>(seq + 1),
                                        static_cast<LONG>(seq));
             epoch = load(g_shared->epoch_seq);
             *synced = false;
+            TLOG("twin: the gate goes alone: host pid %u, ended %u, heartbeat %u ms ago, waited %lu ms", load(host().pid),
+                 load(host().ended), GetTickCount() - load(host().heartbeat), GetTickCount() - started);
             break;
         }
+        set_waiting(load(host().epoch) == 0U && load(host().passes) == 0U ? "TWIN: waiting for ours to start"
+                                                                           : "TWIN: loaded - waiting for ours to load");
         wait_step(started);
     }
+    set_waiting(nullptr);
+    store(me().gate, 0);
     store(me().skater_frame, 0xFFFFFFFFU); // (no frame of the new epoch published yet)
     store(me().epoch, epoch);
     store(me().sim_frames, 0);
@@ -761,6 +779,28 @@ HWND own_window()
     }
     return window;
 }
+// (round T1TWIN3) The waiting notice: the window's title says what this side waits for (restored when it doesn't).
+void set_waiting(const char* text)
+{
+    static bool shown = false;
+    static std::array<char, 256> original{};
+    HWND window = own_window();
+    if (window == nullptr) {
+        return;
+    }
+    if (text != nullptr) {
+        if (!shown) {
+            GetWindowTextA(window, original.data(), static_cast<int>(original.size()));
+            shown = true;
+        }
+        const std::string title = std::string(original.data()) + " - " + text;
+        SetWindowTextA(window, title.c_str());
+    } else if (shown) {
+        SetWindowTextA(window, original.data());
+        shown = false;
+    }
+}
+
 // The window's client area put at [twin] window_rect (checked every 60 passes; PartyMod may move it once it has made
 // its device): the frame's size measured, not assumed.
 void place_window()
@@ -945,6 +985,9 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
         CreateDirectoryA(o.shots.c_str(), nullptr);
     }
     o.end_with_host = number("end_with_host", 1) != 0;
+    o.load_delay_ms = number("test_load_delay_ms", 0);
+    o.fake_from = number("fake_input_from", -1);
+    o.fake_to = number("fake_input_to", -1);
     o.window_behind = number("window_behind", 0) != 0;
     {
         const std::string rect = text("window_rect", "");
@@ -991,7 +1034,8 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     if (!o.calls.empty()) {
         wrap_commands();
     }
-    TLOG("twin: THUG1 side %s (trace %s)", ok ? "in place" : "partly in place - see above", o.trace.c_str());
+    TLOG("twin: THUG1 side %s (trace %s), channel %s", ok ? "in place" : "partly in place - see above", o.trace.c_str(),
+         tw::kVersionStamp);
     return true;
 }
 
@@ -1004,6 +1048,27 @@ void object_update(uintptr_t object, bool begins)
     } else if (!stack.empty()) {
         g_updating = stack.back();
         stack.pop_back();
+    }
+}
+
+bool skater_may_update()
+{
+    return !on() || front_end_level(current_level()) || g_pass_open;
+}
+
+// The port's control bytes put to neutral before the device is read: a device that returns early (nothing to read)
+// would leave the last pad - the merged one this side was handed - and it would come back as this side's own input.
+void neutralize(uint8_t* data)
+{
+    if (!on()) {
+        return;
+    }
+    data[2] = data[3] = 0xFF;
+    for (int i = 4; i <= 7; ++i) {
+        data[i] = 0x80;
+    }
+    for (int i = 8; i <= 20; ++i) {
+        data[i] = 0;
     }
 }
 
@@ -1030,6 +1095,32 @@ void pass_end()
     }
 }
 
+uint32_t g_input_frames = 0;
+// (round T1TWIN3) This pass's read of THUG1's own devices (`data`: the port's control bytes as the device left them -
+// neutral first, see neutralize) published for the host to merge into the frame's pad, while this window has the focus.
+void publish_own_input(const uint8_t* data)
+{
+    bool active = own_window_focused();
+    std::array<uint8_t, tw::kPadBytes> mine{};
+    std::memcpy(mine.data(), data, 0x15);
+    if (g_options.fake_from >= 0 && g_frame >= 0 && static_cast<int>(g_frame) + 1 >= g_options.fake_from &&
+        static_cast<int>(g_frame) + 1 <= g_options.fake_to) {
+        // (test input: X down, the left stick pushed up)
+        mine = {};
+        mine[2] = 0xFF;
+        mine[3] = 0xFF & ~0x40; // (bit 14 of the wire word: cross)
+        mine[4] = mine[5] = mine[6] = 0x80;
+        mine[7] = 0x00;
+        mine[14] = 0xFF;
+        active = true;
+    }
+    store(me().input_seq, me().input_seq + 1); // (odd while written: the host re-reads)
+    me().input = mine;
+    store(me().input_active, active ? 1U : 0U);
+    store(me().input_seq, me().input_seq + 1);
+    ++g_input_frames;
+}
+
 bool pad_polled(uint8_t* data)
 {
     if (!on()) {
@@ -1047,6 +1138,7 @@ bool pad_polled(uint8_t* data)
         return last_replaced;
     }
     last_pass = me().passes;
+    publish_own_input(data);
     last_replaced = pad_decided(data);
     std::memcpy(last_data.data(), data, last_data.size());
     return last_replaced;
@@ -1054,10 +1146,22 @@ bool pad_polled(uint8_t* data)
 
 bool pad_decided(uint8_t* data)
 {
+    g_pass_open = false;
     const bool updated = g_skater_updates != g_updates_at_poll;
     g_updates_at_poll = g_skater_updates;
     const uint32_t level = current_level();
     store(me().level, level);
+    if (g_options.load_delay_ms > 0 && !front_end_level(level)) {
+        static uint32_t delayed_level = 0;
+        if (delayed_level != level) {
+            delayed_level = level;
+            TLOG("twin: test - this side's load made %d ms slower", g_options.load_delay_ms);
+            for (int waited = 0; waited < g_options.load_delay_ms; waited += 50) {
+                wait_step(GetTickCount()); // (heartbeat + pump, as a load would not - the other holds at its gate)
+                Sleep(49);
+            }
+        }
+    }
     const bool in_sim = updated && !front_end_level(level);
     if (!in_sim) {
         ++g_gap;
@@ -1146,12 +1250,14 @@ bool pad_decided(uint8_t* data)
                      GetTickCount() - started);
             }
             waited = true;
+            set_waiting("TWIN: waiting for ours");
             wait_step(started);
         }
         if (!need_barrier) {
             break;
         }
     }
+    set_waiting(nullptr);
     if (waited) {
         store(me().waits, me().waits + 1);
     }
@@ -1178,6 +1284,7 @@ bool pad_decided(uint8_t* data)
     if (g_shared->rng_mode == tw::kRngFrame) {
         seed_streams(tw::frame_seed(g_shared->seed, g_epoch, k));
     }
+    g_pass_open = true; // (past the gate and the host's pad: the skater's update of this pass may run)
     if (g_trace != nullptr) {
         const uintptr_t skater = g_skater;
         std::string line = stamp('F') + " ";

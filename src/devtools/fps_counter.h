@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vector>
 
 namespace ext {
@@ -25,6 +26,10 @@ struct Stats {
 // The second's statistics from its frame times (milliseconds, any order) and how many of them were ticks (pure: the
 // check's).
 [[nodiscard]] Stats summarise(std::vector<double> frame_ms, int ticks);
+
+// (round T1TWIN3) A line of text drawn centred near the top of the frame, shown or not the counter (the twin session's
+// "waiting for THUG1" / its version mismatch): "" takes it away. Drawn by the same context, nothing of the game read.
+void set_notice(const std::string& text);
 
 ext::Extension& extension();
 

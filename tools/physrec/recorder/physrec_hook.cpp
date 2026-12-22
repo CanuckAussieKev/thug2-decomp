@@ -1801,6 +1801,9 @@ void __fastcall t2_pull(void* device, void* edx, int unused)
 }
 void __fastcall t1_pull(void* device, void* edx, int unused)
 {
+    if (g_game == Game::kThug1 && twin_thug1::on() && read<int>(reinterpret_cast<uintptr_t>(device) + kT2PortNumber) == 0) {
+        twin_thug1::neutralize(reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(device) + kT2ControlData));
+    }
     reinterpret_cast<T2PullFn>(kT1Pull)(device, edx, unused);
     pad_read_done(reinterpret_cast<uintptr_t>(device));
 }
@@ -1848,6 +1851,9 @@ void __fastcall t1_object_update(void* object, void* edx)
     }
     if (skater) {
         twin_thug1::skater_updating(o);
+        if (!twin_thug1::skater_may_update()) {
+            return; // (round T1TWIN3: the start gate - not before both games are there; the attempt is counted)
+        }
         t2_frame_begins();
     }
     twin_thug1::object_update(o, true);

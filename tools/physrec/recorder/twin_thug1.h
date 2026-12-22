@@ -23,6 +23,11 @@ bool on();
 // sim-frame decision, the barrier, the host's pad put in (true: the data was replaced), the random streams seeded, the
 // frame's trace line.
 bool pad_polled(uint8_t* data);
+// (round T1TWIN3) The start gate: whether the skater's update of this pass may run (false until the pass was let
+// through - both games loaded, at the barrier, the host's pad in), and the control bytes' neutral state before the
+// device's read (the merged pad isn't read back as this side's own).
+bool skater_may_update();
+void neutralize(uint8_t* data);
 // The local skater's object (id 0) is about to update / has updated (the composite object update, not paused).
 void skater_updating(uintptr_t object);
 // Any composite object's update begins (true) / ends (false): the object drawing when no script runs (keyed streams).

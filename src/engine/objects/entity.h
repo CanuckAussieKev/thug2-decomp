@@ -432,6 +432,11 @@ public:
     // NOT ORIGINAL (round T1TWIN) - how many times the object id 0 (the local skater) has run tick_frame unpaused: the
     // twin session's sim frames (devtools/twin.h) are the passes after one that ran it.
     [[nodiscard]] static uint32_t local_skater_frames();
+    // NOT ORIGINAL (round T1TWIN3) - asked each time the object id 0 reaches an unpaused tick_frame (counted by
+    // local_skater_frames either way): false skips the whole tick (script, update, components), as if it were paused -
+    // the twin session's start gate, so no update of the skater runs before both games are at the barrier.
+    using SkaterGate = bool (*)();
+    static void set_skater_gate(SkaterGate gate);
     // 0x0045D990: hidden or not; when that changes, each component's conceal(hide).
     void conceal(bool hide);
     // 0x0045D9E0: suspended or not; when that changes, each component's hold_off(suspend).

@@ -12,7 +12,12 @@
 // on alone, and the two meet again at the next gap they share). In an epoch the host publishes frame k's pad (the
 // port 0 control bytes as its devices left them) tagged (epoch, k) before running frame k, THUG1 takes exactly that pad
 // for its frame k, and the host doesn't run frame k until THUG1 has taken frame k - 1: the games are at most a frame
-// apart and every sim frame gets the same pad on both. Neither gives up waiting while the other is alive and in the
+// apart and every sim frame gets the same pad on both. (Round T1TWIN3) The start is a hard gate: from the pass before a
+// skater's update (it exists, isn't paused) neither game runs that update until both are at the barrier - the skater's
+// own tick is refused until its side has been let through (GameEntity's skater gate / THUG1's object update hook), so
+// frame 0 is the spawn with no velocity on both sides; no timeout while the other is alive. The pad of frame k is the
+// merge (merge_pads) of the host's devices and THUG1's own (published each pass while its window has the focus), decided
+// once, by the host, so both games get the same bytes. Neither gives up waiting while the other is alive and in the
 // epoch's level (round T1TWIN2: a 3 s timeout had let THUG1 run hundreds of frames alone); when the host closes
 // (Side::ended) THUG1 closes too. Outside sim frames (menus, pauses) THUG1 gets the host's latest
 // pad as it is (real time), unless its own window has the focus.
@@ -24,7 +29,14 @@
 namespace devtools::twin {
 
 constexpr uint32_t kMagic = 0x4E495754; // "TWIN"
-constexpr uint32_t kVersion = 2; // (2: Side::skater, the shots - round T1TWIN2)
+// (3: Side::input / input_seq - THUG1's own pad, merged into the frames' pads - and Side::gate, round T1TWIN3)
+#define TWIN_CHANNEL_VERSION 3
+constexpr uint32_t kVersion = TWIN_CHANNEL_VERSION; // (2: Side::skater, the shots - round T1TWIN2)
+// Stamped into both programs' files (the host's exe, the recorder's DLL) so tools/game/twin.ts can compare them before
+// it starts either: the text THUG-TWIN-CHANNEL-VERSION=<n>; (each program logs it, which keeps it linked in).
+#define TWIN_STAMP_STR2(x) #x
+#define TWIN_STAMP_STR(x) TWIN_STAMP_STR2(x)
+inline constexpr const char* kVersionStamp = "THUG-TWIN-CHANNEL-VERSION=" TWIN_STAMP_STR(TWIN_CHANNEL_VERSION) ";";
 constexpr uint32_t kRingFrames = 1U << 15; // ~9 minutes of frames at 60 a second
 constexpr uint32_t kPadBytes = 24;         // the port's control bytes 0..20 (sio's PS2 format), then kShotByte
 // Pad::data[kShotByte]: not 0 - both games take a picture of this frame (the reason, kShot*). The host sets it before
@@ -69,7 +81,42 @@ struct Side {
     uint32_t skater_frame;
     std::array<uint32_t, 3> skater;
     uint32_t ended;       // 1: it is closing (the other then stops its sim frames too: THUG1 closes with the host)
+    // (version 3) this side's own devices' pad as the last pass read it (the control bytes, the port's format - bytes 2 / 3
+    // a bit clear while down), `input_active` 1 while its devices are in use (THUG1: its window has the focus), input_seq
+    // moved on with each read: the host merges it into the next frame's pad (merge_pads)
+    uint32_t input_active;
+    uint32_t input_seq;
+    std::array<uint8_t, kPadBytes> input;
+    uint32_t gate;        // 1 while it holds its skater at the start gate (loaded, waiting for the other)
 };
+
+// The frame's pad from two sides' devices (both in the port's format: bytes 2 / 3 the buttons, a bit clear while down;
+// 4 / 5 the right stick, 6 / 7 the left, 0x80 the centre; 8..19 the pressures; 20 the extra buttons, a bit set while
+// down): buttons pressed on either, each stick from the side that holds it further off the centre (its two axes
+// together), pressures the larger, the header (0 / 1) the first's. Pure: decided once a frame, by the host.
+inline std::array<uint8_t, kPadBytes> merge_pads(const std::array<uint8_t, kPadBytes>& first,
+                                                 const std::array<uint8_t, kPadBytes>& second)
+{
+    std::array<uint8_t, kPadBytes> out = first;
+    out[2] = static_cast<uint8_t>(first[2] & second[2]);
+    out[3] = static_cast<uint8_t>(first[3] & second[3]);
+    const auto deflection = [](uint8_t x, uint8_t y) {
+        const int dx = static_cast<int>(x) - 0x80;
+        const int dy = static_cast<int>(y) - 0x80;
+        return (dx * dx) + (dy * dy);
+    };
+    for (size_t stick = 4; stick <= 6; stick += 2) {
+        if (deflection(second[stick], second[stick + 1]) > deflection(first[stick], first[stick + 1])) {
+            out[stick] = second[stick];
+            out[stick + 1] = second[stick + 1];
+        }
+    }
+    for (size_t i = 8; i <= 19; ++i) {
+        out[i] = first[i] > second[i] ? first[i] : second[i];
+    }
+    out[20] = static_cast<uint8_t>(first[20] | second[20]);
+    return out;
+}
 
 struct Shared {
     uint32_t magic;

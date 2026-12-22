@@ -44,7 +44,7 @@ import { ensureWorkspaceMuted, isWorkspace, setIniValue } from "./workspace_ini.
 const USAGE = `usage: twin.ts [--game GAME] [--thug1 COPY] [--thug1-source FOLDER] [--level LEVEL] [--thug1-level LOAD]
   [--career] [--session NAME] [--seed N] [--rng keyed|frame|epoch|off] [--calls LIST] [--record FILE] [--replay FILE]
   [--monitor N] [--size WxH] [--no-layout] [--shots FOLDER] [--shot-seconds S] [--shot-distance D] [--no-shots]
-  [--thug1-sound] [--recorder FOLDER] [--skater NAME] [--skater-career ID] [--thug2-skater]
+  [--thug1-sound] [--thug1-twin-ini k=v,k=v] [--recorder FOLDER] [--skater NAME] [--skater-career ID] [--thug2-skater]
 
 Start the original THUG1 and our game side by side, one pad for both, each writing a trace.`;
 
@@ -63,6 +63,7 @@ export function twinIni(o: {
     windowBehind?: boolean;
     shots?: string;
     skater?: string;
+    twinExtra?: string[]; // (key=value lines for [twin]: the proof's test options - test_load_delay_ms, fake_input_from / _to)
 }): string {
     return [
         "; written by tools/game/twin.ts - the twin session's THUG1 side (tools/physrec/README.md)",
@@ -86,6 +87,7 @@ export function twinIni(o: {
         ...(o.windowBehind ? ["window_behind=1"] : []),
         ...(o.shots ? [`shots=${o.shots}`] : []),
         "end_with_host=1",
+        ...(o.twinExtra ?? []),
         "",
     ].join("\r\n");
 }
@@ -96,6 +98,33 @@ export function ourLevelArgs(level: string, one: { career: string; skater: strin
     return one === null
         ? ["-level", level]
         : ["-twin-level", level, "-twin-career", one.career, "-twin-skater", one.skater];
+}
+
+// --- the channel's version (round T1TWIN3) ---
+// Both programs carry the text THUG-TWIN-CHANNEL-VERSION=<n>; (src/devtools/twin_channel.h kVersionStamp): our game's
+// exe and the recorder's DLL. A pair that disagrees would run with no twin at all (the game logs "another version" and
+// is off), so the launcher compares them first. A file with no stamp is older than the stamps (version 2 or less).
+export function channelVersionOf(bytes: Buffer): number | null {
+    const at = bytes.indexOf("THUG-TWIN-CHANNEL-VERSION=", 0, "latin1");
+    if (at < 0) return null;
+    const match = /^THUG-TWIN-CHANNEL-VERSION=(\d+);/.exec(bytes.subarray(at, at + 40).toString("latin1"));
+    return match ? Number(match[1]) : null;
+}
+// The refusal's text, or null when the two agree.
+export function channelMismatch(
+    game: { name: string; version: number | null },
+    recorder: { name: string; version: number | null },
+): string | null {
+    if (game.version !== null && game.version === recorder.version) return null;
+    const show = (v: number | null) =>
+        v === null ? "no version stamp (older than the stamps)" : `channel version ${v}`;
+    return (
+        `the twin's two halves don't match: ${game.name} has ${show(game.version)}, ${recorder.name} has ${show(recorder.version)}. ` +
+        (game.version === null || (recorder.version !== null && game.version < recorder.version)
+            ? "Install a newer game build (the one that has the twin's current channel)."
+            : "Rebuild and install the recorder: tools\\physrec\\build_recorder.cmd, then --recorder <its out folder>.") +
+        " Nothing was started."
+    );
 }
 
 // --- the side-by-side layout ---
@@ -236,6 +265,7 @@ function main(): number {
             skater: { type: "string", default: "hawk" },
             "skater-career": { type: "string", default: "thug1" },
             "thug2-skater": { type: "boolean" },
+            "thug1-twin-ini": { type: "string" },
         },
     });
     const size = values.size === undefined ? null : /^(\d+)x(\d+)$/.exec(values.size);
@@ -249,6 +279,15 @@ function main(): number {
     const game = resolveGameFolder(values.game);
     const found = launchExeOrError(values.game, game);
     if ("error" in found) exitWith(found.error);
+    // (round T1TWIN3: the recorder DLL and our exe must speak one channel version - checked before anything starts)
+    const mismatch = channelMismatch(
+        { name: "our game", version: channelVersionOf(fs.readFileSync(found.exe)) },
+        {
+            name: "the recorder DLL",
+            version: channelVersionOf(fs.readFileSync(path.join(recorder, "physrec_hook.dll"))),
+        },
+    );
+    if (mismatch) exitWith(mismatch);
     const thug1 = path.resolve(values.thug1);
     const source = path.resolve(values["thug1-source"]);
     if (thug1.toLowerCase() === source.toLowerCase()) exitWith("--thug1 must be a copy, not THUG1's own folder");
@@ -308,6 +347,7 @@ function main(): number {
             windowBehind: workspace,
             shots,
             ...(values["thug2-skater"] ? {} : { skater: values.skater }),
+            twinExtra: values["thug1-twin-ini"] ? values["thug1-twin-ini"].split(",") : [],
         }),
     );
     if (workspace && ensureWorkspaceMuted(game))
