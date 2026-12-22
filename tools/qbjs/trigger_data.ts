@@ -26,11 +26,10 @@
 // The script check proves both against the game (docs/script-check.md "Trigger data": each module's declarations made
 // from its QB in the game and read from its .json - the same).
 
-import { runInThisContext } from "node:vm";
 import { CFUNC_NAMES } from "thug2-level-converter-core/level_port/thug2_cfuncs.ts";
 import { NAMED_MEMBERS, TABLE_MEMBERS } from "thug2-level-converter-core/level_port/thug2_members.ts";
 import { gameRoot, type QbVersion, qbVersions } from "./game_scripts.ts";
-import { helperSource } from "./helper-sources.ts";
+import { valueHelpers } from "./helper-sources.ts";
 import type { Expr, Field, ModuleIR } from "./ir.ts";
 import { nameChecksum, type QbDataValue } from "./qb_data.ts";
 import { argumentsReader, readIR } from "./reader.ts";
@@ -411,15 +410,7 @@ type Values = {
     global(n: number, ctx: unknown): unknown;
     readChecksum(p: unknown[], n: number, ctx: unknown): { bits: number } | undefined;
 };
-let valuesHelpers: Values | undefined;
-function values(): Values {
-    if (!valuesHelpers) {
-        const holder = globalThis as unknown as { qbValues?: Values };
-        if (!holder.qbValues) runInThisContext(helperSource("values"));
-        valuesHelpers = holder.qbValues!;
-    }
-    return valuesHelpers;
-}
+const values = (): Values => valueHelpers<Values>();
 
 // A value object (values.js) as qb-data's (qb_data.ts): references resolved to their values.
 type Value = {

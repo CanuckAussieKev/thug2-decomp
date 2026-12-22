@@ -693,7 +693,7 @@ bool justify(int axis, Edge edge, Reference reference, bool local)
     const std::vector<float> moves = align_moves(spans, edge, reference);
     move_units(selection, units, core::at(axes, axis), moves);
     std::array<char, kReportTextSize> text{};
-    text::format_to(text, "Aligned %d pieces: %s on %s (%s, %s)", static_cast<int>(units.size()), edge_name(edge),
+    text::format_to(text, "Aligned %s: %s on %s (%s, %s)", level_editor::counted(static_cast<std::size_t>(units.size()), "piece", "pieces").c_str(), edge_name(edge),
                     get_axis_name(axis), local ? "local" : "world",
                     reference == Reference::kFirst ? "the first" : "the bounds");
     hud::get_message(text.data(), hud::kShortMessageSeconds);
@@ -725,7 +725,7 @@ bool distribute(int axis, bool gaps, bool local)
     }
     move_units(selection, units, core::at(axes, axis), distribute_moves(spans, gaps));
     std::array<char, kReportTextSize> text{};
-    text::format_to(text, "Distributed %d pieces along %s (%s)", static_cast<int>(units.size()), get_axis_name(axis),
+    text::format_to(text, "Distributed %s along %s (%s)", level_editor::counted(static_cast<std::size_t>(units.size()), "piece", "pieces").c_str(), get_axis_name(axis),
                     gaps ? "equal gaps" : "evenly spaced centres");
     hud::get_message(text.data(), hud::kShortMessageSeconds);
     adjust::ActStep action;
@@ -901,7 +901,7 @@ bool replace_objects(const edit::Selected& selection, uint32_t source)
         edit::choose_one({.kind = edit::Kind::kObject, .ids = made});
     }
     std::array<char, kMessageTextSize> text{};
-    text::format_to(text, "Replaced %d copies; %d level objects re-modelled", static_cast<int>(made.size()), swaps);
+    text::format_to(text, "Replaced %s; %s re-modelled", level_editor::counted(static_cast<std::size_t>(made.size()), "copy", "copies").c_str(), level_editor::counted(static_cast<std::size_t>(swaps), "level object", "level objects").c_str());
     hud::get_message(text.data(), hud::kMessageSeconds);
     get_log("level editor: replace with %s: %d copies made again, %d model swaps", object_edit::caption(source).c_str(),
             static_cast<int>(made.size()), swaps);
@@ -1178,7 +1178,7 @@ bool edge_click(maths::Vec2 at)
     const input::KeyState keys = input::keys();
     const bool more = (core::at(keys, SDL_SCANCODE_LSHIFT) != 0U) || (core::at(keys, SDL_SCANCODE_RSHIFT) != 0U);
     std::array<char, kReportTextSize> text{};
-    text::format_to(text, "Rail added: %d points, %.0f long", static_cast<int>(run.points.size()), run.length);
+    text::format_to(text, "Rail added: %s, %.0f long", level_editor::counted(static_cast<std::size_t>(run.points.size()), "point", "points").c_str(), run.length);
     // (Shift: the piece stays selected for the next edge; else the rail's first point is selected)
     edit::chain_changed(&before, more ? 0 : select, text.data());
     if (more) {

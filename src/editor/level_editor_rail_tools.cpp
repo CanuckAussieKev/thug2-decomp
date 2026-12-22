@@ -2,6 +2,7 @@
 // See level_editor_rail_tools.h; Auto Rails is level_editor_auto_rails.cpp.
 
 #include "editor/level_editor_rail_tools.h"
+#include "editor/level_editor_counted.h"
 
 #include <SDL3/SDL_scancode.h>
 
@@ -592,8 +593,8 @@ void create_from_edges()
         return;
     }
     std::array<char, kTextSize> text{};
-    text::format_to(text, "Rail on Level Edges: %d rail%s, %d points%s", made.rails, made.rails == 1 ? "" : "s",
-                    made.points, made.joined > 0 ? ", joined to nearby rails" : "");
+    text::format_to(text, "Rail on Level Edges: %s, %s%s", level_editor::counted(static_cast<std::size_t>(made.rails), "rail", "rails").c_str(),
+                    level_editor::counted(static_cast<std::size_t>(made.points), "point", "points").c_str(), made.joined > 0 ? ", joined to nearby rails" : "");
     edit::chain_changed(&before, made.first, text.data());
     get_log("level editor: rail from edges - %d edges, %d rails, %d points, %d ends joined (%s)",
             static_cast<int>(tool.picked.size()), made.rails, made.points, made.joined,

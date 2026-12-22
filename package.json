@@ -17,8 +17,8 @@
     "zfight-raster": "node tools/pipeline/run.ts level_port/zfight_raster.ts"
   },
   "dependencies": {
-    "thug2-level-converter-core": "git+https://git@github.com/CanuckAussieKev/thug2-level-converter-core.git#bf8ef3472f65edccb25680fdd6fd0373a7cf0149",
-    "thug2-thugpro-compat": "git+https://git@github.com/CanuckAussieKev/thug2-thugpro-compat.git#df89dd582abeddbf20e75ab9283f97469e96c15f"
+    "thug2-level-converter-core": "git+https://git@github.com/CanuckAussieKev/thug2-level-converter-core.git#78e053acfe10e1f70e8f34a1b85fe05d1b2088ce",
+    "thug2-thugpro-compat": "git+https://git@github.com/CanuckAussieKev/thug2-thugpro-compat.git#e0a097acb957e48fb00873227733591589d88be5"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",

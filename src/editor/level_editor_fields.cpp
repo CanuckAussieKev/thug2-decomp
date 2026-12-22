@@ -647,6 +647,11 @@ uint32_t key_terrain()
     static const uint32_t kK = hash_of_name("TerrainType");
     return kK;
 }
+uint32_t key_no_skater_shadow()
+{
+    static const uint32_t kK = hash_of_name("ed_no_skater_shadow");
+    return kK;
+}
 uint32_t key_restart_types()
 {
     static const uint32_t kK = hash_of_name("restart_types");
@@ -675,6 +680,10 @@ When when_applied(nodes::Family family, uint32_t key, const char** note)
     }
     if (key == key_restart_types() && family == nodes::Family::kSpawn) {
         *out = "Live";
+        return When::kLive;
+    }
+    if (key == key_no_skater_shadow()) {
+        *out = "Live"; // (level_editor_lighting.h: put on the piece's meshes at once)
         return When::kLive;
     }
     *out = "Applies on level reload";

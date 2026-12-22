@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's tool strip and status bar (ours). See level_editor_ui_strip.h. Only ImGui's own API.
 
 #include "editor/level_editor_ui_strip.h"
+#include "editor/level_editor_counted.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -571,7 +572,7 @@ void draw_item(ItemId id, const State& state, float scale, Output* out)
         ImGui::PopStyleColor(colours);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
             const std::string keys = get_key_of(state, "problems");
-            gui::tooltip("%d errors, %d warnings%s%s%s", state.errors, state.warnings, keys.empty() ? "" : "  (",
+            gui::tooltip("%s, %s%s%s%s", level_editor::counted(static_cast<std::size_t>(state.errors), "error", "errors").c_str(), level_editor::counted(static_cast<std::size_t>(state.warnings), "warning", "warnings").c_str(), keys.empty() ? "" : "  (",
                          keys.c_str(), keys.empty() ? "" : ")");
         }
         get_note("Problems");

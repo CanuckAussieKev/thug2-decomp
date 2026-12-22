@@ -397,6 +397,15 @@ void get_restore(UndoStep& step)
             }
             break;
         }
+        // (a scenery piece's - its node named after its sector, level_editor_lighting.h: the piece kept selected, or
+        // selected as a click on it would)
+        OrientedBox piece{};
+        if (node != 0U && scenery::cuboid(node, &piece)) {
+            if (!scenery::get_selected(node)) {
+                scenery::select_group(node);
+            }
+            break;
+        }
         const int index = (node != 0U) ? nodes::get_find(node) : -1;
         if (index >= 0 && picked_set().node_name_ != node) {
             select_node_only(index);

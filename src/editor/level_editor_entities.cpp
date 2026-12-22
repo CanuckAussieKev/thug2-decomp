@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's entities (ours). See level_editor_entities.h.
 
 #include "editor/level_editor_entities.h"
+#include "editor/level_editor_counted.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1477,7 +1478,7 @@ Placed get_place(int index, V3 at, float yaw)
         }
     }
     std::array<char, kPreviewTextSize> text{};
-    text::format_to(text, "Placed a bouncy set: %u objects", static_cast<unsigned>(placed.copies.size()));
+    text::format_to(text, "Placed a bouncy set: %s", level_editor::counted(static_cast<std::size_t>(placed.copies.size()), "object", "objects").c_str());
     placed.message = text.data();
     return placed;
 }

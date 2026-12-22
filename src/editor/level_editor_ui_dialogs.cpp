@@ -2,6 +2,7 @@
 // level_editor_ui.h.
 
 #include "editor/level_editor_arrange.h"
+#include "editor/level_editor_counted.h"
 #include "editor/level_editor_ui.h"
 #include <algorithm>
 #include <cstddef>
@@ -86,8 +87,8 @@ void status_bar(const ShapeMesh& model)
     // Right: unsaved, the changes, the camera (elided before the hints are crowded out).
     std::array<char, kStatusRightSize> right{};
     const std::string view = view_cam::get_standing(); // (an ortho view, orbiting - level_editor_camera.h)
-    text::format_to(right, "%s%d changes  \xC2\xB7  %d moved  \xC2\xB7  %.0f, %.0f, %.0f  \xC2\xB7  speed %.0f%s%s",
-                    model.unsaved ? "Unsaved  \xC2\xB7  " : "", model.changes, model.moved, model.camera.x,
+    text::format_to(right, "%s%s  \xC2\xB7  %d moved  \xC2\xB7  %.0f, %.0f, %.0f  \xC2\xB7  speed %.0f%s%s",
+                    model.unsaved ? "Unsaved  \xC2\xB7  " : "", level_editor::counted(static_cast<std::size_t>(model.changes), "change", "changes").c_str(), model.moved, model.camera.x,
                     model.camera.y, model.camera.z, model.speed, view.empty() ? "" : "  \xC2\xB7  ", view.c_str());
     const ui_layout::Rect2& bar = input_routing().layout_.status;
     const float pad_x = 8.0F * imgui_setup().scale_;

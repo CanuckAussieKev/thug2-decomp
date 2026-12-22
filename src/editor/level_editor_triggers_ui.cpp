@@ -16,6 +16,7 @@
 #include <array>
 
 #include "editor/level_editor_cameras.h"
+#include "editor/level_editor_counted.h"
 #include "editor/level_editor_node_create.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_presets.h"
@@ -289,8 +290,8 @@ void level_trigger_details(const LevelTrigger& level_trigger)
 {
     gui::text_colored(get_colour(level_trigger.off ? kDisabledColour : kind_colour(level_trigger.kind)), "%s",
                       describe_level_trigger(level_trigger).c_str());
-    gui::text_disabled("Level trigger %s: %d trigger faces%s", nodes::caption(level_trigger.sector).c_str(),
-                       level_trigger.face_count_, level_trigger.has_node_ ? "" : " (no node)");
+    gui::text_disabled("Level trigger %s: %s%s", nodes::caption(level_trigger.sector).c_str(),
+                       level_editor::counted(static_cast<std::size_t>(level_trigger.face_count_), "trigger face", "trigger faces").c_str(), level_trigger.has_node_ ? "" : " (no node)");
     gui::text_disabled("TriggerScript: %s",
                        (level_trigger.script != 0U) ? nodes::caption(level_trigger.script).c_str() : "(none)");
     gui::text_disabled("Box (%.0f, %.0f, %.0f) .. (%.0f, %.0f, %.0f)", level_trigger.min.x, level_trigger.min.y,

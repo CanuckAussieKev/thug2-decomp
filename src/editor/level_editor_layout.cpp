@@ -3,6 +3,7 @@
 // a layout is written and read back) is level_editor_layout_text.cpp.
 
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_counted.h"
 #include "editor/level_editor_props.h"
 #include <windows.h>
 #include <algorithm>
@@ -721,13 +722,12 @@ bool store_away(std::string* message)
     std::array<char, kRefusalTextSize> text{};
     text::format_to(
         text,
-        "Saved: %u pieces, %u copies, %u rail points, %u objects, %u object copies, %u nodes, %u added, %u hidden, "
-        "%u triggers",
-        static_cast<unsigned>(file.sectors.size()), static_cast<unsigned>(file.clones.size()),
-        static_cast<unsigned>(file.rails.size()), static_cast<unsigned>(file.objects.size()),
-        static_cast<unsigned>(file.copies.size()), static_cast<unsigned>(file.nodes.size()),
+        "Saved: %s, %s, %s, %s, %s, %s, %u added, %u hidden, %s",
+        level_editor::counted(static_cast<std::size_t>(file.sectors.size()), "piece", "pieces").c_str(), level_editor::counted(static_cast<std::size_t>(file.clones.size()), "copy", "copies").c_str(),
+        level_editor::counted(static_cast<std::size_t>(file.rails.size()), "rail point", "rail points").c_str(), level_editor::counted(static_cast<std::size_t>(file.objects.size()), "object", "objects").c_str(),
+        level_editor::counted(static_cast<std::size_t>(file.copies.size()), "object copy", "object copies").c_str(), level_editor::counted(static_cast<std::size_t>(file.nodes.size()), "node", "nodes").c_str(),
         static_cast<unsigned>(file.added.size()), static_cast<unsigned>(file.hidden.size()),
-        static_cast<unsigned>(file.triggers.size()));
+        level_editor::counted(static_cast<std::size_t>(file.triggers.size()), "trigger", "triggers").c_str());
     *message = text.data();
     get_log("level editor: %s - %s", text.data(), path.c_str());
     // (saved: the autosave's changes are in the layout now, or the user chose these over them)

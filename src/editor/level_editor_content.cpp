@@ -9,6 +9,7 @@
 // size follows the surface under the cursor, Esc cancels (Unreal's drag-and-drop placement); Ctrl+F the search box.
 
 #include "editor/level_editor_content.h"
+#include "editor/level_editor_counted.h"
 
 #include <windows.h>
 
@@ -630,9 +631,9 @@ void tooltip(const Piece& piece)
     ImGui::TextUnformatted(piece.name.c_str());
     ui::internal::get_muted(text::format("From %s", piece.level.c_str()).c_str());
     gui::text("%.0f x %.0f x %.0f", piece.max.x - piece.min.x, piece.max.y - piece.min.y, piece.max.z - piece.min.z);
-    gui::text("%d triangles, %d textures", piece.triangles, piece.textures);
+    gui::text("%s, %s", level_editor::counted(static_cast<std::size_t>(piece.triangles), "triangle", "triangles").c_str(), level_editor::counted(static_cast<std::size_t>(piece.textures), "texture", "textures").c_str());
     if (piece.rails > 0) {
-        gui::text("%d rail points", piece.rails);
+        gui::text("%s", level_editor::counted(static_cast<std::size_t>(piece.rails), "rail point", "rail points").c_str());
     } else {
         ImGui::TextUnformatted("No rails");
     }
@@ -949,8 +950,8 @@ void preview_window(float scale)
             ImGui::Image(static_cast<ImTextureID>(picture->texture), ImVec2(side, side), ImVec2(0, picture->bottom_up ? 1.0F : 0.0F),
                          ImVec2(1, picture->bottom_up ? 0.0F : 1.0F));
         }
-        gui::text("%.0f x %.0f x %.0f, %d triangles, %d textures, %d rail points", piece->max.x - piece->min.x,
-                  piece->max.y - piece->min.y, piece->max.z - piece->min.z, piece->triangles, piece->textures, piece->rails);
+        gui::text("%.0f x %.0f x %.0f, %s, %s, %s", piece->max.x - piece->min.x,
+                  piece->max.y - piece->min.y, piece->max.z - piece->min.z, level_editor::counted(static_cast<std::size_t>(piece->triangles), "triangle", "triangles").c_str(), level_editor::counted(static_cast<std::size_t>(piece->textures), "texture", "textures").c_str(), level_editor::counted(static_cast<std::size_t>(piece->rails), "rail point", "rail points").c_str());
         if (ImGui::Button("Place at Cursor")) {
             content.place_asked = Drop{.piece = *piece};
         }
@@ -1523,9 +1524,9 @@ void panel(const ui::ShapeMesh& model, float scale)
         if (!content.status.empty()) {
             ui::internal::get_muted(content.status.c_str());
         } else {
-            ui::internal::get_muted(text::format("%d pieces in %d levels, %d prop packs - drag a piece into the Scene to place it",
-                                                 static_cast<int>(content.pieces.size()), static_cast<int>(content.levels.size()),
-                                                 static_cast<int>(content.packs.size()))
+            ui::internal::get_muted(text::format("%s in %s, %s - drag a piece into the Scene to place it",
+                                                 level_editor::counted(static_cast<std::size_t>(content.pieces.size()), "piece", "pieces").c_str(), level_editor::counted(static_cast<std::size_t>(content.levels.size()), "level", "levels").c_str(),
+                                                 level_editor::counted(static_cast<std::size_t>(content.packs.size()), "prop pack", "prop packs").c_str())
                                         .c_str());
         }
         ImGui::PopFont();

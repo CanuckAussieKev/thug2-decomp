@@ -40,11 +40,7 @@ uint32_t key_light_group()
     static const uint32_t kKey = fields::hash_of_name("LightGroup");
     return kKey;
 }
-uint32_t key_no_shadow()
-{
-    static const uint32_t kKey = fields::hash_of_name(kNoShadowName);
-    return kKey;
-}
+uint32_t key_no_shadow() { return fields::key_no_skater_shadow(); }
 bool is_piece_class(uint32_t cls)
 {
     static const uint32_t kGeometry = fields::hash_of_name("LevelGeometry");

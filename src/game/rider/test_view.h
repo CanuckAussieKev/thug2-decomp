@@ -4,6 +4,8 @@
 #include <optional>
 #include <string>
 
+#include "base/core/api.h"
+
 namespace gfx {
 class ViewCam;
 }
@@ -72,7 +74,9 @@ struct CameraPose {
 // The local skater to `position` standing; `out_position` where it ended (after the ground snap). "" or why not.
 // `on_board`: on its board instead (the custom restart's skating form - still, no momentum; a test that skates on from
 // there: automation's `teleport ... board`).
-std::string jump_to(Vec3 position, bool has_heading, float heading_degrees, Vec3* out_position, bool on_board = false);
+// (the level editor's Play from Here puts the skater down with it - level_editor.cpp)
+THUG2_API std::string jump_to(Vec3 position, bool has_heading, float heading_degrees, Vec3* out_position,
+                                  bool on_board = false);
 bool lock_camera(const CameraHold& hold);
 void unlock_camera();
 bool camera_locked();

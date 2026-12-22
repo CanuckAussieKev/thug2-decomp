@@ -65,14 +65,6 @@ void refresh_changes();
 void go_to(const ChangeRow& row);
 void revert(const ChangeRow& row);
 
-// The model's few settings the search's toggles show (the UI notes them each frame).
-struct Settings {
-    bool snap_always_ = false, carry = true, collision = false;
-    uint32_t pick_filter_ = 0;
-    bool can_undo_ = false, can_redo_ = false;
-};
-void note_settings(const Settings& settings);
-const Settings& settings_now();
 
 // --- the UI side (level_editor_ux3_ui.cpp) ---------------------------------------------------------------------------
 
