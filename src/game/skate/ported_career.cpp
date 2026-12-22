@@ -2647,6 +2647,56 @@ bool cfunc_get_flag(script::Struct* params, script::Context /*context*/)
     return state().career != 0U && flag != 0U && state().flags->fetch_int_value(flag, &value, 0) && value != 0;
 }
 
+namespace {
+// (round T1BRING) THUG1's level flags: SetFlag / UnsetFlag / GetFlag flag=<n> - one bit of the level being played (THUG1's
+// level flag words: 256 bits each level; its ResetLevelFlags clears the first 64 as each level loads). THUG2's commands
+// of those names read the level number of THUG2's own career, which a ported level hasn't. The career keeps each as an
+// entry of its flags - saved with the next write of its file, not at every change: a script sets some by every trick.
+// level= asks for another level's flag by its number, as THUG2's own GetFlag / UnSetFlag do.
+constexpr int kLevelFlagBits = 256;
+
+bool level_flag_param(script::Struct* params, uint32_t* name)
+{
+    int flag = 0;
+    if (state().career == 0U || !params->fetch_int_value(kFlag, &flag, 0) || flag < 0 || flag >= kLevelFlagBits) {
+        return false;
+    }
+    int level = -1;
+    static const uint32_t kLevelParam = name_hash("level");
+    params->fetch_int_value(kLevelParam, &level, 0);
+    const uint32_t where = level >= 0 ? static_cast<uint32_t>(level) : modules::Skate::sole()->pending_level();
+    *name = name_hash(text::format("level_flag:%08x:%d", where, flag).c_str());
+    return true;
+}
+} // namespace
+
+bool cfunc_set_level_flag(script::Struct* params, script::Context /*context*/)
+{
+    uint32_t name = 0;
+    if (!level_flag_param(params, &name)) {
+        return false;
+    }
+    state().flags->put_int(checksums::Name{name}, 1);
+    return true;
+}
+
+bool cfunc_unset_level_flag(script::Struct* params, script::Context /*context*/)
+{
+    uint32_t name = 0;
+    if (!level_flag_param(params, &name)) {
+        return false;
+    }
+    state().flags->erase_module(name);
+    return true;
+}
+
+bool cfunc_get_level_flag(script::Struct* params, script::Context /*context*/)
+{
+    uint32_t name = 0;
+    int value = 0;
+    return level_flag_param(params, &name) && state().flags->fetch_int_value(name, &value, 0) && value != 0;
+}
+
 bool cfunc_reset(script::Struct* params, script::Context /*context*/)
 {
     const uint32_t career = career_param(params);
@@ -4196,6 +4246,9 @@ void register_script_functions()
         {.name = "PortedCareer_SetFlag", .function = &cfunc_set_flag},
         {.name = "PortedCareer_UnSetFlag", .function = &cfunc_unset_flag},
         {.name = "PortedCareer_GetFlag", .function = &cfunc_get_flag},
+        {.name = "PortedCareer_SetLevelFlag", .function = &cfunc_set_level_flag}, // (round T1BRING)
+        {.name = "PortedCareer_UnSetLevelFlag", .function = &cfunc_unset_level_flag},
+        {.name = "PortedCareer_GetLevelFlag", .function = &cfunc_get_level_flag},
         {.name = "PortedCareer_Reset", .function = &cfunc_reset},
         {.name = "PortedCareer_AddNodes", .function = &cfunc_add_nodes},
         {.name = "PortedCareer_HasSave", .function = &cfunc_has_save},

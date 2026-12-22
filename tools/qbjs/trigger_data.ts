@@ -191,6 +191,9 @@ export const ADDED_C_FUNCTIONS = [
     "PortedCareer_ResetLevelGoals",
     "PortedCareer_Save",
     "PortedCareer_SetFlag",
+    "PortedCareer_SetLevelFlag", // (round T1BRING)
+    "PortedCareer_UnSetLevelFlag",
+    "PortedCareer_GetLevelFlag",
     "PortedCareer_UnSetFlag",
     "PortedCareer_UnloadTexture",
     "PortedCareer_ViewGoalsLists",
