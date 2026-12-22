@@ -181,3 +181,59 @@ test("the .ts of a module with data: its scripts and its globals' script values 
     assert.match(ts, /scriptValue\("Parts#1", code\(function\* \(p\) \{/);
     assert.match(ts, /scriptValue\("Parts#2", code\(/);
 });
+
+// `(expression)` values (THUG1's physics.qb: Physics_Wallplant_Duration = (0.16 * 1000)): computed as the game's
+// evaluator computes them when it loads the file - the data's value the same bits as the TypeScript's.
+const bin = (op: number, left: Expr, right: Expr): Expr => ({ kind: "binary", ...at, op, left, right });
+const paren = (value: Expr): Expr => ({ kind: "expressionResult", ...at, value });
+const param = (name: string): Expr => ({ kind: "parameter", ...at, name: nameChecksum(name), mode: "value" });
+const MUL = 0x0d,
+    ADD = 0x0b,
+    SUB = 0x0a,
+    DIV = 0x0c;
+const expressions = module([
+    ["a", paren(bin(MUL, flt(bits(0.16)), int(1000)))],
+    [
+        "b",
+        struct(
+            fld("Name", paren(bin(MUL, flt(bits(0.3)), int(1000)))),
+            fld("Class", paren(bin(MUL, int(0), int(1000)))),
+            // (1 + 2 * 3 - 8 / 4: the reader's grouping, * and / above + and -)
+            fld("Pos", paren(bin(SUB, bin(ADD, int(1), bin(MUL, int(2), int(3))), bin(DIV, int(8), int(4))))),
+            fld("Links", paren(bin(DIV, int(1), int(0)))), // (a fault: no value, no member)
+            fld("Odd", paren(paren(bin(ADD, flt(bits(0.1)), flt(bits(0.2)))))),
+        ),
+    ],
+    ["Plain", arr(paren(bin(MUL, flt(bits(1.5)), int(2))), flt(bits(0.5)))],
+]);
+
+test("an expression's value: the game's evaluator's result, the same as the TypeScript's", () => {
+    const globals = new Map(moduleGlobals(expressions));
+    assert.deepEqual(globals.get(nameChecksum("a")), { type: 2, bits: 0x43200000 }); // 160.0
+    const b = globals.get(nameChecksum("b"))!;
+    assert.equal(b.type, 10);
+    assert.deepEqual(member(b, "Name"), { type: 2, bits: bits(300) });
+    assert.deepEqual(member(b, "Class"), { type: 1, bits: 0 });
+    assert.deepEqual(member(b, "Pos"), { type: 1, bits: 5 });
+    assert.equal(member(b, "Links"), undefined);
+    assert.deepEqual(member(b, "Odd"), { type: 2, bits: bits(Math.fround(Math.fround(0.1) + Math.fround(0.2))) });
+    assert.deepEqual(globals.get(nameChecksum("Plain")), {
+        type: 12,
+        elementType: 2,
+        elements: [
+            { type: 2, bits: bits(3) },
+            { type: 2, bits: bits(0.5) },
+        ],
+    });
+    const checked = checkModule(expressions, true, {});
+    assert.deepEqual(checked.different, []);
+    assert.equal(checked.globals, 3);
+    // (<x>: a global has no parameters - no value, no member)
+    const none = new Map(moduleGlobals(module([["b", struct(fld("Foo", paren(param("a"))), fld("a", int(1)))]])));
+    assert.deepEqual(none.get(nameChecksum("b")), { type: 10, members: [[nameChecksum("a"), { type: 1, bits: 1 }]] });
+});
+
+test("an expression whose value the file alone doesn't give is refused", () => {
+    const global: Expr = { kind: "global", ...at, name: nameChecksum("a") };
+    assert.throws(() => moduleGlobals(module([["b", paren(bin(MUL, global, int(2)))]])), /a global in an expression/);
+});

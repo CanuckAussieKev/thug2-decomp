@@ -260,7 +260,7 @@ void strip_outside(DayLight* light)
 
 bool same_light(const DayLight& a, const DayLight& b)
 {
-    return a.on == b.on && a.hours == b.hours && a.sun == b.sun && a.moon == b.moon && a.light == b.light &&
+    return a.on == b.on && a.own_time == b.own_time && a.hours == b.hours && a.sun == b.sun && a.moon == b.moon && a.light == b.light &&
            a.native == b.native && a.moonlit == b.moonlit && a.direct == b.direct && a.direct_tint == b.direct_tint &&
            a.light_colour == b.light_colour && a.light_radius == b.light_radius && a.bounce == b.bounce &&
            a.sky == b.sky && a.shadow == b.shadow && a.lamps == b.lamps && a.stars == b.stars &&
@@ -483,6 +483,20 @@ SkyPlace heading_of(const DayVec& toward)
     double heading = across > 0.0 ? std::atan2(x, z) * kDegrees : 0.0;
     heading = heading < 0.0 ? heading + kFullTurn : heading;
     return {.elevation = std::atan2(y, across) * kDegrees, .azimuth = heading};
+}
+
+NativeInputs native_inputs(const OwnSunFacts& facts, TodState state)
+{
+    NativeInputs in{.state = state, .north_set = facts.north_set, .north_heading = facts.north_heading};
+    if (facts.file_sun) {
+        in.sun = facts.file_toward;
+        in.have_sun = true;
+        in.from_bake = true;
+    } else if (facts.game_sun) {
+        in.sun = facts.game_toward;
+        in.have_sun = true;
+    }
+    return in;
 }
 
 NativeDay fit_native_day(const NativeInputs& in)

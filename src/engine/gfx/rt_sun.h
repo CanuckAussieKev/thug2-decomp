@@ -109,14 +109,20 @@ struct SunInputs {
     bool baked_found = false;
     Vec3 baked_toward{};
     SunRelight relight;
-    bool clock_set = false; // (added by the time of day) the clock lights the level (rt_daylight.h DayLight::on)
+    bool clock_set = false; // (added by the time of day) the frame has a lighting state (rt_daylight.h DayLight::on)
     Vec3 clock_toward{};    // its light: the sun, the moon at night
+    // (round LD4b; round ONESUN: a fact of the inputs, decided by resolve_scene_sun with the rest) the level's light file
+    // seals its interior (`"outside": "none"`, rt_daylight.h outside_none): no sun of any origin
+    bool outside_none = false;
 };
 // The scene's sun (serial left 0): the override; with no baked sun fitted yet kWaiting (kFixed doesn't wait); a bake
 // that shows no sun kNone (kFixed lights anyway); kLevel the baked sun; kFixed its own.
-// (added by the time of day) kClock - the clock's light - before kLevel wherever the level is relit; not relit yet, the
+// (added by the time of day) kClock - the lighting state's light (rt_daylight.h DayLight::light: the clock's, or the
+// level's own time's - round ONESUN: a lit level always has one, so its sun is never the file's apart from the state's) -
+// before kLevel wherever the level is relit; not relit (no light model: a check's scene, the draft tool's bake), the
 // baked sun. (round S: the game's own sun - rt_sun_source=game, rescued by per-level opt-outs - retired: the clock's
 // sun is the sun.)
+// A sealed interior (outside_none): none, whatever else is given (waiting until the level's data is read).
 // A direction that can't be normalised counts as none.
 [[nodiscard]] SceneSun resolve_scene_sun(const SunInputs& in);
 // [Graphics] rt_sun_source's text: "game", "level" (or "bake"), "x,y,z" (toward the sun) or "heading,elevation"

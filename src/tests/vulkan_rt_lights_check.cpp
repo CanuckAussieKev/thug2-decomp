@@ -726,8 +726,8 @@ void check_sources(Tally* tally)
         const float indoors = rt::lamp_on(rt::kLampAlwaysOn, 1.0F, 0.0F);
         tally->check(noon == 0.0F && night == 1.0F && std::abs(dusk - 0.5F) < 1e-4F && indoors == 1.0F &&
                          rt::lamp_on(0.0F, 1.0F, 0.25F) == 0.25F &&
-                         rt::lamp_sky_now({.on = true, .sky_light = {1.0F, 1.0F, 1.0F}}, nullptr) > 0.99F &&
-                         rt::open_sky_lamps({.on = true, .lamps = 0.25F}, nullptr) == 0.25F,
+                         rt::lamp_sky_now({.on = true, .sky_light = {1.0F, 1.0F, 1.0F}}) > 0.99F &&
+                         rt::open_sky_lamps({.on = true, .lamps = 0.25F}) == 0.25F,
                      text::format("a lamp by its own daylight: a street lamp %.2f at noon, %.2f at night, %.2f at its "
                                   "switch; indoors %.2f at noon; unknown - the open sky's rule",
                                   static_cast<double>(noon), static_cast<double>(night), static_cast<double>(dusk),
@@ -737,7 +737,7 @@ void check_sources(Tally* tally)
         const float night_sky = 1.5e-6F;
         const float pre = 65536.0F;
         const float read = rt::lamp_sky_now(
-            {.on = true, .sky_light = {night_sky * pre, night_sky * pre, night_sky * pre}, .pre_exposure = pre}, nullptr);
+            {.on = true, .sky_light = {night_sky * pre, night_sky * pre, night_sky * pre}, .pre_exposure = pre});
         tally->check(std::abs(read - night_sky) < 1e-9F && rt::lamp_on(street_switch, read, 0.0F) == 1.0F,
                      text::format("the lamps' sky now in the global unit, the pre-exposure divided out: %.3g (the "
                                   "state's %.3g), a street lamp on",
@@ -2139,12 +2139,12 @@ void run_fog_lamp(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally* ta
     namespace vk = render::vulkan;
     text::print("the lamp in the air (the level's fog lit by the light list's lamp, the box's shadow in it):\n");
     vk::set_rt_light_settings(settings_for(true, 4));
-    // (round WF: the air is lit by the light list - the frame's point light there as the lighting state switches it: the
-    // level's own lamps on, no clock)
+    // (round WF: the air is lit by the light list - the frame's point light there as the lighting state switches it: its
+    // lamps on; round ONESUN: the state's own - the emitters hold no copy of the level's own time's)
     rt::LevelEmitters lamps_on;
     lamps_on.serial = 1;
-    lamps_on.own_lamps = 1.0F;
     rt::set_level_emitters(std::move(lamps_on));
+    rt::set_day_light({.on = true, .own_time = true, .lamps = 1.0F});
     // (round FW: lamps light the air only where the light is physical - a relit world with current data; its sun none)
     rt::set_cel_world({.relit = true, .sun = {0.0F, 0.0F, 0.0F}, .toward = {0.0F, 1.0F, 0.0F}});
     vk::RtFogSettings fog;
@@ -2178,7 +2178,7 @@ void run_fog_lamp(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally* ta
         read = made && vk::read_rt_fog_image(state, {0, 0, kTargetWidth, kTargetHeight}, vk::RtFogImage::kHistory, &history);
         lamps = vk::rt_fog_lights_locked(state);
     }
-    tally->check(read && lamps.lamps.size() == 1, text::format("  the history read back, the lamps' set (%zu)", lamps.lamps.size()));
+    tally->check(read && lamps.lamps.size() == 1, text::format("  the history read back, the lamps' set (%zu; the frame's pre-exposure %g, the lamps' scale %g)", lamps.lamps.size(), static_cast<double>(rt::frame_pre_exposure()), static_cast<double>(lamps.scale)));
     if (read && lamps.lamps.size() == 1) {
         const View view = view_from(kEye);
         double shadowed_device = 0.0;
@@ -4646,12 +4646,11 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     vk::set_hdr_settings({.on = true});
     const bool hdr_before = rt::hdr_colour();
     rt::set_hdr_colour(true);
-    // (the frame's point light switched on by the lighting state: the level's own lamps on, no clock - as the fog's case)
+    // (the frame's point light switched on by the lighting state: its lamps on - as the fog's case)
     rt::LevelEmitters lamps_on;
     lamps_on.serial = 1;
-    lamps_on.own_lamps = 1.0F;
     rt::set_level_emitters(std::move(lamps_on));
-    rt::set_day_light({});
+    rt::set_day_light({.on = true, .lamps = 1.0F});
     const std::array<float, 3> up{0.0F, 1.0F, 0.0F};
     rt::set_cel_world({.relit = true, .sun = {0.0F, 0.0F, 0.0F}, .toward = up});
     const render::GpuSurfaceDesc colour{.width = kTargetWidth,
@@ -4690,7 +4689,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                              kFrontFrames));
     // the model's light at a point facing up
     rt::Emitter lamp = point_lamp(core::at(points, 0));
-    lamp.intensity *= std::clamp(rt::open_sky_lamps(rt::day_light(), rt::level_emitters().get()), 0.0F, 1.0F);
+    lamp.intensity *= std::clamp(rt::open_sky_lamps(rt::day_light()), 0.0F, 1.0F);
     const bool emitter = lamp.intensity > 0.0F;
     const rt::LampShape shape{.position = lamp.position,
                               .shape = lamp.shape,

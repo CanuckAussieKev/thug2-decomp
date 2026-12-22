@@ -7312,6 +7312,12 @@ frames after a load. Without ray tracing, with `rt_relit=0` or in a level that k
 data, or no sunlight in its bake - "Relit: the bake taken apart, offline"), nothing here runs:
 the original's own time of day (`tod_manager.h`, blended by the clock) is the look, untouched.
 
+   (Round ONESUN) The state exists in every time-of-day mode wherever ray tracing lights the level: at `tod=level`,
+   in the front end's level and while a career level runs its own day it is the same model stopped at the level's own
+   time (`rt_daylight.h light_source`, `day_clock.cpp publish_own`), so the scene's sun, the lit world's sun and sky,
+   the objects' key light, the lamps' photocells and the frame's pre-exposure are one answer there too - before, each
+   was worked out apart with the clock off (no scene sun without a light file's, a default sun for the objects alone,
+   pre-exposure 1). docs/design/lights-data.md 3.4 has the table. Without ray tracing `tod=level` publishes nothing.
 1. **One lighting state per frame** (`engine/gfx/rt_daylight.h` `DayLight`, made by the clock - `day_clock.cpp` - and
    nothing else): toward the sun or the moon, its light's colour and strength over the level's own sun's
    (`light_colour` = `direct` x `direct_tint`: the moon's 0.22 and blue at night), its softness (`light_radius`: the

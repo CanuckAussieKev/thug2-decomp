@@ -597,6 +597,20 @@ void check_scene_sun()
     in.choice = {.source = rt::SunSource::kLevel};
     in.clock_toward = {};
     expect(rt::resolve_scene_sun(in).origin == rt::SunOrigin::kLevel, "scene sun: a zero clock light ignored");
+    // (round LD4b / ONESUN) a sealed interior: no sun of any origin - the state's, the file's, a fixed one, the console's
+    in.clock_toward = east_30;
+    in.outside_none = true;
+    in.override_set = true;
+    in.override_toward = up_long;
+    in.choice = {.source = rt::SunSource::kFixed, .fixed = fixed};
+    expect(rt::resolve_scene_sun(in).origin == rt::SunOrigin::kNone && !rt::resolve_scene_sun(in).found(),
+           "scene sun: outside none - no sun of any origin");
+    in.baked_scene = 0;
+    expect(rt::resolve_scene_sun(in).origin == rt::SunOrigin::kWaiting, "scene sun: outside none, the level's data not read - waiting");
+    in.baked_scene = 1;
+    in.outside_none = false;
+    in.override_set = false;
+    in.choice = {.source = rt::SunSource::kLevel};
     in.clock_set = false;
     // rt_sun_source's text
     rt::SunChoice choice;
