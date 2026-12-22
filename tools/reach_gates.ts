@@ -12,6 +12,11 @@
 // convert with --out <out>\<game>). THUG2's definitions: --thug2, else the workspace when it has
 // Data\pre\qb_scripts.prx (an unpacked install has none: give a packed one, e.g. C:\Games\THUG2-ORIG\Game). The source
 // games: the converters' own defaults unless given. `npm run reach-gates -- --game ...` runs it too.
+//
+// (round EMPTYPARAMS) Then the parse gate: core's level_port/qb_arguments.ts over every converted overlay - the
+// workspace's data overlay and each thug2-decomp-<game> with a levels.json (THPS2 ... THPG), or each <out>\<game>:
+// a statement with a `=` where a value should be (the engine's parser would never get past it; TypeScript mode can't
+// translate the file) fails it.
 
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -76,6 +81,23 @@ export function gatePlan(o: GateOptions): { runs: GateRun[]; problems: string[] 
     return { runs, problems };
 }
 
+// (round EMPTYPARAMS) The folders the parse gate reads: the workspace's data overlay (thug2-decomp-data) and every
+// converted overlay (a thug2-decomp-* folder with a levels.json: THPS2 ... THPG), or each game's <out>\<game>.
+export function parseGateFolders(o: Pick<GateOptions, "game" | "out" | "games">): string[] {
+    if (o.out) return o.games.map((g) => path.join(o.out!, g)).filter((d) => fs.existsSync(d));
+    if (!o.game || !fs.existsSync(o.game)) return [];
+    return fs
+        .readdirSync(o.game, { withFileTypes: true })
+        .filter(
+            (e) =>
+                e.isDirectory() &&
+                (e.name.toLowerCase() === "thug2-decomp-data" ||
+                    (/^thug2-decomp-/i.test(e.name) && fs.existsSync(path.join(o.game!, e.name, "levels.json")))),
+        )
+        .map((e) => path.join(o.game!, e.name))
+        .sort();
+}
+
 function main(): number {
     const { values, positionals } = parseCli(
         "usage: node tools/reach_gates.ts --game <workspace> [--thug2 <packed THUG2>] [--out <folder>] [--thps3 <dir>] [--thps4 <dir>] [--thug1 <dir>] [games...]",
@@ -117,6 +139,16 @@ function main(): number {
             if (!lines.length) print(out.trimEnd());
             failed.push(`${r.game}: exit ${res.status}`);
         }
+    }
+    for (const folder of parseGateFolders({ game: values.game, out: values.out, games: games as Game[] })) {
+        const res = spawnSync(process.execPath, [RUN, "level_port/qb_arguments.ts", folder], {
+            cwd: ROOT,
+            encoding: "utf-8",
+            maxBuffer: 256 * 1024 * 1024,
+        });
+        const out = `${res.stdout ?? ""}${res.stderr ?? ""}`.trimEnd();
+        print(`parse: ${out.split(/\r?\n/).slice(0, 6).join("\n    ")}`);
+        if (res.status !== 0) failed.push(`parse ${path.basename(folder)}: exit ${res.status}`);
     }
     print(failed.length ? `reach gates: FAILED (${failed.join("; ")})` : `reach gates: passed (${games.join(", ")})`);
     return failed.length ? 1 : 0;
