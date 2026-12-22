@@ -456,6 +456,7 @@ struct PrefabsState {
     float drag_back_x = 0.0F, drag_back_y = 0.0F;
     int act_create = -1;
     bool listed = false;
+    bool pictures_asked = false; // (this run's check that every picture is current - prop_packs prefab-thumbs)
     bool prepared = false;
     bool dragging = false;
     bool over_scene = false;
@@ -1389,6 +1390,11 @@ void folder_body(float scale)
     PrefabsState& prefabs = state();
     if (!prefabs.listed) {
         list_prefabs();
+    }
+    if (!prefabs.pictures_asked) {
+        // (pictures drawn by an older version of the tools, or missing, drawn again - as the levels' pieces' are)
+        prefabs.pictures_asked = true;
+        content::run_tool("prefab-thumbs", {"--prefabs", folder()}, "prefabs");
     }
     if (ImGui::SmallButton("New from Selection")) {
         ask_create(-1);

@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's arrange tools (ours; see level_editor_arrange.h).
 
 #include "editor/level_editor_arrange.h"
+#include "editor/level_editor_counted.h"
 #include "engine/pad_input/input_source.h"
 
 #include <SDL3/SDL.h>
@@ -833,7 +834,7 @@ bool replace_scenery(const edit::Selected& selection, uint32_t source)
     edit::push_made({.objects = {}, .sectors = made});
     edit::fold(depth);
     edit::choose_one({.kind = edit::Kind::kScenery, .ids = made});
-    hud::get_message("Replaced " + std::to_string(made.size()) + " piece(s) with " + object_edit::caption(source) +
+    hud::get_message("Replaced " + level_editor::counted(made.size(), "piece", "pieces") + " with " + object_edit::caption(source) +
                          " - Ctrl+Z puts them back",
                      hud::kShortMessageSeconds);
     get_log("level editor: replaced %u scenery piece(s) with %s", static_cast<unsigned>(made.size()),
@@ -1319,6 +1320,17 @@ int add_action(const char* id, const char* name, const char* category, const cha
 
 void flip_over(bool* setting) { *setting = !*setting; }
 
+// F4: the Adjust panel shown / hidden - only while there's an operation to adjust (pressed with none, it said nothing
+// and hid the panel the next operation would have shown).
+void toggle_adjust()
+{
+    if (!adjust::get_adjustable()) {
+        hud::get_message("Nothing to adjust: the last operation has no settings");
+        return;
+    }
+    flip_over(&adjust::get_shown());
+}
+
 void register_actions()
 {
     if (arrange_actions().act_window_ >= 0) {
@@ -1330,7 +1342,7 @@ void register_actions()
                               {Chord{.scancode = SDL_SCANCODE_F2, .mods = 0}}, [] { flip_over(&at_hand().window); });
     arrange_actions().act_adjust_ =
         add_action("adjust_last", "Adjust Last Operation", "Panels", "Edit the parameters of the last operation",
-                   {Chord{.scancode = SDL_SCANCODE_F4, .mods = 0}}, [] { flip_over(&adjust::get_shown()); });
+                   {Chord{.scancode = SDL_SCANCODE_F4, .mods = 0}}, [] { toggle_adjust(); });
     arrange_actions().act_edge_rail_ = add_action("edge_rail", "Rail on Selected Piece", "Edit", "Click a scenery edge to add a rail along it",
                                  {Chord{.scancode = SDL_SCANCODE_T, .mods = actions::kAlt}}, [] { set_edge_picking(!stored_edge_picking()); });
     arrange_actions().act_linked_ =
@@ -1394,7 +1406,7 @@ void tick_frame()
             flip_over(&at_hand().window);
         }
         if (actions::squeezed(arrange_actions().act_adjust_)) {
-            flip_over(&adjust::get_shown());
+            toggle_adjust();
         }
         if (actions::squeezed(arrange_actions().act_edge_rail_)) {
             set_edge_picking(!stored_edge_picking());

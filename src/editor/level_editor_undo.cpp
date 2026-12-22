@@ -391,8 +391,17 @@ void get_restore(UndoStep& step)
         for (const FieldUndo& field : step.fields) {
             fields::place_in(field.node, field.key, field.own);
         }
-        const int index = step.fields.empty() ? -1 : nodes::get_find(step.fields.front().node);
-        if (index >= 0 && picked_set().node_name_ != step.fields.front().node) {
+        const uint32_t node = step.fields.empty() ? 0U : step.fields.front().node;
+        // (an object's fields: the object selected - not its node by itself, which left the object let go)
+        auto* object = (node != 0U) ? core::down_cast<objects::GameEntity>(objects::find_object(node)) : nullptr;
+        if (object != nullptr) {
+            if (get_primary() != object) {
+                select_objects({object});
+            }
+            break;
+        }
+        const int index = (node != 0U) ? nodes::get_find(node) : -1;
+        if (index >= 0 && picked_set().node_name_ != node) {
             select_node_only(index);
         }
         break;

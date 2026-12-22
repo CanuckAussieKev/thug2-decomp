@@ -280,6 +280,41 @@ bool is_clone(uint32_t checksum)
     return std::ranges::any_of(clones, [&](const Replicate& replicate) { return replicate.checksum == checksum; });
 }
 
+namespace {
+
+// The level's own piece a copy comes from (a copy's copy's too); a level's piece: itself.
+uint32_t root_of(uint32_t checksum)
+{
+    constexpr int kMostCopyDepth = 64;
+    for (int depth = 0; depth < kMostCopyDepth; ++depth) {
+        const auto& clones = get_clones();
+        const auto it = std::ranges::find_if(clones, [&](const Replicate& replicate) { return replicate.checksum == checksum; });
+        if (it == clones.end()) {
+            break;
+        }
+        checksum = it->source;
+    }
+    return checksum;
+}
+
+} // namespace
+
+Placement internal::from_level(uint32_t checksum, const Placement& own)
+{
+    constexpr int kMostCopyDepth = 64; // (a copy's copy's...: a cycle can't be made, the limit only guards)
+    Placement placement = own;
+    for (int depth = 0; depth < kMostCopyDepth; ++depth) {
+        const auto& clones = get_clones();
+        const auto it = std::ranges::find_if(clones, [&](const Replicate& replicate) { return replicate.checksum == checksum; });
+        if (it == clones.end()) {
+            break;
+        }
+        placement = compose(placement, it->source_at_copy_);
+        checksum = it->source;
+    }
+    return placement;
+}
+
 uint32_t get_duplicate(uint32_t source)
 {
     render::WorldScene* scene = nullptr;
@@ -316,8 +351,11 @@ uint32_t get_duplicate(uint32_t source)
     shared_collision::finish_copy(shared_faces, made, scene, copy, geom);
     mark_dirty(scene);
     get_clones().push_back({.checksum = made, .source = source, .source_at_copy_ = source_placement});
+    // (named as objects' copies are: the level's piece it comes from - a copy's copy's too - and its number among them)
+    const uint32_t root = root_of(source);
+    const auto number = std::ranges::count_if(get_clones(), [&](const Replicate& replicate) { return root_of(replicate.checksum) == root; });
     std::array<char, kDuplicateNameSize> name{};
-    text::format_to(name, "%s copy", caption(source).c_str());
+    text::format_to(name, "%s copy %d", caption(root).c_str(), static_cast<int>(number));
     script::note_qb_name(made, name.data());
     if (debug_enabled()) {
         get_log("level editor: copy %08X of %s, box (%.0f, %.0f, %.0f)-(%.0f, %.0f, %.0f), meshes %s", made,
@@ -371,6 +409,7 @@ void reset_selection()
         saved.placement = {.quarters = 0, .offset = {.x = 0.0F, .y = 0.0F, .z = 0.0F}};
         saved.hidden = false;
     }
+    state.have_pivot = false; // (the pivot where the pieces are back, not the one they had where they were)
     restore_state(state);
 }
 
@@ -590,12 +629,13 @@ void note_collision_moved(uint32_t checksum)
 
 int get_moved_count()
 {
-    int count = 0;
-    for (const auto& entry : tracks_state()) {
-        // (this level's pieces only, as changed_sectors: the tracks of a level loaded before stay until looked up -
-        // the status bar counted Boston's moves in the next level)
-        const bool here = find_sector(entry.first, nullptr) == entry.second.sector;
-        count += (entry.second.moved && here) ? 1 : 0;
+    // What differs from the level now: its pieces moved, turned, scaled or hidden (what a layout saves - changed_sectors,
+    // this level's only) and the copies there (not those an undo took away). A piece moved back, or a copy undone, no
+    // longer counts.
+    auto count = static_cast<int>(changed_sectors().size());
+    for (const Replicate& clone : get_clones()) {
+        render::WorldCell* sector = find_sector(clone.checksum, nullptr);
+        count += (sector != nullptr && is_operative(sector)) ? 1 : 0;
     }
     return count;
 }

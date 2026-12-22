@@ -352,6 +352,9 @@ void repeat_duplicate(const TickCycle& frame)
         hud::get_message("Nothing to repeat: duplicate first (Ctrl+D)", hud::kShortMessageSeconds);
         return;
     }
+    get_log("level editor: repeat duplicate - offset (%.1f, %.1f, %.1f), turn %.6f rad, %d quarters",
+            static_cast<double>(repeat.offset.x), static_cast<double>(repeat.offset.y), static_cast<double>(repeat.offset.z),
+            static_cast<double>(repeat.turn), repeat.quarters);
     get_duplicate(frame, &repeat);
 }
 
@@ -572,7 +575,8 @@ void focus_on_selection()
 }
 
 // The view options (level_editor_view.h). H / the Inspector's Hide: the selection hidden while editing (from the view
-// and from clicks) and deselected; I or / (Isolate): everything else hidden, the selection kept. Never saved.
+// and from clicks) and deselected; I or / (Isolate): everything else hidden, the selection kept - pressed again (nothing
+// more to hide, or nothing selected) everything shown again, as Blender's local view toggles. Never saved.
 void view_hide(bool isolate)
 {
     std::vector<uint32_t> sectors;
@@ -580,11 +584,22 @@ void view_hide(bool isolate)
     for (const picking::Lock& piece : selection_locks()) {
         (piece.kind == picking::kObjects ? objects : sectors).push_back(piece.id);
     }
+    if (isolate && sectors.empty() && objects.empty() && view::hidden_count() != 0) {
+        view::show_all();
+        hud::get_message("Isolate off: all shown");
+        return;
+    }
     if (sectors.empty() && objects.empty()) {
         hud::get_message(isolate ? "Nothing selected to isolate" : "Nothing selected to hide");
         return;
     }
     const int count = isolate ? view::get_isolate(sectors, objects) : view::conceal(sectors, objects);
+    if (isolate && count == 0 && view::hidden_count() != 0) {
+        view::show_all(); // (isolated already: the second press)
+        note_action("view: isolate off");
+        hud::get_message("Isolate off: all shown");
+        return;
+    }
     if (!isolate) {
         unpick();
     }
@@ -873,11 +888,25 @@ void answer_autosave(bool discard)
         note_action("discarded the autosave (Ctrl+Shift+R)");
     } else {
         unpick();
+        // One undo step puts back the layout it replaced (as Reset level's does; the steps before it are dropped - they
+        // were made on what it replaced). Undone, the layout is saved again if it was before.
+        const bool was_saved = !unsaved_changes().unsaved_;
+        UndoStep step;
+        step.kind = UndoStep::Kind::kLevel;
+        const bool captured = layout::capture_text(&step.layout);
         if (layout::restore_autosave(&message)) {
             undo_steps().undo_.clear();
             undo_steps().redo_.clear();
-            mark_unsaved();
-            lose_saved_point(); // (the restored edits aren't the saved layout, and no undo leads back to it)
+            if (was_saved) {
+                mark_saved();
+            } else {
+                lose_saved_point(); // (no undo leads back to the saved layout)
+            }
+            if (captured) {
+                push_undo(step, "Restore autosave");
+            } else {
+                mark_unsaved();
+            }
         }
         note_action("restored the autosave (Ctrl+R)");
     }

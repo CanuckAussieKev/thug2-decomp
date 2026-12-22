@@ -74,6 +74,7 @@ constexpr double kRecheckDelaySeconds = 0.4;
 constexpr float kGoToDistance = 400.0F; // how far from an issue the camera stops
 constexpr std::size_t kLabelTextSize = 64;
 constexpr float kListHeight = 340.0F; // the issue list's height (before the UI scale)
+constexpr float kMinListRows = 4.0F;  // (fewer rows of room than this: the fixed height instead)
 constexpr float kKindColumnWidth = 64.0F;
 constexpr float kWhereColumnWidth = 150.0F;
 constexpr float kWindowTopOffset = 48.0F; // the window's first position: below the view's top edge
@@ -1460,9 +1461,13 @@ void problems_tab(float scale, ImFont* mono)
         }
         return;
     }
+    // (the room the panel has left: docked under the Scene, a fixed height ran past its bottom and the last rows couldn't
+    // be scrolled to; the fixed height only where there's no room to fill - a window sized by its content)
+    const float room = ImGui::GetContentRegionAvail().y;
+    const float height = room > ImGui::GetTextLineHeightWithSpacing() * kMinListRows ? room : kListHeight * scale;
     if (!ImGui::BeginTable("##problems", 3,
                            ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit,
-                           ImVec2(0.0F, kListHeight * scale))) {
+                           ImVec2(0.0F, height))) {
         return;
     }
     ImGui::TableSetupScrollFreeze(0, 1);

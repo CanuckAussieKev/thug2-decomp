@@ -420,11 +420,12 @@ std::string describe_selection()
     float twist = 0.0F; // (radians: the turn's part between quarter turns - Z / X's steps)
     V3 scale = {.x = 1.0F, .y = 1.0F, .z = 1.0F};
     auto it = tracks_state().find(core::at(picked_scenery().selection_, 0));
-    if (it != tracks_state().end()) {
-        quarters = it->second.placement.quarters;
-        twist = it->second.placement.twist;
-        scale = it->second.placement.scale;
-    }
+    // (a copy's turn and scale from the level's piece it was copied from, as the layout saves it)
+    const Placement placed = from_level(core::at(picked_scenery().selection_, 0),
+                                        it != tracks_state().end() ? it->second.placement : Placement{});
+    quarters = placed.quarters;
+    twist = placed.twist;
+    scale = placed.scale;
     // (the whole turn, quarters and twist: "turned 0" stayed after a 5-degree step)
     const float degrees = static_cast<float>(quarters * kDegreesPerQuarterTurn) + (twist * kHalfTurnDegrees / maths::kPi);
     text::format_to(more, "  at (%.0f, %.0f, %.0f)  turned %.4g", picked_scenery().pivot_.x, picked_scenery().pivot_.y,

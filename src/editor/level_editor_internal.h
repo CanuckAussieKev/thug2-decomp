@@ -146,6 +146,9 @@ void mark_saved();
 void note_history_moved();
 // An autosave restored (or another change outside the history): the saved point can't be reached by undo / redo.
 void lose_saved_point();
+// The steps between the saved layout and now (undo / redo steps; at least 1 when anything is unsaved): the status bar's
+// "changes".
+int unsaved_steps();
 
 // The editor's run: on or off, the frame clock, the pause key (held when the editor starts: it counts once let go),
 // leaving asked for, Escape's cancel, the cursor as the game had it, the frames the old HUD has been taken down, and what

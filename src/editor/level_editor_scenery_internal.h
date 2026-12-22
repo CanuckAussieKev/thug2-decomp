@@ -123,7 +123,6 @@ struct Track {
     int quarters;
     V3 position;
     V3 collision_moved_; // (how far its own collision has been moved since: position - position0 on sixteenths)
-    bool moved;
     std::shared_ptr<scale_tool::Original>
         original; // (once scaled: its vertices and collision then - level_editor_scale.h)
 };
@@ -208,6 +207,11 @@ void compute_pivot();
 void select_rails();
 
 Placement placement_of(uint32_t checksum, render::Geom* geom);
+
+// A piece's placement `own` (its placement_of) taken from the level's own: a copy's after where its source had been put
+// when it was copied - a copy's copy's after both (its geometry is its source's as it was then) -, as the layout saves
+// it. A level's own piece: `own`.
+Placement from_level(uint32_t checksum, const Placement& own);
 
 bool geom_see_through(render::Geom* geom);
 

@@ -686,7 +686,7 @@ ui::ShapeMesh assemble_model()
     model.keys = keys_now();
     model.camera = fly_camera().pos_;
     model.speed = fly_camera().speed_;
-    model.changes = unsaved_changes().moves_;
+    model.changes = unsaved_steps();
     model.moved = scenery::get_moved_count();
     model.unsaved = unsaved_changes().unsaved_;
     model.offer = unsaved_changes().offer_pending_;

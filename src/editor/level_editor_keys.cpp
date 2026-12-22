@@ -288,7 +288,7 @@ void transform_keys(input::KeyState keys, bool ctrl, bool shift, bool alt, const
         drag_session().drag_start_ = selection_pos();
         drag_session().press_x_ = input.x;
         drag_session().press_y_ = input.y;
-        drag_session().drag_moved_ = true;
+        drag_session().drag_moved_ = false; // (until the mouse moves or a value is typed: Enter at once changes nothing)
         begin_change();
         start_drag(fly_camera().pos_, dir, false, frame, input.x, input.y);
         hud::get_message(std::string(xform::mode_name(transform_session().drag_mode_)) + ": X/Y/Z constrain, type a value, Enter applies",
@@ -384,6 +384,7 @@ void view_keys()
     if ((actions::squeezed(actions::kRuler) || ruler_clear) && !browser_has_keys() && !drag_session().dragging_) {
         if (ruler_clear) {
             ruler::get_clear();
+            ruler::set_armed(false); // (done measuring: the next click selects again - it took ruler points)
             hud::get_message("Ruler cleared");
         } else {
             ruler::set_armed(!ruler::get_armed());
@@ -836,6 +837,7 @@ void fly_without_selection(const EditorFrame& editor_frame)
         fly_camera().speed_ = static_cast<float>(
             std::max(kMinFlySpeedDouble,
                      std::min(kMaxFlySpeedDouble, fly_camera().speed_ * std::pow(kSpeedStepFactor, speed))));
+        show_message(text::format("Fly speed %.0f", static_cast<double>(fly_camera().speed_)));
     }
 }
 

@@ -2,6 +2,7 @@
 // (ours). See level_editor_clip.h.
 
 #include "editor/level_editor_clip.h"
+#include "editor/level_editor_counted.h"
 
 #include <SDL3/SDL.h>
 
@@ -477,8 +478,8 @@ bool paste_fields(std::string* message)
     }
     std::string why;
     const int set = set_fields_on_nodes(nodes, copied_props().fields, "Paste fields", &why);
-    *message = (set != 0) ? "Pasted " + std::to_string(set) + " fields onto " + std::to_string(nodes.size()) +
-                                " nodes" + (why.empty() ? "" : " (" + why + ")")
+    *message = (set != 0) ? "Pasted " + level_editor::counted(static_cast<std::size_t>(set), "field", "fields") + " onto " +
+                                level_editor::counted(nodes.size(), "node", "nodes") + (why.empty() ? "" : " (" + why + ")")
                           : "No field pasted: " + why;
     return set > 0;
 }
@@ -496,7 +497,8 @@ std::string describe()
         text = summary.data();
     }
     if (!copied_props().fields.empty()) {
-        text += (text.empty() ? "" : " and ") + std::to_string(copied_props().fields.size()) + " fields of " + copied_props().from;
+        text += (text.empty() ? "" : " and ") + level_editor::counted(copied_props().fields.size(), "field", "fields") +
+                " of " + copied_props().from;
     }
     return text.empty() ? "nothing" : text;
 }

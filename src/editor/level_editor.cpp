@@ -157,6 +157,37 @@ void note_history_moved()
 
 void lose_saved_point() { unsaved_changes().saved_valid_ = false; }
 
+int unsaved_steps()
+{
+    const UnsavedChanges& changes = unsaved_changes();
+    if (!changes.unsaved_) {
+        return 0;
+    }
+    const auto& undo = undo_steps().undo_;
+    const auto& redo = undo_steps().redo_;
+    const auto all = static_cast<int>(undo.size());
+    if (!changes.saved_valid_) {
+        return std::max(all, 1);
+    }
+    if (changes.saved_top_ == 0U) {
+        return std::max(all, 1); // (saved with no history: every step since)
+    }
+    // (the saved step still on the undo side: the steps after it; undone past it - on the redo side, newest last -: the
+    // redos back to it)
+    for (int i = all - 1; i >= 0; --i) {
+        if (core::at(undo, static_cast<std::size_t>(i)).history_id == changes.saved_top_) {
+            return std::max(all - 1 - i, 1);
+        }
+    }
+    const auto redos = static_cast<int>(redo.size());
+    for (int i = redos - 1; i >= 0; --i) {
+        if (core::at(redo, static_cast<std::size_t>(i)).history_id == changes.saved_top_) {
+            return std::max(redos - i, 1);
+        }
+    }
+    return std::max(all, 1); // (the saved step trimmed off the history)
+}
+
 } // namespace internal
 namespace {
 

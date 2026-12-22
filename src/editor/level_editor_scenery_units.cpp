@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's scenery units: what a click, a hover and a box select take (a piece, or the groups
 // it is in), the pick mode, the drill-in, and the selection commands beside them (ours). See level_editor_scenery.h.
 
+#include "editor/level_editor_counted.h"
 #include "editor/level_editor_scenery.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -338,7 +339,7 @@ void select_touching()
     SelectionIds ids;
     ids.sectors = touching_of(get_selection());
     level_editor::set_selection(ids);
-    show_message("Select Touching: " + std::to_string(get_selection().size()) + " pieces (" +
+    show_message("Select Touching: " + level_editor::counted(get_selection().size(), "piece", "pieces") + " (" +
                  std::to_string(get_selection().size() - std::min(get_selection().size(), before)) + " more)");
 }
 
@@ -356,7 +357,7 @@ void select_cluster()
     SelectionIds ids;
     ids.sectors = cluster_members_of(before);
     level_editor::set_selection(ids);
-    show_message("Select Cluster: " + std::to_string(get_selection().size()) + " pieces");
+    show_message("Select Cluster: " + level_editor::counted(get_selection().size(), "piece", "pieces"));
 }
 
 std::string describe_units(uint32_t checksum)

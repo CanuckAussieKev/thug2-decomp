@@ -402,6 +402,8 @@ void start_next()
         content.status = "Drawing " + content.running.level + "'s pictures\xE2\x80\xA6";
     } else if (content.running.kind == "prefab-thumb") {
         content.status = "Drawing the prefab " + content.running.level + "\xE2\x80\xA6";
+    } else if (content.running.kind == "prefab-thumbs") {
+        content.status = "Drawing the prefabs' pictures\xE2\x80\xA6";
     } else {
         content.status = "Cutting out " + content.running.level + "\xE2\x80\xA6";
     }
@@ -429,7 +431,11 @@ void line_out(const std::string& line)
         std::string level;
         std::string hex;
         words >> level >> hex;
-        content.missing.erase("props\\" + lowered(level) + "\\" + hex);
+        if (level == "prefab") {
+            forget_picture("prefabs\\" + hex); // (a prefab's, drawn again: "thumb prefab <id>")
+        } else {
+            content.missing.erase("props\\" + lowered(level) + "\\" + hex);
+        }
     } else if (word == "level" && content.running.kind == "catalogue") {
         std::string level;
         words >> level;
@@ -453,7 +459,7 @@ void run_finished(int exit_code)
     content.status.clear();
     if (job.kind == "catalogue") {
         read_catalogue_file();
-    } else if (job.kind == "thumbs" || job.kind == "prefab-thumb") {
+    } else if (job.kind == "thumbs" || job.kind == "prefab-thumb" || job.kind == "prefab-thumbs") {
         content.missing.clear(); // (asked again)
     } else if (job.kind == "extract") {
         list_packs();
@@ -646,7 +652,7 @@ void context_menu(const Piece& piece)
     if (ImGui::MenuItem("Place at Cursor")) {
         content.place_asked = Drop{.piece = piece};
     }
-    if (ImGui::MenuItem(is_favourite(piece) ? "Remove from Favorites" : "Add to Favorites")) {
+    if (ImGui::MenuItem(is_favourite(piece) ? "Remove from Favourites" : "Add to Favourites")) {
         toggle_favourite(piece);
     }
     if (ImGui::MenuItem("Show Source Level")) {
@@ -850,7 +856,7 @@ void folder_tree()
     if (tree_leaf("Recent", content.folder == Folder::kRecent)) {
         content.folder = Folder::kRecent;
     }
-    if (tree_leaf("Favorites", content.folder == Folder::kFavourites)) {
+    if (tree_leaf("Favourites", content.folder == Folder::kFavourites)) {
         content.folder = Folder::kFavourites;
     }
 }
@@ -870,7 +876,7 @@ std::string breadcrumb()
     case Folder::kRecent:
         return "Recent";
     case Folder::kFavourites:
-        return "Favorites";
+        return "Favourites";
     case Folder::kPrefabs:
         return "Prefabs";
     }
@@ -1102,7 +1108,7 @@ const char* empty_text()
 {
     const ContentState& content = state();
     if (content.folder == Folder::kFavourites) {
-        return "Right-click a piece: Add to Favorites";
+        return "Right-click a piece: Add to Favourites";
     }
     if (content.folder == Folder::kPacks) {
         return "Pieces placed from other levels are kept here";

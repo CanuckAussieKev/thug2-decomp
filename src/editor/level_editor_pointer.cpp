@@ -112,9 +112,9 @@ void update_drag(EditorFrame& editor_frame)
     const bool have_ray = editor_frame.have_ray_;
     // Dragging, or what's under the cursor (an arrow first, then an object or scenery - the nearer).
     if (drag_session().dragging_ && have_selection() && have_ray) {
-        if (!drag_session().drag_moved_ && (transform_session().modal_ || std::fabs(input.x - drag_session().press_x_) +
-                                                                         std::fabs(input.y - drag_session().press_y_) >=
-                                                                     kDragStartPixels)) {
+        // (a modal transform follows the mouse as soon as it moves at all; a held drag once it's past the threshold)
+        const float travel = std::fabs(input.x - drag_session().press_x_) + std::fabs(input.y - drag_session().press_y_);
+        if (!drag_session().drag_moved_ && (transform_session().modal_ ? travel > 0.0F : travel >= kDragStartPixels)) {
             drag_session().drag_moved_ = true;
         }
         // (an axis typed - X / Y / Z, level_editor_transform.h: a move starts again from where it began, along it)
@@ -135,7 +135,8 @@ void update_drag(EditorFrame& editor_frame)
             vertical != drag_session().drag_vertical_) {
             start_drag(fly_camera().pos_, dir, vertical, frame, input.x, input.y);
         }
-        if (drag_session().drag_moved_ || transform_session().typed_apply_ || !transform_session().typed_.text.empty()) {
+        // (Enter with nothing typed and nothing moved: no drag - an edge or grid snap would move it where it is)
+        if (drag_session().drag_moved_ || !transform_session().typed_.text.empty()) {
             // (V held: vertex snap, as Ctrl+Alt - level_editor_rotate.h)
             const bool vertex = actions::get_held(editor_frame.keys, rotate_tool::vertex_snap_action());
             get_drag(fly_camera().pos_, dir, frame, input.x, input.y,
@@ -189,8 +190,11 @@ void update_hover(const EditorFrame& editor_frame)
             std::cmp_less(click_cycle().cycle_.index, click_cycle().cycle_.order.size()) &&
             core::at(click_cycle().cycle_.order, click_cycle().cycle_.index).kind == picking::Choice::kScenery &&
             scenery::would_drill(core::at(click_cycle().cycle_.order, click_cycle().cycle_.index).id);
+        // (a click on the same spot steps on only while its last pick is still selected: deselected - Backspace, Esc,
+        // an undo -, the next click takes the front item again)
         click_cycle().hover_cycle_ =
-            drilled || (!drill_first && cycle_holds(input.x, input.y, shift, alt || (input.middle_presses_ != 0)))
+            drilled || (!drill_first && have_selection() &&
+                        cycle_holds(input.x, input.y, shift, alt || (input.middle_presses_ != 0)))
                 ? (click_cycle().cycle_.index + 1) % static_cast<int>(click_cycle().cycle_.order.size())
                 : -1;
         if (have_ray && drag_session().hover_axis_ < 0 && click_cycle().hover_cycle_ >= 0) {
@@ -263,6 +267,9 @@ namespace {
 bool click_scenery(bool one, bool shift)
 {
     bool drag = false;
+    if (shift && !picked_set().objects_.empty()) {
+        show_message("Scenery and objects are selected apart: the objects let go"); // (one kind at a time)
+    }
     picked_set().objects_.clear();
     if (one) {
         scenery::flip_over(picked_set().hover_sector_);
@@ -285,6 +292,9 @@ bool click_scenery(bool one, bool shift)
 bool click_object(objects::GameEntity* hover, bool shift)
 {
     bool drag = false;
+    if (shift && scenery::has_selection()) {
+        show_message("Scenery and objects are selected apart: the scenery let go"); // (one kind at a time)
+    }
     scenery::clear_selection();
     picked_set().node_selected_ = false;
     if (shift) {

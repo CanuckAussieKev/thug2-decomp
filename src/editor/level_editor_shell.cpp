@@ -337,7 +337,27 @@ bool matches(const std::string& title, const std::string& filter)
     return filter.empty() || lowered(title).find(lowered(filter)) != std::string::npos;
 }
 
-// A level's card: its picture (or its name's first letters) and its title. True when clicked.
+// A card's stand-in for a picture: the first letters of the title's first two words ("OLD SCHOOL": OS - each of the
+// five "OLD ..." levels read "OL" with the first two letters), a one-word title's first two letters.
+std::string initials_of(const std::string& title)
+{
+    std::string letters;
+    bool word_start = true;
+    for (const char c : title) {
+        if (c == ' ') {
+            word_start = true;
+        } else if (word_start) {
+            letters += c;
+            word_start = false;
+            if (letters.size() == 2) {
+                return letters;
+            }
+        }
+    }
+    return title.substr(0, std::min<std::size_t>(title.size(), 2));
+}
+
+// A level's card: its picture (or its name's initials) and its title. True when clicked.
 bool card(const layout::CatalogLevel& level, bool edited, float width, bool enabled)
 {
     const float picture_height = width * kPictureAspect;
@@ -357,7 +377,7 @@ bool card(const layout::CatalogLevel& level, bool edited, float width, bool enab
             list->AddImageRounded(static_cast<ImTextureID>(picture->texture), at, picture_end, top_uv, bottom_uv,
                                   IM_COL32_WHITE, kCardRounding, ImDrawFlags_RoundCornersTop);
         } else {
-            const std::string letters = level.title.substr(0, std::min<std::size_t>(level.title.size(), 2));
+            const std::string letters = initials_of(level.title);
             const ImVec2 size = ImGui::CalcTextSize(letters.c_str());
             list->AddText(ImVec2(at.x + ((width - size.x) * kHalf), at.y + ((picture_height - size.y) * kHalf)),
                           kPlaceholderText, letters.c_str());
@@ -732,6 +752,11 @@ void unsaved_prompt(const ux3::Fonts& fonts)
     }
     ImGui::SameLine();
     if (ImGui::Button("Don't Save", button)) {
+        // (the changes thrown away: the autosave deleted and nothing unsaved left to write on the way out - it was
+        // offered back on the next visit, as if the editor had crashed)
+        std::string ignored;
+        (void)layout::discard_autosave(&ignored);
+        internal::unsaved_changes().unsaved_ = false;
         answered = state.after;
     }
     ImGui::SameLine();
@@ -1086,7 +1111,7 @@ std::string state_command()
     return "ok selection: " + std::string(core::at(kKinds, static_cast<std::size_t>(selected.kind))) + " " +
            std::to_string(selected.ids.size()) + " (" + internal::describe_selection() + "); undo " + std::to_string(steps.undo_.size()) + " redo " + std::to_string(steps.redo_.size()) +
            "; unsaved " + (internal::unsaved_changes().unsaved_ ? "yes" : "no") + "; changes " +
-           std::to_string(internal::unsaved_changes().moves_) + " moved " + std::to_string(scenery::get_moved_count()) +
+           std::to_string(internal::unsaved_steps()) + " moved " + std::to_string(scenery::get_moved_count()) +
            " (as the status bar); " + where.data();
 }
 

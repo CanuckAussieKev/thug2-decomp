@@ -651,7 +651,6 @@ void apply_track(Track* track)
     if ((flags_of(track->sector) & kSectorFlagMovable) != 0U) {
         flags_of(track->sector) |= kSectorFlagMoved;
     }
-    track->moved = true;
     mark_dirty(track->scene);
 }
 
@@ -1175,7 +1174,8 @@ float selection_heading()
         return 0.0F;
     }
     render::WorldCell* sector = find_sector(core::at(picked_scenery().selection_, 0), nullptr);
-    return sector ? heading_of(placement_of(core::at(picked_scenery().selection_, 0), geom_of(sector))) : 0.0F;
+    const uint32_t first = core::at(picked_scenery().selection_, 0);
+    return sector ? heading_of(from_level(first, placement_of(first, geom_of(sector)))) : 0.0F; // (a copy's: from the level's)
 }
 
 // --- scaling (level_editor_scale.h) ---

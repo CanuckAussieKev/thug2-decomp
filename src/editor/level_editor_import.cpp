@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the editor mode's Import Level window (level_editor_import.h).
 
 #include "editor/level_editor_import.h"
+#include "editor/level_editor_counted.h"
 
 #include <windows.h>
 
@@ -334,7 +335,7 @@ void start_import()
     std::vector<std::string> arguments = {"convert", state.listed};
     arguments.insert(arguments.end(), state.converting.begin(), state.converting.end());
     arguments.insert(arguments.end(), {"--game", state.game, "--thug2", output_folder()});
-    add_line("> Converting " + std::to_string(state.converting.size()) + " level(s) from " + state.game_title);
+    add_line("> Converting " + level_editor::counted(state.converting.size(), "level", "levels") + " from " + state.game_title);
     get_log("level import: converting %zu level(s) of %s from %s into %s", state.converting.size(), state.game.c_str(),
             state.listed.c_str(), output_folder().c_str());
     start_step(Phase::kConverting, std::move(arguments));
@@ -445,7 +446,7 @@ void start_export(bool install)
     } else if (props_only) {
         add_line("> Exporting the placed prop packs into " + state.retail_folder);
     } else {
-        add_line("> Installing " + std::to_string(keys.size()) + " level(s) into " + state.retail_folder);
+        add_line("> Installing " + level_editor::counted(keys.size(), "level", "levels") + " into " + state.retail_folder);
     }
     get_log("level import: retail %s into %s", state.export_verb.c_str(), state.retail_folder.c_str());
     start_retail(Phase::kExporting, state.export_verb.c_str(), keys);
@@ -618,7 +619,7 @@ void step_finished(int exit_code)
         start_overlay();
         break;
     case Phase::kBuilding:
-        state.done_message = "Imported " + std::to_string(state.converting.size()) + " level(s)";
+        state.done_message = "Imported " + level_editor::counted(state.converting.size(), "level", "levels");
         get_log("level import: %s", state.done_message.c_str());
         reload_lists();
         start_listing(true);

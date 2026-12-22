@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's organising: the Outliner's per-row toggles, groups and labels, type filters, box
 // select, select similar, layout snapshots (ours). See level_editor_organize.h.
 
+#include "editor/level_editor_counted.h"
 #include "editor/level_editor_organize.h"
 
 #include <cstddef>
@@ -1118,11 +1119,12 @@ void apply_box()
     std::array<char, kBoxStatusSize> text{};
     if (!objects.empty() || (op == 2 && !now.objects.empty())) {
         next.objects = combine(now.objects, objects, op);
-        text::format_to(text, "Box (%s): %d objects - %d selected", how, static_cast<int>(objects.size()),
+        text::format_to(text, "Box (%s): %s - %d selected", how, level_editor::counted(objects.size(), "object", "objects").c_str(),
                         static_cast<int>(next.objects.size()));
     } else if (!sectors.empty() || (op == 2 && !now.sectors.empty())) {
         next.sectors = combine(now.sectors, sectors, op);
-        text::format_to(text, "Box (%s): %d scenery pieces - %d selected", how, static_cast<int>(sectors.size()),
+        text::format_to(text, "Box (%s): %s - %d selected", how,
+                        level_editor::counted(sectors.size(), "scenery piece", "scenery pieces").c_str(),
                         static_cast<int>(next.sectors.size()));
     } else {
         // (no objects or scenery: the point node nearest the box's middle - nodes select one at a time)
@@ -1153,7 +1155,7 @@ void apply_box()
         }
         if ((best != 0U) && op != 2) {
             next.node = best;
-            text::format_to(text, "Box: %d nodes, nearest selected", in_box);
+            text::format_to(text, "Box: %s, nearest selected", level_editor::counted(static_cast<std::size_t>(in_box), "node", "nodes").c_str());
         } else if (op == 0) {
             text::format_to(text, "Box (%s): nothing there", how);
         } else {
@@ -1221,7 +1223,8 @@ void select_similar(Similar by)
         // (the selection's own first: the primary stays)
         out = combine(sectors ? selection_ids.sectors : selection_ids.objects, out, 1);
         set_selection(next);
-        show_message("Selected " + std::to_string(out.size()) + (sectors ? " scenery pieces" : " objects") +
+        show_message("Selected " + (sectors ? level_editor::counted(out.size(), "scenery piece", "scenery pieces")
+                                            : level_editor::counted(out.size(), "object", "objects")) +
                      " of the same " + similar_name(by));
         return;
     }
@@ -1261,8 +1264,8 @@ void select_all()
         next.objects = combine(selection_ids.objects, selectable_objects(), 1);
     }
     set_selection(next);
-    show_message("Selected " + std::to_string(next.objects.empty() ? next.sectors.size() : next.objects.size()) +
-                 (next.objects.empty() ? " scenery pieces" : " objects"));
+    show_message("Selected " + (next.objects.empty() ? level_editor::counted(next.sectors.size(), "scenery piece", "scenery pieces")
+                                                     : level_editor::counted(next.objects.size(), "object", "objects")));
 }
 
 void invert_selection()
