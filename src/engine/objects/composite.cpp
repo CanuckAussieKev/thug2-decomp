@@ -287,6 +287,10 @@ namespace {
 uint32_t g_local_skater_frames = 0; // (not original - GameEntity::local_skater_frames)
 } // namespace
 uint32_t GameEntity::local_skater_frames() { return g_local_skater_frames; }
+namespace {
+GameEntity::SkaterGate g_skater_gate = nullptr; // (not original - GameEntity::set_skater_gate)
+} // namespace
+void GameEntity::set_skater_gate(SkaterGate gate) { g_skater_gate = gate; }
 
 void GameEntity::set_late_script_test(LateScriptTest test) { g_late_script_test = test; }
 void GameEntity::set_exception_step(ExceptionStep step) { g_exception_step = step; }
@@ -316,7 +320,10 @@ void GameEntity::tick_frame()
         return;
     }
     if (ident() == 0) {
-        ++g_local_skater_frames; // (not original - GameEntity::local_skater_frames)
+        ++g_local_skater_frames; // (not original - GameEntity::local_skater_frames: the unpaused ticks it reached)
+        if (g_skater_gate != nullptr && !g_skater_gate()) {
+            return; // (not original - the twin session's start gate: not before both games are there)
+        }
     }
     const TickingScope ticking(this); // (not original - GameEntity::ticking)
     const OwnFrame own_frame(this);   // (not original - not deleted under this frame: Entity::in_own_frame)

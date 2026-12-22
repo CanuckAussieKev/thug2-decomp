@@ -21,6 +21,7 @@
 #include "base/core/format.h"
 #include "base/core/parse_number.h"
 #include "base/maths/random.h"
+#include "devtools/fps_counter.h"
 #include "devtools/screenshot.h"
 #include "devtools/twin_channel.h"
 #include "engine/ext/extension.h"
@@ -53,6 +54,8 @@ namespace devtools::twin {
 namespace {
 
 constexpr uint32_t kLoadMainMenu = 0xE92ECAFE; // load_mainmenu (the skate module's level in the front end)
+constexpr uint32_t kLoadSilenceMs = 300000U; // (a side still loading beats rarely: the gate waits on its process, not its pulse)
+constexpr uint32_t kNoOtherMs = 900000U;     // (the other hasn't joined the session at all - its start may take minutes: the gate gives up after 15)
 constexpr int kSpinMilliseconds = 12;          // how long a pass waits for THUG1 before it is held (drawn again)
 constexpr size_t kValueSize = 2048;
 constexpr int kTraceDepth = 3;
@@ -134,6 +137,12 @@ struct State {
     // (round T1SKATER) the main menu's frames before the twin's level start (kMenuSettleFrames), and whether it ran
     int menu_frames = 0;
     bool level_started = false;
+    // (round T1TWIN3) the start gate: whether this pass was let through (the skater's tick runs only then), what the
+    // screen says while it is held, and a version mismatch's notice (the twin is off then - it stays up)
+    bool pass_open = false;
+    std::string held_text;
+    std::string mismatch;
+    uint32_t merged_frames = 0; // passes whose pad took THUG1's devices in
 };
 
 State& state()
@@ -178,7 +187,7 @@ void store_word(uint32_t& word, uint32_t value)
 Side& me() { return core::at(state().shared->side, kHost); }
 Side& other() { return core::at(state().shared->side, kOriginal); }
 
-bool other_alive()
+bool other_alive(uint32_t silence_ms = 15000U)
 {
     State& s = state();
     const uint32_t pid = load_word(other().pid);
@@ -195,7 +204,7 @@ bool other_alive()
     if (s.other_process != nullptr && WaitForSingleObject(s.other_process, 0) == WAIT_OBJECT_0) {
         return false;
     }
-    return GetTickCount() - load_word(other().heartbeat) < 15000U;
+    return GetTickCount() - load_word(other().heartbeat) < silence_ms;
 }
 void beat() { store_word(me().heartbeat, GetTickCount()); }
 
@@ -432,15 +441,21 @@ bool open_shared()
             Sleep(5);
         }
         if (load_word(s.shared->magic) != kMagic || s.shared->version != kVersion) {
-            get_log("twin: the shared memory %s is another version (%u) - off", name.c_str(), s.shared->version);
+            get_log("twin: the shared memory %s is another version (%u, this game's is %u) - off", name.c_str(),
+                    s.shared->version, kVersion);
+            s.mismatch = text::format("TWIN OFF: THUG1's recorder speaks channel version %u, this game %u - rebuild the "
+                                      "recorder (tools\\physrec\\build_recorder.cmd) and start again",
+                                      s.shared->version, kVersion);
+            fps_counter::set_notice(s.mismatch);
             s.shared = nullptr;
             return false;
         }
     }
     std::memset(&me(), 0, sizeof(Side));
+    store_word(me().heartbeat, GetTickCount()); // (before the pid: a side that has joined is alive from then)
     store_word(me().pid, GetCurrentProcessId());
-    get_log("twin: session %s (%s), seed %u, rng mode %u", s.options.session.c_str(), existed ? "joined" : "made",
-            s.shared->seed, s.shared->rng_mode);
+    get_log("twin: session %s (%s), seed %u, rng mode %u, channel %s", s.options.session.c_str(),
+            existed ? "joined" : "made", s.shared->seed, s.shared->rng_mode, kVersionStamp);
     return true;
 }
 
@@ -491,8 +506,8 @@ void shut_down()
         store_word(me().in_sim, 0);
     }
     if (s.trace) {
-        trace_line(text::format("# ended: epoch %d, %u frames published, %d shots", s.epoch_index, s.sim_frames,
-                                s.shots_taken));
+        trace_line(text::format("# ended: epoch %d, %u frames published, %d shots, %u passes with THUG1's input", s.epoch_index,
+                                s.sim_frames, s.shots_taken, s.merged_frames));
         fs::disk().stream_flush(s.trace.get());
     }
     if (s.record) {
@@ -587,6 +602,20 @@ std::string physics_line()
                         static_cast<double>(core->rolling_friction()));
 }
 
+// The start gate (GameEntity::set_skater_gate): the skater's tick runs only in a pass that pace() let through as a sim
+// frame - past the barrier with THUG1 - in a level that is a game's (not the front end's). The tick the gate refuses is
+// still counted by GameEntity::local_skater_frames: it is what tells the next pass's decide() that the skater is ready.
+bool skater_gate()
+{
+    const State& s = state();
+    if (!s.options.on || s.shared == nullptr) {
+        return true;
+    }
+    const modules::Skate* skate = modules::Skate::sole();
+    const uint32_t level = skate != nullptr ? skate->level() : 0U;
+    return level == 0U || level == kLoadMainMenu || s.pass_open || (!s.options.level.empty() && !s.level_started);
+}
+
 void start()
 {
     State& s = state();
@@ -655,6 +684,7 @@ void start()
         }
     }
     script::trace_hooks::hooks().twin = &trace_command;
+    objects::GameEntity::set_skater_gate(&skater_gate);
     maths::set_draw_listener(&note_draw);
     maths::set_keyed_router(&keyed_streams);
     get_log("twin: the host's part is on (trace %s, %zu script commands traced%s%s%s%s)", o.trace.c_str(),
@@ -682,7 +712,10 @@ void decide()
     s.skater_frames_seen = frames;
     s.level = modules::Skate::sole() != nullptr ? modules::Skate::sole()->level() : 0U;
     store_word(me().level, s.level);
-    s.in_sim = updated && s.level != 0U && s.level != kLoadMainMenu;
+    // (round T1TWIN3: with the twin's own level start pending - the menu's frames count towards it, and a held pass runs none
+    // - the front end isn't a sim whatever its shop level's skater does)
+    const bool start_pending = !s.options.level.empty() && !s.level_started;
+    s.in_sim = updated && s.level != 0U && s.level != kLoadMainMenu && !start_pending;
     if (!s.in_sim) {
         ++s.gap;
         s.need_barrier = false;
@@ -706,9 +739,9 @@ bool barrier_step(bool* synced)
         store_word(me().in_sim, 0);
         store_word(me().want_seq, load_word(shared.epoch_seq));
         store_word(me().want, 1);
+        store_word(me().gate, 1);
     }
     const uint32_t seq = load_word(me().want_seq);
-    const int limit = s.level != s.epoch_level ? s.options.barrier_load_ms : s.options.barrier_ms;
     const DWORD spin_start = GetTickCount();
     for (;;) {
         const uint32_t now = load_word(shared.epoch_seq);
@@ -722,7 +755,10 @@ bool barrier_step(bool* synced)
                                        static_cast<LONG>(seq));
             s.epoch = load_word(shared.epoch_seq);
             through = true;
-        } else if (!other_alive() || static_cast<int>(GetTickCount() - s.wait_started) > limit) {
+        } else if (!other_alive(kLoadSilenceMs) &&
+                   (load_word(other().pid) != 0U || GetTickCount() - s.wait_started > kNoOtherMs)) {
+            // (round T1TWIN3: the only way through alone - the other has gone, or never came; a long load isn't gone:
+            // its process is alive and the gate holds for as long as it takes)
             InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(&shared.epoch_seq), static_cast<LONG>(seq + 1),
                                        static_cast<LONG>(seq));
             s.epoch = load_word(shared.epoch_seq);
@@ -735,9 +771,13 @@ bool barrier_step(bool* synced)
             store_word(me().sim_frames, 0);
             store_word(me().in_sim, 1);
             store_word(me().want, 0);
+            store_word(me().gate, 0);
             return true;
         }
         if (static_cast<int>(GetTickCount() - spin_start) > kSpinMilliseconds) {
+            s.held_text = load_word(other().epoch) == 0U && load_word(other().passes) == 0U
+                              ? "TWIN: waiting for THUG1 to start"
+                              : "TWIN: loaded - waiting for THUG1 to load";
             return false;
         }
         Sleep(1);
@@ -778,6 +818,7 @@ bool lockstep_ready()
             s.wait_started = GetTickCount();
         }
         if (static_cast<int>(GetTickCount() - spin_start) > kSpinMilliseconds) {
+            state().held_text = "TWIN: waiting for THUG1";
             return false;
         }
         Sleep(0);
@@ -797,6 +838,7 @@ bool pace(ext::LoopPace* pace)
         s.decided = true;
     }
     bool hold = false;
+    s.held_text.clear();
     if (s.in_sim) {
         // (THUG1 waits at the barrier for a new epoch - asked again while this pass is held)
         if (!s.need_barrier && load_word(other().want) != 0 &&
@@ -832,11 +874,14 @@ bool pace(ext::LoopPace* pace)
     } else {
         store_word(me().in_sim, 0);
     }
+    fps_counter::set_notice(hold ? s.held_text : (s.mismatch.empty() ? std::string() : s.mismatch));
     if (hold) {
+        s.pass_open = false;
         pace->hold = true;
         return true;
     }
-    s.decided = false; // (this pass runs: the next one decides again)
+    s.pass_open = s.in_sim; // (the start gate: only a sim frame, past the barrier, lets the skater's tick run)
+    s.decided = false;      // (this pass runs: the next one decides again)
     return false;
 }
 
@@ -856,6 +901,24 @@ void polled(input::PortPoll& poll)
     // (the frame's number moves on here, at the pad read - as THUG1's: twin_thug1.cpp; what draws before it in the pass
     // counts as the frame before, in both)
     s.frame = -1;
+    // (round T1TWIN3) THUG1's own devices' pad (published each pass while its window has the focus) merged into this
+    // frame's: one pad, decided here, for both games - a recording's replay is left as it is
+    if (s.replay.empty() && load_word(other().input_active) != 0U) {
+        std::array<uint8_t, kPadBytes> theirs{};
+        uint32_t before = 0;
+        uint32_t after = 0;
+        do {
+            before = load_word(other().input_seq);
+            theirs = other().input;
+            after = load_word(other().input_seq);
+        } while (before != after);
+        pad = merge_pads(pad, theirs);
+        std::memcpy(poll.data.data(), pad.data(), bytes);
+        poll.data[sio::kControlButtonsHigh] = static_cast<uint8_t>(~pad[sio::kControlButtonsHigh]);
+        poll.data[sio::kControlButtonsLow] = static_cast<uint8_t>(~pad[sio::kControlButtonsLow]);
+        poll.connected = true;
+        ++s.merged_frames;
+    }
     if (s.in_sim) {
         const uint32_t k = s.sim_frames;
         s.frame = static_cast<int>(k);

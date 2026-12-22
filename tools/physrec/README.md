@@ -221,6 +221,13 @@ Closing our game closes THUG1 too (its trace ends with ours; the recorder's `[tw
   at the end of the same pass (PrintWindow). `twin_compare.ts --shots <folder>` makes `_pair.png` (side by side) and
   names the nearest pair after each difference it lists.
 
+- **Start gate (round T1TWIN3).** After a level load (and at each epoch start) neither game runs its skater's first update
+  until both are at the barrier: ours refuses the skater's tick (`GameEntity::set_skater_gate`) and THUG1 its update hook
+  (the attempt is counted - it tells the next pass the skater is ready) until the pass was let through; no timeout while
+  the other's process lives. The held side says so (ours on screen, THUG1 in its window title: `TWIN: waiting for ours`).
+  Input from either window drives both: THUG1 publishes its own devices' pad while its window has the focus, the host merges
+  it into each frame's pad (`merge_pads`: buttons OR, each stick the larger deflection) and publishes the one result.
+  twin.ts compares the channel version stamped into our exe and the recorder DLL before it starts anything.
 - **One pad, frame by frame.** Shared memory `Local\thug-twin-<session>` (src/devtools/twin_channel.h - the contract
   both sides build from). A *sim frame* is a pass in which the local skater updated in a level that isn't a front-end
   one; consecutive sim frames make an *epoch*. Our game writes the pad of each sim frame into a ring; THUG1 takes

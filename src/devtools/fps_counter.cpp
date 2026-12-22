@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <numeric>
+#include <string>
 #include <vector>
 
 #include "engine/ext/extension.h"
@@ -62,6 +63,7 @@ struct State {
     // (frame generation: the frames handed to the display, made ones too - GpuContext::frames_shown)
     uint64_t presented_at_start = 0;
     double presented_fps = 0.0;
+    std::string notice; // (set_notice)
 };
 
 State& state()
@@ -162,7 +164,7 @@ void draw()
     read_ini(now);
     note_frame(now);
     State& s = state();
-    if (!s.shown) {
+    if (!s.shown && s.notice.empty()) {
         return;
     }
     ImGuiContext* previous = nullptr;
@@ -173,6 +175,22 @@ void draw()
     frontend::ui_backend::new_frame();
     ImGui::NewFrame();
     const ImGuiIO& io = ImGui::GetIO();
+    if (!s.notice.empty()) {
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5F, io.DisplaySize.y * 0.12F), ImGuiCond_Always,
+                                ImVec2(0.5F, 0.0F));
+        ImGui::SetNextWindowBgAlpha(0.75F);
+        ImGui::Begin("##notice", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+        ImGui::TextColored(ImVec4(1.0F, 0.75F, 0.25F, 1.0F), "%s", s.notice.c_str());
+        ImGui::End();
+    }
+    if (!s.shown) {
+        ImGui::Render();
+        frontend::ui_backend::render();
+        ImGui::SetCurrentContext(previous);
+        return;
+    }
     // (the level editor up - its mode, or it owns the game: the top-right corner is its tool strip's Problems button and
     // the Inspector's title, so the bottom-right corner over its status bar instead - the Content Browser's empty end)
     if (ext::game_owner() != nullptr || sys::editor_mode::on()) {
@@ -242,6 +260,8 @@ public:
 };
 
 } // namespace
+
+void set_notice(const std::string& text) { state().notice = text; }
 
 Stats summarise(std::vector<double> frame_ms, int ticks)
 {

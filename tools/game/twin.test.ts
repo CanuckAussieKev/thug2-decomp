@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type MonitorInfo, ourLevelArgs, sideBySide, twinIni } from "./twin.ts";
+import { channelMismatch, channelVersionOf, type MonitorInfo, ourLevelArgs, sideBySide, twinIni } from "./twin.ts";
 
 const FULL_HD: MonitorInfo = {
     primary: true,
@@ -104,4 +104,18 @@ test("one skater on both sides: THUG1's recorder selects it, ours starts the lev
         }),
         /skater=/,
     );
+});
+
+test("the channel version is read from a file's stamp; a missing stamp is older than the stamps", () => {
+    assert.equal(channelVersionOf(Buffer.from("xx\0THUG-TWIN-CHANNEL-VERSION=3;\0yy", "latin1")), 3);
+    assert.equal(channelVersionOf(Buffer.from("no stamp here", "latin1")), null);
+});
+
+test("a game and a recorder of different channel versions are refused with the fix named", () => {
+    assert.equal(channelMismatch({ name: "our game", version: 3 }, { name: "the recorder DLL", version: 3 }), null);
+    const old = channelMismatch({ name: "our game", version: 3 }, { name: "the recorder DLL", version: null });
+    assert.match(old ?? "", /recorder DLL has no version stamp/);
+    assert.match(old ?? "", /build_recorder\.cmd/);
+    const behind = channelMismatch({ name: "our game", version: 2 }, { name: "the recorder DLL", version: 3 });
+    assert.match(behind ?? "", /newer game build/);
 });
