@@ -226,6 +226,8 @@ void begin_frame(input::KeyState keys);
 // The editor starting: the keys down now count as already down (the key that opened it doesn't act at once).
 void seed_keys(input::KeyState keys);
 bool squeezed(int index);
+// Fired this frame by fire_off (a menu, the command search, automation) rather than its key: no typing to keep apart.
+bool commanded(int index);
 // An action whose key was pressed this frame while it couldn't run (its `enabled` false: not fired), once; -1 none.
 int take_refused();
 // What the action `id` needs to run, with its own `enabled` (both must hold) and `needs` (what a refused key says): set

@@ -601,6 +601,8 @@ bool browser_has_keys()
     return stored_browser().open && (!content::hosts_this_level() || content::has_focus());
 }
 
+bool scene_key(int index) { return actions::squeezed(index) && (actions::commanded(index) || !browser_has_keys()); }
+
 namespace {
 
 constexpr float kAboveFloor = 40.0F;  // the height Stay Above Ground keeps the camera above a floor (units)
@@ -890,6 +892,11 @@ void tick_frame()
         return;
     }
     tick_hud_and_autosave();
+    // (a node selected that no longer exists - an undo, a layout put back, a reset took it away - is no selection: the
+    // panels and the commands then agree; have_selection never counted it)
+    if (picked_set().node_selected_ && nodes::get_find(picked_set().node_name_) < 0) {
+        picked_set().node_selected_ = false;
+    }
     EditorFrame editor_frame;
     editor_frame.seconds = take_frame_seconds();
     editor_frame.input = take_mouse();

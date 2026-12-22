@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -30,8 +31,12 @@ const char* group_of(const std::string& keyword);
 const std::vector<const char*>& bunches();
 // A checksum's name for summaries (`label`: the name, else "" - then the record's comment, else the hex).
 using Labeler = std::function<std::string(uint32_t checksum)>;
+// How far a piece of scenery stands from where the level has it: its centre now less its centre as loaded (false:
+// unknown - the summary then gives the record's own offset). A turn about the piece's centre moves the placement's
+// offset, not the piece: "moved" says what the player sees.
+using Mover = std::function<bool(uint32_t checksum, std::array<float, 3>* moved)>;
 // The changes of a layout's text, in its order.
-std::vector<TableRow> link_chain(const std::string& layout_text, const Labeler& label);
+std::vector<TableRow> link_chain(const std::string& layout_text, const Labeler& label, const Mover& mover = {});
 // The text with line `line` taken out (the record reverted); the text unchanged when there is no such line.
 std::string without(const std::string& layout_text, int line);
 // A record's checksum argument: 8 hex digits (or 0x and 8) as they are, else a name's checksum (the script's CRC).

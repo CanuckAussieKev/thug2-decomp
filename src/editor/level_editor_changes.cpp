@@ -30,6 +30,7 @@ constexpr std::size_t kPrefixedChecksumLength = 10; // "0x" and a checksum's dig
 constexpr std::size_t kScaleKeyLength = 6; // "scale="
 constexpr int kDegreesPerQuarter = 90;
 constexpr std::size_t kTurnKeyLength = 5; // "turn="
+constexpr float kNegligibleMove = 0.5F;   // less than this (units) is shown as no move (a turn's rounding)
 constexpr std::size_t kTurnTextSize = 32;
 constexpr double kHalfTurnDegrees = 180.0;
 constexpr double kPiDouble = 3.14159265358979;
@@ -137,6 +138,7 @@ struct RecordLine {
     std::vector<std::string> words;
     std::string comment;
     const Labeler* label{};
+    const Mover* mover{};
 };
 
 // A name for the record's subject: the labeler's, else the comment's, else what the record says.
@@ -188,9 +190,17 @@ void summarise_placed(const RecordLine& record, TableRow& table_row)
     table_row.id = first_id(record);
     const std::string name = name_of(record, table_row.id, first_word(record));
     const int quarters = static_cast<int>(number(record, 1));
-    const float x = number(record, 2);
-    const float y = number(record, 3);
-    const float z = number(record, 4);
+    float x = number(record, 2);
+    float y = number(record, 3);
+    float z = number(record, 4);
+    // (a piece of scenery: how far it stands from the level's place - its offset is that only when it isn't turned)
+    std::array<float, 3> moved{};
+    if (keyword == "sector" && record.mover != nullptr && *record.mover && (*record.mover)(table_row.id, &moved)) {
+        const auto whole = [](float v) { return std::fabs(v) < kNegligibleMove ? 0.0F : v; };
+        x = whole(core::at(moved, 0));
+        y = whole(core::at(moved, 1));
+        z = whole(core::at(moved, 2));
+    }
     const bool hidden = words.size() > 5 && core::at(words, 5) == "1" && keyword != "clone";
     std::string what;
     if (keyword == "clone") {
@@ -439,7 +449,7 @@ std::string take_comment(std::string& line)
 
 } // namespace
 
-std::vector<TableRow> link_chain(const std::string& layout_text, const Labeler& label)
+std::vector<TableRow> link_chain(const std::string& layout_text, const Labeler& label, const Mover& mover)
 {
     std::vector<TableRow> out;
     std::vector<std::string> lines = get_lines(layout_text);
@@ -448,7 +458,7 @@ std::vector<TableRow> link_chain(const std::string& layout_text, const Labeler& 
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
-        RecordLine record{.label = &label};
+        RecordLine record{.label = &label, .mover = &mover};
         record.comment = take_comment(line);
         std::istringstream in(line);
         if (!(in >> record.keyword)) {

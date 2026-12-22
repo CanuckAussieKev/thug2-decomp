@@ -365,6 +365,9 @@ Browser& stored_browser();
 // window, or the Content Browser hosting it on This Level while that window has the focus (docked open, it doesn't
 // take the keys from the Scene).
 bool browser_has_keys();
+// An action's key for the Scene this frame: pressed while the Content Browser doesn't have the keyboard (its filter's
+// typing isn't the editor's keys), or fired by a menu / the command search (actions::commanded) - which isn't typing.
+bool scene_key(int index);
 
 constexpr int kBrowserRows = 22;
 

@@ -231,14 +231,14 @@ void transform_keys(input::KeyState keys, bool ctrl, bool shift, bool alt, const
 {
     // (the keys from the keymap - level_editor_actions.h: W / E / R, Space, `, Alt+G, F)
     (void)keys;
-    const bool w = actions::squeezed(actions::kToolMove);
-    const bool rotate_key = actions::squeezed(actions::kToolRotate);
-    const bool scale_key = actions::squeezed(actions::kToolScale);
-    const bool space = actions::squeezed(actions::kToolCycle);
-    const bool grave = actions::squeezed(actions::kToolSpace);
-    const bool modal_key = actions::squeezed(actions::kModalTransform);
-    const bool frame_key = actions::squeezed(actions::kFrameSelection);
-    if (drag_session().dragging_ || browser_has_keys() || ctrl || picked_set().field_editing_) {
+    const bool w = scene_key(actions::kToolMove);
+    const bool rotate_key = scene_key(actions::kToolRotate);
+    const bool scale_key = scene_key(actions::kToolScale);
+    const bool space = scene_key(actions::kToolCycle);
+    const bool grave = scene_key(actions::kToolSpace);
+    const bool modal_key = scene_key(actions::kModalTransform);
+    const bool frame_key = scene_key(actions::kFrameSelection);
+    if (drag_session().dragging_ || ctrl || picked_set().field_editing_) {
         return;
     }
     xform::Settings& settings = xform::at_hand();
@@ -278,7 +278,7 @@ void transform_keys(input::KeyState keys, bool ctrl, bool shift, bool alt, const
     }
     // Alt+G: the tool's transform without holding the mouse (Blender's G / R / S); Alt+R: a rotate, whatever the tool
     // (level_editor_rotate.h).
-    const bool rotate_modal = actions::squeezed(rotate_tool::modal_rotate_action()) && gizmo_now().rotates;
+    const bool rotate_modal = scene_key(rotate_tool::modal_rotate_action()) && gizmo_now().rotates;
     if ((modal_key || rotate_modal) && have_selection() && have_ray) {
         drag_session().axis_ = -1;
         transform_session().drag_mode_ = rotate_modal ? xform::Mode::kSpinBy : gizmo_mode();
@@ -342,21 +342,21 @@ void edit_keys(const EditorFrame& editor_frame)
     }
     // C: the collision shown / hidden; H: the selection hidden (Alt+H: everything shown); I or /: isolated
     // (level_editor_view.h - while editing only).
-    if (actions::squeezed(actions::kOcclusion) && !browser_has_keys()) {
+    if (scene_key(actions::kOcclusion)) {
         occlusion_switch().occlusion_off_ = !occlusion_switch().occlusion_off_;
         render::occlusion_off() = occlusion_switch().occlusion_off_;
         hud::get_message(occlusion_switch().occlusion_off_ ? "Occlusion culling off" : "Occlusion culling on");
     }
-    if (actions::squeezed(actions::kCollision) && !browser_has_keys()) {
+    if (scene_key(actions::kCollision)) {
         show_collision(!view::show_collision());
     }
-    if (actions::squeezed(actions::kShowAll) && !no_change && !browser_has_keys()) {
+    if (scene_key(actions::kShowAll) && !no_change) {
         view_show_all();
     }
-    if (actions::squeezed(actions::kHide) && !no_change && !browser_has_keys()) {
+    if (scene_key(actions::kHide) && !no_change) {
         view_hide(false);
     }
-    if (actions::squeezed(actions::kIsolate) && !no_change && !browser_has_keys()) {
+    if (scene_key(actions::kIsolate) && !no_change) {
         view_hide(true);
     }
 }
@@ -375,13 +375,13 @@ void view_keys()
             hud::get_message(std::string("View: ") + overlays::view_mode_name(mode));
         }
     }
-    if (actions::squeezed(actions::kJumpArcs) && !browser_has_keys()) {
+    if (scene_key(actions::kJumpArcs)) {
         const bool on = !overlays::get_shown(overlays::kJumpArcs);
         overlays::assign_value(overlays::kJumpArcs, on);
         hud::get_message(on ? "Jump Arcs on" : "Jump Arcs off");
     }
-    const bool ruler_clear = actions::squeezed(actions::kRulerClear);
-    if ((actions::squeezed(actions::kRuler) || ruler_clear) && !browser_has_keys() && !drag_session().dragging_) {
+    const bool ruler_clear = scene_key(actions::kRulerClear);
+    if ((scene_key(actions::kRuler) || ruler_clear) && !drag_session().dragging_) {
         if (ruler_clear) {
             ruler::get_clear();
             ruler::set_armed(false); // (done measuring: the next click selects again - it took ruler points)
@@ -396,7 +396,7 @@ void view_keys()
     }
     // T: the trigger volumes shown (and the Triggers window) - level_editor_triggers.h; their changes, undo steps and
     // selections.
-    if (actions::squeezed(actions::kTriggers) && !browser_has_keys()) {
+    if (scene_key(actions::kTriggers)) {
         if (ui::underway()) {
             triggers::set_shown(!triggers::get_shown());
             hud::get_message(triggers::get_shown() ? "Trigger volumes shown" : "Trigger volumes hidden");
@@ -442,7 +442,7 @@ void tick_triggers_and_tools(const EditorFrame& editor_frame)
     walls::tick(); // (scenery whose collision is switched off kept off - level_editor_walls.h)
     // (map3) K: Faces mode - clicks take collision faces (level_editor_faces.h); V: a camera node made from the view
     // (level_editor_cameras.h).
-    if (actions::squeezed(actions::kFaces) && !browser_has_keys() && !no_change) {
+    if (scene_key(actions::kFaces) && !no_change) {
         if (ui::underway()) {
             faces::set_picking(!faces::get_picking());
             hud::get_message(faces::get_picking() ? "Face Select on" : "Face Select off");
@@ -450,7 +450,7 @@ void tick_triggers_and_tools(const EditorFrame& editor_frame)
             hud::get_message("Requires the editor UI (editor_ui=1)");
         }
     }
-    if (actions::squeezed(actions::kCameraNode) && !browser_has_keys() && !no_change) {
+    if (scene_key(actions::kCameraNode) && !no_change) {
         cameras::create_from_view();
     }
     faces::tick_frame();
@@ -489,11 +489,11 @@ void command_keys(const EditorFrame& editor_frame)
     if (actions::squeezed(actions::kHome)) {
         rotate_tool::ask_revert();
     }
-    if (rotate_tool::take_revert() && !no_change && !browser_has_keys() && !organize::selection_locked(true)) {
+    if (rotate_tool::take_revert() && !no_change && !organize::selection_locked(true)) {
         get_reset();
     }
     // Home: the whole level framed (Blender's Home).
-    if (actions::squeezed(rotate_tool::frame_level_action()) && !browser_has_keys()) {
+    if (scene_key(rotate_tool::frame_level_action())) {
         V3 low{};
         V3 high{};
         if (scenery::level_bounds(&low, &high)) {
@@ -501,20 +501,20 @@ void command_keys(const EditorFrame& editor_frame)
             view_cam::frame_level(rig_now(), (low + high) * kHalf, std::sqrt(get_dot(extent, extent)) * kHalf);
         }
     }
-    if (!no_change && !browser_has_keys() && (confirmations().confirm_hide_ == 0U) && !confirmations().confirm_reset_) {
-        if (actions::squeezed(actions::kResetLevel)) {
+    if (!no_change && (confirmations().confirm_hide_ == 0U) && !confirmations().confirm_reset_) {
+        if (scene_key(actions::kResetLevel)) {
             ask_reset_level(); // (Ctrl+Shift+Delete: Reset level)
-        } else if (actions::squeezed(actions::kDelete) && !organize::selection_locked(true)) {
+        } else if (scene_key(actions::kDelete) && !organize::selection_locked(true)) {
             erase_one();
         }
     }
     // A rail's / path's point selected (level_editor_chains.h): Insert puts a point halfway to the next, End draws on
     // from this end, J links this end to the next end clicked, U unlinks it from its next.
-    const bool insert_now = actions::squeezed(actions::kChainInsert);
-    const bool end_now = actions::squeezed(actions::kChainExtend);
-    const bool join_now = actions::squeezed(actions::kChainLink);
-    const bool unlink_now = actions::squeezed(actions::kChainUnlink);
-    if (picked_set().node_selected_ && !no_change && !browser_has_keys() && chains::is_chain_node(picked_set().node_name_)) {
+    const bool insert_now = scene_key(actions::kChainInsert);
+    const bool end_now = scene_key(actions::kChainExtend);
+    const bool join_now = scene_key(actions::kChainLink);
+    const bool unlink_now = scene_key(actions::kChainUnlink);
+    if (picked_set().node_selected_ && !no_change && chains::is_chain_node(picked_set().node_name_)) {
         if (insert_now) {
             run_chain_op(chains::ChainOp::kInsert, 0);
         }

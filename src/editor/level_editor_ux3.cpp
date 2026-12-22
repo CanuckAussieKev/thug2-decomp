@@ -23,6 +23,7 @@
 #include "editor/level_editor_organize.h"
 #include "editor/level_editor_overlays.h"
 #include "editor/level_editor_picking.h"
+#include "editor/level_editor_scenery.h"
 #include "editor/level_editor_ui.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
@@ -279,7 +280,15 @@ void refresh_changes()
         const char* name = object_edit::get_name_of(checksum);
         return std::string(name ? name : "");
     };
-    for (const changes::TableRow& table_row : changes::link_chain(text, label)) {
+    auto mover = [](uint32_t checksum, std::array<float, 3>* moved) {
+        V3 by{};
+        if (!scenery::centre_moved(checksum, &by)) {
+            return false;
+        }
+        *moved = {by.x, by.y, by.z};
+        return true;
+    };
+    for (const changes::TableRow& table_row : changes::link_chain(text, label, mover)) {
         level_editor_ux3_state().changes_.push_back(
             {.entry = table_row,
              .record = table_row.line >= 0 && std::cmp_less(table_row.line, lines.size())

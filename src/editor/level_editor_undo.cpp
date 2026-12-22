@@ -380,11 +380,8 @@ void get_restore(UndoStep& step)
         }
         break;
     case UndoStep::Kind::kChains:
-        picked_set().node_selected_ = picked_set().node_selected_ && nodes::get_find(picked_set().node_name_) >= 0;
+        // (a selected point the step takes away is let go at the editor's next frame - level_editor.cpp's tick)
         chains::change_phase(step.chains);
-        if (picked_set().node_selected_ && nodes::get_find(picked_set().node_name_) < 0) {
-            picked_set().node_selected_ = false;
-        }
         break;
 
     case UndoStep::Kind::kFields: {

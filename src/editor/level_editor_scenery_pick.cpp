@@ -60,6 +60,7 @@ constexpr std::size_t kHoverLineSize = 64;
 constexpr std::size_t kSelectionMoreSize = 160;
 constexpr int kDegreesPerQuarterTurn = 90;
 constexpr float kHalfTurnDegrees = 180.0F;
+constexpr float kHalf = 0.5F; // (a box's centre: halfway from min to max)
 
 } // namespace
 namespace scenery {
@@ -356,6 +357,20 @@ bool cuboid(uint32_t checksum, OrientedBox* box)
         return false;
     }
     return current_box(checksum, geom_of(sector), box);
+}
+
+bool centre_moved(uint32_t checksum, V3* moved)
+{
+    OrientedBox box{};
+    if (!cuboid(checksum, &box)) {
+        return false;
+    }
+    // (the box's min / max are where the level has the piece; its origin and axes place them where it is now)
+    const V3 loaded = (box.min + box.max) * kHalf;
+    const V3 now = box.origin + core::at(box.axes, 0) * loaded.x + core::at(box.axes, 1) * loaded.y +
+                   core::at(box.axes, 2) * loaded.z;
+    *moved = now - loaded;
+    return true;
 }
 
 const char* why_not_movable(uint32_t checksum)

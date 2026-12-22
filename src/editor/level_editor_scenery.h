@@ -72,6 +72,9 @@ float get_level_share(uint32_t checksum);
 
 // A sector's box where it is now (false: no such sector, or no geometry).
 bool cuboid(uint32_t checksum, OrientedBox* box);
+// How far its centre is from its centre as the level has it (false: no such sector, or no geometry) - a turn about its
+// centre moves its placement's offset but not this.
+bool centre_moved(uint32_t checksum, V3* moved);
 // Why it can't be moved (null: it can).
 const char* why_not_movable(uint32_t checksum);
 // For the HUD: "scenery <name> <checksum> ..." for the hovered sector.

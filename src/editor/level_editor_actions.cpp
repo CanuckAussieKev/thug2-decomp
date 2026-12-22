@@ -679,6 +679,7 @@ struct LevelEditorActionsState {
     std::array<uint8_t, SDL_SCANCODE_COUNT> was_{};
     std::vector<bool> fired_;
     std::vector<bool> triggered_;
+    std::vector<bool> commanded_; // (fired this frame by fire_off - a menu, the command search -, not a key)
     int capture_ = -1;
     int capture_slot_ = 0;
     int refused_ = -1; // (an action whose key was pressed while it couldn't run - take_refused)
@@ -886,10 +887,12 @@ void begin_frame(input::KeyState keys)
 {
     std::vector<ActStep>& registry = get_registry();
     level_editor_actions_state().fired_.assign(registry.size(), false);
+    level_editor_actions_state().commanded_.assign(registry.size(), false);
     level_editor_actions_state().triggered_.resize(registry.size(), false);
     for (size_t i = 0; i < registry.size(); ++i) {
         if (core::at(level_editor_actions_state().triggered_, i)) {
             core::at(level_editor_actions_state().fired_, i) = true;
+            core::at(level_editor_actions_state().commanded_, i) = true;
             core::at(level_editor_actions_state().triggered_, i) = false;
         }
     }
@@ -957,6 +960,12 @@ int take_refused()
 }
 
 bool squeezed(int index) { return index >= 0 && std::cmp_less(index, level_editor_actions_state().fired_.size()) && core::at(level_editor_actions_state().fired_, index); }
+
+bool commanded(int index)
+{
+    return index >= 0 && std::cmp_less(index, level_editor_actions_state().commanded_.size()) &&
+           core::at(level_editor_actions_state().commanded_, index);
+}
 
 bool get_held(input::KeyState keys, int index)
 {
