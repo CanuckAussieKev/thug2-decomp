@@ -38,6 +38,8 @@ constexpr uint32_t kMedal = 0x23BBA846; // medal
 constexpr uint32_t kSaveImport = 0x2F3EF7CF; // save_import
 constexpr uint32_t kGoalBits = 0x94FD3612; // goal_bits
 constexpr uint32_t kLevelFlagBits = 0xE190AE00; // level_flag_bits
+constexpr uint32_t kShortestKey = 0x83D01B57; // shortest - (round T1FLAGS2) the source game's shortest code
+constexpr uint32_t kShortBad = 0x0A94869B; // short_bad - a shorter code runs `bad` (THUG1.exe 0x00528B40), else nothing
 
 constexpr size_t kShortest = 5;          // (0x004251CA: a code under 5 characters is not tried)
 constexpr int kRounds = 100000;          // (0x00425259: 0x186A0)
@@ -183,7 +185,17 @@ bool cfunc_try_cheat_string(script::Struct* params, script::Context /*context*/)
     const char* code = nullptr;
     params->fetch_text(kString, &code, 1);
     script::Struct* cheats = cheats_of(ported_career::active_entry());
-    if (code == nullptr || std::strlen(code) < kShortest || cheats == nullptr) {
+    if (code == nullptr || cheats == nullptr) {
+        return false;
+    }
+    // (round T1FLAGS2: the career's game's shortest code - THPS3's 5, THUG1's 6 (THUG1.exe 0x00528B40: a shorter one
+    // plays cheat_playsound_bad, THPS3's is not tried))
+    int shortest = static_cast<int>(kShortest);
+    cheats->fetch_int_value(kShortestKey, &shortest, 0);
+    if (std::cmp_less(std::strlen(code), shortest)) {
+        if (cheats->has_bare_flag(kShortBad)) {
+            run_named(cheats, kBad);
+        }
         return false;
     }
     const CodeNumbers numbers = thps3_code_numbers(code);

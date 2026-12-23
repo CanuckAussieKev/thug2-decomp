@@ -1348,7 +1348,8 @@ export function scan(game: string, careers: readonly string[] = [], checks: read
         if (checks.includes("chapters")) out.push(...checkChapters(c));
         if (checks.includes("hooks")) {
             const folder = stagedScripts(game, id);
-            const source = folder === null ? null : readSource(folder, sourceWeights(careerGame(game, id)));
+            const source =
+                folder === null ? null : readSource(folder, sourceWeights(careerGame(game, id)), careerGame(game, id));
             const alike = (n: number): boolean =>
                 source?.scripts.has(n) === true && source.scripts.get(n) === thug2.scripts.get(n);
             out.push(...checkHooks(c, hooks, alike));
