@@ -2686,6 +2686,20 @@ bool cfunc_set_flag(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
+void put_flag(uint32_t flag, bool on)
+{
+    State& s = state();
+    flag = bit_flag(s.career, flag);
+    if (s.career == 0U || flag == 0U) {
+        return;
+    }
+    if (on) {
+        s.flags->put_int(checksums::Name{flag}, 1);
+    } else {
+        s.flags->erase_module(flag);
+    }
+}
+
 bool cfunc_unset_flag(script::Struct* params, script::Context /*context*/)
 {
     const uint32_t flag = flag_param(params);
@@ -3071,6 +3085,51 @@ bool cfunc_do_nothing_true(script::Struct* /*params*/, script::Context /*context
 // (the first file version with `skaters` - round PERSKATER)
 constexpr int kSkatersVersion = 7;
 
+namespace {
+// The career's file as read_file reads it, quietly (no log: asked as often as a level select lists its levels or a
+// level script reads the story); null when there is none, or one of another version or career.
+script::StructPtr quiet_file(uint32_t career, int* version)
+{
+    std::string text;
+    if (career == 0U || !fs::read_text(file_of(career), &text) || text.empty()) {
+        return nullptr;
+    }
+    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    if (!script::struct_buffer_readable(bytes, script::BufferSource::kSaveFile)) {
+        return nullptr;
+    }
+    script::StructPtr file = script::make_struct();
+    script::decode_from_bytes(file.get(), bytes.data(), bytes.size(), script::BufferSource::kSaveFile);
+    uint32_t saved_career = 0;
+    file->fetch_int_value(kVersion, version, 0);
+    file->read_hash_value(kCareer, &saved_career, 0);
+    if (*version < kFirstReadVersion || *version > kFileVersion || saved_career != career) {
+        return nullptr;
+    }
+    return file;
+}
+} // namespace
+
+bool in_career_mode_of(uint32_t career)
+{
+    const State& live = state();
+    return career != 0U && live.career == career && !live.skater_only;
+}
+
+script::Struct* entry_of(uint32_t career) { return career_entry(career); }
+
+bool saved_story(uint32_t career, script::Struct* out)
+{
+    int version = 0;
+    const script::StructPtr file = quiet_file(career, &version);
+    script::Struct* story = nullptr;
+    if (file == nullptr || !file->read_sub_struct(kStoryKey, &story, 0) || story == nullptr) {
+        return false;
+    }
+    out->append_structure_if_any(story);
+    return true;
+}
+
 bool saved_flag(uint32_t career, uint32_t flag, bool any_skater)
 {
     if (career == 0U || flag == 0U) {
@@ -3091,21 +3150,9 @@ bool saved_flag(uint32_t career, uint32_t flag, bool any_skater)
     }
     // (the file as read_file reads it - its top-level flags the current skater's, `skaters` the others' - quietly: the
     // level select asks each time it lists the levels)
-    std::string text;
-    if (!fs::read_text(file_of(career), &text) || text.empty()) {
-        return false;
-    }
-    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(text.data()), text.size());
-    if (!script::struct_buffer_readable(bytes, script::BufferSource::kSaveFile)) {
-        return false;
-    }
-    const script::StructPtr file = script::make_struct();
-    script::decode_from_bytes(file.get(), bytes.data(), bytes.size(), script::BufferSource::kSaveFile);
     int version = 0;
-    uint32_t saved_career = 0;
-    file->fetch_int_value(kVersion, &version, 0);
-    file->read_hash_value(kCareer, &saved_career, 0);
-    if (version < kFirstReadVersion || version > kFileVersion || saved_career != career) {
+    const script::StructPtr file = quiet_file(career, &version);
+    if (file == nullptr) {
         return false;
     }
     script::Struct* flags = nullptr;

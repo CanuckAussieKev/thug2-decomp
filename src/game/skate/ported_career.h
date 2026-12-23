@@ -113,9 +113,19 @@ void game_quitting();
 // state when it is the active career, else its file's; false without either. (The level select's source-game locks:
 // THPS3's levelmenu.qb add_level_menu_item - a level open once its unlock flag is set for any pro.)
 [[nodiscard]] bool saved_flag(uint32_t career, uint32_t flag, bool any_skater);
+// (round TWIN6) Whether career `career` is being played in its career mode (begun, not the skater layer alone).
+[[nodiscard]] bool in_career_mode_of(uint32_t career);
+// (round TWIN6) Career `career`'s entry in the overlay's ported_careers global, null when it has none.
+[[nodiscard]] script::Struct* entry_of(uint32_t career);
+// (round TWIN6) Career `career`'s file's story (chapter, stage, status - ported_career_story.h) copied into `out`;
+// false when it has no file or the file no story.
+[[nodiscard]] bool saved_story(uint32_t career, script::Struct* out);
 // (round T1STORY) The active career's flag `flag` set, unsaved (the next write of its file keeps it) - the story's
 // levels opened as it reaches them (ported_career_story.h).
 void open_flag(uint32_t flag);
+// (round TWIN6) The active career's flag `flag` (a name of its game's - the bit's name taken: bit_flag) set or cleared,
+// unlogged and unwritten (the twin session copies THUG1's profile flags at each epoch's start - devtools/twin.cpp).
+void put_flag(uint32_t flag, bool on);
 // The active career's entry in the overlay's ported_careers global (make_menu_level), null without a career or one.
 [[nodiscard]] script::Struct* active_entry();
 // (round T1GAP5) Whether the active career's game showed the HUD clock of every goal with a time limit (its entry's
