@@ -7,6 +7,7 @@
 #include <cstring>
 #include <array>
 #include <span>
+#include <string>
 
 #include "base/core/cursor.h"
 #include "engine/memory/manager.h"
@@ -153,6 +154,20 @@ void ParagraphWidget::change_typeface(uint32_t font)
 void ParagraphWidget::add_words(const char* text)
 {
     void* font = get_font(font_name_);
+    // NOT ORIGINAL (round T3TUT2): in a soft_line_ends box a "|" is THPS3's line end (its text box, THPS3.exe
+    // 0x004C8270) - read as the line end "\\n" (a backslash and an n), also in text that reaches the box at run time (a
+    // script's parameter).
+    std::string soft_text;
+    if (soft_line_ends_) {
+        for (const char* at = text; *at != '\0'; ++at) {
+            if (*at == '|') {
+                soft_text += "\\n";
+            } else {
+                soft_text += *at;
+            }
+        }
+        text = soft_text.c_str();
+    }
     core::CStringCursor cursor(text);
     int previous = 0;
     int result = 0;
