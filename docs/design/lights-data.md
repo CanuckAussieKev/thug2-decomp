@@ -455,6 +455,59 @@ first) that only light rays see:
   -3450, out to z 4853), open to the sky at its walls' height: the afternoon sun came in over it under the gable's seal. With them and the glazing, Foundry's file no longer
   says `"outside": "none"`: daylight comes through its windows only.
 
+### 5.3 Placed fixtures (round REMASTER2)
+
+A light is a surface of a lamp that is there (3.3): where a level has no lamp, nothing lights the place. Some rooms the
+original lit only in its bake have no fitting at all - Slam City Jam's exit vestibules, beyond each concourse corridor's
+door. A level's file can place fittings there: real geometry, drawn, traced, reflected and shadow-casting like the
+level's own, and lit by a light entry like any other - no invisible fill light exists in this design.
+
+```json
+"fixtures": [
+  { "id": "concourse-west-1", "kind": "batten", "at": [-5301.7, -736, -128.8], "along": [1, 0, 0],
+    "down": [0, -1, 0], "length": 124, "width": 26, "depth": 8, "by": "hand" }
+],
+"lights": [
+  { "id": "concourse-west-1", "surface": { "fixture": "concourse-west-1" }, "colour": { "kelvin": 4000 },
+    "flux_lm": 11500, "emitting_m2": 3, "faces": "front", "pattern": "whole", "switch": "always", "by": "hand" }
+]
+```
+- `kind`: the fitting's shape, built from the entry's numbers alone (`src/engine/gfx/light_fixture.h`). `batten`: a
+  surface-mounted fluorescent wraparound - a steel channel on the ceiling, an opal diffuser wrapped round the tubes
+  (flat under them, chamfered to upright sides) and the diffuser's moulded ends. A file with a kind the game can't
+  build is refused.
+- `at`: the middle of the mounting face (on the ceiling); `along`: its length's direction; `down`: away from the
+  ceiling (default straight down; a sloped soffit's own normal); `length`, `width`, `depth` in world units (inches -
+  a level is about 2.5 x life size, so are its fittings: the level's own fluorescent fittings are the measure).
+- A fitting has two parts, each a material of its own: the **body** (what holds the lamp; lit by the room) and the
+  **lens** (the surface the light leaves by). A light names the lens with `"surface": { "fixture": "<id>" }` - the
+  only surface form without a sector and material; a light on a fixture the file doesn't place is refused, as are two
+  fixtures of one id. `emitting_m2` is the lens's area (`fixture_lens_m2`; the game logs the drawn area beside it).
+- At run time (`src/render_pc/light_fixtures.h`): the file's fixtures are written as a scene in the level format, loaded
+  with the level's texture set, and each fitting's sector is copied into the level's own scene under the name
+  `light_fixture_<id>` - from there on it is a sector of the level: the same draws, the same ray-traced instances, the
+  same light store, the one light path (`rt_light_world` matches the light to it by sector and material as it matches
+  every other). The file changing (the editor, a reload) rebuilds them; the level unloading removes them.
+- No collision: a fitting is not skated on. Place them out of the skater's reach - under a ceiling.
+- The tools carry them like seals: authored, never drafted, the existing file's kept through a redraft, a three-way
+  merge taking the side that changed them (`tools/game/light_merge.ts`).
+- Checks: `thug2_light_file_check` - the entry read, written and refused; the batten's mesh (every face wound outward,
+  nothing above its mounting face, its strip the same triangles, its lens's area).
+
+**Look for the level's own fittings first.** Slam City Jam's corridors were reported as having no lamp (round
+REMASTER); each has one - a four-tube fluorescent fitting on its ceiling, whose tubes are an additive material
+(`a0ecd179`) the light-card rule took for a glow card and `lights cards hide` hid with the real cards. A lamp drawn
+additively is still the lamp: such a surface goes in `cards.show` and gets a light. Before placing a fixture, list
+what hangs in the room (`rt probe` up at the ceiling; the materials `cards.hide` names).
+
+**Measured illuminance.** Console `lights lux <x> <y> <z> [<nx> <ny> <nz>]` gives the light the level's lamps put on a
+point (facing up by default), in lux: direct - every lit light's triangles cut into pieces small against their
+distance, each piece's ray to the point traced (`light_file.h illuminance_samples`: luminance x cos x cos x area /
+distance^2, the point method of lighting practice) - and the first bounce (192 cosine-spread rays, each surface's own
+direct light x its albedo). The lamps alone: no sun or sky, no light after the first bounce - a floor of what the
+renderer shows. A level's fluxes are set from it: choose each area's target (EN 12193 for sports floors, EN 12464-1
+for circulation and work areas), measure a grid of its floor, scale the lamps that light it.
+
 ### 5.1 Leaks the renderer made (round SKYLEAK)
 
 Training in daylight showed light the leak check couldn't find (it has no geometric opening on those paths): a white

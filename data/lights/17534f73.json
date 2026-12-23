@@ -12,12 +12,12 @@
     "triangles": [
      [
       50.5,
-      -448.0,
+      -448,
       640.6
      ],
      [
       34.5,
-      -448.0,
+      -448,
       624.6
      ]
     ]
@@ -25,7 +25,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -41,12 +41,12 @@
     "triangles": [
      [
       49.9,
-      -448.0,
+      -448,
       -895.9
      ],
      [
       33.9,
-      -448.0,
+      -448,
       -911.9
      ]
     ]
@@ -54,7 +54,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -70,12 +70,12 @@
     "triangles": [
      [
       -869.2,
-      -448.0,
+      -448,
       -895.9
      ],
      [
       -853.2,
-      -448.0,
+      -448,
       -879.9
      ]
     ]
@@ -83,7 +83,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -99,12 +99,12 @@
     "triangles": [
      [
       1647.3,
-      -448.0,
+      -448,
       1216.5
      ],
      [
       1663.3,
-      -448.0,
+      -448,
       1232.5
      ]
     ]
@@ -112,7 +112,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -128,12 +128,12 @@
     "triangles": [
      [
       -1712.7,
-      -448.0,
+      -448,
       -1471.8
      ],
      [
       -1696.7,
-      -448.0,
+      -448,
       -1455.8
      ]
     ]
@@ -141,7 +141,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -157,12 +157,12 @@
     "triangles": [
      [
       49.9,
-      -448.0,
+      -448,
       -1471.8
      ],
      [
       33.9,
-      -448.0,
+      -448,
       -1487.8
      ]
     ]
@@ -170,7 +170,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -186,12 +186,12 @@
     "triangles": [
      [
       810.7,
-      -448.0,
+      -448,
       -1471.8
      ],
      [
       826.7,
-      -448.0,
+      -448,
       -1455.8
      ]
     ]
@@ -199,7 +199,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -215,12 +215,12 @@
     "triangles": [
      [
       1652.1,
-      -448.0,
+      -448,
       -1471.8
      ],
      [
       1668.1,
-      -448.0,
+      -448,
       -1455.8
      ]
     ]
@@ -228,7 +228,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -244,12 +244,12 @@
     "triangles": [
      [
       887.9,
-      -448.0,
+      -448,
       -895.9
      ],
      [
       871.9,
-      -448.0,
+      -448,
       -911.9
      ]
     ]
@@ -257,7 +257,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -273,12 +273,12 @@
     "triangles": [
      [
       -1631.8,
-      -448.0,
+      -448,
       640.6
      ],
      [
       -1647.8,
-      -448.0,
+      -448,
       624.6
      ]
     ]
@@ -286,7 +286,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -302,12 +302,12 @@
     "triangles": [
      [
       1728.3,
-      -448.0,
+      -448,
       640.6
      ],
      [
       1712.3,
-      -448.0,
+      -448,
       624.6
      ]
     ]
@@ -315,7 +315,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -331,12 +331,12 @@
     "triangles": [
      [
       -1712.6,
-      -448.0,
+      -448,
       1215.9
      ],
      [
       -1696.6,
-      -448.0,
+      -448,
       1231.9
      ]
     ]
@@ -344,7 +344,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -360,12 +360,12 @@
     "triangles": [
      [
       -1712.7,
-      -448.0,
+      -448,
       -895.9
      ],
      [
       -1696.7,
-      -448.0,
+      -448,
       -879.9
      ]
     ]
@@ -373,7 +373,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -389,12 +389,12 @@
     "triangles": [
      [
       886.8,
-      -448.0,
+      -448,
       640.6
      ],
      [
       870.8,
-      -448.0,
+      -448,
       624.6
      ]
     ]
@@ -402,7 +402,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -418,12 +418,12 @@
     "triangles": [
      [
       -793.8,
-      -448.0,
+      -448,
       640.6
      ],
      [
       -809.8,
-      -448.0,
+      -448,
       624.6
      ]
     ]
@@ -431,7 +431,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -447,12 +447,12 @@
     "triangles": [
      [
       1729.3,
-      -448.0,
+      -448,
       -895.9
      ],
      [
       1713.3,
-      -448.0,
+      -448,
       -911.9
      ]
     ]
@@ -460,7 +460,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -476,12 +476,12 @@
     "triangles": [
      [
       -791.9,
-      -448.0,
+      -448,
       -1471.8
      ],
      [
       -807.9,
-      -448.0,
+      -448,
       -1487.8
      ]
     ]
@@ -489,7 +489,7 @@
    "colour": {
     "kelvin": 4200
    },
-   "flux_lm": 600000,
+   "flux_lm": 1500000,
    "emitting_m2": 2.1,
    "faces": "front",
    "pattern": "whole",
@@ -516,14 +516,14 @@
      [
       -1339.1,
       -949.8,
-      -297.0
+      -297
      ]
     ]
    },
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1977,
    "faces": "front",
    "pattern": "whole",
@@ -557,7 +557,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1978,
    "faces": "front",
    "pattern": "whole",
@@ -591,7 +591,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.198,
    "faces": "front",
    "pattern": "whole",
@@ -618,14 +618,14 @@
      [
       -578.3,
       -949.8,
-      -765.0
+      -765
      ]
     ]
    },
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1975,
    "faces": "front",
    "pattern": "whole",
@@ -647,19 +647,19 @@
      [
       -1026.1,
       -944.8,
-      444.0
+      444
      ],
      [
       -1026.9,
       -950.8,
-      448.0
+      448
      ]
     ]
    },
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1976,
    "faces": "front",
    "pattern": "whole",
@@ -674,7 +674,7 @@
     "texture": "8aa11638",
     "triangles": [
      [
-      -1056.0,
+      -1056,
       -943.9,
       -672.1
      ],
@@ -693,7 +693,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.198,
    "faces": "front",
    "pattern": "whole",
@@ -720,14 +720,14 @@
      [
       -770.3,
       -949.8,
-      508.0
+      508
      ]
     ]
    },
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1974,
    "faces": "front",
    "pattern": "whole",
@@ -744,7 +744,7 @@
      [
       -1232.8,
       -944.8,
-      -497.0
+      -497
      ],
      [
       -1238.7,
@@ -761,7 +761,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1982,
    "faces": "front",
    "pattern": "whole",
@@ -795,7 +795,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1981,
    "faces": "front",
    "pattern": "whole",
@@ -812,7 +812,7 @@
      [
       -1338.2,
       -944.8,
-      35.0
+      35
      ],
      [
       -1338.2,
@@ -829,7 +829,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1978,
    "faces": "front",
    "pattern": "whole",
@@ -849,12 +849,12 @@
       208.5
      ],
      [
-      -143.0,
+      -143,
       -943.1,
       203.4
      ],
      [
-      -139.0,
+      -139,
       -949.1,
       204.3
      ]
@@ -863,7 +863,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1984,
    "faces": "front",
    "pattern": "whole",
@@ -897,7 +897,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1983,
    "faces": "front",
    "pattern": "whole",
@@ -914,7 +914,7 @@
      [
       -1241.6,
       -943.9,
-      230.0
+      230
      ],
      [
       -1236.1,
@@ -931,7 +931,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1979,
    "faces": "front",
    "pattern": "whole",
@@ -965,7 +965,7 @@
    "colour": {
     "kelvin": 3200
    },
-   "flux_lm": 30000,
+   "flux_lm": 75000,
    "emitting_m2": 0.1978,
    "faces": "front",
    "pattern": "whole",
@@ -982,7 +982,7 @@
    "colour": {
     "kelvin": 3500
    },
-   "flux_lm": 96000,
+   "flux_lm": 75000,
    "emitting_m2": 20,
    "faces": "front",
    "pattern": "whole",
@@ -1032,7 +1032,7 @@
       3224.9
      ],
      [
-      -4430.0,
+      -4430,
       -762.2,
       3230.9
      ]
@@ -1056,7 +1056,7 @@
     "texture": "c0ea24b0",
     "triangles": [
      [
-      4447.0,
+      4447,
       -751.1,
       -3479.1
      ],
@@ -1078,7 +1078,7 @@
      [
       4436.7,
       -751.1,
-      -3494.0
+      -3494
      ],
      [
       4435.9,
@@ -1117,7 +1117,7 @@
      [
       -5402.8,
       -751.1,
-      -133.0
+      -133
      ],
      [
       -5402.8,
@@ -1127,12 +1127,12 @@
      [
       -5404.8,
       -756.7,
-      -142.0
+      -142
      ],
      [
       -5403.8,
       -751.1,
-      -142.0
+      -142
      ],
      [
       -5404.8,
@@ -1147,7 +1147,7 @@
      [
       -5404.8,
       -762.2,
-      -133.0
+      -133
      ],
      [
       -5403.8,
@@ -1176,12 +1176,12 @@
      [
       -1259.3,
       -751.1,
-      4297.0
+      4297
      ],
      [
       -1250.3,
       -756.7,
-      4297.0
+      4297
      ],
      [
       -1268.3,
@@ -1252,7 +1252,7 @@
    "colour": {
     "kelvin": 6500
    },
-   "flux_lm": 6600,
+   "flux_lm": 16500,
    "emitting_m2": 14.0183,
    "faces": "front",
    "pattern": "whole",
@@ -1286,7 +1286,7 @@
    "colour": {
     "kelvin": 6500
    },
-   "flux_lm": 6600,
+   "flux_lm": 16500,
    "emitting_m2": 14.094,
    "faces": "front",
    "pattern": "whole",
@@ -1320,7 +1320,7 @@
    "colour": {
     "kelvin": 6500
    },
-   "flux_lm": 6600,
+   "flux_lm": 16500,
    "emitting_m2": 14.0183,
    "faces": "front",
    "pattern": "whole",
@@ -1354,8 +1354,567 @@
    "colour": {
     "kelvin": 6500
    },
-   "flux_lm": 6600,
+   "flux_lm": 16500,
    "emitting_m2": 14.094,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-corridor-north",
+   "surface": {
+    "sector": "36e66be7",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-corridor-northwest",
+   "surface": {
+    "sector": "f9b59ddb",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-corridor-southwest",
+   "surface": {
+    "sector": "0ea0cdb6",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-corridor-west",
+   "surface": {
+    "sector": "c2160c9c",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-corridor-southeast",
+   "surface": {
+    "sector": "1aa6fc3d",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-corridor-northeast",
+   "surface": {
+    "sector": "c558776b",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-01",
+   "surface": {
+    "sector": "ab7d4cca",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 5145,
+   "emitting_m2": 0.849,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-02",
+   "surface": {
+    "sector": "c4a3272a",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 5158,
+   "emitting_m2": 0.851,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-03",
+   "surface": {
+    "sector": "b4c9d3a5",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 5145,
+   "emitting_m2": 0.849,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-04",
+   "surface": {
+    "sector": "28ebf85f",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 5145,
+   "emitting_m2": 0.849,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-05",
+   "surface": {
+    "sector": "b1e2a9e5",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 5145,
+   "emitting_m2": 0.849,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-06",
+   "surface": {
+    "sector": "8f8d8eae",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-07",
+   "surface": {
+    "sector": "6183ef82",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-08",
+   "surface": {
+    "sector": "76872553",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-09",
+   "surface": {
+    "sector": "ef8e74e9",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-10",
+   "surface": {
+    "sector": "0f5b9df7",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 10000,
+   "emitting_m2": 1.65,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "tube-passage-11",
+   "surface": {
+    "sector": "f10b60a8",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 4509,
+   "emitting_m2": 0.744,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-west-1",
+   "surface": {
+    "fixture": "concourse-west-1"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-west-2",
+   "surface": {
+    "fixture": "concourse-west-2"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-west-3",
+   "surface": {
+    "fixture": "concourse-west-3"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-north-1",
+   "surface": {
+    "fixture": "concourse-north-1"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-north-2",
+   "surface": {
+    "fixture": "concourse-north-2"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-north-3",
+   "surface": {
+    "fixture": "concourse-north-3"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northwest-1",
+   "surface": {
+    "fixture": "concourse-northwest-1"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northwest-2",
+   "surface": {
+    "fixture": "concourse-northwest-2"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northwest-3",
+   "surface": {
+    "fixture": "concourse-northwest-3"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southwest-1",
+   "surface": {
+    "fixture": "concourse-southwest-1"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southwest-2",
+   "surface": {
+    "fixture": "concourse-southwest-2"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southwest-3",
+   "surface": {
+    "fixture": "concourse-southwest-3"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southeast-1",
+   "surface": {
+    "fixture": "concourse-southeast-1"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southeast-2",
+   "surface": {
+    "fixture": "concourse-southeast-2"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southeast-3",
+   "surface": {
+    "fixture": "concourse-southeast-3"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northeast-1",
+   "surface": {
+    "fixture": "concourse-northeast-1"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northeast-2",
+   "surface": {
+    "fixture": "concourse-northeast-2"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northeast-3",
+   "surface": {
+    "fixture": "concourse-northeast-3"
+   },
+   "colour": {
+    "kelvin": 4000
+   },
+   "flux_lm": 11500,
+   "emitting_m2": 3,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1365,6 +1924,7 @@
  "cards": {
   "hide": [
    "0fc885fd",
+   "141a434e:a0ecd179",
    "172f3e6f",
    "18669e61",
    "1c40445c",
@@ -1378,8 +1938,8 @@
    "84b754fb",
    "85fd85ca",
    "86aebe8d",
+   "940823b5:a0ecd179",
    "9e9c6efc",
-   "a0ecd179",
    "a880a899",
    "c161bec2",
    "c7469c85",
@@ -1389,9 +1949,427 @@
    "e94abf85",
    "f29f9a0a"
   ],
-  "show": []
+  "show": [
+   "a0ecd179"
+  ]
  },
  "unplaced": [],
  "glazing": [],
- "seals": []
+ "seals": [],
+ "fixtures": [
+  {
+   "id": "concourse-west-1",
+   "kind": "batten",
+   "at": [
+    -5301.7,
+    -736,
+    -128.8
+   ],
+   "along": [
+    1,
+    0,
+    0
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-west-2",
+   "kind": "batten",
+   "at": [
+    -5101.7,
+    -736,
+    -128.8
+   ],
+   "along": [
+    1,
+    0,
+    0
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-west-3",
+   "kind": "batten",
+   "at": [
+    -4901.7,
+    -736,
+    -128.8
+   ],
+   "along": [
+    1,
+    0,
+    0
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-north-1",
+   "kind": "batten",
+   "at": [
+    -1255,
+    -736,
+    4196
+   ],
+   "along": [
+    0,
+    0,
+    -1
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-north-2",
+   "kind": "batten",
+   "at": [
+    -1255,
+    -736,
+    3996
+   ],
+   "along": [
+    0,
+    0,
+    -1
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-north-3",
+   "kind": "batten",
+   "at": [
+    -1255,
+    -736,
+    3796
+   ],
+   "along": [
+    0,
+    0,
+    -1
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northwest-1",
+   "kind": "batten",
+   "at": [
+    -4356.9,
+    -736,
+    3159.8
+   ],
+   "along": [
+    0.7476,
+    0,
+    -0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northwest-2",
+   "kind": "batten",
+   "at": [
+    -4207.4,
+    -736,
+    3027
+   ],
+   "along": [
+    0.7476,
+    0,
+    -0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northwest-3",
+   "kind": "batten",
+   "at": [
+    -4057.9,
+    -736,
+    2894.2
+   ],
+   "along": [
+    0.7476,
+    0,
+    -0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southwest-1",
+   "kind": "batten",
+   "at": [
+    -4356.9,
+    -736,
+    -3415.6
+   ],
+   "along": [
+    0.7475,
+    0,
+    0.6642
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southwest-2",
+   "kind": "batten",
+   "at": [
+    -4207.4,
+    -736,
+    -3282.7
+   ],
+   "along": [
+    0.7475,
+    0,
+    0.6642
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southwest-3",
+   "kind": "batten",
+   "at": [
+    -4057.9,
+    -736,
+    -3149.9
+   ],
+   "along": [
+    0.7475,
+    0,
+    0.6642
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southeast-1",
+   "kind": "batten",
+   "at": [
+    4368.8,
+    -736,
+    -3415.5
+   ],
+   "along": [
+    -0.7476,
+    0,
+    0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southeast-2",
+   "kind": "batten",
+   "at": [
+    4219.2,
+    -736,
+    -3282.6
+   ],
+   "along": [
+    -0.7476,
+    0,
+    0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-southeast-3",
+   "kind": "batten",
+   "at": [
+    4069.7,
+    -736,
+    -3149.8
+   ],
+   "along": [
+    -0.7476,
+    0,
+    0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northeast-1",
+   "kind": "batten",
+   "at": [
+    4368.8,
+    -736,
+    3159.8
+   ],
+   "along": [
+    -0.7476,
+    0,
+    -0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northeast-2",
+   "kind": "batten",
+   "at": [
+    4219.2,
+    -736,
+    3027
+   ],
+   "along": [
+    -0.7476,
+    0,
+    -0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  },
+  {
+   "id": "concourse-northeast-3",
+   "kind": "batten",
+   "at": [
+    4069.7,
+    -736,
+    2894.2
+   ],
+   "along": [
+    -0.7476,
+    0,
+    -0.6641
+   ],
+   "down": [
+    0,
+    -1,
+    0
+   ],
+   "length": 124,
+   "width": 26,
+   "depth": 8,
+   "by": "hand"
+  }
+ ]
 }

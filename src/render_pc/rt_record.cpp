@@ -66,6 +66,7 @@
 #include "render_pc/rt_apart.h"
 #include "render_pc/draft/relit_draft_world.h"
 #include "render_pc/rt_light_world.h"
+#include "render_pc/light_fixtures.h"
 #include "render_pc/rt_openings.h"
 #include "render_pc/scatter_world.h"
 #include "render_pc/sub_mesh.h"
@@ -3034,6 +3035,7 @@ void record_frame()
     st.placed.clear();
     st.counts = {};
     st.object_place = 0;
+    light_fixtures::sync(); // (round REMASTER2: the level file's placed fixtures - sectors of the level before it is walked)
     rt_openings::begin_frame(); // (round GLAZING: the level file's glazing and seals, looked at once a frame)
     record_world(*rt);
     skin_ahead();
@@ -3685,6 +3687,7 @@ void forget_meshes()
 
 void forget_all()
 {
+    light_fixtures::remove(); // (round REMASTER2: the light file's fixtures stand only while ray tracing lights the level)
     rt::RayTracing* rt = backend();
     if (rt == nullptr) {
         return;

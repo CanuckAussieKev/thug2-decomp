@@ -33,7 +33,9 @@ export type Vec3 = [number, number, number];
 export interface LightSurface {
     sector?: string;
     object?: boolean;
-    material: string;
+    // (round REMASTER2) the lens of a fixture the file places (`fixtures`): no sector or material then
+    fixture?: string;
+    material?: string;
     texture?: string;
     triangles?: Vec3[];
 }
@@ -69,6 +71,21 @@ export interface LightFile {
     // (round GLAZING) painted windows whose glass passes every ray (tools/game/glazing.ts drafts them), light-only seals
     glazing?: Glazing[];
     seals?: Seal[];
+    // (round REMASTER2 - docs/design/lights-data.md 5.3) light fittings the file places in the level: authored, never
+    // drafted
+    fixtures?: Fixture[];
+}
+
+export interface Fixture {
+    id: string;
+    kind: "batten";
+    at: Vec3;
+    along: Vec3;
+    down?: Vec3;
+    length: number;
+    width: number;
+    depth: number;
+    by?: "hand";
 }
 
 export interface Glazing {
@@ -118,6 +135,7 @@ export function colourText(light: Light): string {
 }
 
 export function surfaceText(s: LightSurface): string {
+    if (s.fixture !== undefined) return `fixture ${s.fixture} (its lens)`;
     const where = s.object ? "object" : (s.sector ?? "?");
     const tris = s.triangles ? `${s.triangles.length} tris` : "every tri";
     return `${where} / ${s.material}${s.texture ? ` / ${s.texture}` : ""} (${tris})`;

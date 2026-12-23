@@ -134,6 +134,9 @@ struct OpeningsNow {
     uint64_t key = 0;
 };
 [[nodiscard]] OpeningsNow openings_now();
+// (round REMASTER2) The level's file as its placed fixtures read it (light_file.h `fixtures`, render_pc/light_fixtures.h):
+// the file (null: no level, or no file) and a key that moves whenever its fixtures change.
+[[nodiscard]] OpeningsNow fixtures_now();
 // Whether the lit level doesn't show `mesh` to any ray: a hidden light card or the bake's shadow drawn as geometry.
 // rt_record gives it no instance. `kept`: the caller's verdict, taken again only when what it reads has changed.
 struct HiddenKept {

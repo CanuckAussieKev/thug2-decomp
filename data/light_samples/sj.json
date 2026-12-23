@@ -1927,6 +1927,486 @@
      ]
     }
    ]
+  },
+  {
+   "id": "sj41",
+   "at": [
+    -4481.72,
+    -880,
+    -128.78
+   ],
+   "eye": [
+    -4481.72,
+    -790,
+    -128.78
+   ],
+   "why": "added by hand (round REMASTER2): the west exit tunnel, its corridor - the spread reached no place in it",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      -0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      0,
+      -0.1,
+      0.995
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      0.498,
+      0.867,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj42",
+   "at": [
+    -3743.916,
+    -880,
+    2615.256
+   ],
+   "eye": [
+    -3743.916,
+    -790,
+    2615.256
+   ],
+   "why": "added by hand (round REMASTER2): the northwest exit tunnel, its corridor - the spread reached no place in it",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      0.744,
+      -0.1,
+      -0.661
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      -0.744,
+      -0.1,
+      0.661
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      0.661,
+      -0.1,
+      0.744
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      0.372,
+      0.867,
+      -0.331
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj43",
+   "at": [
+    -1255.03,
+    -880,
+    3375.97
+   ],
+   "eye": [
+    -1255.03,
+    -790,
+    3375.97
+   ],
+   "why": "added by hand (round REMASTER2): the north exit tunnel, its corridor - the spread reached no place in it",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      0,
+      -0.1,
+      -0.995
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      0,
+      -0.1,
+      0.995
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      0,
+      0.867,
+      -0.498
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj44",
+   "at": [
+    -4184.935,
+    -880,
+    -3262.81
+   ],
+   "eye": [
+    -4184.935,
+    -790,
+    -3262.81
+   ],
+   "why": "added by hand (round REMASTER2): the southwest exit tunnel, its vestibule - the spread reached no place in it",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      0.744,
+      -0.1,
+      0.661
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      -0.744,
+      -0.1,
+      -0.661
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      -0.661,
+      -0.1,
+      0.744
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      0.372,
+      0.867,
+      0.331
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj45",
+   "at": [
+    4196.82,
+    -880,
+    -3262.725
+   ],
+   "eye": [
+    4196.82,
+    -790,
+    -3262.725
+   ],
+   "why": "added by hand (round REMASTER2): the southeast exit tunnel, its vestibule - the spread reached no place in it",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      -0.744,
+      -0.1,
+      0.661
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      0.744,
+      -0.1,
+      -0.661
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      -0.661,
+      -0.1,
+      -0.744
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      -0.372,
+      0.867,
+      0.331
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj46",
+   "at": [
+    4196.82,
+    -880,
+    3007.075
+   ],
+   "eye": [
+    4196.82,
+    -790,
+    3007.075
+   ],
+   "why": "added by hand (round REMASTER2): the northeast exit tunnel, its vestibule - the spread reached no place in it",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      -0.744,
+      -0.1,
+      -0.661
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      0.744,
+      -0.1,
+      0.661
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      0.661,
+      -0.1,
+      -0.744
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      -0.372,
+      0.867,
+      -0.331
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj47",
+   "at": [
+    -5071.72,
+    -880,
+    -128.78
+   ],
+   "eye": [
+    -5071.72,
+    -790,
+    -128.78
+   ],
+   "why": "added by hand (round REMASTER2): the west exit tunnel, its vestibule - the spread reached no place in it",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      -0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      0,
+      -0.1,
+      0.995
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      0.498,
+      0.867,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj48",
+   "at": [
+    -3539,
+    -1335,
+    -130
+   ],
+   "eye": [
+    -3539,
+    -1245,
+    -130
+   ],
+   "why": "added by hand (round REMASTER2): the west passage under the stands, under its fittings",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      -0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      0,
+      -0.1,
+      0.995
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      0.498,
+      0.867,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj49",
+   "at": [
+    3550,
+    -1335,
+    -235
+   ],
+   "eye": [
+    3550,
+    -1245,
+    -235
+   ],
+   "why": "added by hand (round REMASTER2): the east passage under the stands, between its fittings",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      -0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      0,
+      -0.1,
+      -0.995
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      -0.498,
+      0.867,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sj50",
+   "at": [
+    -1075,
+    -1296.5,
+    2971
+   ],
+   "eye": [
+    -1075,
+    -1206.5,
+    2971
+   ],
+   "why": "added by hand (round REMASTER2): the north passage under the stands",
+   "views": [
+    {
+     "name": "long",
+     "dir": [
+      0,
+      -0.1,
+      -0.995
+     ]
+    },
+    {
+     "name": "back",
+     "dir": [
+      0,
+      -0.1,
+      0.995
+     ]
+    },
+    {
+     "name": "side",
+     "dir": [
+      0.995,
+      -0.1,
+      0
+     ]
+    },
+    {
+     "name": "up",
+     "dir": [
+      0,
+      0.867,
+      -0.498
+     ]
+    }
+   ]
   }
  ]
 }

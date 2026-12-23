@@ -33,6 +33,9 @@
 //         "by": "hand", "draft": { ... } } ],
 //     "seals": [                                               (round GLAZING - LD6: light-only blockers)
 //       { "id": "gable-south", "polygon": [[x, y, z], ...], "by": "hand" } ],
+//     "fixtures": [                                            (round REMASTER2: light fittings the level never drew)
+//       { "id": "west-exit-1", "kind": "batten", "at": [x, y, z], "along": [x, y, z], "down": [0, -1, 0],
+//         "length": 96, "width": 20, "depth": 8, "by": "hand" } ],
 //     "unplaced": [ ... ]                                      (the draft's)
 //   }
 //
@@ -67,6 +70,14 @@
 // draws (their alpha 0: the cut-out path - the alpha test, the rays' alpha test and opacity micromaps), so the sky is seen
 // through the panes and its light comes in. Thin glass counted as an opening for light, as UE5 Lumen and RTX Remix take
 // translucent glass for the sky light. `texture` 0 (absent): the material's first texture whatever it is.
+// `fixtures`: (round REMASTER2 - lights-data.md 5.3) a light fitting the level's geometry never had, placed as real
+// geometry: a sector of its own in the level's scene (render_pc/light_fixtures.h), drawn, traced, reflected and shadowed
+// as every other sector - and lit like one: a light names its lens as its surface (`"surface": { "fixture": "<id>" }` -
+// the fixture's sector and its lens material) and emits from it by the one light path. A fixture without a light is a
+// fitting switched off; a light is never without its lamp object. `kind`: "batten" - a surface-mounted fluorescent
+// wraparound: a steel channel on the ceiling, two end caps, a prismatic lens between them (light_fixture.h). `at`: the
+// middle of its mounting face (on the ceiling); `along`: its length's direction; `down`: where it hangs (the ceiling's
+// normal into the room - absent: straight down); `length`, `width`, `depth`: its size in world units.
 // `seals`: (round GLAZING - lights-data.md LD6) light-only blockers: a flat polygon (its corners in order, world units)
 // that only the light rays meet - the sun's, the sky's, the lamps', the bounce light's - never a camera ray, a reflection,
 // the collision: a missing wall or roof panel the original hid with its bake (UE5's shadow-only proxy: Visible off,
@@ -105,6 +116,9 @@ struct LightSurface {
     uint32_t material = 0;
     uint32_t texture = 0;
     std::vector<std::array<float, 3>> triangles; // centroids; empty: every triangle of the material in the sector
+    // (round REMASTER2) `"fixture": "<id>"` - the lens of the file's placed fixture of that id: `sector` and `material`
+    // are then that fixture's (light_fixture_sector, kLightFixtureLens), no texture; kept as written for the writer
+    std::string fixture;
 };
 
 struct LightEntry {
@@ -147,6 +161,25 @@ struct LightSeal {
     bool by_hand = false;
 };
 
+// (round REMASTER2) A placed light fitting (light_file.h's `fixtures`).
+enum class LightFixtureKind : uint8_t { kBatten };
+struct LightFixture {
+    std::string id;
+    LightFixtureKind kind = LightFixtureKind::kBatten;
+    std::array<float, 3> at{};
+    std::array<float, 3> along{1.0F, 0.0F, 0.0F};
+    std::array<float, 3> down{0.0F, -1.0F, 0.0F};
+    float length = 0.0F;
+    float width = 0.0F;
+    float depth = 0.0F;
+    bool by_hand = false;
+};
+// A fixture's sector in the level's scene (its name's checksum: "light_fixture_<id>") and its two materials - the
+// painted steel of its channel and end caps, and its lens (what a light emits from).
+[[nodiscard]] uint32_t light_fixture_sector(std::string_view id);
+inline constexpr uint32_t kLightFixtureBody = 0x4C460001U;
+inline constexpr uint32_t kLightFixtureLens = 0x4C460002U;
+
 struct LightFile {
     uint32_t version = kLightFileVersion;
     uint32_t scene = 0;
@@ -165,6 +198,7 @@ struct LightFile {
     std::string unplaced; // (kept as their JSON text: the draft's lights with no surface, for the editor)
     std::vector<LightGlazing> glazing; // (round GLAZING)
     std::vector<LightSeal> seals;      // (round GLAZING - LD6)
+    std::vector<LightFixture> fixtures; // (round REMASTER2)
 };
 
 // The file's name for a level's main scene (no folder).
@@ -233,6 +267,22 @@ inline constexpr std::size_t kWayOutRound = 6;
 void way_out_rays(const LightTriangle& triangle, LightFaces faces, std::vector<WayOutRay>* out);
 // How far a ray must get for its light to count as out of the fixture: 3 m (world units - inches).
 inline constexpr float kWayOutReach = 118.0F;
+
+// (round REMASTER2 - the light a surface gets, in lux) The illuminance a diffuse emitting triangle of luminance 1 cd/m^2
+// gives a point with a normal: the triangle cut into pieces small against their distance (a piece's area over its
+// squared distance at most kLuxPieceShare, at most kLuxMostCuts cuts in four), each piece a sample - where its light
+// leaves from (its centroid) and its weight: cos at the point x cos at the emitter x its area / distance^2 (the faces it
+// sends from: front (b - a) x (c - a) x kFrontFaceSign, back, both), 0 pieces left out. The illuminance in lux is the
+// luminance x the sum of the weights of the samples the point sees (the caller's rays): lighting practice's point
+// method (E = L dA cos cos / d^2), the same for a tube overhead and a lens two rooms away.
+struct LuxSample {
+    std::array<float, 3> from{};
+    double weight = 0.0;
+};
+inline constexpr double kLuxPieceShare = 0.02;
+inline constexpr int kLuxMostCuts = 10;
+void illuminance_samples(const LightTriangle& triangle, LightFaces faces, const std::array<float, 3>& point,
+                         const std::array<float, 3>& normal, std::vector<LuxSample>* out);
 
 // (round LD4c - the editor's part of a fixture) A fixture's triangles are joined where they share an edge: two corners at
 // the same place (within kFixtureWeld - a mesh's corners are split by their texture coordinates and normals).

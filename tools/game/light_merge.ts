@@ -16,6 +16,7 @@ const near = (a: Vec3, b: Vec3): boolean => Math.hypot(a[0] - b[0], a[1] - b[1],
 // Two surfaces name some of the same triangles: the same mesh (object, or sector) and material, and either lists none (every
 // triangle of the material) or a centroid of one is near a centroid of the other.
 function surfacesOverlap(a: LightSurface, b: LightSurface): boolean {
+    if (a.fixture !== undefined || b.fixture !== undefined) return a.fixture === b.fixture; // (a placed fixture's lens)
     if (!!a.object !== !!b.object || a.material !== b.material) return false;
     if (!a.object && a.sector !== b.sector) return false;
     if (!a.triangles?.length || !b.triangles?.length) return true;
@@ -95,6 +96,10 @@ export function mergeAroundHand(existing: LightFile | undefined, draft: LightFil
     const seals = existing?.seals?.length ? existing.seals : draft.seals;
     if (seals?.length) file.seals = seals;
     else delete file.seals;
+    // (round REMASTER2) placed fixtures likewise: authored, the existing file's
+    const fixtures = existing?.fixtures?.length ? existing.fixtures : draft.fixtures;
+    if (fixtures?.length) file.fixtures = fixtures;
+    else delete file.fixtures;
     const changed = stable(file) !== stable(draft);
     return { file, kept, dropped, changed };
 }
@@ -169,14 +174,20 @@ export function writeLightFile(file: LightFile): string {
     const seals = file.seals ?? [];
     lines.push(
         seals.length ? `  "seals": [\n${seals.map((s) => `    ${inline(s)}`).join(",\n")}\n  ]` : `  "seals": []`,
-        "}",
     );
+    // (written only where there are some, as the game writes it)
+    const fixtures = file.fixtures ?? [];
+    if (fixtures.length) {
+        lines[lines.length - 1] += ",";
+        lines.push(`  "fixtures": [\n${fixtures.map((f) => `    ${inline(f)}`).join(",\n")}\n  ]`);
+    }
+    lines.push("}");
     return `${lines.join("\n")}\n`;
 }
 
 // --- three ways: a game folder's file, the repo's, and what they were when the repo's was installed ---
 
-const META_KEYS = ["level", "sun", "north", "outside", "cards", "unplaced", "glazing", "seals"] as const;
+const META_KEYS = ["level", "sun", "north", "outside", "cards", "unplaced", "glazing", "seals", "fixtures"] as const;
 
 export interface ThreeWay {
     file: LightFile;

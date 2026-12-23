@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1107,6 +1108,217 @@ std::string op_blocked()
     return st.message + (listed.empty() ? "" : ": " + listed);
 }
 
+// LUX (round REMASTER2): the light the level's lamps give a point - what a lighting plan is judged by. Direct: every
+// light that is on, its matched triangles as light_file.h's illuminance samples, each sample's ray to the point traced
+// (what stops light: kLeakBlockers, cut-outs' holes open) - luminance x the weights seen, per light and summed by the
+// lights' names' stems ("pendant-07" -> pendant). First bounce: kLuxBounceRays directions over the point's hemisphere,
+// cosine-spread; each meets a surface, whose own direct light (the same sum, there, on its facing found from two rays
+// beside it) x its albedo (the renderers' own - ProbeRequest::albedo) is what it sends back: the mean of that is the
+// bounce's lux. The lamps only - no sun, moon or sky -, and no light after the first bounce: a floor.
+constexpr std::size_t kLuxBounceRays = 192;
+constexpr float kLuxLift = 0.5F;      // (a ray starts this far off its surface, and stops this far short of the lamp)
+constexpr float kLuxBeside = 0.004F;  // (the two rays beside a bounce ray: this far off its direction)
+
+struct LuxPoint {
+    Vec3 at{};
+    Vec3 normal{};
+};
+struct LuxAsk {
+    std::size_t point = 0;
+    std::size_t light = 0;
+    double weight = 0.0;
+};
+
+// The rays from each point to every lit light's samples, and what each stands for.
+void lux_rays(const std::vector<LuxPoint>& points, const std::vector<std::vector<rt_light_world::Triangle>>& per_light,
+              const rt::LightFile& file, const std::vector<rt_light_world::LightNow>& now, std::vector<rt::ProbeRequest>* rays,
+              std::vector<LuxAsk>* asks)
+{
+    std::vector<rt::LuxSample> samples;
+    for (std::size_t pi = 0; pi < points.size(); ++pi) {
+        const LuxPoint& point = core::at(points, pi);
+        const Vec3 origin{point.at[0] + (point.normal[0] * kLuxLift), point.at[1] + (point.normal[1] * kLuxLift),
+                          point.at[2] + (point.normal[2] * kLuxLift)};
+        for (std::size_t li = 0; li < per_light.size() && li < file.lights.size() && li < now.size(); ++li) {
+            const double luminance = static_cast<double>(core::at(now, li).luminance) * static_cast<double>(core::at(now, li).on);
+            if (!(luminance > 0.0)) {
+                continue;
+            }
+            samples.clear();
+            for (const rt_light_world::Triangle& triangle : core::at(per_light, li)) {
+                rt::illuminance_samples(triangle, core::at(file.lights, li).faces, origin, point.normal, &samples);
+            }
+            for (const rt::LuxSample& sample : samples) {
+                const Vec3 to = minus(sample.from, origin);
+                const float distance = length(to);
+                if (!(distance > 2.0F * kLuxLift)) {
+                    continue;
+                }
+                rays->push_back({.origin = origin,
+                                 .direction = {to[0] / distance, to[1] / distance, to[2] / distance},
+                                 .max_distance = distance - kLuxLift,
+                                 .cull_mask = kLeakBlockers,
+                                 .cutouts = true});
+                asks->push_back({.point = pi, .light = li, .weight = sample.weight * luminance});
+            }
+        }
+    }
+}
+
+std::string light_stem(const std::string& id)
+{
+    std::size_t end = id.size();
+    while (end > 0 && (std::isdigit(static_cast<unsigned char>(core::at(id, end - 1))) != 0)) {
+        --end;
+    }
+    while (end > 0 && core::at(id, end - 1) == '-') {
+        --end;
+    }
+    return end == 0 ? id : id.substr(0, end);
+}
+
+std::string op_lux(const Vec3& at, Vec3 normal)
+{
+    State& st = state();
+    rt::RayTracing* tracer = rt::ray_tracing();
+    const float size = length(normal);
+    if (tracer == nullptr || !(size > 0.0F)) {
+        st.message = tracer == nullptr ? "NO RAYS TO MEASURE WITH" : "NO FACING";
+        return st.message;
+    }
+    for (float& c : normal) {
+        c /= size;
+    }
+    const rt::LightFile file = file_now();
+    std::vector<std::vector<rt_light_world::Triangle>> per_light;
+    rt_light_world::light_triangles(&per_light);
+    std::vector<rt_light_world::LightNow> now;
+    rt_light_world::lights_now(&now);
+    // the point's own direct light
+    std::vector<LuxPoint> points{{.at = at, .normal = normal}};
+    std::vector<rt::ProbeRequest> rays;
+    std::vector<LuxAsk> asks;
+    lux_rays(points, per_light, file, now, &rays, &asks);
+    std::vector<rt::ProbeResult> answers;
+    tracer->probe_many(rays, &answers);
+    if (answers.size() != rays.size()) {
+        st.message = "THE RAYS WERE NOT TRACED";
+        return st.message;
+    }
+    std::vector<std::pair<std::string, double>> stems;
+    double direct = 0.0;
+    for (std::size_t i = 0; i < asks.size(); ++i) {
+        const rt::ProbeResult& answer = core::at(answers, i);
+        if (answer.hit) {
+            continue;
+        }
+        const double lux = core::at(asks, i).weight * static_cast<double>(answer.seen_through);
+        direct += lux;
+        const std::string stem = light_stem(core::at(file.lights, core::at(asks, i).light).id);
+        auto found = std::ranges::find_if(stems, [&](const auto& s) { return s.first == stem; });
+        if (found == stems.end()) {
+            stems.emplace_back(stem, 0.0);
+            found = std::prev(stems.end());
+        }
+        found->second += lux;
+    }
+    // the first bounce: the hemisphere's directions (cosine-spread, a fixed spiral), each with two rays beside it
+    Vec3 u = cross(normal, std::abs(normal[1]) < 0.9F ? Vec3{0.0F, 1.0F, 0.0F} : Vec3{1.0F, 0.0F, 0.0F});
+    const float u_size = length(u);
+    for (float& c : u) {
+        c /= u_size;
+    }
+    const Vec3 v = cross(normal, u);
+    const Vec3 origin{at[0] + (normal[0] * kLuxLift), at[1] + (normal[1] * kLuxLift), at[2] + (normal[2] * kLuxLift)};
+    std::vector<rt::ProbeRequest> fan;
+    constexpr float kGolden = 2.39996323F;
+    for (std::size_t k = 0; k < kLuxBounceRays; ++k) {
+        const float share = (static_cast<float>(k) + 0.5F) / static_cast<float>(kLuxBounceRays);
+        const float across = std::sqrt(share);
+        const float up = std::sqrt(1.0F - share);
+        const float turn = kGolden * static_cast<float>(k);
+        const Vec3 d{(u[0] * across * std::cos(turn)) + (v[0] * across * std::sin(turn)) + (normal[0] * up),
+                     (u[1] * across * std::cos(turn)) + (v[1] * across * std::sin(turn)) + (normal[1] * up),
+                     (u[2] * across * std::cos(turn)) + (v[2] * across * std::sin(turn)) + (normal[2] * up)};
+        for (const Vec3& beside : {Vec3{0.0F, 0.0F, 0.0F}, Vec3{u[0] * kLuxBeside, u[1] * kLuxBeside, u[2] * kLuxBeside},
+                                   Vec3{v[0] * kLuxBeside, v[1] * kLuxBeside, v[2] * kLuxBeside}}) {
+            Vec3 direction{d[0] + beside[0], d[1] + beside[1], d[2] + beside[2]};
+            const float l = length(direction);
+            for (float& c : direction) {
+                c /= l;
+            }
+            fan.push_back({.origin = origin, .direction = direction, .max_distance = 100000.0F, .cull_mask = kLeakBlockers,
+                           .cutouts = true, .albedo = true});
+        }
+    }
+    std::vector<rt::ProbeResult> met;
+    tracer->probe_many(fan, &met);
+    std::vector<LuxPoint> surfaces;
+    std::vector<double> albedo;
+    if (met.size() == fan.size()) {
+        for (std::size_t k = 0; k < kLuxBounceRays; ++k) {
+            const rt::ProbeResult& centre = core::at(met, k * 3);
+            const rt::ProbeResult& one = core::at(met, (k * 3) + 1);
+            const rt::ProbeResult& two = core::at(met, (k * 3) + 2);
+            if (!centre.hit) {
+                continue; // (out of the level: no lamp's light comes back)
+            }
+            const auto where = [&](std::size_t ray, const rt::ProbeResult& hit) {
+                const rt::ProbeRequest& r = core::at(fan, ray);
+                return Vec3{r.origin[0] + (r.direction[0] * hit.distance), r.origin[1] + (r.direction[1] * hit.distance),
+                            r.origin[2] + (r.direction[2] * hit.distance)};
+            };
+            const Vec3 p = where(k * 3, centre);
+            const Vec3& d = core::at(fan, k * 3).direction;
+            Vec3 facing{-d[0], -d[1], -d[2]};
+            if (one.hit && two.hit) {
+                Vec3 n = cross(minus(where((k * 3) + 1, one), p), minus(where((k * 3) + 2, two), p));
+                const float l = length(n);
+                // (the three hits on one flat surface: its facing, turned toward the point; an edge between them: the ray's)
+                if (l > 0.0F && std::abs(one.distance - centre.distance) < 0.05F * centre.distance &&
+                    std::abs(two.distance - centre.distance) < 0.05F * centre.distance) {
+                    const float toward = ((n[0] * d[0]) + (n[1] * d[1]) + (n[2] * d[2])) < 0.0F ? 1.0F : -1.0F;
+                    facing = {n[0] * toward / l, n[1] * toward / l, n[2] * toward / l};
+                }
+            }
+            surfaces.push_back({.at = p, .normal = facing});
+            albedo.push_back(static_cast<double>((0.2126F * centre.albedo[0]) + (0.7152F * centre.albedo[1]) + (0.0722F * centre.albedo[2])));
+        }
+    }
+    rays.clear();
+    asks.clear();
+    lux_rays(surfaces, per_light, file, now, &rays, &asks);
+    answers.clear();
+    tracer->probe_many(rays, &answers);
+    double bounce = 0.0;
+    double mean_albedo = 0.0;
+    if (answers.size() == rays.size()) {
+        for (std::size_t i = 0; i < asks.size(); ++i) {
+            const rt::ProbeResult& answer = core::at(answers, i);
+            if (!answer.hit) {
+                bounce += core::at(asks, i).weight * static_cast<double>(answer.seen_through) * core::at(albedo, core::at(asks, i).point);
+            }
+        }
+        bounce /= static_cast<double>(kLuxBounceRays);
+        for (const double a : albedo) {
+            mean_albedo += a / static_cast<double>(std::max<std::size_t>(1, albedo.size()));
+        }
+    }
+    std::ranges::sort(stems, [](const auto& a, const auto& b) { return a.second > b.second; });
+    std::string by;
+    for (const auto& [stem, lux] : stems) {
+        if (lux >= 0.05) {
+            by += text::format("%s%s %.1f", by.empty() ? "" : ", ", stem.c_str(), lux);
+        }
+    }
+    st.message = text::format("%.1f LUX", direct + bounce);
+    return text::format("lux at %.1f %.1f %.1f facing %.2f %.2f %.2f: %.1f = direct %.1f + first bounce %.1f (the lamps alone; "
+                        "%zu of %zu bounce rays met a surface, mean albedo %.2f); direct by light: %s",
+                        static_cast<double>(at[0]), static_cast<double>(at[1]), static_cast<double>(at[2]),
+                        static_cast<double>(normal[0]), static_cast<double>(normal[1]), static_cast<double>(normal[2]),
+                        direct + bounce, direct, bounce, surfaces.size(), kLuxBounceRays, mean_albedo, by.empty() ? "none" : by.c_str());
+}
+
 std::string leak_text(const Leaks& leaks, const std::vector<std::pair<Vec3, std::size_t>>& places)
 {
     const auto percent = [](std::size_t part, std::size_t all) {
@@ -1824,12 +2036,24 @@ std::string console(const std::string& args)
     if (verb == "blocked") {
         return "lights: " + op_blocked();
     }
+    if (verb == "lux") {
+        Vec3 at{};
+        Vec3 normal{0.0F, 1.0F, 0.0F};
+        if (!(in >> at[0] >> at[1] >> at[2])) {
+            return "lights lux <x> <y> <z> [<nx> <ny> <nz>]";
+        }
+        Vec3 given{};
+        if (in >> given[0] >> given[1] >> given[2]) {
+            normal = given;
+        }
+        return "lights: " + op_lux(at, normal);
+    }
     if (verb == "undo") {
         return undo_last() ? "lights: undone" : "lights: nothing to undo";
     }
     return "lights mode [on | off] | select <id> | pick <across> <down> [add | remove | only] | angle <degrees> | whole on | off | "
            "glows on | off | up down | up | inside | outside | both | lumens <lm> | kelvin <K> | same | apply | save | outside "
-           "on | off | leaks | blocked | cards [hide] | undo";
+           "on | off | leaks | blocked | lux <x> <y> <z> [<nx> <ny> <nz>] | cards [hide] | undo";
 }
 
 // --- the photo host: the mode's own ImGui frame ---

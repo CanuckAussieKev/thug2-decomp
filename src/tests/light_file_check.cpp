@@ -5,7 +5,9 @@
 // triangles named by their centroids (the nearest within the match distance, each once); the light cards' hide / show
 // over the rule; (round LD3) the faces' code and a fixture's shape (SAME LAMP EVERYWHERE); (round LD4c) a fixture's smooth
 // regions and its part put on a turned copy; (round GLAZING) painted windows'
-// glass and light-only seals. Exit code 0 when every check passes.
+// glass and light-only seals; (round REMASTER2) placed fixtures - the file's `fixtures` and a light on one's lens, a
+// batten's mesh (closed toward the room, wound outward, its strip the same triangles), and the illuminance samples
+// against the inverse square law and an endless ceiling's pi x L. Exit code 0 when every check passes.
 
 #include <algorithm>
 #include <array>
@@ -19,6 +21,7 @@
 #include "base/core/checked_index.h"
 #include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/light_file.h"
+#include "engine/gfx/light_fixture.h"
 #include "engine/gfx/rt_scene.h"
 #include "tests/no_error_dialogs.h"
 
@@ -528,6 +531,185 @@ void drafter_rules()
            "small material) one");
 }
 
+// (round REMASTER2) Placed fixtures: the file's entries, a light on a fixture's lens, the batten's mesh.
+void placed_fixtures()
+{
+    const std::string text = R"({ "version": 1, "scene": "17534f73", "level": "sj",
+      "lights": [ { "id": "row-1", "surface": { "fixture": "row-1" }, "colour": { "kelvin": 4000 },
+                    "flux_lm": 9000, "emitting_m2": 1.5, "faces": "front", "pattern": "whole", "switch": "always", "by": "hand" } ],
+      "fixtures": [ { "id": "row-1", "kind": "batten", "at": [100, -754, 20], "along": [0.6, 0, 0.8],
+                      "length": 96, "width": 20, "depth": 7, "by": "hand" } ] })";
+    rt::LightFile file;
+    std::string why;
+    expect(rt::read_light_file(text, &file, &why), "fixtures: a file with a placed batten and a light on its lens is read (" + why + ")");
+    expect(file.fixtures.size() == 1 && file.fixtures.front().id == "row-1" && file.fixtures.front().by_hand &&
+               file.fixtures.front().down[1] == -1.0F && file.fixtures.front().length == 96.0F,
+           "fixtures: its place, size and hand mark kept; no \"down\" given hangs straight down");
+    expect(file.lights.size() == 1 && file.lights.front().surfaces.front().fixture == "row-1" &&
+               file.lights.front().surfaces.front().sector == rt::light_fixture_sector("row-1") &&
+               file.lights.front().surfaces.front().material == rt::kLightFixtureLens &&
+               file.lights.front().surfaces.front().texture == 0U && !file.lights.front().surfaces.front().object,
+           "fixtures: a light's `fixture` surface is that fixture's sector and its lens material");
+    expect(rt::light_fixture_sector("row-1") != rt::light_fixture_sector("row-2") && rt::light_fixture_sector("row-1") != 0U &&
+               rt::light_fixture_sector("ROW-1") == rt::light_fixture_sector("row-1"),
+           "fixtures: a sector's name is its id's (as the game's names: no case)");
+    rt::LightFile again;
+    const std::string written = rt::write_light_file(file);
+    expect(rt::read_light_file(written, &again, &why) && rt::write_light_file(again) == written &&
+               written.find("\"fixture\": \"row-1\"") != std::string::npos && written.find("\"fixtures\"") != std::string::npos,
+           "fixtures: written and read back to the same text, the light still naming its fixture");
+    rt::LightFile plain;
+    plain.scene = 1;
+    expect(rt::write_light_file(plain).find("fixtures") == std::string::npos, "fixtures: a file without any is written as before");
+    const auto refuses = [&](const std::string& from, const std::string& to, const std::string& what) {
+        std::string changed = text;
+        const std::size_t at = changed.find(from);
+        if (at != std::string::npos) {
+            changed.replace(at, from.size(), to);
+        }
+        rt::LightFile out;
+        std::string reason;
+        expect(at != std::string::npos && !rt::read_light_file(changed, &out, &reason), "fixtures refused: " + what + " (" + reason + ")");
+    };
+    refuses("\"fixture\": \"row-1\"", "\"fixture\": \"row-9\"", "a light on a fixture the file doesn't place");
+    refuses("\"kind\": \"batten\"", "\"kind\": \"chandelier\"", "a kind the game can't build");
+    refuses("\"length\": 96", "\"length\": 0", "no length");
+    refuses("\"along\": [0.6, 0, 0.8]", "\"along\": [0, -1, 0]", "a length straight along its hang");
+    refuses("\"by\": \"hand\" } ] }", "\"by\": \"hand\" }, { \"id\": \"ROW-1\", \"kind\": \"batten\", \"at\": [0, 0, 0], "
+            "\"along\": [1, 0, 0], \"length\": 9, \"width\": 2, \"depth\": 1 } ] }", "two fixtures of one name");
+
+    // the batten's mesh
+    const rt::LightFixture& batten = file.fixtures.front();
+    rt::FixtureMesh mesh;
+    expect(rt::fixture_mesh(batten, &mesh) && !mesh.body.faces.empty() && !mesh.lens.faces.empty(), "batten: a mesh of a body and a lens");
+    const std::array<float, 3> inside{batten.at[0], batten.at[1] - (batten.depth * 0.5F), batten.at[2]}; // (its middle)
+    bool outward = true;
+    bool in_box = true;
+    bool normals = true;
+    std::array<float, 3> low{1e9F, 1e9F, 1e9F};
+    std::array<float, 3> high{-1e9F, -1e9F, -1e9F};
+    for (const rt::FixturePart* part : {&mesh.body, &mesh.lens}) {
+        for (const std::vector<uint16_t>& face : part->faces) {
+            const auto& a = core::at(part->vertices, core::at(face, 0));
+            const auto& b = core::at(part->vertices, core::at(face, 1));
+            const auto& c = core::at(part->vertices, core::at(face, 2));
+            const std::array<float, 3> e1{b.position[0] - a.position[0], b.position[1] - a.position[1], b.position[2] - a.position[2]};
+            const std::array<float, 3> e2{c.position[0] - a.position[0], c.position[1] - a.position[1], c.position[2] - a.position[2]};
+            const std::array<float, 3> n{(e1[1] * e2[2]) - (e1[2] * e2[1]), (e1[2] * e2[0]) - (e1[0] * e2[2]), (e1[0] * e2[1]) - (e1[1] * e2[0])};
+            const float size = std::sqrt((n[0] * n[0]) + (n[1] * n[1]) + (n[2] * n[2]));
+            normals = normals && size > 0.0F &&
+                      ((n[0] * a.normal[0]) + (n[1] * a.normal[1]) + (n[2] * a.normal[2])) / size > 0.999F;
+            for (const uint16_t corner : face) {
+                const auto& p = core::at(part->vertices, corner).position;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    core::at(low, k) = std::min(core::at(low, k), core::at(p, k));
+                    core::at(high, k) = std::max(core::at(high, k), core::at(p, k));
+                }
+            }
+        }
+    }
+    // (every lens face - the wrap, the caps' sides and ends - faces away from the fitting's middle)
+    for (const std::vector<uint16_t>& face : mesh.lens.faces) {
+        std::array<float, 3> centre{};
+        for (const uint16_t corner : face) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(centre, k) += core::at(core::at(mesh.lens.vertices, corner).position, k) / static_cast<float>(face.size());
+            }
+        }
+        const auto& n = core::at(mesh.lens.vertices, face.front()).normal;
+        outward = outward && (((centre[0] - inside[0]) * n[0]) + ((centre[1] - inside[1]) * n[1]) + ((centre[2] - inside[2]) * n[2])) > 0.0F;
+    }
+    in_box = high[1] <= batten.at[1] + 0.001F && low[1] >= batten.at[1] - (batten.depth * rt::kBattenCapGrow) - 0.001F;
+    expect(normals, "batten: every face wound as its normal ((b - a) x (c - a) out of the fitting)");
+    expect(outward, "batten: the lens faces away from the fitting's middle - a light on it sends from `front`");
+    expect(in_box, "batten: nothing of it above its mounting face, nothing deeper than its caps");
+    const float reach = std::sqrt(((high[0] - low[0]) * (high[0] - low[0])) + ((high[2] - low[2]) * (high[2] - low[2])));
+    expect(reach > batten.length && reach < batten.length + (2.0F * batten.width), "batten: as long as its length, along its `along`");
+    // the strip: the same triangles, wound the same
+    for (const rt::FixturePart* part : {&mesh.body, &mesh.lens}) {
+        const std::vector<uint16_t> strip = rt::fixture_strip(*part);
+        const std::vector<rt::LightTriangle> wanted = rt::fixture_triangles(*part);
+        std::size_t found = 0;
+        bool wound = true;
+        for (std::size_t i = 0; i + 2 < strip.size(); ++i) {
+            std::array<uint16_t, 3> t{core::at(strip, i), core::at(strip, i + 1), core::at(strip, i + 2)};
+            if (t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) {
+                continue;
+            }
+            if ((i % 2) == 1) {
+                std::swap(t[0], t[1]);
+            }
+            ++found;
+            const auto& a = core::at(part->vertices, t[0]);
+            const auto& b = core::at(part->vertices, t[1]);
+            const auto& c = core::at(part->vertices, t[2]);
+            const std::array<float, 3> e1{b.position[0] - a.position[0], b.position[1] - a.position[1], b.position[2] - a.position[2]};
+            const std::array<float, 3> e2{c.position[0] - a.position[0], c.position[1] - a.position[1], c.position[2] - a.position[2]};
+            const std::array<float, 3> n{(e1[1] * e2[2]) - (e1[2] * e2[1]), (e1[2] * e2[0]) - (e1[0] * e2[2]), (e1[0] * e2[1]) - (e1[1] * e2[0])};
+            wound = wound && ((n[0] * a.normal[0]) + (n[1] * a.normal[1]) + (n[2] * a.normal[2])) > 0.0F;
+        }
+        expect(found == wanted.size() && wound, "batten: a part's strip is its faces' triangles, each wound as its face");
+    }
+    const double lens = rt::fixture_lens_m2(batten);
+    const double around = (2.0 * (0.36 * 7.0)) + (2.0 * std::hypot(0.15 * 20.0, 0.34 * 7.0)) + (0.7 * 20.0);
+    const double between = around * (96.0 - (2.0 * 96.0 * rt::kBattenCap)) * 0.0254 * 0.0254;
+    const double ends = 2.0 * 20.0 * 7.0 * rt::kBattenCapGrow * rt::kBattenCapGrow * 0.0254 * 0.0254;
+    expect(lens > between + (0.8 * ends) && lens < between + ends + (2.0 * around * 1.1 * 96.0 * rt::kBattenCap * 0.0254 * 0.0254),
+           "batten: its lens's area the section's length round x its length between the caps, and the two caps");
+    double summed = 0.0;
+    for (const rt::LightTriangle& t : rt::fixture_triangles(mesh.lens)) {
+        const std::array<float, 3> e1{t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]};
+        const std::array<float, 3> e2{t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]};
+        summed += 0.5 * std::sqrt(std::pow((e1[1] * e2[2]) - (e1[2] * e2[1]), 2.0F) + std::pow((e1[2] * e2[0]) - (e1[0] * e2[2]), 2.0F) +
+                                  std::pow((e1[0] * e2[1]) - (e1[1] * e2[0]), 2.0F));
+    }
+    expect(std::abs(lens - (summed * 0.0254 * 0.0254)) < 1e-4, "batten: that area is its lens's triangles' - what a light on it is drawn over");
+    rt::LightFixture flat = batten;
+    flat.along = {0.0F, -2.0F, 0.0F};
+    expect(!rt::fixture_mesh(flat, &mesh), "batten: no mesh when its length runs along its hang");
+}
+
+// (round REMASTER2) The illuminance samples: the point method.
+void illuminance()
+{
+    const auto lux = [](const std::vector<rt::LightTriangle>& triangles, rt::LightFaces faces, const std::array<float, 3>& point,
+                        const std::array<float, 3>& normal) {
+        std::vector<rt::LuxSample> samples;
+        for (const rt::LightTriangle& t : triangles) {
+            rt::illuminance_samples(t, faces, point, normal, &samples);
+        }
+        double sum = 0.0;
+        for (const rt::LuxSample& s : samples) {
+            sum += s.weight;
+        }
+        return sum;
+    };
+    // a square of side s at height h over the origin, facing down: wound so (b - a) x (c - a) points down
+    const auto square = [](float s, float h) {
+        const float r = s * 0.5F;
+        return std::vector<rt::LightTriangle>{{{{-r, h, -r}, {r, h, -r}, {r, h, r}}}, {{{-r, h, -r}, {r, h, r}, {-r, h, r}}}};
+    };
+    const std::array<float, 3> floor{0.0F, 0.0F, 0.0F};
+    const std::array<float, 3> up{0.0F, 1.0F, 0.0F};
+    const double distant = lux(square(10.0F, 1000.0F), rt::LightFaces::kFront, floor, up);
+    expect(std::abs(distant - (100.0 / 1.0e6)) < 1e-7, "lux: a small lamp far overhead - luminance x area / distance^2");
+    expect(lux(square(10.0F, 1000.0F), rt::LightFaces::kBack, floor, up) == 0.0 &&
+               std::abs(lux(square(10.0F, 1000.0F), rt::LightFaces::kBoth, floor, up) - distant) < 1e-9,
+           "lux: a lamp that sends from its other face gives nothing; from both, the same");
+    expect(lux(square(10.0F, 1000.0F), rt::LightFaces::kFront, floor, {0.0F, -1.0F, 0.0F}) == 0.0,
+           "lux: a surface facing away gets nothing");
+    const double slant = lux(square(10.0F, 1000.0F), rt::LightFaces::kFront, {1000.0F, 0.0F, 0.0F}, up);
+    expect(std::abs(slant - (distant / 4.0)) < distant * 0.01, "lux: 45 degrees off the lamp's axis - cos x cos / twice the distance squared: a quarter");
+    const double ceiling = lux(square(4000.0F, 100.0F), rt::LightFaces::kFront, floor, up);
+    expect(std::abs(ceiling - 3.14159265) < 0.03, "lux: a glowing ceiling far wider than it is high gives pi x its luminance (cut finely near)");
+    const double disc = lux(square(200.0F, 100.0F), rt::LightFaces::kFront, floor, up);
+    // (a square of half-side a at height h over the point: 4 x the corner formula of a rectangle a x a)
+    const double a = 100.0;
+    const double h = 100.0;
+    const double corner = (a / std::sqrt((a * a) + (h * h))) * std::atan(a / std::sqrt((a * a) + (h * h)));
+    expect(std::abs(disc - (4.0 * corner)) < 0.02 * 4.0 * corner, "lux: a panel as wide as it is near - within 2 % of the rectangle's exact sum");
+}
+
 int main()
 {
     tests::no_error_dialogs();
@@ -540,6 +722,8 @@ int main()
     shapes();
     fixture_parts();
     way_out();
+    placed_fixtures();
+    illuminance();
     triangles();
     cards();
     rt::request_light_file_reload();
