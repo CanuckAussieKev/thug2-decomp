@@ -140,10 +140,9 @@ Data (`Data\levels\bo\BO.scn.xbx`, `Data\levels\bo\BO_scripts.qb` with its `.ts`
 game already ships loose copies of nearly all of them (6,453 of 6,806 names; 351 sounds and two `.bin` files were only
 in archives); the archive's copy goes over a loose one that differs - the game read a loaded archive's copy first, and
 loads each archive before its files - which is only the scripts (the archives' copies without the loose ones' debug
-prints) and two of Training's textures (the loose ones to the backup, and a copy of each beside the archive's as
-`<name>.loose`, e.g. `Data\scripts\engine\menu\keyboard.qb.loose`: the game never reads it; a tool that works from the
-installed game's loose files - the Anteara Mod's install, made from them - reads it there, as nothing reads the
-backup; core `archive_files.ts` `shippedFile`). No two archives hold one name differently.
+prints) and two of Training's textures (the loose ones to the backup). The archive's copy is the one the game runs, so it is
+the one every tool reads, packed or unpacked - the Anteara Mod's install too. No two archives hold one name
+differently.
 
 An archive is then **soft-deleted** when it is wholly redundant: moved to `<game>\thug2-decomp-backup` at the same path
 - where nothing loads or reads it; it is there only to put the game back as installed (`--restore`, the installer's

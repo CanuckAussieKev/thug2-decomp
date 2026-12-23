@@ -1,8 +1,8 @@
 // NOT ORIGINAL - a game folder run from loose files, its .qb scripts and their TypeScript side by side: [features]
 // ts_scripts= picks the engine - 0 the .qb files, 1 their .ts - on the same folder (docs/qb-ts.md "Unpacked").
 // Every file of the archives in Data\pre goes loose where its name says in Data (Data\levels\bo\BO.scn.xbx,
-// Data\levels\bo\BO_scripts.qb...), the archive's copy over a loose one that differs (that one to the backup, and a
-// copy beside it as <name>.loose, which the game never reads: the installed game's file, for the tools); a French
+// Data\levels\bo\BO_scripts.qb...), the archive's copy over a loose one that differs (that one to the backup: the
+// archive's copy is the one the game runs, and the one every tool reads, packed or unpacked); a French
 // or German archive's (.prf / .prd, a patch .ppf / .ppd for the English one) files that aren't English's - its
 // scripts, their text - go beside English's as <name>.fr / <name>.de (Data\levels\bo\BO_scripts.qb.fr), which the
 // game reads in their place in that language (QB mode: src/engine/file/language_copy.h). Then every .qb (Data's, the
@@ -37,7 +37,6 @@ import {
     FILE_LIST_SUFFIX,
     fileListOf,
     isUnpacked,
-    LOOSE_SUFFIX,
 } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { addTriggers } from "thug2-level-converter-core/level_port/qb_data.ts";
@@ -172,9 +171,10 @@ export function unpack(
         // scripts\...): the game reads a loaded archive's copy of a file before the loose one and loads each archive
         // before its files - qb_scripts at boot, a level's archives as the level loads -, so the archive's copy goes over
         // a loose one that differs (the loose scripts' debug prints, two of Training's textures; that one to the
-        // backup, and a copy beside the archive's as <name>.loose - core archive_files.ts LOOSE_SUFFIX). With an
-        // archive file gone and no folder for it, both loaders load nothing (archive.cpp, packs.cpp) and the game - either script engine - reads the files loose. A name an earlier archive holds differently
-        // keeps the earlier one's copy loose (that archive stays).
+        // backup; an earlier unpack's <name>.loose copy beside it is one of its made files, removed by --restore /
+        // --refresh). With an archive file gone and no folder for it, both loaders load nothing (archive.cpp,
+        // packs.cpp) and the game - either script engine - reads the files loose. A name an earlier archive holds
+        // differently keeps the earlier one's copy loose (that archive stays).
         const placed = new Map<string, Buffer>(); // (by name in Data, lower case; a language's: "<name>.<language>")
         for (const name of english) {
             for (const entry of prx.readArchive(readFileSync(join(pre, name))).entries) {
@@ -189,15 +189,9 @@ export function unpack(
                 placed.set(key, data);
                 const target = join(root, "Data", inData);
                 if (!existsSync(target)) make(target, data);
-                else {
-                    const installed = readFileSync(target);
-                    if (!installed.equals(data)) {
-                        // (the installed one also kept beside it, <name>.loose: a tool working from the installed
-                        // game's loose files - the Anteara Mod's install - reads it there, never in the backup)
-                        move(target);
-                        make(target, data);
-                        make(`${target}${LOOSE_SUFFIX}`, installed);
-                    }
+                else if (!readFileSync(target).equals(data)) {
+                    move(target);
+                    make(target, data);
                 }
             }
             save();
