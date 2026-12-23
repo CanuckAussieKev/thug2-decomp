@@ -491,6 +491,11 @@ enum class EngineDifference : uint8_t {
     // session's balance at once (its OffMeterTop came at frame 195 in THUG1, never in ours: no ManualLand, so the
     // skater stayed in the manual and never braked).
     kBalanceRampedSafePush,
+    // (round T1BAIL) The stat tracker's bail reset (AttributeTracker::get_reset, from ClearPanel_Bailed: the script
+    // stats_message_bail, the stats goals not stood on cleared, the air / jump counts) runs for every skater in every
+    // mode - THUG.exe's 0x0044FC80 has no test; THUG2's 0x0051CA00 runs it only when the tracker is operative
+    // (0x0051C950: a career, its goals activated, not the main menu, a custom skater).
+    kStatsBailResetUngated,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

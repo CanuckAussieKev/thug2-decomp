@@ -124,6 +124,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "object_exists_reads_id_zero",
     "object_sound_range_from_wave",
     "balance_ramped_safe_push",
+    "stats_bail_reset_ungated",
 }};
 
 struct Profile {
