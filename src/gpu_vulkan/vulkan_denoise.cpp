@@ -17,6 +17,7 @@
 #include "base/core/checked_index.h"
 #include "engine/gfx/gpu_markers.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
@@ -750,12 +751,15 @@ void main()
 enum class Pass : uint8_t { kFirefly, kPre, kTemporal, kVariance, kAtrous };
 constexpr std::size_t kPasses = 5;
 
-std::string shader_source(Pass which)
+// (round RETHINK0) `firefly_free`: the firefly pass's bound out of reach (an experiment's pipeline - rt_dev.h's
+// denoise_firefly 0; the pass still copies the inputs and writes the geometry).
+std::string shader_source(Pass which, bool firefly_free = false)
 {
     std::string source = "#version 460\n";
     std::string common = kCommonGlsl;
     const std::string boiling = "@BOILING@";
-    common.replace(common.find(boiling), boiling.size(), std::to_string(kRestirBoilingStrength));
+    common.replace(common.find(boiling), boiling.size(),
+                   firefly_free ? std::string("1.0e-30") : std::to_string(kRestirBoilingStrength));
     source += common;
     source += layer_tiles_glsl(); // (round U1 LAYERS: each pass over a layer's tiles)
     source += denoise_history_glsl();
@@ -797,6 +801,7 @@ struct DenoiseState {
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     std::array<VkPipeline, kPasses> pipelines{};
+    VkPipeline firefly_free = VK_NULL_HANDLE; // (round RETHINK0: made when an experiment first asks)
     bool failed = false;
     DenoiseMode mode = DenoiseMode::kSettings;
     std::array<DenoiseLayer, 2> layers{};
@@ -1063,6 +1068,10 @@ void release_denoiser(Backend& state)
                 vkDestroyPipeline(device, pipeline, nullptr);
             }
         }
+        if (own.firefly_free != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, own.firefly_free, nullptr);
+            own.firefly_free = VK_NULL_HANDLE;
+        }
         if (own.layout != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(device, own.layout, nullptr);
         }
@@ -1256,6 +1265,16 @@ bool record_layer(Backend& state, const rt::ViewDrawn& view, std::size_t k, cons
                                                 image_info(&core::at(own.diffuse, before)),
                                                 image_info(&core::at(own.specular, before)),
                                                 image_info(&core::at(own.geometry, before))};
+    // (round RETHINK0) the firefly pass without its bound, when an experiment asks
+    VkPipeline firefly = core::at(shared.pipelines, static_cast<std::size_t>(Pass::kFirefly));
+    if (!rt::dev::on(rt::dev::Key::kDenoiseFirefly)) {
+        if (shared.firefly_free == VK_NULL_HANDLE) {
+            std::string why;
+            shared.firefly_free =
+                make_compute(state.context.device(), shared.layout, shader_source(Pass::kFirefly, true), &why);
+        }
+        firefly = shared.firefly_free != VK_NULL_HANDLE ? shared.firefly_free : firefly;
+    }
     const auto run = [&](Pass which, std::size_t from, std::size_t to, int32_t step, bool last) {
         std::array<VkDescriptorImageInfo, 2> moving{image_info(&core::at(own.work, from)),
                                                     image_info(&core::at(own.work, to))};
@@ -1278,7 +1297,7 @@ bool record_layer(Backend& state, const rt::ViewDrawn& view, std::size_t k, cons
         }
         const std::array<int32_t, 4> constants{step, last ? 1 : 0, 0, 0};
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
-                          core::at(shared.pipelines, static_cast<std::size_t>(which)));
+                          which == Pass::kFirefly ? firefly : core::at(shared.pipelines, static_cast<std::size_t>(which)));
         vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, shared.layout, 0, kBindingCount, writes.data());
         vkCmdPushConstants(commands, shared.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants.data());
         dispatch_layer(commands, tiles);
@@ -1290,14 +1309,16 @@ bool record_layer(Backend& state, const rt::ViewDrawn& view, std::size_t k, cons
                              &between, 0, nullptr, 0, nullptr);
     };
     {
-        const FrameStep step(state.frames, commands, gpu_markers::section::kDenoiseTemporal);
+        const FrameStep step(state.frames, commands,
+                             gpu_markers::section::of_layer(gpu_markers::section::kDenoiseTemporal, k));
         run(Pass::kFirefly, 0, 1, 0, false);  // the inputs -> work 1 (and the geometry)
         run(Pass::kPre, 1, 0, 0, false);      // work 1 -> work 0
         run(Pass::kTemporal, 0, 1, 0, false); // work 0 -> the histories, work 1
         run(Pass::kVariance, 1, 0, 0, false); // work 1 -> work 0
     }
     {
-        const FrameStep step(state.frames, commands, gpu_markers::section::kDenoiseFilter);
+        const FrameStep step(state.frames, commands,
+                             gpu_markers::section::of_layer(gpu_markers::section::kDenoiseFilter, k));
         std::size_t from = 0;
         for (uint32_t i = 0; i < kDenoiseIterations; ++i) {
             const bool last = i + 1 == kDenoiseIterations;

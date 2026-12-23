@@ -76,6 +76,20 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   black and clipped shares, specks, a verdict, worst first - and contact sheets. Rerun it after every lighting change:
   a fix for one place must not make another worse. Its views are spots for `motion_error.ts --samples <set>`
   (`plan sj04_long --samples data/light_samples/sj.json`).
+- `node tools/game/variant_error.ts plan|analyse <spot> --variants <file.json> ...` (round RETHINK0) - variants of the
+  lighting compared at a spot in one session, still and moving, against the path-traced reference: each variant is a
+  set of settings (`console set`) and of the lighting's experiment switches (`console rt dev <key> <value> ...` -
+  src/engine/gfx/rt_dev.h: reuse cut or shortened, a clamp off, a test pass on; `rt dev` lists them, none set draws the
+  frame as it is). The tables give the light ratio (bias), the error of the frames' mean and of one frame (fine and
+  broad), the flicker a 16 x 16 tile with the camera held, and - the pan replayed - the bias and the noise in motion;
+  `--sheets` writes 1:1 crops side by side (reference and variants), each variant's frames of the pan in a row, and
+  whole-frame maps a tile a point (flicker, noise between replays, bias). A measured frame of another display's size:
+  `[debug] window_any_size=1` with a borderless window.
+- `node tools/game/pass_segments.ts <game.log>[=<gpu.csv>]...` (round RETHINK0) - the device's time a pass for each
+  segment of a bench session: the scenario marks its segments with `echo seg <name>` (switches changed between them,
+  the baseline repeated), `[debug] frame_profile=1` logs the passes every 300 frames, and the table gives each
+  segment's mean and its difference from the baseline. A watcher's gpu.csv (time, load, memory, temperature, clock,
+  power, the marks so far, other programs on the GPU) leaves out the segments another program shared.
 - `node tools/game/motion_error.ts plan|analyse|compare|motion ...` (round MV) - the picture's error while the camera
   moves, against the path-traced reference. `plan <p1|p2|p3> [--seeds N] --out <file>` writes a session's automation
   commands for one of the user's BO night spots: `console measure on` (the world frozen, every frame drawn once), per

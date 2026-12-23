@@ -23,6 +23,7 @@
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_coverage.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_light_list.h"
 #include "engine/gfx/rt_lights.h"
@@ -2405,6 +2406,15 @@ struct GiState {
     bool failed = false;
     // (round MB) the radiance cache (cleared when the history starts again)
     DeviceBuffer cache;
+    // (round RETHINK0 - rt_dev.h counts) the experiments' counts: the continued pass's counting pipelines (without the
+    // sky's map, with it), the layers' counters read back, the cache's copy for its census
+    std::array<VkPipeline, 2> continued_counting{};
+    DeviceBuffer dev_counters;
+    DeviceBuffer dev_cache;
+    uint64_t dev_cache_serial = 0; // (the frame whose passes copied the cache; 0: none waits)
+    uint32_t dev_cache_frame = 0;  // (the passes' frame number then: the entries' y)
+    std::array<uint32_t, 3> dev_before{};
+    uint64_t dev_frames = 0;
     bool cache_clear = true;
     // the sky's grid: the one in use (its alias tables built from it) and the one being made, read back without a wait
     std::array<DeviceBuffer, 2> sky_cells{};
@@ -2905,6 +2915,93 @@ void collect_timing(Backend& state, GiState& own, uint32_t slot, bool check)
     }
 }
 
+// (round RETHINK0 - rt_dev.h counts) The continued pass counting what it does in the counters' spare words: [0] the
+// queued paths that went on past their first vertex (a cache miss there), [1] the vertices they lit after it, [2] the
+// cache's claims that found every probe taken (the pass's own: the light a path found, dropped). An experiment's
+// pipeline; the pass's own text is not touched. Empty: its text has changed (the count is then not made).
+std::string continue_source_counting(bool cloud_map, SkyGridSource sky)
+{
+    std::string source = shader_source(Shader::kContinue, false, cloud_map, sky);
+    const auto put = [&source](std::string_view anchor, std::string_view with) {
+        const std::size_t at = source.find(anchor);
+        if (at == std::string::npos || source.find(anchor, at + 1) != std::string::npos) {
+            return false;
+        }
+        source.replace(at, anchor.size(), with);
+        return true;
+    };
+    const bool counters_first = source.find("buffer Counters") < source.find("bool cache_claim(");
+    if (!put("            sec.beyond = continue_path(sec, rng);",
+             "            atomicAdd(counter_spare[0], 1u);\n            sec.beyond = continue_path(sec, rng);") ||
+        !put("        through *= reflectance;\n        ++vertices;\n        if (cache_lookup(h.position, ng, cached)) {",
+             "        through *= reflectance;\n        ++vertices;\n        atomicAdd(counter_spare[1], 1u);\n        if "
+             "(cache_lookup(h.position, ng, cached)) {") ||
+        (counters_first && !put("    entry = 0u;\n    return false;\n}",
+                                "    atomicAdd(counter_spare[2], 1u);\n    entry = 0u;\n    return false;\n}"))) {
+        return {};
+    }
+    return source;
+}
+
+// The cache's census from its copy (128 bytes an entry: the key's words first - x the cell's check word, 0 free; y the
+// frame it was last updated; z its samples; w the frames it was resolved).
+void log_cache_census(const DeviceBuffer& copy, uint32_t frame)
+{
+    if (copy.mapped == nullptr) {
+        return;
+    }
+    const std::span<const uint8_t> all(static_cast<const uint8_t*>(copy.mapped),
+                                       static_cast<std::size_t>(kCacheCapacity) * kCacheEntryBytes);
+    constexpr uint32_t kProbes = 8; // (vulkan_light_list.cpp CACHE_PROBES)
+    constexpr uint32_t kTrustedSamples = 32;
+    constexpr uint32_t kTrustedFrames = 16;
+    uint64_t used = 0;
+    uint64_t now = 0;
+    uint64_t recent = 0;
+    uint64_t minute = 0;
+    uint64_t trusted = 0;
+    uint64_t young = 0;
+    uint64_t sparse = 0;
+    uint64_t full_runs = 0;
+    uint32_t run = 0;
+    std::vector<uint8_t> taken(kCacheCapacity + kProbes);
+    for (uint32_t i = 0; i < kCacheCapacity; ++i) {
+        std::array<uint32_t, 4> key{};
+        std::memcpy(key.data(), all.subspan(static_cast<std::size_t>(i) * kCacheEntryBytes, sizeof(key)).data(), sizeof(key));
+        if (core::at(key, 0) == 0U) {
+            continue;
+        }
+        core::at(taken, i) = 1;
+        ++used;
+        const uint32_t age = frame - core::at(key, 1);
+        now += age <= 1U ? 1U : 0U;
+        recent += age <= 16U ? 1U : 0U;
+        minute += age <= 600U ? 1U : 0U;
+        // (cache_lookup's rule: either is enough)
+        trusted += core::at(key, 2) >= kTrustedSamples || core::at(key, 3) >= kTrustedFrames ? 1U : 0U;
+        young += core::at(key, 3) < kTrustedFrames ? 1U : 0U;
+        sparse += core::at(key, 2) < kTrustedSamples ? 1U : 0U;
+    }
+    for (uint32_t i = 0; i < kProbes; ++i) { // (the probes wrap)
+        core::at(taken, kCacheCapacity + i) = core::at(taken, i);
+    }
+    // a new cell's claim fails where its slot and the next probes are all taken
+    for (uint32_t i = kCacheCapacity + kProbes; i-- > 0;) {
+        run = core::at(taken, i) != 0 ? run + 1 : 0;
+        full_runs += i < kCacheCapacity && run >= kProbes ? 1U : 0U;
+    }
+    const double capacity = kCacheCapacity;
+    get_log("restir gi census: the radiance cache at frame %u - %llu of %u entries taken (%.1f %%), %llu updated this "
+            "frame or the last, %llu in the last 16 frames, %llu in the last 600; %llu trusted (%u samples or %u "
+            "frames; %llu younger, %llu with fewer samples); a new cell's claim fails at %.2f %% of the slots (its %u "
+            "probes all taken)",
+            frame, static_cast<unsigned long long>(used), kCacheCapacity, 100.0 * static_cast<double>(used) / capacity,
+            static_cast<unsigned long long>(now), static_cast<unsigned long long>(recent),
+            static_cast<unsigned long long>(minute), static_cast<unsigned long long>(trusted), kTrustedSamples,
+            kTrustedFrames, static_cast<unsigned long long>(young), static_cast<unsigned long long>(sparse),
+            100.0 * static_cast<double>(full_runs) / capacity, kProbes);
+}
+
 // The check's lighting as the lights see it.
 SceneLighting check_lighting(const RestirGiOverrides& overrides)
 {
@@ -3351,20 +3448,24 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     block.prev_eye = {core::at(own.prev_eye, 0), core::at(own.prev_eye, 1), core::at(own.prev_eye, 2), 0.0F};
     block.rect = {static_cast<int32_t>(core::at(rect, 0)), static_cast<int32_t>(core::at(rect, 1)),
                   static_cast<int32_t>(width), static_cast<int32_t>(height)};
-    const uint32_t spatial = check && own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours;
+    // (round RETHINK0 - the game's passes: an experiment's numbers, rt_dev.h; without one each is the pass's own)
+    namespace dev = rt::dev;
+    const uint32_t spatial = check ? (own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours)
+                                   : dev::count(dev::Key::kGiSpatial, kSpatialNeighbours);
     const uint32_t flags = (spatial > 0 ? kFlagSpatial : 0U) |
                            (check && own.accumulate ? kFlagAccumulate : 0U) | (check ? kFlagForced : 0U) |
-                           (!check || own.overrides.permutation ? kFlagPermute : 0U) |
-                           (!check || own.overrides.boiling_filter ? kFlagBoiling : 0U) |
-                           (!check || own.overrides.cache ? kFlagCache : 0U) |
-                           (!check || own.overrides.cache_ends ? kFlagCacheEnds : 0U) |
+                           ((check ? own.overrides.permutation : dev::on(dev::Key::kGiPermute)) ? kFlagPermute : 0U) |
+                           ((check ? own.overrides.boiling_filter : dev::on(dev::Key::kGiBoiling)) ? kFlagBoiling : 0U) |
+                           ((check ? own.overrides.cache : dev::on(dev::Key::kGiCache)) ? kFlagCache : 0U) |
+                           ((check ? own.overrides.cache_ends : dev::on(dev::Key::kGiCacheEnds)) ? kFlagCacheEnds : 0U) |
                            ((check ? own.overrides.specular_reuse : kSpecularReuseInGame) ? kFlagSpecularReuse : 0U) |
                            (check && own.overrides.specular_only ? kFlagSpecularOnly : 0U) | debug_flags(check);
     block.counts = {own.entries, static_cast<uint32_t>(local.lamp_list.size()), static_cast<uint32_t>(own.frames), flags};
     const uint32_t candidates =
         check && own.overrides.local_candidates != 0U ? own.overrides.local_candidates : kLocalCandidates;
     const uint32_t seed = check ? own.overrides.seed : 0x6C8E9CF5U;
-    block.params = {candidates, std::min(spatial, kMostSpatial), kHistoryCap, seed};
+    const uint32_t history_cap = check ? kHistoryCap : std::max(dev::count(dev::Key::kGiHistory, kHistoryCap), 1U);
+    block.params = {candidates, std::min(spatial, kMostSpatial), history_cap, seed};
     block.tune = {kSpatialRadius / static_cast<float>(scale), kNormalAgreement, kPlaneShare, kSkyShare}; // (radius: cells)
     block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, check ? 1.0F : 0.0F};
     {
@@ -3413,7 +3514,8 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         }
         const GiLayer& layer = core::at(own.layers, k);
         GiBlock& b = core::at(blocks, k);
-        const bool history = layer.history && invertible && layer.history_check == check && (!check || own.overrides.temporal);
+        const bool history = layer.history && invertible && layer.history_check == check &&
+                             (check ? own.overrides.temporal : dev::on(dev::Key::kGiTemporal));
         // (round FA - the debug views: layer 1 is the `front` term's)
         const uint32_t terms =
             k == 1 && (debug_terms() & debug_term::kFront) == 0U ? kFlagNoDiffuse | kFlagNoSpecular | kFlagNoSky : 0U;
@@ -3621,6 +3723,22 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     if (timed) {
         vkCmdWriteTimestamp(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, own.timing.pool, (slot * kTimingStamps) + 1);
     }
+    // (round RETHINK0 - rt_dev.h counts) the continued pass counting, when an experiment asks
+    const uint32_t counts_wanted = check ? 0U : dev::count(dev::Key::kCounts, 0);
+    VkPipeline continued_pipeline = core::at(own.continued, (check ? 2U : 0U) + (map_now ? 1U : 0U));
+    if (counts_wanted != 0) {
+        VkPipeline& counting = core::at(own.continued_counting, map_now ? 1U : 0U);
+        if (counting == VK_NULL_HANDLE) {
+            std::string why = "its text has changed";
+            if (const std::string source = continue_source_counting(map_now, sky_source); !source.empty()) {
+                counting = make_compute(state.context.device(), own.layout, source, &why);
+            }
+            if (counting == VK_NULL_HANDLE) {
+                get_log("restir gi counts: the counting pass couldn't be made (%s)", why.c_str());
+            }
+        }
+        continued_pipeline = counting != VK_NULL_HANDLE ? counting : continued_pipeline;
+    }
     for (std::size_t k = 0; k < own.layers.size(); ++k) {
         if (!core::at(lit, k)) {
             continue;
@@ -3633,7 +3751,8 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         {
             // (round PERF2) each pixel's secondary path - its own pass before the reuse (RTXDI's ReSTIR GI: the initial
             // samples, then the temporal resampling)
-            const FrameStep step(state.frames, commands, gpu_markers::section::kGiSamples);
+            const FrameStep step(state.frames, commands,
+                                 gpu_markers::section::of_layer(gpu_markers::section::kGiSamples, k));
             vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
                               primary_pipeline(state, Shader::kSample, check, map_now, sky_source, shared));
             dispatch_layer(commands, layer_tiles);
@@ -3642,28 +3761,31 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         {
             // (round PERF5) the paths continued past a cache miss at their first vertex - their own pass over the queue the
             // sample pass made (one thread a path; its length the dispatch's), which stores those pixels' samples
-            const FrameStep step(state.frames, commands, gpu_markers::section::kGiContinued);
-            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              core::at(own.continued, (check ? 2U : 0U) + (map_now ? 1U : 0U)));
+            const FrameStep step(state.frames, commands,
+                                 gpu_markers::section::of_layer(gpu_markers::section::kGiContinued, k));
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, continued_pipeline);
             vkCmdDispatchIndirect(commands, core::at(own.layers, k).counters.buffer, kContinueArgs);
             step_barrier(false);
         }
         {
-            const FrameStep step(state.frames, commands, gpu_markers::section::kGiTemporal); // (round PF)
+            const FrameStep step(state.frames, commands,
+                                 gpu_markers::section::of_layer(gpu_markers::section::kGiTemporal, k));
             vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
                               core::at(own.temporal, (check ? 2U : 0U) + (map_now ? 1U : 0U)));
             dispatch_layer(commands, layer_tiles);
             step_barrier(false);
         }
         {
-            const FrameStep step(state.frames, commands, gpu_markers::section::kGiSpatial);
+            const FrameStep step(state.frames, commands,
+                                 gpu_markers::section::of_layer(gpu_markers::section::kGiSpatial, k));
             vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.spatial, check ? 1U : 0U));
             dispatch_layer(commands, layer_tiles);
             step_barrier(true);
         }
         if (!check && scale > 1) {
             // (round BUDGET) the cells' light into the view's pixels (the inputs)
-            const FrameStep step(state.frames, commands, gpu_markers::section::kGiUpsample);
+            const FrameStep step(state.frames, commands,
+                                 gpu_markers::section::of_layer(gpu_markers::section::kGiUpsample, k));
             vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, upsample_pipeline(state, shared));
             vkCmdDispatch(commands, (width + kGroupSide - 1) / kGroupSide, (height + kGroupSide - 1) / kGroupSide, 1);
             step_barrier(true);
@@ -3679,6 +3801,64 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     const uint64_t serial = state.frames.serial();
     for (Image* image : images_used) {
         image->used = serial;
+    }
+    if (counts_wanted != 0) {
+        // (round RETHINK0) the layers' counters read back (a report every kCountsReport frames: the queue's length now,
+        // the counting pass's sums since the last), and - counts 2, once - the cache copied for its census
+        constexpr uint64_t kCountsReport = 300;
+        constexpr uint64_t kCensusWait = 8;
+        constexpr VkBufferUsageFlags kCopyInto = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        if (ensure_buffer(state, &own.dev_counters, 2 * kCountersBytes, kCopyInto, BufferPlace::kReadBack)) {
+            // (the sums run on: the first read - a few frames in, once the copies have landed - is only what later
+            // ones are counted from)
+            constexpr uint64_t kFirstRead = 8;
+            ++own.dev_frames;
+            if (own.dev_counters.mapped != nullptr && own.dev_frames >= kFirstRead &&
+                (own.dev_frames - kFirstRead) % kCountsReport == 0) {
+                vmaInvalidateAllocation(state.memory.allocator(), own.dev_counters.allocation, 0, VK_WHOLE_SIZE);
+                std::array<std::array<uint32_t, 8>, 2> read{};
+                std::memcpy(read.data(), own.dev_counters.mapped, sizeof(read));
+                std::array<uint32_t, 3> sums{};
+                for (std::size_t n = 0; n < sums.size(); ++n) {
+                    core::at(sums, n) = core::at(core::at(read, 0), n + 1) + core::at(core::at(read, 1), n + 1);
+                }
+                const double frames = kCountsReport;
+                const double paths = static_cast<double>(core::at(sums, 0) - core::at(own.dev_before, 0)) / frames;
+                const double vertices = static_cast<double>(core::at(sums, 1) - core::at(own.dev_before, 1)) / frames;
+                const double failed = static_cast<double>(core::at(sums, 2) - core::at(own.dev_before, 2)) / frames;
+                if (own.dev_frames > kFirstRead) {
+                    get_log("restir gi counts: %ux%u cells a layer; queued for the continued pass now %u (layer 0, %.2f %% "
+                        "of its cells) + %u (layer 1); a frame over the last %llu: %.0f paths went on past their first "
+                        "vertex, %.0f vertices lit after it (%.2f a path), %.1f cache claims failed",
+                        cells_x, cells_y, core::at(core::at(read, 0), 7),
+                        100.0 * static_cast<double>(core::at(core::at(read, 0), 7)) / static_cast<double>(cells),
+                        core::at(core::at(read, 1), 7), static_cast<unsigned long long>(kCountsReport), paths, vertices,
+                        paths > 0.0 ? vertices / paths : 0.0, failed);
+                }
+                own.dev_before = sums;
+            }
+            for (std::size_t k = 0; k < own.layers.size(); ++k) {
+                if (core::at(lit, k)) {
+                    const VkBufferCopy region{.srcOffset = 0, .dstOffset = k * kCountersBytes, .size = kCountersBytes};
+                    vkCmdCopyBuffer(commands, core::at(own.layers, k).counters.buffer, own.dev_counters.buffer, 1, &region);
+                }
+            }
+        }
+        if (own.dev_cache_serial != 0 && serial >= own.dev_cache_serial + kCensusWait) {
+            vmaInvalidateAllocation(state.memory.allocator(), own.dev_cache.allocation, 0, VK_WHOLE_SIZE);
+            log_cache_census(own.dev_cache, own.dev_cache_frame);
+            own.dev_cache_serial = 0;
+        } else if (counts_wanted >= 2 && own.dev_cache_serial == 0 &&
+                   ensure_buffer(state, &own.dev_cache, VkDeviceSize{kCacheCapacity} * kCacheEntryBytes, kCopyInto,
+                                 BufferPlace::kReadBack)) {
+            const VkBufferCopy region{.srcOffset = 0, .dstOffset = 0, .size = VkDeviceSize{kCacheCapacity} * kCacheEntryBytes};
+            vkCmdCopyBuffer(commands, own.cache.buffer, own.dev_cache.buffer, 1, &region);
+            own.dev_cache_serial = serial;
+            own.dev_cache_frame = static_cast<uint32_t>(own.frames);
+            dev::set(dev::Key::kCounts, 1.0F); // (once)
+        }
+    } else {
+        own.dev_frames = 0;
     }
     for (std::size_t k = 0; k < own.layers.size(); ++k) {
         if (!core::at(lit, k)) {
@@ -3735,6 +3915,15 @@ void release_restir_gi(Backend& state)
 {
     GiState& own = gi_state();
     const VkDevice device = state.context.device();
+    for (VkPipeline& pipeline : own.continued_counting) {
+        if (pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+        }
+    }
+    for (DeviceBuffer* buffer : {&own.dev_counters, &own.dev_cache}) {
+        retire_buffer(state, buffer);
+    }
     for (VkPipeline& pipeline : own.sky) {
         if (pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(device, pipeline, nullptr);

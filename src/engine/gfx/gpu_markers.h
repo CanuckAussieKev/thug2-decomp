@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -61,7 +62,16 @@ inline constexpr uint16_t kFrontTailShade = 28;
 // (round DENOISE - vulkan_denoise.h) our denoiser: its pre-pass, temporal accumulation and variance; its a-trous passes
 inline constexpr uint16_t kDenoiseTemporal = 29;
 inline constexpr uint16_t kDenoiseFilter = 30;
-inline constexpr uint16_t kCount = 31;
+// (round RETHINK0) an experiment's test pass (engine/gfx/rt_dev.h: ReSTIR DI's ray test pass)
+inline constexpr uint16_t kDevProbe = 31;
+inline constexpr uint16_t kCount = 32;
+// (round RETHINK0) a step run for layer 1 (the front layer's pixels - gpu_vulkan/vulkan_layer_tiles.h): its section + this,
+// named "<the section> (layer 1)" - the profile then times the two layers apart
+inline constexpr uint16_t kLayerOne = 64;
+[[nodiscard]] constexpr uint16_t of_layer(uint16_t section, std::size_t layer)
+{
+    return layer == 0 ? section : static_cast<uint16_t>(section + kLayerOne);
+}
 } // namespace section
 
 struct Mark {

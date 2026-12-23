@@ -30,6 +30,7 @@
 #include "engine/gfx/light_sets.h"
 #include "engine/gfx/rt_checks.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_light_census.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
@@ -772,6 +773,15 @@ std::string console_command(const std::string& arguments)
     in >> verb >> file;
     if (verb == "dump") {
         return write_dump(file);
+    }
+    if (verb == "dev") {
+        // (round RETHINK0) the lighting's experiment switches - engine/gfx/rt_dev.h
+        const std::size_t at = arguments.find("dev");
+        std::string said = rt::dev::command(arguments.substr(at + 3));
+        if (!file.empty()) {
+            get_log("rt dev: %s", said.c_str());
+        }
+        return said;
     }
     if (verb == "sun") {
         return sun_command(file, in);

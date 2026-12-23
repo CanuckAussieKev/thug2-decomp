@@ -23,6 +23,7 @@
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_coverage.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_light_list.h"
 #include "engine/gfx/rt_lights.h"
@@ -2293,7 +2294,65 @@ void main()
 }
 )";
 
-enum class Shader : uint8_t { kScan, kPrimary, kTemporal, kSpatial, kBounds, kCells, kPool, kSplat, kSplatAdd };
+enum class Shader : uint8_t { kScan, kPrimary, kTemporal, kSpatial, kBounds, kCells, kPool, kSplat, kSplatAdd, kProbe };
+
+// (round RETHINK0 - engine/gfx/rt_dev.h ray_probe) The ray test pass: after a layer's spatial pass, each pixel's surface
+// and final reservoir read, the reservoir written to the other buffer (dead until the next frame's temporal pass), and
+// one ray toward the reservoir's light in PROBE_MODE's way - what a ray costs here, a part at a time (the profile's
+// "an experiment's test pass"; its rays and those stopped counted in the counters' spare words). It changes no light.
+constexpr uint32_t kProbeModes = 6;
+constexpr const char* kProbeBody = R"(
+void main()
+{
+    ivec2 local;
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
+        return;
+    }
+    uint i = uint(local.y * pass.rect.z + local.x);
+    Surface s = surface_of(now_at[i], now_more[i]);
+    uvec4 kept = res_b[2u * i];
+    uvec4 kept_more = res_b[2u * i + 1u];
+    Reservoir r = reservoir_of(kept, kept_more);
+    uint rays = 0u;
+    uint stopped = 0u;
+#if PROBE_MODE >= 2
+    LightPoint lp;
+    if (s.valid && r.entry != 0u && light_point(r.entry - 1u, r.uv, s, lp)) {
+        vec3 origin = s.at + s.ng * ray_offset(s.at);
+        uint mask = s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS;
+        rays = 1u;
+#if PROBE_MODE == 2
+        stopped = lp.reach * (origin.x + float(mask)) == 12345.0 ? 1u : 0u;
+#elif PROBE_MODE == 3
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, u_scene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                              mask & ~RAY_SEEN_THROUGH & 0xFFu, origin, 0.0, lp.dir, lp.reach);
+        while (rayQueryProceedEXT(query)) {
+        }
+        stopped = rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 1u : 0u;
+#elif PROBE_MODE == 4
+        stopped = ray_blocked(mask & ~RAY_SEEN_THROUGH, origin, lp.dir, lp.reach) ? 1u : 0u;
+#elif PROBE_MODE == 5
+        stopped = seen_at_all(seen(s, lp)) ? 0u : 1u;
+#else
+        stopped = seen_at_all(seen_through(mask, origin, lp.dir, lp.reach)) ? 0u : 1u;
+#endif
+    }
+#endif
+    res_a[2u * i] = kept;
+    res_a[2u * i + 1u] = kept_more;
+    uint all_rays = subgroupAdd(rays);
+    uint all_stopped = subgroupAdd(stopped);
+    if (subgroupElect()) {
+        if (all_rays != 0u) {
+            atomicAdd(counter_spare[1], all_rays);
+        }
+        if (all_stopped != 0u) {
+            atomicAdd(counter_spare[2], all_stopped);
+        }
+    }
+}
+)";
 
 // (round LD5) The visible lights' numbers for the shaders (kVisibleKeep).
 std::string visible_defines()
@@ -2310,7 +2369,8 @@ std::string visible_defines()
            "const float HIDDEN_WEIGHT = " + text::format("%.9g", static_cast<double>(kHiddenWeight)) + ";\n";
 }
 
-std::string shader_source(Shader which, bool check)
+// `probe_mode`: Shader::kProbe's PROBE_MODE.
+std::string shader_source(Shader which, bool check, uint32_t probe_mode = 0)
 {
     std::string source = "#version 460\n#extension GL_EXT_ray_query : require\n";
     // (round PERF6) the frame's counts (kCountNames)
@@ -2336,6 +2396,7 @@ std::string shader_source(Shader which, bool check)
     case Shader::kSplatAdd: source += "#define PASS_SPLAT_ADD\n"; break;
     case Shader::kScan: break;
     case Shader::kPool: break;
+    case Shader::kProbe: source += "#define PROBE_MODE " + std::to_string(probe_mode) + "\n"; break;
     }
     source += "layout(set = 0, binding = 0) uniform accelerationStructureEXT u_scene;\n";
     source += "#define THUG2_MATERIAL_SET 1\n";
@@ -2395,7 +2456,24 @@ std::string shader_source(Shader which, bool check)
         source += visible_defines();  // (round LD5)
         source += kVisibleGlsl;
         source += kRestirBody;
+        if (which == Shader::kProbe) {
+            source += kProbeBody;
+        }
     }
+    return source;
+}
+
+// (round RETHINK0 - rt_dev.h di_shade_ray 0) The spatial pass with its light ray not traced: the chosen light taken as
+// seen (an experiment's pipeline: the pass's cost without its ray; the picture is then unshadowed).
+std::string spatial_source_without_ray()
+{
+    std::string source = shader_source(Shader::kSpatial, false);
+    const std::string traced = "vec3 through = shown ? seen(s, chosen_point) : vec3(0.0);";
+    const std::size_t at = source.find(traced);
+    if (at == std::string::npos) {
+        return {};
+    }
+    source.replace(at, traced.size(), "vec3 through = shown ? vec3(1.0) : vec3(0.0);");
     return source;
 }
 
@@ -2553,6 +2631,10 @@ struct RestirState {
     std::array<VkPipeline, 2> primary{};  // (round PERF6) the game's, the check's
     std::array<VkPipeline, 2> temporal{}; // the game's, the check's
     std::array<VkPipeline, 2> spatial{};
+    // (round RETHINK0) the experiments' pipelines, made when first asked for (rt_dev.h)
+    std::array<VkPipeline, kProbeModes + 1> probe{};
+    VkPipeline spatial_without_ray = VK_NULL_HANDLE;
+    float dev_restart = 0.0F;
     VkPipeline bounds_pass = VK_NULL_HANDLE; // (round PT4c) the light grid's
     VkPipeline cells_pass = VK_NULL_HANDLE;
     VkPipeline pool_pass = VK_NULL_HANDLE; // (round PF) the presampled pool's
@@ -3089,6 +3171,12 @@ void note_counts(Backend& state, RestirState& own, uint32_t slot, uint64_t seria
             text += text::format("%s%s %.0f", k == 0 ? "" : ", ", core::at(kCountNames, k).text, core::at(timing.usual_counts, k));
         }
         get_log("restir counts a pass (usual, %.2f ms): %s", timing.usual_ms, text.c_str());
+        if (rt::dev::on(rt::dev::Key::kRayProbe)) { // (round RETHINK0: the ray test pass's own, this pass's)
+            std::array<uint32_t, 4> head{};
+            std::memcpy(head.data(), all.subspan(slot * kCountersBytes, sizeof(head)).data(), sizeof(head));
+            get_log("restir ray test pass (mode %u): %u rays, %u stopped", rt::dev::count(rt::dev::Key::kRayProbe, 0),
+                    core::at(head, 2), core::at(head, 3));
+        }
     }
 }
 
@@ -3561,6 +3649,11 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         layer.shared_view = SharedPrimary{}; // (round OM: none for this view until its first pass is recorded)
     }
     const bool check = own.overrides.on;
+    // (round RETHINK0 - rt_dev.h restart) an experiment's fresh start: the frames after it the same on every run
+    if (const float asked = rt::dev::value(rt::dev::Key::kRestart); !check && asked != own.dev_restart) {
+        own.dev_restart = asked;
+        restart_light_sequence_locked(state);
+    }
     // (round U1 LAYERS) the layers it lights: layer 0 where the direct light is ReSTIR's (else the lamps pass lights the
     // opaque surfaces - tier B), layer 1 wherever the view has one (vulkan_front_layer.h - ReSTIR is its only light)
     LayerOne one;
@@ -3732,11 +3825,15 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     block.prev_eye = {core::at(own.prev_eye, 0), core::at(own.prev_eye, 1), core::at(own.prev_eye, 2), 0.0F};
     block.rect = {static_cast<int32_t>(core::at(rect, 0)), static_cast<int32_t>(core::at(rect, 1)),
                   static_cast<int32_t>(width), static_cast<int32_t>(height)};
-    const uint32_t candidates =
-        check && own.overrides.candidates > 0 ? own.overrides.candidates : kInitialCandidates;
-    const uint32_t spatial = check && own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours;
+    // (round RETHINK0 - the game's passes: an experiment's numbers, rt_dev.h; without one each is the pass's own)
+    namespace dev = rt::dev;
+    const uint32_t candidates = check ? (own.overrides.candidates > 0 ? own.overrides.candidates : kInitialCandidates)
+                                      : std::clamp(dev::count(dev::Key::kDiCandidates, kInitialCandidates), 1U, 64U);
+    const uint32_t spatial = check ? (own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours)
+                                   : dev::count(dev::Key::kDiSpatial, kSpatialNeighbours);
     const uint32_t seed = check ? own.overrides.seed : 0x2545F491U;
-    block.params = {candidates, std::min(spatial, kMostSpatial), kHistoryCap * candidates, seed};
+    const uint32_t history_cap = check ? kHistoryCap : std::max(dev::count(dev::Key::kDiHistory, kHistoryCap), 1U);
+    block.params = {candidates, std::min(spatial, kMostSpatial), history_cap * candidates, seed};
     block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, 0.0F};
     block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, check ? 1.0F : 0.0F};
     // (round BAKEALB - ray cones: the raster's level bias and anisotropy, as vulkan_draws.cpp samples the game's textures)
@@ -3783,6 +3880,9 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     }
     if (counting) {
         vkCmdFillBuffer(commands, own.counters.buffer, 4 * sizeof(uint32_t), kDiCounts * sizeof(uint32_t), 0);
+    }
+    if (!check && rt::dev::on(rt::dev::Key::kRayProbe)) { // (round RETHINK0: the ray test pass's counts, each frame's own)
+        vkCmdFillBuffer(commands, own.counters.buffer, sizeof(uint32_t), 3 * sizeof(uint32_t), 0);
     }
     if (splatting) {
         vkCmdFillBuffer(commands, own.splat.buffer, 0, VK_WHOLE_SIZE, 0); // (round SUBPIX)
@@ -3903,6 +4003,31 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
                                   static_cast<uint32_t>(writes.size()), writes.data());
     };
+    // (round RETHINK0) the experiments' pipelines (rt_dev.h): the spatial pass without its ray, the ray test pass
+    VkPipeline spatial_pipeline = core::at(own.spatial, variant);
+    VkPipeline probe_pipeline = VK_NULL_HANDLE;
+    if (!check) {
+        std::string why;
+        if (!dev::on(dev::Key::kDiShadeRay)) {
+            if (own.spatial_without_ray == VK_NULL_HANDLE) {
+                if (const std::string source = spatial_source_without_ray(); !source.empty()) {
+                    own.spatial_without_ray = make_compute(state.context.device(), own.layout, source, &why);
+                }
+            }
+            spatial_pipeline = own.spatial_without_ray != VK_NULL_HANDLE ? own.spatial_without_ray : spatial_pipeline;
+        }
+        if (const uint32_t mode = std::min(dev::count(dev::Key::kRayProbe, 0), kProbeModes); mode != 0) {
+            VkPipeline& probe = core::at(own.probe, mode);
+            if (probe == VK_NULL_HANDLE) {
+                probe = make_compute(state.context.device(), own.layout, shader_source(Shader::kProbe, false, mode), &why);
+                if (probe == VK_NULL_HANDLE) {
+                    get_log("restir: the ray test pass (mode %u) couldn't be made: %s", mode, why.c_str());
+                    dev::set(dev::Key::kRayProbe, 0.0F);
+                }
+            }
+            probe_pipeline = probe;
+        }
+    }
     const auto step_barrier = [commands](bool last) {
         barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                 last ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -3943,16 +4068,18 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         DiLayer& layer = core::at(own.layers, k);
         const SurfaceInputs* const layer_inputs = k == 0 ? inputs : &one.inputs;
         const bool history = layer.history && invertible && layer.history_layout == own.layout_key &&
-                             layer.history_check == check && (!check || own.overrides.temporal);
+                             layer.history_check == check &&
+                             (check ? own.overrides.temporal : dev::on(dev::Key::kDiTemporal));
         history_used = history_used || history;
         // (round FA - the debug views: layer 1 is the `front` term's)
         const uint32_t terms = k == 1 && (debug_terms() & debug_term::kFront) == 0U ? kFlagNoDiffuse | kFlagNoSpecular : 0U;
         const uint32_t flags = (history ? kFlagTemporal : 0U) | (spatial > 0 ? kFlagSpatial : 0U) |
                                (check && own.accumulate ? kFlagAccumulate : 0U) |
-                               (!check || own.overrides.permutation ? kFlagPermute : 0U) |
-                               (!check || own.overrides.boiling_filter ? kFlagBoiling : 0U) | debug_flags(check) | terms |
-                               (counting && k == 0 ? kFlagCount : 0U) | (k == 1 ? kFlagLayerDepth : 0U) |
-                               (!check || own.overrides.guide ? kFlagGuide : 0U);
+                               ((check ? own.overrides.permutation : dev::on(dev::Key::kDiPermute)) ? kFlagPermute : 0U) |
+                               ((check ? own.overrides.boiling_filter : dev::on(dev::Key::kDiBoiling)) ? kFlagBoiling : 0U) |
+                               debug_flags(check) | terms | (counting && k == 0 ? kFlagCount : 0U) |
+                               (k == 1 ? kFlagLayerDepth : 0U) |
+                               ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U);
         RestirBlock layer_block = block;
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)
@@ -3984,21 +4111,30 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         const LayerTiles& layer_tiles = core::at(tiles, k);
         {
             // (round PERF6) the primary surfaces in their own pass (the camera rays), then the candidates and the reuse
-            const FrameStep step(state.frames, commands, gpu_markers::section::kDiPrimary);
+            const FrameStep step(state.frames, commands, gpu_markers::section::of_layer(gpu_markers::section::kDiPrimary, k));
             vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.primary, variant));
             dispatch_layer(commands, layer_tiles);
             step_barrier(!lights);
         }
         if (lights) {
             {
-                const FrameStep step(state.frames, commands, gpu_markers::section::kDiTemporal); // (round PF)
+                const FrameStep step(state.frames, commands,
+                                     gpu_markers::section::of_layer(gpu_markers::section::kDiTemporal, k)); // (round PF)
                 vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.temporal, variant));
                 dispatch_layer(commands, layer_tiles);
                 step_barrier(false);
             }
             {
-                const FrameStep step(state.frames, commands, gpu_markers::section::kDiSpatial);
-                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.spatial, variant));
+                const FrameStep step(state.frames, commands,
+                                     gpu_markers::section::of_layer(gpu_markers::section::kDiSpatial, k));
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, spatial_pipeline);
+                dispatch_layer(commands, layer_tiles);
+                step_barrier(true);
+            }
+            if (probe_pipeline != VK_NULL_HANDLE) { // (round RETHINK0: the ray test pass)
+                const FrameStep step(state.frames, commands,
+                                     gpu_markers::section::of_layer(gpu_markers::section::kDevProbe, k));
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, probe_pipeline);
                 dispatch_layer(commands, layer_tiles);
                 step_barrier(true);
             }
@@ -4150,6 +4286,16 @@ void release_restir_di(Backend& state)
                 pipeline = VK_NULL_HANDLE;
             }
         }
+    }
+    for (VkPipeline& pipeline : own.probe) {
+        if (pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+        }
+    }
+    if (own.spatial_without_ray != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device, own.spatial_without_ray, nullptr);
+        own.spatial_without_ray = VK_NULL_HANDLE;
     }
     for (VkPipeline pipeline : {own.scan, own.bounds_pass, own.cells_pass, own.pool_pass, own.splat_pass, own.splat_add_pass}) {
         if (pipeline != VK_NULL_HANDLE) {

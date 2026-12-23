@@ -89,6 +89,7 @@ constexpr std::array<const char*, section::kCount> kSections{
     "the front layer's mirror and what is behind: their hits lit",
     "the denoiser's pre-pass, temporal accumulation and variance",
     "the denoiser's a-trous filter",
+    "an experiment's test pass",
 };
 
 constexpr std::array<const char*, kPhaseCount> kPhases{
@@ -119,6 +120,9 @@ const char* phase_name(Phase phase)
 std::string pass_name(Phase phase, uint16_t id)
 {
     if (phase == Phase::kGpu) {
+        if (id > section::kLayerOne && static_cast<std::size_t>(id - section::kLayerOne) < kSections.size()) {
+            return std::string(core::at(kSections, static_cast<std::size_t>(id - section::kLayerOne))) + " (layer 1)";
+        }
         return id > 0 && id < kSections.size() ? std::string(core::at(kSections, id))
                                                : text::format("section %u", static_cast<unsigned>(id));
     }
