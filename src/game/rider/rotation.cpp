@@ -315,7 +315,7 @@ void SkaterPhysicsModule::break_vert(bool force)
         if (!ported_career::vert_triggers_read()) {
             return false;
         }
-        return ps2_controls() ? pad->shoulder_left_b().held_down() || pad->shoulder_right_b().held_down()
+        return triggers_either() ? pad->shoulder_left_b().held_down() || pad->shoulder_right_b().held_down()
                               : pad->shoulder_left_b().held_down() && pad->shoulder_right_b().held_down();
     };
     bool jump_held = false;

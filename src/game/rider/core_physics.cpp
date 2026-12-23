@@ -107,10 +107,11 @@ int time_since_release(objects::ControlButton* button) { return button->read_let
 
 void stop_riding(void* ride) { static_cast<objects::MovingSurfaceModule*>(ride)->stop_riding(); }
 
-// The two triggers: both held - or, under PartyMod's PS2 controls (its JZ -> JNZ at each check), either.
+// The two triggers: both held - or, under PartyMod's PS2 controls (its JZ -> JNZ at each check), either (not in a
+// ported career under its game's own rules - controls.h source_input_rules).
 bool triggers_held(const objects::PadInputModule* input)
 {
-    if (ps2_controls()) {
+    if (triggers_either()) {
         return (input->pad_primary().shoulder_left_b().held_down() != 0U) ||
                (input->pad_primary().shoulder_right_b().held_down() != 0U);
     }
@@ -372,7 +373,7 @@ void SkaterPhysicsModule::check_for_ground()
         // (NOT ORIGINAL, round T3DIFFS1: never skipped in a career whose game had no transfer - career_moves.h
         // vert_triggers_read.)
         const bool skip = ported_career::vert_triggers_read() &&
-                          (ps2_controls() ? (input->pad_primary().shoulder_left_b().held_down() == 0U) &&
+                          (triggers_either() ? (input->pad_primary().shoulder_left_b().held_down() == 0U) &&
                                                 (input->pad_primary().shoulder_right_b().held_down() != 0U)
                                           : (input->pad_primary().shoulder_left_b().held_down() != 0U) &&
                                                 (input->pad_primary().shoulder_right_b().held_down() != 0U));
