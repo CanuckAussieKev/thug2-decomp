@@ -42,6 +42,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "engine/render/coll_obj.h"
+#include "engine/render/collision_state.h"
 #include "game/skate/career_moves.h"
 
 namespace skater {
@@ -69,6 +70,8 @@ constexpr uint32_t kGroundGone = 0x3B1001B6; // GroundGone
 constexpr uint32_t kSkaterVertAllowBreakTime = 0x26495947; // Skater_Vert_Allow_break_Time
 constexpr uint32_t kPhysicsAcidDropMinLandSpeed = 0x59484878; // Physics_Acid_Drop_Min_Land_Speed
 constexpr uint32_t kLandedName = 0x532B16EF; // Landed
+constexpr uint32_t kGroundSnapUpSkitching = 0x5C0D9610;   // Physics_Ground_Snap_Up_SKITCHING
+constexpr uint32_t kGroundSnapDownSkitching = 0x20DF7E33; // Physics_Ground_Snap_Down_Skitching
 
 // The input's buttons (offsets into the pad).
 
@@ -294,7 +297,12 @@ void SkaterPhysicsModule::check_for_ground()
     }
     if (wheels == thaw_bmx::WheelGround::kWheelsNotUsed) {
         // The feeler: from above the skater (up * a physics value) to 200 below, along its up axis.
-        const float above = tuning_float_lookup(0xE4D79235, object);
+        // (NOT ORIGINAL, round T4DIFFS1: skitching in a career whose game kept him to the ground - kSkitchKeepsToGround -
+        // Physics_Ground_Snap_Up_SKITCHING, and the skitched object left out of the feeler: THPS4.exe 0x004BBDD5,
+        // 0x004BBE4C.)
+        const bool skitching = skitch_keeps_to_ground();
+        const float above =
+            skitching ? skater::career_physics::fetch_float(kGroundSnapUpSkitching) : tuning_float_lookup(0xE4D79235, object);
         maths::Vec4& start = feelers_.probe_start;
         maths::Vec4& end = feelers_.probe_end;
         start = core::at(object->basis_frame().row, 1) * above;
@@ -302,7 +310,11 @@ void SkaterPhysicsModule::check_for_ground()
         start += object->at_point();
         end += object->at_point();
 
-        if (feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
+        const objects::RideTracker* skitched = skitching ? ride_->ride().get() : nullptr;
+        render::collision_state().set_ignored_owner(skitched ? skitched->entity().get_pull() : nullptr);
+        const bool felt = feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags);
+        render::collision_state().set_ignored_owner(nullptr);
+        if (felt) {
             const maths::Vec4& position = object->at_point();
             const maths::Vec4& point = feelers_.feeler.contact_pos();
             const maths::Vec4& up = core::at(object->basis_frame().row, 1);
@@ -381,6 +393,14 @@ void SkaterPhysicsModule::check_for_ground()
                                                                               &feelers_.floor_feeler);
 }
 
+// NOT ORIGINAL (round T4DIFFS1) - the ground check made while skitching in a career whose game kept the skitching
+// skater to the ground (career_physics.h kSkitchKeepsToGround).
+bool SkaterPhysicsModule::skitch_keeps_to_ground()
+{
+    return state_->is_on(PoseFlag::kSkitching) != 0U &&
+           skater::career_physics::differs(skater::career_physics::EngineDifference::kSkitchKeepsToGround);
+}
+
 // check_for_ground on skatable ground: the skater kept to it (true) unless the hit is too steep or too far.
 bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
 {
@@ -426,7 +446,9 @@ bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
         const maths::X87 moved =
             maths::x87fn::sqrt((maths::X87(mx) * mx) + (maths::X87(mz) * mz) + (maths::X87(my) * my));
         auto reach = static_cast<float>(maths::x87fn::tan(maths::x87fn::acos(maths::X87(cosine))) * moved);
-        const float least = tuning_float_lookup(0x899BA3D0, object);
+        // (NOT ORIGINAL, round T4DIFFS1: Physics_Ground_Snap_Down_Skitching skitching - THPS4.exe 0x004BC35B)
+        const float least = skitch_keeps_to_ground() ? skater::career_physics::fetch_float(kGroundSnapDownSkitching)
+                                                     : tuning_float_lookup(0x899BA3D0, object);
         reach = std::max(reach, least);
         if (distance > reach) {
             keep = false;
@@ -630,10 +652,13 @@ bool SkaterPhysicsModule::land_on_hit(maths::Vec4& from, const maths::Vec4& carr
     // (Not yet, while something above says so - fast or steep, and the ride's timer past 500.)
     // (NOT ORIGINAL, round PHYSDIFF: a career whose game never landed after stepping up, kAirStepUpWhenRising.)
     const bool stepped = step_up(&from);
+    // (NOT ORIGINAL, round T4DIFFS1: no ride timer in a career whose game had none, kLandingStepUpNoRideTimer.)
+    const bool ride_timer_past =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kLandingStepUpNoRideTimer) ||
+        static_cast<uint32_t>(static_cast<objects::MovingSurfaceModule*>(ride_)->time_since_stop()) > 500;
     const bool not_yet =
         stepped && ((skater::career_physics::differs(skater::career_physics::EngineDifference::kAirStepUpWhenRising)) ||
-                    ((entity()->vel().y > 10.0F || steep) &&
-                     static_cast<uint32_t>(static_cast<objects::MovingSurfaceModule*>(ride_)->time_since_stop()) > 500));
+                    ((entity()->vel().y > 10.0F || steep) && ride_timer_past));
     if (!not_yet) {
         const maths::Vec4 normal = feelers_.feeler.surface_dir();
         entity()->at_point() = feelers_.feeler.contact_pos();
@@ -825,7 +850,11 @@ void SkaterPhysicsModule::do_air_physics()
             stop_riding(ride);
         }
     }
-    if (!riding && (state_->flag(PoseFlag::kVertWall).on != 0U) && (state_->flag(PoseFlag::kVertAir).on != 0U)) {
+    // (NOT ORIGINAL, round T4DIFFS1: while riding too in a career whose game didn't test it, kVertWallFollowWhileRiding.)
+    const bool follow_riding =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kVertWallFollowWhileRiding);
+    if ((!riding || follow_riding) && (state_->flag(PoseFlag::kVertWall).on != 0U) &&
+        (state_->flag(PoseFlag::kVertAir).on != 0U)) {
         follow_vert_wall();
     }
 

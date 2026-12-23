@@ -98,6 +98,10 @@ objects::GameEntity* get_owner(const HitMesh* object) { return object->get_owner
 objects::GameEntity* test_movable(HitMesh* object, const maths::Seg* line, LineQuery& query, CollisionHit* hit,
                                   objects::GameEntity* owner)
 {
+    // (NOT ORIGINAL, round T4DIFFS1: the owner the state leaves out - CollisionState::ignored_owner)
+    if (collision_state().ignored_owner() != nullptr && get_owner(object) == collision_state().ignored_owner()) {
+        return owner;
+    }
     hit->owner = get_owner(object);
     if (collide_with_line(object, line, &query.direction(), hit, &query.box())) {
         owner = get_owner(object);

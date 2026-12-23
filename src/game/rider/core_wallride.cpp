@@ -324,7 +324,11 @@ void SkaterPhysicsModule::step_wall_ride()
             }
         } else {
             if (feelers_.feeler.hit().object != feelers_.floor_feeler.hit().object) {
-                trigger_feeler(this, kOtherFeelerLeaveEvents, &feelers_.floor_feeler);
+                // (NOT ORIGINAL, round T4DIFFS1: the left object's skate-off in a career whose game fired it,
+                // kWallrideObjectChangeSkateOff.)
+                const bool skate_off = skater::career_physics::differs(
+                    skater::career_physics::EngineDifference::kWallrideObjectChangeSkateOff);
+                trigger_feeler(this, skate_off ? kKickEvents : kOtherFeelerLeaveEvents, &feelers_.floor_feeler);
                 if (trigger_took_over(this)) {
                     return;
                 }

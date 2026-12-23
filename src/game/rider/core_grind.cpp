@@ -336,7 +336,11 @@ void SkaterPhysicsModule::start_lip_trick(const maths::Vec4* point)
     ground_.display_matrix = object_of(this)->basis_frame();
     auto* gap = core::down_cast<objects::RiderGapTracker>(
         static_cast<objects::GameEntity*>(object_of(this))->fetch_module(kSkaterGap));
-    gap->scan_for_gaps({.cancel = 0, .require = kGapRequireFlags});
+    // (NOT ORIGINAL, round T4DIFFS1: no scan in a career whose game left the gaps to the frame's check,
+    // kLipStartNoGapScan.)
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kLipStartNoGapScan)) {
+        gap->scan_for_gaps({.cancel = 0, .require = kGapRequireFlags});
+    }
     trigger_rail_script(kLipEvents);
     trick_->set_starting_special(false);
     auto* skater = static_cast<objects::Entity*>(object_of(this));
@@ -391,7 +395,9 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
     const maths::Vec4& v = object_of(this)->vel();
     const maths::X87 along = ((maths::X87(direction.z) * v.z) + (maths::X87(direction.y) * v.y)) +
                          (maths::X87(direction.x) * v.x);
-    const bool forward = along == 0.0 ? maths::rnd(2) != 0 : !(along < 0.0);
+    // (NOT ORIGINAL, round T4DIFFS1: no coin toss in a career whose game had none - forwards, kGrindStartNoCoinToss.)
+    const bool no_toss = skater::career_physics::differs(skater::career_physics::EngineDifference::kGrindStartNoCoinToss);
+    const bool forward = (along == 0.0 && !no_toss) ? maths::rnd(2) != 0 : !(along < 0.0);
     float sign = 0.0F;
     maths::Vec4 end;
     if (forward) {

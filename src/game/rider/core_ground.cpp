@@ -277,7 +277,16 @@ void SkaterPhysicsModule::move_on_ground(maths::Vec4 step)
             check_wall_ahead();
         }
         collision_events::checkpoint(this, "wall-ahead-check"); // (not original)
-        if (bit_mark(this, PoseFlag::kSkitching) != 0U) {
+        // (NOT ORIGINAL, round T4DIFFS1: a career whose game kept the skitching skater to the ground - the ground check
+        // once he's settled at the tow point, nothing while he's drawn to a new one; career_physics.h
+        // kSkitchKeepsToGround.)
+        const bool skitch_ground =
+            skater::career_physics::differs(skater::career_physics::EngineDifference::kSkitchKeepsToGround);
+        if (bit_mark(this, PoseFlag::kSkitching) != 0U && skitch_ground) {
+            if (skitch_moving_ == 0U) {
+                check_for_ground();
+            }
+        } else if (bit_mark(this, PoseFlag::kSkitching) != 0U) {
             // Skitching: a feeler from 36 above to 200 below, along the up, for the ground's terrain.
             const objects::GameEntity* object = object_of(this);
             const maths::Vec4& up = core::at(object->basis_frame().row, 1);
