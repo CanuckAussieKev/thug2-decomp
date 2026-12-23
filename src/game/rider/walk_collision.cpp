@@ -69,6 +69,7 @@ constexpr uint32_t kShadow = 0x8A897DD2, kTrick = 0x270F56E1, kRailManagerType =
 constexpr uint32_t kLand = 0x57FF2A27, kWallplant = 0xCF74F6B7, kRail = 0xA6A3147E;
 
 constexpr float kOne = 1.0F;               // 0x006453A8
+constexpr float kSourceFeelDepth = 4800.0F; // THUG.exe 0x0062F8F0 (a double): kWalkUberFrigStops' feeler below
 constexpr float kHalf = 0.5F;              // 0x006453BC
 constexpr float kCurbStill = 0.01F;        // 0x0064544C
 constexpr float kHeadClearance = 3.0F;     // 0x006467A8
@@ -257,7 +258,11 @@ void FootMovement::check_sticker_slap()
 // 0x00527080
 void FootMovement::update_ground_below()
 {
-    auto depth = static_cast<float>(maths::X87(script::fetch_float(kUberFrigCurrentHeight)) * kTwelve);
+    // (round T1WALK) In a career whose game felt a fixed depth, shaded by that feeler and stopped dead with nothing below
+    // (THUG.exe 0x00463340, kWalkUberFrigStops).
+    const bool source = skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkUberFrigStops);
+    auto depth = source ? kSourceFeelDepth
+                        : static_cast<float>(maths::X87(script::fetch_float(kUberFrigCurrentHeight)) * kTwelve);
     const maths::Vec4& pos = pos_;
     const maths::Vec4& offset = critical_point_offset_;
 
@@ -268,6 +273,26 @@ void FootMovement::update_ground_below()
     down.line().start = {.x = point.x, .y = static_cast<float>(maths::X87(y) + kOne), .z = point.z, .w = point.w};
     down.line().end = {.x = point.x, .y = static_cast<float>(maths::X87(y) - depth), .z = point.z, .w = point.w};
     const bool below = down.get_hit_shape(true, false) != 0;
+    if (source && below) {
+        skater_state_->set_height_above_ground(static_cast<float>(maths::X87(pos.y) - down.contact_pos().y));
+        model_->apply_brightness(&down, true, kOne);
+        auto* shadow = core::down_cast<GroundShadowModule>(entity()->fetch_module(kShadow));
+        shadow->change_place(&down.contact_pos());
+        shadow->set_normal(&down.surface_dir());
+        return;
+    }
+    if (source) {
+        // Nothing below: back to where the frame began, stopped, on the ground (0x004634A4-0x00463512).
+        debug::printf(kMessageFormat, kSourceFile, kSourceLineUberFrig, kUberFrigMessage);
+        pos_ = old_pos_;
+        vel_ = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
+        up_speed_ = 0.0F;
+        change_phase(0);
+        ledge_.hit = false;
+        floor_normal_ = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
+        frame_.anim = kLand;
+        return;
+    }
 
     // From 12 higher (faces flagged 0x20 only): down to just under that ground, or as deep.
     render::ProbeRay shade;

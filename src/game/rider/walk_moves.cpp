@@ -37,6 +37,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/sys/game_clock.h"
 #include "engine/sys/stopwatch.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/controls.h"
 #include "engine/objects/trigger_component.h"
 #include "game/rider/core_physics.h"
@@ -137,6 +138,12 @@ constexpr maths::X87 kMostlyStopped = 0.25;                     // 0x006467AC
 constexpr float kCameraRate = 0.05F;            // 0x3D4CCCCD
 constexpr maths::X87 kHangTurn = 0.949999988079071; // 0x0064C790 (radians)
 constexpr float kHangTurnBack = -0.95F;         // 0xBF733333
+
+// (round T1WALK) THUG.exe 0x00467270's turn upright (kWalkRotateUprightOnDismount).
+constexpr uint32_t kRotateUprightDuration = 0xB0675803; // rotate_upright_duration
+constexpr float kNearlyUpright = 0.999F;                // 0x006305C8 (a double of the float)
+constexpr float kHalfTurn = 3.14159274F;                // 0x0063071C
+constexpr double kUpsideDownLift = 6.0;                 // 0x0062FA28
 
 // walk_parameters' float `name` (asserted).
 float walk_parameter(uint32_t name)
@@ -313,7 +320,7 @@ void FootMovement::check_layout()
         FieldAt{.now = offsetof(FootMovement, blocked_), .original = 0x186C},
         FieldAt{.now = offsetof(FootMovement, pad186d_), .original = 0x186D},
         FieldAt{.now = offsetof(FootMovement, skid_time_), .original = 0x1870},
-        FieldAt{.now = offsetof(FootMovement, unknown1874_), .original = 0x1874},
+        FieldAt{.now = offsetof(FootMovement, push_was_full_), .original = 0x1874},
         FieldAt{.now = offsetof(FootMovement, pad1875_), .original = 0x1875},
         FieldAt{.now = offsetof(FootMovement, jump_.heading), .original = 0x1878},
         FieldAt{.now = offsetof(FootMovement, jump_.base_vel), .original = 0x1888},
@@ -632,7 +639,10 @@ void FootMovement::tick_frame()
     }
     position.y += curb_.offset;
 
-    if (phase_.state == 0 && static_cast<uint32_t>(get_now() - phase_.changed_at) > kStateTimeoutMs) {
+    // (round T1WALK: every ground frame in a career whose game tried it so, kWalkAcidDropAtOnce)
+    if (phase_.state == 0 &&
+        (skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkAcidDropAtOnce) ||
+         static_cast<uint32_t>(get_now() - phase_.changed_at) > kStateTimeoutMs)) {
         skater::try_acid_drop(this); // (an acid drop)
         if (halted(this)) {
             return;
@@ -666,12 +676,27 @@ void FootMovement::update_ground()
     update_ride();
     refresh_hit_cache();
     maths::Vec4& velocity = vel_;
-    update_ground_velocity(&velocity);
+    const bool scalar = skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkGroundControlScalar);
+    float speed = 0.0F;
+    if (scalar) {
+        // (round T1WALK) THUG.exe 0x00469C64-0x00469CA0: the one speed, |velocity|, through its ground control
+        speed = static_cast<float>(maths::x87fn::sqrt(maths::X87(static_cast<float>(
+            ((maths::X87(velocity.y) * velocity.y) + (maths::X87(velocity.x) * velocity.x)) +
+            (maths::X87(velocity.z) * velocity.z)))));
+        update_ground_speed(&speed);
+    } else {
+        update_ground_velocity(&velocity);
+    }
     if (frame_.anim == kSkid) {
         const float pegged = walk_parameter(kPeggedDurationForSkid);
         if (skid_time_ < pegged) {
             frame_.anim = kStand;
         }
+    }
+    if (scalar) {
+        // along the facing (0x00469CEA-0x00469D31)
+        const maths::Vec4& facing = facing_;
+        velocity = {.x = facing.x * speed, .y = facing.y * speed, .z = facing.z * speed, .w = speed * facing.w};
     }
     if (update_contacts()) {
         turn_facing_to_velocity();
@@ -1041,6 +1066,10 @@ void FootMovement::settle_onto_floor()
 void FootMovement::get_begin(bool on_ground)
 {
     phase_.changed_at = get_now();
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkRotateUprightOnDismount) &&
+        begin_upright_turn()) {
+        on_ground = false;
+    }
     if (on_ground) {
         change_phase(0);
         floor_normal_ = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
@@ -1107,6 +1136,38 @@ void FootMovement::get_begin(bool on_ground)
     model_lift_ = 0.0F;
     tagging_->set_countdown(0);
     locked_to_heading_ = false;
+}
+
+// NOT ORIGINAL (round T1WALK) - THUG.exe 0x00467270's start (kWalkRotateUprightOnDismount).
+bool FootMovement::begin_upright_turn()
+{
+    maths::Mat4& basis = entity()->basis_frame();
+    const maths::Vec4& up = core::at(basis.row, 1);
+    if (!(up.y <= kNearlyUpright)) {
+        upright_.time = 0.0F;
+        return false;
+    }
+    if (up.y <= -kNearlyUpright) {
+        // upside down: about the right axis, half a turn
+        upright_.axis = core::at(basis.row, 0);
+        upright_.angle = kHalfTurn;
+    } else {
+        upright_.axis = {.x = -up.z, .y = 0.0F, .z = up.x, .w = 1.0F};
+        const float cosine = up.y < -1.0F ? -1.0F : (up.y > 1.0F ? 1.0F : up.y);
+        upright_.angle = static_cast<float>(maths::x87fn::acos(maths::X87(cosine)));
+    }
+    upright_.time = walk_parameter(kRotateUprightDuration);
+    if (!(0.0F > up.y)) {
+        return false;
+    }
+    // Below the horizontal: 6 out along the up, into the air.
+    const maths::Vec4 lift = {.x = static_cast<float>(maths::X87(up.x) * kUpsideDownLift),
+                              .y = static_cast<float>(maths::X87(up.y) * kUpsideDownLift),
+                              .z = static_cast<float>(maths::X87(up.z) * kUpsideDownLift),
+                              .w = static_cast<float>(maths::X87(up.w) * kUpsideDownLift)};
+    maths::Vec4& at = entity()->at_point();
+    at = {.x = at.x + lift.x, .y = at.y + lift.y, .z = at.z + lift.z, .w = at.w + lift.w};
+    return true;
 }
 
 // 0x0052B7D0

@@ -18,6 +18,7 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "game/skate/career.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/walk_fields.h"
 #include "game/rider/walk_camera.h"
 #include "engine/objects/input_component.h"
@@ -113,7 +114,7 @@ constexpr uint32_t kOff = 0xD443A2BC, kRun = 0xAF895B3F, kLedgeMoveFlag = 0x6384
                    kWalkFast = 0x0131F2A2, kRunSlow = 0x5606D106, kRunFast = 0x4667E91F,
                    kHangInitAnimTypeName = 0x85FA9AC4, kStateDuration = 0x4B88E4E4, kPreviousStateName = 0xF78635DA,
                    kStateName = 0x5C6C2D04, kHangAngle = 0xEAD7D286, kOn = 0xF649D637, kSkid = 0x1D537EFF,
-                   kStand = 0x9B46E749, kSkaterScore = 0xD262802F;
+                   kStand = 0x9B46E749, kSkaterScore = 0xD262802F, kRotateLeft = 0xF28ADBFC, kRotateRight = 0x912220F8;
 
 constexpr float kHangDebounceScale = -1000.0F;      // 0x0064604C
 constexpr float kSeventhTurn = 0.8975979089736938F; // 0x00646968 (2 pi / 7)
@@ -217,7 +218,7 @@ void FootMovement::change_phase(int state)
     }
     if (state == 0) {
         skid_time_ = kSkidTimeNever;
-        unknown1874_ = true;
+        push_was_full_ = true;
     }
     if (state == 4) {
         transition_.climb_offset = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
@@ -332,7 +333,12 @@ void FootMovement::clamp_skater_speed(uint32_t stop_anim)
     speed_ = limited;
     last_speed_ = speed;
     if (frame_.anim == kRun && limited == 0.0F) {
-        frame_.anim = stop_anim == kSkid ? kSkid : kStand;
+        // (round T1WALK: a turn in place kept too in a career whose game did so - THUG.exe 0x00464F80,
+        // kWalkGroundControlScalar)
+        const bool kept = stop_anim == kSkid ||
+                          ((stop_anim == kRotateLeft || stop_anim == kRotateRight) &&
+                           skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkGroundControlScalar));
+        frame_.anim = kept ? stop_anim : kStand;
     }
 }
 
