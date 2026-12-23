@@ -150,7 +150,9 @@ void tick_frame(modules::FrontEnd* front_end)
     if (any_pressed && !tool_gate::key_allowed("the debug viewer (F9 - F12, Home)")) {
         return;
     }
-    if (!started()) {
+    // (round TWIN5: not while the tools are shut - a twin session, a career mode: launched in the first level where
+    // they are allowed)
+    if (!started() && tool_gate::tools_allowed()) {
         // In the first level (start-up long over; not the early self-tests, which run the front end's input logic
         // before the game is up): what the developers' start-up did - the Select combos on (cheat_select_shift) and
         // the viewer (LaunchViewer: the viewer module and its camera object viewer_cam, kept across levels; the PC

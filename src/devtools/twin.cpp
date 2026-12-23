@@ -42,6 +42,7 @@
 #include "engine/script/trace_hooks.h"
 #include "engine/sys/game_clock.h"
 #include "engine/sys/stopwatch.h"
+#include "engine/sys/tool_gate.h"
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/balance_trick.h"
@@ -548,6 +549,7 @@ void end_without_thug1(const char* why)
     s.pass_open = false;
     s.options.on = false; // (the gate opens: skater_gate lets every tick run)
     skater::force_source_input_rules(false); // (the player's own rules again)
+    sys::tool_gate::hold_shut(false);        // (round TWIN5: our tools again)
     fps_counter::set_notice("TWIN OVER: THUG1 closed - the traces end here");
 }
 
@@ -730,6 +732,9 @@ void start()
     // (round T1TWININPUT) like with like: the ported career's trigger tests as its game's own exe has them
     // (skater::source_input_rules) - THUG1 runs without PartyMod's PS2 trigger patch (tools/game/twin.ts).
     skater::force_source_input_rules(true);
+    // (round TWIN5) and none of our tools - THUG1 has none: debug mode's CD the disc build's (no viewer, no DEBUG
+    // OPTIONS), no THAW BMX bike in the level (sys/tool_gate.h hold_shut)
+    sys::tool_gate::hold_shut(true);
     objects::GameEntity::set_skater_gate(&skater_gate);
     maths::set_draw_listener(&note_draw);
     maths::set_keyed_router(&keyed_streams);
