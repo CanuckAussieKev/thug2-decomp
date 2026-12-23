@@ -1087,8 +1087,15 @@ void FootMovement::get_begin(bool on_ground)
             maths::Vec4& velocity = entity()->vel();
             auto z = static_cast<float>(forward.z * boost);
             auto w = static_cast<float>(forward.w * boost);
-            velocity.x = static_cast<float>((forward.x * boost) + velocity.x); // (x and y's products unrounded)
-            velocity.y = static_cast<float>((forward.y * boost) + velocity.y);
+            if (skater::career_physics::differs(
+                    skater::career_physics::EngineDifference::kWalkRotateUprightOnDismount)) {
+                // (not original: THUG.exe's get_begin stores every product first, 0x004674CA-0x00467523)
+                velocity.x += static_cast<float>(forward.x * boost);
+                velocity.y += static_cast<float>(forward.y * boost);
+            } else {
+                velocity.x = static_cast<float>((forward.x * boost) + velocity.x); // (x and y's products unrounded)
+                velocity.y = static_cast<float>((forward.y * boost) + velocity.y);
+            }
             velocity.z += z;
             velocity.w += w;
         }

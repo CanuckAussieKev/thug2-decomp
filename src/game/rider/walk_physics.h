@@ -161,6 +161,10 @@ public:
     // along, +0x1888) eased toward the push across the jump's direction and along it (jump_adjust_speed,
     // jump_accel_factor; across: nothing when unsteered, +0x1958).
     void steer_jump();
+    // NOT ORIGINAL (round T1VERTOFF) - THUG.exe's air steering (0x00462CF0), in a career whose game had
+    // kWalkAirSteerKeepsSpeed: the speed along the jump kept when faster than the push asks, no push too; the side
+    // always eased.
+    void steer_jump_source();
     // 0x00528950: on the ground: the facing turned toward the push (in place past slop_lock_angle, against walls
     // slower), and `velocity` (in and out) made the way it goes at the speed eased toward what the push asks for.
     void update_ground_velocity(maths::Vec4* velocity);
