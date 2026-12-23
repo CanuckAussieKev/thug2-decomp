@@ -43,6 +43,7 @@
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/balance_trick.h"
+#include "game/rider/controls.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_state.h"
@@ -544,6 +545,7 @@ void end_without_thug1(const char* why)
     s.frame = -1; // (no keyed random numbers from here: note_draw / keyed_streams route only inside a twin frame)
     s.pass_open = false;
     s.options.on = false; // (the gate opens: skater_gate lets every tick run)
+    skater::force_source_input_rules(false); // (the player's own rules again)
     fps_counter::set_notice("TWIN OVER: THUG1 closed - the traces end here");
 }
 
@@ -626,7 +628,7 @@ std::string physics_line()
     constexpr uint32_t kPush = 0x5F9B864D;         // Physics_Standing_Acceleration_Stat
     const bool crouched = core->state()->is_on(objects::PoseFlag::kCrouched) != 0U;
     return text::format(" speed_stat=%.2g kick_speed=%.1f push=%.1f auto_kick=%u no_kick=%u crouched=%d state=%d "
-                        "can_push=%d rolling=%.3g down=%u can_brake=%u braking=%u balance=%08x",
+                        "can_push=%d rolling=%.3g down=%u can_brake=%u braking=%u balance=%08x triggers=%s",
                         static_cast<double>(rider->fetch_tally(kStatsSpeed)),
                         static_cast<double>(rider->get_scaled_physics(kKickoffSpeed)),
                         static_cast<double>(rider->get_scaled_physics(kPush)), core->auto_kick(), core->no_kick(),
@@ -636,7 +638,9 @@ std::string physics_line()
                         // balance trick (0 = none: the brake test runs)
                         core->input() != nullptr ? core->input()->pad_primary().btn_down().held_down() : 0U,
                         core->can_brake(), core->braking(),
-                        core->balance() != nullptr ? core->balance()->trick() : 0U);
+                        core->balance() != nullptr ? core->balance()->trick() : 0U,
+                        // (round T1TWININPUT) the trigger tests' rules: "both" (L2 + R2) or "either" (PartyMod's PS2)
+                        skater::triggers_either() ? "either" : "both");
 }
 
 // The start gate (GameEntity::set_skater_gate): the skater's tick runs only in a pass that pace() let through as a sim
@@ -721,6 +725,9 @@ void start()
         }
     }
     script::trace_hooks::hooks().twin = &trace_command;
+    // (round T1TWININPUT) like with like: the ported career's trigger tests as its game's own exe has them
+    // (skater::source_input_rules) - THUG1 runs without PartyMod's PS2 trigger patch (tools/game/twin.ts).
+    skater::force_source_input_rules(true);
     objects::GameEntity::set_skater_gate(&skater_gate);
     maths::set_draw_listener(&note_draw);
     maths::set_keyed_router(&keyed_streams);

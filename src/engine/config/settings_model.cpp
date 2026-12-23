@@ -1151,6 +1151,9 @@ std::vector<Decl> declarations()
         // (round MENUCAM: the main menu's camera, saved by its key - game/front_end/menu_camera.h; read at each level's
         // launch and when saved)
         Decl("frontend", "menu_camera", K::kText, "").live(O::kSelf),
+        // (round T1TWININPUT: a ported career's trigger tests as its game's own - game/rider/controls.h; no Options row
+        // yet, the careers' controls menu is to come)
+        Decl("career", "source_input_rules", K::kSwitch, "0").live(O::kSelf),
         Decl("Miscellaneous", "OnlineGameName", K::kChoice, "")
             .tab(G::kOnline, t::kOptIdentity, t::kOptIdentityHelp)
             .pick({c("", t::kIdentityThug2), c("thugpro", t::kIdentityThugpro)})

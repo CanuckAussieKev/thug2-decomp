@@ -216,9 +216,15 @@ public static class TwinMonitors {
     return JSON.parse(out.trim()) as MonitorInfo[];
 }
 
-// partymod.ini set windowed at the size (its other settings kept).
+// partymod.ini set windowed at the size (its other settings kept) - and (round T1TWININPUT) UsePS2Controls off: PartyMod's
+// PS2 controls patch THUG.exe's ten two-trigger tests (acid drops, break vert, the spine transfer, recover in air,
+// walking's acid drop) into "either" in memory, and pick the PS2 trick triggers (Trigger, not Xbox_Trigger); our side
+// runs a twin under the source game's own rules (src/game/rider/controls.h source_input_rules: both triggers), so THUG1
+// runs its exe's own tests too. (A session with THUG1's UsePS2Controls=1 against ours' 0 desynced at a spine transfer: THUG1
+// took L2 alone a frame before ours had both.)
 export function windowedPartymod(text: string, width: number, height: number): string {
-    let out = setIniValue(text, "Graphics", "Windowed", "1");
+    let out = setIniValue(text, "Miscellaneous", "UsePS2Controls", "0");
+    out = setIniValue(out, "Graphics", "Windowed", "1");
     out = setIniValue(out, "Graphics", "Borderless", "0");
     out = setIniValue(out, "Graphics", "ResolutionX", String(width));
     return setIniValue(out, "Graphics", "ResolutionY", String(height));
@@ -335,6 +341,13 @@ function main(): number {
         partymod,
         windowedPartymod(fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : "", width, height),
     );
+    // (round T1TWININPUT) the trick triggers follow each game's UsePS2Controls (THUG1's is off now): ours' on reads the PS2
+    // sets (Trigger) where THUG1 reads the Xbox ones - say so
+    const ourIni = path.join(game, "thug2-decomp.ini");
+    if (fs.existsSync(ourIni) && /^\s*UsePS2Controls\s*=\s*1/im.test(fs.readFileSync(ourIni, "utf8")))
+        print(
+            "WARNING: ours has UsePS2Controls=1 - its tricks read the PS2 trigger sets, THUG1's (UsePS2Controls=0 for the twin) the Xbox ones: trick buttons may differ",
+        );
     const outDir = path.join(thug1, "twin");
     fs.mkdirSync(outDir, { recursive: true });
     const workspace = isWorkspace(game);
