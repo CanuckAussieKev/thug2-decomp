@@ -79,7 +79,7 @@ constexpr std::array<const char*, section::kCount> kSections{
     "the light list's presampled pool",
     "ReSTIR GI's samples",
     "ReSTIR GI's continued paths",
-    "ReSTIR DI's primary surfaces",
+    "the view's primary surfaces",
     "ReSTIR DI's initial candidates",
     "ReSTIR GI's upsample",
     "the front layer's depth",

@@ -316,7 +316,8 @@ layout(std430, set = 0, binding = 16) buffer SpecularReservoirs { uvec4 spec_res
 #ifdef CHECK
 layout(std430, set = 0, binding = 23) buffer Sums { vec4 sums[]; };
 #else
-layout(set = 0, binding = 17, r32f) uniform readonly image2D u_depth;
+// (binding 17: the layer's depth - bound with the inputs; no pass here reads it since round RR4: the view's primary
+// surfaces hold each pixel's point)
 layout(set = 0, binding = 18, rgba16f) uniform image2D io_lamps;
 layout(set = 0, binding = 19, rgba16f) uniform image2D io_lamps_on;
 layout(set = 0, binding = 20, rgba16f) uniform image2D io_visibility;
@@ -509,53 +510,13 @@ BrdfMaterial hit_material(HitSurface h)
     return h.material;
 }
 
-#ifndef CHECK
-// (round PT4d) The depth's own surface where the drawn surface isn't the one the rays find (ReSTIR DI's depth_surface,
-// vulkan_restir_di.cpp): the point from the depth, the normal from the nearer neighbours' depths, a diffuser (round BR:
-// no specular ray - below). Before, such a pixel kept the light store's environment - the outlines of tessellated, skinned and
-// ray-less surfaces (grass, litter) another owner's light, far brighter than ReSTIR GI's at night: white halos that
-// flickered with the jitter.
-vec3 depth_point(ivec2 q, out bool drawn)
-{
-    q = clamp(q, pass.rect.xy, pass.rect.xy + pass.rect.zw - 1);
-    float d = imageLoad(u_depth, q).r;
-    drawn = d < 1.0;
-    return world_at(vec2(q) + 0.5, d);
-}
-Surface depth_surface(ivec2 p, vec3 here, vec3 dir)
-{
-    float best[2] = float[2](1.0e30, 1.0e30);
-    vec3 step[2] = vec3[2](vec3(0.0), vec3(0.0));
-    for (int k = 0; k < 4; ++k) {
-        ivec2 o = k == 0 ? ivec2(1, 0) : (k == 1 ? ivec2(-1, 0) : (k == 2 ? ivec2(0, 1) : ivec2(0, -1)));
-        bool drawn;
-        vec3 q = depth_point(p + o, drawn);
-        float apart = abs(dot(q - here, dir));
-        int axis = k < 2 ? 0 : 1;
-        if (drawn && apart < best[axis]) {
-            best[axis] = apart;
-            step[axis] = (q - here) * float(o.x + o.y);
-        }
-    }
-    vec3 n = cross(step[0], step[1]);
-    n = dot(n, n) > 0.0 ? normalize(n) : -dir;
-    if (dot(n, dir) > 0.0) {
-        n = -n;
-    }
-    // (round BR) a diffuser alone - F0 0: no specular ray from it. The ray would start on a surface the scene's copy
-    // hasn't (a skinned body, a tessellated outline - why the camera ray missed it) and meet that copy's inside: the
-    // skater and the platforms' edges outlined in white. The lights' specular on it stays ReSTIR DI's (rays to the lights).
-    return Surface(here, n, n, vec3(0.0), vec3(0.0), 1.0, true, false, false);
-}
-#endif
-
-// (round OM - vulkan_restir_di.h SharedPrimary) ReSTIR DI's primary surface of this view - the same surface this pass
-// would find, in full precision: the material put on it here as primary() does (hit_material: the check's).
+// (round OM - vulkan_restir_di.h SharedPrimary; round RR4: view_primary_surfaces) The view's primary surface at a pixel,
+// in full precision - the check's material put on it here.
 layout(buffer_reference, buffer_reference_align = 16, scalar) readonly buffer SharedSurfaces { vec4 rows[]; };
 Surface shared_surface(ivec2 p)
 {
     ivec2 local = p - pass.rect.xy;
-    uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * 6u; // (vulkan_restir_di.h kSharedSurfaceBytes: six rows)
+    uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS; // (vulkan_restir_di.h kSharedSurfaceRows)
     SharedSurfaces rows = SharedSurfaces(pass.surfaces.xy);
     vec4 r0 = rows.rows[at];
     vec4 r1 = rows.rows[at + 1u];
@@ -584,98 +545,18 @@ Surface shared_surface(ivec2 p)
     return s;
 }
 
-// The pixel's surface: the check's camera ray through its centre; the game's the prepass's depth there, its triangle the
-// one a camera ray meets at that point (round CW: the one the prepass kept - trace_drawn, a blended layer too) -
-// (round PT4d) where none does, the depth's own surface (depth_surface). (Round OM: ReSTIR DI's where it found it.)
-// (round PERF4) PRIMARY_SHARED: the variant for a view whose surfaces ReSTIR DI found - shared_surface alone, without
-// the camera ray, the prepass-kept test and a second inlined copy of hit_surface's shading (the sample and cache
-// passes' code and registers: every copy is in the shader whether it runs or not).
-Surface primary(ivec2 p)
-{
-#ifdef PRIMARY_SHARED
-    return shared_surface(p);
-#else
-    if (pass.surfaces.z != 0u) {
-        return shared_surface(p);
-    }
-    vec2 centre = vec2(p) + 0.5;
-    vec3 eye = pass.eye.xyz;
-    vec3 dir;
-    float reach;
-    float expected = -1.0;
-    bool layer_depth = false;
-#ifdef CHECK
-    dir = normalize(world_at(centre, 1.0) - eye);
-    reach = 1.0e6;
-#else
-    float d = imageLoad(u_depth, p).r;
-    if (!(d < 1.0)) {
-        return no_surface();
-    }
-    vec3 here = world_at(centre, d);
-    expected = length(here - eye);
-    if (!(expected > 0.0)) {
-        return no_surface();
-    }
-    dir = (here - eye) / expected;
-    reach = expected * 1.05 + 1.0;
-    // (round U2) layer 1: the triangle at the layer's depth (ReSTIR DI's primary's rule - depth_triangle below)
-    layer_depth = (pass.counts.w & FLAG_LAYER_DEPTH) != 0u;
-#endif
-    uint instance;
-    uint primitive;
-    uint id;
-    vec2 bary;
-    float t;
-    mat4x3 to_world;
-    HitSurface h;
-    // (round BAKEALB: the camera ray's surface as DI's shared primary makes it, its layer laid on - without DI's cone: this
-    // pass's own primary is the fallback when DI's isn't shared)
-#ifndef CHECK
-    ray_drawn_least = coverage_least(uvec2(p), pass.cache_cells.y); // (round SKIN: the prepass's threshold here)
-#endif
-    bool found = !layer_depth &&
-                 camera_surface(eye, dir, reach, expected, no_cone(), instance, primitive, id, bary, t, to_world, h) &&
-                 !h.hidden;
-#ifndef CHECK
-    // (round PANES - ReSTIR DI's primary's rule: the triangle the depth's point lies on where the drawn rule disagrees)
-    if (!found) {
-        found = depth_triangle(layer_depth ? RAY_LAYER_ONE : RAY_DRAWN, eye, dir, expected, instance, primitive, id, bary, t,
-                               to_world) &&
-                hit_surface_at(instance, primitive, id, bary, to_world, dir, no_cone(), h) && !h.hidden;
-    }
-#endif
-    if (!found) {
-#ifdef CHECK
-        return no_surface();
-#else
-        return depth_surface(p, here, dir);
-#endif
-    }
-    BrdfMaterial m = hit_material(h);
-    Surface s;
-    s.at = h.position;
-    s.ng = h.normal;
-    s.n = dot(h.shading_normal, -dir) > 0.0 ? h.shading_normal : h.normal;
-    s.metal = (pass.counts.w & FLAG_FORCED) == 0u && h.kind == HIT_KIND_METAL;
-    s.albedo = (pass.counts.w & FLAG_FORCED) != 0u ? m.albedo : h.base_colour;
-    s.f0 = m.f0;
-    s.rough = m.roughness;
-    s.object = (geometry_record(instance).instance_flags & HIT_INSTANCE_OBJECT) != 0u;
-    s.valid = true;
-    return s;
-#endif
-}
+// The pixel's surface: the view's primary surface there (vulkan_restir_di.h view_primary_surfaces - the check's camera
+// ray through the pixel's centre; the game's the prepass's depth, its triangle the one a camera ray meets at that point,
+// the depth's own surface where none does). (Round RR4: this pass traced its own where ReSTIR DI lit nothing - a second
+// copy of the same search; the record is now the view's, made whoever reads it.)
+Surface primary(ivec2 p) { return shared_surface(p); }
 
 // (round U1 LAYERS - the skater's temporal reuse) Where the pixel's point was the frame before: ReSTIR DI's shared rows'
 // sixth (the view's motion where a draw moved it), else the point itself.
 vec3 shared_then(ivec2 local, vec3 at)
 {
-    if (pass.surfaces.z == 0u) {
-        return at;
-    }
     SharedSurfaces rows = SharedSurfaces(pass.surfaces.xy);
-    vec4 then = rows.rows[(uint(local.y) * uint(pass.rect.z) + uint(local.x)) * 6u + 5u];
+    vec4 then = rows.rows[(uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS + 5u];
     return then.w > 0.5 ? then.xyz : at;
 }
 
@@ -2149,9 +2030,10 @@ enum class Shader : uint8_t { kSky, kSample, kTemporal, kSpatial, kCache, kResol
 
 std::string float_text(float value) { return text::format("%.9g", static_cast<double>(value)); }
 
-std::string shader_source(Shader which, bool check, bool cloud_map, SkyGridSource sky, bool shared = false)
+std::string shader_source(Shader which, bool check, bool cloud_map, SkyGridSource sky)
 {
     std::string source = "#version 460\n#extension GL_EXT_ray_query : require\n";
+    source += "#define SHARED_ROWS " + std::to_string(kSharedSurfaceRows) + "u\n"; // (vulkan_restir_di.h: a pixel's rows)
     if (check) {
         source += "#define CHECK\n";
     }
@@ -2159,9 +2041,6 @@ std::string shader_source(Shader which, bool check, bool cloud_map, SkyGridSourc
         // (round BUDGET2) the specular reservoir's reuse only in the shaders that can run it: off in the game, its code
         // (the weights' rays, the generalised balance heuristic's tables) is out of the game's temporal and spatial passes
         source += "#define SPECULAR_REUSE\n";
-    }
-    if (shared) {
-        source += "#define PRIMARY_SHARED\n"; // (round PERF4: primary() - ReSTIR DI's surfaces alone)
     }
     if (which == Shader::kSky) {
         source += sky_grid_prelude(sky, kBindingTransmittance, kBindingSkyView, kBindingCloudNoise);
@@ -2395,13 +2274,12 @@ struct GiState {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkDescriptorSetLayout material_layout = VK_NULL_HANDLE;
     std::array<VkPipeline, kSkyGridSources> sky{};
-    std::array<VkPipeline, 8> sample{}; // (round PERF2) each pixel's secondary path [shared x 4 + check x 2 + cloud]
+    std::array<VkPipeline, 4> sample{}; // (round PERF2) each pixel's secondary path [check x 2 + cloud]
     std::array<VkPipeline, 4> temporal{}; // [check x 2 + cloud map]
     std::array<VkPipeline, 4> continued{}; // (round PERF5) the paths continued past a cache miss [check x 2 + cloud map]
     std::array<VkPipeline, 2> spatial{};  // [check]
-    std::array<VkPipeline, 2> upsample{}; // (round BUDGET) the game's [shared]
-    std::array<VkPipeline, 8> cache_update{}; // (round MB) the cache's update paths [shared x 4 + check x 2 + cloud]
-    bool shared_variant_failed = false;          // (round PERF4: primary_pipeline)
+    VkPipeline upsample = VK_NULL_HANDLE; // (round BUDGET) the game's
+    std::array<VkPipeline, 4> cache_update{}; // (round MB) the cache's update paths [check x 2 + cloud]
     VkPipeline resolve = VK_NULL_HANDLE;  // ... and its entries' frame
     bool failed = false;
     // (round MB) the radiance cache (cleared when the history starts again)
@@ -2450,7 +2328,6 @@ struct GiState {
     // the view
     bool lit_view = false;
     FrameLightList frame_list; // (round WF) the full list and the cache this frame (restir_gi_frame_lights)
-    uint64_t shared_views = 0; // (round OM) views whose primary surfaces were ReSTIR DI's
     uint64_t passes = 0;
     Timing timing;
     double last_ms = 0.0;
@@ -2654,7 +2531,7 @@ bool ensure_pipelines(Backend& state, bool check, bool cloud_map, SkyGridSource 
         }
     }
     // (round BUDGET) the game's upsample with a trace grid coarser than the pixels (the check's light stays at its pixels)
-    VkPipeline& upsample = core::at(own.upsample, 0);
+    VkPipeline& upsample = own.upsample;
     if (!check && kTraceScale > 1 && upsample == VK_NULL_HANDLE) {
         upsample = make_compute(device, own.layout, shader_source(Shader::kUpsample, false, false, sky), error);
         if (upsample == VK_NULL_HANDLE) {
@@ -2662,55 +2539,6 @@ bool ensure_pipelines(Backend& state, bool check, bool cloud_map, SkyGridSource 
         }
     }
     return true;
-}
-
-// (round PERF4) The sample or cache pass's pipeline for a view: the PRIMARY_SHARED variant when it reads ReSTIR DI's
-// primary surfaces (made on its first use), else the one ensure_pipelines made (its own camera ray).
-VkPipeline primary_pipeline(Backend& state, Shader which, bool check, bool cloud_map, SkyGridSource sky, bool shared)
-{
-    GiState& own = gi_state();
-    std::array<VkPipeline, 8>& pipelines = which == Shader::kSample ? own.sample : own.cache_update;
-    const std::size_t base = (check ? 2U : 0U) + (cloud_map ? 1U : 0U);
-    if (shared && !own.shared_variant_failed) {
-        VkPipeline& variant = core::at(pipelines, 4U + base);
-        if (variant == VK_NULL_HANDLE) {
-            std::string error;
-            variant = make_compute(state.context.device(), own.layout,
-                                   shader_source(which, check, cloud_map, sky, true), &error);
-            if (variant == VK_NULL_HANDLE) {
-                own.shared_variant_failed = true;
-                get_log("restir gi: the shared-surface variant couldn't be made (%s) - the passes find their own",
-                        error.c_str());
-            }
-        }
-        if (variant != VK_NULL_HANDLE) {
-            return variant;
-        }
-    }
-    return core::at(pipelines, base);
-}
-
-// (round BUDGET) The upsample's pipeline: the PRIMARY_SHARED variant for a view whose surfaces ReSTIR DI found, else the
-// one ensure_pipelines made (its own camera ray a pixel).
-VkPipeline upsample_pipeline(Backend& state, bool shared)
-{
-    GiState& own = gi_state();
-    if (shared && !own.shared_variant_failed) {
-        VkPipeline& variant = core::at(own.upsample, 1);
-        if (variant == VK_NULL_HANDLE) {
-            std::string error;
-            variant = make_compute(state.context.device(), own.layout,
-                                   shader_source(Shader::kUpsample, false, false, SkyGridSource::kEven, true), &error);
-            if (variant == VK_NULL_HANDLE) {
-                own.shared_variant_failed = true;
-                get_log("restir gi: the shared-surface upsample couldn't be made (%s) - it finds its own", error.c_str());
-            }
-        }
-        if (variant != VK_NULL_HANDLE) {
-            return variant;
-        }
-    }
-    return core::at(own.upsample, 0);
 }
 
 bool ensure_buffer(Backend& state, DeviceBuffer* buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, BufferPlace place)
@@ -3271,7 +3099,7 @@ RestirGiStats restir_gi_stats()
                          .cache_ms = own.last_cache_ms,
                          .gpu_width = own.timed_width,
                          .gpu_height = own.timed_height,
-                         .shared_views = own.shared_views};
+};
 }
 
 bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
@@ -3388,6 +3216,15 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         own.restart = true;
     }
     const std::array<bool, 2> lit{true, layer_one};
+    // (round OM; round RR4 - vulkan_restir_di.h view_primary_surfaces) the view's primary surfaces, each layer's: found
+    // already where another pass asked first this frame (the sun's visibility, ReSTIR DI), else now - before this pass
+    // binds anything of its own
+    std::array<SharedPrimary, 2> primaries{};
+    for (std::size_t k = 0; k < primaries.size(); ++k) {
+        if (core::at(lit, k)) {
+            core::at(primaries, k) = view_primary_surfaces(state, view, static_cast<uint32_t>(k), check);
+        }
+    }
     bool made = ensure_buffer(state, &own.results, scale > 1 ? cells * 2 * 16 : 16,
                               storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice) &&
                 (!check || ensure_buffer(state, &own.sums, pixels * 2 * 16, storage, BufferPlace::kDevice));
@@ -3531,15 +3368,13 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
                            guide.stamp, 1U};
             }
         }
-        const SharedPrimary shared = restir_shared_primary(state, static_cast<uint32_t>(k));
-        if (shared.address != 0 && shared.check == check && shared.rect == b.rect && shared.to_world == b.to_world &&
-            shared.eye == std::array<float, 3>{core::at(b.eye, 0), core::at(b.eye, 1), core::at(b.eye, 2)}) {
-            b.shared = {static_cast<uint32_t>(shared.address & 0xFFFFFFFFULL), static_cast<uint32_t>(shared.address >> 32U),
-                        1U, 0U};
-            if (k == 0 && ++own.shared_views == 1) {
-                get_log("restir gi: the view's primary surfaces read from ReSTIR DI's (one camera ray a pixel for both)");
-            }
+        // (round OM; round RR4: the view's own record - found already where another pass asked first)
+        const SharedPrimary shared = core::at(primaries, k);
+        if (shared.address == 0 || shared.rect != b.rect || shared.to_world != b.to_world) {
+            return false; // (no primary surfaces: nothing to light)
         }
+        b.shared = {static_cast<uint32_t>(shared.address & 0xFFFFFFFFULL), static_cast<uint32_t>(shared.address >> 32U), 1U,
+                    0U};
     }
     std::array<std::optional<RingSpan>, 2> spans{};
     for (std::size_t k = 0; k < blocks.size(); ++k) {
@@ -3711,8 +3546,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         const uint32_t blocks_x = (cells_x + kCacheBlock - 1) / kCacheBlock;
         const uint32_t blocks_y = (cells_y + kCacheBlock - 1) / kCacheBlock;
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
-                          primary_pipeline(state, Shader::kCache, check, map_now, sky_source,
-                                           core::at(core::at(blocks, 0).shared, 2) != 0U));
+                          core::at(own.cache_update, (check ? 2U : 0U) + (map_now ? 1U : 0U)));
         vkCmdDispatch(commands, (blocks_x + kGroupSide - 1) / kGroupSide, (blocks_y + kGroupSide - 1) / kGroupSide, 1);
         step_barrier(false);
         const FrameStep resolve_step(state.frames, commands, gpu_markers::section::kGiCacheResolve); // (round GI2)
@@ -3747,14 +3581,13 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
             bind(k);
         }
         const LayerTiles& layer_tiles = core::at(tiles, k);
-        const bool shared = core::at(core::at(blocks, k).shared, 2) != 0U;
         {
             // (round PERF2) each pixel's secondary path - its own pass before the reuse (RTXDI's ReSTIR GI: the initial
             // samples, then the temporal resampling)
             const FrameStep step(state.frames, commands,
                                  gpu_markers::section::of_layer(gpu_markers::section::kGiSamples, k));
             vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
-                              primary_pipeline(state, Shader::kSample, check, map_now, sky_source, shared));
+                              core::at(own.sample, (check ? 2U : 0U) + (map_now ? 1U : 0U)));
             dispatch_layer(commands, layer_tiles);
             step_barrier(false);
         }
@@ -3786,7 +3619,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
             // (round BUDGET) the cells' light into the view's pixels (the inputs)
             const FrameStep step(state.frames, commands,
                                  gpu_markers::section::of_layer(gpu_markers::section::kGiUpsample, k));
-            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, upsample_pipeline(state, shared));
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.upsample);
             vkCmdDispatch(commands, (width + kGroupSide - 1) / kGroupSide, (height + kGroupSide - 1) / kGroupSide, 1);
             step_barrier(true);
         }
@@ -3944,10 +3777,8 @@ void release_restir_gi(Backend& state)
             vkDestroyPipeline(device, pipeline, nullptr);
         }
     }
-    for (VkPipeline& pipeline : own.upsample) {
-        if (pipeline != VK_NULL_HANDLE) {
-            vkDestroyPipeline(device, pipeline, nullptr);
-        }
+    if (own.upsample != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device, own.upsample, nullptr);
     }
     for (VkPipeline& pipeline : own.spatial) {
         if (pipeline != VK_NULL_HANDLE) {

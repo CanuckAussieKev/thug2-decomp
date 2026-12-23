@@ -28,6 +28,7 @@
 #include "gpu_vulkan/vulkan_cel_draw.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_objects.h"
+#include "gpu_vulkan/vulkan_restir_di.h"
 #include "gpu_vulkan/vulkan_rt_materials.h"
 #include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_rt_sky_pass.h"
@@ -80,10 +81,15 @@ layout(push_constant) uniform Pass {
     mat4 to_world;  // (pixel x, pixel y, depth, 1) -> world, homogeneous
     ivec4 rect;     // the viewport: x, y, width, height
     vec4 to_light;  // xyz: toward the light (normalised); w: the direct light's share on a pixel without a light store
-    vec4 shape;     // x: tan of the light's angular radius; y: rays; z, w: 0
+    vec4 shape;     // x: tan of the light's angular radius; y: rays; z, w: (SURFACE_INPUTS) the primary surfaces' address
     vec4 camera;    // xyz: the camera's position; w: the instance mask's bits
 } pc;
 layout(location = 0) out vec4 o_factor;
+#ifdef SURFACE_INPUTS
+// (round RR4 - vulkan_restir_di.h view_primary_surfaces) the view's primary surfaces: SHARED_ROWS rows a pixel, row-major
+// in the view's rectangle - the pixel's face and whether it is an object's are read from them
+layout(buffer_reference, buffer_reference_align = 16, scalar) readonly buffer PrimaryRows { vec4 rows[]; };
+#endif
 #ifdef CLOUDS
 // (the freeze audit) the clouds' shadow map's place and light (vulkan_rt_sky_pass.h CloudShadowMap); the map itself is
 // cloud_map_glsl's u_cloud_map (binding 5)
@@ -166,8 +172,9 @@ float blocked_by(uint mask, vec3 origin, vec3 face, vec3 direction)
 #endif
 }
 
+#ifndef SURFACE_INPUTS
 // (added for the skater's shadow) Whether the pixel shows an object - a ray from the camera through it against the
-// objects alone ends where the depth does. (the one lighting path - the objects' shadows) With its object's lights
+// objects alone ends where the depth does. (A view lit per surface reads it from its primary surfaces: round RR4.) (the one lighting path - the objects' shadows) With its object's lights
 // (vulkan_rt_scene.h hit_object_light: the game's lights it was drawn with) `lit` is true, `all` the light it takes
 // here and `key` the key light's part of it - the direct light, the one the sun's shadow takes away; `normal` the
 // depth's, for a mesh without normals of its own.
@@ -202,6 +209,7 @@ bool on_object(vec3 here, vec3 to_camera, float distance, vec3 normal, out bool 
 #endif
     return hit;
 }
+#endif
 
 void main()
 {
@@ -222,6 +230,22 @@ void main()
     // blotches over the skater) - the objects receive the world's shadows only.
     uint world_mask = mask & ~OBJECTS_MASK;
     uint objects_mask = mask & OBJECTS_MASK;
+#ifdef SURFACE_INPUTS
+    // (round RR4) a view lit per surface: the pixel's surface is the one the view's primary pass found (the camera ray's
+    // drawn triangle at the depth's point, the depth's own surface where none is traced) - its face, and whether it is
+    // an object's. Before, this pass asked the scene twice more a pixel: for the triangle at the depth's point
+    // (camera_face) and for an object there (on_object).
+    PrimaryRows found = PrimaryRows(uvec2(floatBitsToUint(pc.shape.z), floatBitsToUint(pc.shape.w)));
+    ivec2 local = p - pc.rect.xy;
+    uint row = (uint(local.y) * uint(pc.rect.z) + uint(local.x)) * SHARED_ROWS;
+    if (!(found.rows[row].w > 0.5)) {
+        o_factor = vec4(1.0, pc.to_light.w, 1.0, 1.0); // (no surface found: nothing the visibility is read for)
+        return;
+    }
+    vec4 face = found.rows[row + 2u];
+    vec3 normal = face.xyz;
+    bool object_pixel = (floatBitsToUint(face.w) & 1u) != 0u;
+#else
     // (round SHEETS - vulkan_rt_scene.h camera_face) the surface's own face: the triangle the camera ray meets at the
     // depth's point; the neighbouring depths' only where no traced triangle lies there (ReSTIR DI's primary's rule) - and
     // in the variant without the geometry table (the checks' own scenes)
@@ -242,6 +266,7 @@ void main()
     vec3 object_key;
     bool object_linear;
     bool object_pixel = on_object(here, to_camera, distance, normal, object_lit, object_all, object_key, object_linear);
+#endif
     if (object_pixel) {
         objects_mask = 0u;
     }
@@ -293,8 +318,7 @@ void main()
     // (round V - vulkan_surface_light.h) the pixel's surface lit with its visibility itself: the visibility, the direct
     // light's share (for a colour lit already), the indirect light's visibility left for the occlusion, made here
     o_factor = vec4(visible, pc.to_light.w, 1.0, 1.0);
-    return;
-#endif
+#else
     if (object_lit) {
         // (the one lighting path - the objects' shadows) an object's pixel loses only what its key light - the direct
         // light - brings here, as a relit world pixel loses only its direct light: its ambient, its fill and the
@@ -314,6 +338,7 @@ void main()
     // share of its light (pc.to_light.w: the lighting state's - rt_daylight.h direct_share_now) is what the sun's
     // visibility takes away.
     o_factor = vec4(vec3(1.0 - pc.to_light.w * (1.0 - visible)), 1.0); // (a share of linear light: round F)
+#endif
 }
 )";
 
@@ -548,7 +573,9 @@ VkPipeline pass_pipeline(Backend& state, VkFormat format, VkSampleCountFlagBits 
         source += cloud_map_glsl(kBindingCloudMap);
     }
     if (inputs) { // (round V: into the surface's light inputs - vulkan_surface_light.h)
-        source += "#define SURFACE_INPUTS\n";
+        source += "#define SURFACE_INPUTS\n#define SHARED_ROWS " + std::to_string(kSharedSurfaceRows) + "u\n";
+        source += "#extension GL_EXT_buffer_reference : require\n#extension GL_EXT_buffer_reference_uvec2 : require\n"
+                  "#extension GL_EXT_scalar_block_layout : require\n";
     }
     source += rt::kDisplayTransferGlsl; // (round F)
     source += kFragmentBody;
@@ -900,6 +927,12 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
     // (round V - vulkan_surface_light.h: a view lit per surface - the visibility into its light inputs, not over the
     // colour)
     const SurfaceInputs* const surface = surface_inputs(state);
+    // (round RR4) ... and its pixels' surfaces are the view's primary surfaces (found here when this pass is the first to
+    // ask this frame - before anything of this pass is bound)
+    const SharedPrimary primary = surface != nullptr ? view_primary_surfaces(state, view) : SharedPrimary{};
+    if (surface != nullptr && primary.address == 0) {
+        return false; // (no primary surfaces: nothing lit by rays in this view)
+    }
     Image* const colour = surface != nullptr ? surface->visibility : image_of_surface(core::at(state.targets, 0));
     Image* const depth = image_of_surface(state.depth);
     if (colour == nullptr || depth == nullptr || colour->attachment_view == VK_NULL_HANDLE ||
@@ -962,6 +995,9 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
     }
     constants.rect = {static_cast<int32_t>(left), static_cast<int32_t>(top), static_cast<int32_t>(width),
                       static_cast<int32_t>(height)};
+    if (surface != nullptr && primary.rect != constants.rect) {
+        return false; // (the inputs are the target's size, as the primary surfaces' depth is: never)
+    }
     // (added by the time of day - engine/gfx/rt_daylight.h) the shadows as strong as the sun's (or moon's) share of the
     // light at the clock's time: none at twilight
     const rt::DayLight day = rt::day_light();
@@ -978,7 +1014,10 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
     const float softness = day.on ? day.light_radius : rt::kSunRadiusDegrees;
     constants.shape = {
         static_cast<float>(std::tan(static_cast<double>(softness) * kDegreesToRadians)),
-        static_cast<float>(soft ? own.settings.rays : 1U), 0.0F, 0.0F};
+        static_cast<float>(soft ? own.settings.rays : 1U),
+        // (round RR4) the primary surfaces' device address, its two words' bits (0 in a view without them)
+        std::bit_cast<float>(static_cast<uint32_t>(primary.address & 0xFFFFFFFFULL)),
+        std::bit_cast<float>(static_cast<uint32_t>(primary.address >> 32U))};
     // (round PG) and what is drawn apart - the clutter, the particles, the billboards (kMaskDrawnApart)
     const uint32_t mask =
         kMaskWorld | (own.settings.objects ? kMaskObjects : 0U) | (alpha ? kMaskAlphaTested : 0U) | kMaskDrawnApart;

@@ -37,6 +37,7 @@
 #include "gpu_vulkan/vulkan_pass_profile.h"
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_objects.h"
+#include "gpu_vulkan/vulkan_restir_di.h"
 #include "gpu_vulkan/vulkan_restir_gi.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
 #include "gpu_vulkan/vulkan_rt_lights.h"
@@ -475,6 +476,18 @@ uint reflection_hash(uint x)
     return x;
 }
 
+#ifdef LIST_LIT
+// (round RR4) the view's primary surfaces (vulkan_restir_di.h: SHARED_ROWS rows a pixel, row-major in the view's
+// rectangle), and an instance's ray mask (its TLAS record's)
+layout(buffer_reference, buffer_reference_align = 16, scalar) readonly buffer PrimaryRows { vec4 rows[]; };
+const float PRIMARY_TRACED = 1.0; // (kSharedPrimaryTraced: the albedo row's w)
+uint shown_mask(uint i)
+{
+    ListInstanceWords w = ListInstanceWords(LIST_INSTANCE_ADDRESS);
+    return floatBitsToUint(w.words[i * 16u + 12u]) >> 24;
+}
+#endif
+
 void main()
 {
     ivec2 local = ivec2(gl_GlobalInvocationID.xy);
@@ -492,13 +505,34 @@ void main()
         vec3 view = (here - eye) / max(distance, 1e-6);
         uint mask = uint(pass.extra.x) & 0xFFu;
         // the surface the pixel shows
+#ifdef LIST_LIT
+        // (round RR4 - vulkan_restir_di.h view_primary_surfaces) a view ReSTIR GI lit: the surface the view's primary
+        // pass found there - its triangle, where it is one of the instances this pass reflects on (the mask's). Before, a
+        // camera ray of this pass's own a pixel (the fourth find of the same surface), every triangle taken as opaque: a
+        // surface seen through a cut-out's hole had no reflection (the ray stopped at the hole's triangle).
+        PrimaryRows found = PrimaryRows(list.primary.xy);
+        uint row = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS;
+        vec4 shown = found.rows[row + 6u];
+        uint shown_instance = floatBitsToUint(shown.x);
+        uint shown_primitive = floatBitsToUint(shown.y);
+        vec2 shown_bary = shown.zw;
+#define SHOWN_WORLD instance_transform(shown_instance)
+        if (found.rows[row + 3u].w == PRIMARY_TRACED && (shown_mask(shown_instance) & mask) != 0u) {
+            float t = length(found.rows[row].xyz - eye);
+            uint id = uint(found.rows[row + 4u].w) - 1u;
+#else
         rayQueryEXT query;
         rayQueryInitializeEXT(query, u_scene, gl_RayFlagsOpaqueEXT, mask, eye, 0.0, view, distance * 1.05 + 1.0);
         while (rayQueryProceedEXT(query)) {
         }
+#define SHOWN_WORLD rayQueryGetIntersectionObjectToWorldEXT(query, true)
         if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
             float t = rayQueryGetIntersectionTEXT(query, true);
             uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
+            uint shown_instance = rayQueryGetIntersectionInstanceIdEXT(query, true);
+            uint shown_primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+            vec2 shown_bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
+#endif
             float reflectivity = material(id).reflectivity;
             // (round BUDGET2) in a view ReSTIR GI lit, a surface shaded through its map takes its environment's specular
             // from GI (left_out 0 below: weight 0, no ray) - nothing to do for it, so nothing read for it either (its
@@ -516,10 +550,9 @@ void main()
             }
             HitVertices v;
             if (abs(t - distance) <= 1.0 + 0.02 * distance && reflectivity > 0.0 &&
-                hit_vertices(rayQueryGetIntersectionInstanceIdEXT(query, true),
-                             rayQueryGetIntersectionPrimitiveIndexEXT(query, true), v)) {
+                hit_vertices(shown_instance, shown_primitive, v)) {
                 vec3 a, b, c;
-                world_corners(v, rayQueryGetIntersectionObjectToWorldEXT(query, true), a, b, c);
+                world_corners(v, SHOWN_WORLD, a, b, c);
                 vec3 n = cross(b - a, c - a);
                 if (length(n) > 0.0) {
                     n = normalize(n);
@@ -531,19 +564,19 @@ void main()
                     Material surface = material(id);
                     // (the mask: where on its texture the surface reflects - the share of the environment pass the
                     // game's pixel shader leaves at the pixel's footprint: each mask pass's alpha, 1 - a or a)
-                    vec2 bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
-                    uint hit_instance = rayQueryGetIntersectionInstanceIdEXT(query, true);
+                    vec2 bary = shown_bary;
+                    uint hit_instance = shown_instance;
                     float mask = environment_mask(id, hit_instance,
-                                                  rayQueryGetIntersectionPrimitiveIndexEXT(query, true), v, bary,
+                                                  shown_primitive, v, bary,
                                                   a, b, c, pass.ambient.w * t);
                     // (added for the smooth reflections) the mesh's own normals where it has them (the objects: the
                     // cars' low-poly bodies), interpolated - the reflection follows the shading, not each triangle;
                     // the triangle's own (n) keeps the ray off the surface
                     vec3 sn = n;
                     vec3 vertex_normal;
-                    if (hit_normal(hit_instance, rayQueryGetIntersectionPrimitiveIndexEXT(query, true), bary,
+                    if (hit_normal(hit_instance, shown_primitive, bary,
                                    vertex_normal)) {
-                        mat3 normal_to_world = transpose(inverse(mat3(rayQueryGetIntersectionObjectToWorldEXT(query, true))));
+                        mat3 normal_to_world = transpose(inverse(mat3(SHOWN_WORLD)));
                         vec3 smooth_n = normal_to_world * vertex_normal;
                         float smooth_length = length(smooth_n);
                         if (smooth_length > 1e-12 && !any(isnan(smooth_n))) {
@@ -552,7 +585,7 @@ void main()
                         }
                     }
                     bool object = (geometry_record(hit_instance).instance_flags & INSTANCE_OBJECT) != 0u;
-                    uint primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+                    uint primitive = shown_primitive;
                     float cosine = clamp(-dot(view, sn), 0.0, 1.0);
                     float lod = level_for(id, v, a, b, c, pass.ambient.w * t);
                     // The surface's material - its reflection is weighed by the one light model's E for it
@@ -626,7 +659,7 @@ void main()
                     vec3 estimate = adds && weight > 0.0 ? own_environment(hit_instance, primitive, bary, v, sn, object)
                                                          : vec3(0.0);
                     vec4 seen = vec4(0.0);
-                    mat4x3 surface_world = rayQueryGetIntersectionObjectToWorldEXT(query, true);
+                    mat4x3 surface_world = SHOWN_WORLD;
                     {
                         // a rough surface: rays spread over a cone round the mirror direction (a golden-angle disc of
                         // directions, turned by a quarter of its step in each pixel of a 2 x 2 block - the apply's
@@ -927,8 +960,9 @@ struct ListBlock {
     std::array<float, 4> cache_cells{};
     std::array<uint32_t, 4> pool{}; // (round SK) FrameLightList::pool - the local lights resampled as GI's
     std::array<uint32_t, 4> grid{}; // (round DO) FrameLightList::grid - inside the light grid, its cells' picks
+    std::array<uint32_t, 4> primary{}; // (round RR4) the view's primary surfaces' address
 };
-static_assert(sizeof(ListBlock) == 9 * 16, "the shader's ListBlock (std140)");
+static_assert(sizeof(ListBlock) == 10 * 16, "the shader's ListBlock (std140)");
 
 constexpr VkShaderStageFlags kStages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 constexpr uint32_t kPushBytes = 32; // the apply's rect and (round FA) its keep, the check's count
@@ -1068,6 +1102,7 @@ layout(std140, set = 0, binding = 22) uniform ListBlock {
     vec4 cache_cells; // x the angle a cache cell spans
     uvec4 pool;       // (round SK) the local lights' presampled pool (light_pool_reader_glsl): address, on, share
     uvec4 grid;       // (round DO) the light grid's picks (light_grid_reader_glsl): address, on
+    uvec4 primary;    // (round RR4) xy the view's primary surfaces' address (vulkan_restir_di.h view_primary_surfaces)
 } list;
 #define LIST_INSTANCE_ADDRESS list.instances.xy
 #define LIST_INSTANCES list.instances.z
@@ -1187,6 +1222,7 @@ std::string compute_source(const char* body, bool multisampled, bool materials, 
         source += "const uint CACHE_PROBES = " + std::to_string(kRadianceCacheProbes) + "u;\n";
         source += "const float CACHE_CELL_LEAST = " + std::to_string(kRadianceCacheCellLeast) + ";\n";
         source += light_instances_glsl();
+        source += "#define SHARED_ROWS " + std::to_string(kSharedSurfaceRows) + "u\n"; // (round RR4: the primary surfaces')
         source += rt::lights::kLightListGlsl;
         source += light_pool_reader_glsl("list.pool"); // (round SK: the local lights resampled as GI's)
         source += light_grid_reader_glsl("list.grid"); // (round DO: ... from the light grid's cells inside it)
@@ -1226,7 +1262,7 @@ std::string wet_trace_body()
                 rain::ripple_glsl(),
             false) &&
         put("float reflectivity = material(id).reflectivity;\n",
-            "            float wet = (geometry_record(rayQueryGetIntersectionInstanceIdEXT(query, true)).instance_flags &\n"
+            "            float wet = (geometry_record(shown_instance).instance_flags &\n"
             "                         INSTANCE_OBJECT) == 0u ? clamp(texelFetch(u_wet, p, 0).r, 0.0, 1.0) : 0.0;\n"
             "            bool puddle = wet > reflectivity;\n"
             "            reflectivity = max(reflectivity, wet);\n",
@@ -1831,9 +1867,10 @@ VkPipeline listed_pipeline(Backend& state, bool wet, bool multisampled, bool sky
     return made;
 }
 
-ListBlock list_block_of(const FrameLightList& frame_list, const SceneView& scene, uint64_t frame)
+ListBlock list_block_of(const FrameLightList& frame_list, const SceneView& scene, uint64_t frame, uint64_t primary = 0)
 {
     ListBlock block;
+    block.primary = {static_cast<uint32_t>(primary & 0xFFFFFFFFULL), static_cast<uint32_t>(primary >> 32U), 0U, 0U};
     block.counts = {frame_list.entries, 0U, static_cast<uint32_t>(frame & 0xFFFFFFFFULL), frame_list.cache_on ? 1U : 0U};
     block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
                        static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};
@@ -2289,6 +2326,8 @@ bool record_rt_reflection_pass(Backend& state, const rt::ViewDrawn& view)
         return false;
     }
 
+    // (round RR4) a view ReSTIR GI lit: each pixel's surface is the view's primary surface (found already there)
+    const SharedPrimary primary = restir_gi_lit_view(state) ? view_primary_surfaces(state, view) : SharedPrimary{};
     VkCommandBuffer commands = outside_pass(state);
     if (slot->fresh) {
         prepare_slot(commands, slot);
@@ -2310,7 +2349,7 @@ bool record_rt_reflection_pass(Backend& state, const rt::ViewDrawn& view)
 
     // 1. the rays
     FrameLightList frame_list;
-    const bool lit_by_list = restir_gi_frame_lights(state, &frame_list);
+    const bool lit_by_list = restir_gi_frame_lights(state, &frame_list) && primary.address != 0 && primary.rect == rect;
     make_view_traces(state, colour->samples != VK_SAMPLE_COUNT_1_BIT, lit_by_list);
     const VkPipeline wet_trace =
         wet != nullptr && colour->samples == VK_SAMPLE_COUNT_1_BIT ? wet_pipeline(state, sky_seen) : VK_NULL_HANDLE;
@@ -2320,7 +2359,7 @@ bool record_rt_reflection_pass(Backend& state, const rt::ViewDrawn& view)
     if (lit_by_list) {
         listed = listed_pipeline(state, wet_trace != VK_NULL_HANDLE, colour->samples != VK_SAMPLE_COUNT_1_BIT, sky_seen);
         if (listed != VK_NULL_HANDLE) {
-            const ListBlock list_block = list_block_of(frame_list, scene, state.frame);
+            const ListBlock list_block = list_block_of(frame_list, scene, state.frame, primary.address);
             std::array<uint8_t, sizeof(ListBlock)> list_bytes{};
             std::memcpy(list_bytes.data(), &list_block, sizeof(list_block));
             list_span = state.ring.copy(list_bytes, kUniformAlignment);
