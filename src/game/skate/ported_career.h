@@ -40,6 +40,10 @@ class Context;
 //   PortedCareer_Active [career=<id>]- condition: a career (that one) is active.
 //   PortedCareer_SetFlag flag=<name> / PortedCareer_UnSetFlag flag=<name> - the career's flag set / cleared (saved).
 //   PortedCareer_GetFlag flag=<name> - condition: the career's flag is set.
+//     NOT ORIGINAL (round T3TUT2) - with career=<id> (these three and the level-flag ones) that career's flags while
+//     it isn't the active one: its game's levels in free skate change and read their game's career, as their game did
+//     (THPS3's flags were its skater's career's in every mode). A change is held and written into its file when the
+//     level ends (a career with no file yet begins with the ones set); a read is the change held, else its file's.
 //   PortedCareer_Reset career=<id>   - that career's file removed (a new career; if it is the active one, its
 //                                      progress cleared too).
 //   PortedCareer_HasSave career=<id> - condition: that career has a file (progress to resume - its menu offers
