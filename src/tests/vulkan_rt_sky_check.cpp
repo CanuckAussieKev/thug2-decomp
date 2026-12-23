@@ -21,6 +21,10 @@
 //     processor's march of the same ray on the device's noise; after still frames the history steady; a turned camera's
 //     history held inside this frame's neighbourhood (no ghost); no NaN anywhere.
 //   - rt_sky=0: no pass, no replacement asked of render_pc, the picture unchanged.
+//   - The sky-seen step (round REMASTER4; a device with ray queries): nothing drawn, quads registered with the ray tracing -
+//     the sky kept behind a one-sided quad's back, behind a blended quad alone and behind a thinly covered one with a back
+//     beyond it; no sky at a solid quad's front (a crack of the draws), behind a blended quad with a back beyond it (also
+//     with a culled back before it) and at a two-sided quad's back.
 //   - --perf: the passes' cost at 1920 x 1080 (their timestamps).
 //   thug2_vulkan_rt_sky_check [--device N] [--display N] [--no-validation] [--perf]
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan.
@@ -1957,6 +1961,232 @@ void run_off(render::Gpu& gpu, Tally* tally)
     release_targets(gpu, targets);
 }
 
+// --- 8. the sky-seen step (round REMASTER4) ---------------------------------------------------------------------------
+
+// Nothing is drawn: every pixel a sky sample, and the step's rays alone decide. Columns of surfaces registered with the
+// ray tracing, each on its own bundle of the eye's rays (the eye at kSeenEye looking down -z; a column's quads scaled to
+// their distance, so one ray crosses them all):
+//   back first        a one-sided solid quad's back                                       - the sky (the draws cull it)
+//   front then back   a blended quad (0.9 covered) facing the eye, a one-sided back behind  - no sky
+//   crack             a one-sided solid quad's front                                      - no sky
+//   open window       the blended quad alone                                              - the sky
+//   thin pane         a blended quad 0.3 covered, a one-sided back behind                 - the sky
+//   back, then both   a culled back before the blended quad and the back behind it        - no sky
+//   two-sided back    a solid quad drawn without culling, seen from its back              - no sky
+struct SeenMesh {
+    render::GpuVertexBuffer* vertices = nullptr;
+    rt::MeshId id = 0;
+    rt::MaterialId material = 0;
+    uint32_t flags = 0;
+};
+constexpr Vec3 kSeenEye{0.0, 100.0, 400.0};
+constexpr Vec3 kSeenAt{0.0, 100.0, 0.0};
+constexpr uint32_t kSeenFvf = 0x142; // XYZ | DIFFUSE | TEX1
+constexpr uint32_t kSeenStride = 24; // the position, the colour at 12, the uv at 16
+constexpr double kSeenHalfHeight = 60.0;
+constexpr double kSeenColumnWidth = 44.0;
+constexpr int kSeenFrames = 6; // (the meshes' structures are built over the first frames)
+constexpr int kSeenBlockX = 3;
+constexpr int kSeenBlockY = 16;
+constexpr uint32_t kBlendFixedAlpha = 6; // (the game's blend mode: blended over what is behind by the pass's fixed alpha)
+enum class SeenKind : uint8_t { kSolid, kSolidTwoSided, kBlended90, kBlended30 };
+struct SeenQuad {
+    int column = 0;
+    double z = 0.0;
+    bool toward_eye = false; // its front ((b - a) x (c - a) x kFrontFaceSign) toward the eye
+    SeenKind kind = SeenKind::kSolid;
+};
+struct SeenColumn {
+    const char* name = "";
+    bool sky = false;
+};
+constexpr std::array<SeenColumn, 7> kSeenColumns{{{.name = "back first", .sky = true},
+                                                  {.name = "front then back", .sky = false},
+                                                  {.name = "crack", .sky = false},
+                                                  {.name = "open window", .sky = true},
+                                                  {.name = "thin pane", .sky = true},
+                                                  {.name = "back, then both", .sky = false},
+                                                  {.name = "two-sided back", .sky = false}}};
+constexpr double kSeenNear = 100.0;
+constexpr double kSeenMiddle = 50.0;
+constexpr std::array<SeenQuad, 11> kSeenQuads{{
+    {.column = 0, .z = 0.0, .toward_eye = false, .kind = SeenKind::kSolid},
+    {.column = 1, .z = kSeenMiddle, .toward_eye = true, .kind = SeenKind::kBlended90},
+    {.column = 1, .z = 0.0, .toward_eye = false, .kind = SeenKind::kSolid},
+    {.column = 2, .z = 0.0, .toward_eye = true, .kind = SeenKind::kSolid},
+    {.column = 3, .z = kSeenMiddle, .toward_eye = true, .kind = SeenKind::kBlended90},
+    {.column = 4, .z = kSeenMiddle, .toward_eye = true, .kind = SeenKind::kBlended30},
+    {.column = 4, .z = 0.0, .toward_eye = false, .kind = SeenKind::kSolid},
+    {.column = 5, .z = kSeenNear, .toward_eye = false, .kind = SeenKind::kSolid},
+    {.column = 5, .z = kSeenMiddle, .toward_eye = true, .kind = SeenKind::kBlended90},
+    {.column = 5, .z = 0.0, .toward_eye = false, .kind = SeenKind::kSolid},
+    {.column = 6, .z = 0.0, .toward_eye = false, .kind = SeenKind::kSolidTwoSided},
+}};
+// a column's middle at the plane z = 0
+double seen_column_x(int column)
+{
+    return (static_cast<double>(column) - (kHalf * static_cast<double>(kSeenColumns.size() - 1))) * (kSeenColumnWidth + 12.0);
+}
+
+bool make_seen_mesh(render::Gpu& gpu, const SeenQuad& quad, SeenMesh* mesh)
+{
+    const double scale = (z_of(kSeenEye) - quad.z) / z_of(kSeenEye);
+    const double x0 = (seen_column_x(quad.column) - (kHalf * kSeenColumnWidth)) * scale;
+    const double x1 = (seen_column_x(quad.column) + (kHalf * kSeenColumnWidth)) * scale;
+    const double y0 = y_of(kSeenEye) - (kSeenHalfHeight * scale);
+    const double y1 = y_of(kSeenEye) + (kSeenHalfHeight * scale);
+    // (a, b, c anticlockwise seen from +z: (b - a) x (c - a) toward +z, the eye's side)
+    std::array<Vec3, 6> corners{{{x0, y0, quad.z}, {x1, y0, quad.z}, {x1, y1, quad.z},
+                                 {x0, y0, quad.z}, {x1, y1, quad.z}, {x0, y1, quad.z}}};
+    if (quad.toward_eye != (rt::kFrontFaceSign > 0.0F)) {
+        std::swap(core::at(corners, 1), core::at(corners, 2));
+        std::swap(core::at(corners, 4), core::at(corners, 5));
+    }
+    std::vector<uint8_t> bytes(corners.size() * kSeenStride);
+    for (std::size_t k = 0; k < corners.size(); ++k) {
+        const std::array<float, 3> position = floats(core::at(corners, k));
+        std::memcpy(&core::at(bytes, k * kSeenStride), position.data(), sizeof(position));
+        const uint32_t grey = 0x80808080U;
+        std::memcpy(&core::at(bytes, (k * kSeenStride) + 12), &grey, sizeof(grey));
+    }
+    void* data = nullptr;
+    if (gpu.create_vertex_buffer(static_cast<uint32_t>(bytes.size()), 0, kSeenFvf, value::kPoolDefault, &mesh->vertices) !=
+            value::kResultOk ||
+        gpu.lock_vertex_buffer(mesh->vertices, 0, 0, &data, 0) != value::kResultOk) {
+        return false;
+    }
+    std::memcpy(data, bytes.data(), bytes.size());
+    if (gpu.unlock_vertex_buffer(mesh->vertices) != value::kResultOk) {
+        return false;
+    }
+    rt::Geometry geometry;
+    geometry.vertices = mesh->vertices;
+    geometry.vertex_stride = kSeenStride;
+    geometry.vertex_count = static_cast<uint32_t>(corners.size());
+    geometry.uv_offset = 16;
+    geometry.uv_format = rt::kUvFloat2;
+    geometry.colour_offset = 12;
+    geometry.colour_format = rt::kColourA8R8G8B8;
+    mesh->id = rt::next_mesh_id();
+    rt::ray_tracing()->add_mesh(mesh->id, geometry);
+    mesh->material = rt::next_material_id();
+    rt::Material surface;
+    const bool blended = quad.kind == SeenKind::kBlended90 || quad.kind == SeenKind::kBlended30;
+    if (blended) {
+        surface.blend = kBlendFixedAlpha;
+        surface.colour = {1.0F, 1.0F, 1.0F, quad.kind == SeenKind::kBlended90 ? 0.9F : 0.3F};
+        surface.flags = rt::kTransparent;
+        mesh->flags = rt::kTransparent | rt::kWorld;
+    } else {
+        surface.flags = rt::kOpaque | (quad.kind == SeenKind::kSolidTwoSided ? rt::kTwoSided : 0U);
+        mesh->flags = rt::kOpaque | rt::kCastsShadow | rt::kWorld;
+    }
+    rt::ray_tracing()->set_material(mesh->material, surface);
+    return true;
+}
+
+// A frame with nothing drawn: the depth empty everywhere, the instances `meshes` in the frame's scene.
+void draw_seen_frame(render::Gpu& gpu, const Targets& targets, std::span<const SeenMesh> meshes, uint64_t frame)
+{
+    rt::FrameRecord& record = rt::frame_record();
+    record = rt::FrameRecord{};
+    record.frame = frame;
+    for (const SeenMesh& mesh : meshes) {
+        record.instances.push_back({.mesh = mesh.id,
+                                    .material = mesh.material,
+                                    .flags = mesh.flags,
+                                    .object_to_world = {{{1.0F, 0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F, 0.0F}}},
+                                    .light = rt::kNoObjectLight,
+                                    .water = rt::kNoWaterSurface});
+    }
+    gpu.begin_scene();
+    rt::ray_tracing()->begin_frame(record);
+    gpu.set_render_target(0, targets.colour);
+    gpu.set_depth_surface(targets.depth);
+    gpu.set_viewport({.x = 0, .y = 0, .width = targets.width, .height = targets.height, .min_z = 0.0F, .max_z = 1.0F});
+    gpu.clear(0, nullptr, value::kClearTarget | value::kClearDepth | value::kClearStencil, kClearColour, 1.0F, 0);
+    const std::array<float, 3> toward = floats(drawn_sun());
+    rt::set_sun_override(&toward);
+    rt::sky_view_drawn(view_drawn({.eye = kSeenEye, .at = kSeenAt}, targets.width, targets.height));
+    gpu.end_scene();
+}
+
+void run_seen(render::Gpu& gpu, Tally* tally)
+{
+    text::print("the sky-seen step (no sky behind a surface the draws show):\n");
+    if (!vk::backend().context.ray_tracing_enabled() || rt::ray_tracing() == nullptr) {
+        text::print("  this device has no ray queries - not checked\n");
+        return;
+    }
+    vk::set_rt_sky_settings(sky_settings(false, true));
+    Targets targets;
+    tally->check(make_targets(gpu, kTargetWidth, kTargetHeight, true, &targets), "the targets made");
+    std::vector<SeenMesh> meshes(kSeenQuads.size());
+    bool made = true;
+    for (std::size_t k = 0; k < kSeenQuads.size(); ++k) {
+        made = made && make_seen_mesh(gpu, core::at(kSeenQuads, k), &core::at(meshes, k));
+    }
+    tally->check(made, text::format("%zu quads registered with the ray tracing", meshes.size()));
+    uint64_t frame = 0;
+    // the sky alone (an empty scene), then the scene
+    for (int k = 0; k < kSeenFrames; ++k) {
+        draw_seen_frame(gpu, targets, {}, ++frame);
+    }
+    std::vector<Rgb> open;
+    const bool read_open = read_colour(targets, &open);
+    for (int k = 0; k < kSeenFrames; ++k) {
+        draw_seen_frame(gpu, targets, meshes, ++frame);
+    }
+    std::vector<Rgb> seen;
+    tally->check(read_open && read_colour(targets, &seen), "both pictures read back");
+    const auto column_pixel = [](int column) {
+        return static_cast<int>(std::lround((kHalf * kTargetWidth) *
+                                            (1.0 + (seen_column_x(column) / (z_of(kSeenEye) * kHalfFovTan)))));
+    };
+    for (std::size_t column = 0; column < kSeenColumns.size() && seen.size() == open.size() && !seen.empty(); ++column) {
+        int sky = 0;
+        int black = 0;
+        int pixels = 0;
+        double brightest = 0.0;
+        const int centre = column_pixel(static_cast<int>(column));
+        for (int y = static_cast<int>(kTargetHeight / 2) - kSeenBlockY; y <= static_cast<int>(kTargetHeight / 2) + kSeenBlockY; ++y) {
+            for (int x = centre - kSeenBlockX; x <= centre + kSeenBlockX; ++x) {
+                const std::size_t pixel = (static_cast<std::size_t>(y) * kTargetWidth) + static_cast<std::size_t>(x);
+                const Rgb& got = core::at(seen, pixel);
+                ++pixels;
+                sky += got == core::at(open, pixel) ? 1 : 0;
+                black += luma(got) == 0.0 ? 1 : 0;
+                brightest = std::max(brightest, luma(core::at(open, pixel)));
+            }
+        }
+        const SeenColumn& want = core::at(kSeenColumns, column);
+        tally->check(brightest > 0.0 && (want.sky ? sky == pixels : black == pixels),
+                     text::format("  %s: %s (%d of %d pixels the sky's, %d black)", want.name,
+                                  want.sky ? "the sky" : "no sky", sky, pixels, black));
+    }
+    // between the columns and over them: the sky
+    int outside_changed = 0;
+    for (std::size_t x = 0; x < kTargetWidth && seen.size() == open.size() && !seen.empty(); ++x) {
+        for (const std::size_t y : {std::size_t{4}, static_cast<std::size_t>(kTargetHeight) - 5}) {
+            const std::size_t pixel = (y * kTargetWidth) + x;
+            outside_changed += core::at(seen, pixel) == core::at(open, pixel) ? 0 : 1;
+        }
+    }
+    tally->check(outside_changed == 0, text::format("  the rows over and under the quads the sky's (%d changed)", outside_changed));
+    rt::frame_record() = rt::FrameRecord{};
+    for (SeenMesh& mesh : meshes) {
+        if (mesh.id != 0) {
+            rt::ray_tracing()->remove_mesh(mesh.id);
+            rt::ray_tracing()->remove_material(mesh.material);
+        }
+        if (mesh.vertices != nullptr) {
+            gpu.release_vertex_buffer(mesh.vertices);
+        }
+    }
+    vk::set_rt_sky_settings({});
+    release_targets(gpu, targets);
+}
+
 void run_perf(render::Gpu& gpu)
 {
     text::print("the cost at %u x %u:\n", kPerfWidth, kPerfHeight);
@@ -2134,7 +2364,7 @@ bool open_device(const Options& options, SDL_Window* window)
     vk::set_context_options({.validation = options.validation,
                              .device_index = options.device,
                              .on_message = print_line,
-                             .ray_tracing = false},
+                             .ray_tracing = true}, // (round REMASTER4: the sky-seen step's rays; without them it is not checked)
                             window);
     // (on before the device: its depth surfaces are made samplable)
     vk::set_rt_sky_settings(sky_settings(true, false));
@@ -2196,6 +2426,7 @@ int run(const Options& options, SDL_Window* window)
     if (options.perf) {
         run_perf(gpu);
     }
+    run_seen(gpu, &tally); // (round REMASTER4; last: it leaves the frame a scene)
     vk::set_rt_sky_settings({});
     rt::set_sun_override(nullptr);
     {

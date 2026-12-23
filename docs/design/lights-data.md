@@ -556,16 +556,31 @@ Slam City Jam has no opening in its hall or concourse (`lights leaks`: 0), yet t
 not by night. Both are the renderer meeting geometry that is one sheet of triangles thick, with the open day beyond it
 - some 500 times the interior's light at the interior's exposure - and neither is a level's fault.
 
-- **The sky is drawn only where the eye's ray leaves the world.** The draws cull back faces; the rays take every
-  triangle as two-sided (5). So a pixel whose ray from the eye meets only backs of faces - the hollow under a floor,
-  seen through a floor that is blended (drawn alpha 0.85 - 0.9: 10 - 15 % of what is behind shows), a crack between
-  triangles with a one-sheet shell behind it - kept the depth's far value, and the sky's composite drew the sky there:
-  white at an interior's exposure. Nothing in the light paths agrees with that picture - no light comes from the sky
-  that way, and the path-traced reference shows the surface's unlit back. After the composite, over the sky's samples
-  only, a ray from the eye along the pixel (the solid kinds, the cut-outs by their texels - the one lighting path's
-  test): where it is blocked the pixel is the unlit back of the world, black (`vulkan_rt_sky_pass.cpp`, the sky-seen
-  step; only while the scene is traced). A view from inside a room to the real sky is unchanged: its ray leaves the
-  world. A view from outside into a one-sided shell shows black where it showed sky - what the rays have always lit.
+- **No sky behind a surface the draws show** (round REMASTER4; round REMASTER3's rule was "the sky only where the
+  eye's ray leaves the world"). The draws cull back faces; the rays take every triangle as two-sided (5). The sky's
+  composite draws wherever the depth kept its far value, and that happens for three reasons, told apart by a ray
+  along the pixel (`vulkan_rt_sky_pass.cpp`, the sky-seen step; over the sky's samples only, while the scene is
+  traced; the ray is the pixel's own segment from the near plane to the far plane, what the draws clip to):
+  1. *Only what the draws cull lies there* - backs of one-sided faces: the camera behind a wall or under a floor, the
+     back of a facade past the level's edge. The game shows the sky through them, and so does the step: **what the
+     draws cull stays invisible.** Round REMASTER3 painted these black - every sky pixel of a camera under Boston's
+     plaza, slabs at Slam City Jam's street end.
+  2. *A blended surface is drawn there with the world's back behind it.* A blended draw keeps no depth where it
+     shows what is behind it (drawn alpha 0.85 - 0.9: 10 - 15 % of the pixels), and behind Slam City Jam's passage
+     floor is the escalator pit, its walls seen from the back and culled: the sky, white at the interior's exposure.
+     No light of the sky comes that way (the light's rays are blocked by those walls). The test: a blended surface the
+     draws show from the eye's side as a surface (`drawn_kept`, the camera rays' own test: an alpha blend at least
+     half covering - not glass's clear part, a filter, an added card or a cut-out's hole) with a surface of the solid
+     kinds behind it, whichever way that one faces. Black: the unlit back of the world.
+  3. *A crack of the draws* (a vertex on another triangle's edge): the ray meets a solid surface the draws show from
+     the eye's side (its material two-sided, or its front - `rt_scene.h` kFrontFaceSign). Black.
+  Left as the draws give it: glass or a thinly covered pane with culled backs beyond it (it was sky, and the pixels
+  beside the pane are sky by 1), an alpha-tested surface's kept texel (the draws' own test let the pixel through:
+  their texel is the mip's, a ray's is not), a camera outside the world looking at it through its culled faces - at
+  an interior's exposure that sky is white, as the daylight is. `[debug] rt_debug_view=sky_seen` paints the samples
+  the step takes (red 3, green 2) and, blue, the sky it leaves where round REMASTER3's rule took it;
+  `tools/game/sky_seen.ts` counts them over a level's sample places (street level, under the floor, behind a wall,
+  above the roofs).
 - **A light ray from a surface the eye sees starts back along the eye's own ray.** Every such ray started off the point
   along its normal (1 unit and more for the sun's shadows, 0.02 + 2e-5 x the coordinate elsewhere). A face that meets
   a one-sheet ceiling - a conduit's upper side along a wall top - lies within that offset of the ceiling over a strip

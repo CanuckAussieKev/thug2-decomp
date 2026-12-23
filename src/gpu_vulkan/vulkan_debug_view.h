@@ -27,6 +27,11 @@
 //   fog            the volumetric fog's in-scattered light (the light list's lamps and the sun in the air)
 //   front          the front layer: the nearest see-through surface's light (vulkan_front_layer.h)
 //   emission       none of the above: what the surfaces emit themselves (lamp heads, signs, lit windows)
+//   sky_seen       (round REMASTER4) the whole frame, the sky-seen step painted (vulkan_rt_sky_pass.cpp kSeenBody): red
+//                  a sky sample taken at a crack of the draws, green one behind a blended surface over the world's
+//                  back, blue the sky left where a ray that took every triangle as two-sided would be blocked
+//   sky_drawn      (round REMASTER4) the whole frame with the sky-seen step off: the sky wherever the draws left the
+//                  depth empty - the picture to compare the step against
 //   flicker        the whole frame as a heat map of each pixel's temporal standard deviation over the last
 //                  kFlickerFrames frames (display luma 0-255: black 0, red, yellow, white at kFlickerFull and more)
 namespace render::vulkan {
@@ -46,6 +51,8 @@ enum class DebugView : uint8_t {
     kEmission,
     kFlicker,
     kSun, // (round PANES)
+    kSkySeen, // (round REMASTER4)
+    kSkyDrawn, // (round REMASTER4)
 };
 
 // The terms a view lets into the frame (bits).
@@ -70,7 +77,7 @@ inline constexpr float kFlickerFull = 16.0F;     // its heat map's white: a stan
 [[nodiscard]] bool parse_debug_view(std::string_view text, DebugView* view);
 // Every name, " | " between them (the console's help).
 [[nodiscard]] std::string debug_view_names();
-// The terms `view` lets in: every one off and with `flicker`, the one named, none with `emission`.
+// The terms `view` lets in: every one off and with `flicker`, `sky_seen` and `sky_drawn`, the one named, none with `emission`.
 [[nodiscard]] uint32_t debug_view_terms(DebugView view);
 
 // The view now ([debug] rt_debug_view - the camera effects' settings set it: set_camera_fx_settings; any thread), and its

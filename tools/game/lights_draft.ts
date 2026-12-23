@@ -136,7 +136,12 @@ export function colourText(light: Light): string {
 }
 
 export function surfaceText(s: LightSurface): string {
-    const where = s.fixture !== undefined ? `fixture ${s.fixture}${s.part ? ` part ${s.part}` : ""}` : s.object ? "object" : (s.sector ?? "?");
+    const where =
+        s.fixture !== undefined
+            ? `fixture ${s.fixture}${s.part ? ` part ${s.part}` : ""}`
+            : s.object
+              ? "object"
+              : (s.sector ?? "?");
     const tris = s.triangles ? `${s.triangles.length} tris` : "every tri";
     return `${where} / ${s.material}${s.texture ? ` / ${s.texture}` : ""} (${tris})`;
 }

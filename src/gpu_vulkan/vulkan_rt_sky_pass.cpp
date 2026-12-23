@@ -33,6 +33,7 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_cel_draw.h"
+#include "gpu_vulkan/vulkan_debug_view.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_objects.h"
 #include "gpu_vulkan/vulkan_ring.h"
@@ -90,7 +91,7 @@ layout(set = 0, binding = 6) uniform SkyBlock {
     vec4 offset;          // xy the clouds' offset (metres); z this frame's share in the history; w (round PX) its rescale
     ivec4 rect;           // the viewport in the target's pixels
     ivec4 low;            // xy the clouds' images' size, z pixels per texel, w steps
-    ivec4 flags;          // x the depth's samples, y clouds, z a history, w unused (round F)
+    ivec4 flags;          // x the depth's samples, y clouds, z a history, w the sky-seen step painted
     vec4 moon;            // (added by the time of day) xyz toward the moon; w its disc (0 - 1)
     vec4 stars;           // xyz toward the celestial pole; w the stars' turn about it (radians)
     vec4 night;           // x the stars (0 - 1)
@@ -409,26 +410,125 @@ void main()
 }
 )";
 
-// 4b. (round REMASTER3) The sky seen only where the eye's ray leaves the world. The draws cull back faces and leave
-// sub-pixel cracks where a vertex lies on another triangle's edge, so the depth keeps its far value - and the composite
-// draws the sky - at pixels whose ray from the eye meets the world: the back of a single-sided shell (the hollow under a
-// floor seen through a blended floor, a room seen from outside its wall), a crack in a wall with a shell behind it. Every
-// ray takes a triangle as two-sided (docs/design/lights-data.md 5), so no light comes from the sky there and the
-// reference path tracer shows the surface's unlit back; at an interior's exposure the daylight sky drew those pixels
-// white. Here: over the sky's samples (the composite's depth test), a ray from the eye along the pixel - the solid
-// kinds, the cut-outs by their texels (ray_blocked: the one lighting path's test; RAY_EYE_SIGHT - no seal) - and where
-// it is blocked the sky is not there: black, the unlit back of the world.
+// 4b. (round REMASTER3; the rule round REMASTER4) The sky not drawn where the draws show a surface the sky can't be seen
+// past. The composite draws the sky wherever the depth kept its far value - and a pixel's depth is empty for more than
+// one reason:
+//   1. nothing is there, or only what the draws never show from the eye's side: the back of a one-sided triangle (the
+//      draws cull it - render_pc/pc_material.cpp; the camera behind a wall or under a floor, the back of a far facade
+//      past the level's edge). The game shows what lies beyond - the sky. Kept: what the draws cull stays invisible.
+//   2. a blended surface is drawn there (no depth of its own kept) and behind it the eye's ray meets the world: the
+//      hollow under a see-through floor, whose walls are seen from the back and culled. The light takes every triangle as
+//      two-sided (docs/design/lights-data.md 5): no light of the sky comes through there, and the daylight sky drew those
+//      pixels white at an interior's exposure. No sky: black, the unlit back of the world.
+//   3. a sub-pixel crack of the draws (a vertex on another triangle's edge): the eye's ray meets a solid surface the draws
+//      show from this side, the rasteriser missed it. No sky.
+// So, over the sky's samples (the composite's depth test), the pixel's own ray - from the near plane to the far plane,
+// what the draws clip to - against the scene:
+//   - a solid surface (not blended, no texel its alpha test rejects) shown from the eye's side (its material two-sided, or its front: (b -
+//     a) x (c - a) x rt_scene.h kFrontFaceSign toward the eye): a crack - no sky;
+//   - a blended surface the draws show from the eye's side there as a surface (drawn_kept: the camera rays' test - an
+//     alpha blend at least half covering; never glass's clear part, a filter, an added card or a cut-out's hole) with a
+//     surface of the solid kinds behind it, whichever way that one faces (the light's test: cutout_kept) - no sky;
+//   - anything else - nothing met, culled backs alone, an alpha-tested surface the draws' own test let the pixel through
+//     (their texel is the mip's and filtered, a ray's is not: the draws' verdict stands), glass with culled backs beyond
+//     it - the sky, as the draws leave it.
+// (flags.w: [debug] rt_debug_view=sky_seen - the pixels the step takes painted, 2 red, 3 green; blue: the sky it leaves
+// where a ray that took every triangle as two-sided would be blocked - round REMASTER3's rule.)
 constexpr const char* kSeenBody = R"(
 layout(location = 0) out vec4 o_colour;
-const uint SEEN_KINDS = 0x07u; // (kMaskWorld, kMaskObjects, kMaskAlphaTested)
+const uint SEEN_SOLID = 0x03u;   // (kMaskWorld, kMaskObjects: no texel their alpha test rejects)
+const uint SEEN_CUT_OUT = 0x04u; // (kMaskAlphaTested)
+const uint SEEN_THROUGH = 0x80u; // (kMaskNoShadow: the seen-through surfaces)
 const float SEEN_REACH = 1.0e6;
+const float SEEN_PAINT = 4.0;
+// Whether the draws show a triangle to a ray along `dir`: its material drawn without culling, or its front toward the ray.
+bool seen_shown(uint instance, uint primitive, uint id, mat4x3 to_world, vec3 dir)
+{
+    if ((material(id).flags & MATERIAL_TWO_SIDED) != 0u) {
+        return true;
+    }
+    HitVertices v;
+    if (!hit_vertices(instance, primitive, v)) {
+        return true;
+    }
+    vec3 across = cross(to_world * vec4(v.position[1] - v.position[0], 0.0),
+                        to_world * vec4(v.position[2] - v.position[0], 0.0));
+    return dot(across, dir) * SEEN_FRONT_SIGN < 0.0;
+}
 void main()
 {
-    vec3 dir = direction_of(floor(gl_FragCoord.xy));
-    if (!ray_blocked(SEEN_KINDS | RAY_EYE_SIGHT, sky.camera.xyz, dir, SEEN_REACH)) {
-        discard;
+    vec2 p = floor(gl_FragCoord.xy);
+    // (the pixel's ray as the draws clip it: from the near plane's point to the far plane's)
+    vec4 lens = sky.to_world * vec4(p, 0.0, 1.0);
+    vec4 end = sky.to_world * vec4(p, 1.0, 1.0);
+    vec3 origin = sky.camera.xyz;
+    vec3 dir = direction_of(p);
+    float reach = SEEN_REACH;
+    if (abs(lens.w) > 1e-12 && abs(end.w) > 1e-12) {
+        vec3 to = end.xyz / end.w - lens.xyz / lens.w;
+        float l = length(to);
+        if (l > 1e-6 && l < SEEN_REACH && dot(to, dir) > 0.0) {
+            origin = lens.xyz / lens.w;
+            dir = to / l;
+            reach = l;
+        }
     }
-    o_colour = vec4(0.0, 0.0, 0.0, 1.0);
+    // One ray over the three kinds; a candidate's kind is its instance's mask (the instance's hit group field carries it -
+    // vulkan_rt_scene.cpp instance_of):
+    //   - the solid kinds whose draws keep every texel (the scene's forced-opaque instances): shown from the eye's side -
+    //     a crack, the ray ends; a culled back - a surface behind whatever lies before it;
+    //   - the cut-outs (their alpha test can reject a texel): a kept texel a surface behind; a blended one the draws
+    //     show as a surface from the eye's side - where the world the eye looks into starts. A kept texel of a solid
+    //     cut-out shown from the eye's side is neither: the draws' own test let this pixel through;
+    //   - the seen-through kinds: one the draws show as a surface from the eye's side - the same start.
+    bool crack = false;
+    float last = 0.0;         // the farthest surface of the solid kinds along the ray
+    float first = SEEN_REACH; // the nearest blended surface the draws show as one
+    rayQueryEXT seen;
+    rayQueryInitializeEXT(seen, u_scene, gl_RayFlagsNoOpaqueEXT, SEEN_SOLID | SEEN_CUT_OUT | SEEN_THROUGH, origin, 0.0,
+                          dir, reach);
+    while (rayQueryProceedEXT(seen)) {
+        if (rayQueryGetIntersectionTypeEXT(seen, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
+            continue;
+        }
+        uint kind = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(seen, false);
+        uint i = rayQueryGetIntersectionInstanceIdEXT(seen, false);
+        uint pr = rayQueryGetIntersectionPrimitiveIndexEXT(seen, false);
+        uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(seen, false);
+        float t = rayQueryGetIntersectionTEXT(seen, false);
+        if ((kind & SEEN_SOLID) != 0u) {
+            last = max(last, t);
+            if (seen_shown(i, pr, id, rayQueryGetIntersectionObjectToWorldEXT(seen, false), dir)) {
+                crack = true;
+                rayQueryTerminateEXT(seen);
+            }
+            continue;
+        }
+        vec2 bc = rayQueryGetIntersectionBarycentricsEXT(seen, false);
+        bool blended = (kind & SEEN_THROUGH) != 0u;
+        if ((kind & SEEN_CUT_OUT) != 0u) {
+            if (!cutout_kept(i, pr, id, bc)) {
+                continue;
+            }
+            last = max(last, t);
+            blended = blended || (geometry_record(i).instance_flags & HIT_INSTANCE_TRANSPARENT) != 0u;
+        }
+        if (blended && t < first && drawn_kept(i, pr, id, bc) &&
+            seen_shown(i, pr, id, rayQueryGetIntersectionObjectToWorldEXT(seen, false), dir)) {
+            first = t;
+        }
+    }
+    bool behind = !crack && first < last;
+    bool view = sky.flags.w != 0;
+    if (crack || behind) {
+        o_colour = view ? vec4(crack ? vec3(SEEN_PAINT, 0.0, 0.0) : vec3(0.0, SEEN_PAINT, 0.0), 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    if (view && ray_blocked(SEEN_SOLID | SEEN_CUT_OUT | RAY_EYE_SIGHT, sky.camera.xyz, direction_of(p), SEEN_REACH)) {
+        o_colour = vec4(0.0, 0.0, SEEN_PAINT, 1.0);
+        return;
+    }
+    discard;
 }
 )";
 
@@ -966,6 +1066,7 @@ std::string seen_source()
     source += scene_geometry_glsl();
     source += "layout(set = 0, binding = " + std::to_string(kSeenBindingScene) + ") uniform accelerationStructureEXT u_scene;\n";
     source += cutout_rays_glsl();
+    source += "const float SEEN_FRONT_SIGN = " + std::to_string(rt::kFrontFaceSign) + ";\n";
     source += kSeenBody;
     return source;
 }
@@ -1764,7 +1865,8 @@ SkyBlock block_for(const rt::ViewDrawn& view, const Recording& recording, const 
     block.low = {static_cast<int32_t>(low.width), static_cast<int32_t>(low.height), static_cast<int32_t>(scale),
                  static_cast<int32_t>(steps_for(settings.quality))};
     block.flags = {static_cast<int32_t>(recording.colour->samples), recording.clouds ? 1 : 0,
-                   slot != nullptr && slot->has_history ? 1 : 0, 0}; // (w unused - round F)
+                   slot != nullptr && slot->has_history ? 1 : 0,
+                   debug_view() == DebugView::kSkySeen ? 1 : 0}; // (w: the sky-seen step painted - round REMASTER4)
     // (added by the time of day) the moon, the stars (none without the clock)
     const rt::DayLight day = rt::day_light();
     if (day.on) {
@@ -1848,8 +1950,8 @@ void record_commands(Backend& state, const Recording& recording, VkCommandBuffer
         record_composite(commands, recording.composite, recording.colour, depth,
                          {.sky = true, .load_a = history_a, .load_b = history_b, .block = recording.block},
                          recording.rect);
-        if (recording.seen != VK_NULL_HANDLE) {
-            // (round REMASTER3) the sky taken away where the eye's ray meets the world (kSeenBody)
+        if (recording.seen != VK_NULL_HANDLE && debug_view() != DebugView::kSkyDrawn) {
+            // (round REMASTER3, REMASTER4; not with [debug] rt_debug_view=sky_drawn, the picture without the step) no sky behind a surface the draws show (kSeenBody)
             const VkMemoryBarrier built{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                                         .pNext = nullptr,
                                         .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
@@ -2149,7 +2251,8 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
                         "empty", seen_error.c_str());
             }
         } else if (first_report(state, kReportSeen)) {
-            get_log("vulkan: rt_sky: the sky drawn only where the eye's ray leaves the world (a ray a sky sample)");
+            get_log("vulkan: rt_sky: no sky behind a surface the draws show (a blended surface over the world's back, a crack) - "
+                    "a ray a sky sample");
         }
     }
     // (a history that starts again - a new viewport, a new level - seeded: kSkySeedFrames runs of the clouds' passes,

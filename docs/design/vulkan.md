@@ -8126,7 +8126,10 @@ One light list, one way to sample it:
   meter (set_manual_ev100) while a term view is on, so a term is as bright as it is in the picture. `flicker`: the
   finished picture as a heat map of each pixel's temporal standard deviation over the last 60 frames (display luma;
   white at 16 / 255) - a running Welford mean and variance after the grade (ViewOrder::kDebugView = 990). The camera
-  effects own the setting (their listener runs only while a view is on).
+  effects own the setting (their listener runs only while a view is on). `sky_seen` (round REMASTER4): the whole frame,
+  the sky-seen step painting the sky samples it takes (red at a crack of the draws, green behind a blended surface over
+  the world's back) and, blue, the sky it leaves behind culled faces (docs/design/lights-data.md 5.4); the exposure the
+  meter's. `sky_drawn`: the frame without that step.
 - **Attribution** (THUG2-4 synced to the user's 12-56-xx sidecars, 1920 x 1080 window, DLSS Q + RR, BO night, held
   cameras; 60 frames a view a spot; tools/game/speck_count.ts --heatmap). The largest per-pixel temporal deviation
   where the user saw flicker came from GI's specular (BO's lamp-pool floor and wall: 3.7 / 3.8 of 255) and the reflections

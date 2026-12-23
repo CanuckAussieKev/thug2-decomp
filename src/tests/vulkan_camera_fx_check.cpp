@@ -1167,11 +1167,12 @@ bool open_device(const Options& options, SDL_Window* window)
 }
 
 // (round FA - vulkan_debug_view.h) The lighting's debug views: every name read back as itself, a term view lets its one
-// term in and no other, emission none, off and flicker every one.
+// term in and no other, emission none, off, flicker and the sky-seen step's two every one.
 void check_debug_views(Tally* tally)
 {
     using vk::DebugView;
-    const std::array<DebugView, 12> all{DebugView::kOff,         DebugView::kLamps, DebugView::kLampsSpecular,
+    const std::array<DebugView, 14> all{DebugView::kSkySeen,     DebugView::kSkyDrawn,
+                                        DebugView::kOff,         DebugView::kLamps, DebugView::kLampsSpecular,
                                         DebugView::kGi,          DebugView::kGiSpecular, DebugView::kSun,
                                         DebugView::kReflections, DebugView::kFog,   DebugView::kFront,
                                         DebugView::kEmission,    DebugView::kFlicker, DebugView::kSky};
@@ -1182,7 +1183,8 @@ void check_debug_views(Tally* tally)
         DebugView back = DebugView::kOff;
         names = names && vk::parse_debug_view(vk::debug_view_name(view), &back) && back == view;
         const uint32_t terms = vk::debug_view_terms(view);
-        if (view == DebugView::kOff || view == DebugView::kFlicker) {
+        if (view == DebugView::kOff || view == DebugView::kFlicker || view == DebugView::kSkySeen ||
+            view == DebugView::kSkyDrawn) {
             one_each = one_each && terms == vk::debug_term::kAll;
         } else if (view == DebugView::kEmission) {
             one_each = one_each && terms == 0U;
