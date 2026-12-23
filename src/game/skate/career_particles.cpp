@@ -11,6 +11,7 @@
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/entity_hub.h"
+#include "engine/gfx/particle_system.h"
 #include "engine/objects/flexible_particle.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
@@ -51,6 +52,16 @@ const uint32_t kMaxStreams = name_hash("MaxStreams"); // (THUG1's: its CreatePar
 constexpr int kDefaultMax = 0x100;
 constexpr uint32_t kDefaultBlendMode = 0x515E298E;
 constexpr uint32_t kDefaultType = 0xAAB555BB; // flat
+constexpr uint32_t kNewFlatType = 0xDEDFC057;  // newflat
+
+// (round ENGINEPARTICLES, D-155) A source type as THUG2's engine makes it: the source games' flat class - THPS4's flat,
+// THUG1's flat and newflat - has the one colour setColor sets, THUG2's newflat (which any type of THUG2's but its own
+// makes) none: those are the NOT ORIGINAL sourceflat type (engine/gfx/particle_system.h kSourceFlatParticles, its
+// facts). Every other type's class counts the colours THUG2's of the type does.
+uint32_t engine_type(uint32_t source_type)
+{
+    return source_type == kDefaultType || source_type == kNewFlatType ? render::kSourceFlatParticles : source_type;
+}
 constexpr int kDefaultSegments = 8;
 constexpr float kDefaultSplit = 0.5F;
 
@@ -129,7 +140,7 @@ bool cfunc_create_particle_system(script::Struct* params, script::Context /*cont
     data->push_float(checksums::Name{kMax}, static_cast<float>(max));
     data->put_name_key(checksums::Name{kTexture}, texture);
     data->put_name_key(checksums::Name{kBlendMode}, blend_mode);
-    data->put_name_key(checksums::Name{kType}, type);
+    data->put_name_key(checksums::Name{kType}, engine_type(type));
     data->put_int(checksums::Name{kFix}, fix);
     data->put_int(checksums::Name{kSegments}, segments);
     data->push_float(checksums::Name{kSplit}, split);

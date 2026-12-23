@@ -303,6 +303,7 @@ gsl::owner<EmitterInstance*> create_flexible_particles(checksums::Name system_na
         {.type = 0xF4D8D486, .construct = &make_five<PcShadedParticles>},                  // shaded
         {.type = 0xDEDFC057, .construct = &make_plain<PcNewFlatParticles>},                // newflat
         {.type = kTriangleParticles, .construct = &make_five<PcTriangleParticles>},        // (not original: triangle)
+        {.type = kSourceFlatParticles, .construct = &make_plain<PcSourceFlatParticles>},  // (not original: sourceflat)
     });
     const EmitterType* chosen = &core::at(kTypes, kDefaultTypeIndex); // (any other type: newflat)
     for (const EmitterType& emitter_type : kTypes) {

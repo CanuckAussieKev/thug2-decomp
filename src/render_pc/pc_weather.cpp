@@ -96,8 +96,9 @@ constexpr int kMaxHeightDifference = 480;
 
 // Checksums used in this file (the text each hashes).
 constexpr uint32_t kFixadd = 0xA86285A1U; // fixadd
-constexpr uint32_t kSNOW = 0xC97C5A4CU;   // SNOW
-constexpr uint32_t kSPLASH = 0x45C7EB0FU; // SPLASH
+// The weather's particle textures, by name (the original fetches their checksums: snow 0xC97C5A4C, splash 0x45C7EB0F).
+constexpr const char* kSnowTexture = "snow";
+constexpr const char* kSplashTexture = "splash";
 
 namespace {
 // NOT ORIGINAL grouping - pc_weather.cpp's state (the original's globals). Made on first use, never destroyed
@@ -412,6 +413,13 @@ void PcWeather::render_snow(maths::Vec2 centre)
     choose_blend_mode(snow_blend_);
     change_phase(RenderStateId::kPhaseAlphaTest, 0);
     change_phase(RenderStateId::kAddressMode0, 0);
+    // NOT ORIGINAL (round ENGINEPARTICLES, D-155) - the picture looked up where it is drawn, through the engine's rule for
+    // the textures it draws by name (texture_dict.h fetch_engine_particle_texture: a ported level's game's own, else
+    // THUG2's). The original fetched it in tick_grid, when the scene loads - before a level's own particle textures load
+    // (Levels.qb load_level runs LoadAllParticleTextures after LoadScene).
+    if (const BitmapTexture* snow = fetch_engine_particle_texture(kSnowTexture)) {
+        snow_texture_ = image_of(snow);
+    }
     static_cast<TextureRef*>(snow_texture_)->assign_value(0);
     gpu().set_render_state(GpuRenderState::kPointSpriteEnable, 1);
     gpu().set_render_state(GpuRenderState::kPointScaleEnable, 1);
@@ -551,6 +559,11 @@ void PcWeather::render_splashes()
     choose_blend_mode(splash_blend_);
     change_phase(RenderStateId::kPhaseAlphaTest, 0);
     change_phase(RenderStateId::kAddressMode0, 0);
+    // NOT ORIGINAL (round ENGINEPARTICLES, D-155) - looked up where it is drawn, as render_snow's
+    splash_texture_ = nullptr;
+    if (const BitmapTexture* splash = fetch_engine_particle_texture(kSplashTexture)) {
+        splash_texture_ = image_of(splash);
+    }
     static_cast<TextureRef*>(splash_texture_)->assign_value(0);
     set_pixel_shader(nullptr, nullptr);
     gpu().set_stage_state(0, GpuStageState::kColourOp, gpu_value::kOpModulate2x);
@@ -715,13 +728,7 @@ void PcWeather::tick_grid()
     }
     drops() = 0;
     next = kSlotSequenceStart;
-    splash_texture_ = nullptr;
-    if (const BitmapTexture* splash = engine_parts().particle_texture_dict()->fetch_skin(kSPLASH)) {
-        splash_texture_ = image_of(splash);
-    }
-    if (const BitmapTexture* snow = engine_parts().particle_texture_dict()->fetch_skin(kSNOW)) {
-        snow_texture_ = image_of(snow);
-    }
+    // (the original fetches the splash and snow textures here: render_snow / render_splashes do - NOT ORIGINAL, D-155)
     set_active(true);
     std::memset(splash_frames_.data(), 0, sizeof(splash_frames_));
     next_splash_ = 0;

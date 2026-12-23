@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <string_view>
 
 #include "base/core/layout_32bit.h"
 #include "engine/memory/mem.h"
@@ -130,5 +131,17 @@ bool unload_tex_dict(TextureSet* dict);
 void tex_dict_file_name(char* out, const char* name);
 // 0x0049EFB0: the particle texture dictionary's (0x00700F20) textures flushed (drop_textures).
 void drop_particle_textures(bool all);
+
+// NOT ORIGINAL (round ENGINEPARTICLES, the user's decision D-155) - the particle textures the engine draws by a fixed
+// name (the weather's snow and splash, render_pc/pc_weather.cpp), in a level of another game: that game's own. The
+// content pipeline writes and loads a ported level's source game's own pictures as `<game>_<name>` (its rule: the
+// converters' core level_port/particle_textures.ts, ENGINE_PARTICLE_TEXTURES for these); the level structure says
+// which game the level is of (source_game - SetLevelStructureName sets it here; none, "", for THUG2's own levels).
+// `game` is copied (at most 15 characters).
+void set_particle_texture_game(std::string_view game);
+// The particle texture `name` as the engine draws it: the level's game's own (`<game>_<name>`) when that game has set
+// one and it is loaded, else the texture `name` (THUG2's - fetch_skin of its checksum, as the original looks it up).
+// Null when neither is loaded.
+BitmapTexture* fetch_engine_particle_texture(const char* name);
 
 } // namespace render

@@ -31,6 +31,7 @@
 #include "game/front_end/front_end.h"
 #include "game/front_end/live_pause.h"
 #include "engine/gfx/tod_manager.h"
+#include "engine/gfx/texture_dict.h"
 #include "game/online/gamenet_manager.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
@@ -108,6 +109,7 @@ constexpr int kCheatRounds = 100000;
 constexpr int kCheatCharacterWeight = 0x3FF;
 constexpr uint32_t kSkater = 0x5B8AB877;           // "skater"
 constexpr uint32_t kName = 0xA1DC81F9;             // "name"
+constexpr uint32_t kSourceGame = 0xDD5E4B70U;      // source_game (NOT ORIGINAL - D-155)
 constexpr uint32_t kPrefix = 0x6C4E7971;           // "prefix"
 constexpr uint32_t kSkaterType = 0xBAF9B341;       // (name unknown) the skaters' object type
 constexpr uint32_t kKeepSpawnerFile = 0x01917DF2;  // (name unknown) don't note the spawner's .qb file (as SpawnScript)
@@ -640,6 +642,15 @@ bool cfunc_set_level_structure_name(script::Struct* params, script::Context /*co
     uint32_t name = 0; // (unset in the original when missing - an asserted parameter)
     params->read_hash_value(kName, &name, 1);
     modules::Skate::sole()->set_level_params(name);
+    // NOT ORIGINAL (round ENGINEPARTICLES, the user's decision D-155) - the level's source game for the particle
+    // textures the engine draws by name (texture_dict.h set_particle_texture_game): the structure's source_game, which
+    // the content pipeline writes for a ported level (core level_port/ported_levels.ts levelsQbText); none for THUG2's.
+    script::Struct* structure = script::read_sub_struct(name);
+    const char* game = nullptr;
+    if (structure == nullptr || !structure->fetch_text(kSourceGame, &game, 0) || game == nullptr) {
+        game = "";
+    }
+    render::set_particle_texture_game(game);
     return true;
 }
 
