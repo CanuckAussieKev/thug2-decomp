@@ -25,11 +25,29 @@ TimedWaitRule& the_timed_wait_rule()
     return rule;
 }
 
+WaitFramesRule& the_wait_frames_rule()
+{
+    static WaitFramesRule rule = WaitFramesRule::kOriginal;
+    return rule;
+}
+
+bool& the_wait_frame_sync()
+{
+    static bool on = false;
+    return on;
+}
+
 } // namespace
 
 // NOT ORIGINAL (round PHYSFIX) - cscript.h
 void set_timed_wait_rule(TimedWaitRule rule) { the_timed_wait_rule() = rule; }
 TimedWaitRule timed_wait_rule() { return the_timed_wait_rule(); }
+// NOT ORIGINAL (round T1BAIL) - cscript.h
+void set_wait_frames_rule(WaitFramesRule rule) { the_wait_frames_rule() = rule; }
+WaitFramesRule wait_frames_rule() { return the_wait_frames_rule(); }
+// NOT ORIGINAL (round T1DIFFS1) - cscript.h
+void set_wait_frame_sync(bool on) { the_wait_frame_sync() = on; }
+bool wait_frame_sync() { return the_wait_frame_sync(); }
 
 Host& host() { return *installed(); }
 

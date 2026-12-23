@@ -125,6 +125,10 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "object_sound_range_from_wave",
     "balance_ramped_safe_push",
     "stats_bail_reset_ungated",
+    "wait_frames_in_sixtieths",
+    "wait_frame_sync",
+    "turn_angle_sums_xyz",
+    "bash_kept_at_reset",
 }};
 
 struct Profile {
@@ -240,6 +244,8 @@ void use(script::Struct* profile, uint32_t career)
     p.in_use = profile != nullptr;
     objects::GameEntity::set_late_script_test(p.in_use ? &skater_script_after_tricks : nullptr);
     script::set_timed_wait_rule(script::TimedWaitRule::kOriginal); // (round PHYSFIX: the profile's below)
+    script::set_wait_frames_rule(script::WaitFramesRule::kOriginal); // (round T1BAIL: the profile's below)
+    script::set_wait_frame_sync(false);                              // (round T1DIFFS1: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     objects::set_exception_wait_rule(nullptr);                     // (round PHYS17: the profile's below)
@@ -280,6 +286,11 @@ void use(script::Struct* profile, uint32_t career)
     script::set_timed_wait_rule(differs(EngineDifference::kWaitSinceStart) ? script::TimedWaitRule::kSinceStart
                                 : differs(EngineDifference::kWaitWholeMs)  ? script::TimedWaitRule::kWholeMs
                                                                            : script::TimedWaitRule::kOriginal);
+    // (round T1BAIL: and Wait n frames' milliseconds worked out as its game worked them)
+    script::set_wait_frames_rule(differs(EngineDifference::kWaitFramesInSixtieths) ? script::WaitFramesRule::kSixtieths
+                                                                                   : script::WaitFramesRule::kOriginal);
+    // (round T1DIFFS1: Wait 999 frames a frame sync where its game made it one)
+    script::set_wait_frame_sync(differs(EngineDifference::kWaitFrameSync));
     // (round PHYS12: an animation played stepped at once as its game stepped it)
     gfx::set_play_steps_at_once(differs(EngineDifference::kPlayAnimStepsAtOnce) ? &any_play_steps_at_once : nullptr);
     // (round PHYS25: a WaitAnim the script left behind forgotten, as its game forgot it)
@@ -431,10 +442,68 @@ maths::X87 turn_around_axis_in_place(maths::Vec4& a, maths::Vec4& b, maths::Vec4
     const maths::X87 side = ((maths::X87(cy) * b.y) + (maths::X87(cz) * b.z)) + (maths::X87(cx) * b.x);
     return side < 0.0 ? -angle : angle;
 }
+
+// (round T1DIFFS1) THUG.exe 0x00403820's unit vector in place: the squared length (y y + x x) + z z, its square root
+// and 1 / it each stored as a float; x, y, z times that when the length is above 0, each stored.
+void unit_in_place_xyz(maths::Vec4& v)
+{
+    const auto squared =
+        static_cast<float>(((maths::X87(v.y) * v.y) + (maths::X87(v.x) * v.x)) + (maths::X87(v.z) * v.z));
+    const auto length = static_cast<float>(maths::x87fn::sqrt(maths::X87(squared)));
+    if (length > 0.0F) {
+        const auto scale = static_cast<float>(1.0 / maths::X87(length));
+        v.x = static_cast<float>(maths::X87(v.x) * scale);
+        v.y = static_cast<float>(maths::X87(scale) * v.y);
+        v.z = static_cast<float>(maths::X87(scale) * v.z);
+    }
+}
+
+// (round T1DIFFS1) THUG.exe 0x00405AD0: v flattened onto the plane across `normal` - the dot product summed x, y, z and
+// stored as a float, each part along the normal (x, y, z, w) stored, then taken off.
+void flatten_in_place_xyz(maths::Vec4& v, const maths::Vec4& normal)
+{
+    const auto dot =
+        static_cast<float>(((maths::X87(normal.x) * v.x) + (maths::X87(normal.y) * v.y)) + (maths::X87(normal.z) * v.z));
+    const auto along_x = static_cast<float>(maths::X87(normal.x) * dot);
+    const auto along_y = static_cast<float>(maths::X87(dot) * normal.y);
+    const auto along_z = static_cast<float>(maths::X87(normal.z) * dot);
+    const auto along_w = static_cast<float>(maths::X87(dot) * normal.w);
+    v.x = static_cast<float>(maths::X87(v.x) - along_x);
+    v.y = static_cast<float>(maths::X87(v.y) - along_y);
+    v.z = static_cast<float>(maths::X87(v.z) - along_z);
+    v.w = static_cast<float>(maths::X87(v.w) - along_w);
+}
+
+// (round T1DIFFS1) THUG.exe 0x00406150: the axis, then a and b, made unit / flat in place (0x0040615A-0x00406182); the
+// cross product a x axis stored part by part, the dot a . b summed x, y, z and stored, clamped to [-1, 1], its acos
+// (the C runtime's, 0x005F88D0) stored as a float, negative when (a x axis) . b, summed x, y, z, is.
+maths::X87 turn_around_axis_in_place_xyz(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
+{
+    unit_in_place_xyz(axis);
+    flatten_in_place_xyz(a, axis);
+    flatten_in_place_xyz(b, axis);
+    unit_in_place_xyz(a);
+    unit_in_place_xyz(b);
+    const auto cx = static_cast<float>((maths::X87(a.z) * axis.y) - (maths::X87(a.y) * axis.z));
+    const auto cy = static_cast<float>((maths::X87(axis.z) * a.x) - (maths::X87(axis.x) * a.z));
+    const auto cz = static_cast<float>((maths::X87(a.y) * axis.x) - (maths::X87(a.x) * axis.y));
+    auto dot = static_cast<float>(((maths::X87(a.x) * b.x) + (maths::X87(a.y) * b.y)) + (maths::X87(a.z) * b.z));
+    const auto side = static_cast<float>(((maths::X87(b.x) * cx) + (maths::X87(cy) * b.y)) + (maths::X87(cz) * b.z));
+    if (dot > 1.0F) {
+        dot = 1.0F;
+    } else if (dot < -1.0F) {
+        dot = -1.0F;
+    }
+    const auto angle = static_cast<float>(maths::x87fn::acos(maths::X87(dot)));
+    return side < 0.0F ? -angle : angle;
+}
 } // namespace
 
 maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
 {
+    if (differs(EngineDifference::kTurnAngleInPlace) && differs(EngineDifference::kTurnAngleSumsXyz)) {
+        return turn_around_axis_in_place_xyz(a, b, axis);
+    }
     if (differs(EngineDifference::kTurnAngleInPlace)) {
         return turn_around_axis_in_place(a, b, axis);
     }
