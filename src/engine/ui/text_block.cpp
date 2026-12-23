@@ -47,6 +47,7 @@ constexpr uint32_t kShadowOffFlag = 0x95B5B9A0, kShadowRgba = 0x1E7BB1F5;
 constexpr uint32_t kRememberOverrideRgbaState = 0x0BF51A0C, kRestoreOverrideRgbaState = 0x61B7B58B;
 constexpr uint32_t kOverrideEncodedRgba = 0xB7686F92, kDontOverrideEncodedRgba = 0xD25BC6CD;
 constexpr uint32_t kPlainShadow = 0xE003EC73; // plain_shadow (NOT ORIGINAL - round FONT2)
+constexpr uint32_t kSoftLineEnds = 0x9A6E7DC4; // soft_line_ends (NOT ORIGINAL - round T3TUT2)
 constexpr uint32_t kOverrideEncodedAlpha = 0x1A226DCD, kDontOverrideEncodedAlpha = 0xE1931201;
 
 constexpr int kLineBuffers = 30; // lines while they are made
@@ -165,7 +166,20 @@ void ParagraphWidget::add_words(const char* text)
         float width = measured.width;
         width = static_cast<float>(static_cast<double>(width) * internal_scale_);
         const bool full = line_width_ > 0.0F && static_cast<double>(width) + line_width_ > span();
-        if (full || previous == 1 || std::strlen(word.data()) + static_cast<size_t>(line_length_) >= kLineChars) {
+        bool new_line = full || previous == 1;
+        if (soft_line_ends_) {
+            // NOT ORIGINAL (round T3TUT2) - THPS3's text box (THPS3.exe 0x004C8270): a line end ("|" there, "\n" here)
+            // is only a place a line may end, and a line only ends at one - once the line has run past the width. Both
+            // are remembered until the line ends: a word that runs past the width after a line end, or the first word
+            // after a line end once one has run past it, starts the next line. No other word wraps.
+            soft_overflow_ = soft_overflow_ || static_cast<double>(width) + line_width_ > span();
+            soft_mark_ = soft_mark_ || previous == 1;
+            new_line = soft_overflow_ && soft_mark_;
+            if (new_line) {
+                soft_overflow_ = soft_mark_ = false;
+            }
+        }
+        if (new_line || std::strlen(word.data()) + static_cast<size_t>(line_length_) >= kLineChars) {
             // (the byte before the line: with an empty line, the end of the line before it - and before the first
             // line, the byte before the block, which the original read and maybe wrote; here nothing)
             const std::span<char> block = line_block(lines_);
@@ -219,6 +233,7 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
     num_lines_ = 0;
     line_ = 0;
     line_width_ = 0.0F;
+    soft_overflow_ = soft_mark_ = false; // (NOT ORIGINAL - round T3TUT2: add_words)
     if (may_grow_) {
         set_level_y(0.0F);
         line_capacity_ = 0;
@@ -436,6 +451,9 @@ void ParagraphWidget::change_traits(Struct* params)
     inner_align_v_ = align.y;
     if (params->has_bare_flag(kMayGrow)) {
         may_grow_ = true;
+    }
+    if (params->has_bare_flag(kSoftLineEnds)) { // (NOT ORIGINAL - round T3TUT2: add_words)
+        soft_line_ends_ = true;
     }
     std::array<const char*, kMaxTexts> texts{};
     script::Array* array = nullptr;

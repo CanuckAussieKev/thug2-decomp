@@ -38,7 +38,8 @@ public:
     // 0x004AF6C0: the font (by checksum) and how many lines fit the height.
     void change_typeface(uint32_t font);
     // 0x004AF720: `text`'s words added to the lines, a new line when a word doesn't fit the width (or after a
-    // line end, or at 0x60 characters); the lines wrap round at the most that fit.
+    // line end, or at 0x60 characters); the lines wrap round at the most that fit. NOT ORIGINAL (round T3TUT2): with
+    // soft_line_ends (a bare flag of change_traits) a line ends only at a line end once it has run past the width.
     void add_words(const char* text);
     // 0x004B0CD0: the lines made again from `texts` (run together): the old line elements destroyed, a text
     // element per line (the last ones that fit; with allow_expansion the block grows to fit them all).
@@ -77,6 +78,11 @@ private:
     bool remembered_override_{false};     // +0x1C1
     bool override_alpha_{};               // +0x1C2
     bool plain_shadow_{false};            // NOT ORIGINAL (round FONT2): plain_shadow, given to the lines (text_element.h)
+    // NOT ORIGINAL (round T3TUT2): soft_line_ends - a line ends only at a line end, once it has run past the width
+    // (THPS3's text box: add_words); the two conditions met so far on the line being filled
+    bool soft_line_ends_{false};
+    bool soft_overflow_{false};
+    bool soft_mark_{false};
 };
 
 } // namespace frontend

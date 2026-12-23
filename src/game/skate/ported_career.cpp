@@ -1795,8 +1795,16 @@ Thug2ProfileInPlace::~Thug2ProfileInPlace()
 
 void thug2_save_loading() { end_active(); }
 
+// (round T3TUT2: flags changed from outside a career - cfunc_set_flag's comment)
+namespace {
+std::map<uint32_t, script::StructPtr>& outside_flags();
+} // namespace
+void flush_outside_flags(uint32_t career);
+void flush_all_outside_flags();
+
 void game_quitting()
 {
+    flush_all_outside_flags(); // (round T3TUT2)
     if (state().career != 0U) {
         write_file();
     }
@@ -2490,6 +2498,7 @@ void game_mode_changed(bool ported)
 void level_cleanup()
 {
     story::level_leaving(); // (round T1STORY: the chapter status the level's scripts changed, before its .qb goes)
+    flush_all_outside_flags(); // (round T3TUT2)
     if (state().career != 0U && !state().skater_only && !mode_is_ported()) {
         end_active();
     }
@@ -2508,9 +2517,23 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     }
     end_active();
     take(&s.thug2);
+    flush_outside_flags(career); // (round T3TUT2: what its game's levels changed outside it, into its file first)
     s.career = career;
     SavedSkaters saved;
     Progress progress = read_file(career, s.flags.get(), &saved);
+    if (const auto held = outside_flags().find(career); held != outside_flags().end()) {
+        // (round T3TUT2: no file yet - a new career begins with the flags set outside it)
+        if (saved.version == 0 && held->second) {
+            for (script::Component* one = held->second->step_to_entry(nullptr); one;
+                 one = held->second->step_to_entry(one)) {
+                int value = 0;
+                if (held->second->fetch_int_value(one->name, &value, 0) && value != 0) {
+                    s.flags->put_int(checksums::Name{one->name}, 1);
+                }
+            }
+        }
+        outside_flags().erase(held);
+    }
     if (s.kept_for == career) {
         // (round T1FLAGS3: a new career - its file removed by cfunc_reset - starts with the flags its game keeps)
         if (saved.version == 0) {
@@ -2671,8 +2694,120 @@ void open_flag(uint32_t flag)
     }
 }
 
+namespace {
+script::StructPtr quiet_file(uint32_t career, int* version);
+
+// NOT ORIGINAL (round T3TUT2) - a career's flags from outside its own game: `career=<id>` on the flag commands names the
+// career whose flags they are while it isn't the active one - its game's levels in free skate. A source game kept its
+// global and level flags in the current skater's career whatever the mode: THPS3.exe's SetFlag (0x00420BF0), GetFlag
+// (0x00420D30) and SetGlobalFlag (0x00420FA0) all take the skater's Career (0x00438B10) - the tutorials' "has seen the
+// tutorials" read and set in free skate, the career's levels' own flags. Here those are the career's flags: a change is
+// held per career (name -> 1 set, 0 cleared) and written into its file when the level ends (flush_outside_flags) - its
+// file read for any flag not changed; a career with no file yet begins with the ones set.
+std::map<uint32_t, script::StructPtr>& outside_flags()
+{
+    static core::NoDestroy<std::map<uint32_t, script::StructPtr>> held;
+    return held.get();
+}
+
+// The career named by `career=` when it isn't the active one (0: none named, or it is the active career - whose own
+// flags the commands change as before).
+uint32_t outside_career(script::Struct* params)
+{
+    const uint32_t career = career_param(params);
+    return career != 0U && career != state().career ? career : 0U;
+}
+
+void put_outside_flag(uint32_t career, uint32_t name, bool on)
+{
+    script::StructPtr& held = outside_flags()[career];
+    if (!held) {
+        held = script::make_struct();
+    }
+    int was = -1;
+    if (!held->fetch_int_value(name, &was, 0) || was != (on ? 1 : 0)) {
+        get_log("ported career %08x: flag %08x %s from outside its career (held for its file)", career, name,
+                on ? "set" : "cleared");
+    }
+    held->put_int(checksums::Name{name}, on ? 1 : 0);
+}
+
+bool outside_flag(uint32_t career, uint32_t name)
+{
+    const auto found = outside_flags().find(career);
+    int value = 0;
+    if (found != outside_flags().end() && found->second && found->second->fetch_int_value(name, &value, 0)) {
+        return value != 0;
+    }
+    return saved_flag(career, name, false);
+}
+} // namespace
+
+// (round T3TUT2) The flags changed from outside career `career` written into its file (none: kept until it has one -
+// cfunc_begin begins a new career with them). Quietly unless something was written.
+void flush_outside_flags(uint32_t career)
+{
+    const auto found = outside_flags().find(career);
+    if (found == outside_flags().end() || !found->second) {
+        return;
+    }
+    int version = 0;
+    const script::StructPtr file = quiet_file(career, &version);
+    if (file == nullptr) {
+        return;
+    }
+    script::Struct* flags = nullptr;
+    const script::StructPtr made = script::make_struct();
+    const bool fresh = !file->read_sub_struct(kFlags, &flags, 0) || flags == nullptr;
+    if (fresh) {
+        flags = made.get();
+    }
+    int count = 0;
+    for (script::Component* one = found->second->step_to_entry(nullptr); one; one = found->second->step_to_entry(one)) {
+        int value = 0;
+        found->second->fetch_int_value(one->name, &value, 0);
+        if (value != 0) {
+            flags->put_int(checksums::Name{one->name}, 1);
+        } else {
+            flags->erase_module(one->name);
+        }
+        ++count;
+    }
+    if (fresh) {
+        file->put_sub_struct(kFlags, flags);
+    }
+    std::vector<uint8_t> bytes(kFileBytes);
+    const uint32_t size = script::emit_into_buffer(file.get(), bytes.data(), kFileBytes, false, nullptr);
+    const fs::Written written =
+        size == 0U ? fs::Written{}
+                   : fs::write_text(file_of(career), std::string_view(reinterpret_cast<const char*>(bytes.data()), size));
+    get_log("ported career %08x: %d flags changed outside the career %s its file", career, count,
+            written.written && written.closed ? "written into" : "NOT written into");
+    outside_flags().erase(found);
+}
+
+void flush_all_outside_flags()
+{
+    std::vector<uint32_t> careers;
+    for (const auto& [career, held] : outside_flags()) {
+        careers.push_back(career);
+    }
+    for (const uint32_t career : careers) {
+        flush_outside_flags(career);
+    }
+}
+
 bool cfunc_set_flag(script::Struct* params, script::Context /*context*/)
 {
+    if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
+        uint32_t raw = 0;
+        params->read_hash_value(kFlag, &raw, 0);
+        if (raw == 0U) {
+            return false;
+        }
+        put_outside_flag(career, bit_flag(career, raw), true);
+        return true;
+    }
     const uint32_t flag = flag_param(params);
     if (state().career == 0U || flag == 0U) {
         return false;
@@ -2702,6 +2837,15 @@ void put_flag(uint32_t flag, bool on)
 
 bool cfunc_unset_flag(script::Struct* params, script::Context /*context*/)
 {
+    if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
+        uint32_t raw = 0;
+        params->read_hash_value(kFlag, &raw, 0);
+        if (raw == 0U) {
+            return false;
+        }
+        put_outside_flag(career, bit_flag(career, raw), false);
+        return true;
+    }
     const uint32_t flag = flag_param(params);
     if (state().career == 0U || flag == 0U) {
         return false;
@@ -2713,6 +2857,11 @@ bool cfunc_unset_flag(script::Struct* params, script::Context /*context*/)
 
 bool cfunc_get_flag(script::Struct* params, script::Context /*context*/)
 {
+    if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
+        uint32_t raw = 0;
+        params->read_hash_value(kFlag, &raw, 0);
+        return raw != 0U && outside_flag(career, bit_flag(career, raw));
+    }
     const uint32_t flag = flag_param(params);
     int value = 0;
     return state().career != 0U && flag != 0U && state().flags->fetch_int_value(flag, &value, 0) && value != 0;
@@ -2729,7 +2878,9 @@ constexpr int kLevelFlagBits = 256;
 bool level_flag_param(script::Struct* params, uint32_t* name)
 {
     int flag = 0;
-    if (state().career == 0U || !params->fetch_int_value(kFlag, &flag, 0) || flag < 0 || flag >= kLevelFlagBits) {
+    // (round T3TUT2: with career=<id> another career's - outside_career - without the active one)
+    if ((state().career == 0U && outside_career(params) == 0U) || !params->fetch_int_value(kFlag, &flag, 0) ||
+        flag < 0 || flag >= kLevelFlagBits) {
         return false;
     }
     int level = -1;
@@ -2747,6 +2898,10 @@ bool cfunc_set_level_flag(script::Struct* params, script::Context /*context*/)
     if (!level_flag_param(params, &name)) {
         return false;
     }
+    if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
+        put_outside_flag(career, name, true);
+        return true;
+    }
     int was = 0;
     if (!state().flags->fetch_int_value(name, &was, 0) || was == 0) {
         get_log("ported career %08x: level flag %08x set", state().career, name);
@@ -2761,6 +2916,10 @@ bool cfunc_unset_level_flag(script::Struct* params, script::Context /*context*/)
     if (!level_flag_param(params, &name)) {
         return false;
     }
+    if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
+        put_outside_flag(career, name, false);
+        return true;
+    }
     state().flags->erase_module(name);
     return true;
 }
@@ -2769,7 +2928,13 @@ bool cfunc_get_level_flag(script::Struct* params, script::Context /*context*/)
 {
     uint32_t name = 0;
     int value = 0;
-    return level_flag_param(params, &name) && state().flags->fetch_int_value(name, &value, 0) && value != 0;
+    if (!level_flag_param(params, &name)) {
+        return false;
+    }
+    if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
+        return outside_flag(career, name);
+    }
+    return state().flags->fetch_int_value(name, &value, 0) && value != 0;
 }
 
 // --- (round REACH-T3GOALS, port decision D-146) THPS3's career goal commands (ported_career.h) -------------------------
