@@ -8701,7 +8701,7 @@ scene file). Round SKIN kept such a surface by chance - a pixel in ten showed th
   pass 1.75 / 5.42, all passes 39.3 with round RR1 / 41.8 now / 42.1 before RR1 - 0.3 ms of the saving left. Training
   at noon (2240 x 1260): the pass 1.37 / 2.03, all passes 23.0 / 23.6 / 26.1 - 2.5 ms of 3.1 kept. The parts under a
   half belong in the front layer (`vulkan_front_layer.h`, as glass is: light made once a pixel and denoised, nothing
-  traced by the fragment) - the next round's work, not done here.
+  traced by the fragment) - the next round's work, not done here (round RR3 measured it: dearer at the hall - below).
 - **Russian roulette on the small shares - tried, off** (`rt dev coverage_roulette 1`, `kCoverageRouletteShare`): a
   share of the pixel under a quarter traced with the probability share / 0.25 and weighted by the inverse. 0.56 ms of
   the hall's shading pass and no more grain on the lobby floor (0.202 against 0.200), but that floor 1.1 of 255 dimmer
@@ -8718,3 +8718,55 @@ scene file). Round SKIN kept such a surface by chance - a pixel in ten showed th
   kept part beside it and by its own rays (0.1998 against 0.1995 - that rule 4 takes hold is not seen by a check). `thug2_rt_scene_check` - one threshold at every pixel
   of every frame, `kCoverageWhole`'s bounds, the comparison rule's statistics.
 - `tools/game/coverage_census.ts` counts the class over level files: 79 524 meshes in 109 of the 117 scenes counted.
+
+### What the minor share's rays cost, and what does not make them cheaper (round RR3)
+
+Round RR3 looked for round RR1's saving again with round RR2's picture. It found none that keeps the picture: **the
+source is as round RR2 left it.** What was measured and tried, so that the next attempt starts further on (the three
+experiments are one patch in the round's record, not in the tree):
+
+- **Where the time goes** (Slam City Jam's hall, 2048 x 1152, DLAA + Ray Reconstruction, the shading pass - view order
+  392 - with single parts switched off by a uniform, so whole draws leave them out): 1.1 ms with round SKIN's rule,
+  6.1 - 6.4 with round RR2's. The second emission's draw itself costs nothing (1.04 with none of its rays). The ray
+  behind a kept surface: finding the surface behind 0.7 - 1.1, its light 0.9 - 1.5. The parts a half or under: their
+  bounce 1.3 (0.4 of it lighting the bounce's hit where the radiance cache has no trusted cell; the cache read at the
+  fragment itself saves 0.55), the lamps 0.5 - the loop over eight candidates, not the ray -, the sky 0.26, the key
+  light 0.15, each ray's trace about 0.15. No single piece is large.
+- **A fragment shader's time does not follow the number of rays it traces.** One pixel of each 2 x 2 quad tracing
+  everything saved 15 % of the rays' time, not 75 % (5.30 ms against 6.06); each pixel tracing one of the quad's rays,
+  in code blocks of their own, saved nothing on the parts a half or under (3.52 against 3.54). By inference the device
+  shades fragments in groups that run every block any of them enters, so only fewer shaded fragments, fewer distinct
+  blocks or a dense pass at a lower resolution cut time - no thinning inside a quad, a tile or by chance (round RR2's
+  roulette: 0.56 ms for the same reason).
+- **Tried: the quad's pixels share the rays** (pixel quad message passing - Penner, GPU Pro 2: each pixel traces one of
+  the quad's light rays at one shared trace site, the lamps' eight candidates shared out among the four, the four take
+  the sum through the screen derivatives; only where Ray Reconstruction denoises the view). The same mean light (a
+  check: behind a pane under a lamp 0.5633 against 0.5632, on a pane 0.3138 against 0.3142). All passes, interleaved,
+  old (our denoiser in front, round SKIN's rule) / round RR1 / every pixel its own / the quad: the hall at 2560 x 1440
+  52.72 / 48.38 / 53.79 / 52.93 ms, Barcelona's harbour at night at 2048 x 1152 41.94 / 39.19 / 42.13 / 41.58,
+  Training at 2560 x 1440 34.31 / 30.33 / 30.98 / 30.86. **It fails the picture**: a quad's one sample that happens
+  to be a rare bright one is a bright 2 x 2 block, and Ray Reconstruction, which takes a single bright pixel out,
+  keeps a block. Slam City Jam's lobby floor in motion: 15 such pixels a frame in a 384 x 288 crop with the sky's ray
+  shared (the sky reaches the room behind the floor through a few openings only), none with it left out or every
+  pixel's own. Barcelona's pavement at night: 45 - 91 a frame against round RR2's 3 - 5, 13 with the lamps' shared
+  sample left out. With the sky's and the lamps' samples every pixel's own nothing is left of the saving; and "every
+  pixel its own" above is three separate light estimates at the hit, which is about 0.9 ms dearer at the hall than
+  round RR2's one sample of the whole list - against that the quad gains 0.1 - 0.5 ms.
+- **Tried: the parts a half or under in the front layer** (`surface_light_front_prepass` drawing them, their
+  fragments reading layer 1). The picture is exactly a see-through pane's (a check: 0.1331 = 0.1331). At the hall the
+  shading pass falls only from 6.06 to 5.27 ms - the panes behind the nearest one still trace, and their groups pay for
+  the whole chain - while layer 1's passes, idle in that view before, add 1.74: all passes 1.33 ms slower.
+- **Checked: the hall's alpha is the level's own.** Its floor is vertex alpha 0.85 - 1.0 over a dark box, the boards'
+  glass a texture alpha gradient with a second sheet behind it, the press box's panes glass at 0.28 in front of sign
+  sheets: read as the materials say.
+- **Not cured: FSR's single bright pixels** (round RR2's named flaw). Three separate light estimates at the hit leave
+  as many as one sample of the list does (the lobby's floors, moving: 36 - 57 a frame either way; still 6 - 9).
+- **What would cut it (not done)**: the minor share's light out of the fragment shaders - a dense pass of its own at
+  a lower resolution with a history, so its samples are averaged before Ray Reconstruction sees them and a shared
+  sample is never a block; and for the lamps the pixel's ReSTIR DI reservoir as the candidate in place of eight fresh
+  ones.
+- **The code as it stands, timed** (round RR2's, all passes, interleaved in one session a place, no other program on
+  the device; old / round RR1 / now): the hall at 2560 x 1440 52.45 / 48.17 / 53.05 ms - the shading pass 1.23 / 1.32 /
+  7.40 -, Barcelona's harbour at night at 2048 x 1152 42.05 / 39.27 / 41.93 (1.73 / 1.78 / 5.50), Training at
+  2560 x 1440 34.03 / 30.08 / 30.71 (1.59 / 1.67 / 2.37). So the rule costs 4.9 ms at the hall, 2.7 at the harbour and
+  0.6 at Training, and the hall is 0.6 ms slower than before round RR1.
