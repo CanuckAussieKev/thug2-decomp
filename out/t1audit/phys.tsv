@@ -1,0 +1,865 @@
+004f8420	adjust_physics.cpp	95	UNMATCHED
+004f80e0	adjust_physics_component.cpp	51	UNMATCHED
+004f8040	adjust_physics_component.cpp	57	UNMATCHED
+004f8080	adjust_physics_component.cpp	60	0055b3a0	SAME	1.000	24	24	strict	calls=	feat=
+004f8c40	adjust_physics_component.cpp	70	UNMATCHED
+004f8aa0	adjust_physics_component.cpp	97	UNMATCHED
+004f82f0	adjust_physics_component.cpp	129	UNMATCHED
+004f9170	balance_trick.cpp	74	UNMATCHED
+004f8cd0	balance_trick.cpp	77	UNMATCHED
+004f8f80	balance_trick.cpp	83	0055beb0	DIFF	0.841	32	37	tokenseq	calls=	feat=
+004f8cf0	balance_trick.cpp	90	0055bc80	DIFF	0.862	30	35	callsb00	calls:5>5	feat=
+004f9040	balance_trick.cpp	94	0055bf80	SAME	1.000	20	20	strict	calls=	feat=
+004f9080	balance_trick.cpp	103	0055bfc0	DIFF	0.875	8	8	order0	calls=	t0x7149b753:1>0 t0x72ad7b23:0>1
+004f8d70	balance_trick.cpp	109	UNMATCHED
+004f8d80	balance_trick.cpp	115	0055bd10	SAME	1.000	11	11	callsb00	calls=	feat=
+004f8db0	balance_trick.cpp	124	0055bd40	SAME	1.000	11	11	callsb01	calls=	feat=
+004f8de0	balance_trick.cpp	133	0055bd70	SAME-code-calls-differ	1.000	15	15	callsb00	calls:4>4	feat=
+004f8ee0	balance_trick.cpp	144	0055be70	SAME	1.000	15	15	order0	calls=	feat=
+004f8e20	balance_trick.cpp	194	0055bdb0	SAME	1.000	49	49	strict	calls=	feat=
+004f8f20	balance_trick.cpp	207	UNMATCHED
+004f90a0	balance_trick.cpp	214	0055bfe0	DIFF	0.985	66	66	tokens	calls=	feat=
+004f91d0	balance_trick.cpp	243	0055c110	SAME	1.000	15	15	strict	calls=	feat=
+004f9370	balance_trick.cpp	253	UNMATCHED
+004f9200	balance_trick.cpp	263	UNMATCHED
+004f9420	balance_trick.cpp	311	UNMATCHED
+0051f4c0	controls.cpp	69	00452220	LOOSE	1.000	56	56	loose	calls=	feat=
+00527510	controls.cpp	90	00463740	DIFF	0.542	62	56	order0	calls:2>1	t0x3f800000:1>0
+00527600	controls.cpp	105	00463810	DIFF	0.517	78	73	tokens	calls=	feat=
+00508780	core_collision.cpp	92	005666a0	DIFF	0.562	593	635	seed	calls:41>50	add:25>21 cmp:14>13 div:2>1 k0.05000000074505806:1>2 mul:25>16 sqrt:1>0 t0x23410c14:1>2 t0x3d4ccccd:1>0 t0x40000000:1>0 t0xd478c96d:1>0
+0050a2c0	core_collision.cpp	305	005693c0	DIFF	0.519	303	318	order0	calls:22>24	add:13>11 k0.20000000298023224:0>2 k10:0>1 mul:18>15 sqrt:1>0 sub:6>2 t0x3e4ccccd:2>0 t0x41200000:1>0
+0050c930	core_collision.cpp	410	0056ba10	DIFF	0.368	69	56	order0	calls:5>4	k-1:0>2 t0x3f800000:1>0 t0xbf800000:2>0
+0050a770	core_grind.cpp	530	00569840	DIFF	0.484	1630	1534	order0	calls:114>100	FCOS:2>0 FSIN:4>0 add:60>52 cmp:26>24 div:3>2 ild:1>0 k-1:0>1 k0.009999999776482582:2>1 k1000:1>0 k2:0>1 k36:3>2 mul:69>66 t0x3f800000:11>0 t0x86186187:1>0 t0xa477668:1>0 t0xbf800000:1>0 t0xc472ecc5:0>2 t0xcc5f87aa:3>2 t0xcccccccd:0>1 t0xda82d6d6:1>0
+00500020	core_grind.cpp	593	0055ff50	DIFF	0.510	208	235	tokenseq	calls:19>15	add:0>2 mul:0>3 sqrt:0>1 sub:0>15
+0050dae0	core_grind.cpp	599	0056cb20	DIFF	0.645	232	227	order0	calls:22>22	FCOS:1>0 t0x3f800000:4>0
+0050ee70	core_ground.cpp	69	0056df80	DIFF	0.537	658	643	order0	calls:47>46	add:24>22 cmp:6>4 div:2>1 k200:4>5 k360:1>0 k36:4>5 k57.2957763671875:1>0 mul:44>37 sqrt:4>3 sub:10>9 t0x00583fb5:0>2 t0x005bfa8c:2>0 t0x3f800000:3>0
+00518ee0	core_jump.cpp	78	00578810	DIFF	0.706	8	9	callsa1	calls=	feat=
+005092e0	core_jump.cpp	89	00567140	DIFF	0.542	119	121	callsb00	calls:8>9	t0xc472ecc5:0>1
+00509450	core_jump.cpp	142	00560410	DIFF	0.567	337	330	tokens	calls:25>27	add:16>14 ild:2>1 k12:4>1 mul:19>16 sqrt:3>2 sub:2>4
+00509920	core_jump.cpp	274	005672d0	DIFF	0.931	30	28	tokenseq	calls=	feat=
+00509990	core_jump.cpp	290	00567330	DIFF	0.713	45	42	tokenseq	calls:6>6	feat=
+00509050	core_jump.cpp	313	UNMATCHED
+00509a40	core_jump.cpp	353	UNMATCHED
+00509a60	core_jump.cpp	360	UNMATCHED
+00509a70	core_jump.cpp	367	UNMATCHED
+00509a80	core_jump.cpp	374	UNMATCHED
+00509b70	core_jump.cpp	406	UNMATCHED
+00509b90	core_jump.cpp	413	UNMATCHED
+00509bb0	core_jump.cpp	421	UNMATCHED
+004fbe80	core_member_functions.cpp	312	UNMATCHED
+004fbea0	core_member_functions.cpp	318	UNMATCHED
+004fbf40	core_member_functions.cpp	334	UNMATCHED
+004fbf50	core_member_functions.cpp	340	UNMATCHED
+004fbf60	core_member_functions.cpp	346	UNMATCHED
+004fbf70	core_member_functions.cpp	352	UNMATCHED
+004fbf80	core_member_functions.cpp	358	UNMATCHED
+004fbf90	core_member_functions.cpp	364	UNMATCHED
+004fbfa0	core_member_functions.cpp	370	UNMATCHED
+004fbfb0	core_member_functions.cpp	375	UNMATCHED
+004fbfc0	core_member_functions.cpp	381	UNMATCHED
+004fbfd0	core_member_functions.cpp	387	UNMATCHED
+004fc000	core_member_functions.cpp	392	UNMATCHED
+004fc010	core_member_functions.cpp	398	UNMATCHED
+004fc020	core_member_functions.cpp	404	UNMATCHED
+004fc030	core_member_functions.cpp	410	UNMATCHED
+004fc080	core_member_functions.cpp	415	UNMATCHED
+004fc090	core_member_functions.cpp	420	UNMATCHED
+004fc0a0	core_member_functions.cpp	425	UNMATCHED
+004fc0b0	core_member_functions.cpp	430	UNMATCHED
+004fc0c0	core_member_functions.cpp	436	UNMATCHED
+004fc0d0	core_member_functions.cpp	442	UNMATCHED
+004fc0e0	core_member_functions.cpp	448	UNMATCHED
+004fc0f0	core_member_functions.cpp	454	UNMATCHED
+004fc100	core_member_functions.cpp	460	UNMATCHED
+004fc1a0	core_member_functions.cpp	466	UNMATCHED
+004fc1b0	core_member_functions.cpp	472	UNMATCHED
+004fc1c0	core_member_functions.cpp	478	UNMATCHED
+004fc1d0	core_member_functions.cpp	483	UNMATCHED
+004fc1e0	core_member_functions.cpp	489	UNMATCHED
+004fc1f0	core_member_functions.cpp	495	UNMATCHED
+004fc200	core_member_functions.cpp	501	UNMATCHED
+004fc210	core_member_functions.cpp	506	UNMATCHED
+004fc230	core_member_functions.cpp	512	UNMATCHED
+004fc240	core_member_functions.cpp	518	UNMATCHED
+004fc250	core_member_functions.cpp	524	UNMATCHED
+004fc260	core_member_functions.cpp	530	UNMATCHED
+004fc270	core_member_functions.cpp	536	UNMATCHED
+004fc280	core_member_functions.cpp	541	UNMATCHED
+004fc290	core_member_functions.cpp	546	UNMATCHED
+004fc2a0	core_member_functions.cpp	552	UNMATCHED
+004fc2b0	core_member_functions.cpp	558	UNMATCHED
+004fc2c0	core_member_functions.cpp	564	UNMATCHED
+004fc2d0	core_member_functions.cpp	569	UNMATCHED
+004fc2e0	core_member_functions.cpp	575	UNMATCHED
+004fc2f0	core_member_functions.cpp	581	UNMATCHED
+004fc300	core_member_functions.cpp	587	UNMATCHED
+004fc310	core_member_functions.cpp	592	UNMATCHED
+004fc320	core_member_functions.cpp	598	UNMATCHED
+004fc330	core_member_functions.cpp	604	UNMATCHED
+004fc9b0	core_member_functions.cpp	609	UNMATCHED
+004fc780	core_member_functions.cpp	617	UNMATCHED
+004fc7a0	core_member_functions.cpp	622	UNMATCHED
+004fc7e0	core_member_functions.cpp	631	UNMATCHED
+004fc800	core_member_functions.cpp	636	UNMATCHED
+004fc820	core_member_functions.cpp	641	UNMATCHED
+004fc840	core_member_functions.cpp	646	UNMATCHED
+004fcf90	core_member_functions.cpp	652	UNMATCHED
+004fcfc0	core_member_functions.cpp	659	UNMATCHED
+004fcff0	core_member_functions.cpp	665	UNMATCHED
+004fd020	core_member_functions.cpp	671	UNMATCHED
+004fd1c0	core_member_functions.cpp	676	UNMATCHED
+004fd530	core_member_functions.cpp	681	UNMATCHED
+004fd630	core_member_functions.cpp	687	UNMATCHED
+004fbfe0	core_member_functions.cpp	696	UNMATCHED
+004fc040	core_member_functions.cpp	702	UNMATCHED
+004fc060	core_member_functions.cpp	708	UNMATCHED
+004fc180	core_member_functions.cpp	714	UNMATCHED
+004fc110	core_member_functions.cpp	720	UNMATCHED
+004fc340	core_member_functions.cpp	734	UNMATCHED
+004fc880	core_member_functions.cpp	745	UNMATCHED
+004fc8e0	core_member_functions.cpp	751	UNMATCHED
+004fc940	core_member_functions.cpp	757	UNMATCHED
+004fc9c0	core_member_functions.cpp	766	UNMATCHED
+004fc9f0	core_member_functions.cpp	774	UNMATCHED
+004fd040	core_member_functions.cpp	815	UNMATCHED
+004fd0d0	core_member_functions.cpp	826	UNMATCHED
+004fd140	core_member_functions.cpp	838	UNMATCHED
+004fd1e0	core_member_functions.cpp	856	UNMATCHED
+004fd360	core_member_functions.cpp	895	UNMATCHED
+004fd4a0	core_member_functions.cpp	933	UNMATCHED
+004fd580	core_member_functions.cpp	954	UNMATCHED
+004fd5e0	core_member_functions.cpp	962	UNMATCHED
+004fd610	core_member_functions.cpp	969	UNMATCHED
+004fdc30	core_member_functions.cpp	975	UNMATCHED
+004fdc50	core_member_functions.cpp	981	UNMATCHED
+004fdc70	core_member_functions.cpp	987	UNMATCHED
+004fd660	core_member_functions.cpp	996	UNMATCHED
+004fd840	core_member_functions.cpp	1006	UNMATCHED
+004fda80	core_member_functions.cpp	1022	UNMATCHED
+004fdc90	core_member_functions.cpp	1034	UNMATCHED
+004fdcc0	core_member_functions.cpp	1043	UNMATCHED
+004fdcf0	core_member_functions.cpp	1053	UNMATCHED
+004fdd20	core_member_functions.cpp	1063	UNMATCHED
+00580400	core_physics.cpp	75	00516110	DIFF	0.926	27	27	callsa0	calls:3>3	t0x8cbc89dd:0>1
+004fcba0	core_physics.cpp	132	UNMATCHED
+004fce90	core_physics.cpp	254	UNMATCHED
+00509bd0	core_physics.cpp	282	00568c80	DIFF	0.468	475	495	order0	calls:30>36	FCOS:1>0 FPTAN:1>0 cmp:11>9 k-1:1>0 k-200:4>1 k0.01745329238474369:1>2 mul:25>26 t0x6bb5b751:1>2 t0xbf800000:1>0
+0050ca00	core_physics.cpp	692	0056bad0	DIFF	0.576	1131	1095	order0	calls:85>81	FABS:1>0 k-23:4>1 k0.10000000149011612:1>2 k10:1>2 k30:8>1 k3:2>1 t0x3dcccccd:1>0 t0x3f800000:1>0 t0x41200000:1>0 t0x6bb5b751:1>2
+00502240	core_physics_acid_drop.cpp	119	00561b80	DIFF	0.475	844	963	callsa0	calls:37>40	FCHS:4>3 add:40>39 cmp:24>22 div:9>8 k0.000009999999747378752:1>0 k0.009999999776482582:2>3 k0.5:4>3 k12:4>1 k200:0>1 k500:0>1 mul:57>58 sqrt:5>4 sub:12>11 t0x3727c5ac:1>0 t0x3c23d70a:1>0 t0x43480000:1>0 t0x43fa0000:1>0
+00502f20	core_physics_acid_drop.cpp	352	005629e0	DIFF	0.482	416	423	order0	calls:26>27	FCHS:4>3 add:9>5 cmp:4>2 div:5>3 k-1:8>1 mul:35>28 sqrt:3>1 sub:8>7 t0x00583fb5:0>1 t0x005bfa8c:1>0 t0x3727c5ac:1>0 t0x3f800000:2>0
+004fee10	core_physics_acid_drop.cpp	478	0055df90	DIFF	0.535	235	270	order0	calls:16>14	add:16>15 k10:4>2 k400:1>0 k500:5>2 t0x41200000:1>0
+00505f70	core_physics_acid_drop.cpp	551	005643e0	DIFF	0.462	788	863	order0	calls:36>40	add:28>26 cmp:12>9 div:5>3 k-1:1>2 k0.10000000149011612:1>2 k0.5:4>2 k1.5707963705062866:0>1 mul:40>35 sqrt:5>3 sub:13>16 t0x005bfa8c:1>0 t0x3727c5ac:1>0 t0x3dcccccd:1>0 t0x3f000000:1>0 t0x3f800000:3>0 t0x3fc90fdb:1>0 t0xbf800000:2>0
+0057cb60	core_physics_feelers.cpp	96	00512de0	DIFF	0.400	33	32	callsa1	calls=	feat=
+005003a0	core_physics_feelers.cpp	107	005602f0	DIFF	0.739	85	91	callsa0	calls:4>5	FSIN:1>0
+00500020	core_physics_feelers.cpp	146	0055ff50	DIFF	0.510	208	235	tokenseq	calls:19>15	add:0>2 mul:0>3 sqrt:0>1 sub:0>15
+005012b0	core_physics_feelers.cpp	218	UNMATCHED
+00500f10	core_physics_feelers.cpp	253	UNMATCHED
+005013e0	core_physics_feelers.cpp	319	UNMATCHED
+005014e0	core_physics_feelers.cpp	337	UNMATCHED
+00501600	core_physics_feelers.cpp	375	UNMATCHED
+005009c0	core_physics_feelers.cpp	429	UNMATCHED
+00501c90	core_physics_feelers.cpp	462	00560fc0	DIFF	0.569	73	71	order0	calls=	feat=
+005055b0	core_physics_feelers.cpp	489	00563bf0	DIFF	0.477	299	359	callsb00	calls:12>11	cmp:4>6 k-1:0>1 t0x3f800000:3>0
+005054a0	core_physics_feelers.cpp	565	0043f990	DIFF	0.207	86	78	tokenseq	calls:9>4	cmp:1>0 k6.742218756026319e+22:0>1 k8.490271213559061e-39:0>1 k9.040479845188486e-39:0>1
+004fe1f0	core_physics_ground.cpp	61	0055d100	DIFF	0.429	74	94	callsa0	calls=	t0x3f800000:1>0
+004fe320	core_physics_ground.cpp	155	0055d250	DIFF	0.393	81	92	seed	calls:0>2	feat=
+004fe420	core_physics_ground.cpp	185	0055d380	DIFF	0.553	45	49	seed	calls:2>3	feat=
+004fe490	core_physics_ground.cpp	195	0055d410	DIFF	0.254	56	70	tokens	calls:1>3	cmp:1>2
+004fe530	core_physics_ground.cpp	214	0055d4f0	DIFF	0.374	99	99	tokens	calls:2>3	feat=
+004fe6a0	core_physics_ground.cpp	247	0055d650	DIFF	0.571	46	38	tokens	calls=	feat=
+004fe730	core_physics_ground.cpp	260	0055d860	DIFF	0.242	77	105	order0	calls:0>1	t0x3f800000:1>0
+004fe860	core_physics_ground.cpp	297	0055d9d0	DIFF	0.519	109	130	callsa2	calls=	k72:4>1 t0x3f800000:3>0
+004fea50	core_physics_ground.cpp	321	0055dbd0	DIFF	0.472	105	111	tokenseq	calls:6>6	feat=
+004feba0	core_physics_ground.cpp	353	0055dd20	DIFF	0.530	173	174	callsa1	calls:10>11	add:5>6 k6:0>1 mul:6>7 t0x40c00000:1>0
+004fc4a0	core_physics_life.cpp	77	0055c9d0	SAME	1.000	27	27	strict	calls=	feat=
+004fc3c0	core_physics_life.cpp	88	UNMATCHED
+004fc440	core_physics_life.cpp	99	00451fe0	DIFF	0.750	13	11	callsb00	calls=	feat=
+004fc470	core_physics_life.cpp	109	UNMATCHED
+004fc500	core_physics_life.cpp	116	0055ca30	DIFF	0.832	47	54	callsb00	calls:5>5	feat=
+004fc5c0	core_physics_life.cpp	121	UNMATCHED
+004fc690	core_physics_life.cpp	140	UNMATCHED
+004fdd50	core_physics_life.cpp	157	UNMATCHED
+004fde40	core_physics_life.cpp	179	0055cdb0	DIFF	0.884	45	41	callsa0	calls=	feat=
+004fded0	core_physics_life.cpp	198	0055ce30	DIFF	0.587	150	133	callsa0	calls:11>9	t0x3f800000:1>0
+004fe120	core_physics_life.cpp	243	0055d010	DIFF	0.710	51	56	callsa1	calls=	feat=
+004fe1d0	core_physics_life.cpp	255	0055d0e0	SAME	1.000	8	8	strict	calls=	feat=
+004fc370	core_physics_life.cpp	266	0055c980	DIFF	0.364	27	28	callsb00	calls=	feat=
+004fc400	core_physics_life.cpp	281	UNMATCHED
+004fc420	core_physics_life.cpp	284	UNMATCHED
+00487ad0	core_physics_moves.cpp	127	00475760	DIFF	0.550	16	24	order0	calls=	feat=
+004fee10	core_physics_moves.cpp	132	0055df90	DIFF	0.535	235	270	order0	calls:16>14	add:16>15 k10:4>2 k400:1>0 k500:5>2 t0x41200000:1>0
+004ff200	core_physics_moves.cpp	202	0055e3b0	DIFF	0.457	177	199	order0	calls:7>10	div:2>3 k-1:0>1 k100000002004087730000:0>1 mul:13>11 t0x3f800000:2>0 t0x60ad78ec:1>0 t0x99999999:0>2 t0xbf800000:1>0 t0xc0000000:1>0 t0xffffffc0:0>1 t0xfffffff8:1>0
+004ff470	core_physics_moves.cpp	261	0055e670	DIFF	0.594	86	52	callsa1	calls:9>8	cmp:2>0 mul:2>1 t0xbe33a41e:1>0
+004ff590	core_physics_moves.cpp	287	0055e910	DIFF	0.286	72	96	order0	calls:0>1	feat=
+004ff670	core_physics_moves.cpp	324	0055ea30	DIFF	0.643	206	217	callsa1	calls:27>28	FSIN:1>0 k2:0>1 t0x40000000:1>0
+004ff920	core_physics_moves.cpp	380	0055ee80	DIFF	0.482	151	98	order0	calls:13>9	t0x2fd8e618:1>0 t0x3a8d6ab2:1>0 t0x89b7dbe4:1>0 t0xa496aebd:1>0 t0xa84ef276:1>0 t0xac90769:1>0 t0xb1c84b5a:1>0 t0xc692e824:1>0 t0xef24413b:2>0 t0xeff59585:1>0
+004ffb10	core_physics_moves.cpp	449	0055efd0	DIFF	0.850	42	38	tokenseq	calls=	feat=
+004ffb90	core_physics_moves.cpp	466	UNMATCHED
+004ffdb0	core_physics_moves.cpp	524	0055fce0	DIFF	0.483	153	162	tokens	calls=	feat=
+0051ba70	core_physics_skitch.cpp	50	UNMATCHED
+00503ec0	core_physics_skitch.cpp	59	UNMATCHED
+00501db0	core_physics_skitch.cpp	111	005610e0	DIFF	0.527	289	318	callsa0	calls:22>24	k-1:0>2 k6:1>2 t0x3f800000:3>0 t0x40c00000:1>0 t0xbf800000:2>0
+00501850	core_physics_speed.cpp	45	00560cf0	DIFF	0.507	107	122	order0	calls:6>7	cmp:6>7 k-1:0>1 t0xbf800000:1>0 t0xc0000000:1>0
+005019e0	core_physics_speed.cpp	101	00560e90	DIFF	0.480	89	90	seed	calls:4>5	t0x3f800000:1>0
+00506df0	core_physics_speed.cpp	131	00563b80	DIFF	0.710	31	31	tokenseq	calls=	feat=
+005021d0	core_physics_speed.cpp	147	00561b10	DIFF	0.952	32	31	callsa1	calls=	feat=
+00505440	core_physics_state.cpp	94	UNMATCHED
+00500ca0	core_physics_state.cpp	97	00560be0	DIFF	0.438	54	51	order0	calls=	t0x3f800000:1>0 t0xffffffff:1>0
+00506be0	core_physics_state.cpp	284	UNMATCHED
+00506ba0	core_physics_state.cpp	342	00565210	DIFF	0.818	11	11	callsa1	calls=	feat=
+00506bd0	core_physics_state.cpp	349	UNMATCHED
+00500670	core_physics_state.cpp	355	UNMATCHED
+00500710	core_physics_state.cpp	367	00560b40	DIFF	0.415	40	42	tokenseq	calls:5>4	feat=
+005007a0	core_physics_state.cpp	386	UNMATCHED
+00500820	core_physics_state.cpp	410	UNMATCHED
+00500900	core_physics_state.cpp	441	UNMATCHED
+00500bc0	core_physics_state.cpp	474	UNMATCHED
+00500de0	core_physics_state.cpp	497	UNMATCHED
+00500e80	core_physics_state.cpp	518	UNMATCHED
+00500e90	core_physics_state.cpp	524	UNMATCHED
+005004b0	core_physics_state.cpp	533	005608c0	DIFF	0.369	128	116	order0	calls:12>11	t0xf7ca3f78:1>0
+005002d0	core_physics_turning.cpp	100	UNMATCHED
+00503560	core_physics_turning.cpp	127	UNMATCHED
+005039f0	core_physics_turning.cpp	195	0055ed10	DIFF	0.443	103	118	callsb00	calls:4>9	FCHS:1>0 FCOS:1>0 FSIN:1>0 add:4>2 mul:9>5 t0x00583fb5:0>2 t0x005bfa8c:2>0 t0xbf800000:1>0
+00501b00	core_physics_turning.cpp	225	0055d6d0	DIFF	0.361	120	118	callsa0	calls:6>7	k-1:0>2 t0x005bfa8c:2>0 t0x3f800000:2>0 t0xbf800000:2>0
+00504730	core_physics_turning.cpp	251	UNMATCHED
+00504910	core_physics_turning.cpp	292	0055f6a0	DIFF	0.656	89	106	tokens	calls:8>8	cmp:2>3
+00504a60	core_physics_turning.cpp	329	0055f810	DIFF	0.662	63	76	order0	calls:5>6	t0x00583fb5:0>2 t0x005bfa8c:2>0
+00504b40	core_physics_turning.cpp	368	0055f920	DIFF	0.590	159	156	tokens	calls:12>11	t0xffffffff:4>3
+00504df0	core_physics_turning.cpp	411	0055fb90	DIFF	0.434	71	95	order0	calls:4>6	k-0.019999999552965164:0>1 k-1.1999999284744263:1>0 k0.019999999552965164:0>1 k1.1999999284744263:1>0 k60:0>1 mul:9>11 t0x005bfa8c:1>0
+00507500	core_physics_wallplant.cpp	220	005657b0	DIFF	0.409	821	532	callsa0	calls:81>59	FCHS:4>2 FSIN:1>0 add:24>6 cmp:9>8 ild:2>1 k-1:2>0 k0.10000000149011612:2>3 k1000:1>0 k24:4>0 k2:0>1 k6:0>2 mul:28>10 sub:5>1 t0x20102726:1>0 t0x3b389187:1>0 t0x3dcccccd:1>0 t0x3f800000:2>0 t0x40000000:1>0 t0x40c00000:2>0 t0x42100000:1>0 t0x5310e7b5:1>0 t0x545840c4:1>0 t0x5f768d84:1>0 t0xd4205c9b:2>0
+00508140	core_physics_wallplant.cpp	368	00565f40	DIFF	0.472	407	491	callsa0	calls:50>45	FCOS:1>0 FSIN:2>0 add:4>12 cmp:8>7 ild:2>1 k1000:3>2 k3:0>1 k6:0>1 mul:13>16 sqrt:0>1 sub:0>4 t0x3f800000:1>0 t0x40400000:1>0 t0x40c00000:2>0 t0xf0c74ec2:2>1
+00503710	core_physics_walls.cpp	100	UNMATCHED
+00503b30	core_physics_walls.cpp	170	00562fd0	DIFF	0.566	232	259	tokens	calls:9>10	feat=
+00504ee0	core_physics_walls.cpp	248	00563540	DIFF	0.377	194	204	order0	calls:9>7	add:8>12 k0.0010000000474974513:0>1 mul:4>8 t0x3a83126f:1>0
+005051b0	core_physics_walls.cpp	308	00563860	DIFF	0.489	156	163	tokenseq	calls=	k18:4>1
+00506e50	core_physics_walls.cpp	360	005640d0	DIFF	0.560	201	224	tokens	calls=	k0.10000000149011612:4>1
+005059d0	core_physics_walls.cpp	427	00561530	DIFF	0.493	390	422	callsa0	calls:17>19	FCHS:1>0 FCOS:1>0 FSIN:1>0 add:30>28 k0.5:4>1 k6:4>1 mul:35>31 t0x005bfa8c:1>0 t0x3f800000:1>0 t0xd478c96d:1>0
+0050c200	core_rail.cpp	96	0056b280	DIFF	0.514	325	367	order0	calls:29>24	FCOS:1>0 cmp:5>6 k-1:0>1 k2:0>1 mul:11>15 sub:4>14 t0x40000000:1>0 t0xd443a2bc:3>2
+0050ddf0	core_rail.cpp	197	0056ce20	DIFF	0.544	1179	1242	order0	calls:100>95	FCOS:2>0 add:52>53 cmp:12>11 k-1:0>3 k0.30000001192092896:0>1 k6:4>1 mul:55>64 sub:21>26 t0x00583fb5:0>2 t0x005bfa8c:2>0 t0x3e99999a:1>0 t0x3f800000:4>0 t0xbf800000:3>0 t0xc472ecc5:0>1
+0050bf50	core_states.cpp	43	0056b010	DIFF	0.644	183	168	order0	calls:21>18	add:0>8 t0x00583fb5:0>2 t0x005bfa8c:2>0 t0xc472ecc5:0>1
+0050c670	core_states.cpp	105	0056b790	DIFF	0.538	179	174	order0	calls:13>13	t0x3f800000:1>0 t0xc0000000:1>0
+00510830	core_update.cpp	29	0056f8d0	DIFF	0.593	316	325	order0	calls:34>38	FCOS:1>0 t0x00500670:1>0 t0x3f800000:4>0
+0050f830	core_wallride.cpp	94	0056e8c0	DIFF	0.519	1127	1173	order0	calls:69>70	FCOS:1>0 add:66>63 cmp:8>6 div:2>0 k100:4>1 k18:12>3 mul:74>69 sqrt:2>0 sub:10>13 t0x00583fb5:0>2 t0x005bfa8c:2>0 t0x3f800000:4>0
+00510f90	end_run.cpp	47	0056ff90	DIFF	0.800	32	38	tokenseq	calls=	feat=
+00510d20	end_run.cpp	53	UNMATCHED
+00510d70	end_run.cpp	56	0056fda0	DIFF	0.741	27	27	order0	calls=	feat=
+00510dc0	end_run.cpp	68	UNMATCHED
+00510d30	end_run.cpp	100	0056fd60	SAME	1.000	4	4	callsb00	calls=	feat=
+00510ea0	end_run.cpp	107	0056fe80	DIFF	0.895	38	38	tokens	calls:3>4	feat=
+00510f10	end_run.cpp	123	0056ff00	DIFF	0.571	8	6	tokens	calls=	feat=
+00510f30	end_run.cpp	130	0056ff20	SAME	1.000	4	4	callsa0	calls=	feat=
+00510f40	end_run.cpp	132	0056ff30	SAME	1.000	4	4	callsa0	calls=	feat=
+00510f50	end_run.cpp	134	UNMATCHED
+00510f60	end_run.cpp	136	0056ff50	SAME	1.000	2	2	tokenseq	calls=	feat=
+00510f70	end_run.cpp	138	0056ff60	SAME	1.000	2	2	tokenseq	calls=	feat=
+00510f80	end_run.cpp	140	0056ff70	SAME	1.000	2	2	tokenseq	calls=	feat=
+00511280	finalize_physics.cpp	58	00570270	DIFF	0.806	33	39	tokenseq	calls=	feat=
+00511010	finalize_physics.cpp	64	UNMATCHED
+00511050	finalize_physics.cpp	67	00570040	SAME	1.000	12	12	strict	calls=	feat=
+00511080	finalize_physics.cpp	74	00570070	DIFF	0.536	152	150	order0	calls:8>10	t0x00405480:1>0
+00511470	flip_and_rotate.cpp	78	00570460	DIFF	0.756	38	44	tokenseq	calls=	feat=
+00511300	flip_and_rotate.cpp	84	UNMATCHED
+00511350	flip_and_rotate.cpp	87	00570340	DIFF	0.938	16	16	order0	calls=	t0x7149b753:1>0 t0x72ad7b23:0>1
+00511390	flip_and_rotate.cpp	95	00570380	DIFF	0.968	48	47	callsa0	calls=	feat=
+00511310	flip_and_rotate.cpp	115	UNMATCHED
+00511420	flip_and_rotate.cpp	122	00570410	DIFF	0.941	26	25	callsa0	calls:3>3	feat=
+005114f0	flip_and_rotate.cpp	130	005704f0	DIFF	0.949	40	38	tokenseq	calls:5>5	feat=
+00511570	flip_and_rotate.cpp	159	00570560	DIFF	0.941	52	50	callsa0	calls=	feat=
+00511600	flip_and_rotate.cpp	179	005705f0	DIFF	0.730	122	119	order0	calls:12>11	t0x587fbdd7:1>0
+00511810	floating_name.cpp	85	005707f0	DIFF	0.842	26	31	tokenseq	calls=	feat=
+00511aa0	floating_name.cpp	91	00570a60	DIFF	0.910	65	69	order0	calls:9>9	feat=
+00511780	floating_name.cpp	94	UNMATCHED
+00511870	floating_name.cpp	103	00570860	DIFF	0.514	169	154	order0	calls:22>20	k120:0>1 k96:0>1 t0x2575b406:1>0 t0x40c698af:2>1 t0x42c00000:1>0 t0x42f00000:1>0 t0xffffffff:2>1
+00562510	gap_entry.cpp	139	004f56c0	DIFF	0.980	51	51	callsa0	calls=	t0x0040dd90:0>1 t0x00472e60:1>0
+00512c60	gap_entry.cpp	177	UNMATCHED
+005122a0	gap_entry.cpp	180	00571140	SAME	1.000	24	24	strict	calls=	feat=
+00511f10	gap_entry.cpp	188	00570e00	SAME	1.000	24	24	strict	calls=	feat=
+00511bb0	gap_entry.cpp	195	UNMATCHED
+00511bc0	gap_entry.cpp	198	00570b90	SAME	1.000	20	20	strict	calls=	feat=
+00512320	gap_entry.cpp	207	005711c0	DIFF	0.900	21	19	order0	calls=	feat=
+00511c80	gap_entry.cpp	217	00570c60	DIFF	0.704	134	99	tokens	calls=	feat=
+00511f60	gap_entry.cpp	299	00570e50	DIFF	0.436	82	74	callsb00	calls=	t0xffffffff:1>0
+00512030	gap_entry.cpp	323	00570f10	SAME	1.000	7	7	strict	calls=	feat=
+00512050	gap_entry.cpp	330	00570f30	DIFF	0.926	72	77	tokens	calls=	feat=
+00512140	gap_entry.cpp	350	UNMATCHED
+005121a0	gap_entry.cpp	362	UNMATCHED
+00512360	gap_entry.cpp	375	00571200	DIFF	0.822	344	342	order0	calls:29>29	t0x0040dd90:0>1 t0x00472e60:1>0
+00512770	gap_entry.cpp	473	00571620	DIFF	0.587	403	319	order0	calls:34>25	t0x1c39f1b9:1>0 t0x35b75889:1>0 t0x687e2c25:1>0 t0xbf800000:1>0 t0xffffffff:2>1
+00512cc0	gap_entry.cpp	584	00571a50	DIFF	0.961	126	128	order0	calls:7>10	t0x00512140:1>0 t0x005121a0:1>0
+00511c10	gap_entry.cpp	624	UNMATCHED
+00511c30	gap_entry.cpp	627	UNMATCHED
+00512ea0	local_net_logic.cpp	121	00571c20	DIFF	0.374	249	179	order0	calls=	add:1>0 k2:0>1 mul:2>3 t0xffffffff:0>1
+005131a0	local_net_logic.cpp	158	00571e70	DIFF	0.570	352	304	order0	calls=	t0xffffffff:1>2
+00513630	local_net_logic.cpp	254	005722c0	DIFF	0.742	46	51	tokenseq	calls=	feat=
+00512e30	local_net_logic.cpp	260	UNMATCHED
+00512e70	local_net_logic.cpp	263	00571bf0	SAME	1.000	12	12	strict	calls=	feat=
+005136c0	local_net_logic.cpp	270	00572360	SAME	1.000	15	15	strict	calls=	feat=
+005136f0	local_net_logic.cpp	278	UNMATCHED
+00513990	looping_sound.cpp	85	00572630	DIFF	0.200	25	25	callsb00	calls=	feat=
+00513ad0	looping_sound.cpp	92	UNMATCHED
+00513860	looping_sound.cpp	95	UNMATCHED
+005138e0	looping_sound.cpp	101	00572570	DIFF	0.778	33	39	order0	calls:2>2	t0x3f800000:1>0
+00513ab0	looping_sound.cpp	104	00572750	SAME	1.000	11	11	callsa0	calls=	feat=
+00513b30	looping_sound.cpp	113	005727e0	DIFF	0.857	29	34	order0	calls:3>3	feat=
+00513880	looping_sound.cpp	120	00572510	DIFF	0.700	9	11	order0	calls=	k18.33333396911621:0>1 k45:0>1 t0x4192aaab:1>0 t0x42340000:1>0
+005138b0	looping_sound.cpp	128	00572540	DIFF	0.381	9	12	callsb00	calls=	t0x3f800000:1>0
+00513970	looping_sound.cpp	137	00572610	SAME	1.000	8	8	strict	calls=	feat=
+00513f60	looping_sound.cpp	143	00572be0	SAME	1.000	22	22	strict	calls=	feat=
+005139e0	looping_sound.cpp	154	00572680	DIFF	0.826	61	60	tokens	calls=	feat=
+00513bb0	looping_sound.cpp	233	UNMATCHED
+00579860	manual_balance.cpp	123	0050b540	SAME	1.000	17	17	strict	calls=	feat=
+005798a0	manual_balance.cpp	132	UNMATCHED
+005798f0	manual_balance.cpp	141	0050b5b0	DIFF	0.400	2	3	callsb01	calls=	feat=
+00579900	manual_balance.cpp	143	UNMATCHED
+00579910	manual_balance.cpp	145	UNMATCHED
+00579920	manual_balance.cpp	148	0050b5e0	DIFF	0.400	9	11	order0	calls=	feat=
+00579940	manual_balance.cpp	155	UNMATCHED
+00579950	manual_balance.cpp	158	0050b610	DIFF	0.047	30	13	callsa0	calls:2>0	t0x18f77ea1:1>0 t0x5d07e2be:1>0
+005799d0	manual_balance.cpp	167	0050b670	DIFF	0.826	21	25	callsb00	calls=	feat=
+00579a00	manual_balance.cpp	182	UNMATCHED
+00579cc0	manual_balance.cpp	286	0050b9c0	DIFF	0.586	365	437	seed	calls:34>32	FCHS:0>1 add:9>11 cmp:7>9 div:1>4 ild:4>6 k-0.000244140625:1>0 k-1:0>2 k0.0001220703125:1>2 k0.000244140625:0>1 k0.009999999776482582:2>1 k100:0>1 k4294967296:2>4 k60:5>4 t0x3f800000:2>0 t0x7149b753:1>0 t0x72ad7b23:0>1
+00514430	matrix_queries.cpp	55	005730f0	DIFF	0.800	32	38	tokenseq	calls=	feat=
+00513fd0	matrix_queries.cpp	61	UNMATCHED
+00514010	matrix_queries.cpp	64	00572c80	SAME	1.000	8	8	order0	calls=	feat=
+00514030	matrix_queries.cpp	70	00572ca0	SAME	1.000	6	6	strict	calls=	feat=
+00514040	matrix_queries.cpp	73	UNMATCHED
+005147f0	nonlocal_net_logic.cpp	84	UNMATCHED
+005144e0	nonlocal_net_logic.cpp	87	005731c0	DIFF	0.667	28	29	order0	calls=	t0x3f800000:1>0
+005144b0	nonlocal_net_logic.cpp	95	UNMATCHED
+00514580	nonlocal_net_logic.cpp	98	00573260	DIFF	0.969	32	32	order0	calls=	t0x7149b753:1>0 t0x72ad7b23:0>1
+005144d0	nonlocal_net_logic.cpp	110	00573170	SAME	1.000	4	4	callsa0	calls=	feat=
+00514610	nonlocal_net_logic.cpp	117	00574130	DIFF	0.630	117	121	callsa0	calls:11>10	k0.0010000000474974513:4>1 t0x3ca3d70a:1>0
+00514850	nonlocal_net_logic.cpp	153	00574380	DIFF	0.450	315	361	tokens	calls:15>21	FCOS:1>0 FPTAN:1>0 FSIN:1>0 add:20>16 k-200:4>1 mul:23>17
+00514d10	nonlocal_net_logic.cpp	248	UNMATCHED
+00514e20	nonlocal_net_logic.cpp	280	00573420	DIFF	0.502	357	400	callsa1	calls:10>15	FCHS:1>0 FCOS:1>0 FSIN:1>0 add:32>28 cmp:3>2 div:2>1 k0.5:4>1 k6:4>1 mul:41>31 sqrt:3>2 sub:14>15 t0x005bfa8c:1>0 t0xffffffff:2>1
+00517270	nonlocal_net_logic.cpp	390	005764c0	DIFF	0.660	299	319	tokens	calls:27>30	div:0>1 k0.0010000000474974513:1>0 k1000:0>1 mul:3>2
+00515940	nonlocal_playback.cpp	115	005748c0	DIFF	0.463	672	668	callsa0	calls:46>44	add:44>40 div:3>2 ild:4>3 k1000:1>0 mul:10>4 sqrt:2>0 t0x1011a5d6:1>0 t0x3f800000:3>0 t0x66666667:0>1
+00515360	nonlocal_playback.cpp	264	005739d0	DIFF	0.492	443	528	tokens	calls:17>19	cmp:3>2 div:4>5 mul:28>23 sqrt:3>2
+00516640	nonlocal_playback.cpp	354	005756b0	DIFF	0.508	585	666	order0	calls:40>47	FCOS:2>0 cmp:8>7 k-1:0>2 sqrt:2>3 sub:15>18 t0x3f800000:3>0 t0xbf800000:2>0
+00516e00	nonlocal_playback.cpp	514	00575f70	DIFF	0.573	343	407	callsa0	calls:13>13	div:3>4 mul:13>11 t0x3f800000:1>0 t0xfffffff8:0>1
+00516180	nonlocal_playback.cpp	667	005751a0	DIFF	0.518	321	297	callsa0	calls:36>30	k30:0>1 t0x3f800000:1>0 t0x41f00000:1>0 t0x66666667:0>1
+00517830	physics_control.cpp	105	005769a0	DIFF	0.800	32	38	tokenseq	calls=	feat=
+005176a0	physics_control.cpp	111	UNMATCHED
+005176c0	physics_control.cpp	117	UNMATCHED
+005176d0	physics_control.cpp	120	UNMATCHED
+00517770	physics_control.cpp	123	00576970	SAME	1.000	13	13	strict	calls=	feat=
+005178b0	physics_control.cpp	131	00576a20	DIFF	0.800	48	52	tokens	calls=	feat=
+00517940	physics_control.cpp	153	00576ab0	DIFF	0.595	106	116	order0	calls:15>14	feat=
+00517b20	physics_control.cpp	184	00576c00	DIFF	0.592	117	106	order0	calls:15>14	feat=
+00517ac0	physics_control.cpp	218	UNMATCHED
+00517c80	physics_control.cpp	240	005770b0	DIFF	0.240	13	12	order0	calls:2>2	t0x5c038f9b:1>0 t0x6e8e39b3:1>0
+00517a80	physics_control.cpp	255	UNMATCHED
+00517aa0	physics_control.cpp	263	UNMATCHED
+005177a0	physics_control.cpp	271	UNMATCHED
+005177f0	physics_control.cpp	277	UNMATCHED
+005176e0	physics_control.cpp	283	UNMATCHED
+005176f0	physics_control.cpp	289	UNMATCHED
+00517700	physics_control.cpp	295	UNMATCHED
+00517710	physics_control.cpp	300	UNMATCHED
+00517720	physics_control.cpp	307	UNMATCHED
+00517730	physics_control.cpp	314	UNMATCHED
+0057fe30	rider.cpp	359	00516860	DIFF	0.513	33	45	callsb00	calls:1>2	add:0>1 k10:2>1
+0057feb0	rider.cpp	381	00516190	SAME	1.000	5	5	callsa2	calls=	feat=
+0057fed0	rider.cpp	385	005161b0	DIFF	0.727	85	69	order0	calls:7>6	t0xcc424795:1>0
+0057ffe0	rider.cpp	413	00516290	DIFF	0.917	12	12	order0	calls=	t0xaf4475de:0>1 t0xdc85c7b:1>0
+00580030	rider.cpp	436	UNMATCHED
+00580040	rider.cpp	439	005162c0	SAME	1.000	2	2	callsa0	calls=	feat=
+00580060	rider.cpp	443	00516300	DIFF	0.988	81	81	tokens	calls:10>10	feat=
+00580150	rider.cpp	465	005163f0	DIFF	0.794	31	32	tokenseq	calls=	feat=
+005801b0	rider.cpp	476	UNMATCHED
+00580210	rider.cpp	484	UNMATCHED
+005802c0	rider.cpp	499	UNMATCHED
+005802e0	rider.cpp	502	UNMATCHED
+00580400	rider.cpp	548	00516110	DIFF	0.926	27	27	callsa0	calls:3>3	t0x8cbc89dd:0>1
+00580440	rider.cpp	561	00516150	DIFF	0.926	27	27	callsa0	calls:3>3	t0x8cbc89dd:0>1
+00580480	rider.cpp	574	005164f0	SAME	1.000	3	3	callsa0	calls=	feat=
+00580490	rider.cpp	577	00516680	DIFF	0.558	85	148	callsa1	calls:10>19	cmp:1>2 k-1:0>1 k10:0>2 k6:0>2 t0x3f800000:1>0 t0x40c00000:1>0 t0x41200000:1>0 t0x6b0f24bc:1>2 t0x8cbc89dd:0>1 t0xbf800000:1>0
+005805b0	rider.cpp	614	005168f0	DIFF	0.711	147	157	callsa0	calls:13>12	div:0>2 k0.10000000149011612:2>0 k10:1>3 mul:6>4 t0x5a2c589a:1>0
+00580790	rider.cpp	667	00516ad0	DIFF	0.738	34	31	callsa0	calls:5>4	t0x8cbc89dd:0>1
+005807f0	rider.cpp	679	00516b30	SAME	1.000	18	18	strict	calls=	feat=
+00580830	rider.cpp	687	UNMATCHED
+00580880	rider.cpp	703	00516bc0	SAME	1.000	8	8	strict	calls=	feat=
+005808a0	rider.cpp	709	00516be0	DIFF	0.909	85	80	tokens	calls=	feat=
+005809c0	rider.cpp	750	UNMATCHED
+00580be0	rider.cpp	836	00516f10	DIFF	0.656	216	107	callsa0	calls:41>20	ild:20>10 t0x5a2c589a:1>0 t0x6dcb497c:2>1 t0x9016b4e7:2>1 t0x9b65d7b8:2>1 t0xae798769:2>1 t0xaf895b3f:2>1 t0xb1fc0722:2>1 t0xedf5db70:2>1 t0xf0d90109:2>1 t0xf73a13e3:2>1
+00580eb0	rider.cpp	857	00517070	DIFF	0.730	90	69	order0	calls:14>11	t0x76fd33e8:1>0
+00580ff0	rider.cpp	896	00517170	DIFF	0.598	69	58	order0	calls:7>5	t0xae5438af:1>0
+005810e0	rider.cpp	916	00517230	DIFF	0.844	62	66	order0	calls:14>18	t0x00511310:1>0 t0x00519650:1>0 t0x0051eab0:1>0 t0x005232e0:1>0
+005811e0	rider.cpp	942	00517340	DIFF	0.675	37	40	tokens	calls=	feat=
+00581260	rider.cpp	953	UNMATCHED
+005814d0	rider.cpp	1030	00517ba0	DIFF	0.909	17	16	tokenseq	calls=	feat=
+00581510	rider.cpp	1039	00517be0	DIFF	0.909	17	16	tokenseq	calls=	feat=
+00581550	rider.cpp	1050	005162d0	DIFF	0.857	11	10	callsa1	calls=	feat=
+00581580	rider.cpp	1058	00517c20	DIFF	0.878	21	20	callsa1	calls=	feat=
+005815c0	rider.cpp	1067	UNMATCHED
+00581760	rider.cpp	1098	00517c60	DIFF	0.776	39	46	order0	calls:4>5	feat=
+005817f0	rider.cpp	1114	00517d20	DIFF	0.769	24	28	tokens	calls:2>3	feat=
+00581850	rider.cpp	1153	00517d90	DIFF	0.784	755	677	order0	calls:128>127	k0.30000001192092896:0>1 t0x00472e60:1>0 t0x130618a0:1>0 t0x1859f772:1>0 t0x3e99999a:1>0 t0x4fa8df27:1>0 t0x501949bd:0>1 t0x5a9d2a0a:0>1 t0x5b512edc:1>0 t0x7149b753:2>0 t0x72ad7b23:0>2 t0x8b7488e:0>1 t0x9794932:1>0 t0x9fe476e2:1>0 t0xa7be964:1>0 t0xb78d4aae:1>0 t0xceefd662:1>0 t0xd223b8bd:1>0
+005822a0	rider.cpp	1314	00518730	DIFF	0.824	76	77	order0	calls=	k10000000:0>1 k3000:0>1 k5000:0>1 t0x453b8000:1>0 t0x459c4000:1>0 t0x4b189680:1>0 t0x5136f0:1>0 t0x519870:2>0 t0x519c10:2>0 t0x5626f0:1>0
+005823a0	rider.cpp	1345	00518840	DIFF	0.873	107	106	tokens	calls=	feat=
+00582510	rider.cpp	1373	00518aa0	DIFF	0.852	57	58	tokens	calls=	feat=
+005825e0	rider.cpp	1386	00518b70	DIFF	0.907	106	108	tokens	calls=	feat=
+00582740	rider.cpp	1405	00518cd0	DIFF	0.844	62	66	tokens	calls=	feat=
+00582800	rider.cpp	1418	UNMATCHED
+00582d90	rider.cpp	1537	00518db0	DIFF	0.864	463	387	order0	calls:95>77	t0x1859f772:1>0 t0x380d909a:1>0 t0x5b512edc:1>0 t0xa2b033fd:1>0 t0xb6015ea8:33>28 t0xbaf9b341:1>0 t0xd1515392:1>0 t0xf27a294d:1>0
+00583400	rider.cpp	1644	00519320	DIFF	0.952	32	31	tokens	calls=	feat=
+00583470	rider.cpp	1663	00519390	DIFF	0.813	100	119	tokens	calls:16>19	feat=
+005835d0	rider.cpp	1724	UNMATCHED
+00583da0	rider.cpp	1888	00519540	DIFF	0.744	159	153	order0	calls:25>27	t0xc472ecc5:0>1
+00583fb0	rider.cpp	1949	00519740	DIFF	0.798	85	88	tokens	calls:7>8	feat=
+00517d40	rotate_component.cpp	87	00577bc0	DIFF	0.800	32	38	tokenseq	calls=	feat=
+00517cc0	rotate_component.cpp	93	UNMATCHED
+00517cd0	rotate_component.cpp	96	UNMATCHED
+00517d20	rotate_component.cpp	104	00577480	SAME	1.000	8	8	order0	calls=	feat=
+00517dc0	rotate_component.cpp	110	UNMATCHED
+00517dc0	rotate_component.cpp	122	UNMATCHED
+00517ea0	rotate_component.cpp	158	UNMATCHED
+00504060	rotation.cpp	121	UNMATCHED
+00507120	rotation.cpp	296	00565430	DIFF	0.482	283	240	order0	calls:24>25	k24:2>1 t0x005bfa8c:2>0
+005185d0	run_timer.cpp	84	00577ec0	DIFF	0.842	26	31	tokenseq	calls=	feat=
+00518240	run_timer.cpp	90	UNMATCHED
+00518260	run_timer.cpp	96	UNMATCHED
+005182e0	run_timer.cpp	99	00577cf0	SAME	1.000	8	8	strict	calls=	feat=
+00518270	run_timer.cpp	102	00577c40	DIFF	0.884	21	22	tokens	calls=	feat=
+00518300	run_timer.cpp	110	00577d10	DIFF	0.710	45	48	tokens	calls=	sub:1>2
+00518390	run_timer.cpp	132	00577db0	DIFF	0.980	25	24	order0	calls=	t0xbf800000:1>0
+005183f0	run_timer.cpp	141	00577e00	DIFF	0.708	54	59	order0	calls=	t0xbf800000:1>0
+005184a0	run_timer.cpp	159	UNMATCHED
+005184f0	run_timer.cpp	168	UNMATCHED
+00518500	run_timer.cpp	174	UNMATCHED
+00518540	run_timer.cpp	181	UNMATCHED
+00518570	run_timer.cpp	187	UNMATCHED
+005185a0	run_timer.cpp	193	UNMATCHED
+004f9eb0	skater_camera_component.cpp	85	UNMATCHED
+004f9f00	skater_camera_component.cpp	101	0044b3c0	DIFF	0.404	80	113	order0	calls:1>3	FSIN:2>0 add:8>10 k3.1415927410125732:0>2 k6.2831854820251465:2>0
+004fa020	skater_camera_component.cpp	135	0044b550	DIFF	0.438	147	159	order0	calls=	t0x3f800000:3>0
+004fa230	skater_camera_component.cpp	191	0044b780	DIFF	0.438	105	105	order0	calls=	cmp:2>3 div:0>1 k1.5923566818237305:1>0 k3:2>1 mul:7>6 t0x3f800000:1>0
+004fa3c0	skater_camera_component.cpp	237	0044b910	SAME	1.000	21	21	strict	calls=	feat=
+004fa420	skater_camera_component.cpp	252	UNMATCHED
+004fa4b0	skater_camera_component.cpp	262	UNMATCHED
+004fa5c0	skater_camera_component.cpp	285	0044bc60	DIFF	0.234	64	64	order0	calls:3>3	t0x3f800000:1>0 t0x4c48da58:1>0
+004fa680	skater_camera_component.cpp	299	0044bd20	DIFF	0.711	82	84	order0	calls=	t0x3f800000:1>0 t0x64bb04:1>0 t0x64bb10:1>0 t0x64bb1c:1>0 t0x64bb28:1>0 t0x64bb34:1>0
+004fa7c0	skater_camera_component.cpp	330	0044be40	DIFF	0.667	5	7	callsa0	calls=	t0x3f800000:1>0
+004fa7d0	skater_camera_component.cpp	385	0044be50	DIFF	0.786	13	15	callsa0	calls=	t0x3f800000:1>0
+004fa800	skater_camera_component.cpp	397	UNMATCHED
+004fbd90	skater_camera_component.cpp	402	UNMATCHED
+004fbda0	skater_camera_component.cpp	405	UNMATCHED
+004fbde0	skater_camera_component.cpp	408	0055c8c0	SAME	1.000	8	8	strict	calls=	feat=
+004fbe00	skater_camera_component.cpp	411	UNMATCHED
+004fbe20	skater_camera_component.cpp	418	0055c910	DIFF	0.842	26	31	tokenseq	calls=	feat=
+004f99f0	skater_camera_modes.cpp	56	UNMATCHED
+004f9a20	skater_camera_modes.cpp	63	0044af30	SAME	1.000	8	8	strict	calls=	feat=
+004f9a40	skater_camera_modes.cpp	69	UNMATCHED
+004f9970	skater_camera_modes.cpp	82	UNMATCHED
+004f9ae0	skater_camera_modes.cpp	99	0044aff0	DIFF	0.702	272	269	callsa1	calls:27>26	k-1.5707963705062866:0>1 k1.5707963705062866:0>1 k12:4>1 k3.1415927410125732:0>1 mul:7>8 t0x3396be2a:1>0 t0x3f800000:3>0 t0x3fc90fdb:1>0 t0x40490fdb:1>0 t0xbfc90fdb:1>0
+004fa860	skater_camera_update.cpp	119	UNMATCHED
+005b45f0	skater_misc_cfuncs.cpp	89	UNMATCHED
+005b4890	skater_misc_cfuncs.cpp	101	UNMATCHED
+005b4af0	skater_misc_cfuncs.cpp	162	UNMATCHED
+005535f0	skater_query_cfuncs.cpp	59	004e6d00	DIFF	0.936	24	23	tokenseq	calls=	feat=
+005ac5f0	skater_query_cfuncs.cpp	116	00533280	DIFF	0.590	38	40	order0	calls:2>3	feat=
+005ac6d0	skater_query_cfuncs.cpp	138	00533380	DIFF	0.951	31	30	order0	calls=	feat=
+005ac770	skater_query_cfuncs.cpp	162	UNMATCHED
+005ac7b0	skater_query_cfuncs.cpp	177	UNMATCHED
+005ac850	skater_query_cfuncs.cpp	191	UNMATCHED
+005acaa0	skater_query_cfuncs.cpp	240	UNMATCHED
+005acc20	skater_query_cfuncs.cpp	274	00533420	DIFF	0.751	114	123	order0	calls:10>11	feat=
+005acd80	skater_query_cfuncs.cpp	299	00533590	DIFF	0.694	161	159	order0	calls:14>15	feat=
+005acf50	skater_query_cfuncs.cpp	344	00533750	DIFF	0.954	33	32	order0	calls=	feat=
+005acff0	skater_query_cfuncs.cpp	367	005337f0	DIFF	0.889	46	44	order0	calls:5>4	ild:1>0 mul:1>0
+005ad0d0	skater_query_cfuncs.cpp	394	005338c0	DIFF	0.877	37	36	tokens	calls:7>6	ild:1>0 mul:1>0
+005ad140	skater_query_cfuncs.cpp	406	UNMATCHED
+005ad2d0	skater_query_cfuncs.cpp	443	UNMATCHED
+005ad450	skater_query_cfuncs.cpp	485	UNMATCHED
+005ad5c0	skater_query_cfuncs.cpp	521	005339d0	DIFF	0.898	24	25	order0	calls=	feat=
+005ad660	skater_query_cfuncs.cpp	540	00533a70	DIFF	0.912	31	37	tokens	calls:6>8	feat=
+005ad6c0	skater_query_cfuncs.cpp	563	00533af0	DIFF	0.909	34	32	order0	calls:4>4	t0x830ecaf:1>0
+005ad730	skater_query_cfuncs.cpp	576	UNMATCHED
+005ad780	skater_query_cfuncs.cpp	591	UNMATCHED
+005ad7e0	skater_query_cfuncs.cpp	603	UNMATCHED
+005b0070	skater_query_cfuncs.cpp	617	00535c40	DIFF	0.865	36	38	order0	calls=	feat=
+005b00f0	skater_query_cfuncs.cpp	634	UNMATCHED
+00518b60	skater_score.cpp	70	005784a0	DIFF	0.800	32	38	tokenseq	calls=	feat=
+00518be0	skater_score.cpp	76	00578520	DIFF	0.825	29	34	order0	calls:3>3	feat=
+00518660	skater_score.cpp	85	00578050	DIFF	0.767	35	38	order0	calls=	feat=
+005186e0	skater_score.cpp	97	005780d0	DIFF	0.744	40	38	tokenseq	calls=	feat=
+00518630	skater_score.cpp	114	00578020	DIFF	0.750	14	18	callsb00	calls=	feat=
+00518760	skater_score.cpp	122	00578150	DIFF	0.834	345	283	order0	calls:27>22	ild:2>0 mul:2>0 t0x0040dd90:0>1 t0x00472e60:1>0 t0x00562410:1>0 t0x005633b0:1>0 t0x3af0aedc:1>0 t0x5e373400:1>0 t0xbc30ca4e:1>0 t0xe288a7cb:2>0 t0xf4ee54f0:1>0
+005b5770	skater_score_cfuncs.cpp	47	UNMATCHED
+005b57e0	skater_score_cfuncs.cpp	61	UNMATCHED
+005b5860	skater_score_cfuncs.cpp	74	UNMATCHED
+005b5950	skater_score_cfuncs.cpp	94	UNMATCHED
+005b59c0	skater_score_cfuncs.cpp	109	UNMATCHED
+005b5a40	skater_score_cfuncs.cpp	123	UNMATCHED
+00518e20	skater_sound.cpp	77	00578740	DIFF	0.737	35	41	order0	calls=	t0x3f800000:1>0
+00518c80	skater_sound.cpp	83	UNMATCHED
+00518cc0	skater_sound.cpp	86	00578600	DIFF	0.857	14	14	tokenseq	calls=	feat=
+00518cf0	skater_sound.cpp	95	00578630	DIFF	0.523	35	30	order0	calls:2>1	t0x1d296aec:1>0 t0x31e364e:1>0 t0x80e4427e:1>0
+00518d60	skater_sound.cpp	112	00578690	DIFF	0.523	35	30	callsa2	calls:2>1	t0x129ab922:1>0 t0x8f5791b0:1>0 t0xfc5a1952:1>0
+00518dd0	skater_sound.cpp	129	005786f0	DIFF	0.545	23	21	order0	calls:2>1	t0x67d72d44:1>0
+00518ea0	skater_sound.cpp	142	UNMATCHED
+00518fa0	skater_sound.cpp	148	005788d0	DIFF	0.308	18	21	callsb00	calls:1>2	feat=
+00518ee0	skater_sound.cpp	154	00578810	DIFF	0.706	8	9	callsa1	calls=	feat=
+00518f00	skater_sound.cpp	157	UNMATCHED
+00518f50	skater_sound.cpp	168	UNMATCHED
+00518fd0	skater_sound.cpp	176	00578910	DIFF	0.656	112	138	order0	calls:5>11	div:5>6 t0x00518f00:1>0 t0x00518f50:1>0 t0x69e457:1>0
+00519740	skater_state.cpp	86	00578f70	DIFF	0.800	32	38	order0	calls=	feat=
+00519430	skater_state.cpp	96	UNMATCHED
+00519450	skater_state.cpp	102	UNMATCHED
+00519460	skater_state.cpp	116	UNMATCHED
+00519660	skater_state.cpp	119	UNMATCHED
+00519680	skater_state.cpp	129	UNMATCHED
+005196a0	skater_state.cpp	139	UNMATCHED
+00519470	skater_state.cpp	149	00578e40	SAME	1.000	2	2	callsa0	calls=	feat=
+00519650	skater_state.cpp	152	UNMATCHED
+00519480	skater_state.cpp	155	UNMATCHED
+00519490	skater_state.cpp	157	UNMATCHED
+005194a0	skater_state.cpp	162	UNMATCHED
+005194b0	skater_state.cpp	164	UNMATCHED
+005194c0	skater_state.cpp	169	UNMATCHED
+005196d0	skater_state.cpp	174	UNMATCHED
+005194d0	skater_state.cpp	179	UNMATCHED
+005194f0	skater_state.cpp	184	UNMATCHED
+00519510	skater_state.cpp	189	UNMATCHED
+00519520	skater_state.cpp	194	UNMATCHED
+00519530	skater_state.cpp	200	UNMATCHED
+005196e0	skater_state.cpp	206	UNMATCHED
+00519540	skater_state.cpp	212	UNMATCHED
+005195b0	skater_state.cpp	219	UNMATCHED
+005196f0	skater_state.cpp	229	UNMATCHED
+00519720	skater_state.cpp	236	UNMATCHED
+00519600	skater_state.cpp	243	UNMATCHED
+005197d0	skater_state.cpp	250	00579000	SAME	1.000	5	5	callsa1	calls=	feat=
+005197e0	skater_state.cpp	256	UNMATCHED
+005197c0	skater_state.cpp	263	UNMATCHED
+0051ba10	skitch.cpp	49	0044e430	DIFF	0.847	27	32	tokenseq	calls=	feat=
+0051b960	skitch.cpp	55	UNMATCHED
+0051b9b0	skitch.cpp	58	0044e0b0	SAME	1.000	8	8	strict	calls=	feat=
+0051b9d0	skitch.cpp	64	0044e0d0	SAME	1.000	1	1	tokenseq	calls=	feat=
+0051ba70	skitch.cpp	74	UNMATCHED
+0051bc70	skitch.cpp	117	UNMATCHED
+0051bd80	special_item.cpp	85	0044ef10	DIFF	0.806	33	39	tokenseq	calls=	feat=
+0051bf20	special_item.cpp	96	0044f0d0	DIFF	0.806	29	33	order0	calls:2>2	feat=
+0051be00	special_item.cpp	104	0044efa0	DIFF	0.846	77	79	tokens	calls:9>10	feat=
+0051bf00	special_item.cpp	121	0044f0b0	DIFF	0.923	13	13	callsa0	calls=	feat=
+0051bf80	special_item.cpp	129	0044f140	DIFF	0.626	136	126	callsa1	calls:19>18	t0x7a9597b3:1>0 t0xa1dc81f9:2>0
+0051c160	special_item.cpp	164	0044f320	DIFF	0.796	219	198	order0	calls:24>24	t0x40c698af:1>0 t0x63c31b:1>0 t0x7031f10c:1>0 t0xcab94088:1>0
+005193b0	stance_panel.cpp	41	00578ce0	DIFF	0.800	32	38	tokenseq	calls=	feat=
+00519130	stance_panel.cpp	47	UNMATCHED
+00519140	stance_panel.cpp	50	00578af0	SAME	1.000	2	2	order0	calls=	feat=
+00519210	stance_panel.cpp	53	00578bc0	SAME	1.000	8	8	order0	calls=	feat=
+00519150	stance_panel.cpp	59	UNMATCHED
+00519230	stance_panel.cpp	75	UNMATCHED
+005192c0	stance_panel.cpp	111	00578be0	DIFF	0.747	77	81	tokens	calls=	feat=
+00519800	state_history.cpp	308	UNMATCHED
+00519810	state_history.cpp	314	UNMATCHED
+0051ad30	state_history.cpp	323	UNMATCHED
+0051acb0	state_history.cpp	326	UNMATCHED
+00519fa0	state_history.cpp	336	00579810	DIFF	0.558	20	23	callsa0	calls=	feat=
+00519ff0	state_history.cpp	348	00579860	DIFF	0.333	12	12	callsa0	calls=	feat=
+0051a020	state_history.cpp	351	00579890	DIFF	0.808	26	26	tokens	calls:2>2	feat=
+0051a080	state_history.cpp	361	005798f0	DIFF	0.689	43	47	callsa0	calls:4>4	add:2>3 t0x3f800000:1>0
+0051a150	state_history.cpp	378	00579a20	DIFF	0.517	39	50	order0	calls:1>2	feat=
+0051a1c0	state_history.cpp	390	00579ac0	DIFF	0.613	683	681	tokens	calls:87>90	feat=
+00519870	state_history.cpp	527	00579090	DIFF	0.569	250	260	order0	calls:27>27	div:1>0 k1.5:4>1 k200:0>1 k300:4>1 k7.007840161328705e+22:1>0 mul:15>11 t0x43480000:1>0 t0xc304bd92:2>0
+00519c10	state_history.cpp	600	00579430	DIFF	0.605	255	277	order0	calls:23>24	k1.5:4>1 k200:0>1 k300:4>1 k9.315001220842039e-39:1>2 t0x3f800000:1>0 t0x43480000:1>0
+00569680	state_history.cpp	691	004fbf30	SAME	1.000	10	10	strict	calls=	feat=
+005696a0	state_history.cpp	694	004fbf50	SAME	1.000	9	9	strict	calls=	feat=
+00423680	stats_manager.cpp	163	UNMATCHED
+0051cb90	stats_manager.cpp	180	UNMATCHED
+0051c440	stats_manager.cpp	183	UNMATCHED
+0051c5a0	stats_manager.cpp	189	0044f8c0	DIFF	0.400	30	30	tokenseq	calls=	feat=
+0051c460	stats_manager.cpp	199	UNMATCHED
+0051c470	stats_manager.cpp	202	0044f870	SAME	1.000	4	4	callsa0	calls=	feat=
+0051c480	stats_manager.cpp	205	0044f880	SAME	1.000	8	8	strict	calls=	feat=
+0051c670	stats_manager.cpp	214	UNMATCHED
+0051c950	stats_manager.cpp	295	UNMATCHED
+0051c9d0	stats_manager.cpp	314	UNMATCHED
+0051ca00	stats_manager.cpp	322	UNMATCHED
+0051cac0	stats_manager.cpp	342	UNMATCHED
+0051cae0	stats_manager.cpp	350	0044f840	DIFF	0.560	16	9	tokens	calls:1>0	feat=
+0051cbf0	stats_manager.cpp	363	0044fef0	DIFF	0.833	198	220	order0	calls:21>22	t0x0040dd90:0>4 t0x1ded1ea4:0>1 t0x2044baaf:1>0 t0x55e516c8:1>0 t0x5a90fb86:1>0 t0x750bcf49:1>0 t0xc4745838:1>0 t0xef3a4ee5:1>0
+0051ce80	stats_manager.cpp	442	004501d0	DIFF	0.791	84	88	order0	calls:12>11	t0x0040dd90:0>1 t0x55e516c8:1>0 t0x61414d56:1>0 t0x7f8c98fe:1>0 t0xc257d69a:1>0 t0xe288a7cb:1>0
+0051cf90	stats_manager.cpp	460	004502f0	DIFF	0.324	451	505	order0	calls:32>33	cmp:8>7 div:1>0 ild:9>6 k12:3>5 mul:6>5 sub:5>3 t0x0040dd90:0>2 t0x00562370:1>0 t0x1ded1ea4:0>1 t0x3f800000:2>0 t0x41b03551:1>0 t0x63c37b:1>0 t0x64c314:1>0 t0x7c9c7232:1>0 t0x89b7dbe4:1>0 t0x9f2bafb7:0>1 t0xcd66c8ae:1>0 t0xef24413b:1>0
+0051d6a0	stats_manager.cpp	640	00450a40	DIFF	0.771	65	75	callsa0	calls:3>4	t0x0040dd90:0>1 t0x1ded1ea4:0>1 t0x41b03551:1>0
+0051c4a0	stats_manager.cpp	677	UNMATCHED
+0051cb20	stats_manager.cpp	684	UNMATCHED
+0051c4c0	stats_manager.cpp	691	UNMATCHED
+0051c4f0	stats_manager.cpp	699	UNMATCHED
+0051cb30	stats_manager.cpp	707	UNMATCHED
+0051c520	stats_manager.cpp	716	UNMATCHED
+0051c550	stats_manager.cpp	727	UNMATCHED
+0051cb70	stats_manager.cpp	738	UNMATCHED
+0051c580	stats_manager.cpp	745	UNMATCHED
+0051da80	tagging.cpp	173	UNMATCHED
+0051d760	tagging.cpp	179	004516e0	DIFF	0.375	53	43	order0	calls:11>3	t0xfffffbb4:0>1
+0051d890	tagging.cpp	186	UNMATCHED
+0051d830	tagging.cpp	203	UNMATCHED
+0051d850	tagging.cpp	206	UNMATCHED
+0051d9c0	tagging.cpp	209	UNMATCHED
+0051da20	tagging.cpp	218	UNMATCHED
+0051db00	tagging.cpp	227	UNMATCHED
+0051dbc0	tagging.cpp	255	UNMATCHED
+0051e280	tagging.cpp	295	00451770	DIFF	0.585	33	32	order0	calls:2>2	t0x380d909a:1>0
+0051dd50	tagging.cpp	301	UNMATCHED
+0051dd90	tagging.cpp	304	UNMATCHED
+0051e300	tagging.cpp	314	UNMATCHED
+0051ddf0	tagging.cpp	343	UNMATCHED
+0051e390	tagging.cpp	433	UNMATCHED
+004fded0	thaw_bmx_physics.cpp	186	0055ce30	DIFF	0.587	150	133	callsa0	calls:11>9	t0x3f800000:1>0
+0051ea40	trick_component.cpp	151	004517f0	DIFF	0.682	22	22	tokens	calls=	feat=
+0051ea90	trick_component.cpp	169	UNMATCHED
+0051f2b0	trick_component.cpp	175	00452010	SAME	1.000	28	28	strict	calls=	feat=
+0051f320	trick_component.cpp	186	00452080	DIFF	0.932	80	81	callsa0	calls=	feat=
+0051eab0	trick_component.cpp	219	UNMATCHED
+0051eb30	trick_component.cpp	226	004518c0	SAME	1.000	14	14	callsb00	calls=	feat=
+0051ef00	trick_component.cpp	233	00451c70	SAME	1.000	14	14	callsb00	calls=	feat=
+0051eb00	trick_component.cpp	240	00451890	DIFF	0.333	15	15	callsb00	calls=	feat=
+0051eb80	trick_component.cpp	252	00451910	DIFF	0.913	23	23	callsa0	calls=	feat=
+0051ebd0	trick_component.cpp	261	00451960	DIFF	0.686	36	34	callsa0	calls=	feat=
+0051f570	trick_component.cpp	273	004522d0	DIFF	0.862	33	32	callsa2	calls:1>1	feat=
+0051f610	trick_component.cpp	290	00452370	DIFF	0.898	50	48	order0	calls:1>1	feat=
+0051f6b0	trick_component.cpp	305	00452410	DIFF	0.861	75	69	order0	calls:1>1	feat=
+0051f7a0	trick_component.cpp	327	004524f0	DIFF	0.824	105	94	order0	calls:1>1	feat=
+0051f8f0	trick_component.cpp	368	00452630	DIFF	0.869	60	62	callsa0	calls:4>4	feat=
+0051f290	trick_component.cpp	394	UNMATCHED
+0051f9b0	trick_component.cpp	401	UNMATCHED
+0051fb90	trick_component.cpp	455	UNMATCHED
+0051ec40	trick_component.cpp	510	004519d0	DIFF	0.825	43	37	tokens	calls:1>1	feat=
+0051ecc0	trick_component.cpp	531	00451a40	SAME	1.000	8	8	strict	calls=	feat=
+0051ecf0	trick_component.cpp	539	00451a70	SAME	1.000	9	9	strict	calls=	feat=
+0051ed10	trick_component.cpp	553	00451a90	SAME	1.000	4	4	order0	calls=	feat=
+0051ed20	trick_component.cpp	560	00451aa0	DIFF	0.902	26	25	callsa0	calls=	feat=
+0051ed90	trick_component.cpp	584	UNMATCHED
+0051ee10	trick_component.cpp	603	00451b90	SAME	1.000	86	86	strict	calls=	feat=
+0051ef50	trick_component.cpp	627	00451cc0	SAME	1.000	72	72	strict	calls=	feat=
+0051f010	trick_component.cpp	651	00451d80	DIFF	0.883	161	156	tokens	calls=	feat=
+0051fda0	trick_component.cpp	1226	004526f0	DIFF	0.638	2097	1879	tokens	calls:72>70	add:1>0 cmp:1>0 div:1>0 ild:1>0 k4294967296:1>0
+00521930	trick_component.cpp	1408	00454030	DIFF	0.948	79	75	tokens	calls=	feat=
+00521a10	trick_component.cpp	1432	00454100	DIFF	0.853	39	36	order0	calls=	feat=
+00521a80	trick_component.cpp	1443	00454170	DIFF	0.847	88	82	order0	calls=	feat=
+0051f260	trick_component.cpp	1476	UNMATCHED
+00578670	trick_lists.cpp	28	0050a270	SAME	1.000	2	2	callsb00	calls=	feat=
+00578740	trick_lists.cpp	31	0050a400	DIFF	0.883	53	58	order0	calls=	feat=
+00579570	trick_lists.cpp	39	0050b2a0	DIFF	0.851	41	46	order0	calls=	feat=
+00579820	trick_lists.cpp	52	0050b500	SAME	1.000	11	11	order0	calls=	feat=
+005787f0	trick_lists.cpp	62	0050a4c0	DIFF	0.755	24	29	callsa0	calls=	feat=
+00579630	trick_lists.cpp	68	0050a520	DIFF	0.807	26	31	callsb00	calls=	feat=
+00579600	trick_lists.cpp	74	0050b330	SAME	1.000	11	11	order0	calls=	feat=
+00523560	trick_member_functions.cpp	154	00455990	DIFF	0.610	1012	919	order0	calls:105>101	FABS:4>3 ild:8>5 k13:0>1 mul:5>3 t0x0040dd90:0>1 t0x00472e60:1>0 t0x00478470:1>0 t0x00511c10:1>0 t0x00511c30:1>0 t0x0051ed90:1>0 t0x00561640:1>0 t0x190b85bc:1>0 t0x1ca450fb:1>0 t0x271b04:1>0 t0x41500000:1>0 t0x444c0e5a:1>0 t0x559be3ed:1>0 t0x62f7c401:1>0 t0x63c516:1>0 t0x64c580:1>0 t0x679b2500:1>0 t0x7a57eb44:1>0 t0xedf5db70:2>1 t0xfc6944a8:1>0
+00523490	trick_queue.cpp	178	UNMATCHED
+00522390	trick_queue.cpp	181	00454850	DIFF	0.822	34	39	tokenseq	calls=	feat=
+005234f0	trick_queue.cpp	189	00455910	DIFF	0.825	29	34	order0	calls:3>3	feat=
+00522410	trick_queue.cpp	197	004548e0	DIFF	0.864	83	86	tokenseq	calls=	feat=
+00521e50	trick_queue.cpp	216	004544f0	SAME	1.000	168	168	strict	calls=	feat=
+00522030	trick_queue.cpp	242	004546d0	DIFF	0.549	92	90	order0	calls:4>4	add:1>2 div:0>1 k0.009999999776482582:1>0 k100:0>1 mul:2>1 t0x20689278:1>0
+00522170	trick_queue.cpp	262	UNMATCHED
+00522280	trick_queue.cpp	277	UNMATCHED
+005222f0	trick_queue.cpp	290	UNMATCHED
+00522340	trick_queue.cpp	298	00454800	DIFF	0.522	12	11	callsa1	calls=	feat=
+00522370	trick_queue.cpp	306	00454830	DIFF	0.727	6	5	callsa1	calls=	feat=
+005232a0	trick_queue.cpp	314	004556a0	SAME	1.000	12	12	strict	calls=	feat=
+005232e0	trick_queue.cpp	326	UNMATCHED
+00523310	trick_queue.cpp	338	00455710	SAME	1.000	20	20	strict	calls=	feat=
+00522520	trick_queue.cpp	348	00454a00	DIFF	0.903	104	102	tokens	calls:11>11	feat=
+00522670	trick_queue.cpp	386	00454b50	DIFF	0.863	179	164	tokens	calls:21>19	feat=
+005228b0	trick_queue.cpp	466	00454d70	DIFF	0.907	153	158	tokens	calls=	feat=
+00522e80	trick_queue.cpp	517	00455370	DIFF	0.903	182	177	order0	calls:21>20	t0x0040dd90:0>1 t0x00472e60:1>0 t0xbaf9b341:1>0
+00521ba0	trick_queue.cpp	569	00454280	DIFF	0.800	39	36	order0	calls=	feat=
+00521c10	trick_queue.cpp	584	004542e0	DIFF	0.854	84	80	order0	calls:9>9	feat=
+00521d20	trick_queue.cpp	614	004543e0	DIFF	0.831	34	31	order0	calls=	feat=
+00521d80	trick_queue.cpp	626	00454430	DIFF	0.927	42	40	callsa2	calls=	feat=
+00521df0	trick_queue.cpp	647	00454490	DIFF	0.857	36	34	callsa1	calls=	feat=
+00522aa0	trick_queue.cpp	658	00454f70	DIFF	0.971	123	120	tokens	calls=	feat=
+00522c00	trick_queue.cpp	706	004550d0	DIFF	0.809	67	64	order0	calls:3>3	feat=
+00522cd0	trick_queue.cpp	739	004551a0	DIFF	0.786	125	132	tokens	calls:12>11	div:0>1 k100:0>1 k16.66666603088379:1>0 k6:0>1
+005230e0	trick_queue.cpp	785	UNMATCHED
+005231d0	trick_queue.cpp	827	UNMATCHED
+00523350	trick_queue.cpp	873	00455750	DIFF	0.895	102	108	tokens	calls=	feat=
+00524420	vehicle_camera.cpp	2	UNMATCHED
+005248c0	vehicle_camera.cpp	80	004571e0	DIFF	0.727	29	37	order0	calls=	k144:0>1 k3:0>1 k60:0>1 t0x40400000:1>0 t0x42700000:1>0 t0x43100000:1>0
+00524420	vehicle_camera.cpp	86	UNMATCHED
+00524440	vehicle_camera.cpp	92	UNMATCHED
+005244a0	vehicle_camera.cpp	95	00456d70	SAME-code-calls-differ	1.000	51	51	strict	calls:8>8	feat=
+00524c00	vehicle_camera.cpp	110	00457560	SAME	1.000	9	9	strict	calls=	feat=
+00524450	vehicle_camera.cpp	117	UNMATCHED
+00524550	vehicle_camera.cpp	125	00456e20	DIFF	0.502	131	152	order0	calls:1>3	add:7>8 cmp:4>3 k0.0037878789007663727:1>0 k264:0>1 mul:14>11
+00524720	vehicle_camera.cpp	166	00457180	DIFF	0.459	30	31	order0	calls=	t0x3f800000:1>0
+00524780	vehicle_camera.cpp	178	00457020	DIFF	0.250	95	105	callsb00	calls:1>4	FCHS:2>1 FCOS:1>0 FSIN:1>0 add:6>4 mul:7>3 t0x00583fb5:0>1 t0x005bfa8c:1>0 t0x3f800000:1>0
+00524b40	vehicle_camera.cpp	202	00457490	DIFF	0.593	57	61	order0	calls=	feat=
+00524940	vehicle_camera.cpp	219	00457270	DIFF	0.551	165	176	order0	calls:9>9	FCHS:1>0 FCOS:1>0 FSIN:1>0 add:4>2 mul:20>16 t0xbf800000:1>0
+0051b880	vehicle_sound.cpp	125	UNMATCHED
+0051ad90	vehicle_sound.cpp	128	UNMATCHED
+0051add0	vehicle_sound.cpp	134	UNMATCHED
+0051adb0	vehicle_sound.cpp	137	UNMATCHED
+0051ae60	vehicle_sound.cpp	140	UNMATCHED
+0051b8e0	vehicle_sound.cpp	146	UNMATCHED
+0051b920	vehicle_sound.cpp	155	UNMATCHED
+0051b670	vehicle_sound.cpp	166	UNMATCHED
+0051ae80	vehicle_sound.cpp	191	UNMATCHED
+0051b3e0	vehicle_sound.cpp	279	UNMATCHED
+0051b3b0	vehicle_sound.cpp	319	UNMATCHED
+0051b7c0	vehicle_sound.cpp	326	UNMATCHED
+0051b820	vehicle_sound.cpp	343	UNMATCHED
+0051b860	vehicle_sound.cpp	358	UNMATCHED
+00524c20	walk_camera.cpp	2	UNMATCHED
+00524d70	walk_camera.cpp	76	004610a0	DIFF	0.636	48	59	order0	calls=	feat=
+00525dc0	walk_camera.cpp	100	UNMATCHED
+00524c20	walk_camera.cpp	110	UNMATCHED
+00524c50	walk_camera.cpp	113	00460f70	SAME	1.000	21	21	strict	calls=	feat=
+00524f50	walk_camera.cpp	127	004612b0	DIFF	0.857	28	28	order0	calls:4>4	t0x3f800000:1>0 t0x4c48da58:1>0
+00524fb0	walk_camera.cpp	138	00461310	SAME	1.000	16	16	strict	calls=	feat=
+00524c30	walk_camera.cpp	146	UNMATCHED
+005250a0	walk_camera.cpp	154	UNMATCHED
+00525d40	walk_camera.cpp	165	00462190	DIFF	0.687	33	34	order0	calls=	t0x3f800000:1>0
+00525f70	walk_camera.cpp	179	004623b0	DIFF	0.231	13	13	callsb01	calls=	feat=
+00525060	walk_camera.cpp	187	004613c0	DIFF	0.478	23	23	order0	calls=	feat=
+00524ff0	walk_camera.cpp	196	00461350	DIFF	0.554	32	33	order0	calls=	feat=
+00524ef0	walk_camera.cpp	211	00461250	SAME	1.000	15	15	strict	calls=	feat=
+005250e0	walk_camera.cpp	219	00461440	DIFF	0.395	69	83	order0	calls=	t0x3f800000:1>0
+00524cb0	walk_camera.cpp	241	00460fd0	DIFF	0.417	50	65	order0	calls=	cmp:2>3 div:0>1 k1.5923566818237305:1>0 k3:2>1 mul:6>5 t0x3f800000:1>0
+005251d0	walk_camera.cpp	308	004615d0	DIFF	0.472	774	829	order0	calls:36>40	FCHS:22>20 FCOS:3>0 FSIN:2>0 add:33>27 k0.9900000095367432:3>0 k0.9998999834060669:0>2 mul:56>45 t0x005bfa8c:1>0 t0x3f800000:6>0
+005264f0	walk_collision.cpp	96	00462960	DIFF	0.529	230	246	tokens	calls:12>13	add:15>14 cmp:5>4 div:1>0 k0.5:6>3 mul:20>15 sqrt:1>0
+00526ba0	walk_collision.cpp	162	00463060	DIFF	0.535	147	182	tokens	calls=	add:12>11 k3:1>0
+00526e00	walk_collision.cpp	208	UNMATCHED
+00527080	walk_collision.cpp	257	00463340	DIFF	0.458	209	123	callsa0	calls:15>9	add:10>5 k-1:6>0 k12:2>0 k4800:0>1 mul:7>0 sub:4>2 t0x3f800000:5>0 t0x801c9cb6:1>0
+005278d0	walk_collision.cpp	320	00463f90	DIFF	0.528	234	270	callsa0	calls:13>15	add:12>10 k0.10000000149011612:0>1 mul:11>8 t0x3dcccccd:1>0 t0x3f800000:1>0 t0xffffffc0:0>1 t0xfffffff8:1>0
+00529160	walk_collision.cpp	385	00465c50	DIFF	0.560	180	220	tokens	calls:11>12	div:2>3 mul:16>14
+005293f0	walk_collision.cpp	433	UNMATCHED
+005299f0	walk_collision.cpp	508	00463af0	DIFF	0.779	217	240	callsa1	calls=	t0x3f800000:2>0 t0xffffffc0:0>1 t0xfffffff8:1>0
+006468f8	walk_hang.cpp	308	UNMATCHED
+0043da20	walk_hang.cpp	315	UNMATCHED
+0043da70	walk_hang.cpp	325	00462300	SAME	1.000	15	15	strict	calls=	feat=
+0043daa0	walk_hang.cpp	333	00462330	DIFF	0.806	30	37	tokens	calls=	feat=
+0043dc00	walk_hang.cpp	341	0046a1e0	DIFF	0.630	26	28	tokens	calls=	feat=
+0043dc60	walk_hang.cpp	353	0046a240	DIFF	0.795	40	43	tokens	calls=	feat=
+0043db00	walk_hang.cpp	362	UNMATCHED
+0043db90	walk_hang.cpp	377	UNMATCHED
+0043dcf0	walk_hang.cpp	388	0046a2e0	DIFF	0.560	56	44	order0	calls:6>4	t0x380d909a:1>0
+0043ddd0	walk_hang.cpp	398	0046a380	DIFF	0.570	155	154	tokens	calls:11>12	feat=
+0043dfc0	walk_hang.cpp	435	0046a560	DIFF	0.596	180	199	order0	calls:6>9	FCOS:1>0 add:5>4 cmp:4>3 div:2>1 mul:19>15 sqrt:2>1 t0x3f800000:1>0
+0043e230	walk_hang.cpp	484	0046a7f0	DIFF	0.827	254	271	callsa6	calls:18>17	k-1:3>1
+0043e530	walk_hang.cpp	560	0046ab20	DIFF	0.465	411	458	order0	calls:26>27	FCOS:1>0 FSIN:1>0 add:18>19 k-6:4>1 k12:3>1 k24:3>1 mul:21>23 sub:5>6 t0x3f800000:2>0 t0xffffffff:3>2
+0043ec40	walk_hang.cpp	649	0046b2b0	DIFF	0.513	294	287	callsa1	calls:22>21	t0x380d909a:1>0 t0x3f800000:2>0
+0043f030	walk_hang.cpp	699	0046b690	DIFF	0.681	235	226	order0	calls:22>21	t0x3f800000:3>0
+0043f3a0	walk_hang.cpp	733	0046b9c0	DIFF	0.562	619	716	callsa5	calls:45>42	add:36>44 k-1:0>1 mul:39>47 t0x3f800000:1>0 t0xbf800000:1>0
+0043fc70	walk_hang.cpp	841	0046c420	DIFF	0.497	132	154	order0	calls:7>6	k-1:0>1 t0x3f800000:1>0 t0xbf800000:1>0
+0043fe30	walk_hang.cpp	897	0046c610	DIFF	0.628	253	276	callsa4	calls=	k-1:0>1 t0x3f800000:1>0 t0xbf800000:1>0
+00440130	walk_hang.cpp	955	0046c950	DIFF	0.460	358	394	order0	calls:8>12	cmp:9>5 t0x3f800000:1>0 t0x4194ecca:4>3
+00440690	walk_hang.cpp	1055	0046cf30	DIFF	0.637	397	460	callsa3	calls:24>24	FSIN:1>0 k24:5>1 t0x3f800000:1>0
+00440bf0	walk_hang.cpp	1144	0046d550	DIFF	0.657	297	324	order0	calls:31>29	FCOS:1>0 k-1:0>1 t0x3f800000:1>0 t0xbeedb40d:1>0 t0xbf800000:1>0
+00441020	walk_hang.cpp	1224	UNMATCHED
+00441070	walk_hang.cpp	1236	UNMATCHED
+00441860	walk_hang.cpp	1248	UNMATCHED
+004410c0	walk_hang.cpp	1257	0046da10	DIFF	0.773	64	68	tokens	calls:5>6	feat=
+00441190	walk_hang.cpp	1277	0046dae0	DIFF	0.701	67	70	tokens	calls:5>6	feat=
+00441260	walk_hang.cpp	1296	0046dbc0	DIFF	0.653	115	127	tokens	calls=	feat=
+004413e0	walk_hang.cpp	1331	0046dd60	DIFF	0.606	184	199	tokens	calls:11>12	add:3>1 cmp:4>3 div:1>0 mul:10>6 sqrt:1>0 sub:8>9
+00441680	walk_hang.cpp	1378	0046e040	DIFF	0.532	126	122	order0	calls=	t0x3f800000:1>0
+004418b0	walk_hang.cpp	1412	0046e250	DIFF	0.548	202	240	tokens	calls:11>12	FCOS:1>0 k6:4>1
+00441b80	walk_hang.cpp	1465	0046e5b0	DIFF	0.494	153	159	order0	calls=	t0x3f800000:1>0
+00441de0	walk_hang.cpp	1502	0046e830	DIFF	0.464	136	127	order0	calls:10>9	t0x3f800000:2>0
+00441fc0	walk_hang.cpp	1529	0046ea00	DIFF	0.527	121	118	callsa1	calls=	t0x3f800000:2>0
+00442170	walk_hang.cpp	1556	0046ebb0	DIFF	0.408	81	76	order0	calls:5>5	t0x3f800000:1>0
+00442280	walk_hang.cpp	1576	0046eca0	DIFF	0.663	236	259	tokens	calls:13>14	FCOS:1>0 cmp:7>5 div:2>3 mul:16>14
+004425b0	walk_hang.cpp	1643	0046f000	DIFF	0.529	53	49	tokens	calls:5>3	FCOS:1>0
+0043eb80	walk_hang.cpp	1663	0046b1f0	DIFF	0.841	53	54	callsa0	calls=	feat=
+00526260	walk_movement.cpp	74	00462660	DIFF	0.526	147	165	tokens	calls:15>15	add:2>3 sub:2>3
+00526430	walk_movement.cpp	109	00462870	DIFF	0.455	55	68	tokens	calls=	mul:5>6
+00527420	walk_movement.cpp	128	00463540	DIFF	0.497	68	77	callsa0	calls:5>4	cmp:2>3 t0x3f800000:3>0
+00527720	walk_movement.cpp	150	00463920	DIFF	0.229	39	57	callsa2	calls:0>2	FPATAN:2>0
+005277b0	walk_movement.cpp	164	00463e30	DIFF	0.670	80	102	tokens	calls=	add:6>7 sub:3>4
+00527be0	walk_movement.cpp	181	00464330	DIFF	0.725	33	36	tokens	calls=	FCHS:1>0 sub:0>1
+00527c50	walk_movement.cpp	194	004643b0	DIFF	0.703	115	124	tokens	calls=	feat=
+00527db0	walk_movement.cpp	232	00464540	DIFF	0.329	120	135	callsa1	calls:1>2	feat=
+00527f20	walk_movement.cpp	267	004649c0	DIFF	0.397	138	179	callsa1	calls:4>7	FCHS:2>3 FCOS:1>0 FSIN:1>0 add:2>3 k0.8500000238418579:0>1 k1.1764705181121826:1>0 mul:10>9 sqrt:1>0 t0x3f800000:1>0
+00528120	walk_movement.cpp	326	00464c40	DIFF	0.613	73	87	tokens	calls=	add:1>2 k0.30000001192092896:2>1 sub:5>6
+00526850	walk_movement.cpp	350	00462cf0	DIFF	0.595	222	255	tokens	calls=	cmp:7>6
+00528950	walk_movement.cpp	416	00465380	DIFF	0.380	596	651	order0	calls:41>53	FABS:1>0 FCHS:4>6 FCOS:2>0 FSIN:2>0 add:19>13 k-1:1>0 k0.009999999776482582:1>0 k0.01745329238474369:1>4 k57.2957763671875:1>0 mul:48>35 sqrt:1>0 sub:7>9 t0x1d537eff:0>4 t0x27815f69:0>2 t0x2d571c0f:0>2 t0x311d02b2:0>1 t0x52582d5b:0>1 t0x5dff96a4:0>1 t0x6168bb04:0>1 t0x6775e538:12>11 t0x7b446c98:1>2 t0x8afb8788:1>0 t0x911f29d7:0>1 t0x912220f8:0>1 t0x9661ed7:0>1 t0xab9015bc:0>1 t0xb278405d:0>1 t0xbf800000:1>0 t0xdb05e84e:1>0 t0xe0456382:2>0 t0xf1e97e45:0>2
+00529800	walk_movement.cpp	555	00463630	DIFF	0.606	58	84	callsa0	calls=	add:0>1 mul:1>2 sub:1>4 t0x00583fb5:0>1 t0x005bfa8c:1>0
+005298d0	walk_movement.cpp	575	004639e0	DIFF	0.458	61	70	order0	calls=	t0x3f800000:4>0
+00529ce0	walk_movement.cpp	598	004646d0	DIFF	0.435	185	224	callsa0	calls:3>4	cmp:1>0 k0.00009999999747378752:1>0 t0x3f800000:3>0
+0052a5c0	walk_moves.cpp	227	UNMATCHED
+0052a190	walk_moves.cpp	230	00466390	DIFF	0.478	54	59	order0	calls:4>4	t0x3f800000:1>0
+00529f80	walk_moves.cpp	353	00465050	DIFF	0.481	129	112	order0	calls:3>4	FCHS:1>0 FCOS:1>0 FSIN:1>0 add:2>0 k-0.949999988079071:0>1 k0.05000000074505806:0>4 k0.949999988079071:2>1 mul:4>0 t0x3d4ccccd:6>0 t0xbf733333:1>0
+0052a2c0	walk_moves.cpp	403	004664c0	DIFF	0.752	216	252	tokens	calls:26>28	feat=
+0052a620	walk_moves.cpp	458	004668a0	DIFF	0.726	78	79	callsa0	calls:5>2	feat=
+0052ab90	walk_moves.cpp	488	00466e90	DIFF	0.585	102	110	callsa1	calls:4>4	t0x3f800000:1>0
+0052b2d0	walk_moves.cpp	536	UNMATCHED
+0052a180	walk_moves.cpp	550	UNMATCHED
+0052c280	walk_moves.cpp	557	UNMATCHED
+0052c290	walk_moves.cpp	564	UNMATCHED
+0052c2b0	walk_moves.cpp	572	UNMATCHED
+0052d4b0	walk_moves.cpp	575	00469ec0	DIFF	0.516	128	124	tokens	calls:19>21	FCHS:1>0 sub:1>2
+0052d300	walk_moves.cpp	663	00469c50	DIFF	0.486	134	187	tokens	calls:16>17	add:4>6 mul:4>11 sqrt:1>2
+0052cef0	walk_moves.cpp	720	004698c0	DIFF	0.485	296	273	order0	calls:35>26	t0x3f800000:2>0 t0x41f00000:2>0 t0xffffffff:1>0
+0052ad10	walk_moves.cpp	815	00467020	DIFF	0.569	158	169	tokenseq	calls:7>8	FCHS:3>1 FCOS:1>0 FSIN:1>0 add:12>11 mul:6>3 sub:3>5
+0052a700	walk_moves.cpp	874	00466980	DIFF	0.480	275	321	order0	calls:17>15	k0.05000000074505806:4>1 k0.10000000149011612:4>1 t0x3f800000:2>0 t0xffffffff:3>2
+0052b370	walk_moves.cpp	957	00467810	DIFF	0.561	276	302	tokens	calls:25>24	k0.10000000149011612:4>1
+0052af40	walk_moves.cpp	1040	00467270	DIFF	0.405	233	354	order0	calls:7>14	FCHS:4>5 add:10>14 cmp:3>6 k-0.9990000128746033:0>1 k-1:0>1 k0.9990000128746033:0>1 k3.1415927410125732:0>1 k6:0>1 mul:17>21 t0x3f800000:3>0 t0x6775e538:1>2 t0xb0675803:0>1
+0052b7d0	walk_moves.cpp	1112	00467ca0	DIFF	0.525	319	336	order0	calls:26>28	add:16>14 mul:15>12 t0x3f800000:1>0
+0052bc70	walk_moves.cpp	1224	00468160	DIFF	0.530	397	444	order0	calls:29>30	FCOS:2>0 FSIN:1>0 add:23>22 div:0>1 ild:1>0 k0.1111111119389534:1>0 k0.8975979089736938:1>0 k9:0>1 mul:19>14 t0xfffffff8:0>1 t0xffffffff:3>2
+0052c2c0	walk_moves.cpp	1457	00468c10	DIFF	0.502	844	901	callsa1	calls:36>41	FCOS:1>0 FSIN:1>0 add:50>44 cmp:18>14 div:5>3 ild:2>1 k0.00009999999747378752:1>0 k0.8975979089736938:1>0 k9.99999993922529e-9:1>0 mul:82>64 sqrt:4>2 sub:7>6 t0x3f800000:3>0 t0xfffffff8:0>1
+00529f62	walk_physics.cpp	2	UNMATCHED
+00525e40	walk_physics.cpp	155	UNMATCHED
+005288b0	walk_physics.cpp	161	004652d0	DIFF	0.675	38	45	order0	calls:4>4	feat=
+00526060	walk_physics.cpp	166	UNMATCHED
+00525fb0	walk_physics.cpp	178	004623f0	DIFF	0.921	40	36	order0	calls:9>8	t0x380d909a:1>0 t0x7149b753:1>0 t0x72ad7b23:0>1
+00525e60	walk_physics.cpp	192	00462210	SAME	1.000	9	9	strict	calls=	feat=
+005260e0	walk_physics.cpp	199	00462500	DIFF	0.606	106	102	callsa0	calls:9>7	k-1000:2>0 k10000:0>1 mul:2>0 t0x3f800000:1>0 t0x461c4000:1>0
+005260c0	walk_physics.cpp	246	UNMATCHED
+00524e10	walk_physics.cpp	249	00461160	DIFF	0.649	20	17	order0	calls=	feat=
+00524e60	walk_physics.cpp	259	004611a0	DIFF	0.547	45	61	order0	calls=	k-18:4>2 mul:4>8 t0x3f800000:1>0
+00528560	walk_physics.cpp	281	UNMATCHED
+00528220	walk_physics.cpp	288	00464d60	DIFF	0.246	25	40	order0	calls:0>2	FCOS:1>0 FSIN:1>0 t0x3f800000:1>0
+00528370	walk_physics.cpp	302	00464ed0	DIFF	0.611	41	54	order0	calls:5>4	ild:1>0 mul:2>1 t0x3f800000:1>0
+00528400	walk_physics.cpp	319	00464f80	DIFF	0.567	58	62	callsa0	calls=	t0x1d537eff:2>1 t0x7df3684a:1>0 t0x912220f8:0>1 t0x9b46e749:0>1 t0xf28adbfc:0>1
+005284c0	walk_physics.cpp	339	00465200	DIFF	0.957	46	48	tokens	calls=	feat=
+00528280	walk_physics.cpp	351	00464de0	DIFF	0.524	81	83	tokens	calls=	feat=
+00525e90	walk_physics.cpp	367	UNMATCHED
+00525ea0	walk_physics.cpp	373	UNMATCHED
+00525f60	walk_physics.cpp	396	UNMATCHED
+00528580	walk_physics.cpp	403	UNMATCHED
+005285c0	walk_physics.cpp	410	UNMATCHED
+005286a0	walk_physics.cpp	428	UNMATCHED
+005286c0	walk_physics.cpp	435	UNMATCHED
+00528710	walk_physics.cpp	443	UNMATCHED
+00528740	walk_physics.cpp	450	UNMATCHED
+00528770	walk_physics.cpp	457	UNMATCHED
+00528860	walk_physics.cpp	485	UNMATCHED
+004f80e0	adjust_physics.h	4	UNMATCHED
+004f9170	balance_trick.h	17	UNMATCHED
+0051b970	balance_trick.h	23	UNMATCHED
+0051f4c0	controls.h	19	00452220	LOOSE	1.000	56	56	loose	calls=	feat=
+00527510	controls.h	24	00463740	DIFF	0.542	62	56	order0	calls:2>1	t0x3f800000:1>0
+00502240	controls.h	25	00561b80	DIFF	0.475	844	963	callsa0	calls:37>40	FCHS:4>3 add:40>39 cmp:24>22 div:9>8 k0.000009999999747378752:1>0 k0.009999999776482582:2>3 k0.5:4>3 k12:4>1 k200:0>1 k500:0>1 mul:57>58 sqrt:5>4 sub:12>11 t0x3727c5ac:1>0 t0x3c23d70a:1>0 t0x43480000:1>0 t0x43fa0000:1>0
+00580400	core_fields.h	102	00516110	DIFF	0.926	27	27	callsa0	calls:3>3	t0x8cbc89dd:0>1
+00434bf0	core_fields.h	113	004569e0	DIFF	0.774	94	92	tokenseq	calls:12>12	feat=
+005003a0	core_fields.h	150	005602f0	DIFF	0.739	85	91	callsa0	calls:4>5	FSIN:1>0
+004fc4a0	core_physics.h	1173	0055c9d0	SAME	1.000	27	27	strict	calls=	feat=
+004ff470	core_physics_fields.h	91	0055e670	DIFF	0.594	86	52	callsa1	calls:9>8	cmp:2>0 mul:2>1 t0xbe33a41e:1>0
+004fded0	core_physics_fields.h	94	0055ce30	DIFF	0.587	150	133	callsa0	calls:11>9	t0x3f800000:1>0
+0042bbf0	core_physics_fields.h	97	00434480	DIFF	0.275	32	48	callsa1	calls:0>1	feat=
+00511e70	gap_entry.h	120	UNMATCHED
+00511c10	gap_entry.h	124	UNMATCHED
+00511c30	gap_entry.h	126	UNMATCHED
+005177a0	physics_control.h	22	UNMATCHED
+005802e0	rider.h	267	UNMATCHED
+00580400	rider.h	269	00516110	DIFF	0.926	27	27	callsa0	calls:3>3	t0x8cbc89dd:0>1
+0064ba74	skater_camera_component.h	225	UNMATCHED
+005197d0	skater_state.h	200	00579000	SAME	1.000	5	5	callsa1	calls=	feat=
+0051ad30	state_history.h	17	UNMATCHED
+00519800	state_history.h	59	UNMATCHED
+00519810	state_history.h	62	UNMATCHED
+0046a097	thaw_bmx.h	276	UNMATCHED
+004ff920	thaw_bmx.h	348	0055ee80	DIFF	0.482	151	98	order0	calls:13>9	t0x2fd8e618:1>0 t0x3a8d6ab2:1>0 t0x89b7dbe4:1>0 t0xa496aebd:1>0 t0xa84ef276:1>0 t0xac90769:1>0 t0xb1c84b5a:1>0 t0xc692e824:1>0 t0xef24413b:2>0 t0xeff59585:1>0
+0051ea40	trick_component.h	414	004517f0	DIFF	0.682	22	22	tokens	calls=	feat=
+00523350	trick_component.h	418	00455750	DIFF	0.895	102	108	tokens	calls=	feat=
+00578670	trick_lists.h	13	0050a270	SAME	1.000	2	2	callsb00	calls=	feat=
+0051b880	vehicle_sound.h	19	UNMATCHED
+3c2da7f5	vehicle_sound.h	22	UNMATCHED
+00524d70	walk_camera.h	34	004610a0	DIFF	0.636	48	59	order0	calls=	feat=
+004425b0	walk_hang.h	10	0046f000	DIFF	0.529	53	49	tokens	calls:5>3	FCOS:1>0
+0043da20	walk_hang.h	16	UNMATCHED
+00528880	walk_physics.h	44	004652a0	SAME	1.000	7	7	order0	calls=	feat=
