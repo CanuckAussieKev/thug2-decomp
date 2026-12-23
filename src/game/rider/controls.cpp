@@ -16,9 +16,25 @@
 #include "engine/objects/trigger_events.h"
 #include "game/rider/physics_control.h"
 #include "engine/objects/input_component.h"
+#include "game/rider/career_physics.h"
+#include "platform/platform_config.h"
 namespace skater {
 
 bool ps2_controls() { return sio::the_input_settings().ps2_controls_ != 0; }
+
+namespace {
+bool g_source_input_rules_forced = false;
+} // namespace
+
+bool source_input_rules()
+{
+    static build_info::LiveInt setting{"career", "source_input_rules", 0};
+    return (g_source_input_rules_forced || setting.on()) && career_physics::profile() != nullptr;
+}
+
+void force_source_input_rules(bool on) { g_source_input_rules_forced = on; }
+
+bool triggers_either() { return ps2_controls() && !source_input_rules(); }
 
 namespace {
 constexpr int kOsLayerPs2Style = 5;
@@ -44,7 +60,7 @@ bool buttons_held(objects::FootMovement* walk)
         return false;
     }
     const objects::PadSnapshot& pad = walk->input()->pad_primary();
-    if (!ps2_controls() && (pad.shoulder_left_b().held_down() == 0U)) {
+    if (!triggers_either() && (pad.shoulder_left_b().held_down() == 0U)) {
         return false;
     }
     return pad.shoulder_right_b().held_down() != 0;

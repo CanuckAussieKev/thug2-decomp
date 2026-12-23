@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { gatePlan } from "./reach_gates.ts";
+import { gatePlan, parseGateFolders } from "./reach_gates.ts";
 
 test("the reach gates: every game's convert and the gate's inputs are required", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reach-gates-"));
@@ -33,10 +33,30 @@ test("the reach gates: every game's convert and the gate's inputs are required",
             engine,
         ]);
         assert.ok(args.includes("--gate"));
-        // an unpacked THUG2 (no qb_scripts.prx) and a missing engine list are problems too
+        // a folder without THUG2 (no qb_scripts.prx, nor its list) and a missing engine list are problems too
         const bad = gatePlan({ ...o, thug2: dir, engine: path.join(dir, "absent.json"), games: ["thps4"] });
         assert.equal(bad.problems.length, 2);
         assert.equal(gatePlan({ ...o, game: undefined, games: [] }).problems.length >= 1, true);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("the parse gate: every thug2-decomp-* overlay of the workspace, or each game's --out folder", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reach-gates-"));
+    try {
+        for (const d of ["thug2-decomp-data", "thug2-decomp-thaw", "thug2-decomp-thps4", "Data", "thug2-decomp-backup"])
+            fs.mkdirSync(path.join(dir, d));
+        for (const d of ["thug2-decomp-thaw", "thug2-decomp-thps4"])
+            fs.writeFileSync(path.join(dir, d, "levels.json"), "[]");
+        assert.deepEqual(
+            parseGateFolders({ game: dir, out: undefined, games: [] }).map((f) => path.basename(f)),
+            ["thug2-decomp-data", "thug2-decomp-thaw", "thug2-decomp-thps4"],
+        );
+        fs.mkdirSync(path.join(dir, "out", "thps4"), { recursive: true });
+        assert.deepEqual(parseGateFolders({ game: undefined, out: path.join(dir, "out"), games: ["thps3", "thps4"] }), [
+            path.join(dir, "out", "thps4"),
+        ]);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

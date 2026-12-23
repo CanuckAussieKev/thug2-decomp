@@ -966,6 +966,7 @@ public:
     [[nodiscard]] uint8_t can_brake() const { return can_brake_; }
     void set_special_friction_index(int value) { friction_.special_index = value; }
     void set_braking(uint8_t value) { friction_.braking = value; }
+    [[nodiscard]] uint8_t braking() const { return friction_.braking; }
     [[nodiscard]] float rolling_friction() const { return friction_.rolling; }
     [[nodiscard]] uint8_t rail_backwards() const { return rail_backwards_; }
     void set_rail_backwards(uint8_t value) { rail_backwards_ = value; }
@@ -996,6 +997,8 @@ private:
         float along;
     };
     bool keep_to_ground(GroundReach hit, bool bike);
+    // NOT ORIGINAL (round T4DIFFS1): skitching, in a career whose game kept the skitching skater to the ground.
+    bool skitch_keeps_to_ground();
     // (Parts of 0x0050CA00, do_air_physics: what the ride carries the skater by; the way out of vert (the wall
     // feeler, the break time, the triggers); along a vert wall; a landing feeler's hit - landed (true) or pushed off.)
     maths::Vec4 carried_by_ride();
@@ -1012,6 +1015,9 @@ private:
     // too soon, high enough, a steep wall, a wall plant trick pressed (else a few frames to press it late in), a late
     // plant's wall found again.)
     bool air_plant_allowed(bool late, bool check_only);
+    // (Part of 0x00507500: a wall plant trick pressed - `marking`: NOT ORIGINAL, round T1DIFFS2, an unused press marked
+    // used, career_physics kWallplantPressTestedLast.)
+    bool wallplant_pressed(bool marking);
     // (Parts of 0x0050F830, 0x00502240, 0x00508780 and 0x0050EE70: what the ride carries a wall riding skater by;
     // whether a feeler down hit a vert wall for an acid drop (its normal kept); a ledge snapped up onto (true) in the
     // air; the balance trick on the ground - braking, pushing off, a skitch or a manual.)

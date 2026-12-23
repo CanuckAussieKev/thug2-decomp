@@ -49,6 +49,9 @@ namespace commands {
 
 namespace {
 constexpr float kScriptFrameMilliseconds{16.666666F};
+// (NOT ORIGINAL, round T1BAIL: WaitFramesRule::kSixtieths - THUG.exe's doubles 0x0066A460 / 0x0062EEA8)
+constexpr double kMsPerSecond = 1000.0;
+constexpr double kFramesPerSecond = 60.0;
 // NOT ORIGINAL grouping - script_cfuncs.cpp's state (the original's globals). Made on first use, never destroyed
 // (script_cfuncs_state()).
 constexpr size_t kFormatTextBufferSize = 1004;
@@ -360,12 +363,13 @@ bool cfunc_change(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
-// NOT ORIGINAL (round PHYS6) - THPS4's Wait 999 frames, in the career whose game it is (TimedWaitRule::kWholeMs, set
-// only for THPS4's): THPS4.exe 0x00507340 waits 999 frames as a frame sync - 0x0050740E takes one from a count of the
-// vblanks its frame loop (0x00429180, 0x004293AD-0x004293C8) waited for this frame, and only when none is left waits
-// 16 ms (0x00412F70 0x10): a slow frame (two vblanks or more) goes on at once, a steady 60 Hz one waits a frame. Each
-// such wait in a frame takes one. Ours: the frame's length in vblanks (frame_clock's, rounded; at least 1), counted
-// down per frame the same way. (Its only user: THPS4's minigame_pong.qb.)
+// NOT ORIGINAL (round PHYS6) - THPS4's Wait 999 frames, in the career whose game it is (script::wait_frame_sync -
+// career_physics.h kWaitFrameSync; round T1DIFFS1: no longer keyed on the whole-ms countdown, which THUG1 has too):
+// THPS4.exe 0x00507340 waits 999 frames as a frame sync - 0x0050740E takes one from a count of the vblanks its frame
+// loop (0x00429180, 0x004293AD-0x004293C8) waited for this frame, and only when none is left waits 16 ms (0x00412F70
+// 0x10): a slow frame (two vblanks or more) goes on at once, a steady 60 Hz one waits a frame. Each such wait in a
+// frame takes one. Ours: the frame's length in vblanks (frame_clock's, rounded; at least 1), counted down per frame
+// the same way. (Its only user: THPS4's minigame_pong.qb.)
 constexpr float kFrameSyncWait = 999.0F;
 constexpr int kFrameSyncMs = 16;
 constexpr double kVblanksPerSecond = 60.0;
@@ -398,8 +402,13 @@ bool cfunc_wait(script::Struct* params, script::Context context)
                params->has_bare_flag(kGame)) {
         context.get_stall(truncate(value));
     } else if (params->has_bare_flag(kFrame) || params->has_bare_flag(kFrames)) {
-        if (value == kFrameSyncWait && script::timed_wait_rule() == script::TimedWaitRule::kWholeMs) {
+        if (value == kFrameSyncWait && script::wait_frame_sync()) {
             frame_sync_wait(context, real_time); // (NOT ORIGINAL, round PHYS6: THPS4's Wait 999 frames)
+            return true;
+        }
+        if (script::wait_frames_rule() == script::WaitFramesRule::kSixtieths) {
+            // NOT ORIGINAL (round T1BAIL - cscript.h WaitFramesRule): THUG1's n x 1000.0 / 60.0
+            wait_ms(context, real_time, truncate(static_cast<double>(value) * kMsPerSecond / kFramesPerSecond));
             return true;
         }
         wait_ms(context, real_time, truncate(static_cast<double>(value) * kScriptFrameMilliseconds)); // 16.67

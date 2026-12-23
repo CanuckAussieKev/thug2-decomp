@@ -54,7 +54,7 @@ mk(path.join(opt("--game"), "thug2-decomp-data", "made-by-make_menu_level.txt"))
 mk(path.join(opt("--game"), "thug2-decomp-data", "anteara", "a.txt"));`,
     );
     stub("tools/anteara/anteara.ts", "");
-    stub("tools/qbjs/unpack_game.ts", `mk(path.join(opt("--game"), "thug2-decomp-backup", "unpacked.json"), "{}");`);
+    stub("tools/qbjs/unpack_game.ts", `mk(path.join(opt("--game"), "Data", "scripts", "game", "levels.ts"), "");`);
     stub("tools/pbr_maps/pbr_maps.ts", `mk(path.join(opt("--game"), "Data", "levels", "bo", "bo.tex.xbx.pbr"));`);
     stub(
         "tools/pbr_maps/building_relief.ts",

@@ -842,8 +842,15 @@ void MoveExecutor::tick_frame()
             skater::career_physics::note_update_start_display(core->display_matrix());
         }
     }
-    update_buttons();
-    balance_trick_->get_buttons(&ignored_count_, ignored_);
+    // NOT ORIGINAL (round T3DIFFS1): a career whose game left the balance trick's buttons out by the balance as it is
+    // now, not as the last update began, takes the list first (career_physics.h kBalanceButtonsCurrent)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kBalanceButtonsCurrent)) {
+        balance_trick_->get_buttons(&ignored_count_, ignored_);
+        update_buttons();
+    } else {
+        update_buttons();
+        balance_trick_->get_buttons(&ignored_count_, ignored_);
+    }
     update_extra_tricks();
     queue_all_done_tricks();
     update_manual_tricks();

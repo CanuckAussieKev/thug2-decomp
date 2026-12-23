@@ -9,6 +9,7 @@
 // highlight.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { type ClassName, classify, type Stats, type Usage, type Verdict } from "./classes.ts";
 import type { Rgba } from "./classical.ts";
@@ -66,7 +67,7 @@ export function modelDictionaries(root: string, overlays: readonly string[]): Mo
     };
     add(join(root, "Data"), "Data");
     const pre = join(root, "Data", "pre");
-    const archives = existsSync(pre) ? readdirSync(pre).filter((f) => f.toLowerCase().endsWith(".prx")) : [];
+    const archives = archivesIn(pre, ".prx");
     for (const archive of archives) {
         const inside = new Map<string, Buffer>();
         try {

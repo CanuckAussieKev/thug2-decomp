@@ -33,7 +33,7 @@ gsl::owner<EmitterInstance*> create_flexible_particles(checksums::Name system_na
 
 // The "newflat" type (0x148 bytes, vtable 0x0064A514; the engine's class 0x00499010 -
 // destructor body 0x00498FB0): each particle a quad, its size and colour through its life.
-struct PcNewFlatParticles final : NewFlatParticles {
+struct PcNewFlatParticles : NewFlatParticles {
     PcNewFlatParticles(const PcNewFlatParticles&) = delete;
     PcNewFlatParticles& operator=(const PcNewFlatParticles&) = delete;
 private:
@@ -54,6 +54,13 @@ public:
     void render() override;
     // NOT ORIGINAL - 0x004BD680's tail: the emit rate's particles for a frame (1/60 s), the fraction kept in `emitted`.
     void emit_after_draw() override;
+};
+
+// NOT ORIGINAL (round ENGINEPARTICLES, D-155) - the "sourceflat" type (kSourceFlatParticles): newflat whose one colour -
+// the one it has - setColor sets, as the source games' flat class (engine/gfx/particle_system.h). Drawn as newflat.
+struct PcSourceFlatParticles final : PcNewFlatParticles {
+    using PcNewFlatParticles::PcNewFlatParticles;
+    int get_num_colours() override { return 1; }
 };
 
 // The type 0x3D56A7A6 (its name unknown - a flat ribbon trail; 0x144 bytes, vtable 0x0064A528;

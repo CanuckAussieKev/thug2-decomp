@@ -25,6 +25,7 @@
 #include "game/rider/trick_component.h"
 #include "game/rider/skater_state.h"
 #include "engine/objects/input_component.h"
+#include "game/skate/career_moves.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
@@ -173,16 +174,19 @@ bool SkaterPhysicsModule::read_tap_spin(objects::PadSnapshot* pad, float& speed)
     bool spinning = false;
     objects::GameEntity* object = entity();
     float& queued = queued_spin_;
-    // Each tap queues half a turn (unless the other button is down).
+    // Each tap queues half a turn (unless the other button is down - NOT ORIGINAL, round T1DIFFS2: whatever it is doing
+    // in a career whose game read each alone, kSpinButtonsIndependent).
+    const bool independent =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kSpinButtonsIndependent);
     if (pad->shoulder_left_a().fired() != 0U) {
         take_press(&pad->shoulder_left_a());
-        if (pad->shoulder_right_a().held_down() == 0U) {
+        if (independent || pad->shoulder_right_a().held_down() == 0U) {
             queued = static_cast<float>(maths::X87(queued) + maths::kPi);
         }
     }
     if (pad->shoulder_right_a().fired() != 0U) {
         take_press(&pad->shoulder_right_a());
-        if (pad->shoulder_left_a().held_down() == 0U) {
+        if (independent || pad->shoulder_left_a().held_down() == 0U) {
             queued = static_cast<float>(maths::X87(queued) - maths::kPi);
         }
     }
@@ -209,11 +213,17 @@ bool SkaterPhysicsModule::read_held_spin(objects::PadSnapshot* pad, float& speed
     // Holding one button (not both) turns once it's been held longer than the spin delay - always, with
     // PartyMod's PS2 controls (it NOPs the delay checks' jumps; the delay is still read). Held long enough,
     // the skater can no longer be turned to face the ramp.
+    // (NOT ORIGINAL, round T1DIFFS2: no delay in a career whose game had none - kNoShoulderSpinDelay; each button
+    // alone, the second's speed winning, in one whose game read them so - kSpinButtonsIndependent.)
+    const bool at_once = ps2_controls() ||
+                         skater::career_physics::differs(skater::career_physics::EngineDifference::kNoShoulderSpinDelay);
+    const bool independent =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kSpinButtonsIndependent);
     objects::ControlButton* left = &pad->shoulder_left_a();
     objects::ControlButton* right = &pad->shoulder_right_a();
-    if ((left->held_down() != 0U) && (right->held_down() == 0U)) {
+    if ((left->held_down() != 0U) && (independent || right->held_down() == 0U)) {
         float held = get_held_seconds(left);
-        if (tuning_float_lookup(kSpinDelay, 0, nullptr) < held || ps2_controls()) {
+        if (tuning_float_lookup(kSpinDelay, 0, nullptr) < held || at_once) {
             speed = static_cast<float>(stat_value(object, kSpinSpeed));
             spinning = true;
             held = get_held_seconds(left);
@@ -222,9 +232,9 @@ bool SkaterPhysicsModule::read_held_spin(objects::PadSnapshot* pad, float& speed
             }
         }
     }
-    if ((right->held_down() != 0U) && (left->held_down() == 0U)) {
+    if ((right->held_down() != 0U) && (independent || left->held_down() == 0U)) {
         float held = get_held_seconds(right);
-        if (tuning_float_lookup(kSpinDelay, 0, nullptr) < held || ps2_controls()) {
+        if (tuning_float_lookup(kSpinDelay, 0, nullptr) < held || at_once) {
             speed = static_cast<float>(-stat_value(object, kSpinSpeed));
             spinning = true;
             held = get_held_seconds(right);
@@ -299,8 +309,13 @@ void SkaterPhysicsModule::break_vert(bool force)
     objects::GameEntity* object = entity();
     objects::PadSnapshot* pad = &input_->pad_primary();
     // The two buttons: both (PartyMod's PS2 controls: either - its JNZs at 0x00507184 / 0x005071AE).
+    // (NOT ORIGINAL, round T3DIFFS1: not read in a career whose game had no transfer - career_moves.h
+    // vert_triggers_read.)
     auto triggers = [&] {
-        return ps2_controls() ? pad->shoulder_left_b().held_down() || pad->shoulder_right_b().held_down()
+        if (!ported_career::vert_triggers_read()) {
+            return false;
+        }
+        return triggers_either() ? pad->shoulder_left_b().held_down() || pad->shoulder_right_b().held_down()
                               : pad->shoulder_left_b().held_down() && pad->shoulder_right_b().held_down();
     };
     bool jump_held = false;

@@ -5,6 +5,11 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import {
+    archiveExists,
+    findArchive,
+    archiveAt as readArchiveAt,
+} from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, Name, QbFile, type QbValue, Struct, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import { dataGlobals, qbValue } from "thug2-level-converter-core/level_port/qb_data_values.ts";
@@ -458,7 +463,7 @@ function resolveNetworkBranch(side: LevelSide): void {
 const archives = new Map<string, prx.Archive | null>();
 function archiveAt(file: string): prx.Archive | null {
     if (!archives.has(file)) {
-        archives.set(file, fs.existsSync(file) ? prx.readArchive(fs.readFileSync(file)) : null);
+        archives.set(file, archiveExists(file) ? readArchiveAt(file) : null);
     }
     return archives.get(file) ?? null;
 }
@@ -528,7 +533,7 @@ export function thugproGlobalScripts(cat: ThugproCatalogue): Map<number, ScriptR
     const out = new Map<number, ScriptRec>();
     cat.globalScripts = out;
     for (const dir of cat.pre) {
-        const f = findCaseless(dir, "thugpro_qb.prx");
+        const f = findArchive(dir, "thugpro_qb.prx");
         const a = f ? archiveAt(f) : null;
         if (!a) continue;
         for (const e of a.entries) {
@@ -552,7 +557,7 @@ export function fromArchives(
     for (const name of archiveNames) {
         const prxName = name.replace(/\.pre$/i, ".prx");
         for (const dir of pre) {
-            const f = findCaseless(dir, prxName);
+            const f = findArchive(dir, prxName);
             if (!f) continue;
             const a = archiveAt(f);
             const e = a?.entries.find((x) => x.name.toLowerCase().replaceAll("/", "\\") === want);

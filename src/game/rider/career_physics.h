@@ -110,8 +110,9 @@ enum class EngineDifference : uint8_t {
     // (THPS4.exe 0x004BEB80).
     kCeilingUnitOffHit,
     // A bonk in the air (not vert) turns the facing along the wall at once (its height kept) and puts the skater back at
-    // the hit, Skater_Min_Distance_To_Wall off it (THPS3.exe 0x004A08A0, THPS4.exe 0x004BE050) - THUG2 leaves both to
-    // a late wallplant.
+    // the hit, Skater_Min_Distance_To_Wall off it (THPS3.exe 0x004A08A0, THPS4.exe 0x004BE050; round T1BONK: THUG.exe
+    // 0x005666A0 too - its position the hit less the raise at 0x00566ED0, plus the normal x the distance at 0x00566EF5)
+    // - THUG2 leaves both to a late wallplant.
     kBonkBacksOffWall,
     // No snapping up onto a ledge from the air when rising upright against a flat-topped wall (THPS3.exe 0x004A08A0 has
     // none).
@@ -133,22 +134,25 @@ enum class EngineDifference : uint8_t {
     // (THPS3.exe 0x0049FF00).
     kWallBounceAlwaysFlails,
     // Off the end of a rail: straight off it, no other rail looked for - the source game moved onto the next rail only in
-    // a custom park (THPS3.exe 0x004A4610: IsCustomPark, +0x60 of its park manager).
+    // a custom park (THPS3.exe 0x004A4610: IsCustomPark, +0x60 of its park manager). Acts in a normal level, where THUG2
+    // looks for the next rail (round T3DIFFS1: it had been tested the other way round).
     kNoRailCornerTransfer,
     // Grinding into something on the rail's last segment: off the rail at any face, those flagged 0x1000 too
-    // (THPS3.exe 0x004A4A60).
+    // (THPS3.exe 0x004A4A60). (round T3DIFFS1) Acts in a park only: in a normal level THUG2 leaves at any face too.
     kRailLeavesAtAnyFace,
     // Grinding on towards the next segment: no feeler ahead at all - the source game looked ahead on a rail going on only
-    // in a custom park (THPS3.exe 0x004A4A60).
+    // in a custom park (THPS3.exe 0x004A4A60). (round T3DIFFS1) Acts in a park only: THUG2 looks ahead so only in a park.
     kNoRailFeelerGoingOn,
     // Onto a rail's next segment: what went past the last segment's end carried on along it even when this segment is
     // shorter (THPS3.exe 0x004A4A60, THPS4.exe 0x004C4030).
     kRailOvershootAlwaysCarried,
     // Soon after leaving a rail (within the rerail wait): another rail taken at any angle - the source game asked for
-    // one lining up within Rail_Corner_Leave_Angle only in a custom park (THPS3.exe 0x004A60F0).
+    // one lining up within Rail_Corner_Leave_Angle only in a custom park (THPS3.exe 0x004A60F0). (round T3DIFFS1) Acts in
+    // a park only: THUG2 asks so only in a park too.
     kRegrindAnyAlignment,
     // Another rail is a new rail (no rerail wait) whatever its ends - the source game asked them all to be more than 6
-    // from the last rail's only in a custom park (THPS3.exe 0x004A60F0).
+    // from the last rail's only in a custom park (THPS3.exe 0x004A60F0). (round T3DIFFS1) Acts in a park only: THUG2
+    // asks so only in a park too.
     kNoRailEndDistanceCheck,
     // A lip trick only facing up by more than LipAllowAngle (THUG2: any way up), and no LipAllowAngle_Override for nodes
     // flagged 1 (THPS3.exe 0x004A60F0).
@@ -188,7 +192,8 @@ enum class EngineDifference : uint8_t {
     // (round PHYS3) The ground turn's rate kept as a float (the 600 ms ramp's too), and the velocity turned by
     // rate x frame unrounded - THUG2 turns it by the angle rounded to a float (THPS3.exe 0x0049C130, THPS4.exe
     // 0x004B7DA0: the rate a float local, the velocity's sine and cosine of the x87 product, the matrices by the
-    // rounded product).
+    // rounded product). (round T4DIFFS1) The sine stored as a float before it is used, the cosine left in the register
+    // (THPS3.exe 0x0049C2FB-0x0049C333, THPS4.exe 0x004B7F0D-0x004B7F3A).
     kGroundTurnFloatRate,
     // (round PHYS3) Kept to the ground: acos of the turn between the ground's and the hit's planes taken unclamped -
     // past 1 (or -1) by rounding the source game's reach was NaN, every comparison with it false, so the skater stayed
@@ -198,7 +203,9 @@ enum class EngineDifference : uint8_t {
     kGroundSnapAcosUnclamped,
     // (round PHYS3) Kept upright in the air while the display turns about its x or z axis (a script's Rotate) too -
     // only vert air stops it (THPS3.exe 0x004A25A0 calls 0x0049CE20 unless in vert air; THPS4.exe 0x004C0B70 also
-    // skips it while its turns run, as THUG2).
+    // skips it while its turns run, as THUG2). (round T3DIFFS1) Not THPS3's after all: its upright 0x0049CE20 itself
+    // returns at once while a Rotate x / z turn runs (+0x3DD / +0x3FC, 0x0049CE2A-0x0049CE40), and THUG1's air step
+    // (0x0056BB81-0x0056BBA7) tests the turns as THUG2 - no career has it now (career_physics.ts ENGINE_FACTS_WITHDRAWN).
     kUprightWhileRotating,
     // (round BATCH14) A spine transfer leans the skater over at a constant rate - about the horizontal axis across the
     // way from its own flattened up to the target's flattened normal, by Physics_Spine_Lean_stat x frame each frame
@@ -257,7 +264,8 @@ enum class EngineDifference : uint8_t {
     kWaitSinceStart,
     // (round PHYSFIX) A script's timed wait counts down whole ms, each Update taking its frame time truncated to whole ms
     // (16 at 60 Hz) - otherwise THUG2's count: "Wait 15 frames" (249 ms) goes on 15 Updates later, not 14. THPS4.exe
-    // 0x00507340 (Wait) -> 0x00412F70, checked by 0x00411B60 case 2 (0x00543D70 x 1000, ftol).
+    // 0x00507340 (Wait) -> 0x00412F70, checked by 0x00411B60 case 2 (0x00543D70 x 1000, ftol). (Round T1BAIL: THUG.exe
+    // the same - 0x0051F050 (Wait) -> 0x0040DBB0, checked by 0x0040D820 case 2: 0x00582D70 x 1000.0, ftol.)
     // cscript.h TimedWaitRule::kWholeMs.
     kWaitWholeMs,
     // (round PHYS7) The ground update goes on to its end on the frame the ground ends under the skater: the turn, the
@@ -279,9 +287,9 @@ enum class EngineDifference : uint8_t {
     kGroundKeptAtContact,
     // (round PHYS8) With no ground at all under the skater at the end of its frame, back exactly where the frame began
     // going exactly the other way (THPS3.exe 0x004A7120: 0x004A76CF-0x004A76EE - the old position, the velocity negated
-    // by 0x004A7750) - but never on a rail outside its park editor (0x004A76BB). THUG2 (0x004F8420) and THPS4 (0x004C7D00)
-    // step off the frame's start by one of five offsets a try, nudge the reversed velocity by (0.101, 0.101, 0.1001) and
-    // skip it only on a rail or lip in the park editor's play.
+    // by 0x004A7750) - but never on a rail in a normal level (0x004A76BB: state 4, the park flag +0x60 clear). THUG2
+    // (0x004F8420) and THPS4 (0x004C7D00) step off the frame's start by one of five offsets a try, nudge the reversed
+    // velocity by (0.101, 0.101, 0.1001) and skip it on a rail or lip in a normal level (the park editor's state off).
     kUberFrigStraightBack,
     // (round PHYS10) Rolling backwards on the ground (the velocity, made unit, against the facing) after the ground step's
     // turn: the physics and display matrices put back to the display matrix the skater's update began with - the frame's
@@ -479,6 +487,178 @@ enum class EngineDifference : uint8_t {
     // one. A one-shot with dropoff=5 (Stompy's steps) is heard from the wave's range (the default 85 ft) there, from 5 ft
     // here. AudioMixer::set_object_sound_range_from_wave.
     kObjectSoundRangeFromWave,
+    // (round T1BRAKE) The balance (Balance::tick_frame) as THUG1.exe's 0x0050B9C0 works it. A push against the lean
+    // inside BalanceSafeButtonPeriod (1000 ms in THUG1's physics.qb) ramps in with the time since the balance began:
+    // elapsed / period as a float (0x0050BC10-0x0050BC30) - THUG2's (0x00579EC2) is an integer division, 0 there: no
+    // push at all for the first second. And its sums in THUG1's order and roundings: the lean's growth
+    // ((lean * gravity * instable) * frame * 60 + lean) + 60 * (frame * (instable * lean speed)), each part stored as a
+    // float (0x0050BB0F-0x0050BB7F; THUG2 groups it ((frame * instable * gravity * 60) + 1) * lean + ...); a push
+    // (acc * frame * 60) * ramp (0x0050BC34-0x0050BC62); the shake's rnd(50) / 100.0 (a double, 0x0050BD97 - THUG2's
+    // * 0.01F). A manual's first second - down held from the start of a manual, the meter pushed up - parted the twin
+    // session's balance at once (its OffMeterTop came at frame 195 in THUG1, never in ours: no ManualLand, so the
+    // skater stayed in the manual and never braked).
+    kBalanceRampedSafePush,
+    // (round T1BAIL) The stat tracker's bail reset (AttributeTracker::get_reset, from ClearPanel_Bailed: the script
+    // stats_message_bail, the stats goals not stood on cleared, the air / jump counts) runs for every skater in every
+    // mode - THUG.exe's 0x0044FC80 has no test; THUG2's 0x0051CA00 runs it only when the tracker is operative
+    // (0x0051C950: a career, its goals activated, not the main menu, a custom skater).
+    kStatsBailResetUngated,
+    // (round T1BAIL) Wait n frames is n x 1000.0 / 60.0 ms, truncated (THUG.exe's Wait 0x0051F050: 0x0051F14F-0x0051F18D,
+    // the doubles 0x0066A460 / 0x0062EEA8) - THUG2's n x 16.666666F (0x0044A0D0) is a ms short whenever n is a
+    // multiple of 3: "Wait 3 frames" 49 ms, not 50. With THUG1's whole-ms countdown (kWaitWholeMs) its 50 ms take a
+    // fourth Update: GeneralBail's SetRollingFriction <HeavyFriction> / Wait 3 frames / SetRollingFriction <Friction>
+    // held the heavy friction a frame longer in THUG1 (the twin session's bail at frame 321). cscript.h
+    // WaitFramesRule::kSixtieths.
+    kWaitFramesInSixtieths,
+    // (round T1DIFFS1) Wait 999 frames is a frame sync: THPS4.exe 0x00507340 waits 999 frames by 0x0050740E, one off a
+    // count of the vblanks its frame loop waited for this frame (0x00429180, 0x004293AD-0x004293C8), 16 ms only when
+    // none is left - script_cfuncs.cpp frame_sync_wait. (Round PHYS6 keyed it on kWaitWholeMs; THUG.exe's Wait
+    // 0x0051F050, also whole ms, has no 999 case - its frames are only the count x 1000.0 / 60.0 - so it is a fact of
+    // its own.)
+    kWaitFrameSync,
+    // (round T1DIFFS1) The turn about an axis in place (kTurnAngleInPlace) as THUG.exe's 0x00406150 works it: the unit
+    // (0x00403820: (y y + x x) + z z, its square root and 1 / it stored as floats) and the flattening (0x00405AD0: the
+    // dot product x, y, z, stored) in place, then the dot product of the two directions summed x, y, z and stored as a
+    // float, clamped to [-1, 1] (0x004061F0-0x00406224), acos stored as a float (0x0040622C-0x00406239), the side
+    // (cross . b) summed x, y, z - THPS3's 0x0040FFB0 sums x, z, y and takes acos of the dot unclamped.
+    kTurnAngleSumsXyz,
+    // (round T1DIFFS1) With kBashSetsSpeed: the skater's reset leaves the bash as it is - only the trick component's
+    // construction turns it on (THUG.exe 0x00452080, +0x1330 = 1, called only from the component's constructor
+    // 0x00454850; no other reference, the vtable included), as THUG2's reset leaves it. THPS3's / THPS4's reset turns
+    // it on (kBashSetsSpeed). THUG1's SkaterInit, OnGroundExceptions and InAirExceptions turn it off at once (BashOff).
+    kBashKeptAtReset,
+    // (round T3DIFFS1) The wall ride's start without THUG2's "rising with no wall above the hit" refusal (THPS3.exe's
+    // 0x004A32C0: no feeler between Wall_Ride_Delay's test and the angles' - wall_above_hit is THUG2's).
+    kWallrideNoWallAboveTest,
+    // (round T3DIFFS1) The wall ride's start at any speed along the wall: THPS3.exe's 0x004A32C0 reads no
+    // Wall_Ride_Min_Speed (nor has its exe or physics.qb the name: the career would read THUG2's 75).
+    kWallrideNoMinSpeed,
+    // (round T3DIFFS1) No ceiling test in the wall ride's step: THPS3.exe's 0x004A38C0 makes two collision calls only
+    // (ahead 0x004A3EE6, down 0x004A4091), THPS4.exe's 0x004C2670 never calls its ceiling test 0x004BEB80 (the only
+    // reader of Skater_default_head_height). THUG2's keep_off_ceiling_at_wall (and THUG1's 0x00563860) ends the ride
+    // when something overhead is within the skater's height.
+    kWallrideNoCeiling,
+    // (round T3DIFFS1) Off a wall ride's edge (no wall ahead, none beneath) the skater straightens up and goes into the
+    // air where it is: THPS3.exe's 0x004A38C0 and THPS4.exe's (no 18.0 anywhere in its exe) push it no further. THUG2
+    // (0x0050F830) and THUG1 (0x0056E8C0: 18.0 three times) move it 18 out from the wall first. off_wall_edge.
+    kWallrideLeftInPlace,
+    // (round T3DIFFS1) No "free revert": the special friction's index (SetSpecialFriction) only climbs until a combo's
+    // landing / bail clears it - THPS3.exe's index +0x8820 zeroed only at 0x004AF0A7 / 0x004B0E02 and the reset
+    // 0x004AD338, no Physics_Time_Before_Free_Revert in its exe or scripts. THUG2's Friction::update_free_revert takes
+    // one off each such wait.
+    kNoFreeRevert,
+    // (round T3DIFFS1) A manual leaves the braking flag as it was: THPS3.exe's ground step clears +0x84C5 only in its
+    // no-balance branch (0x004A22D2); the manual's branch (0x004A2283-0x004A22BE) leaves it. THUG2 clears it every manual
+    // frame - the turn round (0x0049D740 reads it) then runs for a manual begun while braking.
+    kManualKeepsBraking,
+    // (round T3DIFFS1) Landing with the velocity straight down (x and z 0) and down held stops the skater whatever the
+    // air was: THPS3.exe's landing (0x004A3047-0x004A3073) has no landed-from-vert test; THUG2 not after vert air.
+    kStraightDownStopAnyAir,
+    // (round T3DIFFS1) The balance trick's own two buttons left out of the trick events by the balance as it is when the
+    // pad is read: THPS3.exe's input task (0x00498EA0 -> 0x004B49D0, before the skater's update) filters by +0x464's
+    // kind as the last update left it. THUG2 filters by the list taken at the previous update's start (update_buttons,
+    // then get_buttons) - one update late.
+    kBalanceButtonsCurrent,
+    // (round T3DIFFS1) A grind started with the velocity exactly across the rail goes forward: THPS3.exe's 0x004A60F0
+    // takes the rail's way when the dot is >= 0, no draw. THUG2 tosses a coin (rnd(2)). THPS4.exe's grind start 0x004C6750 the same (forwards when 0 <= the direction . velocity,
+    // no call of the generator). SkaterPhysicsModule::grind_along_rail.
+    kGrindStartNoCoinToss,
+    // (round T3DIFFS1) An air bonk plays its sound whatever the wall's slant: THPS3.exe's 0x004A08A0 calls 0x004AAFF0 at
+    // every bonk not taken over by a trigger (0x004A0D43-0x004A0D5F). THUG2 only off a face whose normal's y < 0.05.
+    kBonkSoundEveryBonk,
+    // (round T3DIFFS1) A wall deflect (the wall bounce, the ground's side collision) turns the physics matrix and copies
+    // it whole into the display matrix (THPS3.exe 0x0049FCB0, 0x0049FE73-0x0049FEE8). THUG2 yaws each by the angle.
+    kDeflectCopiesDisplay,
+    // (round T3DIFFS1) The rail step's feeler ahead points along the frame's whole move - the position less the object's
+    // old position, where the frame began (THPS3.exe 0x004A4A60 at 0x004A5910-0x004A591D). THUG2 (0x0050DDF0) takes the
+    // move from a copy made after a corner's segment change.
+    kRailFeelerMoveFromFrameStart,
+    // (round T3DIFFS1) The wall bounce's second (corner) feeler starts one lift above the position (THPS3.exe 0x0049FF00
+    // at 0x004A0267-0x004A027C). THUG2 starts it two lifts up. THPS4.exe's 0x004BD370 (0x004BD82B-0x004BD88E) the same.
+    // SkaterPhysicsModule::check_wall_ahead.
+    kCornerFeelerOneLift,
+    // (round T4DIFFS1) Skitching and settled at the tow point (not drawn to a new one), the ground check runs - the
+    // skater kept to the ground under him with Physics_Ground_Snap_Up_SKITCHING / Physics_Ground_Snap_Down_Skitching,
+    // the skitched object left out of its feeler, its triggers fired, GroundGone and the air when there's none: THPS4.exe
+    // ground step 0x004C0594-0x004C05BB (the skitch flag +0x348C, the drawn-in flag +0x2868), ground check 0x004BBD40
+    // (0x004BBDD5 / 0x004BC35B: the two values; 0x004BBE4C: the skitched object's collision object +0x60C ignored by the
+    // movables' walk 0x0041D7AB). THUG2's (0x0050EE70) only feels the terrain under the skater, 36 above to 200 below:
+    // he stays at the tow point over a kerb or a gap. While drawn to a new point neither runs (THPS4).
+    // SkaterPhysicsModule::move_on_ground.
+    kSkitchKeepsToGround,
+    // (round T4DIFFS1) A wall ride onto another object fires the left one's SKATE_OFF and the new one's SKATE_ONTO
+    // (THPS4.exe wall ride step 0x004C2670 pushes 4 then 5 at 0x004C32EC-0x004C3308, as its ground check does): kKickEvents
+    // {1,4} then {1,3}. THUG2's (0x0050F830) fires {1,5} (off the edge) then {1,3}. SkaterPhysicsModule::wall_ride_step.
+    kWallrideObjectChangeSkateOff,
+    // (round T4DIFFS1) A landing after a step-up waits only while the skater rises faster than 10 or the face is steep
+    // (THPS4.exe air step 0x004C0B70: 0x004BDDF0's step-up, then vel.y <= 10 and normal.y >= 0.1 land) - THUG2 adds
+    // "and more than 500 ms since the ride on a moving object stopped". SkaterPhysicsModule::land_on_hit.
+    kLandingStepUpNoRideTimer,
+    // (round T4DIFFS1) The vert wall followed in the air while riding an object too (THPS4.exe air step 0x004C0B70: the
+    // follow tests only the vert wall and vert air flags +0x340C / +0x3404); THUG2's skips it while riding.
+    // SkaterPhysicsModule::do_air_physics.
+    kVertWallFollowWhileRiding,
+    // (round T4DIFFS1) The recover in the air leaves early only while riding an object, rising or on a spine transfer
+    // (THPS4.exe 0x004B8870: 0x004B8895-0x004B88C7 - not (vel.y <= 0 or not riding) and (no spine or not riding)). THUG2's
+    // (0x00504B40) leaves whenever the spine (acid drop) flag is on, so a spine transfer held over flat ground keeps its
+    // lean; THPS4's clears vert air and turns the skater upright. SkaterPhysicsModule::recover_in_air.
+    kRecoverDuringSpine,
+    // (round T4DIFFS1) The skater's WaitAnim waits for the time asked even past the animation's end (THPS4.exe's WaitAnim
+    // member, in the dispatcher 0x004CF1E0, case 0x74CF5C94: no limit). THUG2's (0x0047FDCE) waits at most to the end.
+    // gfx::set_anim_wait_unclamped, the local skater's only (THPS4's only WaitAnim is the skater's).
+    kAnimWaitUnclamped,
+    // (round T4DIFFS1) A lip trick's start scans no gaps (THPS4.exe's lip start, in 0x004C6750, goes from the matrix to
+    // trigger 7 and LipTrick: its gaps only by the per-frame check 0x004D6330 after the state's step). THUG2's lip start
+    // scans them before LipTrick. SkaterPhysicsModule::start_lip_trick.
+    kLipStartNoGapScan,
+    // (round T4DIFFS1) The balance's frame-scaled terms as THPS4.exe's 0x0049CBF0 works them: each term rounded to a float
+    // first and then scaled by the frame (0x004B3F10: x frame x 60, left unrounded) - the cheese's rate, the lean's two
+    // growth parts (instable stored as a float; instable x lean x gravity, then instable x lean speed, each added and
+    // stored in turn), the push (Lean_Acc, then x frame x 60 x the safe period's ramp). THUG2 (0x00579EC2) groups them
+    // unrounded; THUG1 (balance_ramped_safe_push) stores the scaled terms too. Balance::tick_frame.
+    kBalanceFrameScaleLast,
+    // (round T1DIFFS2) The air wallplant's press test is its last: after the speed, the approach angle and the wall
+    // above, the Wallplant_Trick press looked for among the presses no trick has used yet (mask all bits) and marked
+    // used (1) when found, its window not stretched by the slow motion - THUG.exe 0x005657B0 calls its trigger check
+    // 0x004526F0(trick, 1, -1) at 0x00565B60-0x00565B65, after the approach (0x0056594x) and the wall above
+    // (0x00565AEx); THUG2 0x00507500 tests the press first, any press (0x0051FDA0(trick, 0, 0, 1) at 0x00507696), and
+    // marks nothing - a jump press an air trick already used plants in ours, not in THUG1.
+    kWallplantPressTestedLast,
+    // (round T1DIFFS2) The air wallplant tried at a bonk whatever the skater is doing - mid-trick or bailing too (THUG.exe
+    // 0x005666A0 calls 0x005657B0 at 0x00566CB6 with no trick or bail test; THUG2 0x0050A2C0 tests +0xE0 / +0x70). With
+    // kWallrideWhileTricking the wall ride is tried after it.
+    kWallplantWhileTricking,
+    // (round T1DIFFS2) No late wallplant: a plant only in the frame of the hit - no Physics_late_wallplant_frames window,
+    // no 24 back-off along the move, no facing put along the wall when the window ends (THUG.exe 0x005657B0 returns
+    // false on no press, 0x00565B76; its air step 0x0056BAD0 has no countdown; THUG2 0x00507500 / 0x0050CA00 have).
+    kNoLateWallplant,
+    // (round T1DIFFS2) A wall ride may start straight after a wallplant: only Wall_Ride_Delay since the last wall ride's
+    // start is tested (THUG.exe 0x00565F40: +0x360 only); THUG2 0x00508140 also waits it after the last plant's end.
+    kWallrideRightAfterWallplant,
+    // (round T1DIFFS2) Rolling backwards turned round (no turnaround scripts: career_moves turnaround refused) negates the
+    // facing and the right rows of the skater's and the display matrices only - the flip left as it was (THUG.exe
+    // 0x0055EE80: four negations, no call; the flip 0x005704F0 is called only from 0x00570560 / 0x005705F0); THPS3 /
+    // THPS4 toggle the flip as well (0x0049D6D0 / +0x33FC).
+    kTurnRoundKeepsFlip,
+    // (round T1DIFFS2) A shoulder button held spins at once - no skater_xbox_shoulder_turn_no_rotate_time wait
+    // (THUG.exe's spin 0x0055F050: +0xA0 / +0x100 held, the other up -> the spin speed, no time test; THPS4.exe 0x004B80E0:
+    // +0x810 / +0x858 at 0x004B8253-0x004B82A7 / 0x004B830B-0x004B835F; THPS3.exe 0x0049C4C0: +0x8540 / +0x8578 at
+    // 0x0049C5D0 / 0x0049C64B); THUG2 0x00504060 waits it unless PartyMod's PS2 controls are on.
+    kNoShoulderSpinDelay,
+    // (round T1DIFFS2) The two shoulder spin buttons read each on its own: both held, the second's (right's) spin wins;
+    // a tap queues its half turn whatever the other button is doing (THPS3.exe 0x0049C4C0: the taps +0x8550 / +0x8588 at
+    // 0x0049C4F6-0x0049C535 with no test of the other; held +0x8540 then +0x8578, each setting the speed, 0x0049C5D0 /
+    // 0x0049C64B). THUG2 0x00504060 (and THUG.exe 0x0055F050, THPS4.exe 0x004B80E0) spin on one only while the other is
+    // up, tap or held.
+    kSpinButtonsIndependent,
+    // (round T1DIFFS2) The vert target search's feeler starts at the probe point's own height, not 400 above it (THUG.exe
+    // 0x0055DF90: the start the point itself, 0x0055E1AE-0x0055E1CE, the end 4000 below; THUG2 0x004FEE10 lifts the
+    // start by 0x00646288) - only targets below the point are found.
+    kVertTargetFeelerFromPoint,
+    // (round T1DIFFS2) DoBalanceTrick carries the balance on only for the same type - a manual and a nose manual are two,
+    // and IsATap is not read (THUG.exe 0x0055C370: Type compared with +0x18 at 0x0055C73B, then the start); the balance
+    // args and ClearCheese are read (not kBalanceStartByKindOnly).
+    kBalanceSameTypeOnly,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

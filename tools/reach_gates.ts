@@ -12,10 +12,16 @@
 // convert with --out <out>\<game>). THUG2's definitions: --thug2, else the workspace when it has
 // Data\pre\qb_scripts.prx (an unpacked install has none: give a packed one, e.g. C:\Games\THUG2-ORIG\Game). The source
 // games: the converters' own defaults unless given. `npm run reach-gates -- --game ...` runs it too.
+//
+// (round EMPTYPARAMS) Then the parse gate: core's level_port/qb_arguments.ts over every converted overlay - the
+// workspace's data overlay and each thug2-decomp-<game> with a levels.json (THPS2 ... THPG), or each <out>\<game>:
+// a statement with a `=` where a value should be (the engine's parser would never get past it; TypeScript mode can't
+// translate the file) fails it.
 
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { LIST as ENGINE_LIST } from "./engine_started_scripts.ts";
 
@@ -38,7 +44,8 @@ export interface GateRun {
     args: string[]; // run.ts's arguments
 }
 
-const hasPrx = (dir: string): boolean => fs.existsSync(path.join(dir, "Data", "pre", "qb_scripts.prx"));
+// (THUG2's scripts archive either way it is there: packed, or soft-deleted by an unpack and read by its list)
+const hasPrx = (dir: string): boolean => findArchive(dir, "Data", "pre", "qb_scripts.prx") !== null;
 
 // The gate commands, or the problems that stop them (every problem is a failure, never a skip).
 export function gatePlan(o: GateOptions): { runs: GateRun[]; problems: string[] } {
@@ -47,8 +54,10 @@ export function gatePlan(o: GateOptions): { runs: GateRun[]; problems: string[] 
     if (!fs.existsSync(o.engine)) problems.push(`${o.engine}: the engine-started scripts list is not found`);
     const thug2 = o.thug2 ?? (o.game && hasPrx(o.game) ? o.game : undefined);
     if (thug2 === undefined)
-        problems.push("--thug2 <packed THUG2 folder> is required (the workspace has no Data\\pre\\qb_scripts.prx)");
-    else if (!hasPrx(thug2)) problems.push(`--thug2 ${thug2}: no Data\\pre\\qb_scripts.prx`);
+        problems.push(
+            "--thug2 <THUG2 folder> is required (the workspace has no Data\\pre\\qb_scripts.prx or its list)",
+        );
+    else if (!hasPrx(thug2)) problems.push(`--thug2 ${thug2}: no Data\\pre\\qb_scripts.prx or its list`);
     const runs: GateRun[] = [];
     for (const g of o.games) {
         const staging = o.out ? path.join(o.out, g) : o.game ? path.join(o.game, `thug2-decomp-${g}`) : undefined;
@@ -74,6 +83,23 @@ export function gatePlan(o: GateOptions): { runs: GateRun[]; problems: string[] 
         });
     }
     return { runs, problems };
+}
+
+// (round EMPTYPARAMS) The folders the parse gate reads: the workspace's data overlay (thug2-decomp-data) and every
+// converted overlay (a thug2-decomp-* folder with a levels.json: THPS2 ... THPG), or each game's <out>\<game>.
+export function parseGateFolders(o: Pick<GateOptions, "game" | "out" | "games">): string[] {
+    if (o.out) return o.games.map((g) => path.join(o.out!, g)).filter((d) => fs.existsSync(d));
+    if (!o.game || !fs.existsSync(o.game)) return [];
+    return fs
+        .readdirSync(o.game, { withFileTypes: true })
+        .filter(
+            (e) =>
+                e.isDirectory() &&
+                (e.name.toLowerCase() === "thug2-decomp-data" ||
+                    (/^thug2-decomp-/i.test(e.name) && fs.existsSync(path.join(o.game!, e.name, "levels.json")))),
+        )
+        .map((e) => path.join(o.game!, e.name))
+        .sort();
 }
 
 function main(): number {
@@ -117,6 +143,16 @@ function main(): number {
             if (!lines.length) print(out.trimEnd());
             failed.push(`${r.game}: exit ${res.status}`);
         }
+    }
+    for (const folder of parseGateFolders({ game: values.game, out: values.out, games: games as Game[] })) {
+        const res = spawnSync(process.execPath, [RUN, "level_port/qb_arguments.ts", folder], {
+            cwd: ROOT,
+            encoding: "utf-8",
+            maxBuffer: 256 * 1024 * 1024,
+        });
+        const out = `${res.stdout ?? ""}${res.stderr ?? ""}`.trimEnd();
+        print(`parse: ${out.split(/\r?\n/).slice(0, 6).join("\n    ")}`);
+        if (res.status !== 0) failed.push(`parse ${path.basename(folder)}: exit ${res.status}`);
     }
     print(failed.length ? `reach gates: FAILED (${failed.join("; ")})` : `reach gates: passed (${games.join(", ")})`);
     return failed.length ? 1 : 0;

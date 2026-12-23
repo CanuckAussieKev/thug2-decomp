@@ -22,7 +22,8 @@ class Struct;
 //   acid_drop      SkaterPhysicsModule::find_acid_drop (skating and walking)
 //   spine_transfer SkaterPhysicsModule::try_spine_transfer (the spine and hip transfers)
 //   skitch         SkaterPhysicsModule::try_start_skitch (holding on to a car)
-//   wallplant      SkaterPhysicsModule::wall_plant / vert_wallplant (the air and vert wallplants - the sticker slap)
+//   wallplant      SkaterPhysicsModule::wall_plant (the air wallplant, and walking's; round T1DIFFS2: the vert one
+//                  and the sticker slap split off - THUG1 had this one only)
 //   wallpush       SkaterPhysicsModule::wall_push_off
 //   natas_spin     SkaterPhysicsModule::start_grind's spin on a point rail (PointRailSpin)
 //   point_rail     SkaterPhysicsModule::can_grind_rail (a one-node rail)
@@ -43,6 +44,9 @@ class Struct;
 //                  facing back at the wall) - THPS3 had no transfer at all, THPS4's search (0x004B93A0) takes only a
 //                  face whose normal points against the wall's, and runs SkaterAwardTransfer only; refused, the search
 //                  passes hips over (spine_transfer refused too: no transfer)
+//   vert_wallplant SkaterPhysicsModule::vert_wallplant (round T1DIFFS2: the plant from vert air, with its sticker)
+//   sticker_slap   SkaterPhysicsModule::wall_plant's TaggingControl slap_sticker (round T1DIFFS2: the sticker an air or
+//                  walking plant leaves on the wall - refused, the plant itself is left)
 // Started by THUG2's skater scripts behind one of THUG2's own off switches - the entry's `switches`, global flag
 // constants, read as on while the career runs (flag_forced; RiderStoryProgress::get_global_flag), nothing saved:
 //   walking        FLAG_EXPERT_MODE_NO_WALKING (every way off the board: walking, caveman, ladders, hanging, tagging)
@@ -82,6 +86,8 @@ enum class Move : uint8_t {
     kSpineTransfer,
     kSkitch,
     kWallplant,
+    kVertWallplant,
+    kStickerSlap,
     kWallpush,
     kNatasSpin,
     kPointRail,
@@ -97,6 +103,13 @@ enum class Move : uint8_t {
 
 // Whether the skater may make `move`: false only while a career whose game lacked it runs (and its rule is off).
 [[nodiscard]] bool move_allowed(Move move);
+
+// (round T3DIFFS1) Whether the skater's vert code reads the two triggers (L2 + R2): THUG2's three reads in vert - the
+// break vert skipped as the skater leaves the ground with both held, called in vert air while rising with them held,
+// and its trigger branch (a transfer tried, else pushed out of vert) - are the spine and hip transfers' start, so they
+// are read only while either transfer is allowed. THPS3.exe reads no trigger in its vert code (the ground check
+// 0x0049ED30, the air step 0x004A25A0, break vert 0x0049D3F0: up held only).
+[[nodiscard]] bool vert_triggers_read();
 
 // Whether global flag `flag` reads as on whatever its stored value: one of the active career's `switches` (THUG2's own
 // off switch of a move its game lacked) whose move's rule is off.

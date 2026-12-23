@@ -540,7 +540,6 @@ inline constexpr const char* kNeedsFsr = "Needs FSR upscaling";
 inline constexpr const char* kRayReconstructionDenoises = "Ray Reconstruction cleans it up";
 inline constexpr const char* kClockSetsSun = "Time of day sets the sun";
 inline constexpr const char* kNeedsStartLevel = "Needs a start level";
-inline constexpr const char* kNeedsUnpackedScripts = "Needs the unpacked scripts";
 inline constexpr const char* kDlssNeedsRtx = "FSR - DLSS needs an NVIDIA RTX";
 inline constexpr const char* kDlssgNeedsRtx40 = "FSR - DLSS frame generation needs an RTX 40 or 50";
 inline constexpr const char* kMultiNeedsRtx50 = "2x - 3x and 4x need an RTX 50";

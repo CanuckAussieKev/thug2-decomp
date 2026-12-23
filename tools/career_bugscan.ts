@@ -36,6 +36,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { archiveExists } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { Name, Struct } from "thug2-level-converter-core/level_port/qb.ts";
@@ -215,10 +216,10 @@ export function formatText(d: Buffer, after: number, args: Params, names: Readon
     if (isName(asName)) args.set(asName.value, { kind: "name", value: checksum(text) });
 }
 
-// A game folder's files are read from its thug2-decomp-backup when unpacked (unpack_game.ts keeps the .qb there).
+// A game folder's files are read from the folder itself, packed or unpacked (an unpack keeps every .qb beside its .ts
+// and leaves each soft-deleted archive's list in Data\pre: core archive_files).
 export function gameRoot(game: string): string {
-    const backup = path.join(game, "thug2-decomp-backup");
-    return fs.existsSync(path.join(backup, "thug2-decomp-data", "scripts", "game", "levels.qb")) ? backup : game;
+    return game;
 }
 
 // The tokens of a script body from `start` to its `endscript`: [type, offset].
@@ -561,7 +562,7 @@ function readQbFolder(dir: string): Buffer[] {
 
 // THUG2's script files (Data\\pre\\qb_scripts.prx).
 function prxQbs(file: string): Buffer[] {
-    if (!fs.existsSync(file)) return [];
+    if (!archiveExists(file)) return [];
     return [...prx.entries(file, (n) => n.toLowerCase().endsWith(".qb"))].map(([, data]) => Buffer.from(data));
 }
 
@@ -1347,7 +1348,8 @@ export function scan(game: string, careers: readonly string[] = [], checks: read
         if (checks.includes("chapters")) out.push(...checkChapters(c));
         if (checks.includes("hooks")) {
             const folder = stagedScripts(game, id);
-            const source = folder === null ? null : readSource(folder, sourceWeights(careerGame(game, id)));
+            const source =
+                folder === null ? null : readSource(folder, sourceWeights(careerGame(game, id)), careerGame(game, id));
             const alike = (n: number): boolean =>
                 source?.scripts.has(n) === true && source.scripts.get(n) === thug2.scripts.get(n);
             out.push(...checkHooks(c, hooks, alike));

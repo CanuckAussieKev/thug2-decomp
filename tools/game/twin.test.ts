@@ -11,6 +11,7 @@ import {
     padsPath,
     sideBySide,
     twinIni,
+    windowedPartymod,
 } from "./twin.ts";
 
 const FULL_HD: MonitorInfo = {
@@ -137,4 +138,17 @@ test("every session keeps its pads unless replaying or --no-record; --record nam
     assert.equal(padsPath({ noRecord: true }, "C:\\G", "s"), "");
     assert.equal(padsPath({ replay: "x.pads" }, "C:\\G", "s"), "");
     assert.equal(padsPath({ record: "C:\\p.pads", replay: "x.pads" }, "C:\\G", "s"), path.resolve("C:\\p.pads"));
+});
+
+test("THUG1's partymod.ini: windowed at the size, PartyMod's PS2 trigger patch off (round T1TWININPUT)", () => {
+    const out = windowedPartymod(
+        "[Graphics]\nWindowed=0\n\n[Miscellaneous]\nUsePS2Controls=1\nGlyphStyle=1\n",
+        944,
+        530,
+    );
+    assert.match(out, /UsePS2Controls=0/);
+    assert.doesNotMatch(out, /UsePS2Controls=1/);
+    assert.match(out, /GlyphStyle=1/);
+    assert.match(out, /Windowed=1/);
+    assert.match(out, /ResolutionX=944/);
 });

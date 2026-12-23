@@ -117,7 +117,7 @@ test("the scripts a folder runs: its ini's ts_scripts and whether it is unpacked
     assert.equal(scriptsMode(ini, false), "mismatch");
     assert.equal(scriptsMode("[features]\nts_scripts=0\n", false), "qb");
     assert.equal(scriptsMode("", false), "qb");
-    assert.equal(scriptsMode("", true), "mismatch");
+    assert.equal(scriptsMode("", true), "qb"); // (QB mode reads an unpacked folder's loose .qb)
 });
 
 test("the time of day's lines: kept apart from the state, compared with the first run", () => {

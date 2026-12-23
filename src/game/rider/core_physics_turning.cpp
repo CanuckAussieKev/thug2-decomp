@@ -87,6 +87,18 @@ void turn_velocity(maths::Vec4& velocity, maths::X87 angle)
     velocity.z = static_cast<float>((cosine * z) + -(x * sine));
 }
 
+// NOT ORIGINAL (round T4DIFFS1) - kGroundTurnFloatRate's turn: the sine stored as a float (FSTP float), the cosine
+// left unrounded in the register (THPS4.exe 0x004B7F0D-0x004B7F3A, THPS3.exe 0x0049C2FB-0x0049C333).
+void turn_velocity_float_sine(maths::Vec4& velocity, maths::X87 angle)
+{
+    const auto sine = static_cast<float>(maths::x87fn::sin(angle));
+    const maths::X87 cosine = maths::x87fn::cos(angle);
+    const maths::X87 x = velocity.x;
+    const maths::X87 z = velocity.z;
+    velocity.x = static_cast<float>((cosine * x) + (maths::X87(sine) * z));
+    velocity.z = static_cast<float>((cosine * z) + -(x * sine));
+}
+
 } // namespace
 
 // The skater's matrix and its display matrix turned by `angle` about their own y axes (each a make_yaw_matrix and
@@ -169,7 +181,8 @@ void SkaterPhysicsModule::turn_on_ground()
         return;
     }
     // NOT ORIGINAL (round PHYS3): a career whose game kept the rate a float and turned the velocity by the unrounded
-    // rate x frame (career_physics.h kGroundTurnFloatRate - THPS3.exe 0x0049C130, THPS4.exe 0x004B7DA0).
+    // rate x frame (career_physics.h kGroundTurnFloatRate - THPS3.exe 0x0049C130, THPS4.exe 0x004B7DA0); round T4DIFFS1:
+    // its sine stored as a float, as both stored it.
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundTurnFloatRate)) {
         const auto rate_kept = static_cast<float>(rate);
         if (rate_kept == 0.0F) {
@@ -178,7 +191,7 @@ void SkaterPhysicsModule::turn_on_ground()
         const maths::X87 product = maths::X87(rate_kept) * frame_.length; // (exact: two floats)
         last_spin_backside_ = rate_kept > 0.0F ? 1 : 0;
         if (lock_velocity_ == 0U && !snowboard) {
-            turn_velocity(entity()->vel(), product);
+            turn_velocity_float_sine(entity()->vel(), product);
         }
         turn_matrices(static_cast<float>(product));
         return;
@@ -218,7 +231,14 @@ float SkaterPhysicsModule::deflect_from_wall(const maths::Vec4* normal, float* t
     const maths::X87 amount = maths::X87(skater::career_physics::fetch_float(kWallBounceMultiplier)) * angle * scale;
     *turn = static_cast<float>(amount);
     turn_velocity(entity()->vel(), amount); // (by the unrounded turn)
-    turn_matrices(*turn);
+    // (NOT ORIGINAL, round T3DIFFS1: the physics matrix turned and copied whole to the display in a career whose game
+    // did so, kDeflectCopiesDisplay.)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kDeflectCopiesDisplay)) {
+        object_of(this)->basis_frame().yaw_locally(*turn);
+        ground_.display_matrix = entity()->basis_frame();
+    } else {
+        turn_matrices(*turn);
+    }
     return angle;
 }
 
@@ -368,11 +388,19 @@ void SkaterPhysicsModule::rotate_in_acid_drop()
 // 0x00504B40
 void SkaterPhysicsModule::recover_in_air()
 {
-    if (state_->flag(PoseFlag::kAcidDrop).on != 0U) {
-        return;
-    }
-    if (entity()->vel().y > 0.0F && ride_->ride()) {
-        return;
+    // (NOT ORIGINAL, round T4DIFFS1: a career whose game left early only while riding - rising or on a spine transfer -
+    // kRecoverDuringSpine.)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kRecoverDuringSpine)) {
+        if (ride_->ride() && (entity()->vel().y > 0.0F || state_->flag(PoseFlag::kAcidDrop).on != 0U)) {
+            return;
+        }
+    } else {
+        if (state_->flag(PoseFlag::kAcidDrop).on != 0U) {
+            return;
+        }
+        if (entity()->vel().y > 0.0F && ride_->ride()) {
+            return;
+        }
     }
     // Ground (not vert, not too steep) within 500 below.
     render::ProbeRay feeler;

@@ -65,12 +65,14 @@ test("files are written only by fs_win32/, platform/, tests/, retail_limits/ and
 
 // (the Vulkan Gpu check and the movie codec check are programs of their own: they install the disk the Gpu writes the
 // screen shot's JPEG through / the FFmpeg codec reads the movies through; the automation file check: the command file's
-// looks go through it; the start-up files check: the disk the read-ahead stands in front of)
+// looks go through it; the start-up files check: the disk the read-ahead stands in front of; the language copy check:
+// the disk and the game's own data sources the copies are read through)
 const OWN_DISK = new Set([
     "fs_win32/win32_disk.cpp",
     "tests/vulkan_gpu_check.cpp",
     "tests/automation_file_check.cpp",
     "tests/boot_files_check.cpp",
+    "tests/language_copy_check.cpp",
     "tests/netsec_check.cpp",
 ]);
 test("only app/ installs the Win32 disk and adds the data sources", () => {
@@ -81,5 +83,5 @@ test("only app/ installs the Win32 disk and adds the data sources", () => {
     );
     assert.ok(pickers.includes("app/main.cpp"), "app/main.cpp installs the disk");
     const adders = using(/\bfile_system\(\)\s*\.\s*add\s*\(/);
-    assert.deepEqual(adders, ["app/main.cpp"]);
+    assert.deepEqual(adders, ["app/main.cpp", "tests/language_copy_check.cpp"]);
 });

@@ -461,7 +461,7 @@ constexpr uint32_t kSkeleton = 0x222756D5;
 constexpr uint32_t kSkaterCorePhysics = 0x5BD63B29;
 constexpr uint32_t kTrigger = 0xE594F0A2;
 constexpr uint32_t kAnimBlender = 0x7149B753;
-constexpr uint32_t kParkEditor = 0xD443A2BC;                     // the park editor's level (its +0x40)
+constexpr uint32_t kParkEditorOff = 0xD443A2BC;                  // the park editor's +0x40 off: a normal level
 constexpr uint32_t kSkater = 0x2ED67657;                         // a skater is shown driving
 const float kToRadians = std::bit_cast<float>(0x3C8EFA35U);      // 0x00645464
 const float kFeet = 12.0F;                                       // 0x0064546C
@@ -1147,8 +1147,8 @@ void DrivableModule::glide_to_node(script::Struct* node)
 // 0x0043B670 (not a Ghidra function)
 bool DrivableModule::teleport_to_spawn(script::Struct* params, script::Script* script)
 {
-    // The node named; else the first restart linked from the script's node; else (outside the park editor) the skate
-    // module's first restart.
+    // The node named; else the first restart linked from the script's node; else (in a park only - a normal level
+    // leaves the car where it is) the skate module's first restart.
     uint32_t name = 0;
     if (params->read_hash_value(0U, &name, 0)) {
         glide_to_node(level_nodes::fetch_vertex(name, true));
@@ -1163,7 +1163,7 @@ bool DrivableModule::teleport_to_spawn(script::Struct* params, script::Script* s
             return true;
         }
     }
-    if (park_editing::ParkBuilderMode::sole()->editor_state() == kParkEditor) {
+    if (park_editing::ParkBuilderMode::sole()->editor_state() == kParkEditorOff) {
         return true;
     }
     glide_to_node(level_nodes::fetch_vertex(skate_restart(0), true));

@@ -166,10 +166,10 @@ bool SkaterPhysicsModule::can_grind_rail(const void* rail, const void* /*unused*
     if (!last) {
         new_rail = true;
     } else if (!same_rail()) {
-        // Another rail. Outside the park editor, only if its ends are all more than 6 from the last one's (pieces' rails
-        // continuing this one end to end are no new rail).
+        // Another rail. In a normal level always new; in a park only if its ends are all more than 6 from the last
+        // one's (pieces' rails continuing this one end to end are no new rail).
         // (NOT ORIGINAL, round PHYSDIFF: always new in a career whose game asked the ends only in custom parks,
-        // kNoRailEndDistanceCheck.)
+        // kNoRailEndDistanceCheck - in a park only: in a normal level THUG2's are always new already.)
         if (park_editing::ParkBuilderMode::sole()->editor_state() == kOff || !last->last_value() || !node->last_value() ||
             skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRailEndDistanceCheck)) {
             new_rail = true;
