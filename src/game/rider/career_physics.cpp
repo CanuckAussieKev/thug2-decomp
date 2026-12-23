@@ -15,6 +15,7 @@
 #include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
 #include "engine/objects/anim_movies.h"
+#include "engine/objects/camera_util.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/input_component.h"
@@ -165,6 +166,9 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "walk_uber_frig_stops",
     "ground_turn_ramp_divides",
     "walk_air_steer_keeps_speed",
+    "camera_blend_rounds_frame",
+    "walk_camera_settles_closer",
+    "walk_camera_swing_rounded",
 }};
 
 struct Profile {
@@ -552,6 +556,18 @@ maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
     }
     return differs(EngineDifference::kTurnAngleAcosUnclamped) ? maths::get_turn_around_axis_unclamped(a, b, axis)
                                                               : maths::get_turn_around_axis(a, b, axis);
+}
+
+maths::X87 camera_blend(float rate, float seconds)
+{
+    if (!differs(EngineDifference::kCameraBlendRoundsFrame)) {
+        return objects::frame_blend(rate, seconds);
+    }
+    // THUG.exe 0x00435F10: the frames stored (x the double 60.0, 0x0062EEA8), the blend stored
+    constexpr double kFramesPerSecond = 60.0;
+    const auto frames = static_cast<float>(maths::X87(seconds) * kFramesPerSecond);
+    const maths::X87 scaled = maths::X87(frames) * rate;
+    return static_cast<float>(scaled / ((1.0F - maths::X87(rate)) + scaled));
 }
 
 float cheat_frame_length(float length, bool in_air)
