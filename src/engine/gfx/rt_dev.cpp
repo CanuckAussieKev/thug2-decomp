@@ -1,0 +1,166 @@
+// NOT ORIGINAL - (round RETHINK0) the lighting's experiment switches: see rt_dev.h.
+#include "engine/gfx/rt_dev.h"
+
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <sstream>
+#include <string>
+
+#include "base/core/checked_index.h"
+#include "base/core/format.h"
+
+namespace render::rt::dev {
+
+namespace {
+
+struct KeyInfo {
+    const char* name;
+    float fallback; // (a negative count: the pass's own constant)
+    const char* text;
+};
+constexpr std::size_t kKeys = static_cast<std::size_t>(Key::kCount);
+constexpr std::array<KeyInfo, kKeys> kInfo{{
+    {"di_temporal", 1.0F, "ReSTIR DI's temporal reuse"},
+    {"di_spatial", -1.0F, "ReSTIR DI's spatial neighbours (0: none)"},
+    {"di_history", -1.0F, "ReSTIR DI's history at most, frames of candidates"},
+    {"di_candidates", -1.0F, "ReSTIR DI's initial candidates a pixel"},
+    {"di_boiling", 1.0F, "ReSTIR DI's boiling filter"},
+    {"di_permute", 1.0F, "ReSTIR DI's permutation sampling"},
+    {"di_guide", 1.0F, "ReSTIR DI's visible-light guide"},
+    {"gi_temporal", 1.0F, "ReSTIR GI's temporal reuse"},
+    {"gi_spatial", -1.0F, "ReSTIR GI's spatial neighbours (0: none)"},
+    {"gi_history", -1.0F, "ReSTIR GI's history at most, frames"},
+    {"gi_boiling", 1.0F, "ReSTIR GI's boiling filter"},
+    {"gi_permute", 1.0F, "ReSTIR GI's permutation sampling"},
+    {"gi_cache", 1.0F, "the radiance cache (0: one bounce)"},
+    {"gi_cache_ends", 1.0F, "paths end at trusted cache cells"},
+    {"denoise_firefly", 1.0F, "our denoiser's firefly pass"},
+    {"ray_probe", 0.0F,
+     "a test pass a layer, one ray a pixel toward its reservoir's light: 1 the surface and reservoir read and written "
+     "(no ray), 2 + the light's point, 3 + a bare ray (opaque, the first hit ends it), 4 the blocking test (+ cut-outs), "
+     "5 the whole light ray (+ what is seen through), 6 the seen-through walk alone"},
+    {"di_shade_ray", 1.0F, "ReSTIR DI's spatial pass traces its light ray"},
+    {"counts", 0.0F, "the passes' counts read back and logged"},
+    {"rr_preset", 0.0F, "Ray Reconstruction's preset (0: the SDK's default)"},
+    {"restart", 0.0F, "a new number starts the light passes' sequence again (histories, frame numbers, the cache)"},
+}};
+
+struct Values {
+    std::array<std::atomic<float>, kKeys> numbers{};
+    std::atomic<uint64_t> generation{1};
+    std::atomic<bool> started{false};
+};
+Values& values()
+{
+    static Values made;
+    if (!made.started.exchange(true, std::memory_order_acq_rel)) {
+        for (std::size_t i = 0; i < kKeys; ++i) {
+            core::at(made.numbers, i).store(core::at(kInfo, i).fallback, std::memory_order_relaxed);
+        }
+    }
+    return made;
+}
+
+bool key_named(const std::string& name, Key* out)
+{
+    for (std::size_t i = 0; i < kKeys; ++i) {
+        if (name == core::at(kInfo, i).name) {
+            *out = static_cast<Key>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string listing()
+{
+    std::string out;
+    for (std::size_t i = 0; i < kKeys; ++i) {
+        const KeyInfo& info = core::at(kInfo, i);
+        const float now = value(static_cast<Key>(i));
+        out += text::format("%s %g%s - %s\n", info.name, static_cast<double>(now),
+                            now != info.fallback ? text::format(" (default %g)", static_cast<double>(info.fallback)).c_str() : "",
+                            info.text);
+    }
+    return out;
+}
+
+} // namespace
+
+float value(Key key)
+{
+    const auto at = static_cast<std::size_t>(key);
+    return at < kKeys ? core::at(values().numbers, at).load(std::memory_order_relaxed) : 0.0F;
+}
+
+uint32_t count(Key key, uint32_t otherwise)
+{
+    const float now = value(key);
+    return now < 0.0F || std::isnan(now) ? otherwise : static_cast<uint32_t>(std::lround(now));
+}
+
+uint64_t generation() { return values().generation.load(std::memory_order_acquire); }
+
+bool any_set()
+{
+    for (std::size_t i = 0; i < kKeys; ++i) {
+        if (value(static_cast<Key>(i)) != core::at(kInfo, i).fallback) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void set(Key key, float number)
+{
+    const auto at = static_cast<std::size_t>(key);
+    if (at >= kKeys || std::isnan(number)) {
+        return;
+    }
+    Values& own = values();
+    if (core::at(own.numbers, at).exchange(number, std::memory_order_relaxed) != number) {
+        own.generation.fetch_add(1, std::memory_order_acq_rel);
+    }
+}
+
+void reset()
+{
+    for (std::size_t i = 0; i < kKeys; ++i) {
+        set(static_cast<Key>(i), core::at(kInfo, i).fallback);
+    }
+}
+
+std::string command(const std::string& arguments)
+{
+    std::istringstream in(arguments);
+    std::string name;
+    if (!(in >> name)) {
+        return listing();
+    }
+    if (name == "reset") {
+        reset();
+        return "rt dev: every key at its default";
+    }
+    std::string done;
+    do {
+        Key key = Key::kCount;
+        std::string number;
+        if (!key_named(name, &key) || !(in >> number)) {
+            return "rt dev [<key> <value> ...] | rt dev reset - no key " + name + "; the keys:\n" + listing();
+        }
+        char* end = nullptr;
+        const float parsed = std::strtof(number.c_str(), &end);
+        if (end == number.c_str() || std::isnan(parsed)) {
+            return "rt dev " + name + ": " + number + " isn't a number";
+        }
+        set(key, parsed);
+        done += text::format("%s%s %g", done.empty() ? "" : ", ", name.c_str(), static_cast<double>(parsed));
+    } while (in >> name);
+    return "rt dev: " + done;
+}
+
+} // namespace render::rt::dev

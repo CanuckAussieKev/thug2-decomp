@@ -1205,6 +1205,7 @@ std::vector<Decl> declarations()
         debug("collision_event_screenshots", K::kSwitch, "1").need(on("collision_events")).live(O::kSelf),
         debug("rail_pass_events", K::kSwitch, "1").need(on("collision_events")).live(O::kSelf),
         debug("frame_profile", K::kSwitch, "0").live(O::kSelf),
+        debug("window_any_size", K::kSwitch, "0").restart(t::kRestartStartUp), // (round RETHINK0: platform/sdl_window.cpp)
         debug("viewer_network", K::kSwitch, "0").live(O::kSelf), // (round FIX-SDK: the model viewer's port, loopback only)
         debug("gpu_crash_markers", K::kSwitch, "1").restart(t::kRestartDevice),
         debug("latency_probe", K::kSwitch, "0").restart(t::kRestartStartUp),

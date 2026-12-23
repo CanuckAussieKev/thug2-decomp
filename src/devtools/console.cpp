@@ -213,6 +213,8 @@ constexpr const char* kHelp = "scripts [text]  the scripts running (names holdin
                               "pt frames <count> <folder> [every]  (round MV) the next frames' linear light after the upscaler as\n"
                               "                EXR (Screenshots\\<folder>: frame_NNNN.exr, frames.txt - each frame's camera)\n"
                               "pt off | status  the reference stopped / its progress\n"
+                              "rt dev [<key> <value> ... | reset]  (round RETHINK0) the lighting's experiment switches (none set:\n"
+                              "                the frame as it is); no word: the keys\n"
                               "measure on | off  (round MV) the world frozen as the original's pause (no menu), every frame drawn once\n"
                               "state           (round MIST) the loop, the game clock, the random sequence, the particles' hash\n"
                               "seed <n>        (round MIST) the game's random sequences started again from n, its clocks from 1 s (a\n"

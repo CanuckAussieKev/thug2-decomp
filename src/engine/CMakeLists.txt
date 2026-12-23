@@ -147,6 +147,7 @@ add_library(thug2_engine STATIC
     gfx/rt_apart.cpp
     gfx/rt_poses.cpp
     gfx/rt_light_census.cpp
+    gfx/rt_dev.cpp
     gfx/day_clock.cpp
     gfx/level_cover.cpp
     gfx/surface_maps.cpp
