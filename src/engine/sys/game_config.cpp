@@ -26,7 +26,6 @@ namespace {
 constexpr int kFrameRatePal = 50;
 constexpr int kFrameRateNtsc = 60;
 constexpr size_t kPathBytes = 128;       // (0x80 bytes)
-constexpr size_t kOptionCopyBytes = 100; // argument_starts_with's copy of the argument
 constexpr size_t kArgumentBytes = 256;   // got_argument's copies of an option and a command line word
 constexpr DWORD kRegistryDwordBytes = 4; // the size of the language value
 constexpr DWORD kRegistryFrench = 2;     // the installer's language numbers for the two translations
@@ -87,7 +86,6 @@ char get_lower(char character) { return static_cast<char>(std::tolower(static_ca
 // 0x005B5C90
 bool argument_starts_with(const char* argument, const char* option)
 {
-    std::array<char, kOptionCopyBytes> copy{};
     if (!argument || !option) {
         return false;
     }
@@ -95,9 +93,10 @@ bool argument_starts_with(const char* argument, const char* option)
     if (std::strlen(argument) < length) {
         return false;
     }
-    copy_string(copy.data(), argument);
-    core::at(copy, length) = '\0';
-    return std::strcmp(copy.data(), option) == 0;
+    // NOT ORIGINAL (round TWIN7PHYS): the first `length` characters compared in place. The original copied the whole
+    // argument into a 100-byte stack buffer (strcpy) and cut it at the option's length - an argument of 100 characters
+    // or more (the twin's -twin-calls list) overran the stack and crashed at start-up. Same answer for every argument.
+    return std::strncmp(argument, option, length) == 0;
 }
 
 // 0x005B5D30

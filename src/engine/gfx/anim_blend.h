@@ -269,4 +269,11 @@ void set_anim_wait_keeps_other_waits(bool keep);
 using AnimWaitUnclampedRule = bool (*)(objects::GameEntity* owner);
 void set_anim_wait_unclamped(AnimWaitUnclampedRule rule);
 
+// NOT ORIGINAL (round TWIN7PHYS) - whether WaitAnim (wait_anim) and the frame-passed test (time_passed) work their time
+// out by dividing in doubles (frames / 60.0, ms / 1000.0, a percentage / 100.0), stored as a float - or multiply by
+// THUG2's float factors (0x0047FDCE, 0x004800D3). Every object's. The game layer's rule: game/rider/career_physics.h
+// kWaitAnimTimeDivides.
+[[nodiscard]] bool anim_times_divide();
+void set_anim_times_divide(bool divide);
+
 } // namespace gfx

@@ -169,6 +169,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "camera_blend_rounds_frame",
     "walk_camera_settles_closer",
     "walk_camera_swing_rounded",
+    "rail_jump_triggers_once",
+    "wait_anim_time_divides",
 }};
 
 struct Profile {
@@ -293,6 +295,7 @@ void use(script::Struct* profile, uint32_t career)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     gfx::set_anim_wait_keeps_other_waits(false);                   // (round T4DIFFS1: it outlived the career)
     gfx::set_anim_wait_unclamped(nullptr);                         // (round T4DIFFS1: the profile's below)
+    gfx::set_anim_times_divide(false);                             // (round TWIN7PHYS: the profile's below)
     objects::set_exception_wait_rule(nullptr);                     // (round PHYS17: the profile's below)
     objects::GameEntity::set_exception_step(nullptr);              // (round PHYS18: the profile's below)
     maths::set_stream_router(nullptr);                             // (round PHYS19: the profile's below)
@@ -342,6 +345,8 @@ void use(script::Struct* profile, uint32_t career)
     gfx::set_anim_wait_keeps_other_waits(differs(EngineDifference::kAnimWaitKeepsOtherWaits));
     // (round T4DIFFS1: the skater's WaitAnim past its animation's end, as its game waited)
     gfx::set_anim_wait_unclamped(differs(EngineDifference::kAnimWaitUnclamped) ? &skater_anim_wait_unclamped : nullptr);
+    // (round TWIN7PHYS: WaitAnim's time divided as its game divided it)
+    gfx::set_anim_times_divide(differs(EngineDifference::kWaitAnimTimeDivides));
     // (round PHYS17: the skater's exceptions run at its exception step, as its game ran them)
     // (round PHYS18: every object's)
     objects::set_exception_wait_rule(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_waits : nullptr);
