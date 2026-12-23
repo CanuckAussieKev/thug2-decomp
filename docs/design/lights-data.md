@@ -572,9 +572,13 @@ not by night. Both are the renderer meeting geometry that is one sheet of triang
   beside the contact, and its ray started above the ceiling: in the open, in the sun. Now the same clearance is taken
   back along the eye's ray (at most four times as far along it): that segment is known to be free, and it is where
   the point's own error lies (a depth's). The sun's shadows, the front layer, the forward-shaded see-through
-  fragments, ReSTIR DI's and GI's rays from the primary surface (`local_light_origin`, `ray_start`). Not changed: rays
+  fragments, ReSTIR GI's rays from the primary surface (`local_light_origin`, `ray_start`). Not changed: rays
   from a path's later points (a hit knows no free segment but the ray that reached it: the same rule would apply with
-  that ray; their offset is the small one) and the path reference.
+  that ray; their offset is the small one), the path reference, and **ReSTIR DI's lamp rays - open**: with the same
+  start there, the lit glow shapes at New Orleans' balcony spotlights shrank at night (a view from 600 units), away
+  from the reference's picture, which the normal's start matches; why was not found (their rays go through
+  `ray_light_leaving`, which takes the surface's normal for the side the ray leaves by). So a lamp's light still
+  starts along the normal: a face within the offset of a one-sheet wall with a lamp behind it could show that lamp.
 
 ## 6. Rounds
 
