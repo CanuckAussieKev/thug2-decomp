@@ -239,7 +239,12 @@ void place_camera(gfx::ViewCam* camera, int viewport);
 float near_plane(gfx::ViewCam* camera, float near_z);
 float view_angle(gfx::ViewCam* camera, float angle);
 void view_drawn(const ViewNote& view);
-// The first extension that splits the view: its count (0: none does), then its passes.
+// The most views a frame splits into (a quad layout's four). Each view draws the world again into the same frame, and
+// what a frame records is recycled only when it ends: a count over this is an extension's error - logged, and the
+// frame drawn once, as the game (round STUCKLEAK: a stale plugin's count, millions of views in one frame that never
+// ended, its recording growing to 35 GB).
+inline constexpr int kMostViews = 4;
+// The first extension that splits the view: its count (0: none does; over kMostViews: none, logged), then its passes.
 int view_count();
 bool begin_view(int index, ViewPass* pass);
 void end_views();

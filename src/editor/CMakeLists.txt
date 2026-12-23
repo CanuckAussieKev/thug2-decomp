@@ -132,6 +132,9 @@ set_target_properties(thug2_editor PROPERTIES OUTPUT_NAME thug2-level-editor
                                               RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")
 # (its headers' THUG2_API: imported)
 target_compile_definitions(thug2_editor PRIVATE THUG2_PLUGIN)
+# (the engine interface's fingerprint it was built against: level_editor_plugin.cpp gives it - engine/ext/plugin.h)
+target_include_directories(thug2_editor PRIVATE "${CMAKE_BINARY_DIR}/generated")
+add_dependencies(thug2_editor plugin_fingerprint)
 # The game's headers and below, compiled against but not linked (their code is the exe's: thug2, its import
 # library); imgui_import: the editor's UI (level_editor_ui_theme.h includes it), ImGui's API in the exe; SDL3: the
 # clipboard and the clock (the same SDL3.dll as the exe's).
