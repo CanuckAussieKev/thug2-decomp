@@ -1038,8 +1038,20 @@ struct LocalLight {
 };
 )";
 // (round LEFTOVER: on its own - local_light_offset_glsl)
+// (round REMASTER3) local_light_origin: where a light ray starts from a point the eye sees (`to_eye` the unit direction
+// from it to the eye, `n` its normal on the side the ray leaves by) - back along the eye's own ray until it stands the
+// offset clear of the surface (at most four offsets along the ray): that segment is known to be free, and the point's
+// error (a depth's) lies along it. Lifted along the normal, a point within
+// the offset of another sheet - a face that meets a ceiling made of one sheet of triangles - started its ray past that
+// sheet: in the open above the ceiling, lit by the sun at an interior's exposure (Slam City Jam's conduits: a white line
+// along each vestibule's wall top). Where the side the ray leaves by is turned from the eye (the far side of a sheet lit
+// from behind: nothing known free there), the offset along the normal as before.
 constexpr std::string_view kLocalOffsetGlsl =
-    "float local_light_offset(vec3 p) { return 0.02 + 2.0e-5 * max(abs(p.x), max(abs(p.y), abs(p.z))); }\n";
+    "float local_light_offset(vec3 p) { return 0.02 + 2.0e-5 * max(abs(p.x), max(abs(p.y), abs(p.z))); }\n"
+    "vec3 local_light_origin(vec3 p, vec3 n, vec3 to_eye) {\n"
+    "    float facing = dot(n, to_eye);\n"
+    "    return p + (facing > 0.0 ? to_eye / max(facing, 0.25) : n) * local_light_offset(p);\n"
+    "}\n";
 constexpr std::string_view kLocalSeenTailGlsl = R"(// (round PF) A point of a local light as the list picks it - its entry `e`, and `uv` the point on a triangle: what of it
 // doesn't depend on who looks (a triangle's point y, its normal, its emission there and the pdf per unit of its area; a
 // lamp's record index and the entry's pdf). local_light_at = this + light_seen_from; the presampled pool (below) keeps it.

@@ -1043,9 +1043,19 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
 }
 
 // What of the light gets from it to the surface (the one light ray - vulkan_rt_scene.h ray_light).
+// (round REMASTER3) Where a ray from a surface the camera sees starts: ray_offset clear of it back along the camera's own
+// ray (vulkan_light_list.cpp local_light_origin's rule - a start lifted along the normal lay past a sheet the surface
+// touches: above a ceiling made of one sheet, in the sky's light); a face turned from the camera: along its normal.
+vec3 ray_start(Surface s)
+{
+    vec3 to_eye = pass.eye.xyz - s.at;
+    float away = length(to_eye);
+    float facing = away > 0.0 ? dot(s.ng, to_eye) / away : 0.0;
+    return s.at + (facing > 0.0 ? to_eye / (away * max(facing, 0.25)) : s.ng) * ray_offset(s.at);
+}
 vec3 seen(Surface s, LightPoint lp)
 {
-    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, s.at + s.ng * ray_offset(s.at), s.ng, lp.dir, lp.reach);
+    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, ray_start(s), s.ng, lp.dir, lp.reach);
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
 

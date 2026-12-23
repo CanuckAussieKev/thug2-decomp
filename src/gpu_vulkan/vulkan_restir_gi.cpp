@@ -1040,11 +1040,21 @@ float target_at(Surface s, vec3 eye, Reservoir r, out vec3 dir, out float reach,
     return target_of(s, dir, r.bounce);
 }
 // What of the light gets from the sample to the surface (the one light ray - vulkan_rt_scene.h ray_light).
-vec3 seen(Surface s, vec3 dir, float reach) { return ray_light_leaving(rays_of(s), s.at + s.ng * ray_offset(s.at), s.ng, dir, reach); }
+// (round REMASTER3) Where a ray from a surface the camera sees starts: ray_offset clear of it back along the camera's own
+// ray (vulkan_light_list.cpp local_light_origin's rule - a start lifted along the normal lay past a sheet the surface
+// touches: above a ceiling made of one sheet, in the sky's light); a face turned from the camera: along its normal.
+vec3 ray_start(Surface s)
+{
+    vec3 to_eye = pass.eye.xyz - s.at;
+    float away = length(to_eye);
+    float facing = away > 0.0 ? dot(s.ng, to_eye) / away : 0.0;
+    return s.at + (facing > 0.0 ? to_eye / (away * max(facing, 0.25)) : s.ng) * ray_offset(s.at);
+}
+vec3 seen(Surface s, vec3 dir, float reach) { return ray_light_leaving(rays_of(s), ray_start(s), s.ng, dir, reach); }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
 // (round GI) whether any of it gets there (a weight's visibility: seen_at_all(seen(...)) without the light's colour -
 // vulkan_rt_scene.h ray_seen_leaving)
-bool seen_any(Surface s, vec3 dir, float reach) { return ray_seen_leaving(rays_of(s), s.at + s.ng * ray_offset(s.at), s.ng, dir, reach); }
+bool seen_any(Surface s, vec3 dir, float reach) { return ray_seen_leaving(rays_of(s), ray_start(s), s.ng, dir, reach); }
 
 // (round WS) The specular reservoir - ReSTIR GI's reuse of the environment's specular (Ouyang et al. 2021 resample with
 // the surface's whole BSDF; RTXDI's GI does the same with a BRDF-aware target): a reservoir of its own beside the diffuse
@@ -1099,7 +1109,7 @@ bool unblocked(Surface x, Reservoir r)
     vec3 dir;
     float reach;
     float g;
-    return sample_from(x, r, dir, reach, g) && !ray_blocked(rays_of(x) & ~RAY_SEEN_THROUGH, x.at + x.ng * ray_offset(x.at), dir, reach);
+    return sample_from(x, r, dir, reach, g) && !ray_blocked(rays_of(x) & ~RAY_SEEN_THROUGH, ray_start(x), dir, reach);
 }
 void store_specular(bool history, uint i, Reservoir r)
 {
@@ -1357,7 +1367,7 @@ void main()
     float nv = max(dot(s.n, v), 1.0e-4);
     BrdfMaterial m = material_of(s);
     float alpha = brdf_alpha(s.rough);
-    vec3 origin = s.at + s.ng * ray_offset(s.at);
+    vec3 origin = ray_start(s);
     uint mask = rays_of(s);
 
     bool has_specular = max(s.f0.r, max(s.f0.g, s.f0.b)) > 0.0;
@@ -1433,7 +1443,7 @@ void main()
     // (round BUDGET2) the first ray again (the same vertex the sample pass met), its light sample, then past a cache miss
     // the path
     ll_cell_candidates = !take_specular;
-    Secondary sec = trace_secondary(rays_of(s), s.at + s.ng * ray_offset(s.at), dir, FOOTPRINT_NONE, rng);
+    Secondary sec = trace_secondary(rays_of(s), ray_start(s), dir, FOOTPRINT_NONE, rng);
     if (sec.hit) {
         vec3 cached;
         // (round SQUARES) the first vertex's cell jittered, as the sample pass's (cache_jittered); the continued path's
@@ -1857,7 +1867,7 @@ vec3 specular_spatial(ivec2 local, uint i, Surface s, vec3 e, inout uint rng, ou
     Reservoir c = taken[chosen];
 #endif
     // what the seen-through surfaces let through (nothing solid stands in the way: its weight's ray, or its own)
-    vec3 through = seen_through(rays_of(s), s.at + s.ng * ray_offset(s.at), chosen_dir, chosen_reach);
+    vec3 through = seen_through(rays_of(s), ray_start(s), chosen_dir, chosen_reach);
     hit = c.kind == KIND_SURFACE ? length(c.y - s.at) : GI_MISS_DISTANCE;
     full = good3(specular_lobe(s, view_of(s, eye), chosen_dir) * c.bounce * through * w_chosen);
     return good3(full / max(e, vec3(1.0e-4)));
