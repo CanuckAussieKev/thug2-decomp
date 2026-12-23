@@ -468,11 +468,11 @@ lamp wherever it stands.
 
 ```json
 "fixtures": [
-  { "id": "concourse-west-1", "kind": "copy", "of": ["c2160c9c"], "at": [-5063.997, -743.645, -292.079], "by": "hand" }
+  { "id": "concourse-west-1", "kind": "copy", "of": ["c2160c9c"], "at": [-5252.5, -743.645, -292.079], "by": "hand" }
 ],
 "lights": [
   { "id": "concourse-west-1", "surface": { "fixture": "concourse-west-1", "material": "a0ecd179", "texture": "0e34b714" },
-    "colour": { "kelvin": 4000 }, "flux_lm": 8700, "emitting_m2": 1.65, "faces": "front", "pattern": "whole",
+    "colour": { "kelvin": 4000 }, "flux_lm": 9000, "emitting_m2": 1.65, "faces": "front", "pattern": "whole",
     "switch": "always", "by": "hand" }
 ]
 ```
@@ -505,9 +505,10 @@ lamp wherever it stands.
   merge taking the side that changed them (`tools/game/light_merge.ts`).
 - Checks: `thug2_light_file_check` - the entry read, written and refused; where a source's point stands in the copy.
 
-Slam City Jam's six exit vestibules (each about 17 m x 12 m, no lamp in the original): three copies of their own
-corridor's fitting abreast across each, the middle one on the corridor fitting's line, 8 700 lm each against the
-originals' 10 000 lm - what keeps the vestibules at a mean of 200 lx by `lights lux` (three at 10 000 lm: 230 lx).
+Slam City Jam's six exit vestibules (each a funnel from its corridor's width to 12 m at the exit doors, 17 m long, no
+lamp in the original): three copies of their own corridor's fitting each, all along the corridor's direction - two side
+by side in the wide end, one on the corridor fitting's line in the funnel - at 9 000 lm against the originals'
+10 000 lm: what keeps the vestibules at a mean of 200 lx by `lights lux` (three at 10 000 lm: about 222 lx).
 
 **Look for the level's own fittings first.** Slam City Jam's corridors were reported as having no lamp (round
 REMASTER); each has one - a four-tube fluorescent fitting on its ceiling, whose tubes are an additive material
