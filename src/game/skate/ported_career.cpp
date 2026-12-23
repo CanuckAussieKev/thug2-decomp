@@ -249,6 +249,10 @@ struct State {
     script::StructPtr marks = script::make_struct();
     // (round CAREERUI) the file's `extras` (kExtrasKey): the levels' gaps and records, the cash ever earned
     script::StructPtr extras = script::make_struct();
+    // (round T1FLAGS3) the flags a new career keeps (its entry's new_career - cfunc_reset), for the career not yet begun:
+    // its first begin without a file starts with them
+    uint32_t kept_for = 0;
+    script::StructPtr kept = script::make_struct();
 };
 
 State& state()
@@ -356,6 +360,46 @@ script::Struct* career_entry(uint32_t career)
         }
     }
     return nullptr;
+}
+
+// NOT ORIGINAL (round T1FLAGS3) - one flag per bit. A source game that numbers its global flags keeps a flag as its bit:
+// THUG1's global_flags.qb gives LEVEL_UNLOCKED_SCH and ten other names the number 101, so setting SCH opens NJ's level.
+// The career keeps its flags by name; its entry's `flag_names={<another name>=<the bit's name> ...}` (the pipeline's
+// career_flags.ts flagBits) names, for each such bit, the one name it is kept by - every set, unset and read of another
+// name (its layers', the converter's story scripts', its start flags', its cheats') is that name's flag.
+uint32_t bit_flag(uint32_t career, uint32_t flag)
+{
+    static const uint32_t kFlagNames = name_hash("flag_names");
+    script::Struct* entry = career == 0U || flag == 0U ? nullptr : career_entry(career);
+    script::Struct* names = nullptr;
+    uint32_t to = 0;
+    if (entry != nullptr && entry->read_sub_struct(kFlagNames, &names, 0) && names != nullptr &&
+        names->read_hash_value(flag, &to, 0) && to != 0U) {
+        return to;
+    }
+    return flag;
+}
+
+// (round T1FLAGS3) A career's flags as one per bit: each set under another name of its bit moved to the bit's name (a
+// file written before the career's entry had flag_names).
+void fold_bit_flags(uint32_t career, script::Struct* flags)
+{
+    static const uint32_t kFlagNames = name_hash("flag_names");
+    script::Struct* entry = career_entry(career);
+    script::Struct* names = nullptr;
+    if (entry == nullptr || flags == nullptr || !entry->read_sub_struct(kFlagNames, &names, 0) || names == nullptr) {
+        return;
+    }
+    for (script::Component* one = names->step_to_entry(nullptr); one; one = names->step_to_entry(one)) {
+        uint32_t to = 0;
+        int value = 0;
+        if (names->read_hash_value(one->name, &to, 0) && to != 0U && flags->fetch_int_value(one->name, &value, 0)) {
+            flags->erase_module(one->name);
+            if (value != 0) {
+                flags->put_int(checksums::Name{to}, value);
+            }
+        }
+    }
 }
 
 // (round BATCH8) The career's movies: its game's own, or none - its entry's `movies` (its game's name, the pipeline's
@@ -1111,6 +1155,7 @@ Progress read_file(uint32_t career, script::Struct* flags, SavedSkaters* saved)
     script::Struct* saved_flags = nullptr;
     if (file->read_sub_struct(kFlags, &saved_flags, 0)) {
         flags->append_structure_if_any(saved_flags);
+        fold_bit_flags(career, flags); // (round T1FLAGS3)
     }
     // (none in a version 1 file, or for a career without stats of its own: begin() gives it its starting ones)
     script::Struct* stats = nullptr;
@@ -1671,7 +1716,7 @@ uint32_t flag_param(script::Struct* params)
 {
     uint32_t flag = 0;
     params->read_hash_value(kFlag, &flag, 0);
-    return flag;
+    return bit_flag(state().career, flag); // (round T1FLAGS3: its bit's name)
 }
 
 } // namespace
@@ -2466,6 +2511,14 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     s.career = career;
     SavedSkaters saved;
     Progress progress = read_file(career, s.flags.get(), &saved);
+    if (s.kept_for == career) {
+        // (round T1FLAGS3: a new career - its file removed by cfunc_reset - starts with the flags its game keeps)
+        if (saved.version == 0) {
+            s.flags->append_structure_if_any(s.kept.get());
+        }
+        s.kept_for = 0;
+        s.kept->get_clear();
+    }
     // (round PERSKATER: what the career keeps per skater, and the other skaters' parts its file kept)
     s.per = read_per_skater(career);
     s.skaters = std::move(saved.others);
@@ -2614,7 +2667,7 @@ bool cfunc_active(script::Struct* params, script::Context /*context*/)
 void open_flag(uint32_t flag)
 {
     if (state().career != 0U && flag != 0U) {
-        state().flags->put_int(checksums::Name{flag}, 1);
+        state().flags->put_int(checksums::Name{bit_flag(state().career, flag)}, 1);
     }
 }
 
@@ -2874,14 +2927,85 @@ bool cfunc_clear_score_goals(script::Struct* /*params*/, script::Context /*conte
     return true;
 }
 
+namespace {
+// NOT ORIGINAL (round T1FLAGS3) - what a new career keeps, as its game's own new career did: the entry's
+// `new_career={keep=[...] listed=[...] unless=[...]}` (the pipeline's career_flags.ts newCareerFlags, read from THUG1's
+// skateshop.qb reset_career): each `keep` flag set in `from` stays, but a `listed` one (THUG1's CLEAR_GLOBAL_FLAGS) only
+// while one of the `unless` flags (its GAME_COMPLETED_*) is set; the flags it unsets outright, every level flag and the
+// port's own bookkeeping are in no list - gone. An entry without new_career (THPS3, THPS4: their games have no new-career
+// script - a new game is a new save) keeps nothing. Returns how many were kept, -1: the entry has no new_career.
+int kept_flags(uint32_t career, script::Struct* from, script::Struct* out)
+{
+    static const uint32_t kNewCareer = name_hash("new_career");
+    static const uint32_t kKeep = name_hash("keep");
+    static const uint32_t kListed = name_hash("listed");
+    static const uint32_t kUnless = name_hash("unless");
+    script::Struct* entry = career_entry(career);
+    script::Struct* rule = nullptr;
+    if (entry == nullptr || !entry->read_sub_struct(kNewCareer, &rule, 0) || rule == nullptr) {
+        return -1;
+    }
+    const auto set = [from](uint32_t flag) {
+        int value = 0;
+        return from != nullptr && from->fetch_int_value(flag, &value, 0) && value != 0;
+    };
+    const auto names = [rule](uint32_t key) {
+        std::vector<uint32_t> out_names;
+        script::Array* list = nullptr;
+        if (rule->fetch_list(key, &list, 0) && list != nullptr) {
+            for (uint32_t i = 0; i < list->extent(); ++i) {
+                out_names.push_back(list->fetch_part(i));
+            }
+        }
+        return out_names;
+    };
+    const std::vector<uint32_t> listed = names(kListed);
+    const std::vector<uint32_t> unless = names(kUnless);
+    const bool completed = std::ranges::any_of(unless, set);
+    int kept = 0;
+    std::string kept_names;
+    std::string cleared_names;
+    for (const uint32_t flag : names(kKeep)) {
+        if (!set(flag)) {
+            continue;
+        }
+        if (!completed && std::ranges::find(listed, flag) != listed.end()) {
+            cleared_names += text::format(" %08x", flag);
+            continue;
+        }
+        out->put_int(checksums::Name{flag}, 1);
+        kept_names += text::format(" %08x", flag);
+        ++kept;
+    }
+    get_log("ported career %08x: a new career keeps %d of its flags (%s: its list's %zu %s) - kept:%s; cleared:%s",
+            career, kept, completed ? "its game completed" : "its game not completed", listed.size(),
+            completed ? "kept too" : "cleared", kept_names.c_str(), cleared_names.c_str());
+    return kept;
+}
+} // namespace
+
 bool cfunc_reset(script::Struct* params, script::Context /*context*/)
 {
     const uint32_t career = career_param(params);
     if (career == 0U) {
         return false;
     }
-    fs::disk().remove(file_of(career).c_str());
     State& s = state();
+    // (round T1FLAGS3) the flags its game keeps for a new career - from the live career's, or its file's
+    const script::StructPtr kept = script::make_struct();
+    if (s.career == career) {
+        kept_flags(career, s.flags.get(), kept.get());
+    } else {
+        const script::StructPtr from = script::make_struct();
+        SavedSkaters saved_skaters;
+        read_file(career, from.get(), &saved_skaters);
+        if (kept_flags(career, from.get(), kept.get()) >= 0) {
+            s.kept_for = career;
+            s.kept->get_clear();
+            s.kept->append_structure_if_any(kept.get());
+        }
+    }
+    fs::disk().remove(file_of(career).c_str());
     if (s.career == career) {
         // (round CAREERRULES: a new career's rules are all off - its stats back in its own set first)
         rules::use(career_entry(career), nullptr);
@@ -2892,6 +3016,7 @@ bool cfunc_reset(script::Struct* params, script::Context /*context*/)
         use_career_physics(career);
         modules::career_hud::refresh();
         s.flags->get_clear();
+        s.flags->append_structure_if_any(kept.get()); // (round T1FLAGS3: what its game keeps)
         s.rewards.clear();
         s.cash = 0;
         put(Progress{});
@@ -2951,6 +3076,7 @@ bool saved_flag(uint32_t career, uint32_t flag, bool any_skater)
     if (career == 0U || flag == 0U) {
         return false;
     }
+    flag = bit_flag(career, flag); // (round T1FLAGS3)
     const auto has = [flag](script::Struct* flags) {
         int value = 0;
         return flags != nullptr && flags->fetch_int_value(flag, &value, 0) && value != 0;
@@ -3593,7 +3719,7 @@ const uint32_t kCompetitionKey = name_hash("competition");
 bool flag_set(uint32_t flag)
 {
     int value = 0;
-    return flag != 0U && state().flags->fetch_int_value(flag, &value, 0) && value != 0;
+    return flag != 0U && state().flags->fetch_int_value(bit_flag(state().career, flag), &value, 0) && value != 0;
 }
 
 // The level of `levels` whose `level` is `name` (a unlock rule's from / open_levels name), null: none.
