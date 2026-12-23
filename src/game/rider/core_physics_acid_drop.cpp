@@ -435,7 +435,10 @@ void SkaterPhysicsModule::start_acid_drop(const AcidDrop* drop)
     object = object_of(this);
     maths::Vec4 facing = core::at(object->basis_frame().row, 2);
     facing.y = 0.0F;
-    auto turn = static_cast<float>(-maths::get_turn_around_axis(facing, direction, core::at(object->basis_frame().row, 1)));
+    // (NOT ORIGINAL, round T1DIFFS1: as the career's game turned it - in place on the skater's up row in THUG1's,
+    // career_physics.h kTurnAngleInPlace)
+    maths::Vec4 toward = direction;
+    auto turn = static_cast<float>(-skater::career_physics::turn_around_axis(facing, toward, core::at(entity()->basis_frame().row, 1)));
     wall.yaw_locally(turn);
     drop_.slerp.set_matrices(start, wall);
     drop_.time = 0.0F;
@@ -768,7 +771,10 @@ bool SkaterPhysicsModule::try_spine_transfer()
     core::at(end.row, 2) = forward;
     core::at(end.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     drop_.heading = forward;
-    maths::X87 turn = maths::get_turn_around_axis(core::at(object->basis_frame().row, 2), old_velocity, core::at(object->basis_frame().row, 1));
+    // (NOT ORIGINAL, round T1DIFFS1: as the career's game turned it - in place on the skater's facing and up rows in
+    // THUG1's, career_physics.h kTurnAngleInPlace)
+    maths::Vec4 velocity_before = old_velocity;
+    maths::X87 turn = skater::career_physics::turn_around_axis(core::at(entity()->basis_frame().row, 2), velocity_before, core::at(entity()->basis_frame().row, 1));
     if (maths::x87fn::fabs(turn) < kLeastTurn) {
         turn = 0.0;
     }

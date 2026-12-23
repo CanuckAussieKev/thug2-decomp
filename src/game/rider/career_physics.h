@@ -258,7 +258,8 @@ enum class EngineDifference : uint8_t {
     kWaitSinceStart,
     // (round PHYSFIX) A script's timed wait counts down whole ms, each Update taking its frame time truncated to whole ms
     // (16 at 60 Hz) - otherwise THUG2's count: "Wait 15 frames" (249 ms) goes on 15 Updates later, not 14. THPS4.exe
-    // 0x00507340 (Wait) -> 0x00412F70, checked by 0x00411B60 case 2 (0x00543D70 x 1000, ftol).
+    // 0x00507340 (Wait) -> 0x00412F70, checked by 0x00411B60 case 2 (0x00543D70 x 1000, ftol). (Round T1BAIL: THUG.exe
+    // the same - 0x0051F050 (Wait) -> 0x0040DBB0, checked by 0x0040D820 case 2: 0x00582D70 x 1000.0, ftol.)
     // cscript.h TimedWaitRule::kWholeMs.
     kWaitWholeMs,
     // (round PHYS7) The ground update goes on to its end on the frame the ground ends under the skater: the turn, the
@@ -491,6 +492,30 @@ enum class EngineDifference : uint8_t {
     // session's balance at once (its OffMeterTop came at frame 195 in THUG1, never in ours: no ManualLand, so the
     // skater stayed in the manual and never braked).
     kBalanceRampedSafePush,
+    // (round T1BAIL) Wait n frames is n x 1000.0 / 60.0 ms, truncated (THUG.exe's Wait 0x0051F050: 0x0051F14F-0x0051F18D,
+    // the doubles 0x0066A460 / 0x0062EEA8) - THUG2's n x 16.666666F (0x0044A0D0) is a ms short whenever n is a
+    // multiple of 3: "Wait 3 frames" 49 ms, not 50. With THUG1's whole-ms countdown (kWaitWholeMs) its 50 ms take a
+    // fourth Update: GeneralBail's SetRollingFriction <HeavyFriction> / Wait 3 frames / SetRollingFriction <Friction>
+    // held the heavy friction a frame longer in THUG1 (the twin session's bail at frame 321). cscript.h
+    // WaitFramesRule::kSixtieths.
+    kWaitFramesInSixtieths,
+    // (round T1DIFFS1) Wait 999 frames is a frame sync: THPS4.exe 0x00507340 waits 999 frames by 0x0050740E, one off a
+    // count of the vblanks its frame loop waited for this frame (0x00429180, 0x004293AD-0x004293C8), 16 ms only when
+    // none is left - script_cfuncs.cpp frame_sync_wait. (Round PHYS6 keyed it on kWaitWholeMs; THUG.exe's Wait
+    // 0x0051F050, also whole ms, has no 999 case - its frames are only the count x 1000.0 / 60.0 - so it is a fact of
+    // its own.)
+    kWaitFrameSync,
+    // (round T1DIFFS1) The turn about an axis in place (kTurnAngleInPlace) as THUG.exe's 0x00406150 works it: the unit
+    // (0x00403820: (y y + x x) + z z, its square root and 1 / it stored as floats) and the flattening (0x00405AD0: the
+    // dot product x, y, z, stored) in place, then the dot product of the two directions summed x, y, z and stored as a
+    // float, clamped to [-1, 1] (0x004061F0-0x00406224), acos stored as a float (0x0040622C-0x00406239), the side
+    // (cross . b) summed x, y, z - THPS3's 0x0040FFB0 sums x, z, y and takes acos of the dot unclamped.
+    kTurnAngleSumsXyz,
+    // (round T1DIFFS1) With kBashSetsSpeed: the skater's reset leaves the bash as it is - only the trick component's
+    // construction turns it on (THUG.exe 0x00452080, +0x1330 = 1, called only from the component's constructor
+    // 0x00454850; no other reference, the vtable included), as THUG2's reset leaves it. THPS3's / THPS4's reset turns
+    // it on (kBashSetsSpeed). THUG1's SkaterInit, OnGroundExceptions and InAirExceptions turn it off at once (BashOff).
+    kBashKeptAtReset,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
