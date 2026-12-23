@@ -14,7 +14,10 @@
 #include "engine/file/disk.h"
 #include "engine/file/file_sources.h"
 #include "engine/file/file_system.h"
+#include "engine/file/language_copy.h"
 #include "engine/gfx/loading_console.h"
+#include "engine/sys/game_config.h"
+#include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 
@@ -272,6 +275,50 @@ public:
     }
 };
 
+// NOT ORIGINAL - a data file's copy in the game's language, beside it in Data (language_copy.h: <name>.fr / <name>.de,
+// what the localised archive held where it isn't English's): opened in the file's place in French and German - after
+// the loaded archives, as the localised archive's copy was read in place of English's. Its handle is a disk file's, as
+// the overlay's: the calls on it fall through to the data folder's disk calls.
+class LanguageCopySource final : public fs::Source {
+public:
+    fs::Answer<bool> exists(const char* name) override
+    {
+        std::array<char, fs::kLoosePathSize> copy{};
+        if (copy_of(name, copy)) {
+            return {.handled = true, .value = true};
+        }
+        return {};
+    }
+    fs::Answer<Hdl> open(const char* name, const char* /*mode*/) override
+    {
+        std::array<char, fs::kLoosePathSize> copy{};
+        if (!copy_of(name, copy)) {
+            return {};
+        }
+        fs::DiskFile* file = fs::disk().open(copy.data(), kDataFileRead);
+        if (file == fs::no_file()) {
+            return {};
+        }
+        note_opened(name, file, false);
+        get_log("file: %s read in the game's language - %s", name, copy.data());
+        return {.handled = true, .value = file};
+    }
+    bool loose_copy(const char* name, std::span<char, fs::kLoosePathSize> path) override { return copy_of(name, path); }
+
+private:
+    // The path of `name`'s copy in the game's language, when copies are read and it is there.
+    static bool copy_of(const char* name, std::span<char, fs::kLoosePathSize> path)
+    {
+        if (!language_copy::enabled() || language_copy::suffix(game_config::get_language()).empty()) {
+            return false;
+        }
+        std::array<char, kDiskPathSize> disk{};
+        make_disk_path(disk, name);
+        return language_copy::path_of(path, disk.data(), game_config::get_language()) &&
+               fs::disk().kind(path.data()) == fs::PathKind::kFile;
+    }
+};
+
 // The data folder on disk (open_on_disk's path): last, it handles every call that reaches it.
 class DataFolderSource final : public fs::Source {
 public:
@@ -342,6 +389,11 @@ fs::Source& overlay_source()
 fs::Source& archive_source()
 {
     static core::NoDestroy<ArchiveSource> source;
+    return source.get();
+}
+fs::Source& language_copy_source()
+{
+    static core::NoDestroy<LanguageCopySource> source;
     return source.get();
 }
 fs::Source& data_folder_source()

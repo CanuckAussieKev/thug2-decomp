@@ -198,13 +198,35 @@ void stroke(gp::Graphics* g, uint32_t rgb, float width, std::span<const gp::Poin
 
 // --- words ------------------------------------------------------------------------------------------------------------
 
+// A file's bytes ({} if it can't be read). Read through a handle of its own, closed at once.
+std::vector<std::byte> file_bytes(const std::string& file)
+{
+    std::vector<std::byte> bytes;
+    HANDLE handle = CreateFileA(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return bytes;
+    }
+    LARGE_INTEGER size{};
+    constexpr LONGLONG kMostBytes = 64LL * 1024 * 1024; // (a font file; anything bigger isn't one)
+    if (GetFileSizeEx(handle, &size) != 0 && size.QuadPart > 0 && size.QuadPart < kMostBytes) {
+        bytes.resize(static_cast<std::size_t>(size.QuadPart));
+        DWORD read = 0;
+        if (ReadFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) == 0 || read != bytes.size()) {
+            bytes.clear();
+        }
+    }
+    CloseHandle(handle);
+    return bytes;
+}
+
 // A font's family - from a file, or one of the exe's own resources (app/start_up.rc) - or Windows' `fallback`.
 class Face {
 public:
-    Face(const std::string& file, const wchar_t* fallback)
+    // (the file's bytes, not the file: GDI+'s AddFontFile keeps the file open while the collection lives - the data
+    // overlay's frontend\fonts could then not be moved, as the level editor's import does while the game runs)
+    Face(const std::string& file, const wchar_t* fallback) : file_(file.empty() ? std::vector<std::byte>() : file_bytes(file))
     {
-        const std::wstring wide(file.begin(), file.end());
-        take(!file.empty() && fonts_.AddFontFile(wide.c_str()) == gp::Ok, fallback);
+        take(!file_.empty() && fonts_.AddMemoryFont(file_.data(), static_cast<INT>(file_.size())) == gp::Ok, fallback);
     }
     Face(const wchar_t* resource, const wchar_t* fallback)
     {
@@ -228,6 +250,7 @@ private:
         }
     }
 
+    std::vector<std::byte> file_; // (before fonts_: the collection reads it while it lives)
     gp::PrivateFontCollection fonts_;
     gp::FontFamily family_;
     std::unique_ptr<gp::FontFamily> named_;

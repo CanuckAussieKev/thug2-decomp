@@ -14,6 +14,20 @@ statement, script or global - compiles to the `.qb` it means; anything else is r
 form, the layout record and the proof over every game file: thug2-level-converter-core's README "QB and TypeScript".
 `tools/qbjs/unpack_game.ts` warns of a file whose `.ts` doesn't compile back.
 
+**Kept in step**: `node tools/qbjs/sync_scripts.ts --game <folder> [--folder <overlay>]... [--dry-run]` (core's
+`level_port/qbts/sync.ts` with the game's script patches) - after anything changed a script, a hand edit of a `.ts` or
+a `.qb`, `make_menu_level.ts`, a converter: whichever side changed since the `.ts` was made is the one the other is made
+from (a `.qb` changed: its `.ts` made again; a `.ts` or `.json` edited: its `.qb` compiled, and the `.ts` made again
+from it; both: an error naming the file, nothing written; a `.qb` with no `.ts`: made; a `.ts` with no `.qb`:
+compiled; a cutscene's `.ts` edited: compiled back into its `.cut`; a token's text edited by hand in
+`Data\lang\<language>.json`: the `.qb` - English - and the language copies using it made again with the new text). The
+manifest records what to tell it by - `qb` (the `.qb`'s hash on disk), `made` (a hash of the `.ts` and `.json` as
+made), `langs` (each language copy's hash) - and `Data\lang\synced.json` what the last whole sync saw of the tables -
+core's README "Keeping a folder's .qb and .ts in step". Every tool that writes scripts into an unpacked game does this
+itself for the folder it wrote: a converter when its convert is done (core `staging.ts finish`), `make_menu_level.ts`
+for the overlay, the pipeline's other overlay writers, Anteara Mod's install, the retail export and the level editor's
+Import Level (the converter, then make_menu_level) - on a packed game nothing changes.
+
 `node tools/qbjs/compile_ts.ts INPUT.ts OUTPUT.js` makes the JavaScript the embedded runtime loads: types stripped,
 the `"qb"` import read from `scripting/qb_ts.js` (`globalThis.qbTs`), which maps every form below onto the exact value
 helpers (`values.js`) and task runner (`runtime.js`) - so the TypeScript is the same program as the generated
@@ -94,7 +108,7 @@ no `.ts`, whose `.ts` fails, or whose globals have no `.json`, is an error in th
 loaded (`unpack_game.ts` fails on a `.qb` that doesn't translate; only the script check's own plan files are read as
 `.qb`). The `.qb` beside a `.ts` - the one the game would read, patched as QB mode patches it - is hashed and checked
 against the hash the `.ts`'s manifest names: a `.ts` not made from it (an overlay made again by `make_menu_level.ts` or a
-converter since the unpack) is `ts: ERROR - ... wasn't made from the ... beside it`, naming `unpack_game.ts --refresh`,
+converter since the unpack) is `ts: ERROR - ... wasn't made from the ... beside it`, naming `sync_scripts.ts`,
 and still loaded. A module is compiled to
 QuickJS bytecode the first time it loads and cached in `thug2-decomp-ts\cache` (keyed by the QuickJS version, the word
 size and the module's own bytes); later starts read the bytecode. (Until 2026-11-13 there was also a mode with the
@@ -126,28 +140,41 @@ Data (`Data\levels\bo\BO.scn.xbx`, `Data\levels\bo\BO_scripts.qb` with its `.ts`
 game already ships loose copies of nearly all of them (6,453 of 6,806 names; 351 sounds and two `.bin` files were only
 in archives); the archive's copy goes over a loose one that differs - the game read a loaded archive's copy first, and
 loads each archive before its files - which is only the scripts (the archives' copies without the loose ones' debug
-prints) and two of Training's textures (the loose ones to the backup). No two archives hold one name differently.
+prints) and two of Training's textures (the loose ones to the backup). The archive's copy is the one the game runs, so it is
+the one every tool reads, packed or unpacked - the Anteara Mod's install too. No two archives hold one name
+differently.
 
 An archive is then **soft-deleted** when it is wholly redundant: moved to `<game>\thug2-decomp-backup` at the same path
 - where nothing loads or reads it; it is there only to put the game back as installed (`--restore`, the installer's
 uninstall) - with a list of what it held left in `Data\pre`: `<archive>.files.json` (`qb_scripts.prx.files.json`:
-`{"format": "archive-files 1", "archive", "language", "patch", "scripts", "files": [{"name", "size"}, ...]}`, the files
-in the archive's order, each at `Data\<name>` - `unpack_game.ts archiveFileList`, for the tools that enumerate an
-archive). An English archive (`.prx`) is redundant when every file of it is loose in Data as it has it; a French or
-German one (`.prf` / `.prd`, or a patch `.ppf` / `.ppd` for the English archive) when every file but its scripts is
-English's loose copy and each script is the English one with other text (Languages below) - and a patch only when the
-English archive it patches goes too. One that isn't stays in `Data\pre` (logged with why, and in the record's `kept`)
+`{"format": "archive-files 2", "archive", "language", "patch", "scripts", "suffix", "files": [{"name", "size"}, ...]}`,
+the files in the archive's order, each at `Data\<name>` - a localised archive's at `Data\<name>.<language>` where it
+has one - core's `level_port/archive_files.ts`, which reads an archive the same way from its file or its list). An archive is redundant when every file of it is loose as it has it: an English one's (`.prx`) at `Data\<name>`;
+a French or German one's (`.prf` / `.prd`, or a patch `.ppf` / `.ppd` for the English archive, applied) there when it is
+English's copy, else beside it as its **language copy** `Data\<name>.fr` / `.de` (`Data\levels\bo\bo_scripts.qb.fr`:
+the scripts, their text) - and a patch only when the English archive it patches goes too. One that isn't stays in `Data\pre` (logged with why, and in the record's `kept`)
 and loads as it always did, its copies first. On THUG2's PC data every archive is redundant (115 English, 38
 localised). With no archive file and no folder, both archive loaders load nothing (`archive.cpp`, `packs.cpp`) and the
 game reads every file loose - in either mode; the loose-file table holds 4,096 files, not 200 (a resident archive's
-files - `unloadableanims`' 1,006 - are held one by one). QB mode has no text tables: with the localised archives
-soft-deleted it plays the English scripts in every language (TypeScript mode reads each language's table).
+files - `unloadableanims`' 1,006 - are held one by one). In French and German QB mode reads a file's language copy in its place, as it read the
+localised archive's copy (`src/engine/file/language_copy.h`: a file source after the loaded archives, before the Data
+folder; `thug2_language_copy_check`), so each language shows its own text; TypeScript mode reads each language's table
+and never a copy. The copies are where a language's text comes from when the `.ts` are made (paired with English's
+scripts, Languages below); after that `sync_scripts.ts` makes them from the `.ts` and the language's table whenever a
+script changes (a copy edited by hand is an error), so both engines show the same text in every language.
 
 `unpack_game.ts --check` keeps every archive in its folder, `Data\pre\<archive>\` (its `.qb` and their `.ts`; the
 script check runs each version of a file). `--restore` puts everything back (its record:
 `thug2-decomp-backup\unpacked.json`, the `.ts`, `.json` and lists it made among them; restore -> the folder as it was);
-`--refresh` puts back and unpacks again - after `make_menu_level.ts` or a converter rewrote an overlay (until then
-TypeScript mode logs that file's `.ts` as not made from its `.qb`).
+`--refresh` puts back and unpacks again (a new emitter or layout); `make_menu_level.ts` and the converters keep what they
+write in step themselves (a hand edit needs `sync_scripts.ts`; until then TypeScript mode logs that file's `.ts` as not
+made from its `.qb`).
+
+Every tool reads an unpacked game as it reads a packed one: an archive by its file, or - soft-deleted - by its list
+(core `archive_files.ts`; `prx.entries` / `prx.find` and `findArchive` / `archivesIn` / `archiveAt` read either way),
+and nothing but `unpack_game.ts --restore` / `--refresh` (and the installer's uninstall, which runs them) ever looks in
+the backup. `tools/archive_reads.test.ts` holds every repository the decomp installs and its own tools to that: code
+that opens an archive's file itself, finds one by its file alone or reads the backup fails it.
 
 - **Languages** (`thug2-level-converter-core's level_port/qbts/localize.ts`): one set of scripts for every language, its text as tokens -
   `tr("bo_scripts.smash_5_tea_barrels")` - with each language's text in its table, English's too: `Data\lang\en.json`,

@@ -23,6 +23,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { readTex, type Texture } from "thug2-level-converter-core/level_port/tex.ts";
 import { exitWith, isMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -157,7 +158,7 @@ export function collisionFiles(root: string): Map<string, () => Buffer> {
         if (isCol(name)) found.set(name, () => readFileSync(path));
     }
     const pre = join(root, "Data", "pre");
-    for (const archive of existsSync(pre) ? readdirSync(pre).filter((f) => f.toLowerCase().endsWith(".prx")) : []) {
+    for (const archive of archivesIn(pre, ".prx")) {
         try {
             for (const [entry, data] of prx.entries(join(pre, archive), (n) => /\.col\.xbx$/i.test(n))) {
                 const name = entry.replaceAll("\\", "/").toLowerCase();

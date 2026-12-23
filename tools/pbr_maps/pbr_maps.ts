@@ -21,6 +21,7 @@
 // the dictionaries (the originals are never written).
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { decode } from "thug2-level-converter-core/level_port/dxt.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { readTex, type Texture } from "thug2-level-converter-core/level_port/tex.ts";
@@ -112,7 +113,7 @@ export function dictionaries(root: string, levels?: string[]): Dictionary[] {
         });
     }
     const pre = join(root, "Data", "pre");
-    const archives = existsSync(pre) ? readdirSync(pre).filter((f) => f.toLowerCase().endsWith(".prx")) : [];
+    const archives = archivesIn(pre, ".prx");
     for (const archive of archives) {
         const inside = new Map<string, Buffer>();
         try {

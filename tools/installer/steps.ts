@@ -5,6 +5,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isUnpacked } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { compareToManifest, type FileEntry, kind, knownExe, skipped } from "../game/install_manifest.ts";
 import {
     buildManifest,
@@ -325,6 +326,8 @@ function overlayStep(c: Choices, deps: string[]): Step {
     };
 }
 
+const unpacked = (root: string): boolean => exists(path.join(root, "Data", "scripts")) && isUnpacked(root);
+
 function unpackStep(facts: Facts): Step {
     return {
         id: "unpack",
@@ -333,11 +336,12 @@ function unpackStep(facts: Facts): Step {
         deps: ["overlay"],
         inputs: { unpack: true },
         estimate: facts.archiveBytes * ESTIMATE.unpackFactor,
-        done: (ctx) => exists(path.join(ctx.root, "thug2-decomp-backup", "unpacked.json")),
+        // (unpacked: by what the unpack makes in the game's own folders - core archive_files -, never its backup)
+        done: (ctx) => unpacked(ctx.root),
         async run(ctx) {
             const args = ["--game", ctx.root];
             // (made again when an earlier unpack is there: the overlay or a converter changed since)
-            if (exists(path.join(ctx.root, "thug2-decomp-backup", "unpacked.json"))) args.push("--refresh");
+            if (unpacked(ctx.root)) args.push("--refresh");
             await ctx.node("unpack", ctx.tool("tools", "qbjs", "unpack_game.ts"), args, nsEnv(ctx));
         },
     };
