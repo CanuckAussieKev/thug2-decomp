@@ -2741,6 +2741,15 @@ bool outside_flag(uint32_t career, uint32_t name)
     }
     return saved_flag(career, name, false);
 }
+
+// (JustGotFlag's: set since the level loaded - held set, and not in its file)
+bool outside_just_got(uint32_t career, uint32_t name)
+{
+    const auto found = outside_flags().find(career);
+    int value = 0;
+    return found != outside_flags().end() && found->second && found->second->fetch_int_value(name, &value, 0) &&
+           value != 0 && !saved_flag(career, name, false);
+}
 } // namespace
 
 // (round T3TUT2) The flags changed from outside career `career` written into its file (none: kept until it has one -
@@ -3061,6 +3070,11 @@ bool cfunc_just_got_goal(script::Struct* params, script::Context /*context*/)
 
 bool cfunc_just_got_flag(script::Struct* params, script::Context /*context*/)
 {
+    if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
+        uint32_t raw = 0;
+        params->read_hash_value(kFlag, &raw, 0);
+        return raw != 0U && outside_just_got(career, bit_flag(career, raw));
+    }
     const uint32_t flag = flag_param(params);
     return state().career != 0U && flag != 0U && set_now(flag) && !set_at_load(flag);
 }
@@ -3068,7 +3082,13 @@ bool cfunc_just_got_flag(script::Struct* params, script::Context /*context*/)
 bool cfunc_just_got_level_flag(script::Struct* params, script::Context /*context*/)
 {
     uint32_t name = 0;
-    return level_flag_param(params, &name) && set_now(name) && !set_at_load(name);
+    if (!level_flag_param(params, &name)) {
+        return false;
+    }
+    if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
+        return outside_just_got(career, name);
+    }
+    return set_now(name) && !set_at_load(name);
 }
 
 bool cfunc_set_score_goal(script::Struct* params, script::Context /*context*/)
