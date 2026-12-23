@@ -58,6 +58,32 @@ constexpr uintptr_t kClockMs = 0x00582C20;
 // A script's SetScript (0x0040F8B0, thiscall (script, name, code, params, object), RET 0x10 - RunScript 0x0040FD00,
 // the spawns and the objects' scripts all start through it)
 constexpr uintptr_t kSetScript = 0x0040F8B0;
+// (round TWIN6) A script's member function calls, traced as the host traces them (a C line for a name the calls list
+// gives whole: StartGap, EndGap, FirstTimeOnThisRail - the skater's members, which the command table hasn't). Both go
+// to the object's CallMemberFunction (vtable +8: (name, params, script)) with the statement's parameters at the script's
+// +0x10:
+//   0x0040E940 (thiscall (script), RET) - a statement's command: token 0x44 (a member function, its name the next word
+//     - 0x0040A8F0 reads it) at the script's pc (+0xC); the other tokens (0x43 a C function...) go on as they were;
+//   0x0040DE60 (thiscall (script, name, object), RET 8) - a name the statement found to be a member function, on
+//     `object` (null: the script's own, +0xB0) - the "Tried to call member function" path.
+constexpr uintptr_t kExecuteCommand = 0x0040E940;
+constexpr uintptr_t kCallMember = 0x0040DE60;
+constexpr uint32_t kScriptPc = 0xC;
+constexpr uint32_t kScriptParams = 0x10;
+constexpr uint8_t kMemberToken = 0x44;
+// (round TWIN6) THUG1's profile global flags: the career's bit array at [[0x0076A788] + 0x20] + 0x584 (GetGlobalFlag
+// 0x00534DB0 -> 0x00519C50: bit n of word n / 32 - twin_channel.h kGlobalFlagWords)
+constexpr uint32_t kCareerOffset = 0x20;
+constexpr uint32_t kGlobalFlagsOffset = 0x584;
+// (round TWIN6) The local skater's score (CSkater +0x274 -> +0x18: 0x005164F0, as SkaterGetScoreInfo 0x005338C0 reads
+// it): the total at +4 (its value outside net games - 0x004F4C90), the score pot +0x54 x +0xC (scorepot), the last
+// score landed +0x18 (lastscorelanded)
+constexpr uint32_t kSkaterScoreHolder = 0x274;
+constexpr uint32_t kScoreOf = 0x18;
+constexpr uint32_t kScoreTotal = 0x4;
+constexpr uint32_t kScorePotBase = 0x54;
+constexpr uint32_t kScorePotScale = 0xC;
+constexpr uint32_t kScoreLastLanded = 0x18;
 
 LogFn g_log = nullptr;
 #define TLOG(...)                                                                                                       \
@@ -668,6 +694,52 @@ void __fastcall t1_set_script(void* script, void* edx, uint32_t name, void* code
     reinterpret_cast<SetScriptFn>(kSetScript)(script, edx, name, code, params, object);
 }
 
+// --- (round TWIN6) the member function calls ---
+std::vector<std::pair<uint32_t, std::string>> g_members; // the calls list's whole names, by checksum
+const std::string* member_traced(uint32_t name)
+{
+    for (const auto& [value, text] : g_members) {
+        if (value == name) {
+            return &text;
+        }
+    }
+    return nullptr;
+}
+void member_line(const std::string& name, uintptr_t script)
+{
+    std::string line = stamp('C') + " " + name + " ";
+    append_struct(line, read<uintptr_t>(script + kScriptParams), 0);
+    trace_line(line);
+}
+using ExecuteFn = uint32_t(__fastcall*)(void* script, void* edx);
+uint32_t __fastcall t1_execute_command(void* script, void* edx)
+{
+    const auto at = reinterpret_cast<uintptr_t>(script);
+    const std::string* traced = nullptr;
+    if (g_trace != nullptr) {
+        const uintptr_t pc = read<uintptr_t>(at + kScriptPc);
+        if (read<uint8_t>(pc) == kMemberToken) {
+            traced = member_traced(read<uint32_t>(pc + 1));
+        }
+    }
+    const uint32_t result = reinterpret_cast<ExecuteFn>(kExecuteCommand)(script, edx);
+    // (after the call: its parameters parsed - the host writes its line before the call, the frame is the same)
+    if (traced != nullptr) {
+        member_line(*traced, at);
+    }
+    return result;
+}
+using CallMemberFn = uint32_t(__fastcall*)(void* script, void* edx, uint32_t name, void* object);
+uint32_t __fastcall t1_call_member(void* script, void* edx, uint32_t name, void* object)
+{
+    if (g_trace != nullptr) {
+        if (const std::string* traced = member_traced(name)) {
+            member_line(*traced, reinterpret_cast<uintptr_t>(script));
+        }
+    }
+    return reinterpret_cast<CallMemberFn>(kCallMember)(script, edx, name, object);
+}
+
 // --- the frames ---
 uint32_t g_skater_updates = 0;
 uint32_t g_updates_at_poll = 0;
@@ -719,6 +791,15 @@ uint32_t barrier(int /*timeout_ms: round T1TWIN3 - no timeout*/, bool* synced)
     store(me().vblanks_lo, read<uint32_t>(kVblankCount));
     store(me().vblanks_hi, read<uint32_t>(kVblankCount + 4U));
     store(me().vblanks_seq, seq);
+    // (round TWIN6) the profile's global flags, before `want`: the host copies them into its career's at frame 0
+    {
+        const uintptr_t career = read<uintptr_t>(read<uintptr_t>(kSkateModule) + kCareerOffset);
+        for (size_t i = 0; i < tw::kGlobalFlagWords; ++i) {
+            store(me().global_flags[i],
+                  career != 0 ? read<uint32_t>(career + kGlobalFlagsOffset + static_cast<uintptr_t>(i) * 4U) : 0U);
+        }
+        store(me().global_flags_seq, seq);
+    }
     store(me().want, 1);
     store(me().gate, 1); // (round T1TWIN3: the start gate - this side holds its skater here until the host is too)
     const DWORD started = GetTickCount();
@@ -1058,6 +1139,25 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = redirect_calls(kSetScript, reinterpret_cast<const void*>(&t1_set_script), "SetScript") > 0 && ok;
     if (!o.calls.empty()) {
         wrap_commands();
+        // (round TWIN6) the calls list's whole names - the skater's member functions among them - traced on both member
+        // call paths
+        size_t from = 0;
+        while (from <= o.calls.size()) {
+            size_t to = o.calls.find(',', from);
+            if (to == std::string::npos) {
+                to = o.calls.size();
+            }
+            std::string item = o.calls.substr(from, to - from);
+            from = to + 1;
+            item.erase(0, item.find_first_not_of(' '));
+            item.erase(item.find_last_not_of(' ') + 1);
+            if (!item.empty() && item.back() != '*') {
+                g_members.emplace_back(checksum(item.c_str()), item);
+            }
+        }
+        ok = redirect_calls(kExecuteCommand, reinterpret_cast<const void*>(&t1_execute_command), "ExecuteCommand") > 0 &&
+             ok;
+        ok = redirect_calls(kCallMember, reinterpret_cast<const void*>(&t1_call_member), "CallMember") > 0 && ok;
     }
     TLOG("twin: THUG1 side %s (trace %s), channel %s", ok ? "in place" : "partly in place - see above", o.trace.c_str(),
          tw::kVersionStamp);
@@ -1330,6 +1430,22 @@ bool pad_decided(uint8_t* data)
         line += text;
         g_draws = {};
         trace_line(line);
+        // (round TWIN6) the score when it changed: `T <epoch> <frame> <total> <pot> <last landed>` (the host's too)
+        static int last_epoch = -1;
+        static std::array<int32_t, 3> last{};
+        const uintptr_t score = read<uintptr_t>(read<uintptr_t>(skater + kSkaterScoreHolder) + kScoreOf);
+        if (score != 0) {
+            const std::array<int32_t, 3> now = {
+                read<int32_t>(score + kScoreTotal),
+                read<int32_t>(score + kScorePotBase) * read<int32_t>(score + kScorePotScale),
+                read<int32_t>(score + kScoreLastLanded)};
+            if (last_epoch != g_epoch_index || now != last) {
+                last_epoch = g_epoch_index;
+                last = now;
+                std::snprintf(text, sizeof(text), " %d %d %d", now[0], now[1], now[2]);
+                trace_line(stamp('T') + text);
+            }
+        }
     }
     return true;
 }

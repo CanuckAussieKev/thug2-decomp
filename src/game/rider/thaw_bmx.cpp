@@ -30,6 +30,7 @@
 #include "game/rider/thaw_bmx_parked.h"
 #include "platform/platform_config.h"
 #include "engine/sys/mlp.h"
+#include "engine/sys/tool_gate.h"
 #include "platform/screenshot_files.h"
 #include "platform/sdl_keys.h"
 #include "platform/run_log.h"
@@ -196,7 +197,8 @@ bool& is_switched_on()
 
 // The one gate: the BMX stays out of every career mode - THUG2's story (is_career), classic (is_classic) and the ported
 // careers (is_ported_career, both their career and classic rules): the engine's one career-mode test.
-bool allowed() { return is_switched_on() && !goals::in_career_mode(); }
+// (round TWIN5: by the tool gate - a career mode, or a twin session holding the tools shut; sys/tool_gate.h)
+bool allowed() { return is_switched_on() && sys::tool_gate::tools_allowed(); }
 
 BikeState* state_of(const SkaterPhysicsModule* core, bool create)
 {
@@ -472,7 +474,8 @@ void tick_frame(modules::FrontEnd* front_end)
         if (bmx_allowed) {
             get_log("thaw_bmx: allowed in this game mode (bike spots, RIDE BMX, the key)");
         } else {
-            get_log("thaw_bmx: a career mode - no bike spots, no RIDE BMX, the key does nothing");
+            get_log("thaw_bmx: not in this mode (a career, or a twin session holding the tools shut) - no bike spots, no "
+                    "RIDE BMX, the key does nothing");
         }
     }
     if (!bmx_allowed) { // (a ride still on from free skate ended with the level's reset)

@@ -36,6 +36,9 @@ class GoalManager;
 // The script commands - THUG1's GoalManager_ chapter / stage commands as the career's (THUG2's of those names are hollow
 // and stay as they are for THUG2's modes; the converter renames THUG1's calls):
 //   PortedCareer_GetChapterAndStage      - currentChapter (clamped to CHAPTER_GOALS' last) / currentStage (0x004EEE20).
+//                                          (round TWIN6) career=<id> - a level of that career's game outside its career
+//                                          mode (free skate...: the converter keeps THUG1's call so): the career's saved
+//                                          story, a completed one when it has none.
 //   PortedCareer_SetChapterAndStage chapter=<n> stage=<n> - (0x004EEE80; each missing one kept).
 //   PortedCareer_SetGoalChaptersAndStages - each loaded goal CHAPTER_GOALS names given its chapter and stage (0x004EC490).
 //   PortedCareer_AdvanceStage [force]    - condition: the stage's goals won (live goals' won state, other levels' saved

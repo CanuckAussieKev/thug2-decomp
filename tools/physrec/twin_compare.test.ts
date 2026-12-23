@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { encodePng } from "../pbr_maps/png.ts";
 import {
+    compareScores,
     compareTraces,
     composePair,
     decodeShotName,
@@ -157,4 +158,25 @@ test("paired shots: found by name, made side by side, the nearest named in the r
     } finally {
         fs.rmSync(folder, { recursive: true, force: true });
     }
+});
+
+test("the scores: T lines read by epoch, the first change the games part at reported (round TWIN6)", () => {
+    const one = parseTrace("E 0 1 synced level=x\nT 0 10 0 100 0\nT 0 40 68100 0 68100\n");
+    const two = parseTrace("E 0 1 synced level=x\nT 0 10 0 100 0\nT 0 41 62454 0 62454\n");
+    assert.equal(one.scores?.get(0)?.length, 2);
+    assert.deepEqual(compareScores(one.scores!.get(0)!, one.scores!.get(0)!, 1), null);
+    const d = compareScores(one.scores!.get(0)!, two.scores!.get(0)!, 1);
+    assert.equal(d?.index, 1);
+    assert.equal(d?.thug1?.total, 68100);
+    assert.equal(d?.ours?.total, 62454);
+    const c = compareTraces(one, two);
+    assert.equal(c.scores?.length, 1);
+    assert.match(reportText(c), /the scores part in epoch 1 at change 1: THUG1 frame 40: total 68100/);
+    // (a change a frame apart parts; a line repeating the state - THUG1's epoch-start line - is no change)
+    const late = parseTrace("E 0 1 synced level=x\nT 0 0 0 0 0\nT 0 11 0 100 0\nT 0 40 68100 0 68100\n");
+    assert.equal(compareScores(one.scores!.get(0)!, late.scores!.get(0)!, 1)?.index, 0);
+    const start = parseTrace("E 0 1 synced level=x\nT 0 0 0 0 0\nT 0 10 0 100 0\nT 0 40 68100 0 68100\n");
+    assert.equal(compareScores(start.scores!.get(0)!, one.scores!.get(0)!, 1), null);
+    // (one game has a change the other hasn't)
+    assert.equal(compareScores(one.scores!.get(0)!, one.scores!.get(0)!.slice(0, 1), 1)?.ours, undefined);
 });

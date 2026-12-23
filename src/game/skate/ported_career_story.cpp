@@ -281,16 +281,55 @@ bool advance_stage(bool force, uint32_t goal)
     return true;
 }
 
-bool cfunc_get_chapter_and_stage(script::Struct* /*params*/, script::Context context)
+// (round TWIN6, port decision D-51 / item 1 of the round) career=<id>: a level of that career's game played outside its
+// career mode (free skate, a net game, the skater layer of the physics replayer or a twin session) - as THUG1's free
+// skate read its goal manager's chapter and stage, loaded with the profile: the career's saved story, or with no file
+// or no story in it a completed one (past the last chapter's last stage, as advance_stage leaves it). Without career=
+// (the career's own scripts: the converter renames THUG1's call) or in that career's mode: the live story.
+bool saved_chapter_and_stage(uint32_t career, int* chapter, int* stage)
 {
+    script::Struct* entry = entry_of(career);
+    script::Struct* story = nullptr;
+    script::Array* chapters = nullptr;
+    if (entry == nullptr || !entry->read_sub_struct(kStory, &story, 0) || story == nullptr ||
+        !story->fetch_list(kChapters, &chapters, 0) || chapters == nullptr) {
+        return false;
+    }
+    const int count = extent_of(chapters);
+    const script::StructPtr saved = script::make_struct();
+    if (ported_career::saved_story(career, saved.get())) {
+        saved->fetch_int_value(kChapterKey, chapter, 0);
+        saved->fetch_int_value(kStageKey, stage, 0);
+    } else {
+        *chapter = count;
+        *stage = 0;
+    }
+    // (THUG1's clamp, 0x004EEE20: to CHAPTER_GOALS' last - the entry's chapters are its chapters)
+    if (count > 0 && *chapter >= count) {
+        *chapter = count - 1;
+    }
+    return true;
+}
+
+bool cfunc_get_chapter_and_stage(script::Struct* params, script::Context context)
+{
+    static const uint32_t kCareerKey = name_hash("career");
+    uint32_t career = 0;
+    params->read_hash_value(kCareerKey, &career, 0);
     int chapter = state().chapter;
-    if (script::Array* chapter_goals = table(kChapterGoals); chapter_goals != nullptr) {
+    int stage = state().stage;
+    if (career != 0U && !ported_career::in_career_mode_of(career)) {
+        if (!saved_chapter_and_stage(career, &chapter, &stage)) {
+            get_log("ported career story: ERROR - career %08x has no story for its levels' chapter and stage", career);
+            return true;
+        }
+    } else if (script::Array* chapter_goals = table(kChapterGoals); chapter_goals != nullptr) {
         if (extent_of(chapter_goals) <= chapter) {
             chapter = extent_of(chapter_goals) - 1;
         }
     }
     context.args()->put_int(checksums::Name{kCurrentChapter}, chapter);
-    context.args()->put_int(checksums::Name{kCurrentStage}, state().stage);
+    context.args()->put_int(checksums::Name{kCurrentStage}, stage);
     return true;
 }
 
