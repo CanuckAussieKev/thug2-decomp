@@ -709,6 +709,19 @@ enum class EngineDifference : uint8_t {
     // lerp by speed all in floats (0x004610A0), the stick's turn with its cosine stored too (0x0042F6D0) - THUG2
     // (0x005251D0, 0x00524D70, 0x00525468) keeps those in the register.
     kWalkCameraSwingRounded,
+    // (round TWIN7PHYS) A jump off a rail or a lip runs the node's TriggerScript once, with the jump's event
+    // (THUG.exe: the rail 0x0056CE20 pushes TRIGGER_JUMP_OFF 2 to 0x00567140 at 0x0056CFD9, the lip 0x0056B010
+    // TRIGGER_LIP_JUMP 9 at 0x0056B20A; THPS4.exe 0x004C4878 (2) / 0x004C590F (9) to 0x004C60A0; THPS3.exe 0x004A4C0F
+    // (2) / 0x004A5BCC (9) to 0x004A5FF0) - THUG2 runs it twice, with the jump's events and then the getting-off ones
+    // (0x0050DFD3 / 0x0050DFDF: {2,4} then {13,4}, the lip's {7,2} then {7,4}): a source script that tests no
+    // TriggerType (its gaps) ran twice.
+    kRailJumpTriggersOnce,
+    // (round TWIN7PHYS) WaitAnim's and the frame-passed test's time worked out by division in doubles, stored as a
+    // float: frames / 60.0 (0x0062EEA8), milliseconds / 1000.0 (0x0066A460), a percentage's range x n / 100.0
+    // (0x0062EA00) (THUG.exe 0x004329E0: 0x00432D10-0x00432D64, 0x00432F57-0x00432F61) - THUG2 (0x0047FDCE,
+    // 0x004800D3) multiplies by 1/60F, 0.001F, 0.01F: 13 frames come out a bit above thirteen 1/60 s steps of the
+    // animation's clock, and the wait ends a frame later than THUG1's. gfx::set_anim_times_divide.
+    kWaitAnimTimeDivides,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

@@ -213,7 +213,11 @@ void SkaterPhysicsModule::step_grind_move()
     // Off the rail (0x004FFB10): the TriggerScripts, the jump's rerail time, up and out.
     if (jump_released()) {
         trigger_rail_script(kJumpTriggerEvents);
-        trigger_rail_script(kGrindOffEvents);
+        // (NOT ORIGINAL, round TWIN7PHYS: a career whose game ran the rail's script once on a jump off it -
+        // career_physics.h kRailJumpTriggersOnce)
+        if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kRailJumpTriggersOnce)) {
+            trigger_rail_script(kGrindOffEvents);
+        }
         rail_.wait = static_cast<int>(skater::career_physics::fetch_float(kJumpRerailTime));
         set_flag(this, PoseFlag::kJumpedOffRail, 1);
         set_flag(this, PoseFlag::kJumped, 1);
