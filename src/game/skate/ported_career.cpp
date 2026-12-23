@@ -3267,6 +3267,19 @@ bool cfunc_do_nothing_true(script::Struct* /*params*/, script::Context /*context
     return true;
 }
 
+// NOT ORIGINAL (round T3TUT4) - THPS3's IntroScriptFinished (its CFunction 0x00422BA0 -> the skate module's 0x00437C10):
+// whether the level's intro script has ended. THPS3 keeps one intro script (the module's +0x494), spawned by
+// SpawnLevelScript target=once_on_startup / once_on_exit (0x00422620: the level's master_level_list entry's script, when
+// ShouldRunIntroScript 0x00422AD0 allowed it) and stepped by this command itself - "No intro script" true at once, and
+// true ("Finished intro script") the call after it ends. The game flow waits on it (gameflow.qb GameFlow_Startup's and
+// GameFlow_End's `while { if IntroScriptFinished {break} wait 1 gameframe }`). The engine keeps no such script - the
+// ported game flows' SpawnLevelScript is left out, so no intro script ever runs: the answer is THPS3's with none, true.
+// Left out (decided false), the wait never ended: THPS3's flow stopped in GameFlow_Startup and Start never paused.
+bool cfunc_intro_script_finished(script::Struct* /*params*/, script::Context /*context*/)
+{
+    return true;
+}
+
 // (the first file version with `skaters` - round PERSKATER)
 constexpr int kSkatersVersion = 7;
 
@@ -4784,6 +4797,7 @@ void register_script_functions()
     static const auto kFunctions = std::to_array<script::NativeCommand>({
         {.name = "AllowPause", .function = &cfunc_do_nothing_true}, // (round T1BRING2: THUG1's stubs)
         {.name = "SwitchToReplayIdleMode", .function = &cfunc_do_nothing_true},
+        {.name = "IntroScriptFinished", .function = &cfunc_intro_script_finished}, // (round T3TUT4: THPS3's)
         {.name = "PortedCareer_Begin", .function = &cfunc_begin},
         {.name = "PortedCareer_End", .function = &cfunc_end},
         {.name = "PortedCareer_Save", .function = &cfunc_save},
