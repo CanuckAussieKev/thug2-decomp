@@ -164,6 +164,17 @@ public:
     // 0x00528950: on the ground: the facing turned toward the push (in place past slop_lock_angle, against walls
     // slower), and `velocity` (in and out) made the way it goes at the speed eased toward what the push asks for.
     void update_ground_velocity(maths::Vec4* velocity);
+    // NOT ORIGINAL (round T1WALK) - THUG.exe's ground control (0x00465380), in a career whose game had
+    // kWalkGroundControlScalar: `speed` (in and out) is the one speed along the facing - the facing turned in place,
+    // skidding or eased to the push, the speed eased toward what the push asks for (career_physics.h).
+    void update_ground_speed(float* speed);
+    // NOT ORIGINAL (round T1WALK) - THUG.exe 0x00467270's start (kWalkRotateUprightOnDismount): getting off the board
+    // tilted, the turn upright set (+0x72C-+0x743 here); below the horizontal the object moved 6 along its up - true:
+    // then into the air whatever the caller asked.
+    bool begin_upright_turn();
+    // NOT ORIGINAL (round T1WALK) - THUG.exe 0x00462870: `speed` on a steep slope (the ground normal's y at most 0.95)
+    // when faster than walk_speed, slowed by how much the facing runs along the slope; rounded to a float.
+    float adjust_speed_for_slope_along_facing(float speed);
     // 0x00529800: while +0x72C runs down, the object's matrix turned about +0x734 by its share of +0x730 over
     // rotate_upright_duration.
     void update_rotate_upright();
@@ -640,8 +651,9 @@ private:
     float run_adjustment_{}; // +0x1868 run_speed (0) to combo_run_speed (1)
     bool blocked_{};         // +0x186C
     std::array<uint8_t, 3> pad186d_{};
-    float skid_time_{};  // +0x1870
-    bool unknown1874_{}; // +0x1874 (set on a reset)
+    float skid_time_{};  // +0x1870 how long the push has been full (THUG.exe +0x89C: counted by its ground control)
+    bool push_was_full_{}; // +0x1874 the push was full last frame (set on a reset; THUG.exe +0x8A0 - only its ground
+                           // control reads it, kWalkGroundControlScalar)
     std::array<uint8_t, 3> pad1875_{};
     Jump jump_;                   // +0x1878-+0x18AF the jump
     WallPush push_;               // +0x18B0-+0x18CB the push off a wall in the air

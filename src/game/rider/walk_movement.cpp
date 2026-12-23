@@ -16,6 +16,7 @@
 #include "engine/objects/control_pad.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/walk_lerp.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/walk_fields.h"
 #include "game/rider/walk_physics.h"
 #include "base/maths/trig.h"
@@ -42,6 +43,14 @@ constexpr uint32_t kWallTurnSpeedThreshold = 0x0515A933, kMaxWallTurnSpeedThresh
                    kLowSpeedDecelFactor = 0x0A2AA811, kRunAccelRate = 0x4F47C998, kWalkAccelRate = 0x6590A49B,
                    kRotateUprightDuration = 0xB0675803, kProbeElevation = 0x6DA7F696;
 constexpr uint32_t kStand = 0x9B46E749, kRun = 0xAF895B3F;
+// (round T1WALK) THUG.exe's ground control's (kWalkGroundControlScalar): walk_parameters' names THUG2's code doesn't read
+// (a THUG1 career's walk_parameters has them: career_definitions.ts physicsStructure), the anims it sets, and its degree.
+constexpr uint32_t kMaxRotateInPlaceSpeed = 0x52582D5B, kMaxRotateInPlaceAngle = 0x5DFF96A4, kMinSkidSpeed = 0xF1E97E45,
+                   kMaxReverseAngle = 0x2D571C0F, kSkidAccel = 0x09661ED7, kDpadWorseTurnFactor = 0x911F29D7,
+                   kDpadWorseWorseTurnFactor = 0xAB9015BC, kMaxPopSpeed = 0x27815F69, kBestTurnFactor = 0xB278405D,
+                   kStopSkiddingSpeed = 0x311D02B2;
+constexpr uint32_t kSkid = 0x1D537EFF, kRotateLeft = 0xF28ADBFC, kRotateRight = 0x912220F8;
+constexpr double kRadiansPerDegreeD = 0.017453293005625408; // THUG.exe 0x0062D610
 
 constexpr float kOne = 1.0F;                       // 0x006453A8
 constexpr float kSteepSlope = 0.95F;               // 0x0064BC7C (0.949999988f)
@@ -319,6 +328,14 @@ void FootMovement::update_control()
         }
     }
     if (phase_.state == 0 && locked_to_heading_) {
+        if (skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkGroundControlScalar)) {
+            // (round T1WALK) THUG.exe 0x00464BB3-0x00464C2D: the push only as far as it points along the facing
+            const maths::Vec4& facing = facing_;
+            const auto along = static_cast<float>(((maths::X87(control.y) * facing.y) + (maths::X87(control.x) * facing.x)) +
+                                                  (maths::X87(control.z) * facing.z));
+            const auto pushed = static_cast<float>(maths::X87(along) * magnitude);
+            magnitude = pushed < 0.0F ? 0.0F : pushed;
+        }
         control = facing_;
     }
 }
@@ -550,6 +567,158 @@ void FootMovement::update_ground_velocity(maths::Vec4* velocity)
     }
     *velocity = {.x = static_cast<float>(result.x * new_speed), .y = static_cast<float>(result.y * new_speed),
                  .z = static_cast<float>(result.z * new_speed), .w = static_cast<float>(result.w * new_speed)};
+}
+
+// NOT ORIGINAL (round T1WALK) - THUG.exe 0x00462870.
+float FootMovement::adjust_speed_for_slope_along_facing(float speed)
+{
+    const maths::Vec4& normal = floor_normal_;
+    if (!(normal.y <= kSteepSlope) || !(walk_parameter(kWalkSpeed) < speed)) {
+        return speed;
+    }
+    maths::Vec4 downhill = {.x = normal.x, .y = 0.0F, .z = normal.z, .w = normal.w};
+    downhill.make_unit();
+    const maths::Vec4& facing = facing_;
+    const auto dot = static_cast<float>(((maths::X87(facing.y) * downhill.y) + (maths::X87(facing.x) * downhill.x)) +
+                                        (maths::X87(facing.z) * downhill.z));
+    const auto along = static_cast<float>(maths::x87fn::fabs(maths::X87(dot)));
+    return static_cast<float>(((maths::X87(kOne) - along) * speed) + ((maths::X87(along) * normal.y) * speed));
+}
+
+// NOT ORIGINAL (round T1WALK) - THUG.exe's ground control 0x00465380 (kWalkGroundControlScalar).
+void FootMovement::update_ground_speed(float* speed)
+{
+    const float frame = frame_.length;
+    // How long the push has been full, from when it became so (0x004653AF-0x004653DC).
+    if (control_full_) {
+        if (!push_was_full_) {
+            skid_time_ = 0.0F;
+        }
+        skid_time_ = static_cast<float>(maths::X87(frame) + skid_time_);
+    }
+    push_was_full_ = control_full_;
+    auto target = static_cast<float>(get_control_speed());
+    frame_.anim = 0.0F < target ? kRun : kStand;
+
+    const float magnitude = control_.deflection;
+    if (0.0F < magnitude) {
+        maths::Vec4& facing = facing_;
+        const maths::Vec4& control = control_.heading;
+        const auto cosine = static_cast<float>(((maths::X87(facing.y) * control.y) + (maths::X87(control.x) * facing.x)) +
+                                               (maths::X87(facing.z) * control.z));
+        // cos of a walk_parameters angle (degrees)
+        auto cos_of = [](uint32_t name) {
+            const auto radians = static_cast<float>(maths::X87(walk_parameter(name)) * kRadiansPerDegreeD);
+            return static_cast<float>(maths::x87fn::cos(maths::X87(radians)));
+        };
+        const bool in_place = (*speed < walk_parameter(kMaxRotateInPlaceSpeed) && cosine < cos_of(kMaxRotateInPlaceAngle)) ||
+                              (*speed < walk_parameter(kMinSkidSpeed) && cosine < -cos_of(kMaxReverseAngle));
+        if (in_place) {
+            // Turned in place at rotate_in_place_rate - walking, blocked or with a wall where it turns to: x
+            // walk_rotate_factor - the speed left as it is (0x0046555D-0x00465822).
+            const auto rate = static_cast<float>(maths::X87(walk_parameter(kRotateInPlaceRate)) * kRadiansPerDegreeD);
+            auto turn = static_cast<float>((maths::X87(rate) * magnitude) * frame);
+            const bool left = (maths::X87(facing.x) * control.z) - (maths::X87(control.x) * facing.z) < 0.0;
+            struct Turned {
+                float x;
+                float z;
+            };
+            auto turned = [&facing](float angle) {
+                const auto c = static_cast<float>(maths::x87fn::cos(maths::X87(angle)));
+                const auto s = static_cast<float>(maths::x87fn::sin(maths::X87(angle)));
+                return Turned{.x = static_cast<float>((maths::X87(c) * facing.x) + (maths::X87(s) * facing.z)),
+                              .z = static_cast<float>((maths::X87(c) * facing.z) - (maths::X87(s) * facing.x))};
+            };
+            if (!running_ || blocked_) {
+                turn = static_cast<float>(maths::X87(walk_parameter(kWalkRotateFactor)) * turn);
+            } else {
+                const Turned ahead = turned(left ? turn : -turn);
+                render::ProbeRay feeler;
+                maths::Vec4& start = feeler.line().start;
+                start = pos_;
+                start.y = static_cast<float>(maths::X87(walk_parameter(kProbeElevation)) + start.y);
+                const float reach = walk_parameter(kFeelerLength);
+                feeler.line().end = {.x = (ahead.x * reach) + start.x,
+                                     .y = (0.0F * reach) + start.y,
+                                     .z = (ahead.z * reach) + start.z,
+                                     .w = start.w};
+                if (feeler.get_hit_shape(false, false) != 0) {
+                    turn = static_cast<float>(maths::X87(walk_parameter(kWalkRotateFactor)) * turn);
+                }
+            }
+            const Turned now = turned(left ? turn : -turn);
+            facing.z = now.z;
+            facing.x = now.x;
+            // Turned past the push: onto it.
+            if (left != ((maths::X87(now.x) * control.z) - (maths::X87(control.x) * facing.z) < 0.0)) {
+                facing = control;
+            }
+            frame_.anim = left ? kRotateLeft : kRotateRight;
+            return;
+        }
+        const bool reversed = cosine <= -cos_of(kMaxReverseAngle);
+        if (reversed && walk_parameter(kMinSkidSpeed) < *speed) {
+            // Pushed back the other way, fast: a skid, skid_accel off the speed (0x00465ABA-0x00465B54).
+            const auto slowed = static_cast<float>(maths::X87(*speed) - (maths::X87(walk_parameter(kSkidAccel)) * frame));
+            *speed = slowed < 0.0F ? 0.0F : slowed;
+            frame_.anim = kSkid;
+            return;
+        }
+        bool onto_push = reversed;
+        if (!reversed) {
+            // The facing eased toward the push, the more the further off (worse_turn_factor to worse_worse_turn_factor;
+            // the d-pad's own pair), toward best_turn_factor below max_pop_speed (0x00465881-0x00465AB5).
+            const float worse = walk_parameter(stick_steers_ ? kWorseTurnFactor : kDpadWorseTurnFactor);
+            const float worst = walk_parameter(stick_steers_ ? kWorseWorseTurnFactor : kDpadWorseWorseTurnFactor);
+            const auto dot = static_cast<float>(((maths::X87(control.y) * facing.y) + (maths::X87(control.x) * facing.x)) +
+                                                (maths::X87(control.z) * facing.z));
+            const maths::X87 off_by = maths::X87(kOne) - dot;
+            const auto off = static_cast<float>(off_by + off_by);
+            const float blend = off < 0.0F ? 0.0F : (off > kOne ? kOne : off);
+            auto rate = static_cast<float>(((maths::X87(worse) - worst) * blend) + worst);
+            const float pop_speed = walk_parameter(kMaxPopSpeed);
+            if (*speed < pop_speed) {
+                const float best = walk_parameter(kBestTurnFactor);
+                const auto ratio = static_cast<float>(maths::X87(*speed) / walk_parameter(kMaxPopSpeed));
+                rate = static_cast<float>(((maths::X87(rate) - best) * ratio) + best);
+            }
+            const auto step = static_cast<float>(maths::X87(static_cast<float>(maths::X87(magnitude) * rate)) * frame);
+            if (step < kOne) {
+                maths::Vec4 eased{};
+                facing = *get_lerp(&eased, &facing, &control, step);
+                facing.make_unit();
+            } else {
+                onto_push = true;
+            }
+        }
+        if (onto_push) {
+            facing = control;
+        }
+    }
+
+    // The speed toward what's asked, as the slope allows (0x004659DD-0x00465C2B): up at walk_accel_rate /
+    // run_accel_rate; down by decel_factor - low_speed_decel_factor stopping from walking speed, unless still skidding
+    // (above walk_speed, or a skid going on above stop_skidding_speed).
+    speed_ = target;
+    const float allowed = adjust_speed_for_slope_along_facing(target);
+    if (*speed <= allowed) {
+        const float accel = walk_parameter(running_ ? kRunAccelRate : kWalkAccelRate);
+        const auto faster = static_cast<float>((maths::X87(frame) * accel) + *speed);
+        *speed = allowed < faster ? allowed : faster;
+        return;
+    }
+    float factor = walk_parameter(kDecelFactor);
+    if (allowed == 0.0F) {
+        if (!(*speed <= walk_parameter(kWalkSpeed))) {
+            frame_.anim = kSkid;
+        } else if (frame_.previous_anim == kSkid && walk_parameter(kStopSkiddingSpeed) < *speed) {
+            frame_.anim = kSkid;
+        } else {
+            factor = walk_parameter(kLowSpeedDecelFactor);
+        }
+    }
+    const auto share = static_cast<float>(maths::X87(frame) * factor);
+    *speed = static_cast<float>(((maths::X87(allowed) - *speed) * share) + *speed);
 }
 
 // 0x00529800
