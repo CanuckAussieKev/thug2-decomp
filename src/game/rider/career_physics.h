@@ -682,12 +682,55 @@ enum class EngineDifference : uint8_t {
     // by that hit; with nothing there: back to the frame's start, the velocity zero, on the ground, Land - THUG2
     // (0x00527080) feels uber_frig_current_height x 12 down, shades by a second feeler and turns the walker round.
     kWalkUberFrigStops,
+    // (round T1TURNMS) The sharp turn's ramp (below a speed of 10, the first 600 ms) as held x rate / 600.0 (a double),
+    // the rate stored as a float before it is multiplied by the frame (THUG.exe 0x0055E790: 0x0055E865-0x0055E873) -
+    // THUG2 (0x00503560: 0x00503634-0x0050365D) multiplies by 0.0016666667F and keeps the rate in the register.
+    kGroundTurnRampDivides,
+    // (round T1VERTOFF) The walker's air steering keeps the speed along the jump whenever it is faster than the push
+    // asks - with no push too (the target 0) - and eases the side to the push's side always (THUG.exe 0x00462CF0;
+    // get_begin 0x00467270 sets no unsteered flag): getting off in vert air keeps the ramp's speed and the boost.
+    // THUG2 (0x00526850) stops the speed along the jump at once with no push unless the jump was unsteered (begun
+    // off the ground outside vert air, +0x1958), whose side it zeroes. FootMovement::steer_jump_source.
+    kWalkAirSteerKeepsSpeed,
+    // (round TWIN6CAM) The cameras' per-frame blend (THUG.exe 0x00435F10, every caller of it the camera THUG2 calls
+    // 0x004E4340 from: the skater camera 0x0044B550 / 0x0044BED0, the walk camera 0x004615D0 / 0x00461440): the frame's
+    // seconds x 60.0 (a double, 0x0062EEA8) stored as a float first, the result stored as a float - THUG2 (0x004E4340)
+    // keeps both in the register. camera_blend.
+    kCameraBlendRoundsFrame,
+    // (round TWIN6CAM) The walk camera stops turning only when each row of where it should look is within
+    // 0.99989998 (the double 0x0062FEF0; about 0.81 degrees) of its own - each dot product stored as a float (THUG.exe
+    // 0x004615D0: 0x00461A71-0x00461AEB; the third through 0x00402110) - THUG2 (0x005251D0: 0x00525687-0x00525703) stops
+    // within 0.99 (0x00645450, about 8.1 degrees), the dots unrounded: THUG2's camera sits still behind a walker turned
+    // up to 8 degrees, THUG1's keeps following.
+    kWalkCameraSettlesCloser,
+    // (round TWIN6CAM) The walk camera's swing to the walker's facing and its right-stick turn with THUG.exe 0x004615D0's
+    // roundings: the facings' dot and the lock angle's cosine stored as floats (the angle x the double 0x0062D610, stored,
+    // 0x00461703-0x0046174E), the walker's flat speed stored before and after its square root (0x004617A3-0x004617D6), the
+    // lerp by speed all in floats (0x004610A0), the stick's turn with its cosine stored too (0x0042F6D0) - THUG2
+    // (0x005251D0, 0x00524D70, 0x00525468) keeps those in the register.
+    kWalkCameraSwingRounded,
+    // (round TWIN7PHYS) A jump off a rail or a lip runs the node's TriggerScript once, with the jump's event
+    // (THUG.exe: the rail 0x0056CE20 pushes TRIGGER_JUMP_OFF 2 to 0x00567140 at 0x0056CFD9, the lip 0x0056B010
+    // TRIGGER_LIP_JUMP 9 at 0x0056B20A; THPS4.exe 0x004C4878 (2) / 0x004C590F (9) to 0x004C60A0; THPS3.exe 0x004A4C0F
+    // (2) / 0x004A5BCC (9) to 0x004A5FF0) - THUG2 runs it twice, with the jump's events and then the getting-off ones
+    // (0x0050DFD3 / 0x0050DFDF: {2,4} then {13,4}, the lip's {7,2} then {7,4}): a source script that tests no
+    // TriggerType (its gaps) ran twice.
+    kRailJumpTriggersOnce,
+    // (round TWIN7PHYS) WaitAnim's and the frame-passed test's time worked out by division in doubles, stored as a
+    // float: frames / 60.0 (0x0062EEA8), milliseconds / 1000.0 (0x0066A460), a percentage's range x n / 100.0
+    // (0x0062EA00) (THUG.exe 0x004329E0: 0x00432D10-0x00432D64, 0x00432F57-0x00432F61) - THUG2 (0x0047FDCE,
+    // 0x004800D3) multiplies by 1/60F, 0.001F, 0.01F: 13 frames come out a bit above thirteen 1/60 s steps of the
+    // animation's clock, and the wait ends a frame later than THUG1's. gfx::set_anim_times_divide.
+    kWaitAnimTimeDivides,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
 // game timed it by its cheats (kCheatSlomo, kCheatFrameTime; `in_air`: the skater in the air state). `length` itself
 // with neither difference, so THUG2's skater is timed as the original.
 [[nodiscard]] float cheat_frame_length(float length, bool in_air);
+// NOT ORIGINAL (round TWIN6CAM) - the cameras' per-frame blend of `rate` for a frame of `seconds` as the career's game
+// worked it out: objects::frame_blend (0x004E4340), or THUG.exe 0x00435F10's with kCameraBlendRoundsFrame.
+[[nodiscard]] maths::X87 camera_blend(float rate, float seconds);
 // NOT ORIGINAL (round T3CHEATS2) - the cheats of a career's game whose effects THUG2's engine never had, each on when
 // the career's own flag of it is (career_cheats::cheat_on: never outside such a career). THPS3's (THPS3.exe pushes the
 // name's checksum and reads its flag, 0x004B5310 - or its debug global CheatSnowBoard / CheatFirstPerson, which no

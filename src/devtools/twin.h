@@ -38,11 +38,16 @@ class Source;
 //                                                     the physics replayer's free skate runs: thug1 for THUG1's levels)
 //                    [debug] twin_skater=<name>      (-twin-skater: with twin_level, the roster's skater chosen - a
 //                                                     master_skater_list name; THUG1's recorder chooses the same)
+//                    [debug] twin_flags=<file>       (-twin-flags, round TWIN6: the career's numbered flags, `<number>
+//                                                     <name>` lines - tools/game/twin.ts writes them: THUG1's profile
+//                                                     flags copied into the career's at each epoch's start)
 //
 // The trace's lines (both games): `E <epoch> <seq> synced|alone level=<crc>` an epoch's start; `F <epoch> <frame> x y z
 // <buttons> <draws0> <draws1>` each sim frame (the skater's position at the pad read, the pad's buttons, the frame
 // before's draws from each stream); `S <epoch> <frame> <script> <object id> {params}` a script started; `C <epoch>
-// <frame> <command> {params}` a traced script command; `D <epoch> <frame> <script> <object> <stream> <limit> <result>` a draw and its consumer. Ours adds
+// <frame> <command> {params}` a traced script command (a name given whole - a member function such as StartGap, or a
+// script - traced whatever it is; round TWIN6); `T <epoch> <frame> <total> <pot> <last>` the skater's score at a sim
+// frame's pad read when it changed (round TWIN6); `D <epoch> <frame> <script> <object> <stream> <limit> <result>` a draw and its consumer. Ours adds
 // `N <checksum> <name>` the first time a checksum it can name is written.
 namespace devtools::twin {
 

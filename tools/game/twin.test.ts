@@ -3,9 +3,12 @@
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import { test } from "node:test";
+import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
 import {
+    careerFlagsFile,
     channelMismatch,
     channelVersionOf,
+    flagNumbersText,
     type MonitorInfo,
     ourLevelArgs,
     padsPath,
@@ -151,4 +154,34 @@ test("THUG1's partymod.ini: windowed at the size, PartyMod's PS2 trigger patch o
     assert.match(out, /GlyphStyle=1/);
     assert.match(out, /Windowed=1/);
     assert.match(out, /ResolutionX=944/);
+});
+
+test("the career's numbered flags for ours: each global of global_flags.qb as `<number> <name>` (round TWIN6)", () => {
+    const u32 = (v: number) => {
+        const b = Buffer.alloc(4);
+        b.writeUInt32LE(v >>> 0);
+        return b;
+    };
+    const global = (name: string, v: number) =>
+        Buffer.concat([
+            Buffer.from([0x16]),
+            u32(checksum(name)),
+            Buffer.from([0x07, 0x17]),
+            u32(v),
+            Buffer.from([0x01]),
+        ]);
+    const symbol = (name: string) =>
+        Buffer.concat([Buffer.from([0x2b]), u32(checksum(name)), Buffer.from(`${name}\0`, "latin1")]);
+    const qbFile = Buffer.concat([
+        global("TAP_BUTTONS_EXPLAINED", 117),
+        global("LEVEL_UNLOCKED_NJ", 101),
+        symbol("TAP_BUTTONS_EXPLAINED"),
+        symbol("LEVEL_UNLOCKED_NJ"),
+        Buffer.from([0]),
+    ]);
+    assert.equal(flagNumbersText(qbFile), "117 TAP_BUTTONS_EXPLAINED\r\n101 LEVEL_UNLOCKED_NJ\r\n");
+    assert.equal(
+        careerFlagsFile("C:/Games/THUG2-2", "thug1"),
+        path.join("C:/Games/THUG2-2", "thug2-decomp-thug1", "careers", "thug1_scripts", "global_flags.qb"),
+    );
 });

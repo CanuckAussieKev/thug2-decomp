@@ -410,16 +410,21 @@ void PcWeather::render_snow(maths::Vec2 centre)
     if (max_z < 0 || min_z > depth - 1) {
         return;
     }
-    choose_blend_mode(snow_blend_);
-    change_phase(RenderStateId::kPhaseAlphaTest, 0);
-    change_phase(RenderStateId::kAddressMode0, 0);
     // NOT ORIGINAL (round ENGINEPARTICLES, D-155) - the picture looked up where it is drawn, through the engine's rule for
     // the textures it draws by name (texture_dict.h fetch_engine_particle_texture: a ported level's game's own, else
     // THUG2's). The original fetched it in tick_grid, when the scene loads - before a level's own particle textures load
     // (Levels.qb load_level runs LoadAllParticleTextures after LoadScene).
-    if (const BitmapTexture* snow = fetch_engine_particle_texture(kSnowTexture)) {
-        snow_texture_ = image_of(snow);
+    const BitmapTexture* snow = fetch_engine_particle_texture(kSnowTexture);
+    if (!snow) {
+        // NOT ORIGINAL (round SPLATGUARD) - none loaded: the original's null picture crashes in assign_value
+        // (0x004E0380); ours logs it once and draws no snow.
+        report_missing_particle_texture("snow", kSnowTexture, 0);
+        return;
     }
+    snow_texture_ = image_of(snow);
+    choose_blend_mode(snow_blend_);
+    change_phase(RenderStateId::kPhaseAlphaTest, 0);
+    change_phase(RenderStateId::kAddressMode0, 0);
     static_cast<TextureRef*>(snow_texture_)->assign_value(0);
     gpu().set_render_state(GpuRenderState::kPointSpriteEnable, 1);
     gpu().set_render_state(GpuRenderState::kPointScaleEnable, 1);
@@ -556,14 +561,17 @@ void PcWeather::age_splashes()
 
 void PcWeather::render_splashes()
 {
+    // NOT ORIGINAL (round ENGINEPARTICLES, D-155) - looked up where it is drawn, as render_snow's
+    const BitmapTexture* splash = fetch_engine_particle_texture(kSplashTexture);
+    if (!splash) {
+        // NOT ORIGINAL (round SPLATGUARD) - as render_snow's: logged once, no splashes drawn (the rain still is)
+        report_missing_particle_texture("rain splashes", kSplashTexture, 0);
+        return;
+    }
+    splash_texture_ = image_of(splash);
     choose_blend_mode(splash_blend_);
     change_phase(RenderStateId::kPhaseAlphaTest, 0);
     change_phase(RenderStateId::kAddressMode0, 0);
-    // NOT ORIGINAL (round ENGINEPARTICLES, D-155) - looked up where it is drawn, as render_snow's
-    splash_texture_ = nullptr;
-    if (const BitmapTexture* splash = fetch_engine_particle_texture(kSplashTexture)) {
-        splash_texture_ = image_of(splash);
-    }
     static_cast<TextureRef*>(splash_texture_)->assign_value(0);
     set_pixel_shader(nullptr, nullptr);
     gpu().set_stage_state(0, GpuStageState::kColourOp, gpu_value::kOpModulate2x);

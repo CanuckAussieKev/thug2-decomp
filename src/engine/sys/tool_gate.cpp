@@ -24,12 +24,30 @@ std::vector<std::string>& refused_logged()
     return names.get();
 }
 
+bool& held_shut()
+{
+    static bool shut = false;
+    return shut;
+}
+
 } // namespace
 
 bool tools_allowed()
 {
+    if (held_shut()) {
+        return false;
+    }
     const GameHooks& hooks = game_hooks();
     return hooks.in_career_mode == nullptr || !hooks.in_career_mode();
+}
+
+void hold_shut(bool shut)
+{
+    if (held_shut() != shut) {
+        get_log("tools: %s", shut ? "held shut for a twin session (no tools, debug mode's CD the disc build's, no BMX)"
+                                  : "the twin's hold let go");
+    }
+    held_shut() = shut;
 }
 
 bool key_allowed(const char* tool)
@@ -42,9 +60,8 @@ bool key_allowed(const char* tool)
     const std::string name = tool != nullptr ? tool : "a tool";
     if (std::ranges::find(logged, name) == logged.end()) {
         logged.push_back(name);
-        get_log("tools: %s's key refused - a career mode (our tools are for free skate, single session and network "
-                "games)",
-                name.c_str());
+        get_log("tools: %s's key refused - %s (our tools are for free skate, single session and network games)",
+                name.c_str(), held_shut() ? "a twin session" : "a career mode");
     }
     return false;
 }

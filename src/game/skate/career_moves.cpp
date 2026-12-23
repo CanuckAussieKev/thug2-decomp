@@ -23,6 +23,8 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
+#include "game/online/gamenet_manager.h"
+#include "game/online/net_game_state.h"
 #include "game/skate/career_rules.h"
 #include "game/skate/resident_front_end.h"
 #include "game/skate/skate_module.h"
@@ -43,6 +45,10 @@ const uint32_t kCasSet = name_hash("cas_set");
 const uint32_t kFrontEndLayer = name_hash("front_end_layer");
 const uint32_t kSourceLayer = name_hash("source_layer");     // (round SRCDEFS)
 const uint32_t kSourceGlobals = name_hash("source_globals"); // (round SRCDEFS)
+const uint32_t kLevelLayer = name_hash("level_layer");       // (round TWIN7)
+const uint32_t kLevelGlobals = name_hash("level_globals");   // (round TWIN7)
+const uint32_t kSourceGame = name_hash("source_game");       // (round TWIN7: a level structure's / an entry's)
+const uint32_t kCareers = name_hash("ported_careers");
 const uint32_t kFrontEnd = name_hash("front_end");
 const uint32_t kSwitches = name_hash("switches");
 const uint32_t kBodyType = name_hash("body_type");
@@ -93,6 +99,9 @@ struct State {
     uint32_t front_end_level{};
     std::vector<Installed> front_end_installed;
     uint32_t lent_layer{}; // (round FEHOME) the layer front_end_installed holds: the career's or the level's (0: none)
+    // (round TWIN7) the level layer lent outside a career (place_level_layer): its names, and the entry's layer (0: none)
+    std::vector<Installed> level_installed;
+    uint32_t level_layer{};
     // (round CAREERTRICKS) THUG2's trick structures the career's game had none of, taken out of the table while it runs
     std::vector<script::SymbolTableEntry*> set_aside;
     std::unordered_set<uint32_t> set_names; // (round SPECIALS) the set's field names - career_has_trick
@@ -133,7 +142,7 @@ script::SymbolTableEntry* put_in_place(uint32_t name, script::Component* field, 
     return mine;
 }
 
-void install_set(script::Struct* set, bool tricks, const char* what = nullptr)
+void install_set(script::Struct* set, bool tricks, const char* what = nullptr, std::vector<Installed>* into = nullptr)
 {
     State& s = state();
     memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
@@ -143,7 +152,7 @@ void install_set(script::Struct* set, bool tricks, const char* what = nullptr)
         if (field->name == 0U) {
             continue;
         }
-        script::SymbolTableEntry* mine = put_in_place(field->name, field, replaced);
+        script::SymbolTableEntry* mine = put_in_place(field->name, field, replaced, into);
         mine->set_type(script::value_kind(*field));
         mine->value() = field->value;
         field->value.clear();
@@ -331,6 +340,79 @@ void remove_front_end_layer()
     state().lent_layer = 0;
 }
 
+void remove_level_layer()
+{
+    give_back(state().level_installed, "level layer's");
+    state().level_layer = 0;
+}
+
+// (round TWIN7) The ported career entry of the game `game` (a level structure's source_game) that has a level layer, or
+// null.
+script::Struct* level_layer_entry(const char* game)
+{
+    script::Array* careers = script::fetch_list(kCareers);
+    for (uint32_t i = 0; careers != nullptr && i < careers->extent(); ++i) {
+        script::Struct* entry = careers->struct_at(i);
+        const char* its = nullptr;
+        uint32_t layer = 0;
+        if (entry != nullptr && entry->fetch_text(kSourceGame, &its, 0) && its != nullptr &&
+            checksums::hash_from_text(its) == checksums::hash_from_text(game) &&
+            entry->read_hash_value(kLevelLayer, &layer, 0) && layer != 0U) {
+            return entry;
+        }
+    }
+    return nullptr;
+}
+
+// (round TWIN7) A level's load script about to run with no career: the level's game's level layer - its career entry's
+// level_layer, the scripts of its source layer the game's levels reach outside a career (make_menu_level's
+// career_definitions.ts: their free-skate scripts and what the engine starts there - the ped and car scripts, the object
+// builders, the game flow) and its level_globals - lent while a level of that game (its level structure's source_game)
+// is the level, given back at any other level and when a career begins (its whole source layer is then the career's).
+// One rule, keyed on the level's game: THUG1's NJ runs THUG1's ped_standing_idle in free skate as in its career.
+// (Not in a net game yet: what of the layer reaches a net game's goals and game flow is a question for the user - TWIN7.)
+void place_level_layer(uint32_t level)
+{
+    State& s = state();
+    script::Struct* entry = nullptr;
+    const char* game = nullptr;
+    if (s.career == 0U && level != 0U) {
+        script::Struct* structure = resident_front_end::level_structure(level);
+        if (structure != nullptr && structure->fetch_text(kSourceGame, &game, 0) && game != nullptr && *game != '\0') {
+            entry = level_layer_entry(game);
+        }
+    }
+    uint32_t wanted = 0;
+    if (entry != nullptr) {
+        entry->read_hash_value(kLevelLayer, &wanted, 0);
+    }
+    if (wanted != 0U && online::online_hub()->in_net_game()) {
+        get_log("career moves: %s's level layer held back - a net game (TWIN7: the user's question)", game);
+        wanted = 0;
+    }
+    if (wanted == s.level_layer) {
+        return;
+    }
+    remove_level_layer();
+    if (wanted == 0U) {
+        return;
+    }
+    script::Struct* layer = script::read_sub_struct(wanted);
+    if (layer == nullptr) {
+        get_log("career moves: ERROR - %s's level layer %s isn't loaded - THUG2's scripts", game,
+                script::find_checksum_name_or_unknown(wanted));
+        return;
+    }
+    install_skater_layer(layer, "level layer", &s.level_installed);
+    uint32_t globals = 0;
+    if (entry->read_hash_value(kLevelGlobals, &globals, 0) && globals != 0U) {
+        if (script::Struct* set = script::read_sub_struct(globals)) {
+            install_set(set, false, "level globals", &s.level_installed);
+        }
+    }
+    s.level_layer = wanted;
+}
+
 // The trick set, the layers and the Create-a-Skater set given back (give_back), THUG2's tricks the career's game lacked
 // linked in again.
 void remove_trick_set()
@@ -340,6 +422,7 @@ void remove_trick_set()
         script::link_symbol(*it);
     }
     s.set_aside.clear();
+    remove_level_layer(); // (round TWIN7: the layers given back in the reverse of their order - the level's is last)
     remove_front_end_layer();
     if (s.installed.empty()) {
         return;
@@ -436,6 +519,7 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     drop_career_moves();
     State& s = state();
     s.career = career;
+    remove_level_layer(); // (round TWIN7: the career's whole source layer, not its levels' part)
     script::Struct* moves = nullptr;
     std::vector<const char*> lacked;
     if (entry && entry->read_sub_struct(kMoves, &moves, 0) && moves) {
@@ -599,8 +683,15 @@ void drop_career_moves()
     s.front_end_level = 0;
     // (round FEHOME) the level's own front-end layer back, if it has one (remove_trick_set gave every layer back)
     place_front_end_layer(modules::Skate::sole() != nullptr ? modules::Skate::sole()->level() : 0U);
+    // (round TWIN7) and its game's level layer, a ported level being the level
+    place_level_layer(modules::Skate::sole() != nullptr ? modules::Skate::sole()->level() : 0U);
 }
 
-void front_end_level_launched(uint32_t level) { place_front_end_layer(level); }
+void front_end_level_launched(uint32_t level)
+{
+    remove_level_layer(); // (round TWIN7: put on last, so taken off first - a front-end layer may lend the same names)
+    place_front_end_layer(level);
+    place_level_layer(level); // (round TWIN7)
+}
 
 } // namespace ported_career

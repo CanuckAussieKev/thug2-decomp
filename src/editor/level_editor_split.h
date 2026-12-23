@@ -44,6 +44,7 @@ namespace frontend::level_editor::split_view {
 enum class Layout : uint8_t { kSingle, kTwoSideBySide, kTwoStacked, kFour, kCount };
 constexpr int kLayouts = static_cast<int>(Layout::kCount);
 constexpr int kViews = 4; // the views' state (slots): the four views' of the quad layout
+static_assert(kViews <= ext::kMostViews, "the engine draws at most ext::kMostViews views a frame");
 constexpr int kPerspectiveSlot = 3;
 constexpr float kGridPixels = 24.0F;
 

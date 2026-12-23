@@ -122,6 +122,9 @@ void drop_career_moves();
 // (round CAREERSHOP2) A level's load script about to run (Skate::enter_stage): the career's front-end layer (its entry's
 // front_end_layer) lent while its game's front-end level (its front_end) is the level, THUG2's front end's statements
 // in every other - the career's skater select before it opens its front end runs in THUG2's main menu.
+// (round TWIN7) And with no career, a ported level's game's level layer (its career entry's level_layer / level_globals:
+// the part of the source layer its levels reach outside a career - their ped, car, object-builder and game-flow
+// scripts) lent while a level of that game is the level (career_moves.cpp place_level_layer).
 void front_end_level_launched(uint32_t level);
 
 // (round CAREERCAS) Whether the running career's game's Create-a-Skater set is in use: its entry's `cas_set=<global>`

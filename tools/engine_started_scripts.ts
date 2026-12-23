@@ -36,6 +36,7 @@ export const RUNNERS = [
     "get_run",
     "hook_script",
     "panel_script",
+    "get_request", // (round TWIN6: the skate module's game flow - StandardGameFlow, InitializeGameFlow, ChangeLevelGameFlow)
 ];
 // (round T1CASBODY) The functions that hand a script on as another argument (its index): a model's build script - the
 // script ModelAssembler::get_build runs on itself to make a model from an appearance (create_model_from_appearance, the

@@ -146,6 +146,11 @@ void TextureProjection::configure_from_data(script::Struct* params)
     params->fetch_int_value(kFinenessKey, &fineness, 0);
     fineness_ = static_cast<uint32_t>(fineness);
     bitmap_ = engine_parts().particle_texture_dict()->fetch_skin(texture);
+    if (!bitmap_) {
+        // NOT ORIGINAL (round SPLATGUARD) - not loaded: logged once; plat_project then projects nothing (the original
+        // crashes there).
+        report_missing_particle_texture("texture projection", nullptr, texture);
+    }
     int flag = 0;
     params->fetch_int_value(kEnabled, &flag, 0);
     if (flag != 0) {

@@ -336,6 +336,11 @@ bool project_triangle(PcTextureProjection* projector, ProjectionBatch*& batch, M
 // 0x004C7620
 void PcTextureProjection::plat_project(void** sectors, void** /*collision*/)
 {
+    if (!bitmap()) {
+        // NOT ORIGINAL (round SPLATGUARD) - its picture wasn't loaded (configure_from_data logged it): the original reads
+        // the null picture's +8 at the first triangle kept and crashes; ours projects nothing.
+        return;
+    }
     ProjectionBatch* batch = nullptr;
     for (void* const sector : core::null_terminated(sectors)) {
         auto* geom = static_cast<PcGeom*>(static_cast<PcSector*>(sector)->geom_handle()); // (the sector's geom)

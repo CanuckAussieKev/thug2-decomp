@@ -79,6 +79,25 @@ export interface TwinTrace {
     frames: Map<string, TwinFrame>; // `${epoch}:${frame}`
     names: Map<string, string>; // checksum -> name (ours' N lines)
     physics: Map<string, string>; // `${epoch}:${frame}` -> ours' K line (the skater's physics)
+    // (round TWIN6) the skater's score as each T line wrote it (a change at a sim frame's pad read), by epoch
+    scores?: Map<number, TwinScore[]>;
+}
+
+// (round TWIN6) A T line: the total, the score pot (base x multiplier), the last trick landed's score.
+export interface TwinScore {
+    frame: number;
+    total: number;
+    pot: number;
+    last: number;
+}
+
+// (round TWIN6) The first score state the games part at in an epoch: the n-th change of each (frames may differ by a
+// few - a change matches the other's n-th whatever its frame), or the count of changes when one game has fewer.
+export interface ScoreDifference {
+    seq: number;
+    index: number; // the change's number in the epoch
+    thug1?: TwinScore;
+    ours?: TwinScore;
 }
 
 // The text of a struct as both sides write it: {key=value ...}, nesting kept.
@@ -96,6 +115,7 @@ export function parseTrace(text: string): TwinTrace {
         frames: new Map(),
         names: new Map(),
         physics: new Map(),
+        scores: new Map(),
     };
     const lines = text.split(/\r?\n/);
     lines.forEach((raw, i) => {
@@ -150,6 +170,11 @@ export function parseTrace(text: string): TwinTrace {
             trace.frames.set(`${epoch}:${frame}`, entry);
         } else if (kind === "K") {
             trace.physics.set(`${epoch}:${frame}`, rest);
+        } else if (kind === "T") {
+            const [total = 0, pot = 0, last = 0] = rest.split(" ").map(Number);
+            const list = trace.scores!.get(epoch) ?? [];
+            list.push({ frame, total, pot, last });
+            trace.scores!.set(epoch, list);
         } else if (kind === "S") {
             const [name, afterName] = splitRest(rest);
             const [object, params] = splitRest(afterName);
@@ -231,6 +256,7 @@ export interface TwinComparison {
     alone: { side: "thug1" | "ours"; seq: number; level: string }[];
     divergences: Divergence[];
     draws: DrawDifference[];
+    scores?: ScoreDifference[]; // (round TWIN6)
     passed: boolean;
 }
 
@@ -386,6 +412,30 @@ function compareDraws(
     }
 }
 
+// (round TWIN6) The first of an epoch's score changes the games part at (null: the same states in the same order).
+export function compareScores(a: readonly TwinScore[], b: readonly TwinScore[], seq: number): ScoreDifference | null {
+    const same = (x: TwinScore, y: TwinScore) => x.total === y.total && x.pot === y.pot && x.last === y.last;
+    // (the changes only: a line repeating the side's state - from nothing at the epoch's start - is no change; THUG1's
+    // recorder writes its epoch's first state, ours only what changes)
+    const changes = (list: readonly TwinScore[]): TwinScore[] => {
+        let at: TwinScore = { frame: 0, total: 0, pot: 0, last: 0 };
+        return list.filter((x) => {
+            const changed = !same(x, at);
+            at = x;
+            return changed;
+        });
+    };
+    const ca = changes(a);
+    const cb = changes(b);
+    for (let i = 0; i < Math.max(ca.length, cb.length); ++i) {
+        const x = ca[i];
+        const y = cb[i];
+        if (x && y && same(x, y) && x.frame === y.frame) continue;
+        return { seq, index: i, ...(x ? { thug1: x } : {}), ...(y ? { ours: y } : {}) };
+    }
+    return null;
+}
+
 export function compareTraces(thug1: TwinTrace, ours: TwinTrace, options: CompareOptions = {}): TwinComparison {
     const window = options.window ?? 2;
     const names = new Map([...thug1.names, ...ours.names]);
@@ -494,6 +544,11 @@ export function compareTraces(thug1: TwinTrace, ours: TwinTrace, options: Compar
             });
         });
         compareDraws(thug1, ours, e1, e2, frames, names, report, result);
+        const scoreDiff = compareScores(thug1.scores?.get(e1.index) ?? [], ours.scores?.get(e2.index) ?? [], e1.seq);
+        if (scoreDiff) {
+            result.scores ??= [];
+            result.scores.push(scoreDiff);
+        }
         result.epochs.push(report);
     }
     result.divergences.sort((x, y) => x.seq - y.seq || x.frame - y.frame);
@@ -545,6 +600,10 @@ export function reportText(comparison: TwinComparison, max = 20): string {
         );
         for (const d of comparison.draws.slice(0, max))
             out.push(`  epoch ${d.seq} frame ${d.frame}: ${d.consumer}: ${d.what}${shotOf(d.seq, d.frame)}`);
+    }
+    for (const d of comparison.scores ?? []) {
+        const t = (x?: TwinScore) => (x ? `frame ${x.frame}: total ${x.total} pot ${x.pot} last ${x.last}` : "none");
+        out.push(`the scores part in epoch ${d.seq} at change ${d.index}: THUG1 ${t(d.thug1)}; ours ${t(d.ours)}`);
     }
     if (comparison.divergences.length === 0) {
         out.push("no event differs");

@@ -435,6 +435,12 @@ bool BoneRigModule::texture_splat(script::Struct* params, script::Script* /*scri
                params->read_hash_value(kTexture, &texture_checksum, 0)) {
         texture = texture_by_checksum(texture_checksum);
     }
+    if (texture == nullptr) {
+        // NOT ORIGINAL (round SPLATGUARD) - a picture that isn't loaded: the original splats with the null texture and
+        // crashes in create_texture_splat (0x004B9C30 reads its +8); ours logs it once and splats nothing.
+        render::report_missing_particle_texture("TextureSplat", image_label, texture_checksum);
+        return true;
+    }
 
     // From the bone, or `forward` along the object's at (x's product unrounded).
     uint32_t bone = 0;

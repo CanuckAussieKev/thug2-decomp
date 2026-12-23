@@ -40,6 +40,9 @@
 #include "engine/script/script_tables.h"
 #include "engine/script/token_reader.h"
 #include "engine/script/trace_hooks.h"
+#include "engine/sys/game_clock.h"
+#include "engine/sys/stopwatch.h"
+#include "engine/sys/tool_gate.h"
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/balance_trick.h"
@@ -48,6 +51,7 @@
 #include "game/rider/rider.h"
 #include "game/rider/skater_state.h"
 #include "game/skate/career_profile.h"
+#include "game/skate/point_tally.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
@@ -89,6 +93,9 @@ struct Options {
     std::string level;
     std::string career;
     std::string skater;
+    // (round TWIN6) the ported career's numbered flags (-twin-flags: `<number> <name>` lines - tools/game/twin.ts writes
+    // them from the career's global_flags.qb): THUG1's profile flags copied into the career's at each epoch's start
+    std::string flags;
 };
 
 struct State {
@@ -122,6 +129,10 @@ struct State {
     bool apart_due = false;
     float apart_distance = 0.0F;
     int shots_taken = 0;
+    // (round TWIN6) the career's flag names by number (-twin-flags), and the score the last T line wrote
+    std::vector<std::pair<int, uint32_t>> flag_names;
+    std::array<int, 3> score{};
+    bool score_written = false;
     // the replay's pads by (epoch, frame)
     std::unordered_map<uint64_t, std::array<uint8_t, kPadBytes>> replay;
     // the C lines' commands (their checksums) and the names written
@@ -500,6 +511,95 @@ void read_replay(const std::string& path)
     get_log("twin: replaying %zu recorded frames from %s", s.replay.size(), path.c_str());
 }
 
+// (round TWIN6) The career's numbered flags: `<number> <name>` lines.
+void read_flag_names(const std::string& path)
+{
+    State& s = state();
+    std::string text;
+    if (!fs::read_text(path, &text)) {
+        get_log("twin: ERROR - the flag names %s can't be read - THUG1's flags not copied", path.c_str());
+        return;
+    }
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+            line.pop_back();
+        }
+        char* after = nullptr;
+        const long number = std::strtol(line.c_str(), &after, 10);
+        while (after != nullptr && *after == ' ') {
+            ++after;
+        }
+        if (after == nullptr || after == line.c_str() || *after == '\0' || number < 0 ||
+            number >= static_cast<long>(kGlobalFlagWords * 32U)) {
+            continue;
+        }
+        s.flag_names.emplace_back(static_cast<int>(number), checksums::hash_from_text(after));
+    }
+    get_log("twin: %zu flag names from %s", s.flag_names.size(), path.c_str());
+}
+
+// (round TWIN6) THUG1's profile flags (published at the barrier: twin_channel.h Side::global_flags) put into the
+// ported career's - each name of the career's global_flags.qb set or cleared as its bit is in THUG1's - at the epoch's
+// frame 0, so the scripts that read profile state (THUG1's bail tip: TAP_BUTTONS_EXPLAINED) read THUG1's. The twin's
+// layer only (the skater layer is never saved).
+void copy_flags()
+{
+    State& s = state();
+    if (s.flag_names.empty() || ported_career::active_career() == 0U) {
+        return;
+    }
+    const uint32_t seq = load_word(other().global_flags_seq);
+    if (seq + 1U != s.epoch) {
+        get_log("twin: epoch %d - THUG1's flags not published for it (seq %u): the career's stay as they are",
+                s.epoch_index, seq);
+        return;
+    }
+    std::array<uint32_t, kGlobalFlagWords> words{};
+    for (size_t i = 0; i < kGlobalFlagWords; ++i) {
+        words.at(i) = load_word(other().global_flags.at(i));
+    }
+    int set = 0;
+    for (const auto& [number, name] : s.flag_names) {
+        const bool on = (words.at(static_cast<size_t>(number) / 32U) >> (static_cast<uint32_t>(number) % 32U) & 1U) != 0U;
+        ported_career::put_flag(name, on);
+        set += on ? 1 : 0;
+    }
+    get_log("twin: epoch %d - THUG1's profile flags copied into the career's (%d of %zu names set)", s.epoch_index, set,
+            s.flag_names.size());
+}
+
+// (round TWIN6) The skater's score as THUG1's recorder writes it: `T <epoch> <frame> <total> <pot> <last landed>` - the
+// total, the score pot (base x multiplier, as SkaterGetScoreInfo's scorepot) and the last trick landed's score - at a
+// sim frame's pad read whenever one of them changed.
+void score_line()
+{
+    State& s = state();
+    objects::Entity* object = objects::find_object(0);
+    if (object == nullptr) {
+        return;
+    }
+    modules::PointTally* score = core::down_cast<objects::Rider>(object)->get_points_total();
+    if (score == nullptr) {
+        return;
+    }
+    const double pot = static_cast<double>(score->pot()) * score->multiplier();
+    const std::array<int, 3> now = {score->get_total_score(), static_cast<int>(static_cast<int64_t>(pot)),
+                                    score->pot_score()};
+    if (s.score_written && now == s.score) {
+        return;
+    }
+    s.score = now;
+    s.score_written = true;
+    trace_line(stamp('T') + text::format(" %d %d %d", now[0], now[1], now[2]));
+}
+
 // The game quits (TwinExtension::game_quitting): the trace and the pads written out, THUG1 told (it closes too - twin_thug1.cpp).
 void shut_down()
 {
@@ -546,6 +646,7 @@ void end_without_thug1(const char* why)
     s.pass_open = false;
     s.options.on = false; // (the gate opens: skater_gate lets every tick run)
     skater::force_source_input_rules(false); // (the player's own rules again)
+    sys::tool_gate::hold_shut(false);        // (round TWIN5: our tools again)
     fps_counter::set_notice("TWIN OVER: THUG1 closed - the traces end here");
 }
 
@@ -695,6 +796,7 @@ void start()
     o.level = option("twin-level", "twin_level");
     o.career = option("twin-career", "twin_career");
     o.skater = option("twin-skater", "twin_skater");
+    o.flags = option("twin-flags", "twin_flags");
     if (!open_shared()) {
         o.on = false;
         return;
@@ -717,10 +819,30 @@ void start()
     if (!o.replay.empty()) {
         read_replay(o.replay);
     }
+    if (!o.flags.empty()) {
+        read_flag_names(o.flags);
+    }
     if (!o.calls.empty()) {
         for (const script::NativeCommand& command : script::cfunction_table()) {
             if (command.name != nullptr && matches(o.calls, command.name)) {
                 s.traced_commands.emplace(checksums::hash_from_text(command.name), command.name);
+            }
+        }
+        // (round TWIN6) a name given whole is traced whatever it is - a member function (the skater's StartGap /
+        // EndGap / FirstTimeOnThisRail, which the command table hasn't), a script called as a statement; a `Name*`
+        // prefix stays the command table's
+        size_t from = 0;
+        while (from <= o.calls.size()) {
+            size_t to = o.calls.find(',', from);
+            if (to == std::string::npos) {
+                to = o.calls.size();
+            }
+            std::string item = o.calls.substr(from, to - from);
+            from = to + 1;
+            const size_t first = item.find_first_not_of(' ');
+            item = first == std::string::npos ? std::string() : item.substr(first, item.find_last_not_of(' ') + 1 - first);
+            if (!item.empty() && item.back() != '*') {
+                s.traced_commands.emplace(checksums::hash_from_text(item.c_str()), item);
             }
         }
     }
@@ -728,6 +850,9 @@ void start()
     // (round T1TWININPUT) like with like: the ported career's trigger tests as its game's own exe has them
     // (skater::source_input_rules) - THUG1 runs without PartyMod's PS2 trigger patch (tools/game/twin.ts).
     skater::force_source_input_rules(true);
+    // (round TWIN5) and none of our tools - THUG1 has none: debug mode's CD the disc build's (no viewer, no DEBUG
+    // OPTIONS), no THAW BMX bike in the level (sys/tool_gate.h hold_shut)
+    sys::tool_gate::hold_shut(true);
     objects::GameEntity::set_skater_gate(&skater_gate);
     maths::set_draw_listener(&note_draw);
     maths::set_keyed_router(&keyed_streams);
@@ -941,6 +1066,35 @@ bool pace(ext::LoopPace* pace)
     return false;
 }
 
+// (round T1TURNMS) The epoch's frame 0: this game's vblank count put at THUG1's (published at its barrier - the count
+// of the pass that runs its frame 0; both count one a pass from there, before the pass reads the pad). The ms clock is
+// the count x 1000 / 60 truncated at 24 bits - a ms dropped every third count - so a button held n frames reads a time
+// that depends on where the count was: THUG1's first turning frame (the sharp turn's 600 ms ramp, braking with the
+// stick) read 16 ms, ours 17, and the heading parted by 0.0001 a frame. The game clock carried on unbroken (its offset
+// takes the jump: what was pressed before still reads its time), only the count's phase - and so each new press's ms -
+// follows THUG1's. Session 2's epoch 2 frame 530 (round T1WALK's record). (THUG1's own clock is never moved.)
+void align_clock()
+{
+    State& s = state();
+    const uint32_t seq = load_word(other().vblanks_seq);
+    if (seq + 1U != s.epoch) {
+        get_log("twin: epoch %d - THUG1's vblank count not published for it (seq %u): the clocks stay as they are",
+                s.epoch_index, seq);
+        return;
+    }
+    const uint64_t theirs =
+        (static_cast<uint64_t>(load_word(other().vblanks_hi)) << 32U) | load_word(other().vblanks_lo);
+    const uint64_t ours = frame_clock::vblanks_since_reset();
+    const int game_time = frame_clock::game_clock_time();
+    frame_clock::GameClockSnapshot clock = frame_clock::game_clock_snapshot();
+    frame_clock::set_vblanks_since_reset(theirs);
+    clock.last_change = frame_clock::get_time();
+    clock.offset = game_time;
+    frame_clock::set_game_clock_snapshot(clock);
+    get_log("twin: epoch %d - the vblank count put at THUG1's %llu (was %llu; game clock %d ms, unbroken)",
+            s.epoch_index, static_cast<unsigned long long>(theirs), static_cast<unsigned long long>(ours), game_time);
+}
+
 // Port 0's poll (the last source): the pad published - a sim frame's for THUG1's same frame, every pass's as the latest.
 void polled(input::PortPoll& poll)
 {
@@ -978,6 +1132,10 @@ void polled(input::PortPoll& poll)
     if (s.in_sim) {
         const uint32_t k = s.sim_frames;
         s.frame = static_cast<int>(k);
+        if (k == 0) {
+            align_clock();
+            copy_flags();
+        }
         if (!s.replay.empty()) {
             const auto found = s.replay.find((static_cast<uint64_t>(s.epoch_index) << 32U) | k);
             if (found != s.replay.end()) {
@@ -1023,19 +1181,20 @@ void polled(input::PortPoll& poll)
         if (s.trace) {
             const uint32_t wire = static_cast<uint16_t>(~(pad[2] | (pad[3] << 8U))) | ((pad[20] & 3U) << 16U);
             // (v= the velocity, units a second; the sticks' bytes 4..7 as hex - round T1TWIN2; fwd= the object's
-            // forward row - round T1WALK)
-            trace_line(stamp('F') + text::format(" %.6g %.6g %.6g %04x %u %u v=%.6g,%.6g,%.6g sticks=%02x%02x%02x%02x"
-                                                 " fwd=%.6g,%.6g,%.6g",
-                                                 static_cast<double>(at[0]), static_cast<double>(at[1]),
-                                                 static_cast<double>(at[2]), wire, s.draws[0], s.draws[1],
-                                                 static_cast<double>(velocity[0]), static_cast<double>(velocity[1]),
-                                                 static_cast<double>(velocity[2]), pad[4], pad[5], pad[6], pad[7],
-                                                 static_cast<double>(forward[0]), static_cast<double>(forward[1]),
-                                                 static_cast<double>(forward[2])));
+            // forward row - round T1WALK; ms= the ms clock the button times read - round T1TURNMS)
+            trace_line(stamp('F') +
+                       text::format(" %.6g %.6g %.6g %04x %u %u v=%.6g,%.6g,%.6g sticks=%02x%02x%02x%02x"
+                                    " fwd=%.6g,%.6g,%.6g ms=%d",
+                                    static_cast<double>(at[0]), static_cast<double>(at[1]), static_cast<double>(at[2]),
+                                    wire, s.draws[0], s.draws[1], static_cast<double>(velocity[0]),
+                                    static_cast<double>(velocity[1]), static_cast<double>(velocity[2]), pad[4], pad[5],
+                                    pad[6], pad[7], static_cast<double>(forward[0]), static_cast<double>(forward[1]),
+                                    static_cast<double>(forward[2]), static_cast<int>(frame_clock::get_time())));
             s.draws = {};
             if (const std::string physics = physics_line(); !physics.empty()) {
                 trace_line(stamp('K') + physics);
             }
+            score_line();
         }
     }
     Pad& latest = s.shared->latest;

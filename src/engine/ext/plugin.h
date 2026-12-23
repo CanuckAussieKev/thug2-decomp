@@ -17,9 +17,13 @@ class Extension;
 // editor").
 namespace ext {
 
-// The API's version: raised with every change a plugin sees (a THUG2_API function's signature, a class or struct a
-// plugin uses, the extension points). A plugin built for another version is not loaded.
-inline constexpr uint32_t kPluginApiVersion = 13;
+// The API's version: raised with a change to PluginInfo itself (what the exe reads before anything else). Changes to
+// what a plugin uses otherwise - a class or struct it shares, a virtual function of Extension - are told by the
+// interface fingerprint (PluginInfo::interface_fingerprint): a number raised by hand was forgotten when
+// Extension::menu_event and game_quitting were added, and a plugin of the build before was loaded and called through
+// the moved virtual table (round STUCKLEAK: its view_count read as millions of views, its owns_game as true - the
+// start-up's first view drawn forever in one frame, a level never started). 14: the fingerprint.
+inline constexpr uint32_t kPluginApiVersion = 14;
 
 // The build a plugin must match: the same compiler (C++ has no common ABI between compilers, nor between MSVC's debug
 // and release libraries), the same pointer size.
@@ -57,10 +61,14 @@ inline constexpr PluginBuild kThisBuild = {
 // What thug2_plugin_entry gives: plain data, read by the exe before anything else of the plugin is called (the
 // version and the build first, so a mismatched plugin is never called).
 struct PluginInfo {
-    uint32_t api_version; // kPluginApiVersion as the plugin was built
+    uint32_t api_version; // kPluginApiVersion as the plugin was built (first: read before anything else)
     PluginBuild build;    // kThisBuild as the plugin was built
-    const char* name;     // for the run log ("level editor")
-    const char* slot;     // its place in the extension order ("editor": app/extensions.cpp)
+    // The engine interface it was built against: cmake/plugin_fingerprint.cmake's fingerprint of every header under
+    // src/ but the editor's own (THUG2_PLUGIN_FINGERPRINT, generated/plugin_fingerprint.h - included only by the two
+    // files that read or give it: ext/plugin.cpp and the plugin's entry). Another fingerprint: not loaded.
+    uint64_t interface_fingerprint;
+    const char* name; // for the run log ("level editor")
+    const char* slot; // its place in the extension order ("editor": app/extensions.cpp)
     Extension* extension;
 };
 

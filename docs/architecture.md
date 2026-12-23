@@ -83,8 +83,10 @@ kept out of the career save, its gaps asked of the extensions).
 **Plugins** (`engine/ext/plugin.h`): the level editor is a DLL, `plugins\thug2-level-editor.dll` next to the exe. At
 start-up, before the extensions are registered, `ext::load_plugins` loads every `plugins\*.dll` (through
 `crt::library_function`, which keeps the thread's x87 control word around `LoadLibrary`), calls its one export,
-`thug2_plugin_entry`, and checks what it gives - the API version (`ext::kPluginApiVersion`, raised with every change a
-plugin sees) and the build (compiler and its version, pointer size, Debug or Release: C++ has no ABI between them) -
+`thug2_plugin_entry`, and checks what it gives - the API version (`ext::kPluginApiVersion`, raised with a change to
+`PluginInfo` itself), the engine interface's fingerprint (`cmake/plugin_fingerprint.cmake`: every header under `src/`
+but the editor's, hashed at each build - a virtual added to `ext::Extension` or a member to a shared struct moves what
+the exe would call in a plugin built before, which no link or load error tells) and the build (compiler and its version, pointer size, Debug or Release: C++ has no ABI between them) -
 before anything else of it is called; a mismatched plugin is logged and left out, and the game runs without it (no
 editor: no editor mode, edited levels play as shipped, `-edit` logs that the editor isn't installed and opens the level
 in free skate). The plugin is loaded in the game too, not only in the editor mode: the editor runs only in the editor

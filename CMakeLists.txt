@@ -233,6 +233,13 @@ add_custom_target(build_info
             -P "${CMAKE_SOURCE_DIR}/cmake/build_info.cmake"
     BYPRODUCTS "${THUG2_BUILD_INFO}"
     COMMENT "Noting the source's commit")
+# The engine interface's fingerprint: the exe loads only a plugin built against the same headers (engine/ext/plugin.h)
+set(THUG2_PLUGIN_FINGERPRINT "${CMAKE_BINARY_DIR}/generated/plugin_fingerprint.h")
+add_custom_target(plugin_fingerprint
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUTPUT=${THUG2_PLUGIN_FINGERPRINT}
+            -P "${CMAKE_SOURCE_DIR}/cmake/plugin_fingerprint.cmake"
+    BYPRODUCTS "${THUG2_PLUGIN_FINGERPRINT}"
+    COMMENT "Fingerprinting the engine interface the plugins are built against")
 
 # --- The UI fonts (SIL Open Font License 1.1, see THIRD_PARTY_NOTICES.md) ---------------------------------
 # Inter 4.1 (the UI) and JetBrains Mono 2.304 (numbers, names, checksums): the official release archives, checked

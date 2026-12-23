@@ -176,6 +176,10 @@ constexpr uint32_t kAnimScratch = 0x7C0B34B4; // AnimScratch
 constexpr uint32_t kFlipped = 0x20000000;
 constexpr float kFramesPerSecond = 60.0F;        // 0x00645EA0
 constexpr float kSecondsPerFrame = 1.0F / 60.0F; // 0x006463B8
+// (NOT ORIGINAL, round TWIN7PHYS) THUG.exe's divisors (0x004329E0 - set_anim_times_divide)
+constexpr double kSourceFramesPerSecond = 60.0;   // THUG.exe 0x0062EEA8
+constexpr double kMillisecondsPerSecond = 1000.0; // THUG.exe 0x0066A460
+constexpr double kPercentDivisor = 100.0;         // THUG.exe 0x0062EA00
 
 constexpr uint32_t kDefault = 0x1CA1FF20;   // Default
 constexpr uint32_t kAnim = 0x98549BA4;      // anim
@@ -425,6 +429,17 @@ void BlendChannel::release_waiting_script(script::Script* script)
         }
     }
 }
+
+namespace {
+bool& anim_times_divide_flag()
+{
+    static bool divide = false;
+    return divide;
+}
+} // namespace
+
+bool anim_times_divide() { return anim_times_divide_flag(); }
+void set_anim_times_divide(bool divide) { anim_times_divide_flag() = divide; }
 
 namespace {
 PlayStepsAtOnceRule& play_steps_at_once_rule()
@@ -1346,13 +1361,19 @@ int BlendChannel::wait_anim(Struct* params)
     objects::get_channel_times(this, &start, &current, &end);
     float time = 0.0F;
     params->fetch_float(0U, &time, 0);
+    // (NOT ORIGINAL, round TWIN7PHYS: a career whose game divided in doubles - set_anim_times_divide)
+    const bool divide = anim_times_divide();
     if (params->has_bare_flag(kFRAME) || params->has_bare_flag(kFrames)) { // Frame, Frames
-        time = time * kSecondsPerFrame;
+        time =
+            divide ? static_cast<float>(static_cast<double>(time) / kSourceFramesPerSecond) : time * kSecondsPerFrame;
     } else if (params->has_bare_flag(kPercent)) { // Percent
-        time = static_cast<float>(
-            ((static_cast<double>(end) - start) * time * static_cast<double>(kPercentToFraction)) + start);
+        time = divide
+                   ? static_cast<float>((((static_cast<double>(end) - start) * time) / kPercentDivisor) + start)
+                   : static_cast<float>(
+                         ((static_cast<double>(end) - start) * time * static_cast<double>(kPercentToFraction)) + start);
     } else if (!params->has_bare_flag(kSecond) && !params->has_bare_flag(kSeconds)) { // (Seconds: as it is)
-        time = time * kMillisecondsToSeconds;
+        time = divide ? static_cast<float>(static_cast<double>(time) / kMillisecondsPerSecond)
+                      : time * kMillisecondsToSeconds;
     }
     const bool forwards = start <= end;
     // (x87: rounded once to a float; a NaN kept as it is - not negated)
@@ -1394,7 +1415,9 @@ int BlendChannel::time_passed(Struct* params)
     objects::get_channel_times(this, &start, &current, &end);
     float time = 0.0F;
     params->fetch_float(0U, &time, 0);
-    time = time * kSecondsPerFrame;
+    time = anim_times_divide()
+               ? static_cast<float>(static_cast<double>(time) / kSourceFramesPerSecond)
+               : time * kSecondsPerFrame; // (NOT ORIGINAL, round TWIN7PHYS: the division as wait_anim's)
     auto now = static_cast<float>(static_cast<double>(current) - start);
     auto before = static_cast<float>(static_cast<double>(prev_timeline_pos_) - start);
     if (now == time) {

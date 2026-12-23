@@ -37,6 +37,7 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { clearAutomationFiles, launchExeOrError, resolveGameFolder, runningGames } from "./edit_level.ts";
 import { ensureWorkspaceMuted, isWorkspace, setIniValue } from "./workspace_ini.ts";
@@ -98,6 +99,22 @@ export function ourLevelArgs(level: string, one: { career: string; skater: strin
     return one === null
         ? ["-level", level]
         : ["-twin-level", level, "-twin-career", one.career, "-twin-skater", one.skater];
+}
+
+// (round TWIN6) The career's numbered flags for our side (-twin-flags): `<number> <name>` lines from its converted
+// global_flags.qb (<game>\thug2-decomp-<career>\careers\<career>_scripts) - THUG1's profile flags are bits by number,
+// the career's by name; at each epoch's start ours copies THUG1's into its career's (src/devtools/twin.cpp copy_flags).
+export function flagNumbersText(globalFlagsQb: Buffer): string {
+    const f = new qb.QbFile(globalFlagsQb, "global_flags.qb", false);
+    const lines: string[] = [];
+    for (const [k, v] of f.globals) {
+        const name = f.names.get(k.value);
+        if (typeof v === "number" && name !== undefined) lines.push(`${v} ${name}`);
+    }
+    return lines.length ? `${lines.join("\r\n")}\r\n` : "";
+}
+export function careerFlagsFile(game: string, career: string): string {
+    return path.join(game, `thug2-decomp-${career}`, "careers", `${career}_scripts`, "global_flags.qb");
 }
 
 // --- the channel's version (round T1TWIN3) ---
@@ -388,6 +405,14 @@ function main(): number {
             values["thug2-skater"] ? null : { career: values["skater-career"], skater: values.skater },
         ),
     );
+    if (!values["thug2-skater"]) {
+        const flags = careerFlagsFile(game, values["skater-career"]);
+        if (fs.existsSync(flags)) {
+            const out = path.join(game, "twin-flags.txt");
+            fs.writeFileSync(out, flagNumbersText(fs.readFileSync(flags)));
+            ourArgs.push("-twin-flags", out);
+        } else print(`no ${flags}: THUG1's profile flags aren't copied into ours`);
+    }
     if (layout) ourArgs.push("-window-rect", rectText(layout.ours));
     if (shots) {
         ourArgs.push("-twin-shots", shots);

@@ -403,6 +403,9 @@ add_library(thug2_engine STATIC
 # (the UI fonts, compressed at build time: ui/ui_fonts.cpp includes them)
 target_include_directories(thug2_engine PRIVATE "${CMAKE_BINARY_DIR}/editor_fonts")
 add_dependencies(thug2_engine editor_fonts)
+# (the engine interface's fingerprint: ext/plugin.cpp checks a plugin's against it - cmake/plugin_fingerprint.cmake)
+target_include_directories(thug2_engine PRIVATE "${CMAKE_BINARY_DIR}/generated")
+add_dependencies(thug2_engine plugin_fingerprint)
 # lzham: THUGPRO's compression method (net/net_lzham.cpp); imgui: our UI layers' backend (ui/ui_backend.cpp: the current
 # ImGui context's own part)
 target_link_libraries(thug2_engine PUBLIC thug2_wire thug2_platform PRIVATE lzham imgui)

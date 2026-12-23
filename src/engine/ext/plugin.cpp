@@ -12,6 +12,7 @@
 #include "engine/file/disk.h"
 #include "platform/crt.h"
 #include "platform/run_log.h"
+#include "plugin_fingerprint.h" // (generated: cmake/plugin_fingerprint.cmake)
 
 namespace ext {
 
@@ -71,6 +72,9 @@ const char* compiler_name(Compiler compiler)
 
 constexpr uint32_t kBitsPerByte = 8U;
 
+// The engine interface this exe was built against (cmake/plugin_fingerprint.cmake).
+constexpr uint64_t kInterfaceFingerprint = THUG2_PLUGIN_FINGERPRINT;
+
 void log_build_mismatch(const std::string& file, const PluginBuild& plugin)
 {
     get_log("plugins: %s was built by %s %u, %u-bit, %s - the game by %s %u, %u-bit, %s: not loaded (build it with the "
@@ -97,13 +101,23 @@ void load_one(const std::string& file)
         return;
     }
     if (info->api_version != kPluginApiVersion) {
-        get_log("plugins: %s is for API version %u, the game's is %u - not loaded (a build of it for this game is "
-                "needed)",
+        get_log("ERROR - plugins: %s is for API version %u, the game's is %u - not loaded (a build of it for this game "
+                "is needed)",
                 file.c_str(), info->api_version, kPluginApiVersion);
         return;
     }
     if (!same_build(info->build)) {
         log_build_mismatch(file, info->build);
+        return;
+    }
+    // (round STUCKLEAK) built against other engine headers - a class it shares laid out otherwise, Extension's virtual
+    // table another: calling it would call the wrong functions (the version above can't tell)
+    if (info->interface_fingerprint != kInterfaceFingerprint) {
+        get_log("ERROR - plugins: %s was built against another engine interface (fingerprint %016llx, the game's "
+                "%016llx: its headers differ) - not loaded; build it with the game (the thug2_editor target) and "
+                "deploy both",
+                file.c_str(), static_cast<unsigned long long>(info->interface_fingerprint),
+                static_cast<unsigned long long>(kInterfaceFingerprint));
         return;
     }
     if (info->slot == nullptr || info->extension == nullptr) {
