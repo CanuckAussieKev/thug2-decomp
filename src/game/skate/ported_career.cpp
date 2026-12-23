@@ -3280,6 +3280,16 @@ bool cfunc_intro_script_finished(script::Struct* /*params*/, script::Context /*c
     return true;
 }
 
+// NOT ORIGINAL (round T3TUT4) - THPS4's and THUG1's RunningReplay: whether a replay is playing back - THPS4's 0x0053C880
+// (its replay module's mode, 0x00B1EDB4, is 2: playback), THUG1's 0x00526720 (false always: its replays were gone).
+// THUG2 plays no replays, so false - THPS4's when none plays. Their game flows' GameFlow_PlayRun binds the pause key
+// under it (`if NOT RunningReplay { ... restore_start_key_binding }`); left out, that condition was decided false and
+// Start never paused in THPS4's levels.
+bool cfunc_running_replay(script::Struct* /*params*/, script::Context /*context*/)
+{
+    return false;
+}
+
 // (the first file version with `skaters` - round PERSKATER)
 constexpr int kSkatersVersion = 7;
 
@@ -4798,6 +4808,7 @@ void register_script_functions()
         {.name = "AllowPause", .function = &cfunc_do_nothing_true}, // (round T1BRING2: THUG1's stubs)
         {.name = "SwitchToReplayIdleMode", .function = &cfunc_do_nothing_true},
         {.name = "IntroScriptFinished", .function = &cfunc_intro_script_finished}, // (round T3TUT4: THPS3's)
+        {.name = "RunningReplay", .function = &cfunc_running_replay}, // (round T3TUT4: THPS4's / THUG1's)
         {.name = "PortedCareer_Begin", .function = &cfunc_begin},
         {.name = "PortedCareer_End", .function = &cfunc_end},
         {.name = "PortedCareer_Save", .function = &cfunc_save},
