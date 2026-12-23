@@ -144,4 +144,12 @@ void set_particle_texture_game(std::string_view game);
 // Null when neither is loaded.
 BitmapTexture* fetch_engine_particle_texture(const char* name);
 
+// NOT ORIGINAL (round SPLATGUARD) - a particle picture something draws looked up by name or checksum and not loaded.
+// Where the original reads through the null texture (a texture splat - 0x004B9C30 -, the weather's snow and splash -
+// 0x004CC630 / 0x004CCC00 through 0x004E0380 -, a texture projection - 0x004C7620) and crashes, ours calls this and
+// draws nothing: `ERROR - <user>: particle picture "<name>" not loaded` logged once per picture (`name` may be null:
+// the checksum's name if known, else its hex). Particle systems, sprites, spawned polys and lens flares already draw
+// without a texture in the original and keep doing so.
+void report_missing_particle_texture(const char* user, const char* name, uint32_t checksum);
+
 } // namespace render

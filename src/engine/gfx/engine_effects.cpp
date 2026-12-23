@@ -468,6 +468,12 @@ bool create_texture_splat_at(const SplatSettings& settings)
         auto* textures = engine_parts().particle_texture_dict(); // (the particles' dictionary)
         texture = textures->fetch_skin(checksums::hash_from_text(image_label));
     }
+    if (!texture) {
+        // NOT ORIGINAL (round SPLATGUARD) - the original goes on and crashes in create_texture_splat (0x004B9C30 reads
+        // the null texture's +8 at the first triangle kept); ours logs the picture once and makes no splat.
+        report_missing_particle_texture("texture splat", image_label, checksums::hash_from_text(image_label));
+        return false;
+    }
     // The line's box grown by the size; the collision objects of the grids along the line that meet it.
     const maths::Seg line(*from, *to);
     maths::BBox line_box(line.start);
