@@ -164,6 +164,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "walk_rotate_upright_on_dismount",
     "walk_uber_frig_stops",
     "ground_turn_ramp_divides",
+    "walk_air_steer_keeps_speed",
 }};
 
 struct Profile {

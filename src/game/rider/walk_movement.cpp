@@ -374,6 +374,10 @@ void FootMovement::steer_jump()
         delay = left < 0.0 ? 0.0F : static_cast<float>(left);
         return;
     }
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkAirSteerKeepsSpeed)) {
+        steer_jump_source(); // (not original: THUG.exe's steering)
+        return;
+    }
     // The velocity apart from what the jump carries along unsteered, eased toward what the push asks for: across
     // the jump's direction and along it.
     maths::Vec4& vel = vel_;
@@ -428,6 +432,52 @@ void FootMovement::steer_jump()
     vel.z = (forward * dir.z) + side_zpart;
     vel.w = (forward * dir.w) + side;
     vel = {.x = carried.x + vel.x, .y = carried.y + vel.y, .z = carried.z + vel.z, .w = carried.w + vel.w};
+}
+
+// NOT ORIGINAL (round T1VERTOFF) - THUG.exe 0x00462CF0's steering, past the delay (kWalkAirSteerKeepsSpeed), with its
+// roundings: each dot product and each target stored as a float, jump_accel_factor x the frame stored before the ease.
+void FootMovement::steer_jump_source()
+{
+    maths::Vec4& vel = vel_;
+    const maths::Vec4& carried = jump_.base_vel;
+    vel = {.x = vel.x - carried.x, .y = vel.y - carried.y, .z = vel.z - carried.z, .w = vel.w - carried.w};
+    const maths::Vec4& dir = jump_.heading;
+    const maths::Vec4& control = control_.heading;
+    const maths::X87 push = maths::X87(walk_parameter(kJumpAdjustSpeed)) * control_.deflection;
+    const float side_x = -dir.z;
+    const float side_z = dir.x; // (the jump's sideways direction: y 0)
+    // Across the jump: eased to the push's part across it (0x00462DC0-0x00462E5F).
+    const auto side_push = static_cast<float>(((maths::X87(control.x) * side_x) + (maths::X87(control.y) * 0.0)) +
+                                              (maths::X87(control.z) * side_z));
+    const auto side_target = static_cast<float>(side_push * push);
+    auto side = static_cast<float>(((maths::X87(side_x) * vel.x) + (maths::X87(vel.y) * 0.0)) +
+                                   (maths::X87(side_z) * vel.z));
+    const auto side_rate = static_cast<float>(get_frame_length(this) * walk_parameter(kJumpAccelFactor));
+    side = static_cast<float>(((maths::X87(side_target) - side) * side_rate) + side);
+    // Along it: kept when faster than the push asks (no push: 0), else eased - pushing back while moving ahead from
+    // the speed there (0x00462E85-0x00462F72).
+    const auto forward_push = static_cast<float>(((maths::X87(control.y) * dir.y) + (maths::X87(control.x) * dir.x)) +
+                                                 (maths::X87(control.z) * dir.z));
+    auto forward_target = static_cast<float>(forward_push * push);
+    auto forward = static_cast<float>(((maths::X87(vel.y) * dir.y) + (maths::X87(vel.x) * dir.x)) +
+                                      (maths::X87(vel.z) * dir.z));
+    if (forward_target < 0.0F || forward <= forward_target) {
+        if (forward_target < 0.0F && forward > 0.0F) {
+            forward_target = static_cast<float>(maths::X87(forward) + forward_target);
+        }
+        const auto rate = static_cast<float>(get_frame_length(this) * walk_parameter(kJumpAccelFactor));
+        forward = static_cast<float>(((maths::X87(forward_target) - forward) * rate) + forward);
+    }
+    // Each part stored, then summed (0x00462F78-0x00463002).
+    const auto side_xpart = static_cast<float>(maths::X87(side_x) * side);
+    const auto side_ypart = static_cast<float>(0.0 * side);
+    const auto side_zpart = static_cast<float>(maths::X87(side_z) * side);
+    const auto along_x = static_cast<float>(maths::X87(dir.x) * forward);
+    const auto along_y = static_cast<float>(maths::X87(dir.y) * forward);
+    const auto along_z = static_cast<float>(maths::X87(dir.z) * forward);
+    const auto along_w = static_cast<float>(maths::X87(forward) * dir.w);
+    vel = {.x = along_x + side_xpart, .y = along_y + side_ypart, .z = along_z + side_zpart, .w = along_w + side};
+    vel = {.x = vel.x + carried.x, .y = carried.y + vel.y, .z = carried.z + vel.z, .w = carried.w + vel.w};
 }
 
 // 0x00528950
