@@ -43,6 +43,7 @@ constexpr float kBailFraction = 0.9F;
 constexpr float kCheeseFloor = 0.01F;
 constexpr int kShakeRange = 50;
 constexpr float kShakeScale = 0.01F;
+constexpr double kThug1ShakeDivisor = 100.0; // (THUG1.exe 0x0062EA00)
 constexpr float kPositionToUnits = 0.0001220703125F; // 1 / 8192
 constexpr float kLeanToUnits = 0.000244140625F;      // 1 / 4096
 
@@ -293,10 +294,17 @@ void Balance::tick_frame()
     if (net->host()) {                                                         // (the folded getter 0x005480C0)
         net->roster().find_player_slot_by_obj(static_cast<uint16_t>(skater_->ident())); // (its result unused)
     }
+    // NOT ORIGINAL (round T1BRAKE): THUG1's balance - career_physics.h kBalanceRampedSafePush.
+    const bool thug1_balance =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kBalanceRampedSafePush);
     // The cheese wears off.
     if (cheese_ > kCheeseFloor) {
         auto cheese = static_cast<float>(get_physics(balance_trick_, kCheese));
-        const maths::X87 wear = cheese / get_physics(balance_trick_, kCheeseFrames) * frame * kFrames;
+        maths::X87 wear = cheese / get_physics(balance_trick_, kCheeseFrames) * frame * kFrames;
+        if (thug1_balance) { // (THUG1.exe 0x0050BA53-0x0050BA6C: the rate and the wear stored as floats)
+            const auto rate = static_cast<float>(cheese / get_physics(balance_trick_, kCheeseFrames));
+            wear = static_cast<float>(maths::X87(rate) * frame * kFrames);
+        }
         const maths::X87 left = cheese_ - wear;
         cheese_ = static_cast<float>(left);
         if (left < 0.0) {
@@ -313,8 +321,19 @@ void Balance::tick_frame()
     auto instable_rate = static_cast<float>(get_physics(balance_trick_, kInstableRate));
     const maths::X87 instable =
         get_physics(balance_trick_, kInstableBase) + (instable_rate * maths::X87(on_rail_seconds_));
-    const maths::X87 grown = ((gravity * instable * frame * kFrames) + 1.0) * lean_;
-    lean_ = static_cast<float>(grown + (instable * lean_speed_ * frame * kFrames));
+    if (thug1_balance) {
+        // (THUG1.exe 0x0050BB0F-0x0050BB7F: each part stored as a float)
+        const auto unstable = static_cast<float>(instable);
+        const auto leaned = static_cast<float>(maths::X87(lean_) * gravity * unstable);
+        const auto leaned_frame = static_cast<float>(maths::X87(leaned) * frame * kFrames);
+        const auto grown = static_cast<float>(maths::X87(leaned_frame) + lean_);
+        const auto speed = static_cast<float>(maths::X87(unstable) * lean_speed_);
+        const auto moved = static_cast<float>(kFrames * (maths::X87(frame) * speed));
+        lean_ = static_cast<float>(maths::X87(grown) + moved);
+    } else {
+        const maths::X87 grown = ((gravity * instable * frame * kFrames) + 1.0) * lean_;
+        lean_ = static_cast<float>(grown + (instable * lean_speed_ * frame * kFrames));
+    }
     if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log)
         get_log("balance-log: tick trick=%08x frame=%.6g on_rail=%.6g gravity=%.6g instable_rate=%.6g instable=%.9g lean=%.9g "
                 "lean_speed=%.9g cheese=%.6g",
@@ -336,24 +355,38 @@ void Balance::tick_frame()
     if (!pushed_ && elapsed > ints::as_unsigned(skater::career_physics::fetch_int(kBalanceIgnoreButtonPeriod))) {
         pushed_ = true;
     }
+    // THUG1's push (0x0050BC34-0x0050BC62): the push's step stored as a float, then times the ramp.
+    const auto thug1_push = [&](float scale) {
+        const auto step = static_cast<float>(maths::X87(static_cast<float>(get_physics(balance_trick_, kLeanAcc))) *
+                                             frame * kFrames);
+        return maths::X87(step) * scale;
+    };
+    // The safe period's ramp: THUG2's integer division (0 inside the period), THUG1's float one (0x0050BC10).
+    const auto safe_ramp = [&]() {
+        if (thug1_balance) {
+            return static_cast<float>(maths::X87(elapsed) / maths::X87(safe_period));
+        }
+        const auto ratio = elapsed / safe_period; // (an integer division: 0 here)
+        return static_cast<float>(ratio);
+    };
     if (left && pushed_) {
         // Pushing back - not at all before the safe period while leaning the other way (the original's ratio is an
         // integer division: 0 then).
         float scale = 1.0F;
         if (lean_ < 0.0F && elapsed < safe_period) {
-            const auto ratio = elapsed / safe_period; // (an integer division: 0 here)
-            scale = static_cast<float>(ratio);
+            scale = safe_ramp();
         }
-        lean_speed_ =
-            static_cast<float>(lean_speed_ - (get_physics(balance_trick_, kLeanAcc) * scale * frame * kFrames));
+        lean_speed_ = thug1_balance ? static_cast<float>(maths::X87(lean_speed_) - thug1_push(scale))
+                                    : static_cast<float>(lean_speed_ - (get_physics(balance_trick_, kLeanAcc) * scale *
+                                                                        frame * kFrames));
     } else if (right && pushed_) {
         float scale = 1.0F;
         if (lean_ > 0.0F && elapsed < safe_period) {
-            const auto ratio = elapsed / safe_period; // (an integer division: 0 here)
-            scale = static_cast<float>(ratio);
+            scale = safe_ramp();
         }
-        lean_speed_ =
-            static_cast<float>((get_physics(balance_trick_, kLeanAcc) * scale * frame * kFrames) + lean_speed_);
+        lean_speed_ = thug1_balance ? static_cast<float>(thug1_push(scale) + lean_speed_)
+                                    : static_cast<float>((get_physics(balance_trick_, kLeanAcc) * scale * frame *
+                                                          kFrames) + lean_speed_);
     } else {
         // No button: a random shake.
         const float speed = maths::x87fn::fabs(lean_speed_);
@@ -363,7 +396,12 @@ void Balance::tick_frame()
             lean_speed_ = maths::get_sign(lean_speed_) * shake;
         } else {
             auto shake = static_cast<float>(maths::rnd(kShakeRange));
-            lean_speed_ = (maths::get_sign(lean_speed_) * shake * kShakeScale) + lean_speed_;
+            if (thug1_balance) { // (THUG1.exe 0x0050BD81-0x0050BDA1: / 100.0, a double)
+                lean_speed_ = static_cast<float>(((maths::X87(shake) / kThug1ShakeDivisor) * maths::get_sign(lean_speed_)) +
+                                                 lean_speed_);
+            } else {
+                lean_speed_ = (maths::get_sign(lean_speed_) * shake * kShakeScale) + lean_speed_;
+            }
         }
     }
     if (skater::career_physics::balance_log_on()) { // (not original: [debug] balance_log - only reads)
