@@ -8,10 +8,14 @@
 #   cmake -DSOURCE_DIR=<repo> -DOUTPUT=<header> -P plugin_fingerprint.cmake
 file(GLOB_RECURSE headers RELATIVE "${SOURCE_DIR}" "${SOURCE_DIR}/src/*.h" "${SOURCE_DIR}/src/*.hpp")
 list(FILTER headers EXCLUDE REGEX "^src/editor/")
-list(SORT headers)
+list(SORT headers COMPARE STRING CASE SENSITIVE)
 set(all "")
 foreach(header IN LISTS headers)
-    file(SHA256 "${SOURCE_DIR}/${header}" hash)
+    # (the text with its line ends as LF: a CRLF checkout and an LF one of the same commit - Windows, Linux, CI -
+    # give the same fingerprint)
+    file(READ "${SOURCE_DIR}/${header}" content)
+    string(REPLACE "\r\n" "\n" content "${content}")
+    string(SHA256 hash "${content}")
     string(APPEND all "${header} ${hash}\n")
 endforeach()
 string(SHA256 fingerprint "${all}")
