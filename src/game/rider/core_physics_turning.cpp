@@ -218,7 +218,14 @@ float SkaterPhysicsModule::deflect_from_wall(const maths::Vec4* normal, float* t
     const maths::X87 amount = maths::X87(skater::career_physics::fetch_float(kWallBounceMultiplier)) * angle * scale;
     *turn = static_cast<float>(amount);
     turn_velocity(entity()->vel(), amount); // (by the unrounded turn)
-    turn_matrices(*turn);
+    // (NOT ORIGINAL, round T3DIFFS1: the physics matrix turned and copied whole to the display in a career whose game
+    // did so, kDeflectCopiesDisplay.)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kDeflectCopiesDisplay)) {
+        object_of(this)->basis_frame().yaw_locally(*turn);
+        ground_.display_matrix = entity()->basis_frame();
+    } else {
+        turn_matrices(*turn);
+    }
     return angle;
 }
 

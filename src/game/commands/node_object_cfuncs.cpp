@@ -746,7 +746,7 @@ bool cfunc_parse_node_array(script::Struct* params, script::Context /*context*/)
         parse_node(nodes->struct_at(i), i, object_name);
     }
     memory::pop_mem_profile();
-    rails->remove_overlaps_if_not_park();
+    rails->remove_overlaps_in_park();
     if (script::fetch_int_value(kNoGapChecklist) == 0) {
         static_cast<goals::GapTally*>(modules::Skate::sole()->fetch_gap_list())->get_build();
     }

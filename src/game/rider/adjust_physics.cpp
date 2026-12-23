@@ -32,7 +32,7 @@ constexpr render::FaceFlag kAdjustIgnoreFlags = render::FaceFlag::kNoLandingProb
 
 constexpr uint32_t kUberFrigCurrentHeight = 0x801C9CB6; // uber_frig_current_height (feet)
 constexpr uint32_t kUnderTheFloor = 0xAFAA46BA;         // the event sent when lifted out from under a floor (lip state)
-constexpr uint32_t kParkEditorTestPlay = 0xD443A2BC;    // the park editor's +0x40 while its park is being played
+constexpr uint32_t kParkEditorOff = 0xD443A2BC;         // the park editor's +0x40 off: a normal level
 
 constexpr float kUpNudge = 0.01F;            // 0x0064544C
 constexpr float kFeelerAbove = 8.0F;         // 0x006461D4
@@ -133,16 +133,17 @@ void RiderPhysicsTweaks::keep_above_ground()
     const park_editing::ParkBuilderMode* park_editor = park_editing::ParkBuilderMode::sole();
 
     if (!physics->feelers().probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
-        // Nothing at all: the uber frig (not in the park editor's play while in states 3 / 4): back where the frame
-        // began (a little off it each try), going the other way; out of the air states, into the air.
+        // Nothing at all: the uber frig (not in a normal level while in states 3 / 4): back where the frame began (a
+        // little off it each try), going the other way; out of the air states, into the air.
         int state = state_of(core);
         // (round PHYS8: a ported career's game - THPS3.exe 0x004A76CF - back at the frame's start itself, going
-        // exactly the other way, and never on a rail outside its park editor's play (state 4 and the
-        // editor's +0x60 clear skip it, 0x004A76BB): kUberFrigStraightBack)
+        // exactly the other way, and never on a rail in a normal level (state 4 and the park flag +0x60 clear skip
+        // it, 0x004A76BB): kUberFrigStraightBack; round T3DIFFS1: the rail's skip had been tested the other way round,
+        // only in a park)
         const bool straight_back =
             skater::career_physics::differs(skater::career_physics::EngineDifference::kUberFrigStraightBack);
-        const bool test_play = park_editor->editor_state() == kParkEditorTestPlay;
-        const bool skipped = straight_back ? state == 4 && !test_play : (state == 4 || state == 3) && test_play;
+        const bool normal_level = park_editor->editor_state() == kParkEditorOff;
+        const bool skipped = straight_back ? state == 4 && normal_level : (state == 4 || state == 3) && normal_level;
         if (!skipped) {
             uber_frigged_ = 1;
             if (straight_back) {
@@ -193,10 +194,10 @@ void RiderPhysicsTweaks::keep_above_ground()
         get_update_brightness(&core->feeler());
     }
 
-    if (park_editor->editor_state() != kParkEditorTestPlay) {
-        // Under the floor: a feeler from far above down to a unit over the skater (faces flagged 0x800 - "under ok" -
-        // passed over) hits a floor. Within 6 of it: onto it. Further, moved this frame: back where the frame began
-        // at half the speed the other way (a lip: out of it, into the air, 2 up); hardly moved: onto it.
+    if (park_editor->editor_state() != kParkEditorOff) {
+        // In a park, under the floor: a feeler from far above down to a unit over the skater (faces flagged 0x800 -
+        // "under ok" - passed over) hits a floor. Within 6 of it: onto it. Further, moved this frame: back where the
+        // frame began at half the speed the other way (a lip: out of it, into the air, 2 up); hardly moved: onto it.
         render::ProbeRay feeler;
         feeler.set_excluded({.ignore = kAdjustIgnoreFlags, .require = render::kNoFaceFlags});
         const maths::Vec4 from = {.x = position.x, .y = static_cast<float>(maths::X87(position.y) + kFloorProbeHeight),

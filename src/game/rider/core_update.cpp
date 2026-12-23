@@ -99,7 +99,10 @@ void SkaterPhysicsModule::tick_frame()
     // NOT ORIGINAL (round PHYS17): a career whose game ran the skater's exceptions at its object's exception step, right
     // after the rail and lip test (career_physics.h kExceptionsAtObjectStep)
     career_physics::run_skater_exception_step(object_of(this));
-    friction_.update_free_revert();
+    // NOT ORIGINAL (round T3DIFFS1): no free revert in a career whose game had none (career_physics.h kNoFreeRevert)
+    if (!career_physics::differs(career_physics::EngineDifference::kNoFreeRevert)) {
+        friction_.update_free_revert();
+    }
     collision_events::checkpoint(this, "free-revert"); // (not original)
     update_focus_button();
     update_projectiles();

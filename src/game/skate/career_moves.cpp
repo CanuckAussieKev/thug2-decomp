@@ -392,6 +392,8 @@ bool move_allowed(Move move)
     return s.career == 0U || !core::at(s.refused, i) || rules::on(name_hash(core::at(kMoveNames, i)));
 }
 
+bool vert_triggers_read() { return move_allowed(Move::kSpineTransfer) || move_allowed(Move::kHipTransfer); }
+
 bool flag_forced(int flag)
 {
     State& s = state();

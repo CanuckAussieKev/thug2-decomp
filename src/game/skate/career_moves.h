@@ -98,6 +98,13 @@ enum class Move : uint8_t {
 // Whether the skater may make `move`: false only while a career whose game lacked it runs (and its rule is off).
 [[nodiscard]] bool move_allowed(Move move);
 
+// (round T3DIFFS1) Whether the skater's vert code reads the two triggers (L2 + R2): THUG2's three reads in vert - the
+// break vert skipped as the skater leaves the ground with both held, called in vert air while rising with them held,
+// and its trigger branch (a transfer tried, else pushed out of vert) - are the spine and hip transfers' start, so they
+// are read only while either transfer is allowed. THPS3.exe reads no trigger in its vert code (the ground check
+// 0x0049ED30, the air step 0x004A25A0, break vert 0x0049D3F0: up held only).
+[[nodiscard]] bool vert_triggers_read();
+
 // Whether global flag `flag` reads as on whatever its stored value: one of the active career's `switches` (THUG2's own
 // off switch of a move its game lacked) whose move's rule is off.
 [[nodiscard]] bool flag_forced(int flag);
