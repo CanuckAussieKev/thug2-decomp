@@ -29,8 +29,9 @@
 namespace devtools::twin {
 
 constexpr uint32_t kMagic = 0x4E495754; // "TWIN"
-// (3: Side::input / input_seq - THUG1's own pad, merged into the frames' pads - and Side::gate, round T1TWIN3)
-#define TWIN_CHANNEL_VERSION 3
+// (3: Side::input / input_seq - THUG1's own pad, merged into the frames' pads - and Side::gate, round T1TWIN3; 4:
+// Side::vblanks / vblanks_seq, round T1TURNMS)
+#define TWIN_CHANNEL_VERSION 4
 constexpr uint32_t kVersion = TWIN_CHANNEL_VERSION; // (2: Side::skater, the shots - round T1TWIN2)
 // Stamped into both programs' files (the host's exe, the recorder's DLL) so tools/game/twin.ts can compare them before
 // it starts either: the text THUG-TWIN-CHANNEL-VERSION=<n>; (each program logs it, which keeps it linked in).
@@ -88,6 +89,14 @@ struct Side {
     uint32_t input_seq;
     std::array<uint8_t, kPadBytes> input;
     uint32_t gate;        // 1 while it holds its skater at the start gate (loaded, waiting for the other)
+    // (version 4, round T1TURNMS) its vblank count (the ms clock's: count x 1000 / 60, truncated - a ms dropped
+    // every third count) as the pass that meets the barrier has it, written before `want`, low / high words;
+    // `vblanks_seq` the epoch_seq it waited with. THUG1 writes it; the host puts its own count there at the epoch's
+    // frame 0 (twin.cpp align_clock), so a button held n frames reads the same ms in both games (THUG1's first turning
+    // frame read 16 ms, ours 17: the counts' phases differed).
+    uint32_t vblanks_lo;
+    uint32_t vblanks_hi;
+    uint32_t vblanks_seq;
 };
 
 // The frame's pad from two sides' devices (both in the port's format: bytes 2 / 3 the buttons, a bit clear while down;
