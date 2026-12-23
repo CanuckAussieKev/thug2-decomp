@@ -1,0 +1,953 @@
+t2	t1	method	n2	n1	verdict	similarity	calls	features
+00401020	00549fd3	callsa1	22	15	DIFF	0.703	calls=	feat=
+004014f0	005363e0	tokenseq	75	82	DIFF	0.344	calls=	feat=
+004015d0	00406c90	callsa2	11	20	DIFF	0.387	calls:2>3	feat=
+00401b90	004069e0	callsa0	31	30	DIFF	0.623	calls=	feat=
+00401cc0	00401290	callsa0	23	36	DIFF	0.712	calls:1>3	feat=
+00401d80	004013a0	callsa0	6	8	DIFF	0.714	calls=	feat=
+00401dd0	00401540	callsb00	90	155	DIFF	0.449	calls:6>15	feat=
+00401f50	004013c0	order0	30	31	DIFF	0.557	calls=	t0xffffffff:0>1
+00401fa0	00401410	order0	32	32	DIFF	0.594	calls=	t0xffffffff:0>1
+004020e0	00401890	callsa0	24	24	DIFF	0.958	calls=	feat=
+004022f0	00404c50	strict	9	9	SAME	1.000	calls=	feat=
+00402320	00499d60	strict	11	11	SAME	1.000	calls=	feat=
+00402340	0041fc50	strict	15	15	SAME	1.000	calls=	feat=
+00402370	00404f90	strict	14	14	SAME	1.000	calls=	feat=
+004023a0	00403940	strict	15	15	SAME	1.000	calls=	feat=
+004023c0	004d5410	strict	16	16	SAME	1.000	calls=	feat=
+004023f0	00403960	callsa0	32	32	DIFF	0.969	calls=	feat=
+00402500	00469580	strict	15	15	SAME	1.000	calls=	feat=
+00402530	00402af0	strict	11	11	SAME	1.000	calls=	feat=
+004033e0	0041cc10	tokenseq	13	12	DIFF	0.160	calls=	feat=
+00403550	00402360	tokens	522	566	DIFF	0.555	calls:2>0	cmp:57>69
+00403da0	00402bb0	strict	10	10	SAME	1.000	calls=	feat=
+00403de0	00402bf0	callsb00	21	21	DIFF	0.810	calls=	feat=
+00403e30	00402c40	callsb03	21	21	DIFF	0.810	calls=	feat=
+00403e80	00402c90	order0	28	32	DIFF	0.700	calls=	feat=
+00403ef0	00402d50	strict	33	33	SAME	1.000	calls=	feat=
+00404060	0045dab0	strict	10	10	SAME	1.000	calls=	feat=
+00404090	00403a00	strict	35	35	SAME	1.000	calls=	feat=
+004048d0	00402e20	callsa0	74	88	DIFF	0.494	calls:0>1	feat=
+004049b0	00402f20	order0	86	84	DIFF	0.871	calls=	feat=
+00404ab0	00403010	order0	70	74	DIFF	0.694	calls:3>4	t0x3f800000:2>1
+00404c60	00403100	order0	116	107	DIFF	0.610	calls:0>2	add:5>3 mul:21>18
+00404dd0	00403280	order0	26	26	DIFF	0.885	calls=	feat=
+00404e20	004032d0	order0	28	28	DIFF	0.893	calls=	feat=
+00404e70	00403320	order0	28	28	DIFF	0.893	calls=	feat=
+00405170	00403370	order0	155	187	DIFF	0.351	calls:4>9	cmp:1>3 div:0>2 mul:30>24 sqrt:0>2 sub:12>6
+00405310	00403570	order0	115	146	DIFF	0.383	calls:1>1	cmp:6>7 div:1>2 mul:6>10 sqrt:1>2
+00405a20	00404d60	order0	294	163	DIFF	0.241	calls:6>6	add:20>3 div:0>1 mul:21>26 sub:20>10 t0x3f800000:1>0
+00405eb0	00405020	order0	27	27	DIFF	0.963	calls=	feat=
+00405ef0	004052b0	callsa0	10	16	DIFF	0.462	calls=	add:0>3 k0.0027777778450399637:0>3 k0.01745329238474369:3>0 k3.1415927410125732:0>3 mul:3>6
+00405f50	004052f0	strict	10	10	SAME	1.000	calls=	feat=
+00405f80	00405320	strict	9	9	SAME	1.000	calls=	feat=
+00405fd0	004d53c0	strict	9	9	SAME	1.000	calls=	feat=
+00406050	00405910	strict	15	15	SAME	1.000	calls=	feat=
+00406080	00405060	strict	37	37	SAME	1.000	calls=	feat=
+004060f0	004050d0	order0	66	112	DIFF	0.607	calls:2>2	add:4>8 cmp:1>2 div:0>1 mul:9>18 sqrt:2>3
+004061a0	004051f0	order0	36	36	DIFF	0.944	calls=	feat=
+00406200	00405250	order0	29	29	DIFF	0.966	calls=	feat=
+004062d0	00405340	order0	122	163	DIFF	0.582	calls:4>4	FABS:0>4 add:4>6 cmp:5>9 div:0>1 k0.00009999999747378752:1>0 mul:12>18 sqrt:0>1
+00406460	00405550	order0	85	86	DIFF	0.795	calls:2>1	div:2>3 k180:0>1 k3.1415927410125732:0>1 k57.2957763671875:2>0 mul:17>16
+00406630	00405730	order0	170	175	DIFF	0.267	calls:3>8	cmp:6>4 k-1:1>0 t0xbf800000:1>0
+00406890	00405940	callsa0	31	35	DIFF	0.636	calls:1>2	feat=
+00406a50	00405be0	strict	12	12	SAME	1.000	calls=	feat=
+00406ac0	00405c40	order0	80	136	DIFF	0.324	calls:0>7	feat=
+00406c30	00405df0	order0	24	63	DIFF	0.115	calls:1>2	feat=
+00406e80	00406170	order0	42	33	DIFF	0.427	calls:1>2	feat=
+00406fb0	004061e0	order0	82	109	DIFF	0.262	calls:2>7	feat=
+004070e0	00406340	callsa0	62	93	DIFF	0.426	calls:2>7	feat=
+0040ab00	0041edc0	strict	19	19	SAME	1.000	calls=	feat=
+0040add0	0041d990	strict	16	16	SAME	1.000	calls=	feat=
+0040aeb0	0041f450	callsa0	2	2	SAME	1.000	calls=	feat=
+0040b100	00479ed0	strict	39	39	SAME	1.000	calls=	feat=
+0040fec0	0041d2b0	strict	7	7	SAME	1.000	calls=	feat=
+0040fee0	0041d2d0	order0	278	268	DIFF	0.341	calls:10>12	add:28>3 cmp:6>8 sub:4>7 t0x3f8147ae:0>1 t0xbc23d70a:0>1 t0xfffffff8:0>1
+004106c0	0041d670	tokenseq	208	229	DIFF	0.412	calls:8>6	cmp:6>8
+00414990	004b1f70	tokenseq	167	173	DIFF	0.324	calls:16>18	feat=
+00415c10	0041c960	tokenseq	48	61	DIFF	0.257	calls:2>4	feat=
+00416dd0	00422020	strict	10	10	SAME	1.000	calls=	feat=
+00417120	00505e00	strict	8	8	SAME	1.000	calls=	feat=
+00417150	00506300	tokenseq	18	17	DIFF	0.914	calls:1>1	feat=
+00417190	00505bc0	strict	10	10	SAME	1.000	calls=	feat=
+004171d0	00505c00	strict	19	19	SAME	1.000	calls=	feat=
+00417210	005062b0	strict	12	12	SAME	1.000	calls=	feat=
+00417250	005064e0	order0	45	50	DIFF	0.147	calls=	t0x3f800000:1>0
+004183b0	00506770	strict	11	11	SAME-code-calls-differ	1.000	calls:1>1	feat=
+0041ba30	00459660	strict	51	51	SAME	1.000	calls=	feat=
+0041d1d0	004d9460	strict	17	17	SAME	1.000	calls=	feat=
+00423f10	004a31c0	strict	31	31	SAME	1.000	calls=	feat=
+00424440	004a1840	tokens	34	323	DIFF	0.050	calls:1>28	FSIN:0>1 add:1>2 cmp:2>3 div:1>2 ild:0>1 k3.1415927410125732:0>1 mul:0>2 t0x3f800000:1>2
+00424ae0	004a1cd0	order0	47	66	DIFF	0.354	calls:4>7	t0x91c1ec93:0>1
+00424d50	004a2d50	order0	150	142	DIFF	0.164	calls:7>8	add:0>6 div:0>1 k0.01745329238474369:5>0 k60:0>1 mul:5>7 sub:0>4 t0x26af9dc9:1>0 t0x3aefe377:0>1 t0x85894a84:1>0 t0x86125749:0>1 t0xf0d90109:2>0 t0xf59ff7d7:1>0 t0xff7ebaf6:1>0 t0xffffffb8:1>0
+00424f50	004a3270	order0	150	145	DIFF	0.203	calls:7>8	FABS:0>1 add:0>3 cmp:3>4 div:0>1 ild:0>2 k0.0027777778450399637:0>3 k0.01745329238474369:5>0 k3.1415927410125732:0>3 mul:5>6 t0x26af9dc9:1>0 t0x906b67ba:0>1 t0xa4aecb20:0>1 t0xf0d90109:2>1 t0xf59ff7d7:1>0 t0xf73a4efd:0>1 t0xff7ebaf6:1>0 t0xffffffb8:1>0
+00425520	004a3450	callsa0	57	105	DIFF	0.494	calls:6>6	t0x3f800000:0>1
+00425600	004a35d0	tokens	83	94	DIFF	0.633	calls:13>14	feat=
+00425f40	004993a0	tokens	484	422	DIFF	0.263	calls:19>36	FABS:2>0 FCHS:1>0 add:29>13 cmp:2>3 div:0>1 k12:8>2 mul:30>21 sqrt:0>1 sub:26>14 t0x3f800000:3>8 t0x40000000:2>3
+00428010	005120d0	tokenseq	32	36	DIFF	0.324	calls:2>7	feat=
+0042b880	00511f60	tokens	48	122	DIFF	0.212	calls:6>20	t0xffffffff:1>2
+0042c950	004f8760	tokenseq	367	387	DIFF	0.143	calls:7>61	FCHS:1>0 add:20>0 cmp:5>0 div:1>0 mul:19>0 sqrt:1>0 sub:17>0
+00432ff0	004244a0	tokens	91	89	DIFF	0.756	calls=	feat=
+004342f0	004a2030	tokens	97	97	DIFF	0.299	calls:5>7	add:0>6 mul:1>4 sub:0>3
+00434520	0049f2e0	tokens	38	48	DIFF	0.791	calls:3>4	feat=
+004364b0	004413c0	tokenseq	208	209	DIFF	0.062	calls:1>0	FABS:2>0 FCHS:2>0 add:12>0 cmp:3>0 div:4>0 k-1:1>0 k9.999999974752427e-7:1>0 mul:31>0 sqrt:1>0 sub:5>0
+0043b240	0048b770	tokens	262	96	DIFF	0.179	calls:13>9	add:8>0 mul:10>0 sub:2>0 t0xffffffff:2>1
+00444710	00506710	tokenseq	26	25	DIFF	0.863	calls=	feat=
+0044b9e0	005082a0	tokens	148	155	DIFF	0.838	calls:21>21	t0x7f8c98fe:3>1
+0044e4f0	00485ba0	callsa0	22	25	DIFF	0.851	calls=	feat=
+0044ee30	00429120	strict	23	23	SAME	1.000	calls=	feat=
+0044eef0	00429180	order0	243	261	DIFF	0.306	calls:21>20	k2.3474243588707184e-39:0>1 k2.3475672913140795e-39:0>2 k2.347578501701794e-39:0>2 k2.3476149354618666e-39:0>1 k3.643034090419229e-39:2>0 k3.643045300806944e-39:2>0 k3.643081734567016e-39:1>0 k3.6445110590006275e-39:2>0 t0x00461930:0>1 t0x0048bf10:1>0 t0x88760868:1>0
+0044f310	00429ac0	strict	8	8	SAME	1.000	calls=	feat=
+00450500	0042d240	strict	9	9	SAME	1.000	calls=	feat=
+00451960	0042c200	tokens	70	148	DIFF	0.248	calls:3>5	k0.009999999776482582:0>1 mul:0>2
+004533a0	0057492c	callsa1	27	32	DIFF	0.203	calls:0>2	t0x7fffffff:0>1 t0xffffffff:1>0
+004533e0	0042b620	callsa0	14	34	DIFF	0.417	calls=	k2.347547673135579e-39:0>1
+00453670	0042aea0	tokens	139	183	DIFF	0.497	calls:3>7	k2.347508436778578e-39:0>2 k2.347547673135579e-39:0>2 k2.3476541718188677e-39:0>2 k3.643120970924017e-39:1>0 k3.6432162592195914e-39:1>0 k3.643244285188878e-39:1>0 k3.643266705964307e-39:1>0 k3.643283521545879e-39:1>0 t0x60000000:1>2 t0x80000000:2>4 t0x8000000:1>2
+004544e0	00406800	callsb00	15	7	DIFF	0.091	calls=	feat=
+00454d90	00433800	tokenseq	19	19	DIFF	0.895	calls=	feat=
+004559a0	004354f0	callsa0	2	2	SAME	1.000	calls=	feat=
+00455c30	00435160	strict	14	14	SAME	1.000	calls=	feat=
+00455c80	004351d0	order0	120	129	DIFF	0.225	calls:8>8	t0x61a80:1>0 t0xffffffff:1>0
+00456630	00435370	callsa0	66	126	DIFF	0.208	calls:0>8	t0xffffffff:1>0
+00456f90	00430850	callsa1	4	4	SAME	1.000	calls=	feat=
+0045c180	00516790	strict	12	12	SAME	1.000	calls=	feat=
+0045ed30	004259e0	tokenseq	77	78	DIFF	0.955	calls=	feat=
+0045faa0	004223f0	callsa0	9	9	DIFF	0.889	calls=	feat=
+0045fac0	00422460	strict	27	27	SAME	1.000	calls=	feat=
+0045fb30	004224d0	strict	22	22	SAME	1.000	calls=	feat=
+0045fbc0	00422660	order0	178	275	DIFF	0.274	calls:12>31	t0xc377c572:2>1
+0045ff50	00422a00	order0	134	229	DIFF	0.314	calls:10>24	feat=
+00460470	00422d00	order0	252	257	DIFF	0.432	calls:29>33	t0x10000:1>0 t0xc377c572:2>1 t0xffffffff:2>1
+004607c0	00423520	order0	12	12	SAME-code-calls-differ	1.000	calls:1>1	feat=
+004607e0	00423540	order0	12	12	SAME	1.000	calls=	feat=
+00460800	00423560	strict	6	6	SAME	1.000	calls=	feat=
+00460820	004235a0	strict	7	7	SAME	1.000	calls=	feat=
+00460b80	00423090	callsa0	45	24	DIFF	0.377	calls:2>1	feat=
+00460ca0	00423130	order0	72	143	DIFF	0.326	calls:8>16	feat=
+00460d90	00423390	order0	86	86	DIFF	0.442	calls:8>12	feat=
+004616b0	004234d0	callsa1	11	11	SAME-code-calls-differ	1.000	calls:2>2	feat=
+004616d0	004234f0	callsa1	11	11	SAME-code-calls-differ	1.000	calls:2>2	feat=
+004616f0	00423580	strict	9	9	SAME-code-calls-differ	1.000	calls:2>2	feat=
+00461970	00423360	strict	13	13	SAME-code-calls-differ	1.000	calls:2>2	feat=
+00461a50	00425f50	callsb10	29	37	DIFF	0.545	calls:1>2	t0xffffffff:1>0
+00461bf0	00426050	order0	61	80	DIFF	0.709	calls:3>5	feat=
+00461ed0	00426860	callsa0	39	55	DIFF	0.340	calls:0>2	feat=
+00461f30	00426790	callsa0	42	74	DIFF	0.310	calls:0>4	feat=
+00461fe0	00427f10	callsa0	6	6	DIFF	0.833	calls=	feat=
+00462000	00427f30	callsa0	36	36	DIFF	0.889	calls=	feat=
+00462740	00401e20	callsb02	49	44	DIFF	0.022	calls:1>0	cmp:0>6
+004627c0	00426a00	callsa0	140	234	DIFF	0.374	calls:7>12	t0x00413eb0:0>1 t0x00472e60:1>0 t0x8114f90:1>0
+00462b10	00427e90	order0	15	15	DIFF	0.933	calls=	feat=
+00462b70	00427ef0	loose	9	9	LOOSE	1.000	calls=	feat=
+00463370	00427f80	order0	70	78	DIFF	0.243	calls:7>5	feat=
+004637c0	004287d0	callsa0	9	9	DIFF	0.889	calls=	feat=
+004637e0	004287f0	callsa0	20	20	DIFF	0.950	calls=	feat=
+004685d0	0049a460	strict	11	11	SAME	1.000	calls=	feat=
+00469350	004aab30	callsa0	33	71	DIFF	0.385	calls:1>0	add:0>12 mul:0>16
+004693e0	004aa9f0	callsa0	25	33	DIFF	0.793	calls:3>3	t0x3f800000:0>1
+00469430	004aaad0	tokens	37	37	DIFF	0.919	calls=	feat=
+0046c590	004713a0	callsa0	19	19	DIFF	0.895	calls:2>2	feat=
+0046cb10	00408770	callsa1	10	10	DIFF	0.700	calls=	feat=
+0046cb40	00408750	callsb10	10	10	DIFF	0.700	calls=	feat=
+0046cb70	00408790	callsa0	17	18	DIFF	0.743	calls=	feat=
+0046cbb0	004087d0	callsa0	17	18	DIFF	0.743	calls=	feat=
+0046cbf0	00408810	callsa0	19	20	DIFF	0.564	calls=	feat=
+0046cc30	00408850	callsa0	6	7	DIFF	0.769	calls=	feat=
+0046cf00	00408870	order0	21	22	DIFF	0.605	calls=	t0x4c4b40:0>1 t0x500000:1>2 t0xa0000:1>0
+0046d1c0	00408b30	order0	29	28	DIFF	0.912	calls=	feat=
+0046d250	00408bf0	callsb10	3	3	SAME	1.000	calls=	feat=
+0046d450	00408cd0	order0	1542	2259	DIFF	0.326	calls:130>270	FCHS:1>0 cmp:2>5 k9.999999974752427e-7:1>0 t0xffffffff:22>26
+0046f060	0040b0e0	order0	19	18	DIFF	0.270	calls:1>1	feat=
+0046f690	0040bf30	callsb01	59	65	DIFF	0.613	calls=	feat=
+0046f7e0	0040bea0	callsb00	11	14	DIFF	0.640	calls=	feat=
+0046f800	0040bed0	strict	6	6	SAME	1.000	calls=	feat=
+0046f810	0040bf10	callsa0	16	9	DIFF	0.480	calls=	feat=
+0046f840	0040bee0	callsa0	7	16	DIFF	0.435	calls=	feat=
+0046f850	0040c030	strict	11	11	SAME	1.000	calls=	feat=
+0046f8a0	0040c070	order0	47	49	DIFF	0.771	calls=	feat=
+0046f960	0040c590	order0	33	34	DIFF	0.119	calls:2>1	t0xfffffffe:0>1
+00470130	0040e940	tokens	481	789	DIFF	0.318	calls:47>84	add:0>2 cmp:6>8 k0.009999999776482582:3>7 sub:0>2 t0xffffffff:5>4
+004706f0	0040f3b0	order0	369	372	DIFF	0.283	calls:35>52	t0xffffffff:3>2
+00470c60	0040c0f0	callsb02	225	220	DIFF	0.319	calls:13>13	feat=
+004712b0	0040d0b0	order0	352	507	DIFF	0.433	calls:32>60	feat=
+00471860	0040fd60	order0	215	405	DIFF	0.248	calls:21>43	t0x70cb0238:0>1
+00471b00	0040d850	callsb00	98	183	DIFF	0.456	calls:7>12	k5.958541074168021e-39:0>1 k6.531951004471272e-39:1>0
+00472240	00410260	order0	131	331	DIFF	0.403	calls:15>51	feat=
+004728d0	00410970	strict	7	7	SAME	1.000	calls=	feat=
+00472980	00410990	order0	34	38	DIFF	0.139	calls:1>1	t0x57525413:1>0 t0xada4e74:1>0 t0xffffffff:0>1
+004729e0	00411c50	order0	54	55	DIFF	0.881	calls=	feat=
+00472a70	00412540	order0	24	26	DIFF	0.680	calls=	feat=
+00472ab0	00412900	order0	60	63	DIFF	0.927	calls:3>3	feat=
+00472c90	004129a0	order0	62	63	DIFF	0.208	calls:3>3	feat=
+00472dc0	00413560	strict	9	9	SAME	1.000	calls=	feat=
+00473420	00413750	callsb11	37	36	DIFF	0.740	calls:4>3	feat=
+00473be0	004115a0	callsb10	39	48	DIFF	0.368	calls:1>2	t0xffffffef:0>1
+00473c60	00411890	order0	158	187	DIFF	0.325	calls:21>21	feat=
+004748e0	00412580	order0	169	259	DIFF	0.276	calls:12>34	feat=
+004750b0	00412b90	callsb10	136	245	DIFF	0.341	calls:15>23	t0xffffffef:0>2 t0xffffffff:0>2
+00475420	004137e0	callsb10	177	309	DIFF	0.527	calls:21>53	t0xffffffff:2>3
+00475790	00413090	callsa0	126	266	DIFF	0.342	calls:11>37	t0xffffffff:1>2
+004758f0	00413420	strict	15	15	SAME	1.000	calls=	feat=
+00475920	00413450	order0	70	63	DIFF	0.511	calls:5>5	feat=
+00475bd0	00413580	order0	132	135	DIFF	0.270	calls:12>12	feat=
+00476040	00413c00	order0	24	24	DIFF	0.208	calls:2>2	feat=
+00476090	00414100	order0	107	111	DIFF	0.266	calls:13>12	t0x1b4e81b5:0>2 t0xffffffff:2>0
+00476210	00414360	strict	16	16	SAME	1.000	calls=	feat=
+00476340	00414530	strict	11	11	SAME	1.000	calls=	feat=
+00476410	00415710	callsa0	5	4	DIFF	0.444	calls=	feat=
+004764b0	00417ea0	callsa1	93	77	DIFF	0.576	calls=	ild:2>0
+004765f0	004712e0	callsa0	15	12	DIFF	0.370	calls:2>1	feat=
+00476630	004180b0	callsa0	27	30	DIFF	0.772	calls:2>3	feat=
+004766d0	00418100	callsa0	27	44	DIFF	0.592	calls:2>3	ild:0>1
+00476720	00418370	order0	30	30	DIFF	0.900	calls:3>3	feat=
+00476770	00418460	order0	31	30	DIFF	0.721	calls:2>2	feat=
+004767c0	00418cf0	callsa0	27	27	DIFF	0.815	calls:2>2	feat=
+00476860	00418410	callsa0	27	30	DIFF	0.772	calls:2>3	feat=
+00476950	004184b0	callsa0	73	70	DIFF	0.825	calls:4>4	feat=
+00476a00	00418560	order0	15	15	DIFF	0.933	calls=	feat=
+00476a90	004186a0	order0	42	48	DIFF	0.733	calls=	feat=
+00476b40	00418740	callsa0	40	46	DIFF	0.744	calls=	feat=
+00476cb0	00418980	callsa0	27	27	DIFF	0.889	calls:2>2	feat=
+00476d00	004189d0	order0	30	30	DIFF	0.933	calls:3>3	feat=
+00476d50	00418a20	callsa0	27	44	DIFF	0.592	calls:2>3	ild:0>1
+00476da0	00418d40	order0	30	30	DIFF	0.900	calls:3>3	feat=
+00476df0	00418c60	callsb00	42	45	DIFF	0.667	calls:2>3	feat=
+00476ec0	00418d90	callsa0	6	6	SAME	1.000	calls=	feat=
+00476fb0	004181f0	callsa0	33	33	DIFF	0.848	calls:2>2	feat=
+00477090	004159e0	callsb00	57	53	DIFF	0.400	calls:6>6	feat=
+004772a0	00414560	callsa1	98	199	DIFF	0.323	calls:9>18	t0x004085e0:0>1
+004773e0	00414800	order0	225	411	DIFF	0.409	calls:16>61	feat=
+004776b0	00415b20	callsa0	66	66	DIFF	0.439	calls:6>6	feat=
+00477790	00415bf0	order0	71	71	DIFF	0.437	calls:6>7	feat=
+00477860	00415cd0	callsa1	69	69	DIFF	0.464	calls:6>6	feat=
+00477920	00416100	callsb00	73	158	DIFF	0.407	calls:4>12	feat=
+004779d0	004162f0	callsa0	54	116	DIFF	0.529	calls:6>16	feat=
+00477a90	00416490	order0	13	13	DIFF	0.923	calls=	feat=
+00477ac0	004164c0	callsa0	54	116	DIFF	0.529	calls:6>16	feat=
+00477b80	00416660	callsa0	48	112	DIFF	0.463	calls:5>15	feat=
+00477c30	00416800	order0	13	13	DIFF	0.923	calls=	feat=
+00477c60	00416830	callsa0	48	112	DIFF	0.463	calls:5>15	feat=
+00477d10	004169d0	order0	13	13	DIFF	0.923	calls=	feat=
+00477d40	00416a00	callsa0	48	112	DIFF	0.463	calls:5>15	feat=
+00477df0	00416ba0	order0	13	13	DIFF	0.923	calls=	feat=
+00477e20	00416bd0	order0	82	208	DIFF	0.372	calls:9>29	feat=
+00477fc0	00416ec0	order0	79	205	DIFF	0.366	calls:9>29	feat=
+004780d0	00417500	order0	48	112	DIFF	0.463	calls:5>15	feat=
+00478180	004176a0	order0	13	13	DIFF	0.923	calls=	feat=
+004781b0	004179d0	callsa1	48	112	DIFF	0.463	calls:5>15	feat=
+00478260	00417b70	order0	13	13	DIFF	0.923	calls=	feat=
+00478290	00417ba0	order0	75	139	DIFF	0.383	calls:8>20	feat=
+00478390	00417d80	strict	11	11	SAME	1.000	calls=	feat=
+004783c0	00417db0	callsb01	36	37	DIFF	0.658	calls=	feat=
+00478480	00415810	callsa1	58	121	DIFF	0.503	calls:6>16	feat=
+00478540	004159c0	strict	6	6	SAME	1.000	calls=	feat=
+00478560	00415da0	order0	77	74	DIFF	0.437	calls:8>7	t0xffffffff:1>0
+00478670	00415f20	order0	83	139	DIFF	0.351	calls:10>18	feat=
+00478b00	004171e0	callsa0	105	205	DIFF	0.335	calls:14>30	t0xffffffff:1>2
+00478cf0	00419130	callsa1	40	51	DIFF	0.396	calls=	feat=
+00478f00	004196d0	order0	17	71	DIFF	0.364	calls:1>1	feat=
+00479020	0052ff20	callsb01	12	8	DIFF	0.300	calls:1>2	feat=
+00479840	0041ab10	tokens	77	79	DIFF	0.667	calls:6>6	feat=
+0047a0c0	0041ad10	order0	273	428	DIFF	0.588	calls:44>68	t0xffffff3f:1>0 t0xffffffff:2>3
+0047a440	0041b570	order0	392	611	DIFF	0.395	calls:41>85	t0xffffffff:4>6
+0047a910	0041c3b0	order0	224	183	DIFF	0.447	calls:21>21	t0xffffffff:2>1
+0047ac00	0041c710	callsb00	6	4	DIFF	0.400	calls=	feat=
+0047af40	0042c3c0	tokenseq	46	80	DIFF	0.079	calls:0>3	FABS:0>2 cmp:1>0 k0.009999999776482582:0>2 mul:0>4
+0047b1b0	004368d0	tokenseq	19	13	DIFF	0.750	calls=	feat=
+0047b2a0	00436940	callsa0	10	4	DIFF	0.429	calls=	feat=
+0047b5d0	00437400	order0	32	28	DIFF	0.700	calls:3>3	t0xd7bb618d:1>0
+0047b760	004374b0	order0	27	54	DIFF	0.395	calls:1>0	feat=
+0047b8e0	00437910	order0	90	112	DIFF	0.465	calls:4>10	FCHS:0>1 add:4>0 cmp:1>2 k2000:0>3 k360:1>0 k60:2>4 mul:12>10 sub:8>10
+0047ba00	00437a80	callsa0	40	43	DIFF	0.386	calls:1>1	feat=
+0047c7c0	004364c0	callsb00	3	3	SAME	1.000	calls=	feat=
+0047cc10	00435c50	callsa0	32	73	DIFF	0.362	calls:3>8	feat=
+0047dc40	00479570	tokens	59	58	DIFF	0.581	calls:6>4	feat=
+00485a00	0045df70	callsb00	2	2	SAME	1.000	calls=	feat=
+00485a50	0045df30	strict	9	9	SAME	1.000	calls=	feat=
+00485aa0	0045de90	callsb00	31	24	DIFF	0.582	calls:2>1	FPTAN:3>1 add:0>1 div:2>1 k0.0055555556900799274:0>1 k0.008726646192371845:2>0 k0.01745329238474369:1>0 k114.591552734375:1>0 k180:0>1 k3.1415927410125732:0>2 mul:6>5
+00485cf0	0045e0b0	tokenseq	55	52	DIFF	0.860	calls:3>3	feat=
+00487570	0045b620	loose	9	9	LOOSE	1.000	calls=	feat=
+00487b00	0045f6c0	tokens	76	77	DIFF	0.771	calls:6>6	feat=
+00488db0	0045f8f0	order0	83	118	DIFF	0.318	calls:10>13	t0x4b833e64:1>0 t0xc4e78e22:0>1 t0xd7260fd:1>0 t0xd81c03b0:1>0
+00488ea0	0045fc20	callsa0	22	20	DIFF	0.905	calls=	feat=
+00488f00	0045fc70	order0	25	24	DIFF	0.408	calls:4>4	t0xfe54486d:1>0
+00489050	00460320	tokenseq	31	30	DIFF	0.918	calls:3>3	feat=
+004890b0	00460380	order0	12	12	DIFF	0.917	calls=	feat=
+004891f0	0045fa50	callsb00	109	128	DIFF	0.397	calls:16>18	t0x63962b:1>0 t0x6e94f918:2>0 t0x949bc47b:2>0 t0x97dbdde6:2>0 t0xe4f130f4:2>0
+00489400	0045fed0	order0	67	155	DIFF	0.360	calls:9>21	feat=
+004894d0	004603b0	order0	153	181	DIFF	0.683	calls:18>19	t0x10a225d6:1>0 t0x4bb2084e:1>3 t0xb6f08f39:5>4
+004897d0	004605f0	strict	11	11	SAME	1.000	calls=	feat=
+0048a260	00479e70	strict	33	33	SAME	1.000	calls=	feat=
+0048c0d0	004621e0	strict	7	7	SAME	1.000	calls=	feat=
+0048c510	00461690	callsa0	28	18	DIFF	0.522	calls=	feat=
+0048c560	004619e0	order0	56	59	DIFF	0.313	calls:7>7	t0x00413eb0:0>1 t0x00472e60:1>0
+0048ca80	00462170	callsb00	37	23	DIFF	0.567	calls=	t0xffffffff:1>0
+0048cfd0	00462a60	order0	15	15	DIFF	0.400	calls:2>2	feat=
+0048d020	00462d40	callsb00	4	4	SAME	1.000	calls=	feat=
+0048d040	00462e00	strict	7	7	SAME	1.000	calls=	feat=
+0048d180	00463060	strict	7	7	SAME	1.000	calls=	feat=
+0048d1d0	004630e0	strict	6	6	SAME	1.000	calls=	feat=
+0048d6a0	00463650	strict	6	6	SAME	1.000	calls=	feat=
+0048dd80	00463dc0	callsb00	25	23	DIFF	0.792	calls=	feat=
+0048de10	00463e30	callsa0	8	8	SAME	1.000	calls=	feat=
+0048dec0	00463ec0	callsb00	2	2	SAME	1.000	calls=	feat=
+0048ded0	00463ed0	callsa0	2	2	SAME	1.000	calls=	feat=
+0048def0	00463ef0	callsa0	2	2	SAME	1.000	calls=	feat=
+0048df10	00408150	callsa0	3	3	SAME	1.000	calls=	feat=
+0048e900	004643a0	strict	8	8	SAME	1.000	calls=	feat=
+0048e950	004643d0	strict	10	10	SAME	1.000	calls=	feat=
+00490d20	00465190	strict	10	10	SAME	1.000	calls=	feat=
+004913d0	004655d0	order0	138	164	DIFF	0.695	calls:6>7	add:5>7 cmp:2>3 div:0>1 mul:11>17 sqrt:0>1 t0x005bfa8c:1>0
+00492150	00465800	tokens	138	231	DIFF	0.439	calls:17>22	feat=
+0049ac60	004b34f0	tokenseq	85	54	DIFF	0.158	calls:5>1	feat=
+0049ca10	0046db60	strict	6	6	SAME	1.000	calls=	feat=
+0049cb00	0046c0c0	callsa1	24	35	DIFF	0.644	calls:0>1	feat=
+0049d390	0046c210	order0	84	161	DIFF	0.180	calls:7>11	t0xffffffff:3>2
+0049d590	0046c750	order0	153	184	DIFF	0.267	calls:15>15	t0x004621c0:0>1 t0xba1e4254:1>0 t0xfffffff0:0>1
+0049dd10	0046ca50	order0	67	229	DIFF	0.176	calls:7>17	feat=
+0049dde0	0046d0b0	order0	119	85	DIFF	0.235	calls:9>6	feat=
+0049df30	0046d1d0	order0	23	26	DIFF	0.204	calls:2>2	feat=
+0049e200	0046d8c0	order0	96	107	DIFF	0.227	calls:4>6	feat=
+0049e690	0046dfc0	strict	6	6	SAME	1.000	calls=	feat=
+0049e6c0	0046e120	order0	23	23	DIFF	0.870	calls=	feat=
+0049e760	0046e160	tokenseq	41	40	DIFF	0.889	calls=	feat=
+0049e8a0	0046e310	strict	6	6	SAME	1.000	calls=	feat=
+0049e980	0046df50	strict	17	17	SAME	1.000	calls=	feat=
+0049ea30	0046e230	order0	17	17	DIFF	0.941	calls=	feat=
+0049ea60	0046e260	strict	18	18	SAME	1.000	calls=	feat=
+0049eaa0	0046e2d0	strict	15	15	SAME	1.000	calls=	feat=
+0049ead0	0046e330	order0	83	67	DIFF	0.787	calls:5>4	t0xffffffbf:2>1
+0049ebc0	0046e4f0	order0	19	19	DIFF	0.947	calls=	feat=
+0049ec30	0046e550	strict	7	7	SAME	1.000	calls=	feat=
+0049f3c0	00463e10	callsb00	2	2	SAME	1.000	calls=	feat=
+0049f3d0	0046efb0	callsb00	2	2	SAME	1.000	calls=	feat=
+004a0760	00470260	strict	11	11	SAME	1.000	calls=	feat=
+004a0790	00470330	callsa0	2	2	SAME	1.000	calls=	feat=
+004a0950	00470010	strict	10	10	SAME	1.000	calls=	feat=
+004a0970	00470030	order0	24	24	DIFF	0.958	calls=	feat=
+004a09e0	00470130	order0	89	88	DIFF	0.938	calls=	feat=
+004a0ad0	00470280	order0	54	53	DIFF	0.860	calls:3>3	feat=
+004a0b70	00470360	order0	55	59	DIFF	0.789	calls=	k0.0055555556900799274:0>2 k0.008726646192371845:2>0 k0.5:0>2 k3.1415927410125732:0>2 mul:2>6
+004a0c20	00470440	tokens	57	150	DIFF	0.464	calls:7>13	k0.5:0>1 k2.802596928649634e-45:0>1 k4.203895392974451e-45:0>1 kNaN:0>1 mul:0>1
+004a0d20	00470870	strict	11	11	SAME	1.000	calls=	feat=
+004a0d70	004708c0	callsa0	23	25	DIFF	0.875	calls=	t0xfffffffe:1>0
+004a0db0	00470770	callsa0	60	61	DIFF	0.744	calls=	feat=
+004a1620	004709e0	strict	23	23	SAME	1.000	calls=	feat=
+004a1750	00444cb0	strict	8	8	SAME	1.000	calls=	feat=
+004a2bb0	00478660	tokens	43	39	DIFF	0.780	calls=	feat=
+004a2ce0	004788e0	tokens	27	27	DIFF	0.889	calls=	feat=
+004a2d80	004789a0	tokens	63	71	DIFF	0.358	calls:0>2	feat=
+004a7850	00459eb0	tokens	140	128	DIFF	0.567	calls:14>12	t0xffffffff:4>3
+004a8610	00471950	callsb01	7	7	DIFF	0.857	calls=	feat=
+004a8630	00471d70	order0	23	25	DIFF	0.667	calls=	feat=
+004a8680	00471de0	strict	10	10	SAME	1.000	calls=	feat=
+004a87c0	00471910	callsb00	7	7	DIFF	0.286	calls=	feat=
+004a8bb0	0047c480	tokenseq	40	28	DIFF	0.294	calls:4>3	feat=
+004a8dc0	00473770	tokens	64	63	DIFF	0.929	calls=	feat=
+004a8e90	00473840	order0	42	41	DIFF	0.940	calls=	feat=
+004a8f60	00473b50	strict	18	18	SAME	1.000	calls=	feat=
+004a8f90	00471550	tokens	108	140	DIFF	0.363	calls:7>11	feat=
+004a9100	00471970	order0	55	55	DIFF	0.745	calls=	feat=
+004a92d0	00471a60	order0	43	43	DIFF	0.721	calls=	t0xffffdfff:1>0
+004a9390	00471b10	order0	58	60	DIFF	0.712	calls=	feat=
+004a94a0	00471c30	order0	72	70	DIFF	0.746	calls=	feat=
+004a9600	00472010	order0	51	71	DIFF	0.574	calls:4>6	feat=
+004a96b0	004720f0	order0	304	314	DIFF	0.443	calls:38>32	cmp:0>6 k0.01745329238474369:1>0 mul:1>0 t0x00413eb0:0>1 t0x10000000:1>0 t0x1000000:1>0 t0x1cc71dff:1>0 t0x1d944426:1>0 t0x1f2c6e1d:1>0 t0x2000000:1>0 t0x200000:1>0 t0x34a68574:1>0 t0x3f6bcdba:1>0 t0x3f800000:1>2 t0x4000000:1>0 t0x4b491900:1>0 t0x57710f31:1>0 t0x5ac86d1c:1>0 t0x5b6634d4:1>0 t0x5cdecf29:1>0 t0x7f261953:2>0 t0x800000:1>0 t0x80000:0>1 t0x8b60022f:1>0 t0x9494a525:1>0 t0x9d5923d8:1>0 t0xa0c7507f:1>0 t0xa2a5defe:1>0 t0xb60d1f35:1>0 t0xc2719fb0:1>0 t0xd5614a50:1>0 t0xe5d6fe3e:1>0 t0xed344e1b:1>0 t0xfbffffff:1>0 t0xfdffffff:1>0 t0xff85d4d7:1>0 t0xffbfffff:1>0
+004a9aa0	00472500	order0	210	225	DIFF	0.474	calls:17>14	add:1>2 cmp:3>4 k0.0010000000474974513:1>0 k0.01745329238474369:1>0 k0.5:0>2 mul:2>7 sub:0>2 t0x13b9da7b:2>0 t0x2f1fc695:1>0 t0x3f6bcdba:1>0 t0x5d8bb535:1>0 t0x906b67ba:1>0 t0x98549ba4:1>0 t0xe1f4711f:1>0 t0xed344e1b:1>0 t0xff8df26b:1>0 t0xfff9fcff:0>1 t0xfffffcff:1>0
+004a9d30	004729e0	order0	368	425	DIFF	0.456	calls:13>15	FCOS:1>0 FSIN:1>0 add:23>15 ild:6>1 k0.5:2>4 k4294967296:2>0 mul:35>27 sub:16>15 t0x36b2ee74:1>0 t0x3f800000:1>0 t0x800000:1>0 t0xbf800000:1>0 t0xffffefff:1>0 t0xfffff7ff:1>0 t0xfffffbff:1>0 t0xffffffff:0>1
+004aa8e0	00473190	order0	206	265	DIFF	0.301	calls:21>50	add:1>2 t0x10000000:1>0 t0xffffffff:2>3
+004aab30	00473570	order0	73	79	DIFF	0.421	calls:7>7	add:0>1 t0xdeadbeef:1>0
+004aac20	004738a0	strict	23	23	SAME	1.000	calls=	feat=
+004aad90	004748f0	order0	38	56	DIFF	0.340	calls:5>4	t0x56a1eae3:1>0
+004aae20	00474a50	order0	56	55	DIFF	0.450	calls:4>3	feat=
+004aaee0	004752d0	order0	62	36	DIFF	0.367	calls:3>3	feat=
+004aaff0	00475360	order0	106	116	DIFF	0.658	calls:8>10	feat=
+004ab130	00475620	callsb10	87	103	DIFF	0.674	calls:6>8	t0x00413eb0:0>1 t0x9494a525:1>0
+004ab330	00475870	callsb01	128	126	DIFF	0.929	calls=	feat=
+004abbe0	004747d0	callsb00	92	91	DIFF	0.940	calls=	feat=
+004ac120	00475010	order0	245	219	DIFF	0.392	calls:24>29	t0xdd4cabd6:1>0 t0xffffffff:5>4
+004ac400	004754d0	order0	126	115	DIFF	0.772	calls:11>11	t0xffffffef:0>1
+004acb70	00473f50	callsb10	375	496	DIFF	0.602	calls:44>61	t0x118f6383:1>0 t0x42d6dd1e:1>0 t0x6e9c34f7:2>0 t0x9d5923d8:1>0
+004ad100	00475a00	order0	75	79	DIFF	0.338	calls:7>4	feat=
+004ad1e0	004749b0	callsb10	37	40	DIFF	0.442	calls:2>3	feat=
+004ad240	00475b00	order0	53	53	DIFF	0.811	calls:5>5	t0x40c698af:2>0 t0x7321a8d6:1>0
+004ad300	00475bc0	order0	47	48	DIFF	0.400	calls:4>5	t0x40c698af:1>0
+004ad370	00475c40	order0	116	115	DIFF	0.857	calls:11>11	t0x40c698af:1>0 t0x7031f10c:1>0 t0x86068bd9:1>0 t0xe6cf88c4:1>0
+004ad4c0	00475d90	order0	35	41	DIFF	0.737	calls=	t0x40c698af:1>0
+004ad540	00475e20	order0	33	33	DIFF	0.879	calls=	t0x40c698af:1>0
+004ad5c0	00475ea0	order0	39	39	DIFF	0.872	calls:4>4	t0x40c698af:1>0 t0xd443a2bc:1>0
+004ad710	00475f30	order0	74	68	DIFF	0.352	calls:8>9	t0x00413eb0:0>1 t0x27e7a420:1>0 t0x40c698af:1>0 t0x40d92263:1>0 t0x5200dfb6:1>0 t0xb8c08f55:1>0 t0xffffffff:2>1
+004ad800	004760c0	order0	56	55	DIFF	0.468	calls:5>6	mul:0>2 t0x40c698af:1>0 t0x40d92263:1>0 t0x5200dfb6:1>0 t0xffffffff:3>1
+004ad8d0	00476180	order0	56	45	DIFF	0.455	calls:5>4	t0x40c698af:1>0 t0x40d92263:1>0 t0x5200dfb6:1>0 t0x61414d56:1>0
+004ad9c0	00476290	order0	50	45	DIFF	0.589	calls:6>4	t0x40c698af:1>0 t0x40d92263:1>0 t0x5200dfb6:1>0 t0xfe82614d:1>0
+004ada80	004763f0	order0	41	41	DIFF	0.780	calls:4>4	t0x40c698af:1>0 t0x62a4596:1>0
+004adb20	00476490	order0	80	77	DIFF	0.841	calls:7>7	t0x40c698af:1>0
+004adc10	00476690	order0	31	35	DIFF	0.545	calls:2>3	t0x00413eb0:0>1 t0x40c698af:1>0
+004ae050	00476720	tokens	43	43	DIFF	0.977	calls=	feat=
+004ae110	00476830	order0	22	22	DIFF	0.955	calls:2>2	feat=
+004ae170	00477320	strict	9	9	SAME	1.000	calls=	feat=
+004ae1c0	00477400	strict	9	9	SAME	1.000	calls=	feat=
+004ae450	00477250	callsb00	58	58	DIFF	0.966	calls=	feat=
+004ae960	00476de0	tokens	311	331	DIFF	0.729	calls:17>19	feat=
+004b0620	0047ae00	callsa0	91	138	DIFF	0.358	calls:15>20	feat=
+004b0810	0047b110	tokens	36	34	DIFF	0.886	calls=	feat=
+004b0920	00479f40	tokenseq	41	41	DIFF	0.878	calls=	feat=
+004b2060	0045a980	callsb11	42	27	DIFF	0.609	calls:6>2	t0x00461ea0:0>1 t0x43e00000:1>0 t0x44200000:1>0 t0xa13adbb7:1>0 t0xb12b510a:0>1 t0xbf800000:2>0
+004b2320	004478e0	callsb10	2	2	DIFF	0.500	calls=	feat=
+004b2990	00447410	strict	12	12	SAME-code-calls-differ	1.000	calls:2>2	feat=
+004b29c0	004474a0	order0	24	24	LOOSE-calls-differ	1.000	calls:2>2	feat=
+004b2b60	00447500	order0	65	51	DIFF	0.483	calls:8>5	t0x00413eb0:0>1 t0xffffffff:2>1
+004b3990	004475a0	order0	36	39	DIFF	0.800	calls:4>4	feat=
+004b3a20	004477e0	order0	54	55	DIFF	0.275	calls:6>7	add:0>3 t0x00472e60:1>0 t0xffffffff:1>0
+004b3ad0	00447960	order0	68	70	DIFF	0.217	calls:9>2	k2.3482090860107403e-39:0>1 t0x00472e60:1>0
+004b3bb0	00447be0	order0	8	8	DIFF	0.875	calls=	feat=
+004b3cd0	00447d60	strict	9	9	SAME	1.000	calls=	feat=
+004b3d80	004569a0	strict	11	11	SAME	1.000	calls=	feat=
+004b4460	00448180	tokens	33	37	DIFF	0.829	calls:2>2	feat=
+004b6850	0044a240	callsa0	4	4	SAME	1.000	calls=	feat=
+004b6860	0044a330	order0	28	28	DIFF	0.464	calls=	feat=
+004b68e0	0044a3b0	callsa0	6	5	DIFF	0.545	calls=	feat=
+004b6920	00456be0	strict	8	8	SAME	1.000	calls=	feat=
+004b7400	0044acf0	tokenseq	17	20	DIFF	0.757	calls:1>2	k0.6000000238418579:1>0 k1.5:0>1 k1000:0>1 k2.3487415794271837e-39:0>1 k3.6429023683635826e-39:1>0 mul:1>2
+004cb8e0	00457220	strict	12	12	SAME	1.000	calls=	feat=
+004cc630	00467cd0	tokenseq	417	414	DIFF	0.135	calls:9>25	FCHS:0>2 FSIN:1>5 add:9>11 cmp:0>7 div:5>2 ild:12>0 k0.00390625:1>0 k0.003921568859368563:1>0 k0.0078125:2>0 k0.5:0>2 k128:3>0 k2:0>1 k3.1415927410125732:0>2 k6.2831854820251465:1>0 k64:2>0 k9.999999974752427e-7:0>2 mul:14>17 sub:7>6
+004cfa80	00438bd0	callsa0	30	60	DIFF	0.378	calls:2>6	feat=
+004d23e0	00520cf0	tokens	77	228	DIFF	0.184	calls:8>10	add:0>2 ild:0>3 k0.5:0>2 k120:0>4 k48:0>1 mul:0>5
+004da190	00442b40	tokens	414	108	DIFF	0.203	calls=	cmp:5>1 k-0.00009999999747378752:5>1 mul:10>2 sub:25>5
+004db100	00441bf0	tokens	72	79	DIFF	0.728	calls:3>4	feat=
+004f0b10	00447440	strict	24	24	SAME-code-calls-differ	1.000	calls:2>2	feat=
+004fe490	004babf0	tokens	56	100	DIFF	0.346	calls:1>8	feat=
+004fe530	004bad10	order0	99	162	DIFF	0.421	calls:2>11	add:6>4 cmp:1>2 div:0>1 sqrt:1>2 t0x12fcbde2:0>1 t0x142deae2:0>1 t0xfffff267:0>1
+004fe6a0	004bb200	tokens	46	128	DIFF	0.322	calls:4>5	add:0>2 cmp:1>5 div:0>2 k0.000009999999747378752:0>2 k60:0>1 mul:0>17 sqrt:0>2
+004fe730	004bb780	order0	77	91	DIFF	0.238	calls=	add:4>6 cmp:2>3 k-1:0>1 k0.000009999999747378752:0>1 k0.00009999999747378752:1>0 k60:1>0 mul:13>17 sqrt:1>2 sub:4>0 t0x3f800000:1>0
+004fe860	004bb890	tokens	109	126	DIFF	0.681	calls:5>6	cmp:1>5
+004fea50	004bbb10	tokenseq	105	149	DIFF	0.354	calls:6>8	cmp:2>7 div:0>1 mul:2>5 sqrt:0>1
+00504b40	004b8870	tokens	159	194	DIFF	0.357	calls:12>23	FCHS:1>0 add:0>1 cmp:3>4 div:0>1 mul:1>9 sqrt:0>1 sub:1>4 t0xffffffff:4>1
+00510f30	004aa430	callsb00	4	2	DIFF	0.333	calls=	feat=
+00510f40	004d8910	callsb00	4	2	DIFF	0.333	calls=	feat=
+0051ba70	0049fbf0	tokens	148	137	DIFF	0.772	calls:4>5	feat=
+0051be00	004aa6c0	callsa0	77	175	DIFF	0.452	calls:9>25	feat=
+0051bf00	004aa940	strict	13	13	SAME	1.000	calls=	feat=
+0051ec40	004d6930	tokens	43	38	DIFF	0.864	calls:1>1	feat=
+0051ee10	004b63e0	tokens	86	89	DIFF	0.697	calls:7>6	feat=
+005332d0	0048d490	callsa0	2	2	SAME	1.000	calls=	feat=
+00534340	00486870	tokens	43	65	DIFF	0.481	calls:7>12	feat=
+005343e0	00486940	tokens	23	34	DIFF	0.456	calls:3>5	feat=
+0053bdc0	004904b0	tokenseq	74	61	DIFF	0.637	calls:4>4	feat=
+0053d900	004832a0	callsa0	72	91	DIFF	0.442	calls:4>8	feat=
+0053e910	00489d80	strict	6	6	SAME	1.000	calls=	feat=
+00543010	004591e0	strict	20	20	SAME-code-calls-differ	1.000	calls:2>2	feat=
+00543140	00492c00	strict	6	6	SAME	1.000	calls=	feat=
+00543380	004916c0	strict	6	6	SAME	1.000	calls=	feat=
+005433b0	004916f0	strict	6	6	SAME	1.000	calls=	feat=
+005433d0	00491710	strict	19	19	SAME	1.000	calls=	feat=
+005434a0	00492bd0	strict	7	7	SAME	1.000	calls=	feat=
+005446c0	00492b80	tokenseq	19	22	DIFF	0.780	calls=	feat=
+0054a7b0	0041ac60	tokenseq	51	51	DIFF	0.314	calls:5>9	k3.643163009877947e-39:1>0 k3.6434152436015255e-39:1>0
+0054fe00	00502fe0	tokens	109	118	DIFF	0.881	calls:7>8	t0xfffffc18:2>3
+0054ffd0	004f9bd0	strict	6	6	SAME	1.000	calls=	feat=
+005501a0	004e3ea0	callsb00	8	8	DIFF	0.875	calls=	feat=
+005517c0	004e3f00	tokenseq	17	17	DIFF	0.941	calls=	feat=
+00551a90	004e4090	tokens	161	225	DIFF	0.585	calls:26>34	t0xffffffff:2>1
+00553130	004e5530	tokenseq	10	10	DIFF	0.900	calls=	feat=
+00553150	004e5550	order0	12	12	DIFF	0.833	calls:1>1	t0x35c8073:1>0
+00553170	004e5570	order0	10	10	DIFF	0.800	calls:1>1	t0x8d38a280:1>0
+00553190	004e5630	callsa0	10	10	DIFF	0.800	calls:1>1	t0x6dc3d6f1:1>0
+005535f0	004e54f0	tokenseq	24	24	DIFF	0.958	calls=	feat=
+00554a80	004e9f90	callsa1	26	26	DIFF	0.962	calls=	feat=
+00554c70	004e6780	tokenseq	37	39	DIFF	0.921	calls=	feat=
+00554d10	004e68c0	order0	73	72	DIFF	0.345	calls:7>7	t0x9d65d0e7:0>1 t0xb1d5a3e1:1>0
+00554f40	004e6a40	tokenseq	30	30	DIFF	0.867	calls=	feat=
+00555100	004e6c30	order0	155	174	DIFF	0.462	calls:19>19	t0x160b3220:1>0 t0x1d4c0:0>1 t0x2e0b1465:1>0 t0x38221df4:3>0 t0x4c938553:1>0 t0x681bc776:1>0 t0x906b67ba:2>0 t0x92c6e839:1>0 t0x9982e501:1>0 t0x9d65d0e7:1>0 t0xf0e712d2:0>1 t0xfb11cb01:1>0
+005552d0	004e6e40	order0	85	86	DIFF	0.655	calls:8>10	t0x191f66e9:1>0 t0x2e0b1465:1>0 t0xcd66c8ae:2>0
+005553c0	004e6f40	order0	132	125	DIFF	0.451	calls:10>8	t0x00413eb0:0>3 t0x00472e60:3>0 t0x205342:1>0 t0x205346:1>0 t0x3a54cc4b:1>0 t0x3d929b66:1>0 t0x8e6014f6:1>0 t0xd262802f:1>0 t0xffffffff:0>4
+00555590	004e7410	order0	24	22	DIFF	0.652	calls:3>3	t0x1c471c60:1>0
+005555e0	004e7460	order0	38	22	DIFF	0.467	calls:4>3	feat=
+00555710	004e75e0	order0	78	77	DIFF	0.813	calls:10>10	t0x24bf3ae4:1>0 t0x43686585:1>0 t0x50815d42:1>0 t0x78ffb85c:2>0 t0x9b49f28d:1>0 t0xb0c26927:1>0 t0xc07d8d60:1>0
+00555800	004e76d0	order0	104	136	DIFF	0.458	calls:11>13	add:2>0 mul:5>2 sub:5>6 t0x24bf3ae4:1>0 t0x644fc146:1>0 t0x78ffb85c:2>0 t0x8e18f3b3:1>0 t0x9b49f28d:1>0 t0xcb48c8e8:1>0
+00555930	004e8560	order0	28	26	DIFF	0.815	calls=	feat=
+00555a60	004e8a30	order0	71	77	DIFF	0.568	calls:11>11	t0x52e2851e:1>0 t0x79704516:1>0 t0x8e6014f6:1>0 t0xbc678826:2>1
+00555df0	004e9a10	callsa1	146	277	DIFF	0.331	calls:25>43	t0x20297d6f:1>0 t0x65ca5ffc:1>2 t0x67f6e334:1>0 t0x8e6014f6:1>0 t0x981d3ad0:1>0 t0xb394c01c:0>2 t0xb45fd352:1>0 t0xbc678826:2>0 t0xde569045:6>0 t0xe0f96410:0>1 t0xffffffff:0>1
+00556fe0	004e5c10	callsa0	202	241	DIFF	0.533	calls:24>33	t0x4ab5f14:1>0 t0x5b8ab877:1>0 t0x806fff30:1>0 t0x9e4bbef5:0>1 t0xbae9387b:1>0 t0xc6b4258f:1>0 t0xe0f96410:0>1 t0xffffffff:3>1
+00560ac0	004f3b50	strict	11	11	SAME	1.000	calls=	feat=
+00560bc0	004f3c50	strict	7	7	SAME	1.000	calls=	feat=
+00564f60	004fa650	strict	6	6	SAME	1.000	calls=	feat=
+00565000	004fa710	order0	139	99	DIFF	0.538	calls:19>13	t0x00413eb0:0>1 t0x3a8e4a31:1>0 t0xfffffff8:1>0 t0xffffffff:3>2
+00565790	004fb060	order0	173	179	DIFF	0.341	calls:27>27	t0x5b24faaa:1>0 t0x5b3fdccb:1>0 t0x5d32129c:0>2 t0x6c5ff266:0>1 t0x6ef8fda0:0>2 t0x884ef81b:1>0 t0xffffffff:3>0
+00565bb0	004fb290	tokenseq	17	21	DIFF	0.842	calls=	feat=
+00566520	00489730	callsb00	68	87	DIFF	0.219	calls:0>6	t0xffffffff:1>0
+0056e2b0	004fcd90	tokenseq	56	56	DIFF	0.964	calls=	feat=
+0056f090	00501100	order0	9	9	SAME	1.000	calls=	feat=
+0056f2e0	005013d0	callsa0	59	51	DIFF	0.782	calls:5>4	t0x648d8d2a:1>0 t0x8d958f01:1>0 t0xded8540a:1>0 t0xdf47b144:2>0
+0056f610	00501180	strict	14	14	SAME	1.000	calls=	feat=
+00576e80	00505520	callsa0	3	3	SAME	1.000	calls=	feat=
+00576e90	00505530	callsa0	3	3	SAME	1.000	calls=	feat=
+00579690	0049bfc0	strict	9	9	SAME	1.000	calls=	feat=
+0057b650	004af200	strict	22	22	SAME	1.000	calls=	feat=
+0057c500	0041cf60	strict	21	21	SAME	1.000	calls=	feat=
+0057eea0	004b2f30	strict	10	10	SAME	1.000	calls=	feat=
+00584110	004dc690	strict	6	6	SAME	1.000	calls=	feat=
+00584400	004dca80	strict	12	12	SAME	1.000	calls=	feat=
+00585ed0	004ddc30	order0	16	16	DIFF	0.875	calls:2>2	feat=
+00585f00	004decc0	order0	51	49	DIFF	0.820	calls:7>7	t0x3476cea8:1>0 t0x554c7d6f:1>0 t0x95388a60:1>0
+00585fb0	004ded70	order0	9	9	DIFF	0.889	calls=	feat=
+00585fd0	004ded90	loose	14	14	LOOSE	1.000	calls=	feat=
+00586810	004ddc60	callsa0	163	259	DIFF	0.445	calls:30>45	t0x00413eb0:0>2 t0x1d6f290c:1>0 t0x37f745a5:1>0 t0xa1dc81f9:1>0 t0xa7be964:1>0 t0xd544aa2d:2>0 t0xd82f8ac8:1>0 t0xddbee809:1>0 t0xe365363e:1>0 t0xffffffff:1>2
+00586d60	004ddbd0	strict	23	23	SAME	1.000	calls=	feat=
+0058afc0	0052f4d0	strict	13	13	SAME	1.000	calls=	feat=
+0058aff0	0052f650	strict	7	7	SAME	1.000	calls=	feat=
+0058b010	0052f670	strict	12	12	SAME	1.000	calls=	feat=
+0058c990	00526830	strict	10	10	SAME	1.000	calls=	feat=
+0058cb70	00526c40	strict	24	24	SAME	1.000	calls=	feat=
+005901b0	0051e6c0	strict	14	14	SAME	1.000	calls=	feat=
+005902b0	0052bf20	strict	11	11	SAME	1.000	calls=	feat=
+005902e0	00436780	callsb00	2	3	DIFF	0.400	calls=	feat=
+00590530	0052bb40	callsa2	54	54	DIFF	0.463	calls=	t0x3f800000:0>1
+005909c0	0051eb00	callsa1	76	81	DIFF	0.777	calls=	sub:3>2
+00590b90	0051f510	tokens	118	131	DIFF	0.731	calls:0>2	feat=
+00590ce0	0051f690	order0	177	173	DIFF	0.394	calls:7>2	t0xffffffe8:1>2
+00590ed0	0051f8b0	order0	63	72	DIFF	0.444	calls:0>2	feat=
+005911d0	0051fbc0	tokenseq	198	216	DIFF	0.357	calls:4>0	feat=
+005916b0	0051ec10	tokenseq	98	140	DIFF	0.538	calls:9>17	feat=
+00591e00	0052d3b0	strict	17	17	SAME	1.000	calls=	feat=
+005920d0	0052ccb0	tokens	104	101	DIFF	0.605	calls:14>8	k0.5:0>2 k120:0>2 k60:4>0 mul:0>2
+00592570	0052d790	tokenseq	47	61	DIFF	0.556	calls:2>1	feat=
+00595090	00520690	strict	9	9	SAME	1.000	calls=	feat=
+005959d0	005226f0	tokenseq	68	75	DIFF	0.378	calls=	feat=
+00595a90	00522b30	order0	40	45	DIFF	0.800	calls=	feat=
+00595d40	005245a0	tokenseq	55	69	DIFF	0.274	calls:2>0	feat=
+0059b090	00525ba0	tokenseq	148	94	DIFF	0.174	calls:18>5	feat=
+0059f290	0050be30	tokenseq	14	14	DIFF	0.929	calls=	feat=
+0059f2c0	0050be60	tokenseq	14	14	DIFF	0.929	calls=	feat=
+005a3fd0	0050cdb0	tokens	81	60	DIFF	0.553	calls:8>8	feat=
+005a59b0	00516550	tokenseq	8	9	DIFF	0.588	calls:2>2	feat=
+005abf70	00518b00	tokens	100	196	DIFF	0.534	calls:14>28	feat=
+005b7b00	00538dc0	tokenseq	92	92	DIFF	0.946	calls:11>11	feat=
+005b8040	00537a00	callsa0	5	5	SAME	1.000	calls=	feat=
+005b8050	00537a10	callsa0	2	2	SAME	1.000	calls=	feat=
+005b8160	00537a20	order0	16	15	DIFF	0.258	calls:2>2	feat=
+005b85d0	00537ba0	callsa1	29	40	DIFF	0.493	calls:2>4	feat=
+005b8630	00537c30	callsa1	19	30	DIFF	0.490	calls:2>4	feat=
+005b8680	00537ca0	callsa0	7	10	DIFF	0.706	calls:1>2	feat=
+005b86e0	00537d50	callsa1	17	16	DIFF	0.970	calls:1>1	feat=
+005b8750	00538430	callsa0	68	138	DIFF	0.282	calls:4>3	feat=
+005b8c70	00537a50	callsa1	61	104	DIFF	0.315	calls:2>7	t0xffffffff:0>1
+005b9e00	00535e80	callsa0	28	47	DIFF	0.373	calls:3>8	k2.3475280549570784e-39:0>1 k3.6435665838356726e-39:1>0
+005b9e50	00535f00	callsa0	2	2	SAME	1.000	calls=	feat=
+005b9e60	00536250	callsa0	24	29	DIFF	0.604	calls:3>4	feat=
+005b9ea0	00536290	callsa0	24	23	DIFF	0.851	calls=	k2.347508436778578e-39:0>1 k3.643120970924017e-39:1>0
+005b9ee0	005362d0	callsa0	52	42	DIFF	0.660	calls:4>3	k2.3476541718188677e-39:0>1 k3.643266705964307e-39:1>0 k3.6433031397243795e-39:1>0
+005b9f60	00536330	strict	24	24	SAME	1.000	calls=	feat=
+005ba0b0	00532a80	callsa0	17	30	DIFF	0.426	calls:0>2	t0xdeaddead:2>1
+005ba260	00532b80	order0	60	76	DIFF	0.588	calls:1>3	feat=
+005ba400	005331e0	strict	8	8	SAME	1.000	calls=	feat=
+005ba4f0	00533670	order0	21	20	DIFF	0.927	calls=	feat=
+005ba520	00533900	callsb00	18	14	DIFF	0.875	calls=	t0xffffffff:1>0
+005baa20	00533750	order0	71	101	DIFF	0.349	calls:5>6	k4.484155085839415e-44:0>1
+005baba0	00533cb0	strict	7	7	SAME	1.000	calls=	feat=
+005bac10	005341e0	strict	7	7	SAME	1.000	calls=	feat=
+005bb110	00533d40	strict	11	11	SAME	1.000	calls=	feat=
+005bb160	00533dc0	order0	124	134	DIFF	0.465	calls:1>0	t0x17ecb880:1>0 t0x25d71469:1>0 t0x7ed56b49:1>0 t0x96d29d93:1>0
+005bb310	00533f50	order0	128	150	DIFF	0.540	calls:2>0	t0x17ecb880:1>0 t0x25d71469:1>0 t0x7ed56b49:1>0 t0x96d29d93:1>0
+005bb4e0	00534110	order0	33	35	DIFF	0.941	calls=	feat=
+005bb660	00534610	order0	76	125	DIFF	0.318	calls:4>14	t0x13880:0>1
+005bb780	00534b00	order0	44	23	DIFF	0.149	calls:4>3	feat=
+005bb9e0	00534b70	order0	77	85	DIFF	0.679	calls:4>6	t0xffffffff:1>2
+005bbae0	00534d50	callsa0	18	41	DIFF	0.475	calls:1>4	feat=
+005bbb30	00534de0	callsa0	19	42	DIFF	0.492	calls:1>4	feat=
+005bc510	00535580	strict	6	6	SAME	1.000	calls=	feat=
+005bc530	00535840	strict	15	15	SAME	1.000	calls=	feat=
+005bd920	00541df0	tokens	75	65	DIFF	0.486	calls:2>2	feat=
+005bda20	00541fe0	order0	49	53	DIFF	0.765	calls:5>5	feat=
+005bdad0	005421f0	order0	30	29	DIFF	0.915	calls=	feat=
+005bdb60	00542300	order0	37	38	DIFF	0.853	calls=	t0xffffffa4:1>0 t0xffffffa8:0>1
+005bdbd0	00542380	order0	46	45	DIFF	0.769	calls=	t0xffffffa4:1>0 t0xffffffa8:0>1
+005bdc60	00542400	order0	30	30	DIFF	0.900	calls=	t0xffffff00:0>1 t0xffffff64:1>0
+005bdd60	00542600	tokenseq	55	55	DIFF	0.909	calls=	feat=
+005bde70	004366a0	tokenseq	57	77	DIFF	0.134	calls=	feat=
+005be700	00543ae0	strict	13	13	SAME	1.000	calls=	feat=
+005beb1a	00546126	callsb00	17	17	DIFF	0.882	calls=	feat=
+005becb1	00546160	order0	15	15	SAME	1.000	calls=	feat=
+005becdb	0054618a	strict	59	59	SAME	1.000	calls=	feat=
+005bed69	00546218	order0	15	15	SAME	1.000	calls=	feat=
+005bed93	00546242	strict	69	69	SAME	1.000	calls=	feat=
+005bee42	005462f1	order0	17	17	SAME	1.000	calls=	feat=
+005bee71	00546320	strict	28	28	SAME	1.000	calls=	feat=
+005beeb4	0054638a	order0	3	3	SAME	1.000	calls=	feat=
+005bef5d	005463c7	strict	71	71	SAME	1.000	calls=	feat=
+005bf00b	00546475	order0	15	15	SAME	1.000	calls=	feat=
+005bf035	0054649f	strict	82	82	SAME	1.000	calls=	feat=
+005bf106	00546570	order0	17	17	SAME	1.000	calls=	feat=
+005bf135	0054659f	strict	37	37	SAME	1.000	calls=	feat=
+005bf192	005465fc	order0	3	3	SAME	1.000	calls=	feat=
+005bf2e8	0054669a	order0	3	3	SAME	1.000	calls=	feat=
+005bf312	005466ad	order0	3	3	SAME	1.000	calls=	feat=
+005bf38b	00546726	order0	6	6	SAME	1.000	calls=	feat=
+005bf592	0054687c	strict	86	86	SAME	1.000	calls=	feat=
+005bf663	0054694d	order0	15	15	SAME	1.000	calls=	feat=
+005bf68d	00546977	strict	95	95	SAME	1.000	calls=	feat=
+005bf780	00546a6a	order0	17	17	SAME	1.000	calls=	feat=
+005bf7af	00546a99	strict	46	46	SAME	1.000	calls=	feat=
+005bf826	00546c93	order0	3	3	SAME	1.000	calls=	feat=
+005bfa7f	00546edc	order0	3	3	SAME	1.000	calls=	feat=
+005bfcc8	0054719f	order0	3	3	SAME	1.000	calls=	feat=
+005c033d	0054753f	order0	12	12	SAME	1.000	calls=	feat=
+005c03cd	005475c9	order0	12	12	SAME	1.000	calls=	feat=
+005c0457	00547653	order0	8	8	SAME	1.000	calls=	feat=
+005c0473	0054766f	strict	48	48	SAME	1.000	calls=	feat=
+005c04ed	005476e9	order0	8	8	SAME	1.000	calls=	feat=
+005c05a6	0054779c	strict	49	49	SAME	1.000	calls=	feat=
+005c0622	00547818	order0	9	9	SAME	1.000	calls=	feat=
+005c0642	00547838	order0	106	106	DIFF	0.991	calls=	t0x00546397:0>1 t0x005bef2d:1>0
+005c0744	0054793a	order0	3	3	SAME	1.000	calls=	feat=
+005c0839	00547a2f	order0	12	12	SAME	1.000	calls=	feat=
+005c0867	00547a5d	order0	6	6	SAME	1.000	calls=	feat=
+005c0878	00547a6e	strict	14	14	SAME	1.000	calls=	feat=
+005c089f	00547a95	order0	89	89	DIFF	0.966	calls=	t0x00546ca0:0>2 t0x00547947:0>1 t0x005bfa8c:2>0 t0x005c0751:1>0
+005c0985	00547b7b	order0	130	130	DIFF	0.985	calls=	t0x00546397:0>2 t0x005bef2d:2>0
+005c0acd	00547cc3	strict	41	41	SAME	1.000	calls=	feat=
+005c0b39	00547d2f	strict	41	41	SAME	1.000	calls=	feat=
+005c0d48	00547fa6	order0	9	9	SAME	1.000	calls=	feat=
+005c0d68	00547fc6	order0	33	33	DIFF	0.970	calls=	t0x00546397:0>1 t0x005bef2d:1>0
+005c0dc4	00548022	order0	12	12	SAME	1.000	calls=	feat=
+005c0ed1	0054812f	order0	3	3	SAME	1.000	calls=	feat=
+005c0f87	0054829e	order0	3	3	SAME	1.000	calls=	feat=
+005c1184	0054848a	strict	10	10	SAME	1.000	calls=	feat=
+005c1291	00548597	order0	15	15	SAME	1.000	calls=	feat=
+005c1312	00548618	order0	6	6	SAME	1.000	calls=	feat=
+005c1352	00548658	order0	57	58	DIFF	0.939	calls=	t0x005484ae:0>3 t0x005c11a8:3>0
+005c13da	005486e3	order0	3	3	SAME	1.000	calls=	feat=
+005c1859	00548a76	strict	46	46	SAME	1.000	calls=	feat=
+005c1947	00548ae1	order0	51	52	DIFF	0.990	calls=	feat=
+005c1a5c	00548b61	strict	25	25	SAME	1.000	calls=	feat=
+005c1aec	00548b9d	order0	67	68	DIFF	0.993	calls=	feat=
+005c1b89	00548c3d	order0	75	76	DIFF	0.993	calls=	feat=
+005c1d24	00548cfc	order0	137	137	DIFF	0.978	calls=	t0x005466a7:0>1 t0x00546ca0:0>2 t0x005bf2f5:1>0 t0x005bfa8c:2>0
+005c20b1	00548e89	order0	150	150	DIFF	0.973	calls=	t0x005466a7:0>1 t0x00546ca0:0>2 t0x005471ac:0>1 t0x005bf2f5:1>0 t0x005bfa8c:2>0 t0x005bff98:1>0
+005c2488	0054902f	order0	78	79	DIFF	0.994	calls=	feat=
+005c2577	00549121	order0	253	253	DIFF	0.957	calls=	t0x00546ca0:0>7 t0x00546ee9:0>2 t0x00547947:0>2 t0x005bfa8c:7>0 t0x005bfcd5:2>0 t0x005c0751:2>0
+005c282b	005493d5	order0	85	85	DIFF	0.988	calls=	t0x005486f0:0>1 t0x005c13e7:1>0
+005c2905	005494af	order0	69	69	DIFF	0.986	calls=	t0x005486f0:0>1 t0x005c13e7:1>0
+005c2d9e	00549948	order0	12	12	DIFF	0.917	calls=	feat=
+005c2dc4	0054996c	strict	53	53	SAME	1.000	calls=	feat=
+005c2f93	00575020	callsa0	21	34	DIFF	0.255	calls:0>1	t0xffffffff:0>1
+005c38d0	0054ac9c	callsa1	18	18	DIFF	0.944	calls=	t0x800000:1>0
+005c38f5	0054acc1	callsa0	55	48	DIFF	0.854	calls=	k2.3485173716728918e-39:0>2 k2.3485369898513923e-39:0>1 k2.3506893842925952e-39:0>1 k3.6438552513193235e-39:1>0 k3.645105209549501e-39:2>0 k3.6451752744727174e-39:1>0 k3.6452481419928623e-39:1>0
+005c39eb	0054ad92	tokens	32	55	DIFF	0.736	calls:0>1	feat=
+005c3a4a	0054aeeb	callsa0	85	72	DIFF	0.713	calls:7>8	k3.6438776720947527e-39:1>0
+005c3b46	0054ac40	tokenseq	36	38	DIFF	0.838	calls=	k2.3485173716728918e-39:0>1 k2.3485369898513923e-39:0>1 k2.3506893842925952e-39:0>1 k3.645105209549501e-39:1>0 k3.6451752744727174e-39:1>0 k3.6452481419928623e-39:1>0
+005c3c73	0054b058	strict	10	10	SAME	1.000	calls=	feat=
+005c3c8c	0054b071	strict	38	38	SAME-code-calls-differ	1.000	calls:6>6	feat=
+005c4699	0054b83e	order0	133	187	DIFF	0.325	calls:11>10	k2.200000047683716:1>0 t0x00556d43:0>1 t0x005d89c0:1>0
+005c4b01	0054cd11	strict	16	16	SAME	1.000	calls=	feat=
+005c4b32	00434050	strict	6	6	SAME	1.000	calls=	feat=
+005c4e04	0054d4c2	strict	117	117	SAME	1.000	calls=	feat=
+005c4f92	0054d650	tokens	105	105	DIFF	0.981	calls=	feat=
+005c50e8	0054d7a7	tokens	83	83	DIFF	0.988	calls=	feat=
+005c51d2	0054d88f	tokenseq	93	95	DIFF	0.968	calls=	feat=
+005c52ea	0054d9a5	strict	13	13	SAME	1.000	calls=	feat=
+005c5322	0054d9dd	strict	13	13	SAME	1.000	calls=	feat=
+005c537f	0054da3d	strict	101	101	SAME	1.000	calls=	feat=
+005c54cf	0054db8d	strict	86	86	SAME	1.000	calls=	feat=
+005c55f3	0054dcb1	strict	101	101	SAME	1.000	calls=	feat=
+005c5742	0054de00	strict	101	101	SAME	1.000	calls=	feat=
+005c5895	0054df53	strict	104	104	SAME	1.000	calls=	feat=
+005c59d4	0054e092	strict	58	58	SAME	1.000	calls=	feat=
+005c5a6f	0054e12d	strict	102	102	SAME	1.000	calls=	feat=
+005c5bbb	0054e279	strict	85	85	SAME	1.000	calls=	feat=
+005c5cdc	0054e39a	strict	102	102	SAME	1.000	calls=	feat=
+005c5e28	0054e4e6	strict	104	104	SAME	1.000	calls=	feat=
+005c5f67	0054e625	tokenseq	95	93	DIFF	0.574	calls=	feat=
+005c60a4	0054e75d	order0	82	81	DIFF	0.761	calls:3>4	t0xffffffff:0>1
+005c6182	0054e84e	order0	181	177	DIFF	0.883	calls:7>8	t0xffffffff:0>2
+005c6377	0054ea50	tokens	171	166	DIFF	0.914	calls:7>8	t0xffffffff:1>3
+005c6570	0054ec54	callsb10	337	340	DIFF	0.827	calls:20>21	t0xffffffff:0>3
+005c697f	0054f077	callsb10	380	387	DIFF	0.874	calls:8>9	t0xffffffff:0>3
+005c6db4	0054f509	order0	85	90	DIFF	0.537	calls:1>2	add:6>3 ild:4>3 k0.5:2>1 sub:2>4
+005c6ea6	0054f609	callsb10	313	312	DIFF	0.678	calls:10>11	t0x80004005:2>1 t0xffffffff:3>5
+005c7235	00550120	callsb10	520	319	DIFF	0.246	calls:12>14	add:28>4 mul:56>5 t0x80004005:1>2
+005c78b4	0054d002	strict	33	33	SAME-code-calls-differ	1.000	calls:4>4	feat=
+005c7900	0054d04e	order0	589	375	DIFF	0.591	calls:15>16	cmp:24>0 k-1:4>0 t0xffffffff:0>3
+005c7fc4	0054f9ef	order0	554	525	DIFF	0.187	calls:13>13	add:4>28 cmp:24>0 k-1:2>0 mul:5>56 t0x80004005:2>1 t0xffffffff:0>5
+005c85b2	005504c2	order0	103	98	DIFF	0.866	calls:13>13	t0x100000:1>0 t0x200000:1>0 t0xffc00000:1>0 t0xfff00000:0>1
+005c8887	00550676	order0	473	386	DIFF	0.487	calls:10>5	t0x10000:2>1 t0x42475247:1>0 t0x47424752:1>0 t0xfffffffc:0>2
+005c8d71	00550de9	callsb00	5	5	SAME-code-calls-differ	1.000	calls:1>1	feat=
+005c8d87	00550dff	callsb00	466	218	DIFF	0.573	calls=	cmp:24>0 k-1:2>0
+005c934b	005510f6	callsb00	39	49	DIFF	0.523	calls:3>5	t0xffffffff:0>1
+005c93c5	005553ba	strict	71	71	SAME	1.000	calls=	feat=
+005c955d	005515b3	callsa0	193	181	DIFF	0.695	calls=	feat=
+005c97ce	005517ff	order0	11	11	SAME-code-calls-differ	1.000	calls:2>2	feat=
+005c97ea	0055181b	order0	53	45	DIFF	0.612	calls:2>3	feat=
+005c9873	00551896	order0	77	74	DIFF	0.940	calls=	feat=
+005c9946	00551962	strict	46	46	SAME	1.000	calls=	feat=
+005c9c38	00554c73	callsb01	125	237	DIFF	0.127	calls:4>1	add:0>4 cmp:0>12 ild:0>4 k0.0015363199636340141:0>1 k0.0031881099566817284:0>1 k0.004566209856420755:0>2 k0.006258930079638958:0>1 k0.007910709828138351:0>1 k128:0>2 k16:0>1 mul:4>6 sub:0>8 t0x8007000e:0>1
+005c9d6e	005519d2	order0	92	76	DIFF	0.655	calls:2>2	feat=
+005c9e7f	00551abe	order0	105	92	DIFF	0.843	calls:2>2	feat=
+005c9fc8	00551be1	order0	94	82	DIFF	0.727	calls:2>2	feat=
+005ca0ed	00551ce2	order0	95	83	DIFF	0.730	calls:2>2	feat=
+005ca212	00551de3	order0	95	83	DIFF	0.730	calls:2>2	feat=
+005ca337	00551ee4	order0	105	92	DIFF	0.843	calls:2>2	feat=
+005ca47a	00552001	order0	106	93	DIFF	0.844	calls:2>2	feat=
+005ca5c3	00552124	order0	95	82	DIFF	0.667	calls:2>2	feat=
+005ca6e8	00552222	order0	69	58	DIFF	0.740	calls:2>2	feat=
+005ca7b4	005522cb	order0	106	93	DIFF	0.844	calls:2>2	feat=
+005ca8fd	005523ee	order0	95	83	DIFF	0.730	calls:2>2	feat=
+005caa22	005524ef	order0	105	92	DIFF	0.843	calls:2>2	feat=
+005cadd9	00552612	order0	82	70	DIFF	0.829	calls:2>2	feat=
+005cb19a	005526e2	order0	111	97	DIFF	0.606	calls:2>2	k3.4028234663852886e+38:0>1 t0x7f7fffff:1>0
+005cb2e1	005527fa	tokenseq	80	73	DIFF	0.667	calls:2>1	feat=
+005cd1bf	005548e2	strict	10	10	SAME	1.000	calls=	feat=
+005cd28f	00554f60	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd348	00554f7c	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd364	00554f98	order0	10	10	SAME	1.000	calls=	feat=
+005cd3fc	00554fb4	order0	10	10	SAME	1.000	calls=	feat=
+005cd418	00554fd0	order0	47	45	DIFF	0.217	calls:2>2	ild:1>0 k0.003921568859368563:1>0 mul:1>0
+005cd49f	0055505d	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd559	0055539e	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd613	005554bb	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd62f	005554d7	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd706	005554f3	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd722	0055552b	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd81e	00555547	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd906	00555563	order0	10	10	LOOSE	1.000	calls=	feat=
+005cd922	0055557f	order0	10	10	LOOSE	1.000	calls=	feat=
+005cda39	0055559b	order0	10	10	LOOSE	1.000	calls=	feat=
+005cdb17	00555860	order0	10	10	SAME	1.000	calls=	feat=
+005cdb33	00555898	strict	10	10	SAME	1.000	calls=	feat=
+005cdc84	005552f6	callsb00	10	10	LOOSE	1.000	calls=	feat=
+005cdeb4	0055532e	callsb00	10	10	LOOSE	1.000	calls=	feat=
+005cded0	0055534a	callsb00	10	10	LOOSE	1.000	calls=	feat=
+005ce05a	00555312	callsb00	10	10	LOOSE	1.000	calls=	feat=
+005ce103	0055550f	strict	10	10	SAME	1.000	calls=	feat=
+005ce1f6	005558e4	order0	10	11	DIFF	0.571	calls:1>1	t0x00555900:0>1
+005ce3b8	00555935	callsb00	10	8	DIFF	0.889	calls:1>1	feat=
+005ce495	005548fe	callsb00	70	69	DIFF	0.647	calls:3>4	t0x32595559:1>0 t0x42475247:1>0 t0x47424752:1>0
+005ce587	0055591d	callsb00	10	8	DIFF	0.889	calls:1>1	feat=
+005ce5a3	005558b4	callsb00	10	8	DIFF	0.889	calls:1>1	feat=
+005ce8eb	00555905	callsb00	10	8	DIFF	0.889	calls:1>1	feat=
+005ced2a	0055587c	strict	10	10	SAME	1.000	calls=	feat=
+005cee63	00555104	tokens	103	109	DIFF	0.302	calls=	feat=
+005cf04f	00555366	order0	11	11	SAME-code-calls-differ	1.000	calls:2>2	feat=
+005cf4b0	005555b7	order0	217	207	DIFF	0.896	calls:3>4	t0xffffffff:0>1
+005cf796	00555996	order0	8	8	SAME	1.000	calls=	feat=
+005cf7ae	005559ae	order0	8	8	SAME-code-calls-differ	1.000	calls:1>1	feat=
+005cf7c6	005559c6	order0	542	490	DIFF	0.645	calls:100>75	t0x23250714:0>1 t0x36314c20:0>1 t0x36315220:1>0 t0x42475247:1>0 t0x47424752:1>0 t0x59565955:1>0 t0xffffffff:0>1
+005cff8e	0055615f	strict	6	6	SAME	1.000	calls=	feat=
+005cffa0	00556171	tokens	108	105	DIFF	0.836	calls=	k2.3475280549570784e-39:0>1 k2.347547673135579e-39:0>1 k2.347707421160512e-39:0>1 k2.3493105066036996e-39:0>1 k2.349380571526916e-39:0>1 k2.349402992302345e-39:0>1 k2.3494338208685602e-39:0>1 k2.3494534390470607e-39:0>1 k3.643283521545879e-39:1>0 k3.6433031397243795e-39:1>0 k3.6435665838356726e-39:1>0 k3.643586202014173e-39:1>0 k3.643992578568827e-39:1>0 k3.6440149993442565e-39:1>0 k3.6440458279104716e-39:1>0 k3.644065446088972e-39:1>0
+005d84d1	00556a0c	strict	73	73	SAME	1.000	calls=	feat=
+005d859b	00556ad6	strict	89	89	SAME	1.000	calls=	feat=
+005d867e	00556bb9	strict	60	60	SAME	1.000	calls=	feat=
+005d870c	00556c47	callsa1	12	10	DIFF	0.727	calls=	feat=
+005d89d0	00566c99	callsb01	34	15	DIFF	0.082	calls:0>1	feat=
+005d8b20	0055718c	callsb00	36	70	DIFF	0.226	calls=	feat=
+005d9490	00556ffc	callsb00	68	43	DIFF	0.270	calls:4>2	feat=
+005d9590	0055b02c	strict	28	28	SAME	1.000	calls=	feat=
+005d95dc	0055b078	strict	55	55	SAME	1.000	calls=	feat=
+005d965a	0055b0f6	strict	21	21	SAME	1.000	calls=	feat=
+005d968a	0055b149	order0	90	85	DIFF	0.891	calls:0>1	feat=
+005d9793	0055b243	order0	282	277	DIFF	0.898	calls:0>1	feat=
+005d9aae	0055b548	order0	518	512	DIFF	0.948	calls:0>1	feat=
+005da02d	0055bab3	tokens	683	672	DIFF	0.976	calls:5>7	feat=
+005e346c	0055f54f	strict	31	31	SAME	1.000	calls=	feat=
+005e34d8	0055f5bb	strict	77	77	SAME	1.000	calls=	feat=
+005e360f	0055f6f2	strict	42	42	SAME	1.000	calls=	feat=
+005e369c	0055f77f	strict	37	37	SAME	1.000	calls=	feat=
+005e3792	0055f875	strict	44	44	SAME	1.000	calls=	feat=
+005e38de	0055f9c1	tokens	596	604	DIFF	0.993	calls=	feat=
+005e49ff	00560b02	strict	16	16	SAME	1.000	calls=	feat=
+005e4bbf	00560cc2	strict	1076	1076	SAME	1.000	calls=	feat=
+005e5d57	00561e5a	strict	112	112	SAME	1.000	calls=	feat=
+005e6430	00562533	strict	80	80	SAME	1.000	calls=	feat=
+005e6549	0056264c	strict	1052	1052	SAME	1.000	calls=	feat=
+005e769d	005637a0	strict	195	195	SAME	1.000	calls=	feat=
+005e7d77	00563e7a	strict	230	230	SAME	1.000	calls=	feat=
+005e819f	005642a2	strict	26	26	SAME	1.000	calls=	feat=
+005e842d	00564530	strict	37	37	SAME	1.000	calls=	feat=
+005e84b8	005645bb	strict	118	118	SAME	1.000	calls=	feat=
+005e8684	00564787	strict	137	137	SAME	1.000	calls=	feat=
+005e880c	0056490f	strict	195	195	SAME	1.000	calls=	feat=
+005e8a32	00564b35	order0	112	113	DIFF	0.996	calls=	feat=
+005e974b	00565558	strict	26	26	SAME	1.000	calls=	feat=
+005e9830	00565c46	tokens	105	101	DIFF	0.485	calls:2>3	feat=
+005eb670	0055705f	callsb01	55	69	DIFF	0.194	calls:10>0	feat=
+005ebe40	00568bc0	strict	58	58	SAME	1.000	calls=	feat=
+005ebf40	00568cc0	strict	59	59	SAME	1.000	calls=	feat=
+005ec520	005692a0	callsa0	67	72	DIFF	0.964	calls=	feat=
+005ec620	005693c0	callsa0	67	72	DIFF	0.964	calls=	feat=
+005f3000	00540a00	tokenseq	59	78	DIFF	0.759	calls=	feat=
+005f3a50	00542090	tokenseq	120	104	DIFF	0.473	calls:4>4	add:8>1 ild:7>6 k4294967296:7>0
+005fb230	00417f70	callsa0	56	49	DIFF	0.286	calls:2>4	t0x005f81b0:1>0
+005fbcd0	00538ee0	strict	8	8	SAME	1.000	calls=	feat=
+00603580	00534e70	callsa0	31	19	DIFF	0.160	calls:2>2	feat=
+00612250	004f2eb0	tokenseq	49	46	DIFF	0.253	calls:1>3	feat=
+00623034	00574ba4	callsa3	15	17	DIFF	0.938	calls=	feat=
+00623064	00574bdf	callsa4	4	4	SAME	1.000	calls=	feat=
+0062306b	00574be6	callsa3	29	29	DIFF	0.759	calls=	t0x00580940:0>1 t0x00636ae4:1>0 t0x574c0e:0>1 t0x623094:1>0 t0xfffffffd:1>0
+006230bd	00574c35	strict	27	27	SAME	1.000	calls=	feat=
+006232a7	00574e0d	callsa2	51	51	DIFF	0.922	calls=	feat=
+00623452	00574eca	strict	33	33	SAME	1.000	calls=	feat=
+006234ba	00574f32	strict	10	10	SAME	1.000	calls=	feat=
+006234dd	00574f55	callsa0	4	4	SAME	1.000	calls=	feat=
+006234e6	00574f5e	strict	10	10	SAME	1.000	calls=	feat=
+00623560	00574a00	callsb00	6	6	LOOSE	1.000	calls=	feat=
+0062357d	00574a1d	strict	48	48	SAME	1.000	calls=	feat=
+00623630	00574ad0	order0	6	6	LOOSE	1.000	calls=	feat=
+0062364d	00574aed	strict	50	50	SAME	1.000	calls=	feat=
+00623790	00575830	callsa0	25	17	DIFF	0.714	calls=	feat=
+006239e0	00575710	tokenseq	109	109	DIFF	0.881	calls=	feat=
+00623ba3	00574f80	tokens	9	7	DIFF	0.250	calls:1>0	feat=
+00623cf0	00575810	strict	15	15	SAME	1.000	calls=	feat=
+00623d10	00575230	strict	19	19	SAME	1.000	calls=	feat=
+00623d50	00575270	strict	43	43	SAME	1.000	calls=	feat=
+00623e55	005753f9	order0	93	92	DIFF	0.919	calls:3>3	feat=
+00623f3e	005756e0	order0	19	23	DIFF	0.048	calls:5>0	feat=
+00623f80	00575cd7	order0	4	4	DIFF	0.750	calls:1>1	feat=
+00623f8a	00575e9a	callsa0	34	46	DIFF	0.425	calls:5>2	k2.34968325199521e-39:0>1 k3.6441663395784036e-39:1>0 t0xfffffff0:1>2 t0xffffffff:1>0
+00624005	00575e6e	strict	16	16	SAME	1.000	calls=	feat=
+00624031	00575e5c	strict	6	6	SAME	1.000	calls=	feat=
+0062411b	0057648a	callsa0	35	45	DIFF	0.500	calls:6>4	k2.3497365013368544e-39:0>1 k3.6441831551599755e-39:1>0 t0xffffffff:1>0
+0062418c	0057558f	callsa0	24	11	DIFF	0.400	calls:6>2	t0xffffffff:1>0
+006241e8	005755af	strict	6	6	SAME	1.000	calls=	feat=
+00624540	00578440	tokens	86	86	DIFF	0.988	calls=	feat=
+00624600	00575f10	callsa0	231	231	DIFF	0.983	calls=	feat=
+00624a3b	00575620	callsa0	53	49	DIFF	0.314	calls:7>2	k2.3495263065672056e-39:0>1 k2.3495459247457062e-39:0>1 k2.3495739507149927e-39:0>1 k3.6453658510638656e-39:1>0 k3.645393877033152e-39:1>0 t0xffffffff:1>0
+00624afe	005755ef	strict	6	6	SAME	1.000	calls=	feat=
+00624b0f	00575600	strict	6	6	SAME	1.000	calls=	feat=
+00624b20	00575611	strict	6	6	SAME	1.000	calls=	feat=
+00624bdd	00575882	order0	121	125	DIFF	0.967	calls=	t0x7ff00000:5>6 t0x7fffffff:1>0 t0xfffff:3>4
+00624da2	00575a55	strict	19	19	SAME	1.000	calls=	feat=
+00625226	00575a7d	order0	128	132	DIFF	0.223	calls:4>4	t0xffffffff:1>0
+00625401	00576245	order0	80	71	DIFF	0.517	calls:2>2	feat=
+0062577a	00576361	order0	27	27	DIFF	0.852	calls=	k2.349700067576782e-39:0>1 k3.645452731568654e-39:1>0
+006257bd	005763a4	order0	23	22	DIFF	0.889	calls=	k2.349700067576782e-39:0>1 k3.645452731568654e-39:1>0
+006257f4	005765e9	strict	7	7	SAME	1.000	calls=	feat=
+00625a27	00576646	callsa1	68	65	DIFF	0.842	calls=	t0xffffff08:1>0 t0xffffff90:1>0 t0xffffffe0:1>0
+00625ac4	005749d0	strict	15	15	SAME	1.000	calls=	feat=
+00625aeb	0057c990	tokens	55	58	DIFF	0.673	calls=	feat=
+00625b7d	0057ca22	tokens	49	53	DIFF	0.725	calls=	feat=
+00625c0b	0057c945	callsa0	21	24	DIFF	0.622	calls=	feat=
+00625c3d	0057c97a	strict	8	8	SAME	1.000	calls=	feat=
+00625c54	005766d8	strict	10	10	SAME	1.000	calls=	feat=
+00625cf0	00576774	strict	42	42	SAME	1.000	calls=	feat=
+00625ea0	005767ef	order0	158	94	DIFF	0.611	calls:8>7	feat=
+00625fd0	005768c0	strict	15	15	SAME	1.000	calls=	feat=
+006261ab	005697e7	callsb02	2	2	SAME	1.000	calls=	feat=
+00626de2	005785c1	strict	11	11	SAME	1.000	calls=	feat=
+00627a17	0057ec91	tokens	170	194	DIFF	0.549	calls:4>4	t0xffffffff:2>3
+00627f30	0057c7e0	callsa1	46	44	DIFF	0.956	calls=	feat=
+00627fc0	00579060	callsb00	231	231	DIFF	0.983	calls=	feat=
+0062839e	005773e8	strict	29	29	SAME	1.000	calls=	feat=
+006285af	0057752a	callsa0	38	92	DIFF	0.200	calls:4>6	feat=
+00628611	00577608	callsa0	65	63	DIFF	0.500	calls:5>4	feat=
+006286ab	005776ed	strict	29	29	SAME-code-calls-differ	1.000	calls:3>3	feat=
+006286fc	005772af	strict	6	6	SAME	1.000	calls=	feat=
+00628928	00578b01	callsb01	19	20	DIFF	0.154	calls=	t0xffffffff:1>0
+00628963	0057ae39	callsa1	9	19	DIFF	0.143	calls:0>1	feat=
+00628b1b	00576aa5	tokens	607	595	DIFF	0.632	calls:15>25	feat=
+00629315	00577e16	callsa2	36	42	DIFF	0.641	calls=	feat=
+00629382	00577e73	callsa1	45	47	DIFF	0.478	calls:7>2	feat=
+00629450	0057829c	callsa2	17	33	DIFF	0.600	calls:3>1	feat=
+00629495	00578303	callsa4	14	15	DIFF	0.690	calls=	feat=
+006294b4	00577fa2	callsa3	45	49	DIFF	0.340	calls:9>2	feat=
+00629609	00578068	order0	36	23	DIFF	0.407	calls:6>2	t0x19930521:1>0
+00629678	005780d8	callsa3	130	164	DIFF	0.707	calls:20>18	feat=
+006297f4	00577f27	callsa2	41	50	DIFF	0.637	calls=	feat=
+0062985b	00577d6e	callsa2	73	67	DIFF	0.686	calls:4>3	t0x80000003:1>0
+00629919	00577bc7	callsa1	169	146	DIFF	0.584	calls:12>9	t0x19930521:3>0 t0xe06d7363:3>1
+00629b1d	00577b2c	callsa0	63	61	DIFF	0.935	calls=	t0x1fffffff:1>0
+00629be5	0057b394	callsa0	37	22	DIFF	0.136	calls:2>0	k3.6433031397243795e-39:1>0 k3.644284048649407e-39:1>0 k3.645643308159802e-39:1>0 t0xffffffff:1>0
+00629ec1	005783d2	callsa1	11	25	DIFF	0.500	calls:1>0	t0x00578423:0>1
+00629ef0	00578330	strict	34	34	SAME	1.000	calls=	feat=
+0062a110	00577940	strict	9	9	SAME	1.000	calls=	feat=
+0062a127	00577957	strict	23	23	SAME	1.000	calls=	feat=
+0062a170	005779a0	strict	11	11	SAME	1.000	calls=	feat=
+0062a185	005779b5	strict	6	6	SAME	1.000	calls=	feat=
+0062a19c	005779cc	strict	7	7	SAME	1.000	calls=	feat=
+0062a1b5	005779e5	strict	21	21	SAME	1.000	calls=	feat=
+0062a1f8	00577a28	strict	7	7	SAME	1.000	calls=	feat=
+0062a21b	00577a4b	strict	15	15	SAME	1.000	calls=	feat=
+0062a259	00577a89	strict	54	54	SAME	1.000	calls=	feat=
+0062a859	005753a3	tokenseq	42	35	DIFF	0.208	calls:8>4	feat=
+0062a8f4	00578c54	strict	17	17	SAME	1.000	calls=	feat=
+0062a91f	00578c7f	order0	40	29	DIFF	0.232	calls:1>3	t0xfffffffd:1>0
+0062a97c	00578cba	order0	22	40	DIFF	0.226	calls:2>1	feat=
+0062abe9	00578d8c	order0	79	78	DIFF	0.904	calls:2>2	feat=
+0062acca	00579395	order0	167	144	DIFF	0.244	calls:4>3	k3.643266705964307e-39:2>0 k3.6433031397243795e-39:2>0
+0062b003	0057987e	order0	52	50	DIFF	0.118	calls:11>1	feat=
+0062b187	0057a087	tokenseq	14	14	DIFF	0.786	calls=	feat=
+0062b1b2	0057a0b2	tokens	261	265	DIFF	0.920	calls=	k2.3497365013368544e-39:0>1 k2.3500419844020772e-39:0>1 k3.6441831551599755e-39:1>0 k3.6458619107202366e-39:1>0 t0x80000000:7>9
+0062b4ca	0057a6e4	tokens	57	53	DIFF	0.782	calls=	k2.34968325199521e-39:0>1 k2.3497365013368544e-39:0>1 k2.3498233818416425e-39:0>1 k2.3500616025805777e-39:0>1 k3.6441663395784036e-39:1>0 k3.6441831551599755e-39:1>0 k3.645539612073442e-39:1>0 k3.645881528898737e-39:1>0
+0062b581	0057a795	callsa0	91	85	DIFF	0.750	calls=	k2.3500616025805777e-39:0>1 k3.645881528898737e-39:1>0
+0062b687	0057a890	tokens	255	259	DIFF	0.914	calls=	t0x80000000:8>12
+0062b966	0057a3db	tokens	269	275	DIFF	0.750	calls=	t0x80000000:5>6
+0062bc62	00579e52	callsa0	13	13	DIFF	0.846	calls=	feat=
+0062bd76	00575c1f	callsb00	46	23	DIFF	0.116	calls:9>0	t0xffffffff:3>0
+0062be21	0057970e	tokens	124	124	DIFF	0.879	calls:1>1	feat=
+0062cf07	00579c37	callsa0	53	49	DIFF	0.745	calls=	feat=
+0062cf75	00579b07	tokens	119	114	DIFF	0.738	calls=	kInfinity:3>2
+0062d150	00579ca0	callsa0	3	3	SAME	1.000	calls=	feat=
+0062d160	00579cb0	tokenseq	85	84	DIFF	0.959	calls=	feat=
+0062d248	0057ab86	order0	92	102	DIFF	0.196	calls:1>1	k2.34968325199521e-39:0>1 k2.3497365013368544e-39:0>1 k2.3500419844020772e-39:0>1 k2.3500616025805777e-39:0>1 k3.6438552513193235e-39:1>0 k3.645881528898737e-39:1>0 k3.645968409403525e-39:1>0 k3.645993632775883e-39:2>0 t0x10000:0>1 t0xfffffff1:1>0
+0062d32b	005788dd	callsb00	299	177	DIFF	0.328	calls:17>3	k2.3494534390470607e-39:0>1 k2.349859815601715e-39:0>2 k2.34989064416793e-39:0>2 k2.3499130649433593e-39:0>4 k3.6433031397243795e-39:1>0 k3.644065446088972e-39:1>0 k3.6454219030024386e-39:2>0 k3.6460160535513123e-39:3>0 k3.6460384743267415e-39:4>0 t0xfffffffc:3>0 t0xffffffff:5>2
+0062d6e7	0057ae7e	order0	172	180	DIFF	0.205	calls:4>4	k2.3500616025805777e-39:0>1 k3.645489165328726e-39:1>0 k3.6456236899813014e-39:2>0 k3.646060895102171e-39:1>0 k3.6460861184745286e-39:1>0 t0xffffffff:4>0
+0062d990	0057ba4b	callsa0	115	100	DIFF	0.577	calls:14>10	k2.3477999068591575e-39:0>1 k2.3499354857187885e-39:0>1 k2.3503138363041562e-39:0>1 k3.64363384616196e-39:1>0 k3.645704965292232e-39:1>0 k3.6460861184745286e-39:1>0 t0xfffffffc:1>0
+0062db07	0057ba12	callsa0	18	18	DIFF	0.944	calls=	feat=
+0062db40	0057b253	tokens	114	89	DIFF	0.384	calls=	k2.350106444131436e-39:0>1 k3.646108539249958e-39:1>0
+0062dca4	0057b3d7	order0	42	39	DIFF	0.568	calls=	feat=
+0062dd01	0057b42f	order0	74	71	DIFF	0.566	calls:8>9	t0xffffffff:2>0
+0062ddc8	0057b581	callsb00	156	187	DIFF	0.367	calls=	feat=
+0062df34	0057b4e8	order0	63	62	DIFF	0.544	calls:4>5	k2.3499354857187885e-39:0>1 k3.645704965292232e-39:1>0 t0xffffffff:1>0
+0062dfd6	0057b735	order0	131	132	DIFF	0.722	calls=	k2.3494534390470607e-39:0>1 k2.3501456804884372e-39:0>1 k2.3501821142485097e-39:0>1 k2.350218548008582e-39:0>2 k2.350252179171726e-39:0>1 k3.6433031397243795e-39:1>0 k3.644065446088972e-39:1>0 k3.646147775606959e-39:1>0 k3.646184209367031e-39:1>0 k3.646217840530175e-39:1>0 k3.6462542742902476e-39:1>0
+0062e0f8	0057bb9e	callsa0	16	16	DIFF	0.813	calls=	t0xffff800f:1>0
+0062e122	0057bbc7	tokens	37	35	DIFF	0.917	calls=	feat=
+0062e17d	0057bc21	tokens	68	72	DIFF	0.671	calls=	feat=
+0062e239	0057bdcd	callsb01	246	258	DIFF	0.813	calls=	k2.350355875258086e-39:0>1 k3.645340627691508e-39:1>0 t0x1ffe0:1>0 t0xfffe001f:0>1 t0xfffff7ff:1>0 t0xfffffbff:1>0 t0xffffffef:1>2 t0xfffffff7:1>2 t0xfffffffb:1>2 t0xfffffffd:1>2 t0xfffffffe:2>3
+0062e4de	0057c080	callsb01	189	189	DIFF	0.746	calls=	mul:1>0 t0xfffffa00:1>0
+0062e702	0057c31f	callsb01	12	10	DIFF	0.727	calls:2>0	feat=
+0062e72a	0057c36a	callsb01	23	22	DIFF	0.889	calls=	feat=
+0062e757	0057c297	callsb01	56	49	DIFF	0.781	calls:5>6	feat=
+0062e7f5	0057bce2	callsb00	28	32	DIFF	0.767	calls:3>2	feat=
+0062e848	0057bd35	callsb00	60	60	DIFF	0.750	calls:7>6	t0xfffffff0:1>0
+0062e900	0057c397	callsb02	5	7	DIFF	0.333	calls=	feat=
+0062e90b	0057c3a5	callsb02	6	8	DIFF	0.429	calls=	feat=
+0062e917	0057c3b4	callsb00	15	15	DIFF	0.667	calls=	feat=
+0062e93b	0057c3d7	callsb02	35	36	DIFF	0.789	calls=	feat=
+0062e9bf	0057fce0	callsa0	120	109	DIFF	0.419	calls:7>2	t0xffffffff:2>1
+0062f940	0057d1c0	callsa3	54	54	DIFF	0.944	calls=	feat=
+00630378	0057d25b	callsb01	145	117	DIFF	0.359	calls:9>2	k2.349859815601715e-39:0>2 k2.350467979135232e-39:0>2 k2.3504932025075898e-39:0>2 k3.6433031397243795e-39:1>0 k3.6454219030024386e-39:2>0 k3.646442048284467e-39:1>0 k3.646467271656825e-39:2>0 t0xfffffffc:1>0
+00631d9c	0057d40b	order0	46	56	DIFF	0.137	calls:9>1	feat=
+00631fdc	0057d6d6	tokens	247	230	DIFF	0.583	calls:15>8	k2.347508436778578e-39:0>1 k2.347547673135579e-39:0>1 k2.347707421160512e-39:0>1 k2.3503362570795854e-39:0>1 k3.643120970924017e-39:1>0 k3.643283521545879e-39:1>0 k3.6433031397243795e-39:1>0 k3.6456236899813014e-39:1>0 t0xffffffff:3>2
+006330aa	0057e730	order0	212	196	DIFF	0.387	calls:17>11	k2.3494534390470607e-39:0>1 k2.3496019766842792e-39:0>1 k3.644065446088972e-39:1>0 k3.646523323595398e-39:1>0 t0xffffffff:3>1
+00633352	0057eb3a	tokenseq	160	101	DIFF	0.291	calls=	feat=
+00633e61	0057cca5	tokens	140	138	DIFF	0.619	calls:9>12	feat=
+00633fb9	0057ce11	order0	6	6	SAME	1.000	calls=	feat=
+00633fcf	0057ce27	order0	6	6	SAME	1.000	calls=	feat=
+00633fe5	0057ce3d	callsa0	25	21	DIFF	0.913	calls:3>2	feat=
+00634022	0057ce6a	callsa0	25	21	DIFF	0.913	calls:3>2	feat=
+0063405f	0057ce97	order0	57	57	DIFF	0.895	calls=	feat=
+006340d6	0057cf72	tokens	72	70	DIFF	0.775	calls=	feat=
+00634190	0057cf0e	callsb00	45	34	DIFF	0.608	calls:4>2	feat=
+006341fc	0057d028	order0	4	4	SAME	1.000	calls=	feat=
+00634205	0057f2fa	callsa2	90	50	DIFF	0.614	calls=	k2.3493329273791288e-39:0>1 k2.349355348154558e-39:0>1 k3.643916908451754e-39:1>0 k3.643939329227183e-39:1>0
+006342fe	0057c6b5	callsb00	19	19	DIFF	0.947	calls=	feat=
+0063436c	0057caab	order0	41	36	DIFF	0.156	calls:1>0	k3.644065446088972e-39:1>0
+00634495	0057d165	callsa4	12	12	DIFF	0.750	calls=	k2.3504231375843735e-39:0>1 k3.6465821781308996e-39:1>0
+006344b1	0057d181	callsa4	12	12	DIFF	0.750	calls=	k2.350084023356007e-39:0>1 k3.6459039496741664e-39:1>0
+006344cd	0057d19d	callsa4	11	11	DIFF	0.727	calls=	k2.3504455583598027e-39:0>1 k3.646604598906329e-39:1>0
+006345f8	0057f159	tokenseq	124	124	DIFF	0.790	calls:4>3	k2.3505408466553768e-39:0>1 k3.64629070805032e-39:1>0
+00634ad3	0057f2de	callsb00	8	7	DIFF	0.933	calls:1>1	feat=
+00634af1	0057d244	strict	8	8	SAME	1.000	calls=	feat=
+00634b09	0057d031	callsa0	100	94	DIFF	0.835	calls:6>5	t0xfffffff0:1>0
+00634c01	0057c492	callsa1	9	10	DIFF	0.421	calls=	feat=
+00635010	0057f57c	tokens	353	417	DIFF	0.644	calls:8>7	k8.07813251961956e-39:0>1 k9.120835904326728e-39:1>0
+00635444	0057eee9	callsa0	17	16	DIFF	0.788	calls=	feat=
+00635477	0057eed8	strict	6	6	SAME	1.000	calls=	feat=
+00635488	0057ef1a	order0	118	135	DIFF	0.221	calls:11>5	k2.3505408466553768e-39:0>1 k3.6433031397243795e-39:1>0
+0063594b	0057f3db	callsa0	15	15	DIFF	0.733	calls=	feat=
+0063596c	0057f3fc	strict	38	38	SAME	1.000	calls=	feat=
+006359ca	0057f45a	callsa0	21	21	DIFF	0.810	calls=	feat=
+006359f8	0057f488	callsa0	21	21	DIFF	0.762	calls=	feat=
+00635a25	0057f4b5	callsa1	83	76	DIFF	0.830	calls:7>6	feat=
+00635b03	0057fa4d	tokenseq	228	232	DIFF	0.848	calls:11>10	feat=
+00635d91	00580015	tokens	182	177	DIFF	0.919	calls:4>3	feat=
+00635fc3	00580235	callsa0	54	52	DIFF	0.887	calls:2>1	feat=

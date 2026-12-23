@@ -1,0 +1,363 @@
+0042bbf0 <- 00434480 Vec4::set_length  skeleton 1/1  only THUG1 0, only THUG2 0
+00434bf0 <- 004569e0 ActivationZoneModule::probe_touches_zone  skeleton 16/16  only THUG1 1, only THUG2 1
+  after [call ProbeRay::get_hit_object] (#14/16):  THUG1 {call ActivationZoneModule::get_trigger_node}  THUG2 {call ProbeRay::get_hit_object}
+00487ad0 <- 00475760 least_of  skeleton 0/0  only THUG1 0, only THUG2 0
+004f8080 <- 0055b3a0 RiderPhysicsTweaks::seal  skeleton 10/10  only THUG1 0, only THUG2 0
+004f8cf0 <- 0055bc80 RiderTeeterMoves::~RiderTeeterMoves  skeleton 6/6  only THUG1 1, only THUG2 1
+  after [imm 0xffffffff] (#5/6):  THUG1 {call T1:0041b970}  THUG2 {call T2:ObjectModule::~ObjectModule0045d740}
+004f8d80 <- 0055bd10 RiderTeeterMoves::clear_best_times  skeleton 3/3  only THUG1 0, only THUG2 0
+004f8db0 <- 0055bd40 RiderTeeterMoves::keep_best_times  skeleton 3/3  only THUG1 0, only THUG2 0
+004f8de0 <- 0055bd70 RiderTeeterMoves::get_reset  skeleton 4/4  only THUG1 4, only THUG2 4
+  after [start] (#0/4):  THUG1 {call T1:0050b580; call T1:0050b580; call T1:0050b580; call T1:0050b580}  THUG2 {call T2:Balance::get_reset005798a0; call T2:Balance::get_reset005798a0; call T2:Balance::get_reset005798a0; call T2:Balance::get_reset005798a0}
+004f8e20 <- 0055bdb0 RiderTeeterMoves::get_buttons  skeleton 6/6  only THUG1 0, only THUG2 0
+004f8ee0 <- 0055be70 RiderTeeterMoves::halt  skeleton 4/4  only THUG1 0, only THUG2 0
+004f8f80 <- 0055beb0 RiderTeeterMoves::RiderTeeterMoves  skeleton 6/6  only THUG1 0, only THUG2 0
+004f9040 <- 0055bf80 RiderTeeterMoves::configure_from_data  skeleton 4/4  only THUG1 0, only THUG2 0
+004f9080 <- 0055bfc0 RiderTeeterMoves::seal  skeleton 2/2  only THUG1 1, only THUG2 1
+  after [start] (#0/2):  THUG1 {name animation}  THUG2 {imm 0x7149b753}
+004f90a0 <- 0055bfe0 RiderTeeterMoves::get_physics_value  skeleton 17/17  only THUG1 0, only THUG2 0
+004f91d0 <- 0055c110 RiderTeeterMoves::clear_params  skeleton 2/2  only THUG1 0, only THUG2 0
+004fc370 <- 0055c980 Vec4::clamp_tiny_to_nothing  skeleton 0/0  only THUG1 0, only THUG2 0
+004fc440 <- 00451fe0 SkaterPhysicsModule::is_sides_swapped  skeleton 0/0  only THUG1 0, only THUG2 0
+004fc4a0 <- 0055c9d0 tracking_print  skeleton 3/3  only THUG1 0, only THUG2 0
+004fc500 <- 0055ca30 SkaterPhysicsModule::~SkaterPhysicsModule  skeleton 6/6  only THUG1 2, only THUG2 2
+  after [start] (#0/6):  THUG1 {call T1:00415740}  THUG2 {call T2:HitMeshCache::~HitMeshCache0040ab40}
+  after [imm 0xffffffff] (#5/6):  THUG1 {call T1:0041b970}  THUG2 {call T2:ObjectModule::~ObjectModule0045d740}
+004fde40 <- 0055cdb0 SkaterPhysicsModule::clear_flags  skeleton 2/2  only THUG1 0, only THUG2 0
+004fded0 <- 0055ce30 SkaterPhysicsModule::set_physics_state  skeleton 11/9  only THUG1 0, only THUG2 2
+  after [call game_clock_elapsed] (#7/11):  THUG1 {}  THUG2 {call game_clock_elapsed}
+  after [call ControlButton::reset_activation] (#10/11):  THUG1 {}  THUG2 {call T2:RiderPoseState::change_phase00519660}
+004fe120 <- 0055d010 SkaterPhysicsModule::turn_around  skeleton 0/0  only THUG1 0, only THUG2 0
+004fe1d0 <- 0055d0e0 SkaterPhysicsModule::reset_to_air  skeleton 2/2  only THUG1 0, only THUG2 0
+004fe1f0 <- 0055d100 SkaterPhysicsModule::apply_friction  skeleton 3/3  only THUG1 0, only THUG2 0
+004fe320 <- 0055d250 SkaterPhysicsModule::should_brake  skeleton 4/4  only THUG1 0, only THUG2 0
+004fe420 <- 0055d380 SkaterPhysicsModule::may_turn_on_slope  skeleton 5/5  only THUG1 1, only THUG2 1
+  after [start] (#0/5):  THUG1 {sqrt}  THUG2 {}
+  after [name Skater_max_sloped_turn_speed] (#1/5):  THUG1 {}  THUG2 {sqrt}
+004fe490 <- 0055d410 SkaterPhysicsModule::can_push_off  skeleton 4/5  only THUG1 1, only THUG2 0
+  after [name Skater_Max_Standing_Kick_Speed_Stat] (#2/4):  THUG1 {call Rider::get_scaled_physics}  THUG2 {}
+004fe530 <- 0055d4f0 SkaterPhysicsModule::push_off  skeleton 6/6  only THUG1 1, only THUG2 1
+  after [sqrt] (#3/6):  THUG1 {name Physics_Crouching_Acceleration_stat}  THUG2 {}
+  after [name Physics_Standing_Acceleration_Stat] (#4/6):  THUG1 {}  THUG2 {name Physics_Crouching_Acceleration_stat}
+004fe6a0 <- 0055d650 SkaterPhysicsModule::apply_stance_friction  skeleton 6/6  only THUG1 0, only THUG2 0
+004fe730 <- 0055d860 SkaterPhysicsModule::apply_wheel_drag  skeleton 3/3  only THUG1 0, only THUG2 0
+004fe860 <- 0055d9d0 SkaterPhysicsModule::turn_to_normal  skeleton 11/8  only THUG1 0, only THUG2 3
+  after [k 72] (#2/11):  THUG1 {}  THUG2 {k 72; k 72; k 72}
+004fea50 <- 0055dbd0 SkaterPhysicsModule::update_ground_normal  skeleton 8/8  only THUG1 0, only THUG2 0
+004feba0 <- 0055dd20 SkaterPhysicsModule::start_vert_air  skeleton 14/14  only THUG1 0, only THUG2 0
+004fee10 <- 0055df90 SkaterPhysicsModule::find_vert_target  skeleton 37/28  only THUG1 2, only THUG2 11
+  after [start] (#0/37):  THUG1 {}  THUG2 {call 00623790}
+  after [k 10] (#5/37):  THUG1 {}  THUG2 {k 10; k 10; k 10}
+  after [k 500] (#12/37):  THUG1 {}  THUG2 {k 500; k 500; k 500}
+  after [k 4000] (#21/37):  THUG1 {}  THUG2 {k 400}
+  after [k 500] (#29/37):  THUG1 {call T1:00415740}  THUG2 {call T2:HitMeshCache::~HitMeshCache0040ab40}
+  after [call SharedRefList::detach] (#32/37):  THUG1 {}  THUG2 {call ProbeRay::hit_object_alive}
+  after [k -0.8659999966621399] (#34/37):  THUG1 {call T1:00415740}  THUG2 {call T2:HitMeshCache::~HitMeshCache0040ab40}
+004ff200 <- 0055e3b0 SkaterPhysicsModule::update_speed_override  skeleton 20/22  only THUG1 6, only THUG2 4
+  after [start] (#0/20):  THUG1 {imm 0xffffffc0}  THUG2 {imm 0xfffffff8}
+  after [call fetch] (#7/20):  THUG1 {call T1:00457aa0; k 100000002004087730000; k -1}  THUG2 {imm 0x60ad78ec}
+  after [name Physics_Transfer_Speed_Limit_Override_Drop_Rate] (#9/20):  THUG1 {}  THUG2 {k -1}
+  after [call least_of] (#16/20):  THUG1 {}  THUG2 {k -2}
+  after [call Rider::get_scaled_physics] (#19/20):  THUG1 {imm 0x99999999}  THUG2 {}
+  after [call output_text] (#20/20):  THUG1 {imm 0x99999999}  THUG2 {}
+004ff470 <- 0055e670 SkaterPhysicsModule::get_gravity  skeleton 17/15  only THUG1 0, only THUG2 2
+  after [call fetch] (#15/17):  THUG1 {}  THUG2 {k -0.17543074488639832; call fetch}
+004ff590 <- 0055e910 SkaterPhysicsModule::get_along_facing  skeleton 3/3  only THUG1 0, only THUG2 0
+004ff670 <- 0055ea30 SkaterPhysicsModule::wall_push_off  skeleton 32/32  only THUG1 1, only THUG2 1
+  after [k 0.01745329238474369] (#7/32):  THUG1 {call T1:005f87a0}  THUG2 {FSIN}
+004ff920 <- 0055ee80 SkaterPhysicsModule::turn_round_if_backwards  skeleton 21/6  only THUG1 0, only THUG2 15
+  after [call fetch] (#2/21):  THUG1 {}  THUG2 {name Manual; name NoseManual; call hash_from_text; name Manual; imm 0x89b7dbe4; imm 0xa84ef276; imm 0x2fd8e618; name Casper; k -18804.0703125; imm 0xa496aebd; call launch_script}
+  after [call 00402500] (#17/21):  THUG1 {}  THUG2 {imm 0xb1c84b5a; call fetch; k 0.001078924397006631; call launch_script}
+004ffb10 <- 0055efd0 SkaterPhysicsModule::jump_released  skeleton 5/5  only THUG1 0, only THUG2 0
+004ffdb0 <- 0055fce0 SkaterPhysicsModule::step_up  skeleton 12/12  only THUG1 0, only THUG2 0
+00500020 <- 0055ff50 SkaterPhysicsModule::can_grind_rail  skeleton 24/24  only THUG1 0, only THUG2 0
+005003a0 <- 005602f0 SkaterPhysicsModule::Feelers::probe_touches_zone  skeleton 7/7  only THUG1 1, only THUG2 1
+  after [k 0.01745329238474369] (#6/7):  THUG1 {call T1:005f87a0}  THUG2 {FSIN}
+005004b0 <- 005608c0 SkaterPhysicsModule::start_grind_trick  skeleton 16/14  only THUG1 5, only THUG2 7
+  after [start] (#0/16):  THUG1 {}  THUG2 {call SlabBank::carve; call ensure_manager; call Hub::carve; call QbScript::make_new; imm 0xffffffff; imm 0xf7ca3f78; call QbScript::bind_script}
+  after [call RiderSpinAndFlip::do_after_anim] (#13/16):  THUG1 {call SlabBank::carve; call ensure_manager; call Hub::carve; call QbScript::make_new; imm 0xffffffff}  THUG2 {}
+00500710 <- 00560b40 SkaterPhysicsModule::Friction::update_free_revert  skeleton 6/6  only THUG1 1, only THUG2 1
+  after [start] (#0/6):  THUG1 {call game_clock_elapsed}  THUG2 {}
+  after [k 1000] (#3/6):  THUG1 {}  THUG2 {call game_clock_elapsed}
+00500ca0 <- 00560be0 SkaterPhysicsModule::SkaterPhysicsModule  skeleton 7/6  only THUG1 1, only THUG2 2
+  after [call as_placed_piece] (#4/7):  THUG1 {name SkaterCorePhysics}  THUG2 {}
+  after [call HitMeshCache::HitMeshCache] (#5/7):  THUG1 {}  THUG2 {name SkaterCorePhysics; imm 0xffffffff}
+00501850 <- 00560cf0 SkaterPhysicsModule::clamp_skater_speed  skeleton 13/12  only THUG1 1, only THUG2 2
+  after [start] (#0/13):  THUG1 {sqrt}  THUG2 {}
+  after [name Skater_Max_Max_Speed_Stat] (#1/13):  THUG1 {}  THUG2 {sqrt}
+  after [k -1] (#6/13):  THUG1 {}  THUG2 {k -2}
+005019e0 <- 00560e90 SkaterPhysicsModule::get_brake  skeleton 7/7  only THUG1 1, only THUG2 1
+  after [call SkaterPhysicsModule::may_turn_on_slope] (#1/7):  THUG1 {sqrt}  THUG2 {}
+  after [name Physics_Brake_Acceleration] (#2/7):  THUG1 {}  THUG2 {sqrt}
+00501b00 <- 0055d6d0 SkaterPhysicsModule::turn_down_slope  skeleton 13/13  only THUG1 0, only THUG2 0
+00501c90 <- 00560fc0 SkaterPhysicsModule::check_side_feeler  skeleton 3/3  only THUG1 0, only THUG2 0
+00501db0 <- 005610e0 SkaterPhysicsModule::get_skitch  skeleton 29/30  only THUG1 6, only THUG2 5
+  after [k 6] (#9/29):  THUG1 {call T1:0044e110}  THUG2 {call T2:TowRideHandler::get_nearest_hook_point0051ba70}
+  after [k 120] (#12/29):  THUG1 {call T1:0044e330}  THUG2 {name SkitchLeft; name SkitchRight; call Entity::post_own_event; call T2:TowRideHandler::get_hook_point0051bc70}
+  after [call Entity::post_own_event] (#25/29):  THUG1 {name SkitchLeft; call Entity::post_own_event; name SkitchRight; call Entity::post_own_event}  THUG2 {}
+005021d0 <- 00561b10 SkaterPhysicsModule::start_riding_hit_object  skeleton 1/1  only THUG1 0, only THUG2 0
+00502240 <- 00561b80 SkaterPhysicsModule::find_acid_drop  skeleton 81/73  only THUG1 7, only THUG2 15
+  after [start] (#0/81):  THUG1 {}  THUG2 {call 00623790}
+  after [k 12] (#8/81):  THUG1 {}  THUG2 {k 12; k 12; k 12}
+  after [k 3] (#34/81):  THUG1 {call T1:00415740; imm 0xffffffff; call SharedRefList::detach}  THUG2 {call ProbeRay::hit_object_alive}
+  after [FABS] (#54/81):  THUG1 {call T1:00415740}  THUG2 {call T2:HitMeshCache::~HitMeshCache0040ab40}
+  after [call game_clock_elapsed] (#58/81):  THUG1 {call T1:0055e730}  THUG2 {call SkaterPhysicsModule::get_gravity; k 0.000009999999747378752; sqrt}
+  after [call fetch] (#64/81):  THUG1 {call T1:00415740}  THUG2 {}
+  after [call SkaterPhysicsModule::get_gravity] (#67/81):  THUG1 {}  THUG2 {k 0.000009999999747378752}
+  after [call game_clock_elapsed] (#71/81):  THUG1 {}  THUG2 {k 0.5}
+  after [k 24] (#75/81):  THUG1 {call T1:00415740}  THUG2 {call T2:HitMeshCache::~HitMeshCache0040ab40}
+  after [call SharedRefList::detach] (#78/81):  THUG1 {}  THUG2 {call T2:HitMeshCache::~HitMeshCache0040ab40; imm 0xffffffff; call SharedRefList::detach}
+00502f20 <- 005629e0 SkaterPhysicsModule::start_acid_drop  skeleton 39/27  only THUG1 2, only THUG2 14
+  after [call game_clock_elapsed] (#2/39):  THUG1 {call T1:0055e730}  THUG2 {call SkaterPhysicsModule::get_gravity; k 0.000009999999747378752; sqrt}
+  after [k -1] (#15/39):  THUG1 {}  THUG2 {k -1; k -1; k -1; k -1; k -1; k -1; k -1}
+  after [call get_turn_around_axis] (#23/39):  THUG1 {call T1:00404ad0}  THUG2 {call make_yaw_matrix}
+  after [call Entity::start_script_task] (#34/39):  THUG1 {}  THUG2 {call 00477130; call 00409070; call game_clock_elapsed}
+005039f0 <- 0055ed10 SkaterPhysicsModule::deflect_from_wall  skeleton 11/9  only THUG1 5, only THUG2 7
+  after [start] (#0/11):  THUG1 {k -1; call T1:005f88d0}  THUG2 {call T2:00623630}
+  after [call fetch] (#5/11):  THUG1 {call Vec4::rotate_about_y; call T1:00404ad0; call T1:00404ad0}  THUG2 {FSIN; FCOS; call make_yaw_matrix; call make_yaw_matrix; k -1; k -1}
+00503b30 <- 00562fd0 SkaterPhysicsModule::lean_push_off_wall  skeleton 16/16  only THUG1 2, only THUG2 2
+  after [start] (#0/16):  THUG1 {sqrt}  THUG2 {}
+  after [name Skate_min_wall_lean_push_speed] (#1/16):  THUG1 {}  THUG2 {sqrt}
+  after [k 4294967296] (#6/16):  THUG1 {name Skate_wall_lean_push_time}  THUG2 {}
+  after [k 0.0010000000474974513] (#7/16):  THUG1 {}  THUG2 {name Skate_wall_lean_push_time}
+00504910 <- 0055f6a0 SkaterPhysicsModule::lean_in_air  skeleton 12/12  only THUG1 0, only THUG2 0
+00504a60 <- 0055f810 SkaterPhysicsModule::rotate_in_acid_drop  skeleton 4/4  only THUG1 1, only THUG2 1
+  after [start] (#0/4):  THUG1 {k -2}  THUG2 {}
+  after [k 1.5] (#1/4):  THUG1 {}  THUG2 {k -2}
+00504b40 <- 0055f920 SkaterPhysicsModule::recover_in_air  skeleton 19/17  only THUG1 0, only THUG2 2
+  after [k 0.20000000298023224] (#8/19):  THUG1 {}  THUG2 {imm 0xffffffff; call ProbeRay::destruct}
+00504df0 <- 0055fb90 SkaterPhysicsModule::keep_upright  skeleton 11/13  only THUG1 5, only THUG2 3
+  after [k 0.949999988079071] (#2/11):  THUG1 {k 0.019999999552965164; k 60}  THUG2 {k 1.1999999284744263}
+  after [k 0.01745329238474369] (#6/11):  THUG1 {call T1:00405280; k -0.019999999552965164}  THUG2 {k -1.1999999284744263}
+  after [k 0.01745329238474369] (#10/11):  THUG1 {call T1:00405280}  THUG2 {call make_roll_matrix}
+00504ee0 <- 00563540 SkaterPhysicsModule::keep_off_ceiling  skeleton 12/12  only THUG1 0, only THUG2 0
+005051b0 <- 00563860 SkaterPhysicsModule::keep_off_ceiling_at_wall  skeleton 11/8  only THUG1 0, only THUG2 3
+  after [k 18] (#1/11):  THUG1 {}  THUG2 {k 18}
+  after [name Skater_default_head_height] (#3/11):  THUG1 {}  THUG2 {k 18; k 18}
+005054a0 <- 0043f990 SkaterPhysicsModule::apply_model_rotations  skeleton 9/8  only THUG1 7, only THUG2 8
+  after [name model] (#1/9):  THUG1 {call 00476c60; k 8.490271213559061e-39; k 6.742218756026319e+22; call 00623b10; k 9.040479845188486e-39; call ResourceRegistry::fetch_or_load_resource; call 00622fcf}  THUG2 {call GameEntity::fetch_module; call MeshInstanceModule::get_draw_matrix; call bearing; call QuatRotation::init_from_axis_angle; call QuatRotation::spin_by; call get_clear; call get_clear; call get_clear}
+005055b0 <- 00563bf0 SkaterPhysicsModule::check_side_feelers  skeleton 15/15  only THUG1 3, only THUG2 3
+  after [call get_turn_around_axis] (#10/15):  THUG1 {k -1}  THUG2 {call T2:get_sign00405fd0}
+  after [FABS] (#13/15):  THUG1 {call make_yaw_matrix; call make_yaw_matrix}  THUG2 {call T2:Mat4::yaw_locally00405710; call T2:Mat4::yaw_locally00405710}
+005059d0 <- 00561530 SkaterPhysicsModule::bounce_off_wall_ahead  skeleton 42/33  only THUG1 2, only THUG2 11
+  after [FABS] (#9/42):  THUG1 {sqrt}  THUG2 {}
+  after [name Wall_Bounce_Dont_Flail_Speed] (#10/42):  THUG1 {}  THUG2 {sqrt}
+  after [call RiderSfxPlayer::play_bonk] (#19/42):  THUG1 {}  THUG2 {imm 0xd478c96d; call launch_script}
+  after [k 6] (#22/42):  THUG1 {}  THUG2 {k 6; k 6; k 6}
+  after [k 3.1415927410125732] (#31/42):  THUG1 {call Vec4::rotate_about_y}  THUG2 {FSIN; FCOS}
+  after [name Wall_Bounce_Dont_Flail_Speed] (#36/42):  THUG1 {}  THUG2 {k 0.5; k 0.5; k 0.5}
+00505f70 <- 005643e0 SkaterPhysicsModule::try_spine_transfer  skeleton 66/60  only THUG1 2, only THUG2 8
+  after [k 0.5] (#7/66):  THUG1 {}  THUG2 {k 0.5; k 0.5; k 0.5}
+  after [k 0.8999999761581421] (#24/66):  THUG1 {sqrt}  THUG2 {}
+  after [call game_clock_elapsed] (#27/66):  THUG1 {call T1:0055e730}  THUG2 {call SkaterPhysicsModule::get_gravity; k 0.000009999999747378752; sqrt}
+  after [imm 0xffffffff] (#38/66):  THUG1 {}  THUG2 {k -1}
+  after [sqrt] (#44/66):  THUG1 {}  THUG2 {call cross_vec}
+00506ba0 <- 00565210 SkaterPhysicsModule::remember_floor_probe  skeleton 1/1  only THUG1 0, only THUG2 0
+00506df0 <- 00563b80 SkaterPhysicsModule::apply_ground_friction  skeleton 4/4  only THUG1 0, only THUG2 0
+00506e50 <- 005640d0 SkaterPhysicsModule::check_wall_ahead  skeleton 14/11  only THUG1 0, only THUG2 3
+  after [k 0.10000000149011612] (#9/14):  THUG1 {}  THUG2 {k 0.10000000149011612; k 0.10000000149011612; k 0.10000000149011612}
+00507120 <- 00565430 SkaterPhysicsModule::break_vert  skeleton 33/32  only THUG1 9, only THUG2 10
+  after [call ControlButton::get_held_millis] (#3/33):  THUG1 {call SkaterPhysicsModule::try_spine_transfer; k 24}  THUG2 {name physics_break_air_speed_scale; call fetch; sqrt; name physics_break_air_up_scale; call fetch}
+  after [k 0.01745329238474369] (#11/33):  THUG1 {call Mat4::pitch_locally}  THUG2 {call make_pitch_matrix}
+  after [call Mat4::square_up_axes] (#19/33):  THUG1 {sqrt; name physics_break_air_speed_scale; call fetch; name physics_break_air_up_scale; call fetch}  THUG2 {call SkaterPhysicsModule::try_spine_transfer; k 24}
+  after [name Skater_Break_Vert_forward_tilt] (#22/33):  THUG1 {}  THUG2 {k 24}
+  after [k 0.01745329238474369] (#25/33):  THUG1 {call Mat4::pitch_locally}  THUG2 {call make_pitch_matrix}
+00507500 <- 005657b0 SkaterPhysicsModule::wall_plant  skeleton 97/67  only THUG1 6, only THUG2 36
+  after [start] (#0/97):  THUG1 {}  THUG2 {imm 0x5310e7b5; call Entity::read_int_tag}
+  after [call fetch] (#7/97):  THUG1 {}  THUG2 {call T2:game_clock_time_since00420250; imm 0x545840c4; call fetch; k 1000}
+  after [k 0.10000000149011612] (#15/97):  THUG1 {}  THUG2 {name Wallplant_Trick; call fetch_list; call Array::fetch_part; call MoveExecutor::check_trigger; k 0.002816291293129325; call fetch}
+  after [sqrt] (#22/97):  THUG1 {}  THUG2 {k 24; k 24; k 24; k 24; call output_text; sqrt; name Skater_First_Forward_Collision_Height; call fetch; name Skater_First_Forward_Collision_Length; call fetch; call SkaterPhysicsModule::Feelers::probe_touches_zone; k -1; k -1; sqrt; name Skater_First_Forward_Collision_Height; call fetch; k 36; call SkaterPhysicsModule::Feelers::probe_touches_zone; sqrt}
+  after [k 0.01745329238474369] (#48/97):  THUG1 {call T1:005f87a0}  THUG2 {FSIN}
+  after [call ProbeRay::destruct] (#58/97):  THUG1 {name Wallplant_Trick; call fetch_list; call Array::fetch_part; call MoveExecutor::check_trigger}  THUG2 {call T2:TaggingControlComponent::slap_sticker0051ddf0}
+  after [call ActivationZoneModule::probe_touches_zone] (#60/97):  THUG1 {call dot_vec}  THUG2 {}
+  after [call fetch] (#72/97):  THUG1 {}  THUG2 {imm 0x5f768d84; call fetch}
+  after [call SkaterPhysicsModule::set_physics_state] (#96/97):  THUG1 {}  THUG2 {call game_clock_elapsed}
+00508140 <- 00565f40 SkaterPhysicsModule::start_wall_ride  skeleton 59/55  only THUG1 4, only THUG2 8
+  after [k 1000] (#12/59):  THUG1 {}  THUG2 {call game_clock_elapsed; name Wall_Ride_Delay; call fetch; k 1000}
+  after [k 6] (#19/59):  THUG1 {}  THUG2 {k 6}
+  after [k 0.01745329238474369] (#33/59):  THUG1 {call T1:005f87a0}  THUG2 {FSIN}
+  after [k 0.01745329238474369] (#38/59):  THUG1 {call T1:005f87a0}  THUG2 {FSIN}
+  after [k 0.01745329238474369] (#42/59):  THUG1 {call T1:005f8670}  THUG2 {FCOS}
+  after [sqrt] (#54/59):  THUG1 {call dot_vec}  THUG2 {}
+00508780 <- 005666a0 SkaterPhysicsModule::check_air_forward_collision  skeleton 61/62  only THUG1 4, only THUG2 3
+  after [k 2] (#22/61):  THUG1 {}  THUG2 {k 2}
+  after [call RiderSfxPlayer::play_bonk] (#43/61):  THUG1 {}  THUG2 {imm 0xd478c96d; call launch_script}
+  after [k -0.10000000149011612] (#50/61):  THUG1 {call Vec4::align_to_plane}  THUG2 {}
+  after [sqrt] (#56/61):  THUG1 {name Skater_Min_Distance_To_Wall; call fetch}  THUG2 {}
+  after [call ProbeRay::get_hit_object] (#58/61):  THUG1 {call dot_vec}  THUG2 {}
+005092e0 <- 00567140 SkaterPhysicsModule::trigger_rail_script  skeleton 11/13  only THUG1 4, only THUG2 2
+  after [start] (#0/11):  THUG1 {call Array::fetch_part}  THUG2 {call fetch_vertex}
+  after [call Struct::read_hash_value] (#3/11):  THUG1 {call Array::fetch_part}  THUG2 {call fetch_vertex}
+  after [call game_clock_elapsed] (#9/11):  THUG1 {k -971.6995239257812; call fetch_list}  THUG2 {}
+00509450 <- 00560410 SkaterPhysicsModule::perform_leap  skeleton 50/46  only THUG1 4, only THUG2 8
+  after [call Struct::has_bare_flag] (#2/50):  THUG1 {sqrt}  THUG2 {}
+  after [name Skater_Max_Max_Speed_Stat] (#3/50):  THUG1 {}  THUG2 {sqrt}
+  after [call RiderSfxPlayer::play_jump_in_state] (#6/50):  THUG1 {sqrt}  THUG2 {}
+  after [name Skater_Max_Max_Speed_Stat] (#7/50):  THUG1 {}  THUG2 {sqrt}
+  after [call ActivationZoneModule::probe_touches_zone] (#11/50):  THUG1 {sqrt}  THUG2 {}
+  after [name Skater_Max_Max_Speed_Stat] (#12/50):  THUG1 {}  THUG2 {sqrt}
+  after [k 12] (#41/50):  THUG1 {call T1:00560260}  THUG2 {k 12; k 12; k 12; call T2:SkaterPhysicsModule::turn_for_rail_jump005002d0; call SkaterPhysicsModule::trigger_rail_script}
+00509920 <- 005672d0 SkaterPhysicsModule::begin_skitch  skeleton 5/5  only THUG1 0, only THUG2 0
+00509990 <- 00567330 SkaterPhysicsModule::end_skitch  skeleton 7/7  only THUG1 1, only THUG2 1
+  after [call SharedRefList::detach] (#4/7):  THUG1 {call SharedRefList::detach}  THUG2 {call get_release}
+00509bd0 <- 00568c80 SkaterPhysicsModule::check_for_ground  skeleton 51/50  only THUG1 22, only THUG2 23
+  after [k -200] (#3/51):  THUG1 {}  THUG2 {k -200; k -200; k -200}
+  after [k 0.0010000000474974513] (#9/51):  THUG1 {}  THUG2 {call SkaterPhysicsModule::set_physics_state; name SkaterOffEdge; call Entity::announce; name GroundGone; call Entity::post_own_event; call SkaterPhysicsModule::start_vert_air; call game_clock_elapsed; call SkaterPhysicsModule::break_vert; name Skater_vert_active_up_time; call fetch; call T2:ControlButton::read_let_go_time0046b900; call ControlButton::get_held_millis; call game_clock_elapsed}
+  after [name Ground_stick_angle] (#25/51):  THUG1 {call fetch; k 0.01745329238474369; call T1:005f8670}  THUG2 {}
+  after [k 0.01745329238474369] (#28/51):  THUG1 {call T1:005f8670; call T1:005f88d0; call T1:005f9ef0; sqrt}  THUG2 {FCOS; call T2:00623630; FPTAN}
+  after [name Physics_Ground_Snap_Down] (#32/51):  THUG1 {}  THUG2 {sqrt}
+  after [call fetch] (#34/51):  THUG1 {}  THUG2 {k -1; k -1}
+  after [call game_clock_elapsed] (#41/51):  THUG1 {}  THUG2 {call T2:RiderPoseState::set_surface_kind005196a0}
+  after [call ProbeRay::get_assign] (#48/51):  THUG1 {call SkaterPhysicsModule::set_physics_state; name SkaterOffEdge; call Entity::announce; name GroundGone; call Entity::post_own_event; call SkaterPhysicsModule::start_vert_air; call game_clock_elapsed; call SkaterPhysicsModule::break_vert; name Skater_vert_active_up_time; call fetch; call T1:005199d0; name Skater_vert_active_up_time; call fetch; call ControlButton::get_held_millis; call game_clock_elapsed}  THUG2 {}
+0050a2c0 <- 005693c0 SkaterPhysicsModule::check_side_collision  skeleton 26/27  only THUG1 3, only THUG2 2
+  after [call SkaterPhysicsModule::start_wall_ride] (#6/26):  THUG1 {call 00406050}  THUG2 {}
+  after [call ActivationZoneModule::probe_touches_zone] (#20/26):  THUG1 {name Skater_side_collide_height; call fetch}  THUG2 {}
+  after [call ProbeRay::destruct] (#22/26):  THUG1 {}  THUG2 {name Skater_side_collide_height; call fetch}
+0050a770 <- 00569840 SkaterPhysicsModule::start_grind  skeleton 166/144  only THUG1 18, only THUG2 40
+  after [call RiderSpinAndFlip::do_after_anim] (#3/166):  THUG1 {imm 0xcccccccd; call T1:004f5970}  THUG2 {imm 0x86186187; call T2:PointTally::refresh_bot_check005627b0; call game_clock_elapsed; imm 0xa477668; call fetch; k 1000}
+  after [FABS] (#14/166):  THUG1 {}  THUG2 {k 0.009999999776482582}
+  after [k 0.01745329238474369] (#21/166):  THUG1 {call T1:005f8670; call T1:005f87a0; call Array::fetch_part}  THUG2 {FCOS; FSIN; call fetch_vertex}
+  after [call MovingSurfaceModule::stop_riding] (#30/166):  THUG1 {k -971.6995239257812; call fetch_list}  THUG2 {}
+  after [call SkaterPhysicsModule::set_physics_state] (#35/166):  THUG1 {sqrt}  THUG2 {call T2:RiderPoseState::set_surface_kind005196a0}
+  after [name Skater_Max_Max_Speed_Stat] (#37/166):  THUG1 {}  THUG2 {sqrt}
+  after [call MovingSurfaceModule::stop_riding] (#58/166):  THUG1 {k -971.6995239257812; call fetch_list}  THUG2 {}
+  after [call Entity::post_own_event] (#62/166):  THUG1 {}  THUG2 {call SkaterPhysicsModule::Feelers::probe_touches_zone; k 36; call game_clock_elapsed; call game_clock_elapsed; call SkaterPhysicsModule::turn_to_normal; call SkaterPhysicsModule::set_physics_state; call T2:SkaterPhysicsModule::set_surface_kind004fc470; sqrt; name Skater_Max_Max_Speed_Stat; call Rider::get_scaled_physics; call RiderSfxPlayer::play_land; call game_clock_elapsed; call game_clock_elapsed; call game_clock_elapsed; call game_clock_elapsed; call game_clock_elapsed; imm 0xda82d6d6; call Entity::post_own_event; call SkaterPhysicsModule::trigger_rail_script; call game_clock_elapsed}
+  after [k 0.01745329238474369] (#85/166):  THUG1 {call T1:005f87a0}  THUG2 {FSIN}
+  after [k 0.01745329238474369] (#89/166):  THUG1 {call T1:005f87a0}  THUG2 {FSIN}
+  after [k 0.01745329238474369] (#93/166):  THUG1 {call T1:005f87a0}  THUG2 {}
+  after [name LipRampVertAngle] (#94/166):  THUG1 {}  THUG2 {FSIN}
+  after [k 0.01745329238474369] (#97/166):  THUG1 {call T1:005f8670}  THUG2 {FCOS}
+  after [call QbScript::tick_frame] (#119/166):  THUG1 {}  THUG2 {call T2:RiderPoseState::set_surface_kind005196a0; call T2:RiderPoseState::set_surface_kind005196a0}
+  after [call game_clock_elapsed] (#139/166):  THUG1 {sqrt}  THUG2 {}
+  after [name Skater_Max_Max_Speed_Stat] (#140/166):  THUG1 {}  THUG2 {sqrt}
+  after [k 1.100000023841858] (#147/166):  THUG1 {call dot_vec; call T1:00462240}  THUG2 {call T2:get_sign00405fd0}
+  after [call SkaterPhysicsModule::Feelers::probe_touches_zone] (#157/166):  THUG1 {k 2}  THUG2 {}
+0050bf50 <- 0056b010 SkaterPhysicsModule::step_coping_move  skeleton 25/23  only THUG1 3, only THUG2 5
+  after [call MovingSurfaceModule::stop_riding] (#6/25):  THUG1 {}  THUG2 {call T2:MovingSurfaceModule::get_contact_point00427a00; call T2:MovingSurfaceModule::get_contact_point00427a00}
+  after [call SkaterPhysicsModule::jump_released] (#17/25):  THUG1 {}  THUG2 {call game_clock_elapsed}
+  after [call SkaterPhysicsModule::trigger_rail_script] (#19/25):  THUG1 {k -971.6995239257812; call fetch_list; call Array::fetch_part}  THUG2 {call SkaterPhysicsModule::trigger_rail_script; call fetch_vertex}
+0050c200 <- 0056b280 SkaterPhysicsModule::transfer_or_leave_rail  skeleton 33/30  only THUG1 3, only THUG2 6
+  after [name Off] (#1/33):  THUG1 {name Rail_Corner_Leave_Angle}  THUG2 {}
+  after [k 6.099999904632568] (#3/33):  THUG1 {}  THUG2 {name Rail_Corner_Leave_Angle}
+  after [k 0.01745329238474369] (#7/33):  THUG1 {call T1:005f8670}  THUG2 {FCOS}
+  after [call GrindRailHub::find_grind_rail] (#9/33):  THUG1 {}  THUG2 {name Off}
+  after [sqrt] (#24/33):  THUG1 {k -1}  THUG2 {call T2:get_sign00405fd0}
+  after [call Vec4::change_heading] (#26/33):  THUG1 {}  THUG2 {call 00402370}
+  after [call SkaterPhysicsModule::trigger_rail_script] (#28/33):  THUG1 {}  THUG2 {call T2:SkaterPhysicsModule::set_surface_kind004fc470}
+0050c670 <- 0056b790 SkaterPhysicsModule::resume_skating  skeleton 13/12  only THUG1 1, only THUG2 2
+  after [call game_clock_elapsed] (#6/13):  THUG1 {call SharedRefList::detach}  THUG2 {k -2; call get_release}
+0050c930 <- 0056ba10 SkaterPhysicsModule::test_lateral_hits  skeleton 8/7  only THUG1 0, only THUG2 1
+  after [call SkaterPhysicsModule::check_side_collision] (#5/8):  THUG1 {}  THUG2 {call SkaterPhysicsModule::check_side_collision}
+0050ca00 <- 0056bad0 SkaterPhysicsModule::do_air_physics  skeleton 108/92  only THUG1 6, only THUG2 22
+  after [call game_clock_elapsed] (#3/108):  THUG1 {call T1:0055f050}  THUG2 {}
+  after [call SkaterPhysicsModule::lean_in_air] (#4/108):  THUG1 {}  THUG2 {call T2:SkaterPhysicsModule::check_flip_spin004ffb90; call T2:SkaterPhysicsModule::get_spin00504060}
+  after [call SkaterPhysicsModule::apply_wheel_drag] (#10/108):  THUG1 {}  THUG2 {call SkaterPhysicsModule::wall_plant; call Vec4::align_to_plane}
+  after [k -23] (#19/108):  THUG1 {}  THUG2 {k -23; k -23; k -23}
+  after [call fetch] (#26/108):  THUG1 {call T1:005199d0; name Skater_vert_active_up_time; call fetch}  THUG2 {call T2:ControlButton::read_let_go_time0046b900}
+  after [k 30] (#36/108):  THUG1 {}  THUG2 {k 30; k 30; k 30; k 30; k 30; k 30; k 30}
+  after [k 3] (#48/108):  THUG1 {}  THUG2 {k 3}
+  after [call SkaterPhysicsModule::update_ground_normal] (#52/108):  THUG1 {}  THUG2 {FABS}
+  after [k 10] (#65/108):  THUG1 {call game_clock_elapsed}  THUG2 {call T2:MovingSurfaceModule::time_since_stop004fc400}
+  after [call SkaterPhysicsModule::start_riding_hit_object] (#68/108):  THUG1 {}  THUG2 {call T2:SkaterPhysicsModule::set_surface_kind004fc470}
+  after [call game_clock_elapsed] (#90/108):  THUG1 {}  THUG2 {call T2:SkaterPhysicsModule::find_nearest_wall_side005009c0}
+  after [call SkaterPhysicsModule::jump_released] (#104/108):  THUG1 {call game_clock_elapsed}  THUG2 {call T2:SkaterPhysicsModule::vert_wallplant00503710; call T2:game_clock_time_since00420250}
+0050dae0 <- 0056cb20 SkaterPhysicsModule::try_grind  skeleton 28/27  only THUG1 2, only THUG2 3
+  after [name Off] (#4/28):  THUG1 {call game_clock_elapsed}  THUG2 {call T2:game_clock_time_since00420250}
+  after [k 0.01745329238474369] (#8/28):  THUG1 {call T1:005f8670}  THUG2 {FCOS}
+  after [call objects::MovingSurfaceModule::ride_on] (#26/28):  THUG1 {}  THUG2 {call T2:MovingSurfaceModule::update_contact_point00427dd0}
+0050ddf0 <- 0056ce20 SkaterPhysicsModule::step_grind_move  skeleton 119/110  only THUG1 11, only THUG2 20
+  after [call SkaterPhysicsModule::trigger_rail_script] (#16/119):  THUG1 {}  THUG2 {call SkaterPhysicsModule::trigger_rail_script}
+  after [call game_clock_elapsed] (#20/119):  THUG1 {}  THUG2 {call game_clock_elapsed}
+  after [call RiderStoryProgress::set_global_flag] (#29/119):  THUG1 {}  THUG2 {call T2:SkaterPhysicsModule::natas_spin00504730}
+  after [k 0.01745329238474369] (#47/119):  THUG1 {call T1:005f8670}  THUG2 {FCOS}
+  after [sqrt] (#54/119):  THUG1 {call dot_vec}  THUG2 {}
+  after [k 0.01745329238474369] (#57/119):  THUG1 {call T1:005f8670; call GrindRailHub::get_absolute_pos; sqrt}  THUG2 {FCOS}
+  after [call GrindRailHub::get_absolute_pos] (#65/119):  THUG1 {call SkaterPhysicsModule::trigger_rail_script}  THUG2 {}
+  after [call GrindRailHub::get_absolute_pos] (#66/119):  THUG1 {call SkaterPhysicsModule::transfer_or_leave_rail}  THUG2 {}
+  after [call GrindRailHub::get_absolute_pos] (#67/119):  THUG1 {call GrindRailHub::get_absolute_pos}  THUG2 {}
+  after [call GrindRailHub::get_absolute_pos] (#69/119):  THUG1 {}  THUG2 {call T2:SkaterPhysicsModule::set_surface_kind004fc470; call SkaterPhysicsModule::trigger_rail_script}
+  after [call GrindRailHub::get_absolute_pos] (#72/119):  THUG1 {}  THUG2 {call SkaterPhysicsModule::transfer_or_leave_rail}
+  after [call GrindRailHub::get_absolute_pos] (#74/119):  THUG1 {}  THUG2 {call SkaterPhysicsModule::transfer_or_leave_rail; call GrindRailHub::get_absolute_pos; call GrindRailHub::get_absolute_pos}
+  after [sqrt] (#85/119):  THUG1 {}  THUG2 {call cross_vec}
+  after [sqrt] (#89/119):  THUG1 {}  THUG2 {call cross_vec}
+  after [sqrt] (#91/119):  THUG1 {}  THUG2 {call GrindRailHub::get_absolute_pos; call GrindRailHub::get_absolute_pos}
+  after [sqrt] (#94/119):  THUG1 {}  THUG2 {sqrt}
+  after [k 6] (#105/119):  THUG1 {}  THUG2 {k 6; k 6; k 6}
+  after [call PointTally::tweak_trick] (#115/119):  THUG1 {k -971.6995239257812; call fetch_list; call Array::fetch_part}  THUG2 {call fetch_vertex}
+0050ee70 <- 0056df80 SkaterPhysicsModule::do_ground_physics  skeleton 72/67  only THUG1 8, only THUG2 13
+  after [call game_clock_elapsed] (#7/72):  THUG1 {}  THUG2 {call fast_a_cos; k 57.2957763671875; k 360}
+  after [name Manual] (#29/72):  THUG1 {}  THUG2 {call SkaterPhysicsModule::can_push_off; call SkaterPhysicsModule::push_off}
+  after [call MovingSurfaceModule::stop_riding] (#44/72):  THUG1 {k 36; k 200}  THUG2 {}
+  after [call MovingSurfaceModule::stop_riding] (#46/72):  THUG1 {}  THUG2 {call SkaterPhysicsModule::check_wall_ahead}
+  after [k 36] (#48/72):  THUG1 {k 200}  THUG2 {}
+  after [k 36] (#49/72):  THUG1 {k 200; call SkaterPhysicsModule::check_wall_ahead}  THUG2 {}
+  after [k 36] (#50/72):  THUG1 {}  THUG2 {k 36}
+  after [k 200] (#52/72):  THUG1 {}  THUG2 {k 200; k 200; k 200}
+  after [call SkaterPhysicsModule::Feelers::probe_touches_zone] (#56/72):  THUG1 {}  THUG2 {call T2:RiderPoseState::set_surface_kind005196a0}
+  after [sqrt] (#62/72):  THUG1 {k 200; k 36; call T1:0055e790}  THUG2 {call T2:SkaterPhysicsModule::turn_on_ground00503560}
+  after [call game_clock_elapsed] (#70/72):  THUG1 {}  THUG2 {call game_clock_elapsed}
+0050f830 <- 0056e8c0 SkaterPhysicsModule::step_wall_ride  skeleton 102/88  only THUG1 1, only THUG2 15
+  after [k 0.6800000071525574] (#15/102):  THUG1 {call T1:005f8670}  THUG2 {FCOS}
+  after [sqrt] (#30/102):  THUG1 {}  THUG2 {call cross_vec}
+  after [k 18] (#40/102):  THUG1 {}  THUG2 {k 18; k 18; k 18}
+  after [k 18] (#51/102):  THUG1 {}  THUG2 {k 18; k 18; k 18}
+  after [k 100] (#67/102):  THUG1 {}  THUG2 {k 100; k 100; k 100}
+  after [k 18] (#83/102):  THUG1 {}  THUG2 {k 18; k 18; k 18}
+  after [call SkaterPhysicsModule::jump_released] (#94/102):  THUG1 {}  THUG2 {call game_clock_elapsed}
+00510830 <- 0056f8d0 SkaterPhysicsModule::tick_frame  skeleton 43/45  only THUG1 10, only THUG2 8
+  after [call game_clock_elapsed] (#5/43):  THUG1 {call T1:00560a70; call SkaterPhysicsModule::do_ground_physics; call T1:005633b0; call SkaterPhysicsModule::do_air_physics; call SkaterPhysicsModule::step_wall_ride; call SkaterPhysicsModule::step_coping_move; call SkaterPhysicsModule::step_grind_move; call T1:00567020}  THUG2 {call T2:SkaterPhysicsModule::refresh_hit_cache00500670; call T2:SkaterPhysicsModule::update_model_rotation00500900}
+  after [name Off] (#12/43):  THUG1 {call game_clock_elapsed}  THUG2 {call T2:game_clock_time_since00420250}
+  after [k 0.01745329238474369] (#16/43):  THUG1 {call T1:005f8670}  THUG2 {FCOS}
+  after [call objects::MovingSurfaceModule::ride_on] (#34/43):  THUG1 {}  THUG2 {call T2:MovingSurfaceModule::update_contact_point00427dd0}
+  after [call SkaterPhysicsModule::Friction::update_free_revert] (#37/43):  THUG1 {}  THUG2 {call T2:SkaterPhysicsModule::update_focus_button005007a0; call T2:SkaterPhysicsModule::update_projectiles00500820; call T2:SkaterPhysicsModule::update_special_time00500bc0}
+00511050 <- 00570040 RiderPhysicsCommit::seal  skeleton 4/4  only THUG1 0, only THUG2 0
+00511080 <- 00570070 RiderPhysicsCommit::tick_frame  skeleton 13/13  only THUG1 2, only THUG2 2
+  after [call Mat4::square_up_axes] (#4/13):  THUG1 {call T1:00405030}  THUG2 {call T2:Mat4::restore_right_angles00405480}
+  after [call GameEntity::fetch_module] (#9/13):  THUG1 {sqrt}  THUG2 {}
+  after [name Skater_Max_Max_Speed_Stat] (#10/13):  THUG1 {}  THUG2 {sqrt}
+00511280 <- 00570270 RiderPhysicsCommit::fabricate  skeleton 3/3  only THUG1 0, only THUG2 0
+00517770 <- 00576970 RiderBoardPhysics::seal  skeleton 5/5  only THUG1 0, only THUG2 0
+00517830 <- 005769a0 RiderBoardPhysics::fabricate  skeleton 3/3  only THUG1 0, only THUG2 0
+005178b0 <- 00576a20 RiderBoardPhysics::set_frozen  skeleton 11/11  only THUG1 0, only THUG2 0
+00517940 <- 00576ab0 RiderBoardPhysics::dismount_to_walk  skeleton 28/27  only THUG1 6, only THUG2 7
+  after [call GameEntity::fetch_module] (#9/28):  THUG1 {call T1:004624e0; call indirect; call indirect}  THUG2 {call T2:SkaterPhysicsModule::leave_skating004fdd50}
+  after [call indirect] (#11/28):  THUG1 {call SkaterPhysicsModule::resume_skating}  THUG2 {}
+  after [call indirect] (#21/28):  THUG1 {call FootView::save_state; call T1:0044af50}  THUG2 {call T2:RiderPoseState::set_physics_mode00519680; call indirect; call FootMovement::get_begin; call indirect; call T2:RiderChaseView::save_state004fa420; call FootView::restore_state}
+00517b20 <- 00576c00 RiderBoardPhysics::remount_board  skeleton 28/27  only THUG1 6, only THUG2 7
+  after [call GameEntity::fetch_module] (#9/28):  THUG1 {call T1:0055cca0}  THUG2 {call T2:FootMovement::clear_model_offset005260c0}
+  after [call indirect] (#11/28):  THUG1 {}  THUG2 {call indirect; call T2:RiderPoseState::set_physics_mode00519680; call indirect; call SkaterPhysicsModule::resume_skating}
+  after [call indirect] (#25/28):  THUG1 {call indirect; call FootMovement::get_begin; call indirect; call T1:0044b970; call FootView::restore_state}  THUG2 {call FootView::save_state; call T2:RiderChaseView::change_phase004f9a40}
+00517c80 <- 005770b0 RiderBoardPhysics::invoke_method_by_name  skeleton 4/2  only THUG1 2, only THUG2 4
+  after [start] (#0/4):  THUG1 {call T1:0041b970; call Hub::dealloc}  THUG2 {name SkaterPhysicsControl_SwitchWalkingToSkating; name SkaterPhysicsControl_SwitchSkatingToWalking; call RiderBoardPhysics::dismount_to_walk; call RiderBoardPhysics::remount_board}
+00517d20 <- 00577480 RiderTurning::seal  skeleton 2/2  only THUG1 0, only THUG2 0
+00517d40 <- 00577bc0 RiderTurning::fabricate  skeleton 3/3  only THUG1 0, only THUG2 0
+00518ee0 <- 00578810 RiderSfxPlayer::play_jump_in_state  skeleton 1/1  only THUG1 0, only THUG2 0
+0051b9b0 <- 0044e0b0 TowRideHandler::configure_from_data  skeleton 2/2  only THUG1 0, only THUG2 0
+0051b9d0 <- 0044e0d0 TowRideHandler::invoke_method_by_name  skeleton 1/1  only THUG1 0, only THUG2 0
+0051ba10 <- 0044e430 TowRideHandler::fabricate  skeleton 3/3  only THUG1 0, only THUG2 0
+0051f4c0 <- 00452220 platform_structure  skeleton 10/10  only THUG1 0, only THUG2 0
+00527510 <- 00463740 try_walk_acid_drop  skeleton 3/2  only THUG1 0, only THUG2 1
+  after [call SkaterPhysicsModule::find_acid_drop] (#1/3):  THUG1 {}  THUG2 {call MovingSurfaceModule::start_riding}
+00527600 <- 00463810 try_acid_drop  skeleton 6/6  only THUG1 0, only THUG2 0
+00579860 <- 0050b540 Balance::prepare_all  skeleton 6/6  only THUG1 0, only THUG2 0
+005798f0 <- 0050b5b0 Balance::clear_best_time  skeleton 0/0  only THUG1 0, only THUG2 0
+00579920 <- 0050b5e0 Balance::keep_best_time  skeleton 0/0  only THUG1 0, only THUG2 0
+00579950 <- 0050b610 Balance::Balance  skeleton 5/1  only THUG1 0, only THUG2 4
+  after [start] (#0/5):  THUG1 {}  THUG2 {imm 0x5d07e2be; call fetch; imm 0x18f77ea1; call launch_script}
+005799d0 <- 0050b670 Balance::halt  skeleton 2/2  only THUG1 0, only THUG2 0
+00579cc0 <- 0050b9c0 Balance::tick_frame  skeleton 70/72  only THUG1 11, only THUG2 9
+  after [call get_slomo_frame_seconds] (#1/70):  THUG1 {call Objective::fetch_args}  THUG2 {call get_placed_piece}
+  after [k 60] (#20/70):  THUG1 {}  THUG2 {k 60}
+  after [k 4294967296] (#29/70):  THUG1 {k 4294967296}  THUG2 {}
+  after [k 4294967296] (#33/70):  THUG1 {k 4294967296}  THUG2 {}
+  after [k 60] (#36/70):  THUG1 {name Lean_Min_Speed}  THUG2 {}
+  after [FABS] (#37/70):  THUG1 {}  THUG2 {name Lean_Min_Speed}
+  after [call RiderTeeterMoves::get_physics_value] (#41/70):  THUG1 {k -1}  THUG2 {}
+  after [call rnd] (#42/70):  THUG1 {k -1}  THUG2 {call T2:get_sign00405fd0}
+  after [call rnd] (#44/70):  THUG1 {k 100}  THUG2 {call T2:get_sign00405fd0; k 0.009999999776482582}
+  after [call GameEntity::fetch_module] (#57/70):  THUG1 {name animation}  THUG2 {imm 0x7149b753}
+  after [k 4096] (#60/70):  THUG1 {k 0.0001220703125}  THUG2 {}
+  after [k 0.0001220703125] (#62/70):  THUG1 {call BlendChannel::choose_wobble_goal; k 0.000244140625}  THUG2 {call T2:AnimBlenderComponent::first_channel_47e_28000419bd0; k -0.000244140625}
+0057cb60 <- 00512de0 GrindRailHub::get_absolute_pos  skeleton 1/1  only THUG1 0, only THUG2 0
+00580400 <- 00516110 tuning_float_lookup  skeleton 3/4  only THUG1 2, only THUG2 1
+  after [start] (#0/3):  THUG1 {name skater_physics; call read_sub_struct}  THUG2 {call T2:get_physics_structure005802e0}

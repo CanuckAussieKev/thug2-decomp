@@ -1,0 +1,59 @@
+DIFF	T2 004238d0	rndx1	T1 ?	(unpaired)
+same	T2 00424180	rndx1	T1 0043bdf0	rndx1
+same	T2 00426d80	rndx1	T1 0043d270	rndx1
+DIFF	T2 0042c140	rndx2	T1 ?	(unpaired)
+DIFF	T2 0042e020	spreadx2	T1 ?	(unpaired)
+same	T2 00435890	spreadx5	T1 00457fb0	spreadx5
+same	T2 00444760	rndx1	T1 0046f850	rndx1
+same	T2 0044b850	rndx2	T1 00522bf0	rndx2
+same	T2 0044bbd0	rndx1	T1 005234c0	rndx1
+DIFF	T2 0044bdc0	rndx1	T1 ?	(unpaired)
+DIFF	T2 0044c5a0	rndx3	T1 ?	(unpaired)
+same	T2 0044e3d0	seedx1	T1 00522ac0	seedx1
+same	T2 00450310	rndx3	T1 00422e50	rndx3
+DIFF	T2 00452910	rndx3	T1 ?	(unpaired)
+same	T2 0046a120	rndx1	T1 00510320	rndx1
+same	T2 0046f8a0	rndx3	T1 0040a9f0	rndx3
+same	T2 0046fbd0	rndx2 sidex2	T1 0040aca0	rndx2 sidex2
+same	T2 00470c60	rndx4 sidex1	T1 0040b840	rndx4 sidex1
+same	T2 00485e20	rndx1	T1 00473290	rndx1
+same	T2 004cbdb0	rndx4	T1 004ab570	rndx4
+same	T2 004ccc00	rndx2	T1 004ac3c0	rndx2
+same	T2 004cd1a0	rndx2	T1 004ac9d0	rndx2
+DIFF	T2 004e1ef0	seedx1	T1 ?	(unpaired)
+same	T2 004ed0e0	rndx1	T1 004411b0	rndx1
+same	T2 004ed8a0	rndx3	T1 004418d0	rndx3
+same	T2 004efd50	rndx2	T1 004436d0	rndx2
+same	T2 0050a770	rndx1	T1 00569840	rndx1
+DIFF	T2 0051dbc0	rndx1	T1 ?	(unpaired)
+same	T2 0052fda0	rndx1	T1 004c31b0	rndx1
+same	T2 005359f0	rndx3	T1 004c72a0	rndx3
+same	T2 0053b0d0	rndx1	T1 004cea30	rndx1
+DIFF	T2 005470d0	rndx2	T1 004e1a20	rndx1
+same	T2 00548a40	rndx1	T1 004d79b0	rndx1
+same	T2 00550560	sidex4 spreadx6	T1 004e3b70	sidex4 spreadx6
+same	T2 00550ef0	sidex1 spreadx4	T1 004e44e0	sidex1 spreadx4
+same	T2 005568b0	rndx1	T1 004e9ea0	rndx1
+same	T2 0055fb00	rndx1	T1 004f2c90	rndx1
+same	T2 0055fe10	rndx1	T1 004f2fb0	rndx1
+same	T2 00560100	rndx1	T1 004f3500	rndx1
+same	T2 0056fa30	rndx2	T1 00501370	rndx2
+DIFF	T2 00575450	rndx2	T1 ?	(unpaired)
+same	T2 00579cc0	rndx2	T1 0050b9c0	rndx2
+DIFF	T2 005ab690	rndx5	T1 ?	(unpaired)
+DIFF	T2 005b4af0	rndx1	T1 ?	(unpaired)
+T1ONLY	T1 00424a90	rndx3
+T1ONLY	T1 004347d0	rndx1
+T1ONLY	T1 00434dd0	rndx8
+T1ONLY	T1 00438280	rndx1
+T1ONLY	T1 0043dec0	rndx2
+T1ONLY	T1 00448040	spreadx2
+T1ONLY	T1 00449810	rndx2
+T1ONLY	T1 004bfa20	seedx1
+T1ONLY	T1 004ebfc0	rndx2
+T1ONLY	T1 0050b6b0	rndx1
+T1ONLY	T1 00516b70	rndx1
+T1ONLY	T1 00523620	rndx3
+T1ONLY	T1 00525680	rndx1
+T1ONLY	T1 005326e0	rndx5
+T1ONLY	T1 00538d20	rndx1
