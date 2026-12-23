@@ -24,7 +24,7 @@ class Struct;
 //
 // Script commands (registered by ported_career::register_script_functions):
 //   PortedCareer_TryCheatString string="<code>" - THPS3's TryCheatString (THPS3.exe 0x004251A0): a code shorter than 5
-//     characters does nothing; else its numbers (thps3_code_numbers) are looked up in `codes` - each code that matches
+//     characters (the entry's `shortest`: THUG1's 6) does nothing (`short_bad`: runs `bad` - THUG1.exe 0x00528B40); else its numbers (thps3_code_numbers) are looked up in `codes` - each code that matches
 //     runs `good` then its script, each to its end (0x00428240 / 0x00428180); none matching runs `bad`. Always false,
 //     as THPS3's.
 //   PortedCareer_CareerStartLevel level=<n> - THPS3's CareerStartLevel: the career's level (its LevelNum_ number) the
