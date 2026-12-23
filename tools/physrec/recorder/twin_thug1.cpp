@@ -50,6 +50,11 @@ constexpr uint32_t kObjectPosition = 0x40;
 constexpr uint32_t kObjectForward = 0x80; // (round T1WALK) the matrix's forward row (+0x60 right, +0x70 up)
 constexpr uint32_t kObjectVelocity = 0xA0; // (its velocity, units a second: +0xA0..+0xA8 - the recorder's status line)
 constexpr uint32_t kObjectId = 0x14;
+// (round T1TURNMS) The vblank count (a u64: 0x00582A00, the main loop's 0x00421B5F, adds one a pass - before the pass's
+// tasks read the pad and update the objects) and the ms clock 0x00582C20 (cdecl, no arguments: the low word x 1000.0 /
+// the rate, truncated - the button times, 0x005199E0, read it).
+constexpr uintptr_t kVblankCount = 0x007CC868;
+constexpr uintptr_t kClockMs = 0x00582C20;
 // A script's SetScript (0x0040F8B0, thiscall (script, name, code, params, object), RET 0x10 - RunScript 0x0040FD00,
 // the spawns and the objects' scripts all start through it)
 constexpr uintptr_t kSetScript = 0x0040F8B0;
@@ -709,6 +714,11 @@ uint32_t barrier(int /*timeout_ms: round T1TWIN3 - no timeout*/, bool* synced)
 {
     const uint32_t seq = load(g_shared->epoch_seq);
     store(me().want_seq, seq);
+    // (round T1TURNMS) this pass's vblank count, before `want`: the host takes its clock there at frame 0 (it doesn't
+    // move while this pass waits here)
+    store(me().vblanks_lo, read<uint32_t>(kVblankCount));
+    store(me().vblanks_hi, read<uint32_t>(kVblankCount + 4U));
+    store(me().vblanks_seq, seq);
     store(me().want, 1);
     store(me().gate, 1); // (round T1TWIN3: the start gate - this side holds its skater here until the host is too)
     const DWORD started = GetTickCount();
@@ -1307,15 +1317,16 @@ bool pad_decided(uint8_t* data)
             append_float(line, read<float>(skater + kObjectPosition + static_cast<uintptr_t>(c) * 4U));
             line += ' ';
         }
-        char text[224];
-        std::snprintf(text, sizeof(text), "%04x %u %u%s v=%g,%g,%g sticks=%02x%02x%02x%02x fwd=%g,%g,%g",
+        char text[256];
+        std::snprintf(text, sizeof(text), "%04x %u %u%s v=%g,%g,%g sticks=%02x%02x%02x%02x fwd=%g,%g,%g ms=%d",
                       wire_of(data) | ((data[20] & 3U) << 16), g_draws[0], g_draws[1], have ? "" : " unsynced",
                       static_cast<double>(read<float>(skater + kObjectVelocity)),
                       static_cast<double>(read<float>(skater + kObjectVelocity + 4U)),
                       static_cast<double>(read<float>(skater + kObjectVelocity + 8U)), data[4], data[5], data[6],
                       data[7], static_cast<double>(read<float>(skater + kObjectForward)),
                       static_cast<double>(read<float>(skater + kObjectForward + 4U)),
-                      static_cast<double>(read<float>(skater + kObjectForward + 8U)));
+                      static_cast<double>(read<float>(skater + kObjectForward + 8U)),
+                      reinterpret_cast<int(__cdecl*)()>(kClockMs)());
         line += text;
         g_draws = {};
         trace_line(line);

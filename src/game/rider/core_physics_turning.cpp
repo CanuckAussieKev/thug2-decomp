@@ -64,6 +64,7 @@ constexpr float kDegreesPerRadian = 57.2957764F;         // 0x00645468
 constexpr float kSlopeTurnSpeed = 0.001F;                // 0x006461D8
 constexpr float kSlowGroundTurnSpeed = 10.0F;            // 0x00646710
 constexpr float kSlowGroundTurnRate = 0.00166666671F;    // 0x0064BD38 (1 / 600)
+constexpr double kSlowTurnHeldMsDouble = 600.0;          // THUG.exe 0x00646DE0 (kGroundTurnRampDivides)
 constexpr float kHalfPi = 1.57079637F;                   // 0x00645484
 constexpr float kNatasSpinScale = 4000.0F;               // 0x0064B8F8
 constexpr float kNatasSpinBase = 5.0F;                   // 0x006469AC
@@ -166,7 +167,16 @@ void SkaterPhysicsModule::turn_on_ground()
         auto full = static_cast<float>(rate);
         if (speed < kSlowGroundTurnSpeed) {
             const int held = time_since_press(button);
-            rate = held < kSlowTurnHeldMs ? maths::X87(held) * full * kSlowGroundTurnRate : full;
+            if (held >= kSlowTurnHeldMs) {
+                rate = full;
+            } else if (skater::career_physics::differs(
+                           skater::career_physics::EngineDifference::kGroundTurnRampDivides)) {
+                // NOT ORIGINAL (round T1TURNMS): a career whose game divided by 600.0 and kept the ramped rate a float
+                // (career_physics.h kGroundTurnRampDivides - THUG.exe 0x0055E865-0x0055E873)
+                rate = static_cast<double>(static_cast<float>(maths::X87(held) * full / kSlowTurnHeldMsDouble));
+            } else {
+                rate = maths::X87(held) * full * kSlowGroundTurnRate;
+            }
         }
     }
     // NOT ORIGINAL (round T3CHEATS2): THPS3's snowboard cheat (career_physics.h SourceCheat - 0x0049C130): the rate times
