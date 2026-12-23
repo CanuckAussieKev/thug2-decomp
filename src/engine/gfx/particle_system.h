@@ -399,6 +399,17 @@ public:
 // a ported career's sparks - game/skate/career_engine_particles.h).
 inline constexpr uint32_t kTriangleParticles = 0x20689278; // triangle
 
+// NOT ORIGINAL (round ENGINEPARTICLES, the user's decision D-155) - the "sourceflat" type's checksum: THPS4's and THUG1's
+// "flat" particles, the newflat class with the one colour setColor sets (render_pc's PcSourceFlatParticles). Their
+// engines' flat class has one: THPS4.exe's flat (0xAAB555BB - its factory 0x0044EAD0 constructs 0x0044EFB0) counts one
+// colour (vtable +0x78 -> 0x00454990, which its setColor 0x0046AD1A reads); THUG1.exe's flat and newflat (both
+// constructing 0x004A12A0) one (vtable +0x40 -> 0x004A1CB0, read by its setColor in 0x004803A0). THUG2 has no flat type
+// (any other type is newflat) and its newflat counts none (0x0052DAC0): setColor sets nothing, so a source's flat
+// system - its blood, THPS4's ParticleEmitter nodes - was drawn grey whatever colours it was given. The source games'
+// particle commands (game/skate/career_particles.h) make their flat and newflat systems as this type; THUG2's own flat
+// and newflat systems stay newflat.
+inline constexpr uint32_t kSourceFlatParticles = 0xB62A4900; // sourceflat
+
 // The model type (0x286A8D26; vtable 0x006494A0; constructed by 0x0049A0C0): models as particles - the one engine type
 // made without a PC class.
 struct ModelParticles final : EmitterInstance {

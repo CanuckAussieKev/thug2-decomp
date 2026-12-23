@@ -2,6 +2,7 @@
 
 #include "engine/gfx/texture_dict.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -41,6 +42,8 @@ namespace {
 // (texture_dict_state()).
 struct TextureDictState {
     std::array<int, kKeyMultiplierCount> key_multipliers_{{2, 3, 4, 6, 12, 8, 24, -1}};
+    // NOT ORIGINAL - the source game of the level being played (set_particle_texture_game; empty for THUG2's own).
+    std::array<char, 16> particle_texture_game_{};
     // The loaded dictionaries, by checksum (a static hash table).
     lists::KeyMap loaded_tex_dicts_{lists::KeyMap::Unconstructed{}}; // (the exe makes it with KeyMap(4) at start-up)
 };
@@ -415,6 +418,32 @@ void construct_loaded_tex_dicts() { new (&texture_dict_state().loaded_tex_dicts_
 // 0x00640C10, 0x00640C60 (static initialisers): the dictionaries of the sprites and the particles.
 void set_up_game_texture_dict() { engine_parts().set_game_texture_dict(shared_tex_dict("sprite")); }
 void set_up_particle_texture_dict() { engine_parts().set_particle_texture_dict(shared_tex_dict("particle")); }
+
+// NOT ORIGINAL (round ENGINEPARTICLES, D-155)
+void set_particle_texture_game(std::string_view game)
+{
+    std::array<char, 16>& out = texture_dict_state().particle_texture_game_;
+    out.fill('\0');
+    game.copy(out.data(), std::min(game.size(), out.size() - 1));
+}
+
+// NOT ORIGINAL (round ENGINEPARTICLES, D-155)
+BitmapTexture* fetch_engine_particle_texture(const char* name)
+{
+    TextureSet* dictionary = engine_parts().particle_texture_dict();
+    if (dictionary == nullptr) {
+        return nullptr;
+    }
+    const std::array<char, 16>& game = texture_dict_state().particle_texture_game_;
+    if (game.front() != '\0') {
+        std::array<char, 64> own{};
+        text::format_to(own, "%s_%s", game.data(), name);
+        if (BitmapTexture* texture = dictionary->fetch_skin(checksums::hash_from_text(own.data()))) {
+            return texture;
+        }
+    }
+    return dictionary->fetch_skin(checksums::hash_from_text(name));
+}
 
 // 0x00640CB0 (a static initialiser)
 void construct_spare_tex_dict_table() { new (&spare_tex_dict_table()) lists::KeyMap(1); }

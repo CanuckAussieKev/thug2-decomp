@@ -8,11 +8,15 @@
 //   thug2        THUG2's picture of a name the source game has none of
 //   none         a name neither THUG2 nor the port has a picture of (a screen element's sprite, a missing texture)
 //
+// (round ENGINEPARTICLES, D-155) A string given as a texture counts too - `name = "blood_01"` / `texture = "..."`: THPS4's
+// and THUG1's TextureSplat name="blood_01" (bails), Name="skidtrail" (ground tricks) - by its name after the last slash
+// (the dictionary's key, texture_dict.cpp filename_key); a string the source game has no picture of isn't counted.
+//
 // The source game's pictures: THUG1 Data\images\Particles + Bits (*.img); THAW data\images\particles (*.img.wpc) and
 // the pictures in data\worlds\global\global.pak.wpc (.pimg entries, keyed by their name's checksum); THP8
-// DATA\COMPRESSED\TEX\PARTICLES (*.img.xen).
+// DATA\COMPRESSED\TEX\PARTICLES (*.img.xen); THPS4 Data\images\Bits (<name>img.dat).
 //
-//   node tools/particle_texture_audit.ts <staged or overlay folder> --game thug1|thaw|thp8 --source <install>
+//   node tools/particle_texture_audit.ts <staged or overlay folder> --game thug1|thaw|thp8|thps4 --source <install>
 //        --thug2 <THUG2 game folder> [--list]
 
 import * as fs from "node:fs";
@@ -23,6 +27,7 @@ import { isMain } from "thug2-level-converter-core/lib/cli.ts";
 import { findCaseless } from "thug2-level-converter-core/lib/install.ts";
 
 const TEXTURE = qb.checksum("texture");
+const NAME = qb.checksum("name");
 const PIMG = qb.checksum(".pimg");
 const LAST = qb.checksum(".last");
 
@@ -59,6 +64,10 @@ export function sourcePictures(game: string, install: string): Map<number, strin
         if (data === null) throw new Error(`${install}: no data`);
         pictures(findCaseless(data, "images", "particles"), /\.img\.wpc$/i, out);
         pakPictures(findCaseless(data, "worlds", "global", "global.pak.wpc"), out);
+    } else if (game === "thps4") {
+        const data = findCaseless(install, "Game", "Data") ?? findCaseless(install, "Data");
+        if (data === null) throw new Error(`${install}: no Data`);
+        pictures(findCaseless(data, "images", "Bits"), /img\.dat$/i, out);
     } else if (game === "thp8") {
         const tex =
             findCaseless(install, "game", "DATA", "COMPRESSED", "TEX", "PARTICLES") ??
@@ -70,17 +79,27 @@ export function sourcePictures(game: string, install: string): Map<number, strin
 
 export type ReferenceClass = "own" | "stand-in" | "thug2" | "none";
 
-// Each `texture = <name>` of a compiled .qb's tokens: the name's checksum and its text (the file's checksum table).
-export function textureReferences(data: Uint8Array): { value: number; text: string }[] {
+// Each `texture = <name>` of a compiled .qb's tokens: the name's checksum and its text (the file's checksum table); and
+// each `texture = "<text>"` / `name = "<text>"` (by the string's name after its last slash), marked `string`.
+export function textureReferences(data: Uint8Array): { value: number; text: string; string?: boolean }[] {
     const toks = [...qb.tokens(data, true)];
     const names = new Map<number, string>();
     for (const [, t, p] of toks)
         if (t === 0x2b) names.set(p.readUInt32LE(0), p.subarray(4).toString("latin1").replace(/\0.*$/s, ""));
-    const out: { value: number; text: string }[] = [];
+    const out: { value: number; text: string; string?: boolean }[] = [];
     toks.forEach(([, t, p], k) => {
-        if (t !== 0x16 || k < 2) return;
+        if (k < 2) return;
         const [, t1] = toks[k - 1]!;
         const [, t2, p2] = toks[k - 2]!;
+        if ((t === 0x1b || t === 0x1c) && t1 === 0x07 && t2 === 0x16) {
+            const key = p2.readUInt32LE(0);
+            if (key !== TEXTURE && key !== NAME) return;
+            const text = p.toString("latin1").replace(/\0.*$/s, "").split(/[\\/]/).at(-1) ?? "";
+            if (!/^[\x20-\x7e]+$/.test(text)) return; // (no file name: a screen text)
+            out.push({ value: qb.checksum(text), text, string: true });
+            return;
+        }
+        if (t !== 0x16) return;
         if (t1 === 0x07 && t2 === 0x16 && p2.readUInt32LE(0) === TEXTURE) {
             const value = p.readUInt32LE(0);
             out.push({ value, text: names.get(value) ?? `#${value.toString(16).padStart(8, "0")}` });
@@ -121,6 +140,7 @@ export function audit(folder: string, game: string, source: ReadonlyMap<number, 
     const rows: Audit["rows"] = [];
     for (const file of qbFiles(folder)) {
         for (const r of textureReferences(fs.readFileSync(file))) {
+            if (r.string && !own.has(r.value) && !source.has(r.value)) continue; // (a name, none of the game's textures)
             const cls: ReferenceClass = own.has(r.value)
                 ? "own"
                 : thug2Pictures.has(r.value)
@@ -129,7 +149,7 @@ export function audit(folder: string, game: string, source: ReadonlyMap<number, 
                       : "thug2"
                   : "none";
             counts[cls]++;
-            rows.push({ file: path.relative(folder, file), text: r.text, cls });
+            rows.push({ file: path.relative(folder, file), text: r.string ? `"${r.text}"` : r.text, cls });
         }
     }
     return { counts, rows };
@@ -148,7 +168,7 @@ function main(): void {
     const folder = positionals[0];
     if (folder === undefined || !values.game || !values.source || !values.thug2) {
         console.error(
-            "usage: particle_texture_audit.ts <folder> --game thug1|thaw|thp8 --source <install> --thug2 <game folder> [--list]",
+            "usage: particle_texture_audit.ts <folder> --game thug1|thaw|thp8|thps4 --source <install> --thug2 <game folder> [--list]",
         );
         process.exit(2);
     }
