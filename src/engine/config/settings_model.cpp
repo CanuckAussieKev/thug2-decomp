@@ -1182,7 +1182,7 @@ std::vector<Decl> declarations()
         feature("thaw_bmx_wheels", K::kSwitch, "1").need(on("thaw_bmx")).restart(t::kRestartBikeRide),
         feature("thaw_bmx_shadow", K::kSwitch, "1").need(on("thaw_bmx")).live(O::kSelf),
         feature("ts_scripts", K::kSwitch, "0").restart(t::kRestartScripts),
-        feature("language", K::kText, "").need(on("ts_scripts"), t::kNeedsUnpackedScripts).restart(t::kRestartScripts),
+        feature("language", K::kText, "").restart(t::kRestartScripts),
         feature("create_100_cas", K::kSwitch, "1").live(O::kSelf),
         feature("allow_multiple_instances", K::kSwitch, "0").restart(t::kRestartStartUp),
         feature("automation", K::kSwitch, "0").restart(t::kRestartStartUp),

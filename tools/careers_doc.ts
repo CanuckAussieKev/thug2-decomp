@@ -15,6 +15,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { stagingFolders } from "thug2-level-converter-core/level_port/ported_levels.ts";
+import { isScriptGlobals } from "thug2-level-converter-core/level_port/qbts/game_files.ts";
 import { exitWith, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 
 export const PAGE = path.join(import.meta.dirname, "..", "docs", "careers", "differences.md");
@@ -43,7 +44,7 @@ export function readCareers(game: string): Map<string, CareerRecord> {
         if (!fs.existsSync(folder)) continue;
         for (const name of fs
             .readdirSync(folder)
-            .filter((n) => n.toLowerCase().endsWith(".json"))
+            .filter((n) => n.toLowerCase().endsWith(".json") && !isScriptGlobals(path.join(folder, n)))
             .sort()) {
             const career = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")) as CareerRecord;
             if (!out.has(career.id)) out.set(career.id, career);

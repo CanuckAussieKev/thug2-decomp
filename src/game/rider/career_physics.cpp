@@ -124,10 +124,14 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "object_exists_reads_id_zero",
     "object_sound_range_from_wave",
     "balance_ramped_safe_push",
+<<<<<<< HEAD
     "wait_frames_in_sixtieths",
     "wait_frame_sync",
     "turn_angle_sums_xyz",
     "bash_kept_at_reset",
+=======
+    "stats_bail_reset_ungated",
+>>>>>>> origin/main
 }};
 
 struct Profile {

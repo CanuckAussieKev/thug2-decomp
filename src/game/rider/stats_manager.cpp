@@ -16,6 +16,7 @@
 #include "engine/script/param_struct.h"
 #include "game/skate/profile_manager.h"
 #include "game/rider/rider.h"
+#include "game/rider/career_physics.h"
 #include "game/goals/goal_manager.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/point_tally.h"
@@ -322,7 +323,8 @@ void AttributeTracker::set10(const char* text, int score, int /*stance*/)
 // 0x0051CA00
 void AttributeTracker::get_reset()
 {
-    if (!is_operative()) {
+    // (NOT ORIGINAL, round T1BAIL: a career whose game ran it ungated runs it so - career_physics.h kStatsBailResetUngated)
+    if (!is_operative() && !skater::career_physics::differs(skater::career_physics::EngineDifference::kStatsBailResetUngated)) {
         return;
     }
     launch_script(kStatsMessageBail);

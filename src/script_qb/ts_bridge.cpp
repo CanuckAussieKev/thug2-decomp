@@ -42,6 +42,7 @@
 
 #include "base/core/checksums.h"
 #include "base/maths/random.h"
+#include "engine/file/language_copy.h"
 #include "engine/file/archive.h"
 #include "engine/file/disk.h"
 #include "engine/file/data_overlay.h"
@@ -1885,7 +1886,7 @@ bool load_data(const std::string& json, uint32_t from, std::string& error)
         return false;
     }
     if (static_cast<uint32_t>(std::strtoul(made_from.c_str(), nullptr, kHex)) != from) {
-        error = "made from another .qb (" + made_from + ") than its .ts - unpack_game.ts --refresh";
+        error = "made from another .qb (" + made_from + ") than its .ts - tools/qbjs/sync_scripts.ts";
         return false;
     }
     return true;
@@ -2170,10 +2171,11 @@ bool load_standalone(const char* filename, bool temporary)
         return true;
     }
     // (the .qb the game would read - beside its .ts in an unpacked game, where QB mode reads it -: the .ts must be made
-    // from it, its manifest's hash; one rewritten since - make_menu_level.ts, a converter - leaves the .ts behind it)
+    // from it, its manifest's hash; one rewritten since - make_menu_level.ts, a converter - leaves the .ts behind it
+    // until tools/qbjs/sync_scripts.ts makes it again)
     if (uint32_t qb_hash = 0; !chosen && game_qb_hash(filename, &qb_hash) && qb_hash != from) {
         get_log("ts: ERROR - %s wasn't made from the %s beside it (made from %08x, the .qb is %08x) - its scripts may "
-                "differ from QB mode's: node tools/qbjs/unpack_game.ts --game <this folder> --refresh",
+                "differ from QB mode's: node tools/qbjs/sync_scripts.ts --game <this folder>",
                 name.c_str(), filename, static_cast<unsigned>(from), static_cast<unsigned>(qb_hash));
     }
     register_name_hash(checksums::hash_from_text(filename), filename); // (as read_qb_file does)
@@ -2320,6 +2322,10 @@ void install()
 {
     // (any value but 0: 2 was this before the modules beside the .qb files went)
     is_on() = config_int("features", "ts_scripts", 0) != 0;
+    // (a data file's copy in the game's language - a French / German script, engine/file/language_copy.h - is QB
+    // mode's text; TypeScript mode reads its text from Data\lang\<language>.json, and checks each .ts against the
+    // English .qb beside it: game_qb_hash)
+    file::language_copy::set_enabled(!is_on());
     // (before any script loads: a mode the folder can't run stops here, with what to do, not later in a crash)
     check_folder_matches(is_on());
     profile().on = config_int("debug", "ts_profile", 0) != 0;
@@ -2337,6 +2343,7 @@ void install()
     if (!started) {
         get_log("ts: QuickJS failed to start - TypeScript scripts are off");
         is_on() = false;
+        file::language_copy::set_enabled(true);
         return;
     }
     set_qb_unloaded_hook(on_qb_unloaded);

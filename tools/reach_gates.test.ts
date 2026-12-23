@@ -33,7 +33,7 @@ test("the reach gates: every game's convert and the gate's inputs are required",
             engine,
         ]);
         assert.ok(args.includes("--gate"));
-        // an unpacked THUG2 (no qb_scripts.prx) and a missing engine list are problems too
+        // a folder without THUG2 (no qb_scripts.prx, nor its list) and a missing engine list are problems too
         const bad = gatePlan({ ...o, thug2: dir, engine: path.join(dir, "absent.json"), games: ["thps4"] });
         assert.equal(bad.problems.length, 2);
         assert.equal(gatePlan({ ...o, game: undefined, games: [] }).problems.length >= 1, true);

@@ -21,6 +21,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { findArchive } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { LIST as ENGINE_LIST } from "./engine_started_scripts.ts";
 
@@ -43,7 +44,8 @@ export interface GateRun {
     args: string[]; // run.ts's arguments
 }
 
-const hasPrx = (dir: string): boolean => fs.existsSync(path.join(dir, "Data", "pre", "qb_scripts.prx"));
+// (THUG2's scripts archive either way it is there: packed, or soft-deleted by an unpack and read by its list)
+const hasPrx = (dir: string): boolean => findArchive(dir, "Data", "pre", "qb_scripts.prx") !== null;
 
 // The gate commands, or the problems that stop them (every problem is a failure, never a skip).
 export function gatePlan(o: GateOptions): { runs: GateRun[]; problems: string[] } {
@@ -52,8 +54,10 @@ export function gatePlan(o: GateOptions): { runs: GateRun[]; problems: string[] 
     if (!fs.existsSync(o.engine)) problems.push(`${o.engine}: the engine-started scripts list is not found`);
     const thug2 = o.thug2 ?? (o.game && hasPrx(o.game) ? o.game : undefined);
     if (thug2 === undefined)
-        problems.push("--thug2 <packed THUG2 folder> is required (the workspace has no Data\\pre\\qb_scripts.prx)");
-    else if (!hasPrx(thug2)) problems.push(`--thug2 ${thug2}: no Data\\pre\\qb_scripts.prx`);
+        problems.push(
+            "--thug2 <THUG2 folder> is required (the workspace has no Data\\pre\\qb_scripts.prx or its list)",
+        );
+    else if (!hasPrx(thug2)) problems.push(`--thug2 ${thug2}: no Data\\pre\\qb_scripts.prx or its list`);
     const runs: GateRun[] = [];
     for (const g of o.games) {
         const staging = o.out ? path.join(o.out, g) : o.game ? path.join(o.game, `thug2-decomp-${g}`) : undefined;

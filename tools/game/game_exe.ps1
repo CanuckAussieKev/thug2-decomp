@@ -72,7 +72,7 @@ function Get-PeArch([string]$path) {
 # one entry identifies the game's folder; an entry is one or more paths that must all be in it (case doesn't matter on
 # Windows).
 $InstallMarkers = @{
-    thug2 = @($GameExeNames | ForEach-Object { , @($_) }) + @(, @('Data\pre\qb_scripts.prx'))
+    thug2 = @($GameExeNames | ForEach-Object { , @($_) }) + @(, @('Data\pre\qb_scripts.prx')) + @(, @('Data\pre\qb_scripts.prx.files.json'))
     thps3 = @(, @('Data\Levels'))
     thps4 = @(, @('data\levels', 'data\skeletons'))
     thug1 = @(, @('Data\pre\qb.pre'))

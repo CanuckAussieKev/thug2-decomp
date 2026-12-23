@@ -237,6 +237,14 @@ if(TARGET thug2_fs_win32)
     target_link_libraries(thug2_boot_files_check PRIVATE thug2_fs_win32)
 endif()
 
+# NOT ORIGINAL - thug2_language_copy_check.exe: a data file's copy in the game's language (<name>.fr / .de beside it -
+# engine/file/language_copy.h) read in its place in French / German through the game's own file sources, never in
+# English, in a language without one or with the copies off (src/tests/language_copy_check.cpp).
+if(TARGET thug2_fs_win32)
+    add_executable(thug2_language_copy_check language_copy_check.cpp)
+    target_link_libraries(thug2_language_copy_check PRIVATE thug2_fs_win32)
+endif()
+
 # NOT ORIGINAL - thug2_lan_text_check.exe: the LAN test's text parts - the command line's words, which addresses are LAN
 # ones, the game modes' names (src/tests/lan_text_check.cpp).
 add_executable(thug2_lan_text_check lan_text_check.cpp "${PROJECT_SOURCE_DIR}/src/game/online/lan_text.cpp")

@@ -382,7 +382,7 @@ The ini sits in the game folder. Every key is optional; the default applies when
 | `thaw_bmx_shadow` | 1 | The bike drawn into the rider's shadow |
 | `anteara_mod` | 0 | Plays Anteara Mod from the overlay (`tools/anteara/README.md`) |
 | `ts_scripts` | 0 | The game's script engine: 0 = the `.qb` files (in the `.pre` / `.prx` archives, or loose in an unpacked game), 1 = their TypeScript - each script file from its `.ts` (its scripts) and `.json` (its globals) beside its `.qb`, which needs the game unpacked (`node tools/qbjs/unpack_game.ts --game <folder>`: the archives' files loose, every `.qb` with its `.ts`; either value runs that folder; `--restore` puts the game back as installed) - [docs/qb-ts.md](docs/qb-ts.md) |
-| `language` | (the game's) | With `ts_scripts=1`: the scripts' text from `Data\lang\<code>.json` - `en`, `fr`, `de` (English where a table has no text) |
+| `language` | (the game's) | The game's language over the registry's - `en`, `fr`, `de`: with `ts_scripts=1` the scripts' text from `Data\lang\<code>.json` (English where a table has no text), with `ts_scripts=0` from the French / German archives, or on an unpacked game their scripts' copies beside the English ones (`<name>.qb.fr` / `.de`) |
 | `create_100_cas` | 1 | GAME OPTIONS > CREATE 100% CAS |
 | `thugpro_parts` | 1 | THUGPRO's extra CAS parts and boards, read from your THUGPRO install by reference (2 also shows them in CAS, 0 off; `thugpro_folder=` another install) |
 | `allow_multiple_instances` | 0 | Lets a second copy run (its log is `thug2-decomp-2.log`) |
