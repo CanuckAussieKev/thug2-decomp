@@ -492,7 +492,11 @@ enum class EngineDifference : uint8_t {
     // session's balance at once (its OffMeterTop came at frame 195 in THUG1, never in ours: no ManualLand, so the
     // skater stayed in the manual and never braked).
     kBalanceRampedSafePush,
-<<<<<<< HEAD
+    // (round T1BAIL) The stat tracker's bail reset (AttributeTracker::get_reset, from ClearPanel_Bailed: the script
+    // stats_message_bail, the stats goals not stood on cleared, the air / jump counts) runs for every skater in every
+    // mode - THUG.exe's 0x0044FC80 has no test; THUG2's 0x0051CA00 runs it only when the tracker is operative
+    // (0x0051C950: a career, its goals activated, not the main menu, a custom skater).
+    kStatsBailResetUngated,
     // (round T1BAIL) Wait n frames is n x 1000.0 / 60.0 ms, truncated (THUG.exe's Wait 0x0051F050: 0x0051F14F-0x0051F18D,
     // the doubles 0x0066A460 / 0x0062EEA8) - THUG2's n x 16.666666F (0x0044A0D0) is a ms short whenever n is a
     // multiple of 3: "Wait 3 frames" 49 ms, not 50. With THUG1's whole-ms countdown (kWaitWholeMs) its 50 ms take a
@@ -517,13 +521,6 @@ enum class EngineDifference : uint8_t {
     // 0x00454850; no other reference, the vtable included), as THUG2's reset leaves it. THPS3's / THPS4's reset turns
     // it on (kBashSetsSpeed). THUG1's SkaterInit, OnGroundExceptions and InAirExceptions turn it off at once (BashOff).
     kBashKeptAtReset,
-=======
-    // (round T1BAIL) The stat tracker's bail reset (AttributeTracker::get_reset, from ClearPanel_Bailed: the script
-    // stats_message_bail, the stats goals not stood on cleared, the air / jump counts) runs for every skater in every
-    // mode - THUG.exe's 0x0044FC80 has no test; THUG2's 0x0051CA00 runs it only when the tracker is operative
-    // (0x0051C950: a career, its goals activated, not the main menu, a custom skater).
-    kStatsBailResetUngated,
->>>>>>> origin/main
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
