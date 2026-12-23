@@ -58,8 +58,8 @@ std::array<uint32_t, kBodyTypeSkaters>& body_types()
 
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
 const std::array<const char*, static_cast<size_t>(Move::kCount)> kMoveNames = {
-    "acid_drop", "spine_transfer", "skitch",     "wallplant",     "wallpush",      "natas_spin",
-    "point_rail", "focus",         "projectile", "pressure",      "created_trick", "recover_in_air",
+    "acid_drop",  "spine_transfer", "skitch",     "wallplant", "vert_wallplant", "sticker_slap",   "wallpush",
+    "natas_spin", "point_rail",     "focus",      "projectile", "pressure",      "created_trick", "recover_in_air",
     "turnaround", "hip_transfer",
 };
 
@@ -391,6 +391,8 @@ bool move_allowed(Move move)
     // (round CAREERRULES: the player switched the move back on in the career's rules)
     return s.career == 0U || !core::at(s.refused, i) || rules::on(name_hash(core::at(kMoveNames, i)));
 }
+
+bool vert_triggers_read() { return move_allowed(Move::kSpineTransfer) || move_allowed(Move::kHipTransfer); }
 
 bool flag_forced(int flag)
 {

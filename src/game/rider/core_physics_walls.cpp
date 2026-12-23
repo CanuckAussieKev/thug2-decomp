@@ -101,9 +101,9 @@ void turn_velocity(maths::Vec4& velocity, maths::X87 angle)
 bool SkaterPhysicsModule::vert_wallplant()
 {
     // (not original: THAW 0x005D6960 - never a vert wallplant on the bike; round GOALFLOW - nor in a ported career whose
-    // game had no wallplant - the sticker slap -, round CAREERMOVES career_moves.h)
+    // game had none, round CAREERMOVES career_moves.h - its own class vert_wallplant since round T1DIFFS2)
     if ((on_vehicle_ != 0U) || thaw_bmx::live_now(this) ||
-        !ported_career::move_allowed(ported_career::Move::kWallplant)) {
+        !ported_career::move_allowed(ported_career::Move::kVertWallplant)) {
         return false;
     }
     // The trick button pressed (or pressed within Wall_Ride_Triangle_Window).
@@ -496,7 +496,7 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     skater_position.w = nw + skater_position.w;
     collision_events::note_path(this, collision_events::RouteWay::kWallAhead, entry_velocity); // (not original)
 
-    // Then a feeler from there (twice the lift up) along the velocity, as far as the skater moved plus
+    // Then a feeler from there (twice the lift up - once, kCornerFeelerOneLift) along the velocity, as far as the skater moved plus
     // Skater_First_Forward_Collision_Length.
     object = object_of(this);
     auto moved =
@@ -511,10 +511,13 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     start.w = lift.w + here.w;
     start.x = lift.x + here.x;
     start.y = lift.y + here.y;
-    start.x = lift.x + start.x;
-    start.y = lift.y + start.y;
-    start.z = lift.z + start.z;
-    start.w = lift.w + start.w;
+    // (NOT ORIGINAL, rounds T3DIFFS1 / T4DIFFS1: one lift up in a career whose game started it so, kCornerFeelerOneLift.)
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kCornerFeelerOneLift)) {
+        start.x = lift.x + start.x;
+        start.y = lift.y + start.y;
+        start.z = lift.z + start.z;
+        start.w = lift.w + start.w;
+    }
     const maths::X87 length = tuning_float_lookup(kForwardLength, object);
     const maths::Vec4& now = entity()->at_point();
     auto ax = static_cast<float>(heading.x * length);

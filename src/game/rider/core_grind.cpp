@@ -85,7 +85,7 @@ constexpr uint32_t kPointRailSpin = 0xDA82D6D6;         // PointRailSpin (event)
 constexpr uint32_t kDisallowGrind = 0x96DCA7DC;         // Physics_Wallplant_Disallow_Grind_Duration
 constexpr uint32_t kCornerLeaveAngle = 0x76C1DA15;      // Rail_Corner_Leave_Angle
 constexpr uint32_t kRailManagerType = 0x1CDFB2A3;       // RailManager (a component)
-constexpr uint32_t kParkEditorLevel = 0xD443A2BC;       // (the park editor's level)
+constexpr uint32_t kParkEditorOff = 0xD443A2BC;         // the park editor's state off: a normal level
 
 // The trigger events (const int[3]).
 
@@ -336,7 +336,11 @@ void SkaterPhysicsModule::start_lip_trick(const maths::Vec4* point)
     ground_.display_matrix = object_of(this)->basis_frame();
     auto* gap = core::down_cast<objects::RiderGapTracker>(
         static_cast<objects::GameEntity*>(object_of(this))->fetch_module(kSkaterGap));
-    gap->scan_for_gaps({.cancel = 0, .require = kGapRequireFlags});
+    // (NOT ORIGINAL, round T4DIFFS1: no scan in a career whose game left the gaps to the frame's check,
+    // kLipStartNoGapScan.)
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kLipStartNoGapScan)) {
+        gap->scan_for_gaps({.cancel = 0, .require = kGapRequireFlags});
+    }
     trigger_rail_script(kLipEvents);
     trick_->set_starting_special(false);
     auto* skater = static_cast<objects::Entity*>(object_of(this));
@@ -391,7 +395,9 @@ void SkaterPhysicsModule::grind_along_rail(const maths::Vec4* point, bool from_o
     const maths::Vec4& v = object_of(this)->vel();
     const maths::X87 along = ((maths::X87(direction.z) * v.z) + (maths::X87(direction.y) * v.y)) +
                          (maths::X87(direction.x) * v.x);
-    const bool forward = along == 0.0 ? maths::rnd(2) != 0 : !(along < 0.0);
+    // (NOT ORIGINAL, rounds T3DIFFS1 / T4DIFFS1: forward, no draw, in a career whose game did so, kGrindStartNoCoinToss.)
+    const bool no_toss = skater::career_physics::differs(skater::career_physics::EngineDifference::kGrindStartNoCoinToss);
+    const bool forward = (along == 0.0 && !no_toss) ? maths::rnd(2) != 0 : !(along < 0.0);
     float sign = 0.0F;
     maths::Vec4 end;
     if (forward) {
@@ -623,11 +629,11 @@ void SkaterPhysicsModule::try_grind(bool always)
     const objects::GameEntity* object = object_of(this);
     maths::Vec4 last = object->old_pos();
     maths::Vec4 now = object->at_point();
-    // Soon after leaving a rail (within +0x23C of +0x234; not in the park editor), only a rail lining up.
+    // Soon after leaving a rail (within +0x23C of +0x234; in a park only), only a rail lining up.
     float min_alignment = 1.0F;
     // (NOT ORIGINAL, round PHYSDIFF: any angle in a career whose game asked so only in custom parks,
-    // kRegrindAnyAlignment.)
-    if (park_editing::ParkBuilderMode::sole()->editor_state() != kParkEditorLevel &&
+    // kRegrindAnyAlignment - in a park only: in a normal level THUG2 takes any angle already.)
+    if (park_editing::ParkBuilderMode::sole()->editor_state() != kParkEditorOff &&
         !skater::career_physics::differs(skater::career_physics::EngineDifference::kRegrindAnyAlignment) &&
         static_cast<uint32_t>(frame_clock::game_clock_time_since(rail_.time)) < static_cast<uint32_t>(rail_.wait)) {
         min_alignment =

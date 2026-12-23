@@ -722,7 +722,7 @@ void DrivableModule::update_wheel_contacts()
             wheel.state = DrivableModule::WheelState::kInAir;
             wheel.y = wheel.rest_y_;
         }
-        // Outside the park editor, triggers along the suspension (faces flagged 0x50).
+        // In a park only (not in a normal level), triggers along the suspension (faces flagged 0x50).
         if (park_editing::ParkBuilderMode::sole()->editor_state() != kParkEditorOff) {
             feeler.set_excluded({.ignore = render::kNoFaceFlags, .require = render::kTriggerVolumeFaceFlags});
             if (feeler.get_hit_shape(false, false) != 0) {

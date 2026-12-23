@@ -1,0 +1,118 @@
+balance_trick.cpp:74	004f9170	UNMATCHED	UNMATCHED
+balance_trick.cpp:77	004f8cd0	UNMATCHED	UNMATCHED
+balance_trick.cpp:83	004f8f80	0055beb0	same-sets	size 32/37	T1 only:  	T2 only:  
+balance_trick.cpp:90	004f8cf0	0055bc80	same-sets	size 30/35	T1 only:  	T2 only:  
+balance_trick.cpp:94	004f9040	0055bf80	same-sets	size 20/20	T1 only:  	T2 only:  
+balance_trick.cpp:103	004f9080	0055bfc0	DIFF	size 8/8	T1 only: animation 	T2 only: animblender 
+balance_trick.cpp:109	004f8d70	UNMATCHED	UNMATCHED
+balance_trick.cpp:115	004f8d80	0055bd10	same-sets	size 11/11	T1 only:  	T2 only:  
+balance_trick.cpp:124	004f8db0	0055bd40	same-sets	size 11/11	T1 only:  	T2 only:  
+balance_trick.cpp:133	004f8de0	0055bd70	same-sets	size 15/15	T1 only:  	T2 only:  
+balance_trick.cpp:144	004f8ee0	0055be70	same-sets	size 15/15	T1 only:  	T2 only:  
+balance_trick.cpp:194	004f8e20	0055bdb0	same-sets	size 49/49	T1 only:  	T2 only:  
+balance_trick.cpp:207	004f8f20	UNMATCHED	UNMATCHED
+balance_trick.cpp:214	004f90a0	0055bfe0	DIFF	size 66/66	T1 only:  	T2 only:  0
+balance_trick.cpp:243	004f91d0	0055c110	same-sets	size 15/15	T1 only:  	T2 only:  
+balance_trick.cpp:253	004f9370	UNMATCHED	UNMATCHED
+balance_trick.cpp:263	004f9200	UNMATCHED	UNMATCHED
+balance_trick.cpp:311	004f9420	UNMATCHED	UNMATCHED
+run_timer.cpp:84	005185d0	00577ec0	same-sets	size 26/31	T1 only:  	T2 only:  
+run_timer.cpp:90	00518240	UNMATCHED	UNMATCHED
+run_timer.cpp:96	00518260	UNMATCHED	UNMATCHED
+run_timer.cpp:99	005182e0	00577cf0	same-sets	size 8/8	T1 only:  	T2 only:  
+run_timer.cpp:102	00518270	00577c40	same-sets	size 21/22	T1 only:  	T2 only:  
+run_timer.cpp:110	00518300	00577d10	DIFF	size 45/48	T1 only:  	T2 only:  0
+run_timer.cpp:132	00518390	00577db0	same-sets	size 25/24	T1 only:  	T2 only:  
+run_timer.cpp:141	005183f0	00577e00	DIFF	size 54/59	T1 only:  	T2 only:  0
+run_timer.cpp:159	005184a0	UNMATCHED	UNMATCHED
+run_timer.cpp:168	005184f0	UNMATCHED	UNMATCHED
+run_timer.cpp:174	00518500	UNMATCHED	UNMATCHED
+run_timer.cpp:181	00518540	UNMATCHED	UNMATCHED
+run_timer.cpp:187	00518570	UNMATCHED	UNMATCHED
+run_timer.cpp:193	005185a0	UNMATCHED	UNMATCHED
+skater_score.cpp:70	00518b60	005784a0	same-sets	size 32/38	T1 only:  	T2 only:  
+skater_score.cpp:76	00518be0	00578520	same-sets	size 29/34	T1 only:  	T2 only:  
+skater_score.cpp:85	00518660	00578050	same-sets	size 35/38	T1 only:  	T2 only:  
+skater_score.cpp:97	005186e0	005780d0	same-sets	size 40/38	T1 only:  	T2 only:  
+skater_score.cpp:114	00518630	00578020	same-sets	size 14/18	T1 only:  	T2 only:  
+skater_score.cpp:122	00518760	00578150	DIFF	size 345/283	T1 only:  	T2 only: ForceSpecial,GetSpecialValue,SetSpecialValue,value 
+skater_score_cfuncs.cpp:47	005b5770	UNMATCHED	UNMATCHED
+skater_score_cfuncs.cpp:61	005b57e0	UNMATCHED	UNMATCHED
+skater_score_cfuncs.cpp:74	005b5860	UNMATCHED	UNMATCHED
+skater_score_cfuncs.cpp:94	005b5950	UNMATCHED	UNMATCHED
+skater_score_cfuncs.cpp:109	005b59c0	UNMATCHED	UNMATCHED
+skater_score_cfuncs.cpp:123	005b5a40	UNMATCHED	UNMATCHED
+trick_component.cpp:151	0051ea40	004517f0	same-sets	size 22/22	T1 only:  	T2 only:  
+trick_component.cpp:169	0051ea90	UNMATCHED	UNMATCHED
+trick_component.cpp:175	0051f2b0	00452010	same-sets	size 28/28	T1 only:  	T2 only:  
+trick_component.cpp:186	0051f320	00452080	same-sets	size 80/81	T1 only:  	T2 only:  
+trick_component.cpp:219	0051eab0	UNMATCHED	UNMATCHED
+trick_component.cpp:226	0051eb30	004518c0	same-sets	size 14/14	T1 only:  	T2 only:  
+trick_component.cpp:233	0051ef00	00451c70	same-sets	size 14/14	T1 only:  	T2 only:  
+trick_component.cpp:240	0051eb00	00451890	same-sets	size 15/15	T1 only:  	T2 only:  
+trick_component.cpp:252	0051eb80	00451910	same-sets	size 23/23	T1 only:  	T2 only:  
+trick_component.cpp:261	0051ebd0	00451960	same-sets	size 36/34	T1 only:  	T2 only:  
+trick_component.cpp:273	0051f570	004522d0	same-sets	size 33/32	T1 only:  	T2 only:  
+trick_component.cpp:290	0051f610	00452370	same-sets	size 50/48	T1 only:  	T2 only:  
+trick_component.cpp:305	0051f6b0	00452410	same-sets	size 75/69	T1 only:  	T2 only:  
+trick_component.cpp:327	0051f7a0	004524f0	same-sets	size 105/94	T1 only:  	T2 only:  
+trick_component.cpp:368	0051f8f0	00452630	DIFF	size 60/62	T1 only:  	T2 only:  0
+trick_component.cpp:394	0051f290	UNMATCHED	UNMATCHED
+trick_component.cpp:401	0051f9b0	UNMATCHED	UNMATCHED
+trick_component.cpp:455	0051fb90	UNMATCHED	UNMATCHED
+trick_component.cpp:510	0051ec40	004519d0	same-sets	size 43/37	T1 only:  	T2 only:  
+trick_component.cpp:531	0051ecc0	00451a40	same-sets	size 8/8	T1 only:  	T2 only:  
+trick_component.cpp:539	0051ecf0	00451a70	same-sets	size 9/9	T1 only:  	T2 only:  
+trick_component.cpp:553	0051ed10	00451a90	same-sets	size 4/4	T1 only:  	T2 only:  
+trick_component.cpp:560	0051ed20	00451aa0	same-sets	size 26/25	T1 only:  	T2 only:  
+trick_component.cpp:584	0051ed90	UNMATCHED	UNMATCHED
+trick_component.cpp:603	0051ee10	00451b90	same-sets	size 86/86	T1 only:  	T2 only:  
+trick_component.cpp:627	0051ef50	00451cc0	same-sets	size 72/72	T1 only:  	T2 only:  
+trick_component.cpp:651	0051f010	00451d80	same-sets	size 161/156	T1 only:  	T2 only:  
+trick_component.cpp:1226	0051fda0	004526f0	DIFF	size 2097/1879	T1 only:  	T2 only:  1,4294970000
+trick_component.cpp:1408	00521930	00454030	same-sets	size 79/75	T1 only:  	T2 only:  
+trick_component.cpp:1432	00521a10	00454100	same-sets	size 39/36	T1 only:  	T2 only:  
+trick_component.cpp:1443	00521a80	00454170	same-sets	size 88/82	T1 only:  	T2 only:  
+trick_component.cpp:1476	0051f260	UNMATCHED	UNMATCHED
+trick_lists.cpp:28	00578670	0050a270	same-sets	size 2/2	T1 only:  	T2 only:  
+trick_lists.cpp:31	00578740	0050a400	same-sets	size 53/58	T1 only:  	T2 only:  
+trick_lists.cpp:39	00579570	0050b2a0	same-sets	size 41/46	T1 only:  	T2 only:  
+trick_lists.cpp:52	00579820	0050b500	same-sets	size 11/11	T1 only:  	T2 only:  
+trick_lists.cpp:62	005787f0	0050a4c0	same-sets	size 24/29	T1 only:  	T2 only:  
+trick_lists.cpp:68	00579630	0050a520	same-sets	size 26/31	T1 only:  	T2 only:  
+trick_lists.cpp:74	00579600	0050b330	same-sets	size 11/11	T1 only:  	T2 only:  
+trick_member_functions.cpp:154	00523560	00455990	DIFF	size 1012/919	T1 only:  13	T2 only: ClearQuickGetup,GetActualSpin,Natas,NoMult,NoQuickGetup,NoSpecial,NoSwitch,spazzfactor 
+trick_queue.cpp:178	00523490	UNMATCHED	UNMATCHED
+trick_queue.cpp:181	00522390	00454850	same-sets	size 34/39	T1 only:  	T2 only:  
+trick_queue.cpp:189	005234f0	00455910	same-sets	size 29/34	T1 only:  	T2 only:  
+trick_queue.cpp:197	00522410	004548e0	same-sets	size 83/86	T1 only:  	T2 only:  
+trick_queue.cpp:216	00521e50	004544f0	same-sets	size 168/168	T1 only:  	T2 only:  
+trick_queue.cpp:242	00522030	004546d0	DIFF	size 92/90	T1 only:  100	T2 only: Triangle 0.01
+trick_queue.cpp:262	00522170	UNMATCHED	UNMATCHED
+trick_queue.cpp:277	00522280	UNMATCHED	UNMATCHED
+trick_queue.cpp:290	005222f0	UNMATCHED	UNMATCHED
+trick_queue.cpp:298	00522340	00454800	same-sets	size 12/11	T1 only:  	T2 only:  
+trick_queue.cpp:306	00522370	00454830	same-sets	size 6/5	T1 only:  	T2 only:  
+trick_queue.cpp:314	005232a0	004556a0	same-sets	size 12/12	T1 only:  	T2 only:  
+trick_queue.cpp:326	005232e0	UNMATCHED	UNMATCHED
+trick_queue.cpp:338	00523310	00455710	same-sets	size 20/20	T1 only:  	T2 only:  
+trick_queue.cpp:348	00522520	00454a00	same-sets	size 104/102	T1 only:  	T2 only:  
+trick_queue.cpp:386	00522670	00454b50	same-sets	size 179/164	T1 only:  	T2 only:  
+trick_queue.cpp:466	005228b0	00454d70	same-sets	size 153/158	T1 only:  	T2 only:  
+trick_queue.cpp:517	00522e80	00455370	DIFF	size 182/177	T1 only:  	T2 only: OBJECT_TYPE_SKATER 
+trick_queue.cpp:569	00521ba0	00454280	same-sets	size 39/36	T1 only:  	T2 only:  
+trick_queue.cpp:584	00521c10	004542e0	same-sets	size 84/80	T1 only:  	T2 only:  
+trick_queue.cpp:614	00521d20	004543e0	same-sets	size 34/31	T1 only:  	T2 only:  
+trick_queue.cpp:626	00521d80	00454430	same-sets	size 42/40	T1 only:  	T2 only:  
+trick_queue.cpp:647	00521df0	00454490	same-sets	size 36/34	T1 only:  	T2 only:  
+trick_queue.cpp:658	00522aa0	00454f70	same-sets	size 123/120	T1 only:  	T2 only:  
+trick_queue.cpp:706	00522c00	004550d0	same-sets	size 67/64	T1 only:  	T2 only:  
+trick_queue.cpp:739	00522cd0	004551a0	DIFF	size 125/132	T1 only:  100,6	T2 only:  16.6667
+trick_queue.cpp:785	005230e0	UNMATCHED	UNMATCHED
+trick_queue.cpp:827	005231d0	UNMATCHED	UNMATCHED
+trick_queue.cpp:873	00523350	00455750	same-sets	size 102/108	T1 only:  	T2 only:  
+balance_trick.h:17	004f9170	UNMATCHED	UNMATCHED
+balance_trick.h:23	0051b970	UNMATCHED	UNMATCHED
+trick_component.h:414	0051ea40	004517f0	same-sets	size 22/22	T1 only:  	T2 only:  
+trick_component.h:418	00523350	00455750	same-sets	size 102/108	T1 only:  	T2 only:  
+trick_lists.h:13	00578670	0050a270	same-sets	size 2/2	T1 only:  	T2 only:  

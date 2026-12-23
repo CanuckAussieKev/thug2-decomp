@@ -129,6 +129,36 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "wait_frame_sync",
     "turn_angle_sums_xyz",
     "bash_kept_at_reset",
+    "wallride_no_wall_above_test",
+    "wallride_no_min_speed",
+    "wallride_no_ceiling",
+    "wallride_left_in_place",
+    "no_free_revert",
+    "manual_keeps_braking",
+    "straight_down_stop_any_air",
+    "balance_buttons_current",
+    "grind_start_no_coin_toss",
+    "bonk_sound_every_bonk",
+    "deflect_copies_display",
+    "rail_feeler_move_from_frame_start",
+    "corner_feeler_one_lift",
+    "skitch_keeps_to_ground",
+    "wallride_object_change_skate_off",
+    "landing_step_up_no_ride_timer",
+    "vert_wall_follow_while_riding",
+    "recover_during_spine",
+    "anim_wait_unclamped",
+    "lip_start_no_gap_scan",
+    "balance_frame_scale_last",
+    "wallplant_press_tested_last",
+    "wallplant_while_tricking",
+    "no_late_wallplant",
+    "wallride_right_after_wallplant",
+    "turn_round_keeps_flip",
+    "no_shoulder_spin_delay",
+    "spin_buttons_independent",
+    "vert_target_feeler_from_point",
+    "balance_same_type_only",
 }};
 
 struct Profile {
@@ -146,6 +176,9 @@ Profile& state()
 
 // (round PHYS12) kPlayAnimStepsAtOnce's rule: every object (THPS3.exe steps in the animation's own play).
 bool any_play_steps_at_once(objects::GameEntity* /*owner*/) { return true; }
+
+// (round T4DIFFS1) kAnimWaitUnclamped's rule: the local skater's waits (its game's only WaitAnim was the skater's).
+bool skater_anim_wait_unclamped(objects::GameEntity* owner) { return owner != nullptr && owner->is_local_skater() != 0U; }
 
 // (round PHYS17) kExceptionsAtObjectStep's rule: an object's own script (round PHYS18: every object's - THPS3's objects
 // all have the exception step: the skater's at 0x004A8B22, run_skater_exception_step; the others' at 0x0048B661,
@@ -248,6 +281,8 @@ void use(script::Struct* profile, uint32_t career)
     script::set_wait_frame_sync(false);                              // (round T1DIFFS1: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
+    gfx::set_anim_wait_keeps_other_waits(false);                   // (round T4DIFFS1: it outlived the career)
+    gfx::set_anim_wait_unclamped(nullptr);                         // (round T4DIFFS1: the profile's below)
     objects::set_exception_wait_rule(nullptr);                     // (round PHYS17: the profile's below)
     objects::GameEntity::set_exception_step(nullptr);              // (round PHYS18: the profile's below)
     maths::set_stream_router(nullptr);                             // (round PHYS19: the profile's below)
@@ -295,6 +330,8 @@ void use(script::Struct* profile, uint32_t career)
     gfx::set_play_steps_at_once(differs(EngineDifference::kPlayAnimStepsAtOnce) ? &any_play_steps_at_once : nullptr);
     // (round PHYS25: a WaitAnim the script left behind forgotten, as its game forgot it)
     gfx::set_anim_wait_keeps_other_waits(differs(EngineDifference::kAnimWaitKeepsOtherWaits));
+    // (round T4DIFFS1: the skater's WaitAnim past its animation's end, as its game waited)
+    gfx::set_anim_wait_unclamped(differs(EngineDifference::kAnimWaitUnclamped) ? &skater_anim_wait_unclamped : nullptr);
     // (round PHYS17: the skater's exceptions run at its exception step, as its game ran them)
     // (round PHYS18: every object's)
     objects::set_exception_wait_rule(differs(EngineDifference::kExceptionsAtObjectStep) ? &object_exception_waits : nullptr);

@@ -263,4 +263,10 @@ void set_play_steps_at_once(PlayStepsAtOnceRule rule);
 // kAnimWaitKeepsOtherWaits.
 void set_anim_wait_keeps_other_waits(bool keep);
 
+// NOT ORIGINAL (round T4DIFFS1) - whether a channel's WaitAnim for `owner` waits for the time asked even past the
+// animation's end (true) or at most to the end (THUG2's 0x0047FDCE). The game layer's rule: game/rider/career_physics.h
+// kAnimWaitUnclamped; null: never.
+using AnimWaitUnclampedRule = bool (*)(objects::GameEntity* owner);
+void set_anim_wait_unclamped(AnimWaitUnclampedRule rule);
+
 } // namespace gfx
