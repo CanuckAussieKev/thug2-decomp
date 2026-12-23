@@ -65,6 +65,13 @@ if ($copied -notcontains 'd3dx9_43.dll' -or $copied -notcontains 'SDL3.dll') {
 $stale = @($DeployedFiles | Where-Object { ($copied -notcontains $_) -and (($_ -like '*.exe') -or ($_ -like '*.dll')) -and
         (Test-Path (Join-Path $folder $_)) -and ((Get-PeArch (Join-Path $folder $_)) -notin @($null, $Arch)) })
 if ($stale.Count) { "left in $folder, built for the other machine: $($stale -join ', ')" }
+# (round STUCKLEAK) the level editor plugin is built against the exe's headers: one the build didn't make, left in the
+# folder from an earlier deploy, is another build's - the game refuses it (engine/ext/plugin.h's fingerprint) and runs
+# without the editor
+$plugin = 'plugins\thug2-level-editor.dll'
+if (($copied -notcontains $plugin) -and (Test-Path (Join-Path $folder $plugin))) {
+    "WARNING: $BuildDir has no $plugin (build the thug2_editor target too): the one in $folder is from another build - the game won't load it (no editor)"
+}
 $ffmpeg = @('avutil-59.dll', 'avcodec-61.dll', 'avformat-61.dll', 'swscale-8.dll') | Where-Object { $copied -notcontains $_ }
 if ($ffmpeg) { "WARNING: FFmpeg's DLLs missing from the build ($($ffmpeg -join ', ')): the movies and music need them (node tools/ffmpeg/build_ffmpeg.ts --arch $Arch, then build again)" }
 # (round LD1) the levels' light files (data\lights - tools/game/lights_draft.ts install): beside the exe in

@@ -12,6 +12,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "engine/gfx/level_cover.h"
+#include "platform/run_log.h"
 
 namespace ext {
 
@@ -149,7 +150,18 @@ int view_count()
 {
     views_owner() = nullptr;
     for (Extension* extension : registered()) {
-        if (const int count = extension->view_count(); count > 0) {
+        const int count = extension->view_count();
+        if (count > kMostViews) {
+            static bool logged = false;
+            if (!logged) {
+                logged = true;
+                get_log("ERROR - extensions: an extension asked for %d views in a frame (at most %d) - the frame drawn "
+                        "once, as the game (logged once)",
+                        count, kMostViews);
+            }
+            return 0;
+        }
+        if (count > 0) {
             views_owner() = extension;
             return count;
         }
