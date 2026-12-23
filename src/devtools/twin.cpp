@@ -1014,6 +1014,15 @@ bool pace(ext::LoopPace* pace)
     }
     beat();
     store_word(me().passes, me().passes + 1);
+    // (round TWIN8) a loop the level cover holds (engine/gfx/level_cover.h: the level's first frames under the loading
+    // screen) is no pass: no simulation step runs in it - the skater's tick neither, so a decision made here took the
+    // first loop after the cover for a gap (not a sim frame: its world stepped, the skater gated) - one world step more
+    // than THUG1's, which has no cover: NJ's cars a frame ahead from the level's start (session 20261224-100811, the
+    // skitch 3 frames late at 1910). Nothing decided, counted or let through here; the decision waits for the loop
+    // that steps.
+    if (pace->covered) {
+        return false;
+    }
     if (!s.decided) {
         decide();
         s.decided = true;
