@@ -1,0 +1,135 @@
+controls.cpp:69	0051f4c0	00452220	same-sets	size 56/56	T1 only:  	T2 only:  
+controls.cpp:90	00527510	00463740	same-sets	size 62/56	T1 only:  	T2 only:  
+controls.cpp:105	00527600	00463810	same-sets	size 78/73	T1 only:  	T2 only:  
+walk_camera.cpp:2	00524c20	UNMATCHED	UNMATCHED
+walk_camera.cpp:76	00524d70	004610a0	same-sets	size 48/59	T1 only:  	T2 only:  
+walk_camera.cpp:100	00525dc0	UNMATCHED	UNMATCHED
+walk_camera.cpp:110	00524c20	UNMATCHED	UNMATCHED
+walk_camera.cpp:113	00524c50	00460f70	same-sets	size 21/21	T1 only:  	T2 only:  
+walk_camera.cpp:127	00524f50	004612b0	same-sets	size 28/28	T1 only:  	T2 only:  
+walk_camera.cpp:138	00524fb0	00461310	same-sets	size 16/16	T1 only:  	T2 only:  
+walk_camera.cpp:146	00524c30	UNMATCHED	UNMATCHED
+walk_camera.cpp:154	005250a0	UNMATCHED	UNMATCHED
+walk_camera.cpp:165	00525d40	00462190	same-sets	size 33/34	T1 only:  	T2 only:  
+walk_camera.cpp:179	00525f70	004623b0	same-sets	size 13/13	T1 only:  	T2 only:  
+walk_camera.cpp:187	00525060	004613c0	same-sets	size 23/23	T1 only:  	T2 only:  
+walk_camera.cpp:196	00524ff0	00461350	same-sets	size 32/33	T1 only:  	T2 only:  
+walk_camera.cpp:211	00524ef0	00461250	same-sets	size 15/15	T1 only:  	T2 only:  
+walk_camera.cpp:219	005250e0	00461440	same-sets	size 69/83	T1 only:  	T2 only:  
+walk_camera.cpp:241	00524cb0	00460fd0	DIFF	size 50/65	T1 only:  	T2 only:  0,1,1.59236
+walk_camera.cpp:308	005251d0	004615d0	DIFF	size 774/829	T1 only:  0.9999	T2 only:  0,0.99
+walk_collision.cpp:96	005264f0	00462960	DIFF	size 230/246	T1 only:  	T2 only:  0,1
+walk_collision.cpp:162	00526ba0	00463060	DIFF	size 147/182	T1 only:  	T2 only:  3
+walk_collision.cpp:208	00526e00	UNMATCHED	UNMATCHED
+walk_collision.cpp:257	00527080	00463340	DIFF	size 209/123	T1 only:  4800	T2 only: uber_frig_current_height -1,12
+walk_collision.cpp:320	005278d0	00463f90	DIFF	size 234/270	T1 only:  0.1	T2 only:  0
+walk_collision.cpp:385	00529160	00465c50	DIFF	size 180/220	T1 only:  	T2 only:  0,1
+walk_collision.cpp:433	005293f0	UNMATCHED	UNMATCHED
+walk_collision.cpp:508	005299f0	00463af0	same-sets	size 217/240	T1 only:  	T2 only:  
+walk_hang.cpp:308	006468f8	UNMATCHED	UNMATCHED
+walk_hang.cpp:315	0043da20	UNMATCHED	UNMATCHED
+walk_hang.cpp:325	0043da70	00462300	same-sets	size 15/15	T1 only:  	T2 only:  
+walk_hang.cpp:333	0043daa0	00462330	same-sets	size 30/37	T1 only:  	T2 only:  
+walk_hang.cpp:341	0043dc00	0046a1e0	DIFF	size 26/28	T1 only:  	T2 only:  0,1
+walk_hang.cpp:353	0043dc60	0046a240	same-sets	size 40/43	T1 only:  	T2 only:  
+walk_hang.cpp:362	0043db00	UNMATCHED	UNMATCHED
+walk_hang.cpp:377	0043db90	UNMATCHED	UNMATCHED
+walk_hang.cpp:388	0043dcf0	0046a2e0	DIFF	size 56/44	T1 only:  	T2 only: TaggingControl 
+walk_hang.cpp:398	0043ddd0	0046a380	same-sets	size 155/154	T1 only:  	T2 only:  
+walk_hang.cpp:435	0043dfc0	0046a560	DIFF	size 180/199	T1 only:  	T2 only:  1
+walk_hang.cpp:484	0043e230	0046a7f0	DIFF	size 254/271	T1 only:  	T2 only:  0,1
+walk_hang.cpp:560	0043e530	0046ab20	same-sets	size 411/458	T1 only:  	T2 only:  
+walk_hang.cpp:649	0043ec40	0046b2b0	DIFF	size 294/287	T1 only:  	T2 only: TaggingControl 
+walk_hang.cpp:699	0043f030	0046b690	same-sets	size 235/226	T1 only:  	T2 only:  
+walk_hang.cpp:733	0043f3a0	0046b9c0	DIFF	size 619/716	T1 only:  -1	T2 only:  
+walk_hang.cpp:841	0043fc70	0046c420	DIFF	size 132/154	T1 only:  -1	T2 only:  
+walk_hang.cpp:897	0043fe30	0046c610	DIFF	size 253/276	T1 only:  -1,0	T2 only:  
+walk_hang.cpp:955	00440130	0046c950	DIFF	size 358/394	T1 only:  	T2 only:  1
+walk_hang.cpp:1055	00440690	0046cf30	DIFF	size 397/460	T1 only:  	T2 only:  1
+walk_hang.cpp:1144	00440bf0	0046d550	DIFF	size 297/324	T1 only:  -1	T2 only: SkaterExitHang 0
+walk_hang.cpp:1224	00441020	UNMATCHED	UNMATCHED
+walk_hang.cpp:1236	00441070	UNMATCHED	UNMATCHED
+walk_hang.cpp:1248	00441860	UNMATCHED	UNMATCHED
+walk_hang.cpp:1257	004410c0	0046da10	same-sets	size 64/68	T1 only:  	T2 only:  
+walk_hang.cpp:1277	00441190	0046dae0	same-sets	size 67/70	T1 only:  	T2 only:  
+walk_hang.cpp:1296	00441260	0046dbc0	same-sets	size 115/127	T1 only:  	T2 only:  
+walk_hang.cpp:1331	004413e0	0046dd60	DIFF	size 184/199	T1 only:  	T2 only:  0,1
+walk_hang.cpp:1378	00441680	0046e040	same-sets	size 126/122	T1 only:  	T2 only:  
+walk_hang.cpp:1412	004418b0	0046e250	same-sets	size 202/240	T1 only:  	T2 only:  
+walk_hang.cpp:1465	00441b80	0046e5b0	same-sets	size 153/159	T1 only:  	T2 only:  
+walk_hang.cpp:1502	00441de0	0046e830	same-sets	size 136/127	T1 only:  	T2 only:  
+walk_hang.cpp:1529	00441fc0	0046ea00	same-sets	size 121/118	T1 only:  	T2 only:  
+walk_hang.cpp:1556	00442170	0046ebb0	same-sets	size 81/76	T1 only:  	T2 only:  
+walk_hang.cpp:1576	00442280	0046eca0	DIFF	size 236/259	T1 only:  	T2 only:  0,1
+walk_hang.cpp:1643	004425b0	0046f000	same-sets	size 53/49	T1 only:  	T2 only:  
+walk_hang.cpp:1663	0043eb80	0046b1f0	same-sets	size 53/54	T1 only:  	T2 only:  
+walk_movement.cpp:74	00526260	00462660	DIFF	size 147/165	T1 only:  	T2 only:  1
+walk_movement.cpp:109	00526430	00462870	DIFF	size 55/68	T1 only:  	T2 only:  1
+walk_movement.cpp:128	00527420	00463540	DIFF	size 68/77	T1 only:  	T2 only:  0
+walk_movement.cpp:150	00527720	00463920	DIFF	size 39/57	T1 only:  	T2 only:  0,1
+walk_movement.cpp:164	005277b0	00463e30	same-sets	size 80/102	T1 only:  	T2 only:  
+walk_movement.cpp:181	00527be0	00464330	same-sets	size 33/36	T1 only:  	T2 only:  
+walk_movement.cpp:194	00527c50	004643b0	same-sets	size 115/124	T1 only:  	T2 only:  
+walk_movement.cpp:232	00527db0	00464540	DIFF	size 120/135	T1 only:  	T2 only:  1
+walk_movement.cpp:267	00527f20	004649c0	DIFF	size 138/179	T1 only:  0.85	T2 only:  0,1,1.17647
+walk_movement.cpp:326	00528120	00464c40	DIFF	size 73/87	T1 only:  	T2 only:  0,1
+walk_movement.cpp:350	00526850	00462cf0	same-sets	size 222/255	T1 only:  	T2 only:  
+walk_movement.cpp:416	00528950	00465380	DIFF	size 596/651	T1 only: RotateRight,Skid,best_turn_factor,dpad_worse_turn_factor,dpad_worse_worse_turn_factor,max_pop_speed,max_reverse_angle,max_rotate_in_place_angle,max_rotate_in_place_speed,min_skid_speed,skid_accel,stop_skidding_speed 	T2 only: ignore_velocity_threshold,slop_lock_angle,wall_rotate_factor -1,0.01,1,57.2958
+walk_movement.cpp:555	00529800	00463630	DIFF	size 58/84	T1 only:  	T2 only:  0
+walk_movement.cpp:575	005298d0	004639e0	same-sets	size 61/70	T1 only:  	T2 only:  
+walk_movement.cpp:598	00529ce0	004646d0	DIFF	size 185/224	T1 only:  	T2 only:  0,0.0001,1
+walk_moves.cpp:227	0052a5c0	UNMATCHED	UNMATCHED
+walk_moves.cpp:230	0052a190	00466390	same-sets	size 54/59	T1 only:  	T2 only:  
+walk_moves.cpp:353	00529f80	00465050	DIFF	size 129/112	T1 only:  -0.95,0.05	T2 only:  
+walk_moves.cpp:403	0052a2c0	004664c0	DIFF	size 216/252	T1 only:  	T2 only:  0
+walk_moves.cpp:458	0052a620	004668a0	DIFF	size 78/79	T1 only:  	T2 only:  0
+walk_moves.cpp:488	0052ab90	00466e90	DIFF	size 102/110	T1 only:  	T2 only:  0
+walk_moves.cpp:536	0052b2d0	UNMATCHED	UNMATCHED
+walk_moves.cpp:550	0052a180	UNMATCHED	UNMATCHED
+walk_moves.cpp:557	0052c280	UNMATCHED	UNMATCHED
+walk_moves.cpp:564	0052c290	UNMATCHED	UNMATCHED
+walk_moves.cpp:572	0052c2b0	UNMATCHED	UNMATCHED
+walk_moves.cpp:575	0052d4b0	00469ec0	same-sets	size 128/124	T1 only:  	T2 only:  
+walk_moves.cpp:663	0052d300	00469c50	same-sets	size 134/187	T1 only:  	T2 only:  
+walk_moves.cpp:720	0052cef0	004698c0	same-sets	size 296/273	T1 only:  	T2 only:  
+walk_moves.cpp:815	0052ad10	00467020	DIFF	size 158/169	T1 only:  	T2 only:  0,1
+walk_moves.cpp:874	0052a700	00466980	DIFF	size 275/321	T1 only:  	T2 only:  0,1
+walk_moves.cpp:957	0052b370	00467810	DIFF	size 276/302	T1 only:  	T2 only:  0
+walk_moves.cpp:1040	0052af40	00467270	DIFF	size 233/354	T1 only: rotate_upright_duration -0.999,-1,0.999,3.14159,6	T2 only:  0,1
+walk_moves.cpp:1112	0052b7d0	00467ca0	DIFF	size 319/336	T1 only:  	T2 only:  1
+walk_moves.cpp:1224	0052bc70	00468160	DIFF	size 397/444	T1 only:  9	T2 only:  0.111111,0.897598,1
+walk_moves.cpp:1457	0052c2c0	00468c10	DIFF	size 844/901	T1 only:  	T2 only:  0,0.0001,0.897598,1,1e-8
+walk_physics.cpp:2	00529f62	UNMATCHED	UNMATCHED
+walk_physics.cpp:155	00525e40	UNMATCHED	UNMATCHED
+walk_physics.cpp:161	005288b0	004652d0	same-sets	size 38/45	T1 only:  	T2 only:  
+walk_physics.cpp:166	00526060	UNMATCHED	UNMATCHED
+walk_physics.cpp:178	00525fb0	004623f0	DIFF	size 40/36	T1 only: animation 	T2 only: TaggingControl,animblender 
+walk_physics.cpp:192	00525e60	00462210	same-sets	size 9/9	T1 only:  	T2 only:  
+walk_physics.cpp:199	005260e0	00462500	DIFF	size 106/102	T1 only:  10000	T2 only:  -1000
+walk_physics.cpp:246	005260c0	UNMATCHED	UNMATCHED
+walk_physics.cpp:249	00524e10	00461160	DIFF	size 20/17	T1 only:  	T2 only:  0
+walk_physics.cpp:259	00524e60	004611a0	same-sets	size 45/61	T1 only:  	T2 only:  
+walk_physics.cpp:281	00528560	UNMATCHED	UNMATCHED
+walk_physics.cpp:288	00528220	00464d60	same-sets	size 25/40	T1 only:  	T2 only:  
+walk_physics.cpp:302	00528370	00464ed0	DIFF	size 41/54	T1 only:  	T2 only:  0
+walk_physics.cpp:319	00528400	00464f80	DIFF	size 58/62	T1 only: RotateLeft,RotateRight,stand 	T2 only:  0
+walk_physics.cpp:339	005284c0	00465200	same-sets	size 46/48	T1 only:  	T2 only:  
+walk_physics.cpp:351	00528280	00464de0	same-sets	size 81/83	T1 only:  	T2 only:  
+walk_physics.cpp:367	00525e90	UNMATCHED	UNMATCHED
+walk_physics.cpp:373	00525ea0	UNMATCHED	UNMATCHED
+walk_physics.cpp:396	00525f60	UNMATCHED	UNMATCHED
+walk_physics.cpp:403	00528580	UNMATCHED	UNMATCHED
+walk_physics.cpp:410	005285c0	UNMATCHED	UNMATCHED
+walk_physics.cpp:428	005286a0	UNMATCHED	UNMATCHED
+walk_physics.cpp:435	005286c0	UNMATCHED	UNMATCHED
+walk_physics.cpp:443	00528710	UNMATCHED	UNMATCHED
+walk_physics.cpp:450	00528740	UNMATCHED	UNMATCHED
+walk_physics.cpp:457	00528770	UNMATCHED	UNMATCHED
+walk_physics.cpp:485	00528860	UNMATCHED	UNMATCHED
+controls.h:19	0051f4c0	00452220	same-sets	size 56/56	T1 only:  	T2 only:  
+controls.h:24	00527510	00463740	same-sets	size 62/56	T1 only:  	T2 only:  
+controls.h:25	00502240	00561b80	DIFF	size 844/963	T1 only:  200,500	T2 only:  0.00001
+walk_camera.h:34	00524d70	004610a0	same-sets	size 48/59	T1 only:  	T2 only:  
+walk_hang.h:10	004425b0	0046f000	same-sets	size 53/49	T1 only:  	T2 only:  
+walk_hang.h:16	0043da20	UNMATCHED	UNMATCHED
+walk_physics.h:44	00528880	004652a0	same-sets	size 7/7	T1 only:  	T2 only:  
