@@ -1686,8 +1686,9 @@ void Rider::relaunch(uint32_t a, uint32_t b)
         core::down_cast<RiderTeeterMoves>(fetch_module(kSkaterBalanceTrick))->get_reset();
     }
     // NOT ORIGINAL (round PHYS14): the bash on, in a career whose game turned it on at the skater's reset
-    // (career_physics.h kBashSetsSpeed).
-    if (trick_ != nullptr && skater::career_physics::differs(skater::career_physics::EngineDifference::kBashSetsSpeed)) {
+    // (career_physics.h kBashSetsSpeed) - not where its game's reset left the bash alone (round T1DIFFS1, kBashKeptAtReset).
+    if (trick_ != nullptr && skater::career_physics::differs(skater::career_physics::EngineDifference::kBashSetsSpeed) &&
+        !skater::career_physics::differs(skater::career_physics::EngineDifference::kBashKeptAtReset)) {
         trick_->turn_bash_on();
     }
     // NOT ORIGINAL (round T3PARTICLES): the skater particles a career's game made in its engine end at the skater's

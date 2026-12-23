@@ -84,6 +84,19 @@ enum class TimedWaitRule : uint8_t {
 };
 void set_timed_wait_rule(TimedWaitRule rule);
 TimedWaitRule timed_wait_rule();
+// NOT ORIGINAL (round T1BAIL): how Wait n frames turns its count into milliseconds. THUG2 (0x0044A0D0) multiplies by the
+// float 16.666666 and truncates - "Wait 3 frames" is 49 ms. A ported career whose game worked it otherwise sets its own
+// rule while it runs (game/rider/career_physics.h kWaitFramesInSixtieths).
+enum class WaitFramesRule : uint8_t {
+    kOriginal,  // THUG2's: n x 16.666666F, truncated
+    kSixtieths, // n x 1000.0 / 60.0, truncated - "Wait 3 frames" 50 ms (THUG.exe 0x0051F14F-0x0051F18D)
+};
+void set_wait_frames_rule(WaitFramesRule rule);
+WaitFramesRule wait_frames_rule();
+// NOT ORIGINAL (round T1DIFFS1): whether Wait 999 frames is a frame sync (THPS4's - script_cfuncs.cpp frame_sync_wait;
+// game/rider/career_physics.h kWaitFrameSync). Off: 999 frames like any other count.
+void set_wait_frame_sync(bool on);
+bool wait_frame_sync();
 
 constexpr size_t kRepeatFrameBytes = 0x10;
 constexpr size_t kRepeatFrameArgsSeenOffset = 0x8;
