@@ -1653,13 +1653,15 @@
   {
    "id": "concourse-west-1",
    "surface": {
-    "fixture": "concourse-west-1"
+    "fixture": "concourse-west-1",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1668,13 +1670,15 @@
   {
    "id": "concourse-west-2",
    "surface": {
-    "fixture": "concourse-west-2"
+    "fixture": "concourse-west-2",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1683,13 +1687,15 @@
   {
    "id": "concourse-west-3",
    "surface": {
-    "fixture": "concourse-west-3"
+    "fixture": "concourse-west-3",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1698,13 +1704,15 @@
   {
    "id": "concourse-north-1",
    "surface": {
-    "fixture": "concourse-north-1"
+    "fixture": "concourse-north-1",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1713,13 +1721,15 @@
   {
    "id": "concourse-north-2",
    "surface": {
-    "fixture": "concourse-north-2"
+    "fixture": "concourse-north-2",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1728,13 +1738,15 @@
   {
    "id": "concourse-north-3",
    "surface": {
-    "fixture": "concourse-north-3"
+    "fixture": "concourse-north-3",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1743,13 +1755,15 @@
   {
    "id": "concourse-northwest-1",
    "surface": {
-    "fixture": "concourse-northwest-1"
+    "fixture": "concourse-northwest-1",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1758,13 +1772,15 @@
   {
    "id": "concourse-northwest-2",
    "surface": {
-    "fixture": "concourse-northwest-2"
+    "fixture": "concourse-northwest-2",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1773,13 +1789,15 @@
   {
    "id": "concourse-northwest-3",
    "surface": {
-    "fixture": "concourse-northwest-3"
+    "fixture": "concourse-northwest-3",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1788,13 +1806,15 @@
   {
    "id": "concourse-southwest-1",
    "surface": {
-    "fixture": "concourse-southwest-1"
+    "fixture": "concourse-southwest-1",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1803,13 +1823,15 @@
   {
    "id": "concourse-southwest-2",
    "surface": {
-    "fixture": "concourse-southwest-2"
+    "fixture": "concourse-southwest-2",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1818,13 +1840,15 @@
   {
    "id": "concourse-southwest-3",
    "surface": {
-    "fixture": "concourse-southwest-3"
+    "fixture": "concourse-southwest-3",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1833,13 +1857,15 @@
   {
    "id": "concourse-southeast-1",
    "surface": {
-    "fixture": "concourse-southeast-1"
+    "fixture": "concourse-southeast-1",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1848,13 +1874,15 @@
   {
    "id": "concourse-southeast-2",
    "surface": {
-    "fixture": "concourse-southeast-2"
+    "fixture": "concourse-southeast-2",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1863,13 +1891,15 @@
   {
    "id": "concourse-southeast-3",
    "surface": {
-    "fixture": "concourse-southeast-3"
+    "fixture": "concourse-southeast-3",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1878,13 +1908,15 @@
   {
    "id": "concourse-northeast-1",
    "surface": {
-    "fixture": "concourse-northeast-1"
+    "fixture": "concourse-northeast-1",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1893,13 +1925,15 @@
   {
    "id": "concourse-northeast-2",
    "surface": {
-    "fixture": "concourse-northeast-2"
+    "fixture": "concourse-northeast-2",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1908,13 +1942,15 @@
   {
    "id": "concourse-northeast-3",
    "surface": {
-    "fixture": "concourse-northeast-3"
+    "fixture": "concourse-northeast-3",
+    "material": "a0ecd179",
+    "texture": "0e34b714"
    },
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 11500,
-   "emitting_m2": 3,
+   "flux_lm": 8700,
+   "emitting_m2": 1.65,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",
@@ -1959,416 +1995,236 @@
  "fixtures": [
   {
    "id": "concourse-west-1",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "c2160c9c"
+   ],
    "at": [
-    -5301.7,
-    -736,
-    -128.8
+    -5064,
+    -743.645,
+    34.521
    ],
-   "along": [
-    1,
-    0,
-    0
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-west-2",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "c2160c9c"
+   ],
    "at": [
-    -5101.7,
-    -736,
-    -128.8
+    -5064,
+    -743.645,
+    -128.779
    ],
-   "along": [
-    1,
-    0,
-    0
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-west-3",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "c2160c9c"
+   ],
    "at": [
-    -4901.7,
-    -736,
-    -128.8
+    -5064,
+    -743.645,
+    -292.079
    ],
-   "along": [
-    1,
-    0,
-    0
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-north-1",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "36e66be7"
+   ],
    "at": [
-    -1255,
-    -736,
-    4196
+    -1091.733,
+    -743.645,
+    3958.283
    ],
-   "along": [
-    0,
-    0,
-    -1
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-north-2",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "36e66be7"
+   ],
    "at": [
-    -1255,
-    -736,
-    3996
+    -1255.033,
+    -743.645,
+    3958.283
    ],
-   "along": [
-    0,
-    0,
-    -1
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-north-3",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "36e66be7"
+   ],
    "at": [
-    -1255,
-    -736,
-    3796
+    -1418.333,
+    -743.645,
+    3958.283
    ],
-   "along": [
-    0,
-    0,
-    -1
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-northwest-1",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "f9b59ddb"
+   ],
    "at": [
-    -4356.9,
-    -736,
-    3159.8
+    -4072.606,
+    -743.645,
+    3121.822
    ],
-   "along": [
-    0.7476,
-    0,
-    -0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-northwest-2",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "f9b59ddb"
+   ],
    "at": [
-    -4207.4,
-    -736,
-    3027
+    -4181.057,
+    -743.645,
+    2999.735
    ],
-   "along": [
-    0.7476,
-    0,
-    -0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-northwest-3",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "f9b59ddb"
+   ],
    "at": [
-    -4057.9,
-    -736,
-    2894.2
+    -4289.508,
+    -743.645,
+    2877.648
    ],
-   "along": [
-    0.7476,
-    0,
-    -0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-southwest-1",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "0ea0cdb6"
+   ],
    "at": [
-    -4356.9,
-    -736,
-    -3415.6
+    -4289.508,
+    -743.645,
+    -3133.326
    ],
-   "along": [
-    0.7475,
-    0,
-    0.6642
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-southwest-2",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "0ea0cdb6"
+   ],
    "at": [
-    -4207.4,
-    -736,
-    -3282.7
+    -4181.057,
+    -743.645,
+    -3255.413
    ],
-   "along": [
-    0.7475,
-    0,
-    0.6642
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-southwest-3",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "0ea0cdb6"
+   ],
    "at": [
-    -4057.9,
-    -736,
-    -3149.9
+    -4072.606,
+    -743.645,
+    -3377.5
    ],
-   "along": [
-    0.7475,
-    0,
-    0.6642
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-southeast-1",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "1aa6fc3d"
+   ],
    "at": [
-    4368.8,
-    -736,
-    -3415.5
+    4084.418,
+    -743.645,
+    -3377.479
    ],
-   "along": [
-    -0.7476,
-    0,
-    0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-southeast-2",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "1aa6fc3d"
+   ],
    "at": [
-    4219.2,
-    -736,
-    -3282.6
+    4192.869,
+    -743.645,
+    -3255.392
    ],
-   "along": [
-    -0.7476,
-    0,
-    0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-southeast-3",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "1aa6fc3d"
+   ],
    "at": [
-    4069.7,
-    -736,
-    -3149.8
+    4301.32,
+    -743.645,
+    -3133.305
    ],
-   "along": [
-    -0.7476,
-    0,
-    0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-northeast-1",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "c558776b"
+   ],
    "at": [
-    4368.8,
-    -736,
-    3159.8
+    4301.325,
+    -743.645,
+    2877.648
    ],
-   "along": [
-    -0.7476,
-    0,
-    -0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-northeast-2",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "c558776b"
+   ],
    "at": [
-    4219.2,
-    -736,
-    3027
+    4192.874,
+    -743.645,
+    2999.735
    ],
-   "along": [
-    -0.7476,
-    0,
-    -0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   },
   {
    "id": "concourse-northeast-3",
-   "kind": "batten",
+   "kind": "copy",
+   "of": [
+    "c558776b"
+   ],
    "at": [
-    4069.7,
-    -736,
-    2894.2
+    4084.423,
+    -743.645,
+    3121.823
    ],
-   "along": [
-    -0.7476,
-    0,
-    -0.6641
-   ],
-   "down": [
-    0,
-    -1,
-    0
-   ],
-   "length": 124,
-   "width": 26,
-   "depth": 8,
    "by": "hand"
   }
  ]

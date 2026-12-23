@@ -318,19 +318,24 @@ bool surface_of(const Json& value, LightSurface* out, std::string* why)
         return false;
     }
     if (const Json* fixture = value.member("fixture"); fixture != nullptr) {
-        // (round REMASTER2) the lens of a placed fixture: its sector and lens material, nothing else to say
+        // (round REMASTER2) a surface of a placed fixture: the sector is the copy's
         if (fixture->kind != Json::Kind::kText || fixture->text.empty()) {
             *why = "a surface's fixture isn't its id";
             return false;
         }
         out->fixture = fixture->text;
-        out->sector = light_fixture_sector(out->fixture);
-        out->material = kLightFixtureLens;
-        return true;
+        float part = 0.0F;
+        if (const Json* which = value.member("part");
+            which != nullptr && (!float_of(which, &part) || part < 0.0F || part != std::floor(part) || part > 4096.0F)) {
+            *why = "a surface's part isn't a count from 0";
+            return false;
+        }
+        out->part = static_cast<uint32_t>(part);
+        out->sector = light_fixture_sector(out->fixture, out->part);
     }
     const Json* object = value.member("object");
-    out->object = object != nullptr && object->kind == Json::Kind::kBool && object->boolean;
-    if (!out->object && !hex_of(value.member("sector"), &out->sector)) {
+    out->object = out->fixture.empty() && object != nullptr && object->kind == Json::Kind::kBool && object->boolean;
+    if (out->fixture.empty() && !out->object && !hex_of(value.member("sector"), &out->sector)) {
         *why = "a surface without its sector (or \"object\": true)";
         return false;
     }
@@ -625,30 +630,29 @@ bool fixture_of_json(const Json& value, LightFixture* out, std::string* why)
         return false;
     }
     out->id = id->text;
-    if (const Json* kind = value.member("kind"); kind == nullptr || kind->kind != Json::Kind::kText || kind->text != "batten") {
-        *why = "a fixture whose kind isn't \"batten\"";
+    if (const Json* kind = value.member("kind"); kind == nullptr || kind->kind != Json::Kind::kText || kind->text != "copy") {
+        *why = "a fixture whose kind isn't \"copy\"";
         return false;
     }
-    if (!vec3_of(value.member("at"), &out->at) || !vec3_of(value.member("along"), &out->along)) {
-        *why = "a fixture without its place (\"at\": [x, y, z]) or its direction (\"along\": [x, y, z])";
+    const Json* of = value.member("of");
+    if (of == nullptr || of->kind != Json::Kind::kArray || of->items.empty()) {
+        *why = "a fixture without the sectors it is a copy of (\"of\": [\"<checksum>\", ...])";
         return false;
     }
-    if (const Json* down = value.member("down"); down != nullptr && !vec3_of(down, &out->down)) {
-        *why = "a fixture's \"down\" isn't [x, y, z]";
+    for (const Json& source : of->items) {
+        uint32_t sector = 0;
+        if (!hex_of(&source, &sector) || sector == 0U || std::ranges::find(out->of, sector) != out->of.end()) {
+            *why = "a fixture's \"of\" names something that isn't a sector's checksum, or one twice";
+            return false;
+        }
+        out->of.push_back(sector);
+    }
+    if (!vec3_of(value.member("at"), &out->at)) {
+        *why = "a fixture without its place (\"at\": [x, y, z])";
         return false;
     }
-    if (!float_of(value.member("length"), &out->length) || !float_of(value.member("width"), &out->width) ||
-        !float_of(value.member("depth"), &out->depth) || !(out->length > 0.0F) || !(out->width > 0.0F) ||
-        !(out->depth > 0.0F)) {
-        *why = "a fixture without its size (length, width and depth over 0)";
-        return false;
-    }
-    // (its directions must span a frame: along not 0, down not along it)
-    const auto& a = out->along;
-    const auto& d = out->down;
-    const std::array<float, 3> side{(a[1] * d[2]) - (a[2] * d[1]), (a[2] * d[0]) - (a[0] * d[2]), (a[0] * d[1]) - (a[1] * d[0])};
-    if (!((side[0] * side[0]) + (side[1] * side[1]) + (side[2] * side[2]) > 0.0F)) {
-        *why = "a fixture whose \"along\" is 0 or runs along its \"down\"";
+    if (const Json* turn = value.member("turn"); turn != nullptr && (!float_of(turn, &out->turn) || !std::isfinite(out->turn))) {
+        *why = "a fixture's \"turn\" isn't a number of degrees";
         return false;
     }
     if (!by_hand_of(value, &out->by_hand)) {
@@ -699,10 +703,13 @@ std::string quoted(const std::string& s)
 
 std::string surface_text(const LightSurface& s)
 {
-    if (!s.fixture.empty()) {
-        return "{ \"fixture\": " + quoted(s.fixture) + " }";
-    }
     std::string out = s.object ? "{ \"object\": true" : "{ \"sector\": \"" + hex(s.sector) + "\"";
+    if (!s.fixture.empty()) {
+        out = "{ \"fixture\": " + quoted(s.fixture);
+        if (s.part != 0U) {
+            out += ", \"part\": " + number(s.part);
+        }
+    }
     out += ", \"material\": \"" + hex(s.material) + "\"";
     if (s.texture != 0U) {
         out += ", \"texture\": \"" + hex(s.texture) + "\"";
@@ -758,10 +765,23 @@ Shared& shared()
 
 std::string light_file_name(uint32_t scene) { return hex(scene) + ".json"; }
 
-uint32_t light_fixture_sector(std::string_view id)
+uint32_t light_fixture_sector(std::string_view id, uint32_t part)
 {
-    const std::string name = "light_fixture_" + std::string(id);
+    const std::string name = "light_fixture_" + std::string(id) + (part == 0U ? std::string() : text::format("_%u", part));
     return checksums::hash_from_text(name.c_str());
+}
+
+std::array<float, 3> light_fixture_point(const LightFixture& fixture, const std::array<float, 3>& middle,
+                                         const std::array<float, 3>& point)
+{
+    constexpr double kDegree = 0.017453292519943295;
+    const double c = std::cos(static_cast<double>(fixture.turn) * kDegree);
+    const double s = std::sin(static_cast<double>(fixture.turn) * kDegree);
+    const double x = static_cast<double>(point[0]) - middle[0];
+    const double z = static_cast<double>(point[2]) - middle[2];
+    return {static_cast<float>((x * c) + (z * s) + fixture.at[0]),
+            static_cast<float>(static_cast<double>(point[1]) - middle[1] + fixture.at[1]),
+            static_cast<float>((z * c) - (x * s) + fixture.at[2])};
 }
 
 bool read_light_file(std::string_view text, LightFile* out, std::string* why)
@@ -885,9 +905,18 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why)
     // (a light on a fixture's lens names a fixture the file places)
     for (const LightEntry& light : file.lights) {
         for (const LightSurface& surface : light.surfaces) {
-            if (!surface.fixture.empty() &&
-                std::ranges::none_of(file.fixtures, [&](const LightFixture& f) { return f.id == surface.fixture; })) {
+            if (surface.fixture.empty()) {
+                continue;
+            }
+            const auto placed =
+                std::ranges::find_if(file.fixtures, [&](const LightFixture& f) { return f.id == surface.fixture; });
+            if (placed == file.fixtures.end()) {
                 reason = text::format("light \"%s\": no fixture \"%s\" is placed", light.id.c_str(), surface.fixture.c_str());
+                return false;
+            }
+            if (surface.part >= placed->of.size()) {
+                reason = text::format("light \"%s\": fixture \"%s\" has no part %u", light.id.c_str(),
+                                      surface.fixture.c_str(), surface.part);
                 return false;
             }
         }
@@ -1062,10 +1091,16 @@ std::string write_light_file(const LightFile& file)
         for (std::size_t i = 0; i < file.fixtures.size(); ++i) {
             const LightFixture& f = core::at(file.fixtures, i);
             out += i == 0 ? "\n" : ",\n";
-            out += "    { \"id\": " + quoted(f.id) + ", \"kind\": \"batten\", \"at\": " + place(f.at) +
-                   ", \"along\": " + direction(f.along) + ", \"down\": " + direction(f.down) +
-                   ", \"length\": " + number(f.length) + ", \"width\": " + number(f.width) + ", \"depth\": " +
-                   number(f.depth);
+            out += "    { \"id\": " + quoted(f.id) + ", \"kind\": \"copy\", \"of\": [";
+            for (std::size_t k = 0; k < f.of.size(); ++k) {
+                out += (k == 0 ? "\"" : ", \"") + hex(core::at(f.of, k)) + "\"";
+            }
+            // (its place to a thousandth of a unit: a mount stands flush on its ceiling)
+            out += text::format("], \"at\": [%.3f, %.3f, %.3f]", static_cast<double>(f.at[0]), static_cast<double>(f.at[1]),
+                                static_cast<double>(f.at[2]));
+            if (f.turn != 0.0F) {
+                out += ", \"turn\": " + number(f.turn);
+            }
             if (f.by_hand) {
                 out += ", \"by\": \"hand\"";
             }

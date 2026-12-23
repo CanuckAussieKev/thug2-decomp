@@ -462,37 +462,52 @@ original lit only in its bake have no fitting at all - Slam City Jam's exit vest
 door. A level's file can place fittings there: real geometry, drawn, traced, reflected and shadow-casting like the
 level's own, and lit by a light entry like any other - no invisible fill light exists in this design.
 
+A placed fitting is a copy of one the level has (round REMASTER3; before, a shape the game built - a "batten" - which
+no level's art had drawn): the same meshes, materials and textures, the same size, so a placed lamp is the level's own
+lamp wherever it stands.
+
 ```json
 "fixtures": [
-  { "id": "concourse-west-1", "kind": "batten", "at": [-5301.7, -736, -128.8], "along": [1, 0, 0],
-    "down": [0, -1, 0], "length": 124, "width": 26, "depth": 8, "by": "hand" }
+  { "id": "concourse-west-1", "kind": "copy", "of": ["c2160c9c"], "at": [-5063.997, -743.645, -292.079], "by": "hand" }
 ],
 "lights": [
-  { "id": "concourse-west-1", "surface": { "fixture": "concourse-west-1" }, "colour": { "kelvin": 4000 },
-    "flux_lm": 11500, "emitting_m2": 3, "faces": "front", "pattern": "whole", "switch": "always", "by": "hand" }
+  { "id": "concourse-west-1", "surface": { "fixture": "concourse-west-1", "material": "a0ecd179", "texture": "0e34b714" },
+    "colour": { "kelvin": 4000 }, "flux_lm": 8700, "emitting_m2": 1.65, "faces": "front", "pattern": "whole",
+    "switch": "always", "by": "hand" }
 ]
 ```
-- `kind`: the fitting's shape, built from the entry's numbers alone (`src/engine/gfx/light_fixture.h`). `batten`: a
-  surface-mounted fluorescent wraparound - a steel channel on the ceiling, an opal diffuser wrapped round the tubes
-  (flat under them, chamfered to upright sides) and the diffuser's moulded ends. A file with a kind the game can't
-  build is refused.
-- `at`: the middle of the mounting face (on the ceiling); `along`: its length's direction; `down`: away from the
-  ceiling (default straight down; a sloped soffit's own normal); `length`, `width`, `depth` in world units (inches -
-  a level is about 2.5 x life size, so are its fittings: the level's own fluorescent fittings are the measure).
-- A fitting has two parts, each a material of its own: the **body** (what holds the lamp; lit by the room) and the
-  **lens** (the surface the light leaves by). A light names the lens with `"surface": { "fixture": "<id>" }` - the
-  only surface form without a sector and material; a light on a fixture the file doesn't place is refused, as are two
-  fixtures of one id. `emitting_m2` is the lens's area (`fixture_lens_m2`; the game logs the drawn area beside it).
-- At run time (`src/render_pc/light_fixtures.h`): the file's fixtures are written as a scene in the level format, loaded
-  with the level's texture set, and each fitting's sector is copied into the level's own scene under the name
-  `light_fixture_<id>` - from there on it is a sector of the level: the same draws, the same ray-traced instances, the
-  same light store, the one light path (`rt_light_world` matches the light to it by sector and material as it matches
-  every other). The file changing (the editor, a reload) rebuilds them; the level unloading removes them.
-- No collision: a fitting is not skated on. Place them out of the skater's reach - under a ceiling.
+- `kind`: `copy` - the only one; a file with another is refused.
+- `of`: the sectors of the level's scene the fitting is made of (their names' checksums, as a light's surface names a
+  sector): each is copied whole - every mesh, with its material and textures as they are. One fitting is often one
+  sector (Slam City Jam's four-tube fluorescent fitting: its mount, reflector, end plates and tubes are five meshes of
+  one sector); a fitting drawn as several sectors lists them all, and they move as one.
+- `at`: where the middle of those sectors' box goes (the box as the level's scene has it: `lights` shows a sector's);
+  `turn`: degrees about the up axis, from +z toward +x (absent: as the source stands). To hang a copy from a ceiling of
+  the source's height, keep the source's own height in `at`: the mount then meets the ceiling as the source's does.
+  Written to a thousandth of a unit.
+- A light names a material of the copy as it names any surface, with the fixture in place of the sector:
+  `"surface": { "fixture": "<id>", "material": ..., "texture": ... }` (`"part": n` for the n-th sector of `of`, from 0).
+  A light on a fixture the file doesn't place, or on a part it hasn't got, is refused, as are two fixtures of one id.
+  The copy's lamp is the source's: the same surface, colour and `emitting_m2`; its flux is the room's to set.
+- At run time (`src/render_pc/light_fixtures.h`): each source sector is copied within the level's scene by the engine's
+  own sector copy (what the park editor's pieces and the level editor's copies use: buffers of its own, the level's
+  materials), named `light_fixture_<id>` (`light_fixture_<id>_<n>` from the second), then turned and moved to its
+  place. From there on it is a sector of the level: the same draws, the same ray-traced instances, the same light
+  store, the one light path (`rt_light_world` matches the light to it by sector and material as it matches every
+  other); a rule that names the material (`cards.show`) holds for the copies as for the sources. No game data is in
+  the build: the geometry is read from the loaded level. A source the level hasn't got (or one that is an instanced
+  model, not the level's own meshes): the fixture isn't placed and the log says which
+  (`fixtures: "<id>" is a copy of sector ..., which the level hasn't got - not placed`). The file changing (the editor,
+  a reload) places them again; the level unloading removes them.
+- No collision: the copy's collision, where the source has any, is never put in the scene's grid and is switched off.
+  Place them out of the skater's reach - under a ceiling.
 - The tools carry them like seals: authored, never drafted, the existing file's kept through a redraft, a three-way
   merge taking the side that changed them (`tools/game/light_merge.ts`).
-- Checks: `thug2_light_file_check` - the entry read, written and refused; the batten's mesh (every face wound outward,
-  nothing above its mounting face, its strip the same triangles, its lens's area).
+- Checks: `thug2_light_file_check` - the entry read, written and refused; where a source's point stands in the copy.
+
+Slam City Jam's six exit vestibules (each about 17 m x 12 m, no lamp in the original): three copies of their own
+corridor's fitting abreast across each, the middle one on the corridor fitting's line, 8 700 lm each against the
+originals' 10 000 lm - what keeps the vestibules at a mean of 200 lx by `lights lux` (three at 10 000 lm: 230 lx).
 
 **Look for the level's own fittings first.** Slam City Jam's corridors were reported as having no lamp (round
 REMASTER); each has one - a four-tube fluorescent fitting on its ceiling, whose tubes are an additive material
@@ -533,6 +548,32 @@ glow along a wall's foot, a grate's holes bright, smears along the hall's vaulte
 `rt_fog_check` holds a room of single sheets seen from under its roof: its air 0 (0.00021 of the open air's before).
 
 ---
+
+### 5.4 Daylight an interior's picture showed without a leak (round REMASTER3)
+
+Slam City Jam has no opening in its hall or concourse (`lights leaks`: 0), yet two things drew white there by day and
+not by night. Both are the renderer meeting geometry that is one sheet of triangles thick, with the open day beyond it
+- some 500 times the interior's light at the interior's exposure - and neither is a level's fault.
+
+- **The sky is drawn only where the eye's ray leaves the world.** The draws cull back faces; the rays take every
+  triangle as two-sided (5). So a pixel whose ray from the eye meets only backs of faces - the hollow under a floor,
+  seen through a floor that is blended (drawn alpha 0.85 - 0.9: 10 - 15 % of what is behind shows), a crack between
+  triangles with a one-sheet shell behind it - kept the depth's far value, and the sky's composite drew the sky there:
+  white at an interior's exposure. Nothing in the light paths agrees with that picture - no light comes from the sky
+  that way, and the path-traced reference shows the surface's unlit back. After the composite, over the sky's samples
+  only, a ray from the eye along the pixel (the solid kinds, the cut-outs by their texels - the one lighting path's
+  test): where it is blocked the pixel is the unlit back of the world, black (`vulkan_rt_sky_pass.cpp`, the sky-seen
+  step; only while the scene is traced). A view from inside a room to the real sky is unchanged: its ray leaves the
+  world. A view from outside into a one-sided shell shows black where it showed sky - what the rays have always lit.
+- **A light ray from a surface the eye sees starts back along the eye's own ray.** Every such ray started off the point
+  along its normal (1 unit and more for the sun's shadows, 0.02 + 2e-5 x the coordinate elsewhere). A face that meets
+  a one-sheet ceiling - a conduit's upper side along a wall top - lies within that offset of the ceiling over a strip
+  beside the contact, and its ray started above the ceiling: in the open, in the sun. Now the same clearance is taken
+  back along the eye's ray (at most four times as far along it): that segment is known to be free, and it is where
+  the point's own error lies (a depth's). The sun's shadows, the front layer, the forward-shaded see-through
+  fragments, ReSTIR DI's and GI's rays from the primary surface (`local_light_origin`, `ray_start`). Not changed: rays
+  from a path's later points (a hit knows no free segment but the ray that reached it: the same rule would apply with
+  that ray; their offset is the small one) and the path reference.
 
 ## 6. Rounds
 

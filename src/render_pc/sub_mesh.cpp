@@ -148,6 +148,45 @@ void MeshRef::move_to(const maths::Vec4* position)
     core::at(centre_, 2) = dz + core::at(centre_, 2);
 }
 
+// NOT ORIGINAL - (round REMASTER3)
+void MeshRef::place_by(const std::array<float, 3>& pivot, float radians, const std::array<float, 3>& move)
+{
+    const double c = std::cos(static_cast<double>(radians));
+    const double s = std::sin(static_cast<double>(radians));
+    const auto placed = [&](float px, float py, float pz) {
+        const double x = static_cast<double>(px) - pivot[0];
+        const double z = static_cast<double>(pz) - pivot[2];
+        return std::array<float, 3>{static_cast<float>((x * c) + (z * s) + pivot[0] + move[0]), py + move[1],
+                                    static_cast<float>((z * c) - (x * s) + pivot[2] + move[2])};
+    };
+    for (int buffer = 0; std::cmp_less(buffer, vertex_buffer_count_); ++buffer) {
+        const gpu::VertexWriter vertices(get_lock(vertex_store(buffer), 0), stride_, vertex_count_);
+        for (uint32_t vertex = 0; vertex < vertex_count_; ++vertex) {
+            const auto point = vertices.view().point<maths::Vec4>(vertex);
+            vertices.set_floats<3>(vertex, 0, placed(point.x, point.y, point.z));
+            if (normal_offset_ != 0) {
+                const auto normal = vertices.view().point<maths::Vec4>(vertex, normal_offset_);
+                vertices.set_float3(vertex, normal_offset_,
+                                    static_cast<float>((static_cast<double>(normal.x) * c) + (static_cast<double>(normal.z) * s)),
+                                    normal.y,
+                                    static_cast<float>((static_cast<double>(normal.z) * c) - (static_cast<double>(normal.x) * s)));
+            }
+        }
+        get_unlock(vertex_store(buffer));
+    }
+    for (uint32_t k = 0; k < position_count_; ++k) {
+        const std::array<float, 3> to = placed(core::at(position_floats(), (3 * k) + 0), core::at(position_floats(), (3 * k) + 1),
+                                               core::at(position_floats(), (3 * k) + 2));
+        core::at(position_floats(), (3 * k) + 0) = to[0];
+        core::at(position_floats(), (3 * k) + 1) = to[1];
+        core::at(position_floats(), (3 * k) + 2) = to[2];
+    }
+    const std::array<float, 3> centre = placed(core::at(centre_, 0), core::at(centre_, 1), core::at(centre_, 2));
+    core::at(centre_, 0) = centre[0];
+    core::at(centre_, 1) = centre[1];
+    core::at(centre_, 2) = centre[2];
+}
+
 // 0x004D6FB0
 void MeshRef::turn_y(int turns)
 {

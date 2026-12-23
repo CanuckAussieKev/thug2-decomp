@@ -33,9 +33,9 @@
 //         "by": "hand", "draft": { ... } } ],
 //     "seals": [                                               (round GLAZING - LD6: light-only blockers)
 //       { "id": "gable-south", "polygon": [[x, y, z], ...], "by": "hand" } ],
-//     "fixtures": [                                            (round REMASTER2: light fittings the level never drew)
-//       { "id": "west-exit-1", "kind": "batten", "at": [x, y, z], "along": [x, y, z], "down": [0, -1, 0],
-//         "length": 96, "width": 20, "depth": 8, "by": "hand" } ],
+//     "fixtures": [                                            (round REMASTER2: fittings placed - copies of the level's own)
+//       { "id": "west-exit-1", "kind": "copy", "of": ["<sector>", ...], "at": [x, y, z], "turn": 90,
+//         "by": "hand" } ],
 //     "unplaced": [ ... ]                                      (the draft's)
 //   }
 //
@@ -70,14 +70,17 @@
 // draws (their alpha 0: the cut-out path - the alpha test, the rays' alpha test and opacity micromaps), so the sky is seen
 // through the panes and its light comes in. Thin glass counted as an opening for light, as UE5 Lumen and RTX Remix take
 // translucent glass for the sky light. `texture` 0 (absent): the material's first texture whatever it is.
-// `fixtures`: (round REMASTER2 - lights-data.md 5.3) a light fitting the level's geometry never had, placed as real
-// geometry: a sector of its own in the level's scene (render_pc/light_fixtures.h), drawn, traced, reflected and shadowed
-// as every other sector - and lit like one: a light names its lens as its surface (`"surface": { "fixture": "<id>" }` -
-// the fixture's sector and its lens material) and emits from it by the one light path. A fixture without a light is a
-// fitting switched off; a light is never without its lamp object. `kind`: "batten" - a surface-mounted fluorescent
-// wraparound: a steel channel on the ceiling, two end caps, a prismatic lens between them (light_fixture.h). `at`: the
-// middle of its mounting face (on the ceiling); `along`: its length's direction; `down`: where it hangs (the ceiling's
-// normal into the room - absent: straight down); `length`, `width`, `depth`: its size in world units.
+// `fixtures`: (round REMASTER2 - lights-data.md 5.3) a light fitting where the level's geometry had none, placed as real
+// geometry: sectors of its own in the level's scene (render_pc/light_fixtures.h), drawn, traced, reflected and shadowed
+// as every other sector - and lit like one: a light names a material of it as its surface (`"surface": { "fixture":
+// "<id>", "material": "<checksum>" }`) and emits from it by the one light path. A fixture without a light is a fitting
+// switched off; a light is never without its lamp object. (Round REMASTER3) A fixture is a copy of a fitting the level
+// has: `of` - the level's sectors that fitting is made of (their names' checksums; the whole of each is copied - its
+// meshes, materials and textures as they are, at their size, without collision); `at` - where the middle of those
+// sectors' box goes; `turn` - degrees about the up axis, from +z toward +x (absent: as the source stands). A source the
+// level hasn't got: the fixture isn't placed (a line in the log). The copy of `of`'s first sector is the sector
+// light_fixture_sector(id), of its n-th (from 0) light_fixture_sector(id, n): a surface says which with `"part": n`
+// (absent: 0).
 // `seals`: (round GLAZING - lights-data.md LD6) light-only blockers: a flat polygon (its corners in order, world units)
 // that only the light rays meet - the sun's, the sky's, the lamps', the bounce light's - never a camera ray, a reflection,
 // the collision: a missing wall or roof panel the original hid with its bake (UE5's shadow-only proxy: Visible off,
@@ -116,9 +119,11 @@ struct LightSurface {
     uint32_t material = 0;
     uint32_t texture = 0;
     std::vector<std::array<float, 3>> triangles; // centroids; empty: every triangle of the material in the sector
-    // (round REMASTER2) `"fixture": "<id>"` - the lens of the file's placed fixture of that id: `sector` and `material`
-    // are then that fixture's (light_fixture_sector, kLightFixtureLens), no texture; kept as written for the writer
+    // (round REMASTER2) `"fixture": "<id>"` - a surface of the file's placed fixture of that id: `sector` is then the
+    // copy's (light_fixture_sector of the id and `part` - which of the fixture's sectors, from 0); kept as written for
+    // the writer
     std::string fixture;
+    uint32_t part = 0;
 };
 
 struct LightEntry {
@@ -161,24 +166,21 @@ struct LightSeal {
     bool by_hand = false;
 };
 
-// (round REMASTER2) A placed light fitting (light_file.h's `fixtures`).
-enum class LightFixtureKind : uint8_t { kBatten };
+// (round REMASTER2) A placed light fitting (light_file.h's `fixtures`): (round REMASTER3) a copy of one the level has.
 struct LightFixture {
     std::string id;
-    LightFixtureKind kind = LightFixtureKind::kBatten;
-    std::array<float, 3> at{};
-    std::array<float, 3> along{1.0F, 0.0F, 0.0F};
-    std::array<float, 3> down{0.0F, -1.0F, 0.0F};
-    float length = 0.0F;
-    float width = 0.0F;
-    float depth = 0.0F;
+    std::vector<uint32_t> of;      // the level's sectors the fitting is made of
+    std::array<float, 3> at{};     // where the middle of their box goes
+    float turn = 0.0F;             // degrees about the up axis, from +z toward +x
     bool by_hand = false;
 };
-// A fixture's sector in the level's scene (its name's checksum: "light_fixture_<id>") and its two materials - the
-// painted steel of its channel and end caps, and its lens (what a light emits from).
-[[nodiscard]] uint32_t light_fixture_sector(std::string_view id);
-inline constexpr uint32_t kLightFixtureBody = 0x4C460001U;
-inline constexpr uint32_t kLightFixtureLens = 0x4C460002U;
+// A fixture's sectors in the level's scene: the copy of its `part`-th source (the checksum of "light_fixture_<id>", and
+// of "light_fixture_<id>_<part>" from the second on).
+[[nodiscard]] uint32_t light_fixture_sector(std::string_view id, uint32_t part = 0);
+// Where a point of a fixture's source stands in the copy: turned about the up axis through `middle` (the middle of the
+// sources' box), then moved so the middle is at the fixture's `at`.
+[[nodiscard]] std::array<float, 3> light_fixture_point(const LightFixture& fixture, const std::array<float, 3>& middle,
+                                                       const std::array<float, 3>& point);
 
 struct LightFile {
     uint32_t version = kLightFileVersion;

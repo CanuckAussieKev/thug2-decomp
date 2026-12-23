@@ -33,8 +33,10 @@ export type Vec3 = [number, number, number];
 export interface LightSurface {
     sector?: string;
     object?: boolean;
-    // (round REMASTER2) the lens of a fixture the file places (`fixtures`): no sector or material then
+    // (round REMASTER2) a surface of a fixture the file places (`fixtures`): no sector then - the copy's; `part`: which
+    // of the fixture's sectors (from 0; absent: the first)
     fixture?: string;
+    part?: number;
     material?: string;
     texture?: string;
     triangles?: Vec3[];
@@ -78,13 +80,12 @@ export interface LightFile {
 
 export interface Fixture {
     id: string;
-    kind: "batten";
+    // (round REMASTER3) a copy of a fitting the level has: `of` its sectors, `at` where the middle of their box goes,
+    // `turn` degrees about the up axis (from +z toward +x)
+    kind: "copy";
+    of: string[];
     at: Vec3;
-    along: Vec3;
-    down?: Vec3;
-    length: number;
-    width: number;
-    depth: number;
+    turn?: number;
     by?: "hand";
 }
 
@@ -135,8 +136,7 @@ export function colourText(light: Light): string {
 }
 
 export function surfaceText(s: LightSurface): string {
-    if (s.fixture !== undefined) return `fixture ${s.fixture} (its lens)`;
-    const where = s.object ? "object" : (s.sector ?? "?");
+    const where = s.fixture !== undefined ? `fixture ${s.fixture}${s.part ? ` part ${s.part}` : ""}` : s.object ? "object" : (s.sector ?? "?");
     const tris = s.triangles ? `${s.triangles.length} tris` : "every tri";
     return `${where} / ${s.material}${s.texture ? ` / ${s.texture}` : ""} (${tris})`;
 }

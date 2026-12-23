@@ -311,21 +311,18 @@ test("a file changed on both sides merges per light - the hand light wins - or s
 test("placed fixtures (round REMASTER2): written, read back, kept through a redraft and a three-way merge", () => {
     const fixture = {
         id: "row-1",
-        kind: "batten" as const,
-        at: [10, -736, 20] as [number, number, number],
-        along: [1, 0, 0] as [number, number, number],
-        down: [0, -1, 0] as [number, number, number],
-        length: 124,
-        width: 26,
-        depth: 8,
+        kind: "copy" as const,
+        of: ["c2160c9c"],
+        at: [10, -743.645, 20] as [number, number, number],
+        turn: 90,
         by: "hand" as const,
     };
     const lens: Light = {
         id: "row-1",
-        surface: { fixture: "row-1" },
+        surface: { fixture: "row-1", material: "a0ecd179", texture: "0e34b714" },
         colour: { kelvin: 4000 },
-        flux_lm: 11500,
-        emitting_m2: 3,
+        flux_lm: 8700,
+        emitting_m2: 1.65,
         faces: "front",
         pattern: "whole",
         switch: "always",
@@ -333,7 +330,7 @@ test("placed fixtures (round REMASTER2): written, read back, kept through a redr
     };
     const repo = file([light("lamp-01", "aaaaaaaa", 0), lens], { fixtures: [fixture] });
     const written = text(repo);
-    assert.ok(written.includes('"fixtures": [\n    { "id": "row-1", "kind": "batten"'));
+    assert.ok(written.includes('"fixtures": [\n    { "id": "row-1", "kind": "copy"'));
     assert.deepEqual(readLightFile(written).fixtures, repo.fixtures);
     assert.deepEqual(readLightFile(written).lights, repo.lights);
     assert.ok(
@@ -345,6 +342,6 @@ test("placed fixtures (round REMASTER2): written, read back, kept through a redr
     assert.deepEqual(merged.file.fixtures, [fixture]);
     assert.ok(merged.file.lights.some((l) => l.surface?.fixture === "row-1"));
     // the game's file moved a fixture, the repo's didn't: the game's fixtures are taken
-    const moved = { ...repo, fixtures: [{ ...fixture, at: [10, -736, 60] as [number, number, number] }] };
+    const moved = { ...repo, fixtures: [{ ...fixture, at: [10, -743.645, 60] as [number, number, number] }] };
     assert.deepEqual(threeWay(repo, repo, moved).file.fixtures, moved.fixtures);
 });

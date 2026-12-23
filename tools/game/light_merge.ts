@@ -16,7 +16,8 @@ const near = (a: Vec3, b: Vec3): boolean => Math.hypot(a[0] - b[0], a[1] - b[1],
 // Two surfaces name some of the same triangles: the same mesh (object, or sector) and material, and either lists none (every
 // triangle of the material) or a centroid of one is near a centroid of the other.
 function surfacesOverlap(a: LightSurface, b: LightSurface): boolean {
-    if (a.fixture !== undefined || b.fixture !== undefined) return a.fixture === b.fixture; // (a placed fixture's lens)
+    // (a placed fixture's surface: the same fixture and part of it in place of the sector)
+    if (a.fixture !== b.fixture || (a.part ?? 0) !== (b.part ?? 0)) return false;
     if (!!a.object !== !!b.object || a.material !== b.material) return false;
     if (!a.object && a.sector !== b.sector) return false;
     if (!a.triangles?.length || !b.triangles?.length) return true;
