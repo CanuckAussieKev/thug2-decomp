@@ -110,8 +110,9 @@ enum class EngineDifference : uint8_t {
     // (THPS4.exe 0x004BEB80).
     kCeilingUnitOffHit,
     // A bonk in the air (not vert) turns the facing along the wall at once (its height kept) and puts the skater back at
-    // the hit, Skater_Min_Distance_To_Wall off it (THPS3.exe 0x004A08A0, THPS4.exe 0x004BE050) - THUG2 leaves both to
-    // a late wallplant.
+    // the hit, Skater_Min_Distance_To_Wall off it (THPS3.exe 0x004A08A0, THPS4.exe 0x004BE050; round T1BONK: THUG.exe
+    // 0x005666A0 too - its position the hit less the raise at 0x00566ED0, plus the normal x the distance at 0x00566EF5)
+    // - THUG2 leaves both to a late wallplant.
     kBonkBacksOffWall,
     // No snapping up onto a ledge from the air when rising upright against a flat-topped wall (THPS3.exe 0x004A08A0 has
     // none).
