@@ -98,6 +98,9 @@ struct Emission {
     // (round EQUAL - vulkan_surface_light.h LaidDepthMode) over its own prepass's depth: depth compare EQUAL, no depth
     // write (the pipeline given: its key with FragmentKey::depth kDepthLaid - the test declared before the shader)
     bool depth_laid = false;
+    // (round RR2 - engine/gfx/rt_coverage.h) a blended depth-writing draw's part a half or under, drawn over what was
+    // shaded behind it: its own depth test, no depth write (the pipeline given: FragmentKey::depth kDepthUnder)
+    bool depth_kept = false;
 };
 // Its commands recorded in the stream (the pass on the device's targets opened when it isn't). The caller holds the lock.
 void emit_draw(Backend& state, const PreparedDraw& draw, const Emission& how = {});
@@ -145,5 +148,7 @@ void forget_draw_translations();
 [[nodiscard]] VkPipeline* translation_depth_pipeline(bool coverage);
 // (round EQUAL) Likewise the pipeline of its shading over the laid depth (its key with FragmentKey::depth kDepthLaid).
 [[nodiscard]] VkPipeline* translation_laid_pipeline();
+// (round RR2) Likewise the pipeline of its part a half or under (vulkan_surface_light.cpp under_pipeline).
+[[nodiscard]] VkPipeline* translation_under_pipeline();
 
 } // namespace render::vulkan

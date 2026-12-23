@@ -38,6 +38,10 @@ enum class Key : uint8_t {
     kDiShadeRay, // 0: the spatial pass's light ray not traced (its light taken as seen) - the pass's cost without it
     kCounts,     // 1: the passes' counts read back and logged (the cache, the queue, layer 1's tiles)
     kRrPreset,   // DLSS Ray Reconstruction's preset (0: the SDK's default; 4 D, 5 E ...)
+    kCoverageByChance, // (round RR2) 1: a blended surface that writes depth kept by chance (round SKIN's rule - the old one)
+    kCoverageBehind,   // (round RR2) 0: such a surface's fragments trace nothing behind them (it covers its pixel wholly)
+    kCoverageBeside,   // (round RR2) 0: its fragments a half or under never take the light of its kept part beside them
+    kCoverageRoulette, // (round RR2) 1: a small share of a pixel traces its light by Russian roulette (an experiment: off)
     kRestart,    // any new number: the light passes' sequence starts again at the next frame (histories dropped, the
                  // passes' frame numbers from 0, the cache cleared) - the frames after it the same on every run
     kCount,

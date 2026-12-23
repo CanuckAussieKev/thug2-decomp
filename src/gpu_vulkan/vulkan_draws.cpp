@@ -423,10 +423,19 @@ bool set_uniforms(Backend& state, const GpuStateBlock& block, const VertexKey& k
         }
     }
     core::at(fragment.alpha_reference, 3) = static_cast<float>(environment_stages);
-    // (NOT ORIGINAL - round SKIN, engine/gfx/rt_coverage.h) the frame's seed for a blended surface's coverage: stochastic
-    // while a jittered temporal resolve draws the view (read by the kept blended draws that write depth - kLightDepthHalf)
-    fragment.coverage = {rt::coverage_seed(state.frames.serial(), state.motion.active && state.motion.resolve), 0.0F, 0.0F,
-                         0.0F};
+    // (NOT ORIGINAL - round SKIN, engine/gfx/rt_coverage.h) a blended surface's threshold (read by the kept blended draws
+    // that write depth - kLightDepthHalf): (round RR2) a half, and the rule's other parts on (y) - but under the comparison
+    // switch (rt dev coverage_by_chance: round SKIN's rule - a frame's seed while a jittered temporal resolve draws the view)
+    // - and the ray behind the surface's own part (z; rt dev coverage_behind 0: without it), and its part a half or under
+    // lit by its kept part beside it (w; rt dev coverage_beside 0: its own rays everywhere); y is 2 where the small
+    // shares' light is traced by Russian roulette (kCoverageRouletteShare - an experiment, off: rt dev
+    // coverage_roulette 1, and under a temporal resolve alone)
+    const bool resolved = state.motion.active && state.motion.resolve;
+    const float rule = resolved && rt::dev::on(rt::dev::Key::kCoverageRoulette) ? 2.0F : 1.0F;
+    fragment.coverage = {rt::coverage_seed(state.frames.serial(), resolved),
+                         rt::dev::count(rt::dev::Key::kCoverageByChance, 0) != 0 ? 0.0F : rule,
+                         rt::dev::on(rt::dev::Key::kCoverageBehind) ? 1.0F : 0.0F,
+                         rt::dev::on(rt::dev::Key::kCoverageBeside) ? 1.0F : 0.0F};
     // NOT ORIGINAL - the upscaler (vulkan_motion.h): the frame before's transforms; a scaled view's pre-transformed
     // positions put into its drawn part
     if (key.motion != 0U) {
@@ -1459,6 +1468,7 @@ struct Translation {
     VkSampler detail = VK_NULL_HANDLE;
     std::array<VkPipeline, 2> depth{}; // its depth prepass's pipelines, whole and by coverage (translation_depth_pipeline)
     VkPipeline laid = VK_NULL_HANDLE;  // (round EQUAL) its shading's over the laid depth (translation_laid_pipeline)
+    VkPipeline under = VK_NULL_HANDLE; // (round RR2) its part a half or under (translation_under_pipeline)
     uint64_t used = 0; // the frame it was last used in
 };
 
@@ -1845,6 +1855,12 @@ VkPipeline* translation_laid_pipeline()
     return last != nullptr ? &last->laid : nullptr;
 }
 
+VkPipeline* translation_under_pipeline()
+{
+    Translation* const last = translations().last;
+    return last != nullptr ? &last->under : nullptr;
+}
+
 Prepared prepare_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call, PreparedDraw* out)
 {
     Translations& cache = translations();
@@ -1922,6 +1938,11 @@ void emit_commands(const Backend& state, BoundState& bound, VkCommandBuffer comm
         laid.depth_write = false;
         laid.depth_compare = VK_COMPARE_OP_EQUAL;
         set_dynamic_states(bound, commands, laid);
+    } else if (how.depth_kept) {
+        // (round RR2) a draw's part that isn't its pixel's surface: its own test, no depth written
+        DrawDynamics over = draw.dynamics;
+        over.depth_write = false;
+        set_dynamic_states(bound, commands, over);
     } else {
         set_dynamic_states(bound, commands, draw.dynamics);
     }

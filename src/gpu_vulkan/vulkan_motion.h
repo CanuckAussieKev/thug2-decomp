@@ -55,7 +55,8 @@ struct MotionCamera {
 struct MotionVectors {
     bool active = false;        // a view is being drawn with motion (for upscaling, the motion blur, our denoiser)
     // (round DENOISE2) a temporal resolve - the upscaler - draws the view: what jitters a frame's samples (a blended
-    // surface's stochastic coverage - rt_coverage.h) only then; the motion alone (the denoiser's, the blur's) is no resolve
+    // surface's stochastic coverage, since round RR2 the comparison switch's rule alone - rt_coverage.h) only then; the
+    // motion alone (the denoiser's, the blur's) is no resolve
     bool resolve = false;
     Surface* target = nullptr;  // its colour and depth targets
     Surface* depth = nullptr;

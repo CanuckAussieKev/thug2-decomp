@@ -668,7 +668,9 @@ vec3 good3(vec3 x) { return any(isnan(x)) || any(isinf(x)) ? vec3(0.0) : x; }
 // next-event estimation - as ReSTIR GI's next_event does), the light list's light through its BSDF (one sample, its own
 // candidates), the disc's by its own ray, its reflectance x the radiance cache's bounce. The global unit (the caller
 // pre-exposes).
-vec3 hit_lit(HitSurface h, vec3 r, inout uint rng, bool emitting)
+// (round RR2) hit_lit_direct: all of it but the cache's bounce - for a hit the eye sees through a blended surface
+// (ff_shaders.cpp surface_behind_traced), where a cache cell's light would show as the picture.
+vec3 hit_lit_direct(HitSurface h, vec3 r, inout uint rng, bool emitting)
 {
     vec3 v = -r;
     vec3 ng = dot(h.normal, v) >= 0.0 ? h.normal : -h.normal;
@@ -689,6 +691,14 @@ vec3 hit_lit(HitSurface h, vec3 r, inout uint rng, bool emitting)
             lit += path_bsdf_cosine(h.material, sn, v, l) * LL_SUN_RADIANCE.rgb * (LL_SUN_RADIANCE.w * seen);
         }
     }
+    return good3(lit);
+}
+vec3 hit_lit(HitSurface h, vec3 r, inout uint rng, bool emitting)
+{
+    vec3 v = -r;
+    vec3 ng = dot(h.normal, v) >= 0.0 ? h.normal : -h.normal;
+    vec3 sn = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
+    vec3 lit = hit_lit_direct(h, r, rng, emitting);
     // (round SQUARES: the jittered cell - a refracted or mirrored ray's hit shows it as the picture's)
     lit += brdf_ambient(h.material, dot(sn, v), vec3(1.0), vec3(1.0)) * cache_bounce(cache_jittered(h.position, ng, rng), ng);
     return good3(lit);

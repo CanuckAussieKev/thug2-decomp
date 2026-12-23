@@ -598,6 +598,21 @@ void add_light_keys(ff_check::KeySets& sets)
                     added += sets.fragment.insert(traced).second ? 1U : 0U;
                 }
             }
+            if ((lit.fragment.surface & render::vulkan::kSurfaceLit) != 0U) {
+                // (round RR2 - engine/gfx/rt_coverage.h: an alpha-blended draw that writes depth lit by the light model -
+                // its fragments above a half trace what is behind them, its part a half or under, kDepthUnder, its own
+                // light: the forward rays' declarations on both; modules only)
+                for (const uint8_t depth : {uint8_t{0}, render::vulkan::kDepthLaid,
+                                            static_cast<uint8_t>(render::vulkan::kDepthLaid | render::vulkan::kDepthUnder)}) {
+                    for (const uint8_t guides : {uint8_t{0}, render::vulkan::kLightGuides}) {
+                        FragmentKey covering = lit.fragment;
+                        covering.light = static_cast<uint8_t>(kLightInputs | render::vulkan::kLightDepthHalf | guides);
+                        covering.surface = static_cast<uint8_t>(covering.surface | render::vulkan::kSurfaceSunTraced);
+                        covering.depth = depth;
+                        added += sets.fragment.insert(covering).second ? 1U : 0U;
+                    }
+                }
+            }
             // (round SKIN - engine/gfx/rt_coverage.h: a blended draw that writes depth, shaded where its prepass kept it -
             // kLightDepthHalf - with Ray Reconstruction's guides, as the game draws it under RR; the guides' code is the
             // plain lit keys' as well)
@@ -613,6 +628,10 @@ void add_light_keys(ff_check::KeySets& sets)
                 laid.fragment.light = static_cast<uint8_t>(laid.fragment.light ^ render::vulkan::kLightGuides);
                 keys.push_back(laid);
             }
+            // (round RR2: the blended draw's part a half or under - kDepthUnder, its second emission)
+            ShaderKey under = covered;
+            under.fragment.depth = static_cast<uint8_t>(render::vulkan::kDepthLaid | render::vulkan::kDepthUnder);
+            keys.push_back(under);
         }
         if (lit.fragment.light == kLightShare) {
             // (round FRONT: a particle - shares that read the front layer - and its depth in the layer where it covers)

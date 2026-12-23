@@ -165,8 +165,12 @@ struct FragmentUniforms {
     Float4 fog{};                     // table fog: start, end, density
     Float4 alpha_reference{};         // x: D3DRS_ALPHAREF, 0-255
     Float4 pass_tint{};               // (NOT ORIGINAL - round ALBEDO) GpuStateBlock::pass_tint: rgb, w the passes' bits
-    // (NOT ORIGINAL - round SKIN, engine/gfx/rt_coverage.h) x: the frame's seed for a blended surface's coverage at a pixel
-    // (coverage_seed; -1: no temporal resolve - a half); y, z, w: unused
+    // (NOT ORIGINAL - round SKIN, engine/gfx/rt_coverage.h) x: the seed of a blended surface's threshold at a pixel
+    // (coverage_seed: -1 - a half; the comparison's a frame's seed); (round RR2) y: 1 - the rule's other parts drawn (what
+    // is behind the surface's own part, its part a half or under; 0 under the comparison switch); z: 1 - the ray behind
+    // the surface's own part traced (0: rt dev coverage_behind 0); y is 2 where the small shares' light is traced by
+    // Russian roulette (the experiment rt dev coverage_roulette 1, a view under a temporal resolve); w: 1 - its part a half or under takes the light of
+    // its kept part beside it (ff_shaders.cpp light_find_beside; 0: rt dev coverage_beside 0)
     Float4 coverage{};
 };
 

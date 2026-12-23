@@ -47,6 +47,14 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"di_shade_ray", 1.0F, "ReSTIR DI's spatial pass traces its light ray"},
     {"counts", 0.0F, "the passes' counts read back and logged"},
     {"rr_preset", 0.0F, "Ray Reconstruction's preset (0: the SDK's default)"},
+    {"coverage_by_chance", 0.0F,
+     "a blended surface that writes depth kept by chance under a temporal resolve (round SKIN's rule, before round RR2)"},
+    {"coverage_behind", 1.0F,
+     "0: a blended surface that writes depth traces nothing behind it (the surface covers its pixel wholly - the ray's cost)"},
+    {"coverage_beside", 1.0F,
+     "0: a blended surface's fragments a half or under trace their own light even beside its kept part (that rule's saving)"},
+    {"coverage_roulette", 0.0F,
+     "1: a blended surface's small shares of a pixel trace their light by Russian roulette (0.6 ms at the hall; dims them under RR)"},
     {"restart", 0.0F, "a new number starts the light passes' sequence again (histories, frame numbers, the cache)"},
 }};
 

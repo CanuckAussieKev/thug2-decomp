@@ -67,6 +67,7 @@ constexpr std::size_t kPipelineCacheBytes = 40U << 20U;
 constexpr uint64_t kFnvOffset = 0xCBF29CE484222325ULL;
 constexpr uint64_t kFnvPrime = 0x100000001B3ULL;
 constexpr double kSlowPipelineSeconds = 0.008; // a pipeline (its shaders compiled and made) slower than this: logged
+constexpr double kSlowAheadSeconds = 2.0; // (round RR2: a worker's pipeline named in the log past this)
 constexpr std::size_t kMostSpirvWords = 1U << 20U; // (a sanity limit for the file's entries)
 
 uint64_t fnv1a(std::span<const uint8_t> bytes)
@@ -1183,6 +1184,12 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
         get_log("vulkan: a pipeline took %.0f ms to make (%s; %u made so far)", seconds * 1000.0,
                 describe(key.shaders.fragment).c_str(), so_far);
     }
+    // (round RR2) ... and a worker's that took seconds: its draws kept their fallback that long (the device's compile of a
+    // traced fragment shader the disk cache doesn't hold yet)
+    if (!drawing && seconds > kSlowAheadSeconds) {
+        get_log("vulkan: a pipeline made ahead took %.1f s (%s; %u made so far)", seconds,
+                describe(key.shaders.fragment).c_str(), so_far);
+    }
     return made;
 }
 
@@ -1261,7 +1268,14 @@ VkPipeline Pipelines::ready_or_made_ahead(const PipelineKey& key)
         }
     }
     std::string error;
-    return made_or_make(key, &error); // (made: taken over)
+    const VkPipeline made = made_or_make(key, &error); // (made: taken over)
+    if (made == VK_NULL_HANDLE) {
+        // (round RR2) said once a key: before, a pipeline the workers couldn't make was only counted (refused) - its
+        // draws kept their fallback for good without a word
+        get_log("vulkan: a pipeline made ahead couldn't be made (%s) - its draws keep their fallback: %s / %s", error.c_str(),
+                describe(key.shaders.vertex).c_str(), describe(key.shaders.fragment).c_str());
+    }
+    return made;
 }
 
 void Pipelines::record(const PipelineKey& key)

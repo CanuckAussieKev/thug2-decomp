@@ -68,6 +68,7 @@
 #include "engine/gfx/draft/light_cards.h"
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_cel.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_emission_map.h"
 #include "engine/gfx/texel_decode.h"
@@ -2681,7 +2682,16 @@ enum class Over : uint8_t {
     kCoverFull,
     kCoverHigh,
     kCoverLow,
+    kCoverLowThrough, // (round RR2) kCoverLow's quad drawn as a see-through surface (no depth written)
     kLitPane,
+    // (round RR2 - engine/gfx/rt_coverage.h) kLitPane's pane at alpha 0.75 / 0.25, see-through (kLitPaneHigh / Low) and
+    // writing depth (kLitCoverHigh / Low: an alpha-blended surface that writes depth, lit by the light model)
+    kLitPaneHigh,
+    kLitPaneLow,
+    kLitCoverWhole, // (its alpha the whole: an opaque surface drawn blended)
+    kLitCoverHigh,
+    kLitCoverLow,
+    kLitCoverEdge, // (round RR2) the cover with a soft edge: whole up to kEdgeFrom, down to nothing over edge_width()
     kTiles,
     kTilesAgain,
     kUnkept,
@@ -2697,6 +2707,14 @@ constexpr double kTileCell = 15.0;
 constexpr double kTileOverlap = 1.6;
 constexpr double kPaneHeight = 10.0;
 constexpr std::array<double, 4> kPane{-100.0, -14.0, -60.0, 60.0}; // x0, x1, z0, z1
+// (round RR2 - ff_shaders.cpp light_find_beside) kLitCoverEdge's soft edge: the pane whole from its x0 to kEdgeFrom, its
+// alpha falling to nothing over edge_width() (the case sets it: ten pixels of the picture)
+constexpr double kEdgeFrom = -60.0;
+double& edge_width()
+{
+    static double width = 12.0;
+    return width;
+}
 constexpr uint32_t kCoverColour = 0x00C08040U; // (rgb; the alpha per case: 0xFF, 0xC0 - 0.75 -, 0x40 - 0.25)
 
 // (round RG) A lit glow - an added quad drawn with the fixed-function light, normals and coordinates (a lit object's draw: lit per
@@ -2998,9 +3016,17 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         gpu.set_vertex_format(kFvfColour);
         gpu.set_render_state(GpuRenderState::kZWriteEnable, 1);
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
-    } else if (over == Over::kLitPane) {
+    } else if (over == Over::kLitPane || over == Over::kLitPaneHigh || over == Over::kLitPaneLow ||
+               over == Over::kLitCoverWhole || over == Over::kLitCoverHigh || over == Over::kLitCoverLow ||
+               over == Over::kLitCoverEdge) {
         // (round SKIN2) the one light (render_pc's OneLightSent: linear light) - its key the sun alone
-        gpu.set_render_state(GpuRenderState::kZWriteEnable, 0);
+        // (round RR2) its vertex alpha (0x80 the whole): 0x60 - 0.75 -, 0x20 - 0.25; the covers write depth
+        const bool covers = over == Over::kLitCoverWhole || over == Over::kLitCoverHigh || over == Over::kLitCoverLow ||
+                            over == Over::kLitCoverEdge;
+        const uint32_t pane_alpha = over == Over::kLitPane || over == Over::kLitCoverWhole || over == Over::kLitCoverEdge
+                                        ? 0x80U
+                                    : (over == Over::kLitPaneHigh || over == Over::kLitCoverHigh ? 0x60U : 0x20U);
+        gpu.set_render_state(GpuRenderState::kZWriteEnable, covers ? 1 : 0);
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 1);
         gpu.set_render_state(GpuRenderState::kSrcBlend, value::kBlendSrcAlpha);
         gpu.set_render_state(GpuRenderState::kDestBlend, value::kBlendInvSrcAlpha);
@@ -3025,12 +3051,27 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         constexpr std::array<float, 4> kWhite{0.5F, 0.5F, 0.5F, 0.5F};
         gpu.set_pixel_constants(0, kWhite.data(), 1);
         std::vector<NormalVertex> quad;
-        for (const ColourVertex& corner : quad_at(kPaneHeight, core::at(kPane, 0), core::at(kPane, 1), core::at(kPane, 2),
-                                                  core::at(kPane, 3), 0x80FFFFFFU)) {
+        // (round RR2: the soft edge's pane ends at kEdgeFrom, whole)
+        const double pane_ends = over == Over::kLitCoverEdge ? kEdgeFrom : core::at(kPane, 1);
+        for (const ColourVertex& corner : quad_at(kPaneHeight, core::at(kPane, 0), pane_ends, core::at(kPane, 2),
+                                                  core::at(kPane, 3), (pane_alpha << 24U) | 0x00FFFFFFU)) {
             quad.push_back({.position = corner.position, .normal = {0.0F, 1.0F, 0.0F}, .colour = corner.colour});
+        }
+        if (over == Over::kLitCoverEdge) {
+            // ... and its edge: the alpha from the whole at kEdgeFrom to nothing edge_width() on (quad_at's corners:
+            // x0 z0, x1 z0, x1 z1, x0 z0, x1 z1, x0 z1)
+            constexpr std::array<bool, 6> kFar{false, true, true, false, true, false};
+            std::size_t corner_index = 0;
+            for (const ColourVertex& corner : quad_at(kPaneHeight, kEdgeFrom, kEdgeFrom + edge_width(), core::at(kPane, 2),
+                                                      core::at(kPane, 3), 0x80FFFFFFU)) {
+                quad.push_back({.position = corner.position,
+                                .normal = {0.0F, 1.0F, 0.0F},
+                                .colour = core::at(kFar, corner_index++) ? 0x00FFFFFFU : corner.colour});
+            }
         }
         gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
                              sizeof(NormalVertex));
+        gpu.set_render_state(GpuRenderState::kZWriteEnable, 1);
         gpu.set_pixel_shader(nullptr);
         gpu.set_texture(0, nullptr);
         gpu.enable_light(0, false);
@@ -3039,10 +3080,11 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         gpu.set_vertex_format(kFvfColour);
         gpu.set_render_state(GpuRenderState::kZWriteEnable, 1);
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
-    } else if (over == Over::kCoverFull || over == Over::kCoverHigh || over == Over::kCoverLow) {
+    } else if (over == Over::kCoverFull || over == Over::kCoverHigh || over == Over::kCoverLow ||
+               over == Over::kCoverLowThrough) {
         // (round SKIN) blended by its alpha, its depth written - as the game draws such a surface
         const uint32_t alpha = over == Over::kCoverFull ? 0xFFU : (over == Over::kCoverHigh ? 0xC0U : 0x40U);
-        gpu.set_render_state(GpuRenderState::kZWriteEnable, 1);
+        gpu.set_render_state(GpuRenderState::kZWriteEnable, over == Over::kCoverLowThrough ? 0 : 1);
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 1);
         gpu.set_render_state(GpuRenderState::kSrcBlend, value::kBlendSrcAlpha);
         gpu.set_render_state(GpuRenderState::kDestBlend, value::kBlendInvSrcAlpha);
@@ -3051,6 +3093,7 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
                              sizeof(ColourVertex));
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
+        gpu.set_render_state(GpuRenderState::kZWriteEnable, 1);
     } else if (over == Over::kTiles || over == Over::kTilesAgain) {
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
         for (int pass = 0; pass < (over == Over::kTilesAgain ? 2 : 1); ++pass) {
@@ -3322,17 +3365,21 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     tally->check(ok && glow_pixels > 100 && glow_wrong == 0,
                  text::format("a glow over the shadow adds its light whole: %d pixels, %d darkened (worst %.4f)",
                               glow_pixels, glow_wrong, glow_worst));
-    // (round SKIN - engine/gfx/rt_coverage.h) a blended surface that writes depth, without a temporal resolve (the check's
-    // view: the half threshold): at alpha 0.75 it is the surface wholly - the picture the same as at alpha 1 -, at 0.25 it
-    // is not there - the floor under it shaded as without it. Before, the prepass kept its pixels at least half opaque and
+    // (round SKIN - engine/gfx/rt_coverage.h) a blended surface that writes depth: at alpha 0.75 it is the pixel's surface
+    // wholly - the picture the same as at alpha 1 (a colour lit already traces nothing behind it) -; (round RR2) at 0.25
+    // the floor is, shaded as without it, and the surface is drawn over it as a see-through surface is - the picture of
+    // the same quad drawn without writing depth (its alpha's share of its colour over the floor's; and the floor shows:
+    // the picture differs from the floor alone and from the alpha-1 one). Before round SKIN, the prepass kept its pixels at least half opaque and
     // its shaded draw was blended over them: at 0.75 a quarter of what the target held there (the floor never shaded under
     // it - here the clear's black; Training's skater: up to 10^4 x its light), at 0.25 drawn over the floor without light
-    // inputs of its own.
-    std::array<std::vector<uint8_t>, 3> cover_shots; // alpha 1, 0.75, 0.25
+    // inputs of its own. Round SKIN: at 0.25 not there at all without a temporal resolve.
+    std::array<std::vector<uint8_t>, 4> cover_shots; // alpha 1, 0.75, 0.25, 0.25 as a see-through surface
     ok = ok && draw_per_surface(gpu, targets, meshes, false, Over::kCoverFull, frame++, &core::at(cover_shots, 0)) &&
          draw_per_surface(gpu, targets, meshes, false, Over::kCoverHigh, frame++, &core::at(cover_shots, 1)) &&
-         draw_per_surface(gpu, targets, meshes, false, Over::kCoverLow, frame++, &core::at(cover_shots, 2));
+         draw_per_surface(gpu, targets, meshes, false, Over::kCoverLow, frame++, &core::at(cover_shots, 2)) &&
+         draw_per_surface(gpu, targets, meshes, false, Over::kCoverLowThrough, frame++, &core::at(cover_shots, 3));
     int cover_pixels = 0;
+    int cover_low_seen = 0;
     int cover_high_wrong = 0;
     int cover_low_wrong = 0;
     int cover_seen = 0;
@@ -3344,27 +3391,34 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         const Rgb full = linear_pixel_at(core::at(cover_shots, 0), pixel.x, pixel.y);
         const Rgb high = linear_pixel_at(core::at(cover_shots, 1), pixel.x, pixel.y);
         const Rgb low = linear_pixel_at(core::at(cover_shots, 2), pixel.x, pixel.y);
+        const Rgb through = linear_pixel_at(core::at(cover_shots, 3), pixel.x, pixel.y);
+        bool low_seen = false;
         const Rgb floor_alone = linear_pixel_at(core::at(shots, 1), pixel.x, pixel.y);
         bool high_bad = false;
         bool low_bad = false;
         bool seen = false;
         for (std::size_t c = 0; c < 3; ++c) {
             cover_worst = std::max({cover_worst, std::abs(core::at(high, c) - core::at(full, c)),
-                                    std::abs(core::at(low, c) - core::at(floor_alone, c))});
+                                    std::abs(core::at(low, c) - core::at(through, c))});
             high_bad = high_bad || std::abs(core::at(high, c) - core::at(full, c)) > kLinearTolerance;
-            low_bad = low_bad || std::abs(core::at(low, c) - core::at(floor_alone, c)) > kLinearTolerance;
+            low_bad = low_bad || std::abs(core::at(low, c) - core::at(through, c)) > kLinearTolerance;
+            low_seen = low_seen || (std::abs(core::at(low, c) - core::at(floor_alone, c)) > 2.0 * kLinearTolerance &&
+                                    std::abs(core::at(low, c) - core::at(full, c)) > 2.0 * kLinearTolerance);
             seen = seen || std::abs(core::at(full, c) - core::at(floor_alone, c)) > 4.0 * kLinearTolerance;
         }
         ++cover_pixels;
         cover_high_wrong += high_bad ? 1 : 0;
         cover_low_wrong += low_bad ? 1 : 0;
         cover_seen += seen ? 1 : 0;
+        cover_low_seen += low_seen ? 1 : 0;
     }
-    tally->check(ok && cover_pixels > 100 && cover_seen > cover_pixels / 2 && cover_high_wrong == 0 && cover_low_wrong == 0,
-                 text::format("a blended surface writing depth (no temporal resolve: a half): %d pixels (%d where it differs "
-                              "from the floor) - at alpha 0.75 the alpha-1 picture: %d wrong; at 0.25 the floor alone: %d "
-                              "wrong (worst %.4f)",
-                              cover_pixels, cover_seen, cover_high_wrong, cover_low_wrong, cover_worst));
+    tally->check(ok && cover_pixels > 100 && cover_seen > cover_pixels / 2 && cover_high_wrong == 0 && cover_low_wrong == 0 &&
+                     cover_low_seen > cover_pixels / 2,
+                 text::format("a blended surface writing depth (a half): %d pixels (%d where it differs from the floor) - at "
+                              "alpha 0.75 the alpha-1 picture: %d wrong; at 0.25 the picture of the same quad drawn as a "
+                              "see-through surface: %d wrong (worst %.4f), %d pixels neither the floor alone nor the "
+                              "alpha-1 picture",
+                              cover_pixels, cover_seen, cover_high_wrong, cover_low_wrong, cover_worst, cover_low_seen));
     // Ray Reconstruction's guides (written as with it on): each floor pixel's albedo guide is the floor's own - a colour
     // lit already, its light not separated: the colour lit, as the guide was before round V - also under the glass,
     // which is in front of the surface the inputs were made for and writes none
@@ -3693,6 +3747,136 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                   shaded_lit, shadowed ? "lit" : "dark"));
     };
     pane_case(toward, "(round SKIN2) a lit object's see-through pane without light inputs traces its key light");
+    // (round RR2 - engine/gfx/rt_coverage.h) The same pane alpha-blended and WRITING depth, lit by the light model. At
+    // alpha 0.75 it is the pixel's surface (the prepass's, its light the inputs') and the floor behind it shows by the
+    // other quarter - traced by its fragments (ff_shaders.cpp surface_behind_traced): three quarters of its own picture
+    // at alpha 1 (the pane as the prepass's surface) and a quarter of the light the rays' floor under it sends the eye
+    // (its direct light - the sun, the sky - on its ray material). At 0.25 the floor is the pixel's surface and the pane
+    // is drawn over it by its second emission (kDepthUnder), lit by its own rays: the see-through pane's picture at that
+    // alpha (the front layer's light on it, over the shaded floor). Compared by the pane's mean light - each a one-sample
+    // estimate a pixel.
+    {
+        const auto pane_mean = [&](Over over, double* mean) {
+            std::vector<uint8_t> shot;
+            bool drew = ok;
+            constexpr int kCoverFrames = 24;
+            for (int pass = 0; drew && pass < kCoverFrames; ++pass) {
+                restart_before_frame() = pass == 0;
+                drew = draw_per_surface(gpu, targets, meshes, true, over, frame++, &shot, nullptr, nullptr, 0, false, &toward);
+                restart_before_frame() = true;
+            }
+            const View view = view_from(kEye);
+            double sum = 0.0;
+            int count = 0;
+            for (int y = 0; drew && y < kRows; ++y) {
+                for (int x = 0; x < kColumns; ++x) {
+                    if (through_quad(x, y, kPaneHeight, core::at(kPane, 0), core::at(kPane, 1), core::at(kPane, 2),
+                                     core::at(kPane, 3)) &&
+                        seen_at(view, x + 0.5, y + 0.5).solid == 1) {
+                        sum += luma_of(linear_pixel_at(shot, x, y));
+                        ++count;
+                    }
+                }
+            }
+            *mean = count > 0 ? sum / count : 0.0;
+            return drew && count > 1000;
+        };
+        double whole = 0.0;
+        double pane_high = 0.0;
+        double pane_low = 0.0;
+        double cover_whole = 0.0;
+        double cover_high = 0.0;
+        double cover_low = 0.0;
+        const bool drew = pane_mean(Over::kLitPane, &whole) && pane_mean(Over::kLitPaneHigh, &pane_high) &&
+                          pane_mean(Over::kLitPaneLow, &pane_low) && pane_mean(Over::kLitCoverWhole, &cover_whole) &&
+                          pane_mean(Over::kLitCoverHigh, &cover_high) && pane_mean(Over::kLitCoverLow, &cover_low);
+        // the floor's light under the pane: the see-through panes' pictures are alpha x the pane's + (1 - alpha) x it
+        constexpr double kHigh = 2.0 * 0x60 / 255.0;
+        constexpr double kLow = 2.0 * 0x20 / 255.0;
+        const double drawn_floor = ((pane_low * kHigh) - (pane_high * kLow)) / (kHigh - kLow);
+        // ... as the raster draws this scene's floor: its drawn colour, a dark grey (kScene's `drawn`) - not the floor the
+        // rays meet (its material's albedo 0.8, lit as every ray's hit). What the cover's fragments trace behind them is
+        // the rays' floor: its light read back from the picture - (the picture - 0.75 of the alpha-1 one) / 0.25 - is a
+        // sunlit grey floor's with the box's shadow across part of it: under the white pane's own, far over the drawn one's
+        const double behind = (cover_high - (kHigh * cover_whole)) / (1.0 - kHigh);
+        constexpr double kCoverMeanWithin = 0.1; // (one-sample light on a share of the pixel against the layers' own)
+        const auto close_to = [](double a, double b) { return std::abs(a - b) <= kCoverMeanWithin * std::max(a, b); };
+        tally->check(drew && close_to(cover_low, pane_low) && behind > 0.3 * cover_whole && behind < 0.9 * cover_whole,
+                     text::format("(round RR2) a lit blended pane writing depth, the pane's mean light: at alpha 0.75 %.4f = "
+                                  "0.75 of its alpha-1 picture %.4f + 0.25 of %.4f traced behind it (the rays' floor - "
+                                  "albedo 0.8, part in the box's shadow; the raster's drawn floor there: %.4f), at 0.25 "
+                                  "%.4f (the see-through pane at 0.25: %.4f; see-through at 0.75 %.4f, at 1 %.4f)",
+                                  cover_high, cover_whole, behind, drawn_floor, cover_low, pane_low, pane_high, whole));
+        // (round RR2 - ff_shaders.cpp light_find_beside) The cover with a soft edge ten pixels wide: its fragments a half
+        // or under - the edge's outer half - take the light inputs of its kept part a few pixels along. The same light
+        // as with every such fragment tracing its own (rt dev coverage_beside 0), by the band's mean (alpha 0.45 - 0.05
+        // over the floor): a wrong pixel read there - the floor's inputs, a pixel off the pane - would show. That the
+        // rule takes hold at all is not seen in this picture (the two lights are the same light).
+        int across = 0;
+        for (int y = 0; y < kRows; ++y) {
+            int row = 0;
+            for (int x = 0; x < kColumns; ++x) {
+                row += through_quad(x, y, kPaneHeight, core::at(kPane, 0), core::at(kPane, 1), core::at(kPane, 2),
+                                    core::at(kPane, 3))
+                           ? 1
+                           : 0;
+            }
+            across = std::max(across, row);
+        }
+        // (through_quad counts a quad's inside, 2 units in from each edge)
+        constexpr double kInside = 2.0;
+        edge_width() =
+            across > 0 ? 10.0 * (core::at(kPane, 1) - core::at(kPane, 0) - (2.0 * kInside)) / across : edge_width();
+        // (its own frame numbers: the cases after this one keep the frames - the random numbers - they had)
+        uint64_t edge_frame = 1ULL << 20U;
+        const auto band_mean = [&](bool beside, double* mean, int* pixels) {
+            rt::dev::set(rt::dev::Key::kCoverageBeside, beside ? 1.0F : 0.0F);
+            std::vector<uint8_t> shot;
+            bool drew_band = ok;
+            constexpr int kBandFrames = 24;
+            for (int pass = 0; drew_band && pass < kBandFrames; ++pass) {
+                restart_before_frame() = pass == 0;
+                drew_band = draw_per_surface(gpu, targets, meshes, true, Over::kLitCoverEdge, edge_frame++, &shot, nullptr,
+                                             nullptr, 0, false, &toward);
+                restart_before_frame() = true;
+            }
+            rt::dev::set(rt::dev::Key::kCoverageBeside, 1.0F);
+            const View view = view_from(kEye);
+            double sum = 0.0;
+            int count = 0;
+            for (int y = 0; drew_band && y < kRows; ++y) {
+                for (int x = 0; x < kColumns; ++x) {
+                    if (through_quad(x, y, kPaneHeight, kEdgeFrom + (0.55 * edge_width()) - kInside,
+                                     kEdgeFrom + (0.95 * edge_width()) + kInside, core::at(kPane, 2), core::at(kPane, 3)) &&
+                        seen_at(view, x + 0.5, y + 0.5).solid == 1) {
+                        sum += luma_of(linear_pixel_at(shot, x, y));
+                        ++count;
+                    }
+                }
+            }
+            *mean = count > 0 ? sum / count : 0.0;
+            *pixels = count;
+            return drew_band && count >= 100;
+        };
+        double edge_beside = 0.0;
+        double edge_own = 0.0;
+        int edge_pixels = 0;
+        bool edge_drew = band_mean(true, &edge_beside, &edge_pixels) && band_mean(false, &edge_own, &edge_pixels);
+        // ... and the plain cover drawn once more: the case after this one traces its first frame against the scene of
+        // the frame before it (the TLAS a frame late) and averages its sun visibility on from there - left the edged
+        // pane's scene, round DEPTH's low sun on the pane has one sunlit pixel in 5800 go dark
+        {
+            std::vector<uint8_t> shot;
+            edge_drew = draw_per_surface(gpu, targets, meshes, true, Over::kLitCoverLow, edge_frame++, &shot, nullptr, nullptr,
+                                         0, false, &toward) &&
+                        edge_drew;
+        }
+        tally->check(edge_drew && close_to(edge_beside, edge_own) && edge_beside > 0.0,
+                     text::format("(round RR2) a lit blended pane writing depth with a soft edge %d pixels wide, the mean "
+                                  "light of the edge's outer half (%d pixels, alpha 0.45 - 0.05): lit by the pane's kept "
+                                  "part beside it %.4f, by its own rays %.4f (the pane's alpha-1 picture: %.4f)",
+                                  10, edge_pixels, edge_beside, edge_own, cover_whole));
+    }
     // (round BIND - ff_shaders.cpp kSurfaceThroughGlsl) The same with the box a cut-out caster (alpha tested - a fence, a
     // grate): the pane's sun ray is the light list's one light ray (ray_light), the cut-out by its alpha. Its texels' alpha
     // 255: it shadows the pane as the solid box; alpha 0: no shadow at all. Before, the ray took the solid casters alone
@@ -4145,6 +4329,7 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
     int paint_pixels = 0;
     int paint_wrong = 0;
     double paint_worst = 0.0;
+    int paint_guide_worst = 0;
     for (int y = 0; ok && y < kRows; ++y) {
         for (int x = 0; x < kColumns; ++x) {
             Vec3 at{};
@@ -4171,7 +4356,19 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
                 std::memcpy(&specular_word, &core::at(guide, g + 4), sizeof(specular_word));
                 uint32_t floor_word = 0;
                 std::memcpy(&floor_word, &core::at(floor_guides, g), sizeof(floor_word));
-                bad = bad || (albedo_word & 0xFFFFFFU) != (floor_word & 0xFFFFFFU); // (the paint's material the floor's)
+                // (the paint's material the floor's - (round RR2) to two steps of the guide's bytes: where the paint is the
+                // pixel's surface by less than the whole, the rest of its material is the floor's as the rays read it -
+                // surface_behind_traced, its texel at the ray's level - not the raster's own texel)
+                // (this scene's floor is not the same to the raster and to the rays - its drawn albedo against its ray
+                // material's, kScene's 0.8: the paint's guide may lie up to half that gap off the floor's, its share under
+                // a half, + 2 steps)
+                for (uint32_t c = 0; c < 3; ++c) {
+                    const int paint_byte = static_cast<int>((albedo_word >> (8U * c)) & 0xFFU);
+                    const int floor_byte = static_cast<int>((floor_word >> (8U * c)) & 0xFFU);
+                    const double ray_byte = rt::display_from_linear(core::at(core::at(kScene, 0).albedo, c)) * kByteRange;
+                    bad = bad || std::abs(paint_byte - floor_byte) > 2.0 + (0.5 * std::abs(ray_byte - floor_byte));
+                    paint_guide_worst = std::max(paint_guide_worst, std::abs(paint_byte - floor_byte));
+                }
                 const std::array<double, 4> li = rgba_at(in.visibility, x, y);
                 const double b = core::at(li, 2);
                 const std::array<double, 4> lamps_in = rgba_at(in.lamps, x, y);
@@ -4192,8 +4389,9 @@ void run_decal_layers(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally
     tally->check(ok && paint_pixels > 1000 && paint_wrong == 0,
                  text::format("a layer painted %.1f units over the floor is lit as the floor at a grazing view (the "
                               "checker's alpha either side of one half): %d pixels, %d not the floor's material or off the "
-                              "light model with its inputs (worst %.4f)",
-                              kPaintLift, paint_pixels, paint_wrong, paint_worst));
+                              "light model with its inputs (worst %.4f; the albedo guide's bytes at most %d off the "
+                              "floor's)",
+                              kPaintLift, paint_pixels, paint_wrong, paint_worst, paint_guide_worst));
     {
         render::vulkan::Backend& state = render::vulkan::backend();
         const std::scoped_lock lock(state.mutex);

@@ -3850,7 +3850,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                   static_cast<float>(std::max(1, graphics_options::device_anisotropy(
                                                      graphics_options::get_pull().anisotropy, state.sampler_limits.anisotropy,
                                                      static_cast<uint32_t>(state.sampler_limits.max_anisotropy)))),
-                  // (round SKIN - rt_coverage.h) the frame's seed for a blended surface's coverage at a pixel
+                  // (round SKIN - rt_coverage.h) the seed of a blended surface's threshold at a pixel ((round RR2) -1: a half)
                   check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active && state.motion.resolve), 0.0F};
     block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
                        static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};

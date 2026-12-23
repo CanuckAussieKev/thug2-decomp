@@ -3799,7 +3799,9 @@ shaded draw (`kLightDepthHalf` on both keys, `FragmentUniforms::coverage` the fr
 the same pixel. The upscaler / Ray Reconstruction averages the frames into the blend - what the path tracer's reference
 does at its first hit (a surface by its coverage). Without a jittered temporal resolve the threshold is a half (an alpha
 test). Measured at the user's pose: realtime / reference 2.3 -> 0.71 (the rest: the lamp heads and the glass box's
-fittings seen directly, under the reference).
+fittings seen directly, under the reference). **Round RR2 replaced the rule** ("A blended surface that writes depth, by
+its larger part", below): a pixel that is dropped changes every guide the denoiser reads at once, and Ray Reconstruction
+alone shows that as a dot mesh; the stochastic rule stays only as the comparison switch `rt dev coverage_by_chance 1`.
 
 **Round HEADS: no ray goes where the camera can't, none stops where the camera sees nothing.** At Training's
 quarter-pipe pose the glass box's underside and the pendant were 0.36 / 0.5 of the reference. Term by term the
@@ -8623,7 +8625,7 @@ harbour at night while the camera moves. This round takes it out and settles the
   tile's moving noise is 1.2 - 2 x higher, under one display step everywhere. Two changes of the picture:
   - the Foundry is a quarter brighter - our denoiser took 16 % of the light there (its firefly pass 11 points of it),
     Ray Reconstruction alone does not, the longer history adds 5 %; no part of the frame goes over the reference;
-  - **open:** a blended surface that writes depth (round SKIN's stochastic coverage) over a much darker one - Slam
+  - **open, closed by round RR2 (below):** a blended surface that writes depth (round SKIN's stochastic coverage) over a much darker one - Slam
     City Jam's lobby floor, blended at nine tenths over the level's mirrored room under it - shows its coverage's
     dither while the camera moves (a 384 x 288 crop's frame-to-frame change 0.09 -> 0.18 of 255). Ray Reconstruction
     is handed a coin toss between two surfaces a pixel there; with ours in front the floor's light was smooth and it
@@ -8642,3 +8644,77 @@ harbour at night while the camera moves. This round takes it out and settles the
   not upscaled, `rr`, `ours`, `ray_reconstruction=0`, FSR, off); `thug2_vulkan_rt_lights_check` - `auto` / `rr` / `ours`
   with the upscaler off: our denoiser's passes 4 / 0 / 4 of 4 frames.
 - `rt dev denoise_under_rr 1` (engine/gfx/rt_dev.h): ours in front of Ray Reconstruction again, for A/B sessions.
+
+### A blended surface that writes depth, by its larger part (round RR2)
+
+Round RR1 left one thing open: with Ray Reconstruction as the view's only denoiser, Slam City Jam's lobby floor showed
+a regular dot mesh while the camera moved. The floor is alpha-blended at nine tenths and writes depth; under it the
+level holds the room again, mirrored about the floor (the artists' reflection: the level's own sectors, read from the
+scene file). Round SKIN kept such a surface by chance - a pixel in ten showed the far darker room.
+
+- **The cause**: a pixel that is dropped changes everything a denoiser is guided by at once - depth, motion, normal,
+  albedo - and every light input. Ray Reconstruction keeps what its guides say is geometry, so the dither is kept as
+  dots. No pattern helps (the lobby's right floor in motion, each pixel against its eight neighbours, of 255: ours in
+  front 0.69, round SKIN's pattern under Ray Reconstruction alone 1.68, white noise 1.21, a blue-noise mask 1.12 - 1.17,
+  the mask scrolled 1.65; a plain half 0.20).
+- **The rule** (`engine/gfx/rt_coverage.h`; every alpha-blended draw that writes depth - `kLightDepthHalf` - no level,
+  material or sector named):
+  1. above a half the surface is its pixel's: the prepass keeps it, the light inputs, the guides and the motion are
+     its own;
+  2. there, what is behind it shows by the rest (1 - alpha): its fragment traces one ray on along the eye's ray
+     (`ff_shaders.cpp surface_behind_traced` - the camera rays' kinds and test). A surface further away sends its
+     emission and its direct light (the light list's sample, the key light's ray), blended under the fragment's own; a
+     surface the fragment lies on (within the layer lift, round DB: paint on its asphalt) is one surface with it - the
+     two materials blended, lit once by the pixel's inputs. Nothing is traced from 1 - 2.5 / 255 up (`kCoverageWhole`);
+  3. a half or under, the surface behind is the pixel's and this one is drawn over it by a second emission of the draw
+     (`FragmentKey::depth kDepthUnder`): blended by its alpha, no depth written, no guides, lit by its own rays as a
+     see-through fragment is (rounds SKIN2, VEIL, DEPTH), its share in the reactive mask;
+  4. such a fragment beside the kept part of its own surface - the soft edge of a cut-out - takes that part's light
+     and traces nothing (`ff_shaders.cpp light_find_beside`): the light inputs of the pixel where its alpha passes the
+     half, along the alpha's steepest rise across the screen and one pixel on, if that is within eight pixels
+     (`kCoverageBesideReach` - a cost's bound) and the prepass's surface there lies in the fragment's plane (its depth
+     carried there by its screen steps, the inputs' own 1 % test). A depth-matched neighbour's light, as joint
+     bilateral upsampling takes it. `rt dev coverage_beside 0` is the comparison.
+  The rays' camera surface takes the same half (`vulkan_rt_scene.cpp drawn_kept`). Round SKIN's rule is the comparison
+  switch `rt dev coverage_by_chance 1`; `rt dev coverage_behind 0` leaves out the ray of 2.
+- **Named compromises**: no bounce light on the surface behind (direct light only at the hit, as the first ray-traced
+  reflections lit their hits). The only bounce a hit can take is the radiance cache's cell, and shown to the eye by
+  1 - alpha a cell's own error is a blob a cell wide - every way of reading it left them under the lobby floor and
+  behind Barcelona's scaffold net at night (the path ended at a trusted cell, the cell's bounce at a lit vertex, cells
+  with their full sample count only, the bounce traced on from the others); the reference has none. With the direct
+  light alone the lobby's right floor is 54.4 of 255 against the reference's 53.0 (the cache's bounce: 54.7; nothing
+  behind: 58.8). One sample a fragment a frame, no history: under FSR, which denoises nothing, a few single bright
+  pixels a frame are left on the lobby floor (the hit's one light sample); Ray Reconstruction shows none. The surface
+  met is taken whole; no fog between the two.
+- **The lobby floor** (1920 x 1080 DLAA + Ray Reconstruction, noon, the right floor's 384 x 288 crop, each pixel
+  against its eight neighbours, of 255): moving - ours in front 0.69, round RR1 1.60, now 0.20; still - 0.50 / 0.70 /
+  0.17; the crop's mean moving 63.4 / 63.5 / 63.4. Without Ray Reconstruction: DLSS with our denoiser 4.52 -> 0.20
+  moving, 4.83 -> 0.20 still; FSR 3.31 -> 0.24 moving, 1.03 -> 0.19 still.
+- **What it costs** (GPU pass times, DLAA + Ray Reconstruction, interleaved segments): the rays are traced by the
+  surfaces' own fragments in the shading pass (view order 392). Slam City Jam's hall is the worst place found - its
+  stands' seats and the press box's windows are sheets a quarter to a half opaque, whole screens of fragments under a
+  half with no kept part beside them. There at 2048 x 1152 that pass is 0.95 ms with round SKIN's rule and 5.90 with
+  this one (the ray behind 1.8, the parts under a half 3.2 - before rule 4 3.8: their sun rays 1.25, lamp rays 0.7,
+  bounce 1.85), all passes 29.85 with round RR1 as it was / 33.94 now / 32.74 with our denoiser in front as before
+  RR1; at 2560 x 1440 the pass 1.28 / 7.45, all passes 48.36 / 53.42 / 52.72. **So at the hall round RR1's saving
+  (2.9 ms, 4.4 at 2560 x 1440) is spent again and 1.2 (0.7) more.** Barcelona's harbour at night (2048 x 1152): the
+  pass 1.75 / 5.42, all passes 39.3 with round RR1 / 41.8 now / 42.1 before RR1 - 0.3 ms of the saving left. Training
+  at noon (2240 x 1260): the pass 1.37 / 2.03, all passes 23.0 / 23.6 / 26.1 - 2.5 ms of 3.1 kept. The parts under a
+  half belong in the front layer (`vulkan_front_layer.h`, as glass is: light made once a pixel and denoised, nothing
+  traced by the fragment) - the next round's work, not done here.
+- **Russian roulette on the small shares - tried, off** (`rt dev coverage_roulette 1`, `kCoverageRouletteShare`): a
+  share of the pixel under a quarter traced with the probability share / 0.25 and weighted by the inverse. 0.56 ms of
+  the hall's shading pass and no more grain on the lobby floor (0.202 against 0.200), but that floor 1.1 of 255 dimmer
+  in motion (62.70 against 63.81) - by inference Ray Reconstruction clips the rarer, brighter samples.
+- **Pipelines**: a covering draw's shaded key now has the traced declarations (`kSurfaceSunTraced`) - its own part
+  2.6 s to make on the test device the first time (its forward rays left out: with them 28 s), its part under a half
+  8.5 s as every traced see-through key; made by the workers (round HITCH), drawn meanwhile by the untraced key - the
+  plain half, nothing behind it. `vulkan_pipelines.cpp` now names a pipeline the workers couldn't make and one that
+  took over two seconds.
+- **Checks**: `thug2_vulkan_rt_lights_check` - a blended quad writing depth at 0.25 is the same quad drawn
+  see-through, at 0.75 its alpha-1 picture where nothing is traced; a lit pane writing depth at 0.75 is three quarters
+  of its alpha-1 picture and a quarter of what the rays' floor behind it sends, at 0.25 the see-through pane's; the
+  painted layer 0.8 units over the floor stays lit as the floor; a soft edge ten pixels wide is lit the same by the
+  kept part beside it and by its own rays (0.1998 against 0.1995 - that rule 4 takes hold is not seen by a check). `thug2_rt_scene_check` - one threshold at every pixel
+  of every frame, `kCoverageWhole`'s bounds, the comparison rule's statistics.
+- `tools/game/coverage_census.ts` counts the class over level files: 79 524 meshes in 109 of the 117 scenes counted.
