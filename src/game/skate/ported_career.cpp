@@ -4866,6 +4866,10 @@ void register_script_functions()
         {.name = "PortedCareer_EndBetAttempt", .function = &goals::cfunc_end_bet_attempt},
     });
     script::install_script_functions(kFunctions);
+    // (round T3TUT3: the ported levels' skater member - THPS3's SetSlotTrick, MoveExecutor's PortedSetSlotTrick in
+    // game/rider/trick_member_functions.cpp)
+    static const auto kMembers = std::to_array<const char*>({"PortedSetSlotTrick"});
+    script::publish_method_table(kMembers);
     career_particles::register_script_functions(); // (round SKATERUI2: THPS4's particle commands)
     story::register_script_functions();            // (round T1STORY: THUG1's chapter / stage commands)
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)

@@ -62,6 +62,8 @@ constexpr uint32_t kSpazzFactor = 0x679B2500, kX = 0x7323E97C, kSpinCountSlop = 
                    kDeferred = 0x5C9B1765, kAddSpin = 0x83CB0082, kBlockspin = 0xC2150BB0, kNoDegrade = 0x3C24AC46,
                    kNoSpecial = 0x559BE3ED, kCat = 0x61A1BC57, kNatas = 0x7A57EB44, kNoMult = 0x62F7C401,
                    kNoSwitch = 0xFC6944A8;
+// NOT ORIGINAL (round T3TUT3) - a ported level's member (PortedSetSlotTrick below).
+constexpr uint32_t kPortedSetSlotTrick = 0xC63993B8; // "PortedSetSlotTrick"
 
 constexpr float kFullTurn = 360.0F; // 0x00645EA8
 constexpr float kHalfTurn = 180.0F; // 0x0064B278
@@ -299,6 +301,22 @@ int MoveExecutor::invoke_method_by_name(uint32_t name, script::Struct* params, s
     case kDisplay:
         return display_trick(params);
     default:
+        if (name == kPortedSetSlotTrick) {
+            // NOT ORIGINAL (round T3TUT3) - PortedSetSlotTrick Slot=<slot> Trick=<trick>: THPS3's SetSlotTrick (its
+            // skater member 0x004AEAE0, the case at 0x004B0D19): the slot's trick in the skater's trick mappings is the
+            // trick structure named - a global's name, as the mappings hold every trick (mapped_slot) - until they are
+            // rebuilt (UpdateTrickMappings, from the profile). THUG2's SetSlotTrick maps a slot to a created trick's
+            // index instead (kSetTrickSlot above); the THPS3 converter writes this member for THPS3's statement
+            // (protricks.qb Remap_Trickslot - the tutorials' special trick).
+            uint32_t slot = 0;
+            params->read_hash_value(kSlot, &slot, 0);
+            uint32_t trick = 0;
+            params->read_hash_value(kTrick, &trick, 0);
+            if (slot != 0U && trick != 0U) {
+                trick_lists_->put_name_key(checksums::Name{slot}, trick);
+            }
+            return 1;
+        }
         return 2;
     }
 }
