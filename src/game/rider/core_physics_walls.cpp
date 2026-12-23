@@ -101,9 +101,9 @@ void turn_velocity(maths::Vec4& velocity, maths::X87 angle)
 bool SkaterPhysicsModule::vert_wallplant()
 {
     // (not original: THAW 0x005D6960 - never a vert wallplant on the bike; round GOALFLOW - nor in a ported career whose
-    // game had no wallplant - the sticker slap -, round CAREERMOVES career_moves.h)
+    // game had none, round CAREERMOVES career_moves.h - its own class vert_wallplant since round T1DIFFS2)
     if ((on_vehicle_ != 0U) || thaw_bmx::live_now(this) ||
-        !ported_career::move_allowed(ported_career::Move::kWallplant)) {
+        !ported_career::move_allowed(ported_career::Move::kVertWallplant)) {
         return false;
     }
     // The trick button pressed (or pressed within Wall_Ride_Triangle_Window).

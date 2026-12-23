@@ -617,6 +617,48 @@ enum class EngineDifference : uint8_t {
     // stored in turn), the push (Lean_Acc, then x frame x 60 x the safe period's ramp). THUG2 (0x00579EC2) groups them
     // unrounded; THUG1 (balance_ramped_safe_push) stores the scaled terms too. Balance::tick_frame.
     kBalanceFrameScaleLast,
+    // (round T1DIFFS2) The air wallplant's press test is its last: after the speed, the approach angle and the wall
+    // above, the Wallplant_Trick press looked for among the presses no trick has used yet (mask all bits) and marked
+    // used (1) when found, its window not stretched by the slow motion - THUG.exe 0x005657B0 calls its trigger check
+    // 0x004526F0(trick, 1, -1) at 0x00565B60-0x00565B65, after the approach (0x0056594x) and the wall above
+    // (0x00565AEx); THUG2 0x00507500 tests the press first, any press (0x0051FDA0(trick, 0, 0, 1) at 0x00507696), and
+    // marks nothing - a jump press an air trick already used plants in ours, not in THUG1.
+    kWallplantPressTestedLast,
+    // (round T1DIFFS2) The air wallplant tried at a bonk whatever the skater is doing - mid-trick or bailing too (THUG.exe
+    // 0x005666A0 calls 0x005657B0 at 0x00566CB6 with no trick or bail test; THUG2 0x0050A2C0 tests +0xE0 / +0x70). With
+    // kWallrideWhileTricking the wall ride is tried after it.
+    kWallplantWhileTricking,
+    // (round T1DIFFS2) No late wallplant: a plant only in the frame of the hit - no Physics_late_wallplant_frames window,
+    // no 24 back-off along the move, no facing put along the wall when the window ends (THUG.exe 0x005657B0 returns
+    // false on no press, 0x00565B76; its air step 0x0056BAD0 has no countdown; THUG2 0x00507500 / 0x0050CA00 have).
+    kNoLateWallplant,
+    // (round T1DIFFS2) A wall ride may start straight after a wallplant: only Wall_Ride_Delay since the last wall ride's
+    // start is tested (THUG.exe 0x00565F40: +0x360 only); THUG2 0x00508140 also waits it after the last plant's end.
+    kWallrideRightAfterWallplant,
+    // (round T1DIFFS2) Rolling backwards turned round (no turnaround scripts: career_moves turnaround refused) negates the
+    // facing and the right rows of the skater's and the display matrices only - the flip left as it was (THUG.exe
+    // 0x0055EE80: four negations, no call; the flip 0x005704F0 is called only from 0x00570560 / 0x005705F0); THPS3 /
+    // THPS4 toggle the flip as well (0x0049D6D0 / +0x33FC).
+    kTurnRoundKeepsFlip,
+    // (round T1DIFFS2) A shoulder button held spins at once - no skater_xbox_shoulder_turn_no_rotate_time wait
+    // (THUG.exe's spin 0x0055F050: +0xA0 / +0x100 held, the other up -> the spin speed, no time test; THPS4.exe 0x004B80E0:
+    // +0x810 / +0x858 at 0x004B8253-0x004B82A7 / 0x004B830B-0x004B835F; THPS3.exe 0x0049C4C0: +0x8540 / +0x8578 at
+    // 0x0049C5D0 / 0x0049C64B); THUG2 0x00504060 waits it unless PartyMod's PS2 controls are on.
+    kNoShoulderSpinDelay,
+    // (round T1DIFFS2) The two shoulder spin buttons read each on its own: both held, the second's (right's) spin wins;
+    // a tap queues its half turn whatever the other button is doing (THPS3.exe 0x0049C4C0: the taps +0x8550 / +0x8588 at
+    // 0x0049C4F6-0x0049C535 with no test of the other; held +0x8540 then +0x8578, each setting the speed, 0x0049C5D0 /
+    // 0x0049C64B). THUG2 0x00504060 (and THUG.exe 0x0055F050, THPS4.exe 0x004B80E0) spin on one only while the other is
+    // up, tap or held.
+    kSpinButtonsIndependent,
+    // (round T1DIFFS2) The vert target search's feeler starts at the probe point's own height, not 400 above it (THUG.exe
+    // 0x0055DF90: the start the point itself, 0x0055E1AE-0x0055E1CE, the end 4000 below; THUG2 0x004FEE10 lifts the
+    // start by 0x00646288) - only targets below the point are found.
+    kVertTargetFeelerFromPoint,
+    // (round T1DIFFS2) DoBalanceTrick carries the balance on only for the same type - a manual and a nose manual are two,
+    // and IsATap is not read (THUG.exe 0x0055C370: Type compared with +0x18 at 0x0055C73B, then the start); the balance
+    // args and ClearCheese are read (not kBalanceStartByKindOnly).
+    kBalanceSameTypeOnly,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

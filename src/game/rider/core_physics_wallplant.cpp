@@ -115,6 +115,30 @@ bool SkaterPhysicsModule::wall_above_hit()
     return feeler.get_hit_shape(true, false) != 0;
 }
 
+// A wall plant trick pressed (Wallplant_Trick's triggers). `marking`: (NOT ORIGINAL, round T1DIFFS2,
+// kWallplantPressTestedLast) only a press no trick has used, marked used (1), its window unstretched - THUG.exe's
+// 0x004526F0(trick, 1, -1); else THUG2's any press, nothing marked, stretched in slow motion (0x0051FDA0(trick, 0, 0,
+// 1)). (Not original: THAW 0x005DB1ED - on the bike square held plants without asking the list, and the list is the
+// bike's, bike_Wallplant_Trick.)
+bool SkaterPhysicsModule::wallplant_pressed(bool marking)
+{
+    const bool bike = thaw_bmx::live_now(this);
+    script::Array* tricks = script::fetch_list(bike ? thaw_bmx::wallplant_trick_list() : kWallplantTrick);
+    if (bike && thaw_bmx::wallplant_by_square(this)) {
+        return true;
+    }
+    const objects::MoveExecutor::TriggerMasks masks =
+        marking ? objects::MoveExecutor::TriggerMasks{.mark_flags_ = 1, .mask = kAllBitsSet}
+                : objects::MoveExecutor::TriggerMasks{.mark_flags_ = 0, .mask = 0};
+    for (uint32_t i = 0; i < tricks->extent(); ++i) {
+        script::Struct* trick = tricks->struct_at(i);
+        if (static_cast<objects::MoveExecutor*>(trick_)->check_trigger(trick, masks, !marking)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // In the air: whether the skater may plant on the wall it hit (false: wall_plant ends there).
 bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
 {
@@ -143,20 +167,15 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
         maths::x87fn::fabs(feelers_.feeler.surface_dir().y) > kMaxTilt01 && !late) {
         return false;
     }
-    // A wall plant trick pressed? (Not original: THAW 0x005DB1ED - on the bike square held plants without asking
-    // the list, and the list is the bike's, bike_Wallplant_Trick.)
-    const bool bike = thaw_bmx::live_now(this);
-    script::Array* tricks = script::fetch_list(bike ? thaw_bmx::wallplant_trick_list() : kWallplantTrick);
-    bool pressed = bike && thaw_bmx::wallplant_by_square(this);
-    for (uint32_t i = 0; !pressed && i < tricks->extent(); ++i) {
-        script::Struct* trick = tricks->struct_at(i);
-        if (static_cast<objects::MoveExecutor*>(trick_)->check_trigger(trick, {.mark_flags_ = 0, .mask = 0}, true)) {
-            pressed = true;
-            break;
-        }
+    // NOT ORIGINAL (round T1DIFFS2): a career whose game tested the press last (kWallplantPressTestedLast) - wall_plant
+    // asks after the approach. (A late plant - armed only without kNoLateWallplant - asks here as THUG2.)
+    if (!late && !check_only &&
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kWallplantPressTestedLast)) {
+        return true;
     }
-    if (!pressed) {
-        if (late) {
+    if (!wallplant_pressed(false)) {
+        // (NOT ORIGINAL, round T1DIFFS2: no late window in a career whose game had none - kNoLateWallplant.)
+        if (late || skater::career_physics::differs(skater::career_physics::EngineDifference::kNoLateWallplant)) {
             return false;
         }
         // Not yet: a few frames to press it late in (kept: the velocity and position; the skater backed off the
@@ -220,8 +239,8 @@ bool SkaterPhysicsModule::air_plant_allowed(bool late, bool check_only)
 // 0x00507500
 bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
 {
-    // NOT ORIGINAL (rounds GOALFLOW, CAREERMOVES): no wallplant (the sticker slap) in a ported career whose game had
-    // none (career_moves.h)
+    // NOT ORIGINAL (rounds GOALFLOW, CAREERMOVES): no wallplant in a ported career whose game had none (career_moves.h;
+    // round T1DIFFS2: the air and walking plants only - the vert one and the sticker slap are classes of their own)
     if (!ported_career::move_allowed(ported_career::Move::kWallplant)) {
         return false;
     }
@@ -287,8 +306,15 @@ bool SkaterPhysicsModule::wall_plant(bool late, bool check_only, bool walking)
     if (entity()->vel().y > 0.0F && (input_->pad_primary().button_wedge().held_down() != 0U) && !wall_above_hit()) {
         return false;
     }
-    // (not original: THAW 0x005DBB9E - no sticker slap on the bike)
-    if (!thaw_bmx::live_now(this)) {
+    // NOT ORIGINAL (round T1DIFFS2): the press tested last, an unused one marked used - kWallplantPressTestedLast
+    // (THUG.exe 0x00565B3A-0x00565B78). An air plant only (walking and late ones asked before).
+    if (!walking && !late && skater::career_physics::differs(skater::career_physics::EngineDifference::kWallplantPressTestedLast) &&
+        !wallplant_pressed(true)) {
+        return false;
+    }
+    // (not original: THAW 0x005DBB9E - no sticker slap on the bike; round T1DIFFS2 - nor in a ported career whose game
+    // had none, career_moves.h sticker_slap)
+    if (!thaw_bmx::live_now(this) && ported_career::move_allowed(ported_career::Move::kStickerSlap)) {
         static_cast<objects::TaggingControlComponent*>(tagging_component_)->slap_sticker(false, walking, late);
     }
     entity()->vel().y = 0.0F;
@@ -380,9 +406,13 @@ bool SkaterPhysicsModule::start_wall_ride()
     if (!(maths::X87(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_ride)) {
         return false;
     }
-    auto since_plant = static_cast<float>(static_cast<int>(get_since(static_cast<uint32_t>(wall_.plant_end))));
-    if (!(maths::X87(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_plant)) {
-        return false;
+    // (NOT ORIGINAL, round T1DIFFS2: not after a plant in a career whose game tested only the last ride -
+    // kWallrideRightAfterWallplant.)
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kWallrideRightAfterWallplant)) {
+        auto since_plant = static_cast<float>(static_cast<int>(get_since(static_cast<uint32_t>(wall_.plant_end))));
+        if (!(maths::X87(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_plant)) {
+            return false;
+        }
     }
     // (NOT ORIGINAL, round T3DIFFS1: no such refusal in a career whose game had none, kWallrideNoWallAboveTest.)
     if (entity()->vel().y > 0.0F &&

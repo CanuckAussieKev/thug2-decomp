@@ -428,13 +428,17 @@ int RiderTeeterMoves::invoke_method_by_name(uint32_t name, script::Struct* param
         params->read_hash_value(kButtonA, &button_a, 1);
         params->read_hash_value(kButtonB, &button_b, 1);
         params->read_hash_value(kTypeName, &type, 0);
-        // The same trick (a manual and a nose manual count as one) or a tap: carried on.
+        // The same trick (a manual and a nose manual count as one) or a tap: carried on. (NOT ORIGINAL, round
+        // T1DIFFS2: only the same type, no tap, in a career whose game's DoBalanceTrick tested only that -
+        // kBalanceSameTypeOnly, THUG.exe 0x0055C370.)
+        const bool same_type_only =
+            by_kind_only || skater::career_physics::differs(skater::career_physics::EngineDifference::kBalanceSameTypeOnly);
         if (trick_ == type ||
-            (!by_kind_only && ((trick_ == kManual && type == kNoseManual) || (trick_ == kNoseManual && type == kManual)))) {
+            (!same_type_only && ((trick_ == kManual && type == kNoseManual) || (trick_ == kNoseManual && type == kManual)))) {
             return 1;
         }
         int tap = 0;
-        if (!by_kind_only && params->fetch_int_value(kIsATap, &tap, 0)) {
+        if (!same_type_only && params->fetch_int_value(kIsATap, &tap, 0)) {
             return 1;
         }
         trick_ = type;

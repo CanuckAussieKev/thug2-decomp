@@ -22,7 +22,8 @@ class Struct;
 //   acid_drop      SkaterPhysicsModule::find_acid_drop (skating and walking)
 //   spine_transfer SkaterPhysicsModule::try_spine_transfer (the spine and hip transfers)
 //   skitch         SkaterPhysicsModule::try_start_skitch (holding on to a car)
-//   wallplant      SkaterPhysicsModule::wall_plant / vert_wallplant (the air and vert wallplants - the sticker slap)
+//   wallplant      SkaterPhysicsModule::wall_plant (the air wallplant, and walking's; round T1DIFFS2: the vert one
+//                  and the sticker slap split off - THUG1 had this one only)
 //   wallpush       SkaterPhysicsModule::wall_push_off
 //   natas_spin     SkaterPhysicsModule::start_grind's spin on a point rail (PointRailSpin)
 //   point_rail     SkaterPhysicsModule::can_grind_rail (a one-node rail)
@@ -43,6 +44,9 @@ class Struct;
 //                  facing back at the wall) - THPS3 had no transfer at all, THPS4's search (0x004B93A0) takes only a
 //                  face whose normal points against the wall's, and runs SkaterAwardTransfer only; refused, the search
 //                  passes hips over (spine_transfer refused too: no transfer)
+//   vert_wallplant SkaterPhysicsModule::vert_wallplant (round T1DIFFS2: the plant from vert air, with its sticker)
+//   sticker_slap   SkaterPhysicsModule::wall_plant's TaggingControl slap_sticker (round T1DIFFS2: the sticker an air or
+//                  walking plant leaves on the wall - refused, the plant itself is left)
 // Started by THUG2's skater scripts behind one of THUG2's own off switches - the entry's `switches`, global flag
 // constants, read as on while the career runs (flag_forced; RiderStoryProgress::get_global_flag), nothing saved:
 //   walking        FLAG_EXPERT_MODE_NO_WALKING (every way off the board: walking, caveman, ladders, hanging, tagging)
@@ -82,6 +86,8 @@ enum class Move : uint8_t {
     kSpineTransfer,
     kSkitch,
     kWallplant,
+    kVertWallplant,
+    kStickerSlap,
     kWallpush,
     kNatasSpin,
     kPointRail,
