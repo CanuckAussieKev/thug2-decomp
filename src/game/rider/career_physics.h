@@ -682,6 +682,12 @@ enum class EngineDifference : uint8_t {
     // by that hit; with nothing there: back to the frame's start, the velocity zero, on the ground, Land - THUG2
     // (0x00527080) feels uber_frig_current_height x 12 down, shades by a second feeler and turns the walker round.
     kWalkUberFrigStops,
+    // (round T1VERTOFF) The walker's air steering keeps the speed along the jump whenever it is faster than the push
+    // asks - with no push too (the target 0) - and eases the side to the push's side always (THUG.exe 0x00462CF0;
+    // get_begin 0x00467270 sets no unsteered flag): getting off in vert air keeps the ramp's speed and the boost.
+    // THUG2 (0x00526850) stops the speed along the jump at once with no push unless the jump was unsteered (begun
+    // off the ground outside vert air, +0x1958), whose side it zeroes. FootMovement::steer_jump_source.
+    kWalkAirSteerKeepsSpeed,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
