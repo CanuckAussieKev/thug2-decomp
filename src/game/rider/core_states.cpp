@@ -87,11 +87,14 @@ void SkaterPhysicsModule::step_coping_move()
     if ((bit_mark(this, PoseFlag::kCrouched) == 0U) && (input_->pad_primary().pos_x().held_down() != 0U)) {
         set_flag(this, PoseFlag::kCrouched, 1);
     }
-    // Off the lip (0x004FFB10): the rail's TriggerScript, twice.
+    // Off the lip (0x004FFB10): the rail's TriggerScript, twice (NOT ORIGINAL, round TWIN7PHYS: once in a career whose
+    // game ran it once - career_physics.h kRailJumpTriggersOnce).
     if (jump_released()) {
         set_flag(this, PoseFlag::kJumped, 1);
         trigger_rail_script(kLipOffEvents);
-        trigger_rail_script(kOffLipEvents);
+        if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kRailJumpTriggersOnce)) {
+            trigger_rail_script(kOffLipEvents);
+        }
     }
     auto* node = rail_.node;
     if (node && rail_.manager->node_array()) {
