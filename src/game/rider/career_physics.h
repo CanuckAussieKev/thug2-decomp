@@ -479,6 +479,17 @@ enum class EngineDifference : uint8_t {
     // one. A one-shot with dropoff=5 (Stompy's steps) is heard from the wave's range (the default 85 ft) there, from 5 ft
     // here. AudioMixer::set_object_sound_range_from_wave.
     kObjectSoundRangeFromWave,
+    // (round T1BRAKE) The balance (Balance::tick_frame) as THUG1.exe's 0x0050B9C0 works it. A push against the lean
+    // inside BalanceSafeButtonPeriod (1000 ms in THUG1's physics.qb) ramps in with the time since the balance began:
+    // elapsed / period as a float (0x0050BC10-0x0050BC30) - THUG2's (0x00579EC2) is an integer division, 0 there: no
+    // push at all for the first second. And its sums in THUG1's order and roundings: the lean's growth
+    // ((lean * gravity * instable) * frame * 60 + lean) + 60 * (frame * (instable * lean speed)), each part stored as a
+    // float (0x0050BB0F-0x0050BB7F; THUG2 groups it ((frame * instable * gravity * 60) + 1) * lean + ...); a push
+    // (acc * frame * 60) * ramp (0x0050BC34-0x0050BC62); the shake's rnd(50) / 100.0 (a double, 0x0050BD97 - THUG2's
+    // * 0.01F). A manual's first second - down held from the start of a manual, the meter pushed up - parted the twin
+    // session's balance at once (its OffMeterTop came at frame 195 in THUG1, never in ours: no ManualLand, so the
+    // skater stayed in the manual and never braked).
+    kBalanceRampedSafePush,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

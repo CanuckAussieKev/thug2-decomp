@@ -29,6 +29,7 @@
 #include "engine/file/disk_files.h"
 #include "engine/gfx/screen.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/input_component.h"
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
 #include "engine/script/cell.h"
@@ -41,6 +42,7 @@
 #include "engine/script/trace_hooks.h"
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
+#include "game/rider/balance_trick.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_state.h"
@@ -624,12 +626,17 @@ std::string physics_line()
     constexpr uint32_t kPush = 0x5F9B864D;         // Physics_Standing_Acceleration_Stat
     const bool crouched = core->state()->is_on(objects::PoseFlag::kCrouched) != 0U;
     return text::format(" speed_stat=%.2g kick_speed=%.1f push=%.1f auto_kick=%u no_kick=%u crouched=%d state=%d "
-                        "can_push=%d rolling=%.3g",
+                        "can_push=%d rolling=%.3g down=%u can_brake=%u braking=%u balance=%08x",
                         static_cast<double>(rider->fetch_tally(kStatsSpeed)),
                         static_cast<double>(rider->get_scaled_physics(kKickoffSpeed)),
                         static_cast<double>(rider->get_scaled_physics(kPush)), core->auto_kick(), core->no_kick(),
                         static_cast<int>(crouched), core->state()->cur_phase(), static_cast<int>(core->can_push_off()),
-                        static_cast<double>(core->rolling_friction()));
+                        static_cast<double>(core->rolling_friction()),
+                        // (round T1BRAKE) what decides braking: down held, CanBrakeOn / Off, the brake's flag, the
+                        // balance trick (0 = none: the brake test runs)
+                        core->input() != nullptr ? core->input()->pad_primary().btn_down().held_down() : 0U,
+                        core->can_brake(), core->braking(),
+                        core->balance() != nullptr ? core->balance()->trick() : 0U);
 }
 
 // The start gate (GameEntity::set_skater_gate): the skater's tick runs only in a pass that pace() let through as a sim
