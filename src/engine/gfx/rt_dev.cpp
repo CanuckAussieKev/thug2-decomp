@@ -39,6 +39,7 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"gi_cache", 1.0F, "the radiance cache (0: one bounce)"},
     {"gi_cache_ends", 1.0F, "paths end at trusted cache cells"},
     {"denoise_firefly", 1.0F, "our denoiser's firefly pass"},
+    {"denoise_under_rr", 0.0F, "denoiser=auto: ours in front of Ray Reconstruction too (the order before round RR1)"},
     {"ray_probe", 0.0F,
      "a test pass a layer, one ray a pixel toward its reservoir's light: 1 the surface and reservoir read and written "
      "(no ray), 2 + the light's point, 3 + a bare ray (opaque, the first hit ends it), 4 the blocking test (+ cut-outs), "

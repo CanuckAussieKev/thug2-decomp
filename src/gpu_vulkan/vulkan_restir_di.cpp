@@ -32,6 +32,7 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_debug_view.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_frames.h"
 #include "gpu_vulkan/vulkan_front_layer.h"
 #include "gpu_vulkan/vulkan_layer_tiles.h"
@@ -119,12 +120,14 @@ constexpr uint32_t kInitialCandidates = 8;
 constexpr uint32_t kSpatialNeighbours = 2;
 constexpr uint32_t kMostSpatial = 4;
 // (round U1 LAYERS) The temporal reuse's history: at most 2 x a frame's candidates (RTXDI's maxHistoryLength - its default
-// 20 - set to 2). With our denoiser's 64-frame history behind it, a reservoir kept for 20 frames (and shared with its
+// 20 - set to 2) - (round RR1) where our denoiser is behind the layer; 20 where it isn't (vulkan_restir_di.h
+// restir_di_history: the game's views by it; the check's passes keep this one).
+// With our denoiser's 64-frame history behind it, a reservoir kept for 20 frames (and shared with its
 // spatial neighbours) is an error correlated over 20 frames and a patch of pixels: the denoiser can't average it out and
 // shows it as patches drifting with the camera held. Measured (BA's net and floor, the camera held, native ours, 100
 // frames; 64 x 64 blocks' temporal std): the net 0.105 - 0.123 -> 0.048 (as layer 1 the old front layer's cap - 8 x its 2
 // candidates - gave 0.047), the opaque floor 0.148 - 0.239 -> 0.104 - 0.112. Unbiased either way (RIS's weights).
-constexpr uint32_t kHistoryCap = 2;
+constexpr uint32_t kHistoryCap = kRestirHistoryDenoised;
 constexpr float kSpatialRadius = 24.0F;
 constexpr float kNormalAgreement = 0.9F;
 constexpr float kPlaneShare = 0.02F;
@@ -3832,8 +3835,14 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     const uint32_t spatial = check ? (own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours)
                                    : dev::count(dev::Key::kDiSpatial, kSpatialNeighbours);
     const uint32_t seed = check ? own.overrides.seed : 0x2545F491U;
-    const uint32_t history_cap = check ? kHistoryCap : std::max(dev::count(dev::Key::kDiHistory, kHistoryCap), 1U);
-    block.params = {candidates, std::min(spatial, kMostSpatial), history_cap * candidates, seed};
+    // (round RR1) a layer's history by what cleans its light after this pass (restir_di_history) - each layer's below
+    const auto history_cap = [&state, check](std::size_t layer) {
+        return check ? kHistoryCap
+                     : std::max(dev::count(dev::Key::kDiHistory,
+                                           restir_di_history(denoiser_takes_view(state, static_cast<uint32_t>(layer)))),
+                                1U);
+    };
+    block.params = {candidates, std::min(spatial, kMostSpatial), history_cap(0) * candidates, seed};
     block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, 0.0F};
     block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, check ? 1.0F : 0.0F};
     // (round BAKEALB - ray cones: the raster's level bias and anisotropy, as vulkan_draws.cpp samples the game's textures)
@@ -4084,6 +4093,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)
         core::at(layer_block.params, 3) = seed ^ (k == 0 ? 0U : 0x4C415931U);
+        core::at(layer_block.params, 2) = history_cap(k) * candidates; // (round RR1)
         layer_block.tiles = {static_cast<uint32_t>(core::at(tiles, k).address & 0xFFFFFFFFULL),
                              static_cast<uint32_t>(core::at(tiles, k).address >> 32U), static_cast<uint32_t>(k), 0U};
         core::at(layer_block.prev_forward, 3) = k == 0 && motion_image != nullptr ? 1.0F : 0.0F;

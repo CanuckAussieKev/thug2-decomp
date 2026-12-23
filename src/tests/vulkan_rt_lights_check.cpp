@@ -5151,6 +5151,42 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                       "undenoised r %.4f, g %.4f, b %.4f (within 1 %% of each other)",
                                       ratio[0], ratio[1], ratio[2]));
         }
+        // (round RR1) The setting's three values where Ray Reconstruction denoises no view (no upscaler here): auto and
+        // ours run our denoiser on the opaque surfaces, rr doesn't; the front layer is ours under each (the rule:
+        // vulkan_denoise.h denoiser_takes_layer, with the backend's own state).
+        {
+            const vk::UpscaleSettings kept_upscale = vk::upscale_settings();
+            vk::set_denoise_mode(vk::DenoiseMode::kSettings);
+            constexpr int kFrames = 4;
+            std::array<uint64_t, 3> passes{};
+            std::array<bool, 3> zero{};
+            std::array<bool, 3> one{};
+            const std::array<vk::Denoiser, 3> settings{vk::Denoiser::kAuto, vk::Denoiser::kRr, vk::Denoiser::kOurs};
+            for (std::size_t s = 0; s < settings.size(); ++s) {
+                vk::UpscaleSettings upscale{};
+                upscale.ray_reconstruction = true; // (asked for - and not running: no upscaler)
+                upscale.denoiser = core::at(settings, s);
+                vk::set_upscale_settings(upscale);
+                const uint64_t before = vk::denoise_stats().passes;
+                for (int k = 0; ok && k < kFrames; ++k) {
+                    ok = draw_front(gpu, targets, meshes, denoise_points, false, frame++, nullptr, nullptr, nullptr);
+                }
+                core::at(passes, s) = vk::denoise_stats().passes - before;
+                vk::Backend& state = vk::backend();
+                const std::scoped_lock lock(state.mutex);
+                core::at(zero, s) = vk::denoiser_takes_view(state, 0);
+                core::at(one, s) = vk::denoiser_takes_view(state, 1);
+            }
+            vk::set_upscale_settings(kept_upscale);
+            vk::set_denoise_mode(vk::DenoiseMode::kOff);
+            tally->check(ok && passes[0] == kFrames && zero[0] && passes[1] == 0 && !zero[1] && passes[2] == kFrames && zero[2] &&
+                             one[0] && one[1] && one[2],
+                         text::format("  (round RR1) the denoiser setting where Ray Reconstruction denoises no view (asked "
+                                      "for, no upscaler): our passes in %d frames - auto %llu, rr %llu, ours %llu; the front "
+                                      "layer ours under each",
+                                      kFrames, static_cast<unsigned long long>(passes[0]),
+                                      static_cast<unsigned long long>(passes[1]), static_cast<unsigned long long>(passes[2])));
+        }
         // (round DENOISE2) The anti-lag: the lamp dimmed to a quarter, then brought back, the camera held - the frames the
         // denoised picture's mean takes to come within 10 % of the new light (the undenoised light's mean over 16 frames
         // at that level) and to stay there. A light that changes is followed in a few frames, not the slow history's 64.

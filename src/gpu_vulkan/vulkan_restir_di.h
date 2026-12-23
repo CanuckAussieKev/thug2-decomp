@@ -87,6 +87,21 @@ struct RestirOverrides {
 };
 // (kept as they are: the reservoirs carry on - the lamps may move between frames; forget_restir_history drops them)
 void set_restir_overrides(const RestirOverrides& overrides);
+// (round RR1) The temporal reuse's history at most, in frames of candidates, by what cleans the layer's light after it. A
+// reservoir's history and the denoiser's are the same average taken twice: where our own denoiser is behind the layer
+// (its 64 frames) the reservoirs keep 2 (round U1 LAYERS: a sample kept 20 frames and shared with its neighbours is an
+// error our denoiser shows as drifting patches); where it isn't - Ray Reconstruction alone, or nothing - they keep
+// RTXDI's 20 (its maxHistoryLength default, the configuration RTXDI and RTXPT give a denoiser of DLSS-RR's kind, with
+// the permutation sampling and the boiling filter of round PT4d). Measured (Barcelona's harbour at night, the camera
+// panning, 1920 x 1080 DLAA + RR, the lamps input's mean over a 384 x 288 patch of pavement from frame to frame): 2
+// frames +-15 %, 20 frames +-0.7 % (ours behind 2 frames: +-0.3 %); the picture's broad change a frame there 1.24 of 255
+// with 2, 0.26 with 20, 0.23 with ours in front.
+inline constexpr uint32_t kRestirHistoryDenoised = 2;
+inline constexpr uint32_t kRestirHistoryAlone = 20;
+[[nodiscard]] constexpr uint32_t restir_di_history(bool our_denoiser_behind)
+{
+    return our_denoiser_behind ? kRestirHistoryDenoised : kRestirHistoryAlone;
+}
 void forget_restir_history();
 // (round STILL) The same with the backend's lock held (restart_temporal_state_locked).
 void forget_restir_history_locked();

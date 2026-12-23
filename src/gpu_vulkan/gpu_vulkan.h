@@ -292,11 +292,15 @@ enum class UpscaleQuality : uint8_t {
     kPerformance, // 50%
     kUltra,       // ultra performance: 33%
 };
-// NOT ORIGINAL - (round DENOISE) [Graphics] denoiser: what cleans up the path tracer's light (vulkan_denoise.h). kAuto:
-// our own denoiser, and DLSS Ray Reconstruction after it where it runs (round DENOISE2: ReSTIR's error is correlated
-// over more frames than Ray Reconstruction's history - alone it kept it as moving blotches); kRr: only Ray
-// Reconstruction (without it the light goes undenoised); kOurs: ours always - Ray Reconstruction isn't made (DLSS Super
-// Resolution alone).
+// NOT ORIGINAL - (round DENOISE) [Graphics] denoiser: what cleans up the path tracer's light (vulkan_denoise.h; the
+// rule is its denoiser_takes_layer). kAuto: (round RR1) DLSS Ray Reconstruction where it denoises the view - ReSTIR's
+// light goes to it as ReSTIR wrote it, ours doesn't run in front of it - and our own denoiser wherever it doesn't (the
+// upscaler off, FSR, DLSS without Ray Reconstruction, Ray Reconstruction not there / not started / failed, a view it
+// isn't given: a split view, a picture); kRr: only Ray Reconstruction (without it the light goes undenoised); kOurs:
+// ours always - Ray Reconstruction isn't made (DLSS Super Resolution alone). The front layer's light is ours under
+// each. (Rounds DENOISE2 - REMASTER4 ran ours and then Ray Reconstruction under auto, for Ray Reconstruction's slow
+// blotches in a still; what was measured when that was taken back is in vulkan_denoise.h, and ReSTIR DI's history
+// follows who denoises the layer - vulkan_restir_di.h restir_di_history.)
 enum class Denoiser : uint8_t { kAuto, kRr, kOurs };
 struct UpscaleSettings {
     Upscaler upscaler = Upscaler::kOff;

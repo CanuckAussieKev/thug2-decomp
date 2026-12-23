@@ -61,7 +61,7 @@ them (R8, R9's tail) are on no denoiser - the user's GLASS shots.
 | A. The original renderer, ray-traced passes over the colour | ray tracing off; or a level without relit data, cel shading, MSAA, no TLAS (`vulkan_surface_light.cpp` `view_can_be_lit`) | vertex-baked light; shadows / AO / lamps / reflections multiply and add over finished colours (each pass's `surface_inputs(state) == nullptr` branch: `vulkan_rt_shadows.cpp`, `vulkan_rt_lights.cpp`, `vulkan_rt_effects.cpp`, `vulkan_rt_reflections.cpp`) |
 | B. Per-surface "passes" tier | `indirect_light=passes`, `direct_light=passes` (any mix of the two: 4 combinations) | lamps pass instead of DI (`vulkan_restir_di.cpp` `wanted`), AO + the light store's environment instead of GI (`restir_gi_chosen`), reflections pass for all specular, **no front layer** (`front_on = can && restir_gi_chosen` - glass, water and particles keep the vertex bake) |
 | D. Old one-bounce `rt_gi` | `rt_gi=1` | only in views with no light field (check programs) - effectively dead (`vulkan_rt_effects.cpp` `record_effect`) |
-| Denoiser modes | `denoiser=auto/rr/ours` x upscaler off / FSR / DLSS SR / DLSS + RR | ours only; ours then RR; RR only; **none** (`rr` without RR: raw ReSTIR) |
+| Denoiser modes | `denoiser=auto/rr/ours` x upscaler off / FSR / DLSS SR / DLSS + RR | ours only; RR only (`auto` and `rr` where RR denoises the view - round RR1; before it `auto` ran ours, then RR); **none** (`rr` without RR: raw ReSTIR) |
 | Transparency routing | RR active or not (`vulkan_surface_light.cpp` `transparency()`, `layered`) | see-through draws in RR's transparency layer, or blended into the colour |
 
 ### 1.3 Branch points (where the kinds diverge)

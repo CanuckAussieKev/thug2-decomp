@@ -4374,9 +4374,10 @@ puts the albedo and E back, so the textures stay sharp.
   stamped with the frame (a row of another frame is no guide). Moving surfaces are reprojected as standing (a moved one
   fails the tests and starts afresh - ReSTIR's own temporal reuse does the same); the motion vectors are drawn after this
   point (the shading's draws) and don't exist without an upscaler.
-- **The setting**: `auto` - Ray Reconstruction where it runs, ours elsewhere; `rr` - Ray Reconstruction only (without it
-  nothing: the light as ReSTIR wrote it); `ours` - ours always, and with DLSS Super Resolution alone (Ray Reconstruction
-  isn't made). Shown in the screenshot sidecar (`running denoiser`). A change while playing is a display reset: the
+- **The setting**: `auto` - Ray Reconstruction where it runs, ours elsewhere (round RR1, below: again so - the two in a
+  row of "Ours in front of Ray Reconstruction" further down are an experiment's switch now); `rr` - Ray Reconstruction
+  only (without it nothing: the light as ReSTIR wrote it); `ours` - ours always, and with DLSS Super Resolution alone
+  (Ray Reconstruction isn't made). Shown in the screenshot sidecar (`running denoiser`). A change while playing is a display reset: the
   renderer as a fresh start (restart_temporal_state_locked forgets the denoiser's histories too).
 - **The checks**: thug2_vulkan_rt_lights_check keeps the inputs raw for its light measurements (`set_denoise_mode`) and
   has a case of its own - ReSTIR DI + GI on a lamp-lit floor and wall, the camera held: each pixel's deviation over
@@ -4573,7 +4574,8 @@ blocks, p99 over 110 frames): Ray Reconstruction alone - the net 1.61 / 0.94, th
 round, an error correlated over frames and patches that Ray Reconstruction's own history (shorter: it is made to follow
 change) keeps as moving picture. Tried at its source and measured, none changing the floor: the radiance cache's history
 16 -> 64 frames (2.61), its samples 64 -> 256 (2.32), ReSTIR GI's M cap 20 -> 8 (2.69). Our temporal stage before Ray
-Reconstruction did: **denoiser=auto now runs ours, then Ray Reconstruction where it runs** (`rr`: Ray Reconstruction
+Reconstruction did: **denoiser=auto now runs ours, then Ray Reconstruction where it runs** (taken back in round RR1 -
+"Ray Reconstruction alone where it denoises the view" below, with this spot measured again) (`rr`: Ray Reconstruction
 alone, as before; `ours`: ours with Super Resolution alone): the floor 3.57 / 2.61 -> 1.34 / 1.10 (ours natively 1.15 /
 1.02); Training's `trn` under RR, per pixel 0.33 -> 0.16, 64 x 64 blocks 0.15 -> 0.07; the floor's sharpness the same
 (2.75 -> 2.82, the round STILL metric below); Ray Reconstruction then has the textures, the edges and the upscale to do -
@@ -4816,7 +4818,7 @@ history's surface against it. Layer 0 only (the motion is layer 0's surfaces').
 
 **Ray Reconstruction** (round RRLAYER, unmerged, taken in first - its commit): layer 1's surfaces other than particles
 are drawn in the colour RR resolves with their material over the guides; particles and added light stay in RR's
-transparency layer. `auto` runs ours on both layers, then RR.
+transparency layer. `auto` runs ours on both layers, then RR (round RR1: on the front layer alone).
 
 #### Measured (night, the camera held, the world frozen; 1920 x 1080 output, native = upscaler off + ours, RR = DLSS
 Quality + RR (1280 x 720 drawn, denoiser auto); 110-frame series, 10 skipped; speck_count.ts - per-pixel temporal std
@@ -8573,3 +8575,70 @@ ini that went from Classic, whose Image group sets `msaa=2`, to Enhanced kept it
   another game): the fallback tier 17.8 - 27.7 ms on the device (one-bounce GI 6 - 9 ms, occlusion 4 - 5, sun shadows
   4.5 - 9); lit per surface at full size (DLAA + Ray Reconstruction) 26 - 43 ms, with DLSS Quality 15.3 ms at the
   parking structure.
+
+### Ray Reconstruction alone where it denoises the view (round RR1)
+
+`denoiser=auto` ran our ReLAX denoiser on the opaque layer and then DLSS Ray Reconstruction (round DENOISE2 - "two
+denoisers in a row"). Round RETHINK0 measured ours in front of Ray Reconstruction at 4.3 ms of a 51.6 ms frame (Slam
+City Jam's hall, 2560 x 1440 DLAA + RR) and the picture without it as close at seven spots, one doubt aside - Barcelona's
+harbour at night while the camera moves. This round takes it out and settles the doubt at its cause.
+
+- **One decision, the view's** (`vulkan_upscale.h ray_reconstruction_active`): made when the upscaler begins a view
+  and held until the next view begins - true only for the view the upscaler takes (render_pc says which:
+  `rt::ViewDrawn::scaled`, the frame's one viewport), its provider DLSS-RR, made and not failed. Our denoiser's rule
+  reads it (`vulkan_denoise.h denoiser_takes_layer`): the front layer always; the opaque layer with `ours` always, with
+  `rr` never, with `auto` where Ray Reconstruction does not denoise the view. So `auto` is ours with the upscaler off,
+  with FSR, with DLSS Super Resolution alone, while Ray Reconstruction is not there (not on the device, still starting,
+  failed), for the provider's first view after a change, and for a view the upscaler does not take - split-screen, the
+  editor's split views, a picture's view (before, such views at full size were all handed to the one provider, and
+  below it never upscaled while the passes still left their light to Ray Reconstruction). The passes tier's own
+  denoisers, the guides, the transparency layer and ReSTIR DI's emitter splat read the same decision.
+- **Our denoiser's motion vectors** are begun wherever it takes the view and nobody else began them (a listener after
+  the upscaler's, `ViewOrder::kDenoiseMotion`) - they followed the setting ("upscaler off") before. A view whose motion
+  was not begun in the frame before has no camera and no worlds before (`vulkan_motion.cpp`): the last ones kept,
+  however old, were read as the frame before's.
+- **ReSTIR DI's history follows who denoises** (`vulkan_restir_di.h restir_di_history`). Round U1 LAYERS cut the
+  reservoirs' history from RTXDI's 20 frames to 2 because our denoiser's 64 frames were behind them. With Ray
+  Reconstruction alone behind them that left almost a fresh 8-candidate draw a frame: the lamps input's mean over a
+  384 x 288 patch of the harbour's pavement (110 000 pixels) moved +-15 % from frame to frame while the camera panned
+  (ours in front: +-0.3 %; no radiance cache: +-12.5 %; no reuse at all: +-28 %; **20 frames: +-0.7 %**), and Ray
+  Reconstruction, whose own history is short in motion, showed it: the picture's 16 x 16 tiles changed 1.2 - 2.0 of 255
+  a frame there against 0.23 - 0.38 with ours in front. The long temporal average is taken once: a layer whose light
+  goes on to our denoiser keeps 2 frames, a layer with none of ours behind it keeps 20 - RTXDI's and RTXPT's
+  configuration for a denoiser of DLSS-RR's kind, with round PT4d's permutation sampling and boiling filter. Per layer
+  (the front layer is ours: 2). After it the pavement changes 0.26 of 255 a frame.
+- **Cost** (the device's own time for all passes; the baseline repeated in the same session, `rt dev denoise_under_rr 1`
+  - the order before this round; no session drew 2560 x 1440, the game's memory at that size is over the round's cap):
+  Slam City Jam's hall, noon, 2240 x 1260 DLAA + RR 39.6 -> 35.9 ms (-3.7; `rr` 36.0, ours with Ray Reconstruction off
+  34.9, FSR 34.7); Training 25.6 -> 22.5 (-3.1); Barcelona at night, 2048 x 1152, 41.6 -> 38.5 (-3.1). The passes taken
+  out: the denoiser's pre-pass and temporal accumulation 1.8 and its a-trous filter 1.5 at the hall. Those three
+  were taken before the history rule went in; with it, the hall at 2048 x 1152: 33.3 -> 30.2 ms (-3.0) - the rule
+  costs nothing measurable (ReSTIR DI's candidates and temporal reuse 1.24 and 1.23 ms).
+- **The picture** (1920 x 1080 DLAA + RR, the world frozen; 8 stills and 6 replays of a 20-frame pan a place against
+  512-sample references - tools/game/variant_error.ts; light = the frame's mean over the reference's, old -> new):
+  Barcelona's harbour at night 0.934 -> 0.944, Slam City Jam's corridor 0.910 -> 0.916, lobby 0.845 -> 0.842, stands
+  0.790 -> 0.795, Training 0.925 -> 0.944, Boston 0.897 -> 0.900, New Orleans at night 0.812 -> 0.860, the Foundry
+  (a THPS3 port) 0.605 -> 0.748. The worst tiles flicker and move less than with ours in front (99th percentile of a
+  16 x 16 tile's deviation over the stills: 8.4 -> 5.2 of 255 at the harbour, 3.0 -> 0.5 at New Orleans); the median
+  tile's moving noise is 1.2 - 2 x higher, under one display step everywhere. Two changes of the picture:
+  - the Foundry is a quarter brighter - our denoiser took 16 % of the light there (its firefly pass 11 points of it),
+    Ray Reconstruction alone does not, the longer history adds 5 %; no part of the frame goes over the reference;
+  - **open:** a blended surface that writes depth (round SKIN's stochastic coverage) over a much darker one - Slam
+    City Jam's lobby floor, blended at nine tenths over the level's mirrored room under it - shows its coverage's
+    dither while the camera moves (a 384 x 288 crop's frame-to-frame change 0.09 -> 0.18 of 255). Ray Reconstruction
+    is handed a coin toss between two surfaces a pixel there; with ours in front the floor's light was smooth and it
+    blended the tenth away. The way out is the transparency layer for such surfaces while Ray Reconstruction denoises
+    the view - not done.
+- **Round DENOISE2's spot again** (Barcelona's scaffold net at night, the camera held - where Ray Reconstruction alone
+  boiled in slow blotches and ours was put in front of it): 14 frames over 112, each 64 x 64 block's deviation over
+  its mean - ours in front 1.3 - 1.4 % at the median and 7.7 - 8.5 % at the 99th percentile, Ray Reconstruction alone
+  2.0 - 2.4 % and 5.4 - 8.5 % (history 20), 2.2 % and 6.2 % (history 2). The median block moves half as much again
+  as with ours in front, whatever the history; the worst blocks no more. Not seen in the frames side by side.
+- **Our denoiser was not what loses light with Ray Reconstruction off** (the lobby, 0.80 of the frame's light): with
+  ours in front of Ray Reconstruction the light is all there (1.003). The fifth is a few hundred pixels - the hall's
+  lamp fixtures seen directly, drawn larger and brighter while Ray Reconstruction runs.
+- **Checks**: `thug2_vulkan_upscale_check` - the rule's table, and the decision read inside views (DLSS + RR: the
+  provider's first view ours, the views after Ray Reconstruction's, a view drawn whole while the scale is asked ours and
+  not upscaled, `rr`, `ours`, `ray_reconstruction=0`, FSR, off); `thug2_vulkan_rt_lights_check` - `auto` / `rr` / `ours`
+  with the upscaler off: our denoiser's passes 4 / 0 / 4 of 4 frames.
+- `rt dev denoise_under_rr 1` (engine/gfx/rt_dev.h): ours in front of Ray Reconstruction again, for A/B sessions.

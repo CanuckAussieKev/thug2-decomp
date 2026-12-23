@@ -496,6 +496,10 @@ struct ViewDrawn {
     // pixels of `rect` (x right, y down; 0 when not jittered) - camera.projection includes it (the depth matches).
     std::array<uint32_t, 4> output_rect{};
     std::array<float, 2> jitter{};
+    // (round RR1) render_pc drew this view as the scale asked (set_view_scale: the frame's one viewport - no split view,
+    // no picture): the one view an upscaler takes. False: drawn whole and unjittered - no upscaler's view, and so not
+    // Ray Reconstruction's (the light's own denoiser cleans it: gpu_vulkan/vulkan_denoise.h).
+    bool scaled = false;
     // (added by the camera effects - the Vulkan Gpu's vulkan_camera_fx.h) `menu`: the game is paused under a menu, is in
     // the front end, or the level editor owns it - the depth of field and the motion blur stay off. `game_blur`: the
     // game's own screen blur (SetScreenBlur, with DisableBlur=0) is on - the motion blur stands aside. `level`: the
@@ -586,6 +590,8 @@ inline constexpr int kFrontLayer = 391;     // (round FL - gpu_vulkan/vulkan_fro
                                             // mirror and what is behind (after ReSTIR GI's light list), before the shading
 inline constexpr int kDenoise = 380;      // (round DENOISE - gpu_vulkan/vulkan_denoise.h) the light inputs denoised where
                                           // Ray Reconstruction doesn't: after ReSTIR GI, before the decals and the shading
+inline constexpr int kDenoiseMotion = 951; // (round RR1) ... its view's motion begun where the upscaler didn't take the
+                                           // view: view_begins, right after the upscaler's (kUpscale) has decided
 inline constexpr int kLights = 350;       // (added by the night lighting) the lamps' light: after the bounce, before the
                                           // reflections (opaque_drawn) - gpu_vulkan/vulkan_rt_lights.h
 } // namespace ViewOrder

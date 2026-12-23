@@ -806,6 +806,7 @@ struct DenoiseState {
     DenoiseMode mode = DenoiseMode::kSettings;
     std::array<DenoiseLayer, 2> layers{};
     bool began_motion = false; // (round DENOISE2) this view's motion begun by the listener (no upscaler took it)
+    uint8_t choice = 0;        // (round RR1) what the log last said cleans the opaque surfaces' light: 1 ours, 2 RR
     uint64_t passes = 0;
     uint64_t last_frame = 0;
     uint32_t width = 0;
@@ -943,14 +944,12 @@ bool ensure_image(Backend& state, Image* image, VkFormat format, const Extent& e
     return true;
 }
 
-// Whether this frame's views are ours to denoise: ray tracing on, the setting (rr: Ray Reconstruction alone). (Round DENOISE2)
-// Under Ray Reconstruction too (auto): ReSTIR keeps a sample in a pixel's reservoirs up to 20 frames and hands it to
-// its neighbours - an error correlated over frames and patches, longer than Ray Reconstruction's own history takes in: it
-// kept it as low-frequency blotches that move (Barcelona's floor at night, a still camera: 16 x 16 blocks' temporal
-// deviation p99 2.6 luma against ours' 1.0). Our temporal stage (64 frames with the anti-lag) averages it out first.
-// (Round U1 LAYERS) Layer 1 - the front layer - always (the setting's rr aside): Ray Reconstruction is given it in the
-// colour with its material over the guides, but its light reaches RR as one frame's ReSTIR samples otherwise - before, the
-// front layer had its own history and filter whatever the setting (round U6 removes `rr` without ours).
+// Whether this view's `layer` is ours to denoise: ray tracing on, and the rule (vulkan_denoise.h denoiser_takes_layer)
+// on the setting and on whether Ray Reconstruction denoises this view (vulkan_upscale.h ray_reconstruction_active - the
+// one decision, made as the view begins). (Round DENOISE2 ran ours under Ray Reconstruction too: ReSTIR then kept a
+// sample in a pixel's reservoirs up to 20 frames - an error correlated over frames and patches that Ray Reconstruction
+// kept as moving blotches. Round U1 LAYERS cut that history to 2 frames of candidates; round RETHINK0 measured Ray
+// Reconstruction on ReSTIR's output as it is now, and round RR1 took ours out from in front of it.)
 bool wanted(Backend& state, uint32_t layer)
 {
     const DenoiseState& own = denoise_state();
@@ -960,7 +959,8 @@ bool wanted(Backend& state, uint32_t layer)
     if (own.mode != DenoiseMode::kSettings) {
         return own.mode == DenoiseMode::kOn;
     }
-    return layer == 1 || upscale_settings_locked().denoiser != Denoiser::kRr;
+    return denoiser_takes_layer(upscale_settings_locked().denoiser, ray_reconstruction_active(), layer,
+                                rt::dev::on(rt::dev::Key::kDenoiseUnderRr));
 }
 
 Image* colour_image_of(Surface* surface)
@@ -980,14 +980,17 @@ Image* colour_image_of(Surface* surface)
     return nullptr;
 }
 
-// (round DENOISE2) The view's motion begun where no upscaler begins it (it does at its own view_begins, after this one):
-// every draw of the view writes it from its depth prepass on (vulkan_motion.h), so a moving object - the skater - has
-// its history found where it was (NVIDIA ReLAX / every 2026 temporal denoiser takes the motion vectors before it runs).
+// (round DENOISE2) The view's motion begun where no upscaler began it: every draw of the view writes it from its depth
+// prepass on (vulkan_motion.h), so a moving object - the skater - has its history found where it was (NVIDIA ReLAX /
+// every 2026 temporal denoiser takes the motion vectors before it runs). (Round RR1) Asked right after the upscaler's
+// view_begins (ViewOrder::kDenoiseMotion), by what it did with THIS view - not by the setting: a view the upscaler is
+// set for and doesn't take (a split view, a picture, a multisampled target, a provider that failed) has its motion
+// begun here too. Before, the setting alone decided, and such a view's moving objects had no motion for our denoiser.
 void begin_denoise_motion(Backend& state, const rt::ViewDrawn& view)
 {
     DenoiseState& own = denoise_state();
     own.began_motion = false;
-    if (state.motion.active || !wanted(state, 0) || upscale_settings_locked().upscaler != Upscaler::kOff) {
+    if (state.motion.active || !wanted(state, 0)) {
         return;
     }
     const Image* const colour = colour_image_of(core::at(state.targets, 0));
@@ -999,9 +1002,11 @@ void begin_denoise_motion(Backend& state, const rt::ViewDrawn& view)
     own.began_motion = begin_motion(state, view, *colour, output);
 }
 
-class DenoiseListener final : public rt::ViewListener {
+// (round RR1) The view's motion for our denoiser, once the upscaler has said whether the view is its own.
+class DenoiseMotionListener final : public rt::ViewListener {
 public:
-    [[nodiscard]] int order() const override { return rt::ViewOrder::kDenoise; }
+    [[nodiscard]] int order() const override { return rt::ViewOrder::kDenoiseMotion; }
+    void opaque_drawn(const rt::ViewDrawn& /*view*/) override {}
     void view_begins(const rt::ViewDrawn& view) override
     {
         Backend& state = backend();
@@ -1010,6 +1015,17 @@ public:
             begin_denoise_motion(state, view);
         }
     }
+};
+
+DenoiseMotionListener& motion_listener()
+{
+    static DenoiseMotionListener instance;
+    return instance;
+}
+
+class DenoiseListener final : public rt::ViewListener {
+public:
+    [[nodiscard]] int order() const override { return rt::ViewOrder::kDenoise; }
     void world_drawn(const rt::ViewDrawn& /*view*/) override
     {
         Backend& state = backend();
@@ -1054,9 +1070,17 @@ std::string_view denoise_history_glsl()
     return text;
 }
 
-void install_denoiser() { rt::add_view_listener(&listener()); }
+void install_denoiser()
+{
+    rt::add_view_listener(&listener());
+    rt::add_view_listener(&motion_listener());
+}
 
-void uninstall_denoiser() { rt::remove_view_listener(&listener()); }
+void uninstall_denoiser()
+{
+    rt::remove_view_listener(&listener());
+    rt::remove_view_listener(&motion_listener());
+}
 
 void release_denoiser(Backend& state)
 {
@@ -1397,6 +1421,16 @@ bool record_denoise_pass(Backend& state, const rt::ViewDrawn& view)
     } else {
         core::at(own.layers, 1).before = false;
     }
+    // (round RR1) the log's line whenever the opaque surfaces' denoiser changes (a setting, the upscaler starting or
+    // failing, a view Ray Reconstruction isn't given)
+    if (const uint8_t choice = wanted(state, 0) ? 1 : ray_reconstruction_active() ? 2 : 0; choice != 0 && choice != own.choice) {
+        own.choice = choice;
+        if (choice == 1) {
+            get_log("denoiser: the view's light is cleaned by our own denoiser (Ray Reconstruction doesn't denoise this view)");
+        } else {
+            get_log("denoiser: the view's light goes to Ray Reconstruction as ReSTIR wrote it (ours on the front layer alone)");
+        }
+    }
     // (the counts and the sidecar's name are layer 0's: which denoiser the view's surfaces have)
     if (!zero) {
         return false;
@@ -1445,10 +1479,13 @@ const char* running_denoiser_name()
     // (a pass within the last few frames: the views are ours)
     constexpr uint64_t kRecent = 8;
     const bool ours = own.passes > 0 && own.last_frame + kRecent >= state.frames.serial();
-    if (ray_reconstruction_active()) {
+    // (round RR1: asked between views - what ran in the last frames, not the view's decision)
+    if (ray_reconstruction_recent(state)) {
         return ours ? "ours (ReLAX), then DLSS Ray Reconstruction" : "DLSS Ray Reconstruction";
     }
     return ours ? "ours (ReLAX)" : "none";
 }
+
+bool denoiser_takes_view(Backend& state, uint32_t layer) { return wanted(state, layer); }
 
 } // namespace render::vulkan

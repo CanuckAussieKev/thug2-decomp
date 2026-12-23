@@ -1105,7 +1105,8 @@ std::vector<Decl> declarations()
             .need(ray_tracing())
             .live(O::kDisplay),
         // (round DENOISE - gpu_vulkan/vulkan_denoise.h) what cleans up the path tracer's light: auto - Ray Reconstruction
-        // where it runs, the built-in denoiser elsewhere; rr - Ray Reconstruction only; ours - the built-in one always
+        // where it denoises the view (round RR1: alone - the built-in one doesn't run in front of it), the built-in
+        // denoiser elsewhere; rr - Ray Reconstruction only; ours - the built-in one always
         gfx("denoiser", K::kChoice, "auto")
             .tab(G::kUpscaling, t::kOptDenoiser, t::kOptDenoiserHelp)
             .pick({c("auto", t::kAuto), c("rr", t::kOptDenoiserRr), c("ours", t::kOptDenoiserOurs)})

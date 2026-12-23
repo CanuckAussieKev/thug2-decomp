@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { kSpots } from "./motion_error.ts";
 import {
+    against,
     kTile,
     meanPicture,
     percentile,
     planCommands,
     spread,
+    trimmable,
     type Variant,
     variantCommands,
 } from "./variant_error.ts";
@@ -75,6 +77,26 @@ test("spread: pictures that differ a pixel at a time against tiles that differ w
     const fine = spread(width, height, [board(0), board(1)]);
     assert.ok(fine.pixel50 > 30 && fine.tile99 < 1e-3);
     assert.deepEqual(spread(width, height, [flat(0, 0)]), { pixel50: 0, pixel99: 0, tile50: 0, tile99: 0 });
+});
+
+test("against the first variant: the light's ratio and how far the tiles are apart", () => {
+    const first = [10, 20, 30, 40];
+    assert.deepEqual(against(first, first), { ratio: 1, tile50: 0, tile99: 0 });
+    // (one tile 8 brighter: the light up by 8 of 100, the worst tile 8 apart, the median tile none)
+    const one = against([10, 20, 30, 48], first);
+    assert.ok(Math.abs(one.ratio - 1.08) < 1e-9);
+    assert.equal(one.tile99, 8);
+    assert.equal(one.tile50, 0);
+    assert.equal(against([1, 2], [0, 0]).ratio, 0);
+});
+
+test("trim: a finished later replay keeps its middle frame alone; the first replay and an unfinished one keep all", () => {
+    const frames = [26, 27, 28, 29, 30, 31, 32, 33];
+    assert.deepEqual(trimmable(1, frames, 30), [1, 2, 3, 4, 6, 7, 8]);
+    assert.deepEqual(trimmable(0, frames, 30), []);
+    assert.deepEqual(trimmable(2, frames.slice(0, 5), 30), []);
+    // (a replay that missed the middle: left for the analysis to report)
+    assert.deepEqual(trimmable(1, frames, 40), []);
 });
 
 test("percentile and the mean picture", () => {

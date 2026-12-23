@@ -20,8 +20,17 @@
 //         tiles' means (light that comes and goes over an area: boiling);
 //       moving: the pan's middle frame of each replay against the reference there (the replays' mean: the bias in
 //         motion; one replay: the error seen), and the replays' deviation from each other per tile (noise in motion).
+//       (round RR1) against the first variant: each variant's metered exposure over the first's (the frames'
+//         pre-exposure - what the camera's meter made of the variant's frame), and its picture against the first's - the
+//         stills' mean and the replays' mean, light ratio and the tiles' difference (what changed in the picture itself,
+//         whatever the reference says).
 //     --sheets: PNG sheets of 1:1 crops (reference and variants side by side: a still frame, the stills' mean, the
 //     difference of two frames in a row x 8, the pan's middle frame, the difference of two replays' middle frames x 8). --delete: the session's EXR frames removed after.
+//   node tools/game/variant_error.ts trim <Screenshots folder> <spot> --variants <file.json> [--samples ...]
+//     (round RR1) while a session runs, the frames the analysis never reads removed: of each replay after the first, all
+//     but the pan's middle frame (the first replay's are the sequence sheet's). A frame is 12 bytes a pixel - a session
+//     of two variants and six replays 3 GB at 1920 x 1080 untrimmed, 1 GB trimmed. Run it every few seconds; a replay
+//     still being written is left alone.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
@@ -49,7 +58,8 @@ const USAGE =
     "usage: variant_error.ts plan <spot> --variants <file.json> [--tod noon] [--ref-samples 256] [--replays 3] [--stills 12]\n" +
     "                        [--samples <light samples.json>] [--out commands.txt]\n" +
     "       variant_error.ts analyse <Screenshots folder> <spot> --variants <file.json> [--samples <json>] [--json out.json]\n" +
-    "                        [--sheets <folder>] [--crop x,y]... [--delete]";
+    "                        [--sheets <folder>] [--crop x,y]... [--delete]\n" +
+    "       variant_error.ts trim <Screenshots folder> <spot> --variants <file.json> [--samples <json>]";
 
 export interface Variant {
     name: string;
@@ -243,8 +253,25 @@ function loadSeries(folder: string, hold: Hold | undefined): Loaded | undefined 
     return out.pictures.length ? out : undefined;
 }
 
+// (round RR1) A variant's picture against the first variant's: its light over the first's, and how far the kTile x kTile
+// tiles' means are apart (x 255: the median tile and the 99th percentile).
+export interface Against {
+    ratio: number;
+    tile50: number;
+    tile99: number;
+}
+export function against(tiles: number[], first: number[]): Against {
+    const sum = (list: number[]): number => list.reduce((s, v) => s + v, 0);
+    const apart = tiles.map((v, k) => Math.abs(v - first[k]!));
+    const base = sum(first);
+    return { ratio: base > 0 ? sum(tiles) / base : 0, tile50: percentile(apart, 0.5), tile99: percentile(apart, 0.99) };
+}
+
 export interface VariantRow {
     variant: string;
+    exposure?: number; // (round RR1) its stills' median pre-exposure over the first variant's
+    stillAgainst?: Against;
+    movingAgainst?: Against;
     still?: {
         frames: number;
         ratio: number;
@@ -321,6 +348,8 @@ function analyse(
     // the whole frame a tile a pixel: where a variant differs (its replays from each other, its mean from the reference)
     const maps = new Map<string, { variant: string; tiles: number[]; signed: boolean }[]>();
     let referenceTiles: number[] | undefined;
+    let firstStill: number[] | undefined; // (round RR1) the first variant's tiles: its stills' mean, its replays' mean
+    let firstMoving: number[] | undefined;
     const mapped = (kind: string, variant: string, tiles: number[], signed = false): void => {
         maps.set(kind, [...(maps.get(kind) ?? []), { variant, tiles, signed }]);
     };
@@ -390,6 +419,9 @@ function analyse(
             );
             const ofReference = referenceTiles;
             const ofVariant = tileMeans(mean.width, mean.height, lumaOf(meanShown));
+            row.exposure = percentile(still.exposures, 0.5) / exposure;
+            firstStill ??= ofVariant;
+            row.stillAgainst = against(ofVariant, firstStill);
             mapped(
                 "bias",
                 variant.name,
@@ -438,6 +470,9 @@ function analyse(
                 noise: spread(mean.width, mean.height, shown.map(lumaOf), noiseTiles),
             };
             mapped("noise", variant.name, noiseTiles);
+            const ofVariant = tileMeans(mean.width, mean.height, lumaOf(display(mean, exposure)));
+            firstMoving ??= ofVariant;
+            row.movingAgainst = against(ofVariant, firstMoving);
             shownOf.get("mid")!.push(cut(shown[0]!));
             shownOf.get("replays")!.push(cut(difference(shown[0]!, shown[1] ?? shown[0]!)));
         }
@@ -464,6 +499,19 @@ function analyse(
         print(
             `  ${row.variant.padEnd(12)} ${String(m.replays).padStart(4)}   ${f(m.ratio, 3)}     ${f(m.meanBroad).padStart(6)} |` +
                 `      ${f(m.frameRmse).padStart(6)} ${f(m.frameFine).padStart(5)} ${f(m.frameBroad).padStart(6)} |     ${f(m.noise.pixel50).padStart(5)} ${f(m.noise.pixel99).padStart(5)} |  ${f(m.noise.tile50, 3).padStart(6)} ${f(m.noise.tile99, 3).padStart(6)}`,
+        );
+    }
+    print(
+        `${spot.name}: against ${rows[0]?.variant ?? "the first"} - the metered exposure; the stills' mean and the replays' mean, a 16 x 16 tile (x 255)`,
+    );
+    print("  variant      exposure | still: light  tiles p50  p99 | moving: light  tiles p50  p99");
+    for (const row of rows) {
+        const s = row.stillAgainst;
+        const m = row.movingAgainst;
+        if (!s) continue;
+        print(
+            `  ${row.variant.padEnd(12)} ${f(row.exposure ?? 0, 4).padStart(7)} |        ${f(s.ratio, 4)}     ${f(s.tile50, 3).padStart(6)} ${f(s.tile99, 3).padStart(6)} |` +
+                (m ? `         ${f(m.ratio, 4)}     ${f(m.tile50, 3).padStart(6)} ${f(m.tile99, 3).padStart(6)}` : ""),
         );
     }
     if (options.json) fs.writeFileSync(options.json, JSON.stringify({ spot: spot.name, exposure, rows }, null, 1));
@@ -562,6 +610,38 @@ function analyse(
     return 0;
 }
 
+// (round RR1) The frames of a replay's folder the analysis doesn't read: of a finished replay after the first (its
+// frames.txt lists all kMidFrames), every frame not drawn at the pan's middle.
+export function trimmable(replay: number, frames: number[], mid: number): number[] {
+    if (replay < 1 || frames.length < kMidFrames || !frames.includes(mid)) return [];
+    return frames.flatMap((frame, i) => (frame === mid ? [] : [i + 1]));
+}
+
+function trim(root: string, spot: Spot, variants: Variant[]): number {
+    const motion = kMotions[0]!;
+    const hold = holdOf(spot, motion);
+    const mid = Math.round(motion.frames / 2);
+    let removed = 0;
+    for (const variant of variants) {
+        for (let r = 1; ; r++) {
+            const folder = path.join(root, "ve", spot.name, variant.name, `pan_${r}`);
+            const list = path.join(folder, "frames.txt");
+            if (!fs.existsSync(folder)) break;
+            if (!fs.existsSync(list)) continue;
+            const frames = parseFrames(fs.readFileSync(list, "utf8")).map((frame) => moveFrameOf(frame, hold));
+            for (const index of trimmable(r, frames, mid)) {
+                const file = path.join(folder, `frame_${String(index).padStart(4, "0")}.exr`);
+                // (a file the game may still be writing is left for the next run)
+                if (!fs.existsSync(file) || Date.now() - fs.statSync(file).mtimeMs < 3000) continue;
+                fs.rmSync(file);
+                removed++;
+            }
+        }
+    }
+    if (removed) print(`${spot.name}: ${removed} frames the analysis doesn't read removed`);
+    return 0;
+}
+
 function spotNamed(name: string, samples: string | undefined): Spot {
     const extra = samples ? sampleSpots(JSON.parse(fs.readFileSync(samples, "utf8"))) : [];
     const spot = kSpots.find((s) => s.name === name) ?? extra.find((s) => s.name.toLowerCase() === name.toLowerCase());
@@ -602,6 +682,9 @@ function main(): number {
         if (values.out) fs.writeFileSync(values.out, `${lines.join("\n")}\n`);
         else print(lines.join("\n"));
         return 0;
+    }
+    if (command === "trim" && positionals[1] && positionals[2]) {
+        return trim(positionals[1], spotNamed(positionals[2], values.samples), variants);
     }
     if (command === "analyse" && positionals[1] && positionals[2]) {
         const spot = spotNamed(positionals[2], values.samples);

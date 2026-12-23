@@ -32,6 +32,7 @@ enum class Key : uint8_t {
     kGiCacheEnds, // 0: no path ends at a cache cell (every first vertex takes its light sample)
     // our denoiser (gpu_vulkan/vulkan_denoise.cpp)
     kDenoiseFirefly, // 0: the firefly pass brings nothing down
+    kDenoiseUnderRr, // (round RR1) 1: denoiser=auto runs it in front of Ray Reconstruction too (as before round RR1)
     // the test passes and counts
     kRayProbe,   // ReSTIR DI's ray test pass after its spatial pass (vulkan_restir_di.cpp kProbeBody): 0 off, its modes there
     kDiShadeRay, // 0: the spatial pass's light ray not traced (its light taken as seen) - the pass's cost without it

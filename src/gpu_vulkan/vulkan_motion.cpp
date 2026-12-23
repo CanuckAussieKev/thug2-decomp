@@ -196,9 +196,17 @@ bool begin_motion(Backend& state, const rt::ViewDrawn& view, const Image& colour
     }
     // the frame before's cameras and worlds (once a frame)
     if (motion.frame != state.frame || !motion.now.known) {
-        motion.before = motion.now.known ? motion.now : MotionCamera{};
+        // (round RR1) ... where they ARE the frame before's. A view whose motion wasn't begun in the frame before - the
+        // upscaler's first scaled view after a setting changed (its view before, drawn whole, is no longer begun as its
+        // own), the first view after frames without one - has no camera and no worlds before: the last ones kept, however
+        // old, would be read as this frame's motion.
+        const bool before_known = motion.now.known && motion.frame + 1 == state.frame;
+        motion.before = before_known ? motion.now : MotionCamera{};
         motion.worlds_before.swap(motion.worlds_now);
         motion.worlds_now.clear();
+        if (!before_known) {
+            motion.worlds_before.clear();
+        }
         motion.frame = state.frame;
     }
     constexpr float kTwo = 2.0F; // (clip space: 2 across)

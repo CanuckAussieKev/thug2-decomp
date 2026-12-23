@@ -228,6 +228,10 @@ struct UpscaleState {
     UpscaleJitterTerms jitter_terms;
     // the view being drawn
     bool view_on = false;
+    // (round RR1) ... and Ray Reconstruction takes it: begin_upscaled_view's decision, what ray_reconstruction_active
+    // answers until the next view begins
+    bool view_reconstructs = false;
+    uint64_t reconstructed_serial = 0; // (the frame Ray Reconstruction last ran in: ray_reconstruction_recent)
     float lod_bias = 0.0F; // (round GRIT) its textures' level-of-detail bias (upscale_texture_lod_bias)
     Extent last_render{};
     Extent last_output{};
@@ -770,6 +774,55 @@ void copy_rect(VkCommandBuffer commands, const Image& from, const std::array<uin
     vkCmdCopyImage(commands, from.image, from.layout, to.image, to.layout, 1, &region);
 }
 
+// (round RR1) Whether the upscaler takes the view as it is drawn now - one test for begin_upscaled_view (which decides
+// with it whether the view is Ray Reconstruction's: ray_reconstruction_active) and record_upscale (which acts on it):
+// its targets can be read and written, and the view was drawn at the quality's size.
+enum class Taken : uint8_t {
+    kYes,
+    kTargets, // no samplable depth of the colour's size, or no copies
+    kEmpty,   // nothing of the view inside the target
+    kSize,    // drawn at another size than the quality's (before the scale was taken up)
+};
+Taken view_taken(Backend& state, const UpscaleState& own, const rt::ViewDrawn& view, Extent* render_out, Extent* output_out)
+{
+    const Image* const colour = image_of(core::at(state.targets, 0));
+    const Image* const depth = image_of(state.depth);
+    constexpr VkImageUsageFlags kCopies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (colour == nullptr || depth == nullptr || (colour->usage & kCopies) != kCopies ||
+        (depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) == 0 || depth->view == VK_NULL_HANDLE ||
+        depth->extent.width < colour->extent.width || depth->extent.height < colour->extent.height) {
+        return Taken::kTargets;
+    }
+    const std::array<uint32_t, 4>& drawn = view.rect;
+    const std::array<uint32_t, 4>& shown = view.output_rect;
+    const Extent render{.width = std::min(core::at(drawn, 2), colour->extent.width - std::min(core::at(drawn, 0), colour->extent.width)),
+                        .height = std::min(core::at(drawn, 3), colour->extent.height - std::min(core::at(drawn, 1), colour->extent.height))};
+    const Extent output{.width = std::min(core::at(shown, 2), colour->extent.width - std::min(core::at(shown, 0), colour->extent.width)),
+                        .height = std::min(core::at(shown, 3), colour->extent.height - std::min(core::at(shown, 1), colour->extent.height))};
+    if (render.width == 0 || render.height == 0 || output.width == 0 || output.height == 0 ||
+        render.width > output.width || render.height > output.height) {
+        return Taken::kEmpty;
+    }
+    // A frame drawn before the scale was taken up (the provider's first: the viewport was set already) is shown as
+    // drawn - a provider is only given its quality's size.
+    const std::array<uint32_t, 4> expected =
+        rt::scaled_rect({0, 0, output.width, output.height}, upscale_ratio(own.settings.quality));
+    if (render.width != core::at(expected, 2) || render.height != core::at(expected, 3)) {
+        return Taken::kSize;
+    }
+    *render_out = render;
+    *output_out = output;
+    return Taken::kYes;
+}
+
+void report_targets(Backend& state)
+{
+    if (first_report(state, kReportTargets)) {
+        get_log("vulkan: upscaler: the view's targets can't be read or written (no samplable depth of the "
+                "colour's size, or no copies) - not upscaled there");
+    }
+}
+
 // The upscaler's view listener.
 class UpscaleListener final : public rt::ViewListener {
 public:
@@ -1045,6 +1098,8 @@ void set_upscale_settings(const UpscaleSettings& settings)
         own.reset = true;
         own.jitter_index = 0;
         own.failed = false;
+        own.view_on = false;
+        own.view_reconstructs = false; // (round RR1: no view is Ray Reconstruction's until one begins as its)
     }
     rt::set_view_scale({});
     if (settings.upscaler != Upscaler::kOff) {
@@ -1125,11 +1180,19 @@ void begin_upscaled_view(Backend& state, const rt::ViewDrawn& view)
     MotionVectors& motion = state.motion;
     motion.active = false;
     own.view_on = false;
+    own.view_reconstructs = false; // (round RR1: decided below, once the view is known to be the upscaler's)
     if (own.settings.upscaler == Upscaler::kOff || own.failed) {
         return;
     }
     const Image* const colour = image_of(core::at(state.targets, 0));
     if (colour == nullptr || colour->attachment_view == VK_NULL_HANDLE) {
+        return;
+    }
+    // (round RR1) A view render_pc drew whole though the scale is asked - one of a split screen's, an editor's split
+    // view, a picture (rt_scene.h ViewDrawn::scaled) - is no upscaler's: shown as drawn, its light cleaned by our own
+    // denoiser. (Before: at 100 % such views were all given to the one provider, whose history and motion are one
+    // view's; below 100 % they were never upscaled while the passes still took Ray Reconstruction to denoise them.)
+    if (!view.scaled && rt::view_scale().on) {
         return;
     }
     if (colour->samples != VK_SAMPLE_COUNT_1_BIT) {
@@ -1145,12 +1208,33 @@ void begin_upscaled_view(Backend& state, const rt::ViewDrawn& view)
         publish_scale(false);
         return;
     }
+    if (!view.scaled) {
+        publish_scale(true); // (the provider's first view: drawn before the scale was asked - scaled from the next frame)
+        return;
+    }
+    // (round RR1) the test record_upscale acts on, made here first: a view it won't take isn't begun as the upscaler's
+    {
+        Extent render{};
+        Extent shown{};
+        const Taken taken = view_taken(state, own, view, &render, &shown);
+        if (taken != Taken::kYes) {
+            if (taken == Taken::kTargets) {
+                report_targets(state);
+            } else if (taken == Taken::kSize) {
+                publish_scale(true);
+            }
+            return;
+        }
+    }
     // the motion vectors (vulkan_motion.h)
     if (!begin_motion(state, view, *colour, output)) {
         return;
     }
     motion.resolve = true; // (round DENOISE2: the one temporal resolve - vulkan_motion.h)
     own.view_on = true;
+    // (round RR1) THE decision every pass reads (ray_reconstruction_active): this view's light goes to Ray Reconstruction -
+    // the provider is DLSS made with it, and the view is one it is given this frame
+    own.view_reconstructs = own.reconstruct;
     // (round GRIT) the textures' level of detail for the output's pixels: log2(drawn / output) - NVIDIA's DLSS
     // Programming Guide's mip bias (-0.58 at Quality's 2/3; 0 at DLAA). The draws' derivatives are the drawn pixels';
     // the upscaler puts several frames' jittered samples into each output pixel, so the texture detail the output can
@@ -1187,36 +1271,24 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
     }
     Image* const colour = image_of(core::at(state.targets, 0));
     Image* const depth = image_of(state.depth);
-    constexpr VkImageUsageFlags kCopies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (colour == nullptr || depth == nullptr || core::at(state.targets, 0) != motion.target ||
-        (colour->usage & kCopies) != kCopies || (depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) == 0 ||
-        depth->view == VK_NULL_HANDLE || depth->extent.width < colour->extent.width ||
-        depth->extent.height < colour->extent.height) {
-        if (first_report(state, kReportTargets)) {
-            get_log("vulkan: upscaler: the view's targets can't be read or written (no samplable depth of the "
-                    "colour's size, or no copies) - not upscaled there");
-        }
-        return false;
-    }
     const std::array<uint32_t, 4>& drawn = view.rect;
     const std::array<uint32_t, 4>& shown = view.output_rect;
-    const Extent render{.width = std::min(core::at(drawn, 2), colour->extent.width - std::min(core::at(drawn, 0), colour->extent.width)),
-                        .height = std::min(core::at(drawn, 3), colour->extent.height - std::min(core::at(drawn, 1), colour->extent.height))};
-    const Extent output{.width = std::min(core::at(shown, 2), colour->extent.width - std::min(core::at(shown, 0), colour->extent.width)),
-                        .height = std::min(core::at(shown, 3), colour->extent.height - std::min(core::at(shown, 1), colour->extent.height))};
-    if (render.width == 0 || render.height == 0 || output.width == 0 || output.height == 0 ||
-        render.width > output.width || render.height > output.height) {
+    Extent render{};
+    Extent output{};
+    // (round RR1: the test begin_upscaled_view made, again - the targets may have changed since; and they are still the
+    // ones the view's motion was begun on)
+    const Taken taken = core::at(state.targets, 0) != motion.target ? Taken::kTargets
+                                                                     : view_taken(state, own, view, &render, &output);
+    if (taken == Taken::kTargets) {
+        report_targets(state);
         return false;
     }
-    // A frame drawn before the scale was taken up (the provider's first: the viewport was set already) is shown as
-    // drawn - a provider is only given its quality's size.
-    {
-        const std::array<uint32_t, 4> expected =
-            rt::scaled_rect({0, 0, output.width, output.height}, upscale_ratio(own.settings.quality));
-        if (render.width != core::at(expected, 2) || render.height != core::at(expected, 3)) {
-            publish_scale(true);
-            return false;
-        }
+    if (taken == Taken::kEmpty) {
+        return false;
+    }
+    if (taken == Taken::kSize) {
+        publish_scale(true);
+        return false;
     }
     std::string error;
     constexpr VkImageUsageFlags kWorkUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
@@ -1474,6 +1546,9 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
     own.reset = false;
     own.last_render = render;
     own.last_output = output;
+    if (own.reconstruct) {
+        own.reconstructed_serial = serial; // (round RR1)
+    }
     ++own.passes;
     ++own.jitter_index;
     publish_scale(true);
@@ -1547,8 +1622,19 @@ UpscaleJitterTerms upscale_jitter_terms()
 
 bool ray_reconstruction_active()
 {
+    // (round RR1) the view's own answer (begin_upscaled_view), not the provider's alone: a view Ray Reconstruction isn't
+    // given - a split view, a picture, one drawn before the scale was taken up, one whose targets it can't read - is not
+    // denoised by it, whatever the provider could do
     const UpscaleState& own = upscale();
-    return own.provider != nullptr && own.reconstruct && !own.failed;
+    return own.view_reconstructs && own.provider != nullptr && own.reconstruct && !own.failed;
+}
+
+bool ray_reconstruction_recent(const Backend& state)
+{
+    constexpr uint64_t kRecent = 8; // (frames - the denoiser's own name's rule, vulkan_denoise.cpp)
+    const UpscaleState& own = upscale();
+    return own.provider != nullptr && own.reconstruct && !own.failed && own.reconstructed_serial != 0 &&
+           own.reconstructed_serial + kRecent >= state.frames.serial();
 }
 
 void release_upscale(Backend& state)
@@ -1592,6 +1678,8 @@ void release_upscale(Backend& state)
     own.probe.waiting = false;
     state.motion = MotionVectors{};
     own.view_on = false;
+    own.view_reconstructs = false;
+    own.reconstructed_serial = 0;
     own.reset = true;
     own.failed = false;
 }
