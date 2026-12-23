@@ -4956,35 +4956,35 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                                       .colour = {1.0F, 0.9F, 0.7F},
                                                       .position = floats(lamp_at),
                                                       .radius = static_cast<float>(kFrontReach)}}};
-        std::vector<uint8_t> both;
-        std::vector<uint8_t> high_only;
-        std::vector<uint8_t> low_only;
-        std::vector<uint8_t> neither;
-        // (round BIND: more - the frames' last kAveraged colours too, the one-sample estimates averaged)
-        constexpr int kAveraged = 16;
-        std::vector<std::vector<uint8_t>> both_frames;
-        // (round U1 LAYERS) the low pane's frames as the front layer averaged too: layer 1's light is ReSTIR's one frame
-        // estimate where the denoiser is off (these cases' mode) - its own 64-frame history was the deleted front layer's
-        std::vector<std::vector<uint8_t>> low_frames;
-        const auto frames = [&](const std::array<double, 5>* pane, const std::array<double, 5>* over, std::vector<uint8_t>* out,
-                                std::vector<std::vector<uint8_t>>* more = nullptr) {
-            for (int k = 0; ok && k < kFrontFrames; ++k) {
+        // (round BIND: the frames' last colours averaged - one-sample estimates; round REMASTER4: every picture's, and
+        // enough of them. ReSTIR GI's reuse correlates one frame's estimate with the next: over 16 frames the low pane in
+        // the air, its whole light a dim bounce, read 0.73 - 1.45 from one random sequence to another. Round U1 LAYERS:
+        // layer 1's light is ReSTIR's one frame estimate where the denoiser is off - these cases' mode)
+        const int averaged = miss ? 1024 : 256;
+        const auto frames = [&](const std::array<double, 5>* pane, const std::array<double, 5>* over, std::vector<double>* light) {
+            light->assign(static_cast<size_t>(kRows) * static_cast<size_t>(kColumns), 0.0);
+            for (int k = 0; ok && k < kFrontFrames + averaged; ++k) {
                 std::vector<uint8_t> kept;
-                const bool keep = more != nullptr && k + kAveraged >= kFrontFrames;
+                const bool keep = k >= kFrontFrames;
                 ok = draw_front(gpu, targets, meshes, depth_points, pane != nullptr, frame++, nullptr, nullptr,
-                                k + 1 == kFrontFrames ? out : (keep ? &kept : nullptr), false, nullptr, nullptr, nullptr, pane,
-                                over);
-                if (keep) {
-                    more->push_back(k + 1 == kFrontFrames ? *out : std::move(kept));
+                                keep ? &kept : nullptr, false, nullptr, nullptr, nullptr, pane, over);
+                for (int y = 0; ok && keep && y < kRows; ++y) {
+                    for (int x = 0; x < kColumns; ++x) {
+                        core::at(*light, (y * kColumns) + x) += luma_of(linear_pixel_at(kept, x, y)) / averaged;
+                    }
                 }
             }
         };
+        std::vector<double> both;
+        std::vector<double> high_only;
+        std::vector<double> low_only;
+        std::vector<double> neither;
         int missed = 0; // (round BIND: the low pane's points without a trusted cell after its frames behind the high one)
         int cell_points = 0;
         if (!miss) {
-            frames(&kLowPane, nullptr, &low_only, &low_frames); // (first: the low pane the front layer - its cells written)
+            frames(&kLowPane, nullptr, &low_only); // (first: the low pane the front layer - its cells written)
         }
-        frames(&kLowPane, &kHighPane, &both, miss ? &both_frames : nullptr);
+        frames(&kLowPane, &kHighPane, &both);
         if (miss) {
             std::vector<uint8_t> entries;
             vk::FrameLightList list;
@@ -5005,7 +5005,7 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         frames(&kHighPane, nullptr, &high_only);
         frames(nullptr, nullptr, &neither);
         if (miss) {
-            frames(&kLowPane, nullptr, &low_only, &low_frames); // (last: as the front layer)
+            frames(&kLowPane, nullptr, &low_only); // (last: as the front layer)
         }
         const Solid& box = core::at(kScene, 1);
         double behind_sum = 0.0;
@@ -5035,22 +5035,12 @@ void run_front_layer(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                 }
                 // (each pane blends a over what is behind it: both - high alone = (1 - a) a (low - floor); the low one's
                 // own colour x a from the differences)
-                const double floor = luma_of(linear_pixel_at(neither, x, y));
-                double both_light = luma_of(linear_pixel_at(both, x, y));
-                if (!both_frames.empty()) {
-                    both_light = 0.0;
-                    for (const std::vector<uint8_t>& one : both_frames) {
-                        both_light += luma_of(linear_pixel_at(one, x, y)) / static_cast<double>(both_frames.size());
-                    }
-                }
-                const double behind = ((both_light - luma_of(linear_pixel_at(high_only, x, y))) /
-                                       (1.0 - kFrontGlassAlpha)) +
-                                      (kFrontGlassAlpha * floor);
-                double low_light = 0.0;
-                for (const std::vector<uint8_t>& one : low_frames) {
-                    low_light += luma_of(linear_pixel_at(one, x, y)) / static_cast<double>(low_frames.size());
-                }
-                const double front = low_light - ((1.0 - kFrontGlassAlpha) * floor);
+                const int pixel = (y * kColumns) + x;
+                const double floor = core::at(neither, pixel);
+                const double behind =
+                    ((core::at(both, pixel) - core::at(high_only, pixel)) / (1.0 - kFrontGlassAlpha)) +
+                    (kFrontGlassAlpha * floor);
+                const double front = core::at(low_only, pixel) - ((1.0 - kFrontGlassAlpha) * floor);
                 behind_sum += behind;
                 front_sum += front;
                 ++pixels;
