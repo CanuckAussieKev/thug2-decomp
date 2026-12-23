@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
+#include "base/core/checksums.h"
 #include "base/core/format.h"
 #include "engine/gfx/light_store.h"
 #include "engine/gfx/rt_scene.h"
@@ -316,9 +317,25 @@ bool surface_of(const Json& value, LightSurface* out, std::string* why)
         *why = "a surface isn't an object";
         return false;
     }
+    if (const Json* fixture = value.member("fixture"); fixture != nullptr) {
+        // (round REMASTER2) a surface of a placed fixture: the sector is the copy's
+        if (fixture->kind != Json::Kind::kText || fixture->text.empty()) {
+            *why = "a surface's fixture isn't its id";
+            return false;
+        }
+        out->fixture = fixture->text;
+        float part = 0.0F;
+        if (const Json* which = value.member("part");
+            which != nullptr && (!float_of(which, &part) || part < 0.0F || part != std::floor(part) || part > 4096.0F)) {
+            *why = "a surface's part isn't a count from 0";
+            return false;
+        }
+        out->part = static_cast<uint32_t>(part);
+        out->sector = light_fixture_sector(out->fixture, out->part);
+    }
     const Json* object = value.member("object");
-    out->object = object != nullptr && object->kind == Json::Kind::kBool && object->boolean;
-    if (!out->object && !hex_of(value.member("sector"), &out->sector)) {
+    out->object = out->fixture.empty() && object != nullptr && object->kind == Json::Kind::kBool && object->boolean;
+    if (out->fixture.empty() && !out->object && !hex_of(value.member("sector"), &out->sector)) {
         *why = "a surface without its sector (or \"object\": true)";
         return false;
     }
@@ -600,6 +617,51 @@ bool seal_of_json(const Json& value, LightSeal* out, std::string* why)
     return true;
 }
 
+// (round REMASTER2) A placed fixture.
+bool fixture_of_json(const Json& value, LightFixture* out, std::string* why)
+{
+    if (value.kind != Json::Kind::kObject) {
+        *why = "a fixture isn't an object";
+        return false;
+    }
+    const Json* id = value.member("id");
+    if (id == nullptr || id->kind != Json::Kind::kText || id->text.empty()) {
+        *why = "a fixture without its id";
+        return false;
+    }
+    out->id = id->text;
+    if (const Json* kind = value.member("kind"); kind == nullptr || kind->kind != Json::Kind::kText || kind->text != "copy") {
+        *why = "a fixture whose kind isn't \"copy\"";
+        return false;
+    }
+    const Json* of = value.member("of");
+    if (of == nullptr || of->kind != Json::Kind::kArray || of->items.empty()) {
+        *why = "a fixture without the sectors it is a copy of (\"of\": [\"<checksum>\", ...])";
+        return false;
+    }
+    for (const Json& source : of->items) {
+        uint32_t sector = 0;
+        if (!hex_of(&source, &sector) || sector == 0U || std::ranges::find(out->of, sector) != out->of.end()) {
+            *why = "a fixture's \"of\" names something that isn't a sector's checksum, or one twice";
+            return false;
+        }
+        out->of.push_back(sector);
+    }
+    if (!vec3_of(value.member("at"), &out->at)) {
+        *why = "a fixture without its place (\"at\": [x, y, z])";
+        return false;
+    }
+    if (const Json* turn = value.member("turn"); turn != nullptr && (!float_of(turn, &out->turn) || !std::isfinite(out->turn))) {
+        *why = "a fixture's \"turn\" isn't a number of degrees";
+        return false;
+    }
+    if (!by_hand_of(value, &out->by_hand)) {
+        *why = "a \"by\" that isn't \"hand\"";
+        return false;
+    }
+    return true;
+}
+
 // --- writing ---
 
 std::string hex(uint32_t value) { return text::format("%08x", value); }
@@ -642,6 +704,12 @@ std::string quoted(const std::string& s)
 std::string surface_text(const LightSurface& s)
 {
     std::string out = s.object ? "{ \"object\": true" : "{ \"sector\": \"" + hex(s.sector) + "\"";
+    if (!s.fixture.empty()) {
+        out = "{ \"fixture\": " + quoted(s.fixture);
+        if (s.part != 0U) {
+            out += ", \"part\": " + number(s.part);
+        }
+    }
     out += ", \"material\": \"" + hex(s.material) + "\"";
     if (s.texture != 0U) {
         out += ", \"texture\": \"" + hex(s.texture) + "\"";
@@ -696,6 +764,25 @@ Shared& shared()
 } // namespace
 
 std::string light_file_name(uint32_t scene) { return hex(scene) + ".json"; }
+
+uint32_t light_fixture_sector(std::string_view id, uint32_t part)
+{
+    const std::string name = "light_fixture_" + std::string(id) + (part == 0U ? std::string() : text::format("_%u", part));
+    return checksums::hash_from_text(name.c_str());
+}
+
+std::array<float, 3> light_fixture_point(const LightFixture& fixture, const std::array<float, 3>& middle,
+                                         const std::array<float, 3>& point)
+{
+    constexpr double kDegree = 0.017453292519943295;
+    const double c = std::cos(static_cast<double>(fixture.turn) * kDegree);
+    const double s = std::sin(static_cast<double>(fixture.turn) * kDegree);
+    const double x = static_cast<double>(point[0]) - middle[0];
+    const double z = static_cast<double>(point[2]) - middle[2];
+    return {static_cast<float>((x * c) + (z * s) + fixture.at[0]),
+            static_cast<float>(static_cast<double>(point[1]) - middle[1] + fixture.at[1]),
+            static_cast<float>((z * c) - (x * s) + fixture.at[2])};
+}
 
 bool read_light_file(std::string_view text, LightFile* out, std::string* why)
 {
@@ -792,6 +879,46 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why)
                 return false;
             }
             file.glazing.push_back(std::move(made));
+        }
+    }
+    if (const Json* fixtures = root.member("fixtures"); fixtures != nullptr) {
+        if (fixtures->kind != Json::Kind::kArray) {
+            reason = "the fixtures aren't a list";
+            return false;
+        }
+        for (std::size_t i = 0; i < fixtures->items.size(); ++i) {
+            LightFixture made;
+            std::string bad;
+            if (!fixture_of_json(core::at(fixtures->items, i), &made, &bad)) {
+                reason = text::format("fixture %zu: %s", i, bad.c_str());
+                return false;
+            }
+            for (const LightFixture& other : file.fixtures) {
+                if (other.id == made.id || light_fixture_sector(other.id) == light_fixture_sector(made.id)) {
+                    reason = text::format("fixture %zu: its id \"%s\" is another fixture's", i, made.id.c_str());
+                    return false;
+                }
+            }
+            file.fixtures.push_back(std::move(made));
+        }
+    }
+    // (a light on a fixture's lens names a fixture the file places)
+    for (const LightEntry& light : file.lights) {
+        for (const LightSurface& surface : light.surfaces) {
+            if (surface.fixture.empty()) {
+                continue;
+            }
+            const auto placed =
+                std::ranges::find_if(file.fixtures, [&](const LightFixture& f) { return f.id == surface.fixture; });
+            if (placed == file.fixtures.end()) {
+                reason = text::format("light \"%s\": no fixture \"%s\" is placed", light.id.c_str(), surface.fixture.c_str());
+                return false;
+            }
+            if (surface.part >= placed->of.size()) {
+                reason = text::format("light \"%s\": fixture \"%s\" has no part %u", light.id.c_str(),
+                                      surface.fixture.c_str(), surface.part);
+                return false;
+            }
         }
     }
     if (const Json* seals = root.member("seals"); seals != nullptr) {
@@ -958,7 +1085,30 @@ std::string write_light_file(const LightFile& file)
         }
         out += " }";
     }
-    out += file.seals.empty() ? "]\n}\n" : "\n  ]\n}\n";
+    out += file.seals.empty() ? "]" : "\n  ]";
+    if (!file.fixtures.empty()) { // (written only where there are some: the files without stay as they were)
+        out += ",\n  \"fixtures\": [";
+        for (std::size_t i = 0; i < file.fixtures.size(); ++i) {
+            const LightFixture& f = core::at(file.fixtures, i);
+            out += i == 0 ? "\n" : ",\n";
+            out += "    { \"id\": " + quoted(f.id) + ", \"kind\": \"copy\", \"of\": [";
+            for (std::size_t k = 0; k < f.of.size(); ++k) {
+                out += (k == 0 ? "\"" : ", \"") + hex(core::at(f.of, k)) + "\"";
+            }
+            // (its place to a thousandth of a unit: a mount stands flush on its ceiling)
+            out += text::format("], \"at\": [%.3f, %.3f, %.3f]", static_cast<double>(f.at[0]), static_cast<double>(f.at[1]),
+                                static_cast<double>(f.at[2]));
+            if (f.turn != 0.0F) {
+                out += ", \"turn\": " + number(f.turn);
+            }
+            if (f.by_hand) {
+                out += ", \"by\": \"hand\"";
+            }
+            out += " }";
+        }
+        out += "\n  ]";
+    }
+    out += "\n}\n";
     return out;
 }
 
@@ -1163,6 +1313,63 @@ void way_out_rays(const LightTriangle& triangle, LightFaces faces, std::vector<W
     if (faces != LightFaces::kFront) {
         side(-1.0F);
     }
+}
+
+namespace {
+void lux_pieces(const LightTriangle& t, LightFaces faces, const std::array<float, 3>& point, const std::array<float, 3>& normal,
+                int cuts, std::vector<LuxSample>* out)
+{
+    const auto& [a, b, c] = t;
+    const std::array<double, 3> ab{static_cast<double>(b[0]) - a[0], static_cast<double>(b[1]) - a[1], static_cast<double>(b[2]) - a[2]};
+    const std::array<double, 3> ac{static_cast<double>(c[0]) - a[0], static_cast<double>(c[1]) - a[1], static_cast<double>(c[2]) - a[2]};
+    std::array<double, 3> n{((ab[1] * ac[2]) - (ab[2] * ac[1])) * kFrontFaceSign, ((ab[2] * ac[0]) - (ab[0] * ac[2])) * kFrontFaceSign,
+                            ((ab[0] * ac[1]) - (ab[1] * ac[0])) * kFrontFaceSign};
+    const double area2 = std::sqrt((n[0] * n[0]) + (n[1] * n[1]) + (n[2] * n[2]));
+    if (!(area2 > 0.0)) {
+        return;
+    }
+    const std::array<float, 3> centre{(a[0] + b[0] + c[0]) / 3.0F, (a[1] + b[1] + c[1]) / 3.0F, (a[2] + b[2] + c[2]) / 3.0F};
+    const std::array<double, 3> to{static_cast<double>(point[0]) - centre[0], static_cast<double>(point[1]) - centre[1],
+                                   static_cast<double>(point[2]) - centre[2]};
+    const double distance2 = (to[0] * to[0]) + (to[1] * to[1]) + (to[2] * to[2]);
+    const double area = area2 * 0.5;
+    if (cuts > 0 && area > kLuxPieceShare * distance2) {
+        const auto mid = [](const std::array<float, 3>& p, const std::array<float, 3>& q) {
+            return std::array<float, 3>{(p[0] + q[0]) * 0.5F, (p[1] + q[1]) * 0.5F, (p[2] + q[2]) * 0.5F};
+        };
+        const std::array<float, 3> mab = mid(a, b);
+        const std::array<float, 3> mbc = mid(b, c);
+        const std::array<float, 3> mca = mid(c, a);
+        lux_pieces({a, mab, mca}, faces, point, normal, cuts - 1, out);
+        lux_pieces({mab, b, mbc}, faces, point, normal, cuts - 1, out);
+        lux_pieces({mca, mbc, c}, faces, point, normal, cuts - 1, out);
+        lux_pieces({mab, mbc, mca}, faces, point, normal, cuts - 1, out);
+        return;
+    }
+    if (!(distance2 > 0.0)) {
+        return;
+    }
+    const double distance = std::sqrt(distance2);
+    // (the emitter's cosine toward the point - by the faces it sends from -, the point's toward the emitter)
+    double at_emitter = ((n[0] * to[0]) + (n[1] * to[1]) + (n[2] * to[2])) / (area2 * distance);
+    if (faces == LightFaces::kBack) {
+        at_emitter = -at_emitter;
+    } else if (faces == LightFaces::kBoth) {
+        at_emitter = std::abs(at_emitter);
+    }
+    const double at_point = -((static_cast<double>(normal[0]) * to[0]) + (static_cast<double>(normal[1]) * to[1]) +
+                              (static_cast<double>(normal[2]) * to[2])) / distance;
+    if (!(at_emitter > 0.0) || !(at_point > 0.0)) {
+        return;
+    }
+    out->push_back({.from = centre, .weight = at_emitter * at_point * area / distance2});
+}
+} // namespace
+
+void illuminance_samples(const LightTriangle& triangle, LightFaces faces, const std::array<float, 3>& point,
+                         const std::array<float, 3>& normal, std::vector<LuxSample>* out)
+{
+    lux_pieces(triangle, faces, point, normal, kLuxMostCuts, out);
 }
 
 void smooth_region(std::span<const LightTriangle> triangles, std::size_t seed, float crease_degrees,

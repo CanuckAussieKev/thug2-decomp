@@ -688,7 +688,10 @@ float cel_visible(vec3 eye, vec3 eye_normal, uint mask)
     }
     n = normalize(n);
     if (dot(n, to) < 0.0) n = -n;
-    vec3 origin = world + n * local_light_offset(world);
+    // (round REMASTER3: back along the eye's ray - vulkan_light_list.cpp local_light_origin)
+    vec3 from_eye = vec3(dot(c.eye_to_world[0].xyz, eye), dot(c.eye_to_world[1].xyz, eye), dot(c.eye_to_world[2].xyz, eye));
+    vec3 origin = dot(from_eye, from_eye) > 1.0e-12 ? local_light_origin(world, n, -normalize(from_eye))
+                                                    : world + n * local_light_offset(world);
     rayQueryEXT q;
     rayQueryInitializeEXT(q, cel_scene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0.0, to,
                           c.ray.z);
@@ -720,6 +723,15 @@ float cel_visible(vec3 eye, vec3 eye_normal, uint mask)
 // Where the tables aren't there this frame (SURFACE_TABLES false): the solid casters alone, as before.
 constexpr const char* kSurfaceSceneGlsl = R"(layout(set = 0, binding = 9) uniform accelerationStructureEXT u_scene;)";
 constexpr const char* kSurfaceThroughGlsl = R"(
+// (round REMASTER3) Where a fragment's light rays start: off its point back along the eye's own ray (vulkan_light_list.cpp
+// local_light_origin - `eye` the fragment in eye space, `n` its world normal on the side the ray leaves by). Before, along
+// the normal alone: a face within the offset of a ceiling that is one sheet started its ray above the ceiling, in the sun.
+vec3 surface_ray_origin(vec3 world, vec3 n, vec3 eye)
+{
+    vec3 from_eye = vec3(dot(s.eye_to_world[0].xyz, eye), dot(s.eye_to_world[1].xyz, eye), dot(s.eye_to_world[2].xyz, eye));
+    return dot(from_eye, from_eye) > 1.0e-12 ? local_light_origin(world, n, -normalize(from_eye))
+                                             : world + n * local_light_offset(world);
+}
 // The light that gets from `origin` along `dir` to `reach` past the casters `mask` picks (1 or 0 without the tables).
 float surface_light_through(uint mask, vec3 origin, vec3 dir, float reach)
 {
@@ -751,7 +763,7 @@ float surface_sun_traced(vec3 eye, vec3 eye_normal, vec3 eye_toward, uint mask)
     }
     n = normalize(n);
     if (dot(n, to) < 0.0) n = -n;
-    return surface_light_through(mask, world + n * local_light_offset(world), to, SURFACE_RAY_LENGTH);
+    return surface_light_through(mask, surface_ray_origin(world, n, eye), to, SURFACE_RAY_LENGTH);
 })";
 bool surface_sun_key(const FragmentKey& key)
 {
@@ -790,7 +802,7 @@ vec3 surface_lamps_traced(vec3 eye, vec3 eye_normal)
         return vec3(0.0);
     }
     n = normalize(n);
-    at += n * local_light_offset(at);
+    at = surface_ray_origin(at, n, eye);
     uint rng = path_sequence_start(uint(gl_FragCoord.x), uint(gl_FragCoord.y), frame.x, 0x5645494Cu);
     float wsum = 0.0;
     float chosen_target = 0.0;
@@ -956,7 +968,7 @@ vec3 surface_indirect_traced(vec3 eye, vec3 eye_normal)
         return vec3(0.0);
     }
     n = normalize(n);
-    vec3 from = at + n * local_light_offset(at);
+    vec3 from = surface_ray_origin(at, n, eye);
     uint rng = path_sequence_start(uint(gl_FragCoord.x), uint(gl_FragCoord.y), SURFACE_LOCAL.frame.x, 0x534B5944u);
     // (round BIND) the bounce: the radiance cache's where it has a trusted cell, else traced on - the front layer's rule
     vec3 light;

@@ -107,6 +107,10 @@ struct MeshRef : MeshData {
     // 0x004D6FB0 (Ghidra starts it at 0x004D6FBA): turn the vertices `turns` quarter turns about the transform's
     // position (about y; 1-3 only) - and the sphere's centre once per vertex buffer.
     void turn_y(int turns);
+    // NOT ORIGINAL - (round REMASTER3: a light file's copied fittings, render_pc/light_fixtures.h) its vertices (and their
+    // normals), positions and sphere turned about the up axis through `pivot` by `radians` (from +z toward +x), then
+    // moved by `move` - any angle, where turn_y takes quarter turns. Its transform is left as it is.
+    void place_by(const std::array<float, 3>& pivot, float radians, const std::array<float, 3>& move);
     // 0x004D71F0: a copy - sharing the buffers (flag 1) or with copies of them. Returns the copy.
     MeshRef* replicate(bool share);
     // 0x004D7580: make it a billboard of `type` (1: facing the camera; 2: about `axis`, or as 1 when the axis is

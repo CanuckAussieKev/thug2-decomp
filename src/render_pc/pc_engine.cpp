@@ -16,6 +16,7 @@
 #include "render_pc/device.h"
 #include "engine/gfx/engine_sprite.h"
 #include "render_pc/geom.h"
+#include "render_pc/light_fixtures.h"
 #include "render_pc/pc_model.h"
 #include "render_pc/pc_scene.h"
 #include "render_pc/pc_sprite.h"
@@ -210,6 +211,7 @@ bool unload_scene(WorldScene* world_scene)
     scene->unload_sectors();
     discard_scene(scene->meshes());
     scene->set_meshes(nullptr);
+    light_fixtures::scene_unloaded(world_scene); // (not original - round REMASTER2: the light file's fixtures' own scene)
     return true;
 }
 

@@ -26,7 +26,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -55,7 +55,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -84,7 +84,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -113,7 +113,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -142,7 +142,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -171,7 +171,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -200,7 +200,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.8144,
    "faces": "both",
    "pattern": "whole",
@@ -229,7 +229,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -258,7 +258,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -287,7 +287,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.8144,
    "faces": "both",
    "pattern": "whole",
@@ -316,7 +316,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -345,7 +345,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -374,7 +374,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -403,7 +403,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -432,7 +432,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -461,7 +461,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -490,7 +490,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7779,
    "faces": "both",
    "pattern": "whole",
@@ -519,7 +519,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7779,
    "faces": "both",
    "pattern": "whole",
@@ -548,7 +548,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7779,
    "faces": "both",
    "pattern": "whole",
@@ -577,7 +577,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7779,
    "faces": "both",
    "pattern": "whole",
@@ -606,7 +606,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -635,7 +635,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -664,7 +664,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -693,7 +693,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7976,
    "faces": "both",
    "pattern": "whole",
@@ -722,7 +722,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -751,7 +751,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -780,7 +780,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.8144,
    "faces": "both",
    "pattern": "whole",
@@ -809,7 +809,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 60000,
+   "flux_lm": 240000,
    "emitting_m2": 3.7782,
    "faces": "both",
    "pattern": "whole",
@@ -1148,7 +1148,7 @@
    "colour": {
     "kelvin": 3000
    },
-   "flux_lm": 20000,
+   "flux_lm": 80000,
    "emitting_m2": 0.0265,
    "faces": "front",
    "pattern": "whole",
@@ -1487,7 +1487,7 @@
    "colour": {
     "kelvin": 3000
    },
-   "flux_lm": 20000,
+   "flux_lm": 80000,
    "emitting_m2": 0.0264,
    "faces": "front",
    "pattern": "whole",
@@ -1516,7 +1516,7 @@
    "colour": {
     "kelvin": 4000
    },
-   "flux_lm": 52000,
+   "flux_lm": 208000,
    "emitting_m2": 3.25,
    "faces": "both",
    "pattern": "whole",
@@ -1533,7 +1533,7 @@
    "colour": {
     "kelvin": 2700
    },
-   "flux_lm": 40000,
+   "flux_lm": 160000,
    "emitting_m2": 0.44,
    "faces": "front",
    "pattern": "whole",
@@ -1550,7 +1550,7 @@
    "colour": {
     "kelvin": 2700
    },
-   "flux_lm": 40000,
+   "flux_lm": 160000,
    "emitting_m2": 0.44,
    "faces": "front",
    "pattern": "whole",
@@ -1609,7 +1609,7 @@
    "colour": {
     "kelvin": 3500
    },
-   "flux_lm": 2500,
+   "flux_lm": 10000,
    "emitting_m2": 0.12,
    "faces": "front",
    "pattern": "whole",
@@ -1643,7 +1643,7 @@
    "colour": {
     "kelvin": 3500
    },
-   "flux_lm": 2500,
+   "flux_lm": 10000,
    "emitting_m2": 0.12,
    "faces": "front",
    "pattern": "whole",
@@ -1677,7 +1677,7 @@
    "colour": {
     "kelvin": 3500
    },
-   "flux_lm": 2500,
+   "flux_lm": 10000,
    "emitting_m2": 0.12,
    "faces": "front",
    "pattern": "whole",
@@ -1711,7 +1711,7 @@
    "colour": {
     "kelvin": 3500
    },
-   "flux_lm": 2500,
+   "flux_lm": 10000,
    "emitting_m2": 0.12,
    "faces": "front",
    "pattern": "whole",
@@ -2050,7 +2050,7 @@
    "colour": {
     "kelvin": 3000
    },
-   "flux_lm": 20000,
+   "flux_lm": 80000,
    "emitting_m2": 0.0237,
    "faces": "front",
    "pattern": "whole",

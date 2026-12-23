@@ -1230,7 +1230,8 @@ std::vector<Decl> declarations()
             .need(ray_tracing())
             .pick({c("off", "Off"), c("lamps", "Lamps"), c("lamps_specular", "Lamps specular"), c("gi", "Bounce"),
                    c("gi_specular", "Bounce specular"), c("sky", "Sky, sun and moon"), c("sun", "Sun and moon alone"), c("reflections", "Reflections"),
-                   c("fog", "Fog"), c("front", "Front layer"), c("emission", "Emission"), c("flicker", "Flicker")})
+                   c("fog", "Fog"), c("front", "Front layer"), c("emission", "Emission"), c("sky_seen", "Sky taken away"),
+                   c("sky_drawn", "Sky as drawn"), c("flicker", "Flicker")})
             .live(E::kCameraFx),
         debug("rt_water_materials", K::kSwitch, "0").need(on("rt_water")).live(O::kSelf),
         debug("tess_log", K::kSwitch, "0").need(on("rt_tessellation")).reload(),

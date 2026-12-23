@@ -76,6 +76,12 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   black and clipped shares, specks, a verdict, worst first - and contact sheets. Rerun it after every lighting change:
   a fix for one place must not make another worse. Its views are spots for `motion_error.ts --samples <set>`
   (`plan sj04_long --samples data/light_samples/sj.json`).
+- `node tools/game/sky_seen.ts plan|count ...` (round REMASTER4) - what the sky-seen step (no sky behind a surface the
+  draws show - docs/design/lights-data.md 5.4) changes, over a level: `plan <light sample set> --tag <name> --out <file>`
+  (or `--level <name> --places "x,y,z;..."`) writes the commands - six poses a place (street level, up, under the floor
+  level and looking up, behind a wall, above the roofs), each captured as the picture and as `rt_debug_view sky_seen`;
+  `count <Screenshots\<tag>>` the painted pixels a pose and by pose kind: taken at a crack, taken behind a blended
+  surface, and left where round REMASTER3's rule took them.
 - `node tools/game/motion_error.ts plan|analyse|compare|motion ...` (round MV) - the picture's error while the camera
   moves, against the path-traced reference. `plan <p1|p2|p3> [--seeds N] --out <file>` writes a session's automation
   commands for one of the user's BO night spots: `console measure on` (the world frozen, every frame drawn once), per

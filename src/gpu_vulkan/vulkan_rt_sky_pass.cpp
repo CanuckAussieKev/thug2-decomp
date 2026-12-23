@@ -33,11 +33,14 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_cel_draw.h"
+#include "gpu_vulkan/vulkan_debug_view.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_objects.h"
 #include "gpu_vulkan/vulkan_ring.h"
 #include "gpu_vulkan/vulkan_rt_clouds.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
+#include "gpu_vulkan/vulkan_rt_materials.h"
+#include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_rt_shadows.h"
 #include "gpu_vulkan/vulkan_rt_sky.h"
 #include "platform/run_log.h"
@@ -54,6 +57,8 @@ constexpr uint64_t kReportNoRoom = 0x534B5005U;
 constexpr uint64_t kReportNoSun = 0x534B5006U;
 constexpr uint64_t kReportShadows = 0x534B5008U;
 constexpr uint64_t kReportCloudMap = 0x534B5009U;
+constexpr uint64_t kReportSeen = 0x534B500AU;
+constexpr uint64_t kReportSeenFailed = 0x534B500BU;
 
 constexpr uint32_t kGroupSide = 8;
 constexpr std::size_t kMatrixSide = 4;
@@ -86,7 +91,7 @@ layout(set = 0, binding = 6) uniform SkyBlock {
     vec4 offset;          // xy the clouds' offset (metres); z this frame's share in the history; w (round PX) its rescale
     ivec4 rect;           // the viewport in the target's pixels
     ivec4 low;            // xy the clouds' images' size, z pixels per texel, w steps
-    ivec4 flags;          // x the depth's samples, y clouds, z a history, w unused (round F)
+    ivec4 flags;          // x the depth's samples, y clouds, z a history, w the sky-seen step painted
     vec4 moon;            // (added by the time of day) xyz toward the moon; w its disc (0 - 1)
     vec4 stars;           // xyz toward the celestial pole; w the stars' turn about it (radians)
     vec4 night;           // x the stars (0 - 1)
@@ -405,6 +410,128 @@ void main()
 }
 )";
 
+// 4b. (round REMASTER3; the rule round REMASTER4) The sky not drawn where the draws show a surface the sky can't be seen
+// past. The composite draws the sky wherever the depth kept its far value - and a pixel's depth is empty for more than
+// one reason:
+//   1. nothing is there, or only what the draws never show from the eye's side: the back of a one-sided triangle (the
+//      draws cull it - render_pc/pc_material.cpp; the camera behind a wall or under a floor, the back of a far facade
+//      past the level's edge). The game shows what lies beyond - the sky. Kept: what the draws cull stays invisible.
+//   2. a blended surface is drawn there (no depth of its own kept) and behind it the eye's ray meets the world: the
+//      hollow under a see-through floor, whose walls are seen from the back and culled. The light takes every triangle as
+//      two-sided (docs/design/lights-data.md 5): no light of the sky comes through there, and the daylight sky drew those
+//      pixels white at an interior's exposure. No sky: black, the unlit back of the world.
+//   3. a sub-pixel crack of the draws (a vertex on another triangle's edge): the eye's ray meets a solid surface the draws
+//      show from this side, the rasteriser missed it. No sky.
+// So, over the sky's samples (the composite's depth test), the pixel's own ray - from the near plane to the far plane,
+// what the draws clip to - against the scene:
+//   - a solid surface (not blended, no texel its alpha test rejects) shown from the eye's side (its material two-sided, or its front: (b -
+//     a) x (c - a) x rt_scene.h kFrontFaceSign toward the eye): a crack - no sky;
+//   - a blended surface the draws show from the eye's side there as a surface (drawn_kept: the camera rays' test - an
+//     alpha blend at least half covering; never glass's clear part, a filter, an added card or a cut-out's hole) with a
+//     surface of the solid kinds behind it, whichever way that one faces (the light's test: cutout_kept) - no sky;
+//   - anything else - nothing met, culled backs alone, an alpha-tested surface the draws' own test let the pixel through
+//     (their texel is the mip's and filtered, a ray's is not: the draws' verdict stands), glass with culled backs beyond
+//     it - the sky, as the draws leave it.
+// (flags.w: [debug] rt_debug_view=sky_seen - the pixels the step takes painted, 2 red, 3 green; blue: the sky it leaves
+// where a ray that took every triangle as two-sided would be blocked - round REMASTER3's rule.)
+constexpr const char* kSeenBody = R"(
+layout(location = 0) out vec4 o_colour;
+const uint SEEN_SOLID = 0x03u;   // (kMaskWorld, kMaskObjects: no texel their alpha test rejects)
+const uint SEEN_CUT_OUT = 0x04u; // (kMaskAlphaTested)
+const uint SEEN_THROUGH = 0x80u; // (kMaskNoShadow: the seen-through surfaces)
+const float SEEN_REACH = 1.0e6;
+const float SEEN_PAINT = 4.0;
+// Whether the draws show a triangle to a ray along `dir`: its material drawn without culling, or its front toward the ray.
+bool seen_shown(uint instance, uint primitive, uint id, mat4x3 to_world, vec3 dir)
+{
+    if ((material(id).flags & MATERIAL_TWO_SIDED) != 0u) {
+        return true;
+    }
+    HitVertices v;
+    if (!hit_vertices(instance, primitive, v)) {
+        return true;
+    }
+    vec3 across = cross(to_world * vec4(v.position[1] - v.position[0], 0.0),
+                        to_world * vec4(v.position[2] - v.position[0], 0.0));
+    return dot(across, dir) * SEEN_FRONT_SIGN < 0.0;
+}
+void main()
+{
+    vec2 p = floor(gl_FragCoord.xy);
+    // (the pixel's ray as the draws clip it: from the near plane's point to the far plane's)
+    vec4 lens = sky.to_world * vec4(p, 0.0, 1.0);
+    vec4 end = sky.to_world * vec4(p, 1.0, 1.0);
+    vec3 origin = sky.camera.xyz;
+    vec3 dir = direction_of(p);
+    float reach = SEEN_REACH;
+    if (abs(lens.w) > 1e-12 && abs(end.w) > 1e-12) {
+        vec3 to = end.xyz / end.w - lens.xyz / lens.w;
+        float l = length(to);
+        if (l > 1e-6 && l < SEEN_REACH && dot(to, dir) > 0.0) {
+            origin = lens.xyz / lens.w;
+            dir = to / l;
+            reach = l;
+        }
+    }
+    // One ray over the three kinds; a candidate's kind is its instance's mask (the instance's hit group field carries it -
+    // vulkan_rt_scene.cpp instance_of):
+    //   - the solid kinds whose draws keep every texel (the scene's forced-opaque instances): shown from the eye's side -
+    //     a crack, the ray ends; a culled back - a surface behind whatever lies before it;
+    //   - the cut-outs (their alpha test can reject a texel): a kept texel a surface behind; a blended one the draws
+    //     show as a surface from the eye's side - where the world the eye looks into starts. A kept texel of a solid
+    //     cut-out shown from the eye's side is neither: the draws' own test let this pixel through;
+    //   - the seen-through kinds: one the draws show as a surface from the eye's side - the same start.
+    bool crack = false;
+    float last = 0.0;         // the farthest surface of the solid kinds along the ray
+    float first = SEEN_REACH; // the nearest blended surface the draws show as one
+    rayQueryEXT seen;
+    rayQueryInitializeEXT(seen, u_scene, gl_RayFlagsNoOpaqueEXT, SEEN_SOLID | SEEN_CUT_OUT | SEEN_THROUGH, origin, 0.0,
+                          dir, reach);
+    while (rayQueryProceedEXT(seen)) {
+        if (rayQueryGetIntersectionTypeEXT(seen, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
+            continue;
+        }
+        uint kind = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(seen, false);
+        uint i = rayQueryGetIntersectionInstanceIdEXT(seen, false);
+        uint pr = rayQueryGetIntersectionPrimitiveIndexEXT(seen, false);
+        uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(seen, false);
+        float t = rayQueryGetIntersectionTEXT(seen, false);
+        if ((kind & SEEN_SOLID) != 0u) {
+            last = max(last, t);
+            if (seen_shown(i, pr, id, rayQueryGetIntersectionObjectToWorldEXT(seen, false), dir)) {
+                crack = true;
+                rayQueryTerminateEXT(seen);
+            }
+            continue;
+        }
+        vec2 bc = rayQueryGetIntersectionBarycentricsEXT(seen, false);
+        bool blended = (kind & SEEN_THROUGH) != 0u;
+        if ((kind & SEEN_CUT_OUT) != 0u) {
+            if (!cutout_kept(i, pr, id, bc)) {
+                continue;
+            }
+            last = max(last, t);
+            blended = blended || (geometry_record(i).instance_flags & HIT_INSTANCE_TRANSPARENT) != 0u;
+        }
+        if (blended && t < first && drawn_kept(i, pr, id, bc) &&
+            seen_shown(i, pr, id, rayQueryGetIntersectionObjectToWorldEXT(seen, false), dir)) {
+            first = t;
+        }
+    }
+    bool behind = !crack && first < last;
+    bool view = sky.flags.w != 0;
+    if (crack || behind) {
+        o_colour = view ? vec4(crack ? vec3(SEEN_PAINT, 0.0, 0.0) : vec3(0.0, SEEN_PAINT, 0.0), 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    if (view && ray_blocked(SEEN_SOLID | SEEN_CUT_OUT | RAY_EYE_SIGHT, sky.camera.xyz, direction_of(p), SEEN_REACH)) {
+        o_colour = vec4(0.0, 0.0, SEEN_PAINT, 1.0);
+        return;
+    }
+    discard;
+}
+)";
+
 // 5. The clouds' shadow map (rt_volume_light.h; at opaque_drawn, before anything reads it): each texel the light's
 // transmittance through the layer from where it lies on the cloud base, toward the light (rt::medium_light: the sun, or
 // the moon at night), kCloudMapSamples densities (no detail) - what the fog's march and the shadows on the ground read.
@@ -536,6 +663,7 @@ struct CompositePipeline {
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     bool clouds = false;
     bool cel = false;    // (added by cel shading: the stylised sky, CEL)
+    bool seen = false;   // (round REMASTER3: the sky-seen step's - kSeenBody, its own layout)
     VkPipeline pipeline = VK_NULL_HANDLE;
 };
 
@@ -571,6 +699,12 @@ struct SkyPassState {
     std::array<VkPipeline, 2> march{}; // single-sampled depth, multisampled
     VkPipeline temporal = VK_NULL_HANDLE;
     std::vector<CompositePipeline> composites;
+    // (round REMASTER3) the sky-seen step: set 0 pushed (the scene, its geometry table, the block), set 1 the material
+    // table's
+    VkDescriptorSetLayout seen_set_layout = VK_NULL_HANDLE;
+    VkPipelineLayout seen_layout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout seen_material_layout = VK_NULL_HANDLE;
+    bool seen_failed = false;
     std::vector<std::unique_ptr<SkySlot>> slots;
     bool failed = false;
     uint64_t passes = 0;
@@ -916,6 +1050,84 @@ bool ensure_objects(Backend& state, std::string* error)
     return own.temporal != VK_NULL_HANDLE;
 }
 
+// (round REMASTER3) The sky-seen step's source: the block, the scene's tables and the one lighting path's rays.
+constexpr uint32_t kSeenBindingScene = 0;
+constexpr uint32_t kSeenBindingGeometry = 1;
+constexpr uint32_t kSeenMaterialSet = 1;
+std::string seen_source()
+{
+    std::string source = "#version 460\n#extension GL_EXT_ray_query : require\n"
+                         "#extension GL_EXT_buffer_reference : require\n#extension GL_EXT_buffer_reference_uvec2 : require\n"
+                         "#extension GL_EXT_scalar_block_layout : require\n";
+    source += kCommon;
+    source += "#define THUG2_MATERIAL_SET " + std::to_string(kSeenMaterialSet) + "\n";
+    source += material_glsl();
+    source += "#define THUG2_GEOMETRY_SET 0\n#define THUG2_GEOMETRY_BINDING " + std::to_string(kSeenBindingGeometry) + "\n";
+    source += scene_geometry_glsl();
+    source += "layout(set = 0, binding = " + std::to_string(kSeenBindingScene) + ") uniform accelerationStructureEXT u_scene;\n";
+    source += cutout_rays_glsl();
+    source += "const float SEEN_FRONT_SIGN = " + std::to_string(rt::kFrontFaceSign) + ";\n";
+    source += kSeenBody;
+    return source;
+}
+
+// Its layouts (once the material table has one; made again were that to change): false - no ray tracing on the device, no
+// material table yet.
+bool ensure_seen_layout(Backend& state)
+{
+    SkyPassState& own = pass_state();
+    if (own.seen_failed || !ray_tracing_running(state) || !state.materials.ready() ||
+        state.materials.layout() == VK_NULL_HANDLE) {
+        return false;
+    }
+    if (own.seen_layout != VK_NULL_HANDLE) {
+        return own.seen_material_layout == state.materials.layout();
+    }
+    const VkDevice device = state.context.device();
+    const std::array<VkDescriptorSetLayoutBinding, 3> bindings{{
+        {.binding = kSeenBindingScene,
+         .descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+         .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+         .pImmutableSamplers = nullptr},
+        {.binding = kSeenBindingGeometry,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+         .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+         .pImmutableSamplers = nullptr},
+        {.binding = kBindingBlock,
+         .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+         .descriptorCount = 1,
+         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+         .pImmutableSamplers = nullptr},
+    }};
+    const VkDescriptorSetLayoutCreateInfo set_info{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                                   .pNext = nullptr,
+                                                   .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                                   .bindingCount = static_cast<uint32_t>(bindings.size()),
+                                                   .pBindings = bindings.data()};
+    if (vkCreateDescriptorSetLayout(device, &set_info, nullptr, &own.seen_set_layout) != VK_SUCCESS) {
+        own.seen_set_layout = VK_NULL_HANDLE;
+        own.seen_failed = true;
+        return false;
+    }
+    own.seen_material_layout = state.materials.layout();
+    const std::array<VkDescriptorSetLayout, 2> sets{own.seen_set_layout, own.seen_material_layout};
+    const VkPipelineLayoutCreateInfo layout_info{.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                                 .pNext = nullptr,
+                                                 .flags = 0,
+                                                 .setLayoutCount = static_cast<uint32_t>(sets.size()),
+                                                 .pSetLayouts = sets.data(),
+                                                 .pushConstantRangeCount = 0,
+                                                 .pPushConstantRanges = nullptr};
+    if (vkCreatePipelineLayout(device, &layout_info, nullptr, &own.seen_layout) != VK_SUCCESS) {
+        own.seen_layout = VK_NULL_HANDLE;
+        own.seen_failed = true;
+        return false;
+    }
+    return true;
+}
+
 // (added by cel shading) The composite's defines: CLOUDS with the clouds, CEL in the stylised sky.
 const char* composite_defines(bool clouds, bool cel)
 {
@@ -928,18 +1140,19 @@ const char* composite_defines(bool clouds, bool cel)
 // The composite's pipeline for a colour target and its depth (made on first use): rgb written, alpha kept, the depth
 // tested (at the far plane, less or equal: the sky's samples), not written.
 VkPipeline composite_pipeline(Backend& state, const Image& colour, const Image& depth, bool clouds, std::string* error,
-                              bool cel = false)
+                              bool cel = false, bool seen = false)
 {
     SkyPassState& own = pass_state();
     for (const CompositePipeline& made : own.composites) {
         if (made.colour == colour.format && made.depth == depth.format && made.samples == colour.samples &&
-            made.clouds == clouds && made.cel == cel) {
+            made.clouds == clouds && made.cel == cel && made.seen == seen) {
             return made.pipeline;
         }
     }
     const VkDevice device = state.context.device();
     const VkShaderModule fragment =
-        make_module(device, RtShaderStage::kFragment, source_of(kCompositeBody, composite_defines(clouds, cel)), error);
+        make_module(device, RtShaderStage::kFragment,
+                    seen ? seen_source() : source_of(kCompositeBody, composite_defines(clouds, cel)), error);
     if (fragment == VK_NULL_HANDLE) {
         return VK_NULL_HANDLE;
     }
@@ -1026,7 +1239,7 @@ VkPipeline composite_pipeline(Backend& state, const Image& colour, const Image& 
     info.pDepthStencilState = &depth_state;
     info.pColorBlendState = &blending;
     info.pDynamicState = &dynamic;
-    info.layout = own.layout;
+    info.layout = seen ? own.seen_layout : own.layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
     const VkResult made = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
     vkDestroyShaderModule(device, fragment, nullptr);
@@ -1039,6 +1252,7 @@ VkPipeline composite_pipeline(Backend& state, const Image& colour, const Image& 
                               .samples = colour.samples,
                               .clouds = clouds,
                               .cel = cel,
+                              .seen = seen,
                               .pipeline = pipeline});
     return pipeline;
 }
@@ -1319,8 +1533,10 @@ void depth_barrier(VkCommandBuffer commands, Image* depth, VkImageLayout layout,
     depth->layout = layout;
 }
 
+// (round REMASTER3) `seen`: the sky-seen step's draw - its own descriptors (the scene, its geometry table, the block and
+// the material table's set) in place of the composite's.
 void record_composite(VkCommandBuffer commands, VkPipeline pipeline, Image* colour, Image* depth,
-                      const PassBindings& bound, const std::array<uint32_t, 4>& rect)
+                      const PassBindings& bound, const std::array<uint32_t, 4>& rect, const SceneView* seen = nullptr)
 {
     Memory::transition(commands, colour, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
     VkRenderingAttachmentInfo colour_info{};
@@ -1357,7 +1573,36 @@ void record_composite(VkCommandBuffer commands, VkPipeline pipeline, Image* colo
                               .maxDepth = 1.0F};
     vkCmdSetViewport(commands, 0, 1, &viewport);
     vkCmdSetScissor(commands, 0, 1, &area);
-    push_descriptors(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, bound);
+    if (seen != nullptr) {
+        const SkyPassState& own = pass_state();
+        const VkWriteDescriptorSetAccelerationStructureKHR scene_info{
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
+            .pNext = nullptr,
+            .accelerationStructureCount = 1,
+            .pAccelerationStructures = &seen->tlas};
+        const VkDescriptorBufferInfo geometry{.buffer = seen->geometry, .offset = 0, .range = seen->geometry_bytes};
+        std::array<VkWriteDescriptorSet, 3> writes{};
+        for (VkWriteDescriptorSet& write : writes) {
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.descriptorCount = 1;
+        }
+        std::get<0>(writes).pNext = &scene_info;
+        std::get<0>(writes).dstBinding = kSeenBindingScene;
+        std::get<0>(writes).descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        std::get<1>(writes).dstBinding = kSeenBindingGeometry;
+        std::get<1>(writes).descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        std::get<1>(writes).pBufferInfo = &geometry;
+        std::get<2>(writes).dstBinding = kBindingBlock;
+        std::get<2>(writes).descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        std::get<2>(writes).pBufferInfo = &bound.block;
+        vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, own.seen_layout, 0,
+                                  static_cast<uint32_t>(writes.size()), writes.data());
+        const VkDescriptorSet material_set = backend().materials.descriptor_set();
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, own.seen_layout, kSeenMaterialSet, 1,
+                                &material_set, 0, nullptr);
+    } else {
+        push_descriptors(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, bound);
+    }
     vkCmdDraw(commands, 3, 1, 0, 0);
     vkCmdEndRendering(commands);
 }
@@ -1520,6 +1765,8 @@ struct Recording {
     Image* depth = nullptr;
     SkySlot* slot = nullptr;
     VkPipeline composite = VK_NULL_HANDLE;
+    VkPipeline seen = VK_NULL_HANDLE; // (round REMASTER3: the sky-seen step, VK_NULL_HANDLE - not this view)
+    SceneView scene;                  // ... the frame's scene it traces
     VkDescriptorBufferInfo block{};
     std::array<uint32_t, 4> rect{};
     bool clouds = false;
@@ -1618,7 +1865,8 @@ SkyBlock block_for(const rt::ViewDrawn& view, const Recording& recording, const 
     block.low = {static_cast<int32_t>(low.width), static_cast<int32_t>(low.height), static_cast<int32_t>(scale),
                  static_cast<int32_t>(steps_for(settings.quality))};
     block.flags = {static_cast<int32_t>(recording.colour->samples), recording.clouds ? 1 : 0,
-                   slot != nullptr && slot->has_history ? 1 : 0, 0}; // (w unused - round F)
+                   slot != nullptr && slot->has_history ? 1 : 0,
+                   debug_view() == DebugView::kSkySeen ? 1 : 0}; // (w: the sky-seen step painted - round REMASTER4)
     // (added by the time of day) the moon, the stars (none without the clock)
     const rt::DayLight day = rt::day_light();
     if (day.on) {
@@ -1702,6 +1950,18 @@ void record_commands(Backend& state, const Recording& recording, VkCommandBuffer
         record_composite(commands, recording.composite, recording.colour, depth,
                          {.sky = true, .load_a = history_a, .load_b = history_b, .block = recording.block},
                          recording.rect);
+        if (recording.seen != VK_NULL_HANDLE && debug_view() != DebugView::kSkyDrawn) {
+            // (round REMASTER3, REMASTER4; not with [debug] rt_debug_view=sky_drawn, the picture without the step) no sky behind a surface the draws show (kSeenBody)
+            const VkMemoryBarrier built{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                                        .pNext = nullptr,
+                                        .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                                        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT |
+                                                         VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR};
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1,
+                                 &built, 0, nullptr, 0, nullptr);
+            record_composite(commands, recording.seen, recording.colour, depth, {.block = recording.block},
+                             recording.rect, &recording.scene);
+        }
     }
     stamps.stamp(3, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     if (depth->layout != depth->resting) {
@@ -1976,6 +2236,24 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
             get_log("vulkan: rt_sky: the passes couldn't be made (%s) - the original sky kept", error.c_str());
         }
         return false;
+    }
+    // (round REMASTER3) the sky-seen step where the frame's scene is traced: a failure leaves the sky as it was
+    recording.scene = current_scene(state);
+    if (recording.scene.tlas != VK_NULL_HANDLE && recording.scene.geometry != VK_NULL_HANDLE &&
+        state.materials.descriptor_set() != VK_NULL_HANDLE && ensure_seen_layout(state)) {
+        std::string seen_error;
+        recording.seen =
+            composite_pipeline(state, *recording.colour, *recording.depth, false, &seen_error, false, true);
+        if (recording.seen == VK_NULL_HANDLE) {
+            own.seen_failed = true;
+            if (first_report(state, kReportSeenFailed)) {
+                get_log("vulkan: rt_sky: the sky-seen step couldn't be made (%s) - the sky drawn wherever the depth is "
+                        "empty", seen_error.c_str());
+            }
+        } else if (first_report(state, kReportSeen)) {
+            get_log("vulkan: rt_sky: no sky behind a surface the draws show (a blended surface over the world's back, a crack) - "
+                    "a ray a sky sample");
+        }
     }
     // (a history that starts again - a new viewport, a new level - seeded: kSkySeedFrames runs of the clouds' passes,
     // each with the next frame's jitter and this camera, the composite after the last)
@@ -2274,6 +2552,12 @@ void release_rt_sky(Backend& state)
         }
         if (own.layout != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(device, own.layout, nullptr);
+        }
+        if (own.seen_layout != VK_NULL_HANDLE) {
+            vkDestroyPipelineLayout(device, own.seen_layout, nullptr);
+        }
+        if (own.seen_set_layout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(device, own.seen_set_layout, nullptr);
         }
         if (own.set_layout != VK_NULL_HANDLE) {
             vkDestroyDescriptorSetLayout(device, own.set_layout, nullptr);

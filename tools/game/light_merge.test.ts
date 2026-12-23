@@ -307,3 +307,41 @@ test("a file changed on both sides merges per light - the hand light wins - or s
     assert.equal(hand.file.lights.find((l) => l.id === "a")!.flux_lm, 111);
     assert.deepEqual(hand.conflicts, []);
 });
+
+test("placed fixtures (round REMASTER2): written, read back, kept through a redraft and a three-way merge", () => {
+    const fixture = {
+        id: "row-1",
+        kind: "copy" as const,
+        of: ["c2160c9c"],
+        at: [10, -743.645, 20] as [number, number, number],
+        turn: 90,
+        by: "hand" as const,
+    };
+    const lens: Light = {
+        id: "row-1",
+        surface: { fixture: "row-1", material: "a0ecd179", texture: "0e34b714" },
+        colour: { kelvin: 4000 },
+        flux_lm: 8700,
+        emitting_m2: 1.65,
+        faces: "front",
+        pattern: "whole",
+        switch: "always",
+        by: "hand",
+    };
+    const repo = file([light("lamp-01", "aaaaaaaa", 0), lens], { fixtures: [fixture] });
+    const written = text(repo);
+    assert.ok(written.includes('"fixtures": [\n    { "id": "row-1", "kind": "copy"'));
+    assert.deepEqual(readLightFile(written).fixtures, repo.fixtures);
+    assert.deepEqual(readLightFile(written).lights, repo.lights);
+    assert.ok(
+        !text(file([light("lamp-01", "aaaaaaaa", 0)])).includes("fixtures"),
+        "a file without fixtures is written as before",
+    );
+    // a redraft has no fixtures of its own: the existing file's stay, and the hand light on the lens with them
+    const merged = mergeAroundHand(file([light("lamp-01", "aaaaaaaa", 0, 2000)]), repo);
+    assert.deepEqual(merged.file.fixtures, [fixture]);
+    assert.ok(merged.file.lights.some((l) => l.surface?.fixture === "row-1"));
+    // the game's file moved a fixture, the repo's didn't: the game's fixtures are taken
+    const moved = { ...repo, fixtures: [{ ...fixture, at: [10, -743.645, 60] as [number, number, number] }] };
+    assert.deepEqual(threeWay(repo, repo, moved).file.fixtures, moved.fixtures);
+});

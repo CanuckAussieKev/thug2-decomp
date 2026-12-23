@@ -1436,7 +1436,10 @@ VkAccelerationStructureInstanceKHR instance_of(const rt::Instance& given, const 
     const bool live = mesh != nullptr && mesh->built;
     made.instanceCustomIndex = given.material & kCustomIndexMask;
     made.mask = live ? shape.mask : 0;
-    made.instanceShaderBindingTableRecordOffset = 0;
+    // (round REMASTER4: no ray tracing pipeline reads a hit group - every ray is a ray query - so the field carries the
+    // instance's mask: a query over several kinds tells a candidate's kind without a ray a kind,
+    // rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT - the sky-seen step, vulkan_rt_sky_pass.cpp)
+    made.instanceShaderBindingTableRecordOffset = made.mask;
     VkGeometryInstanceFlagsKHR flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     // (round OM - vulkan_rt_micromaps.h) the mesh's opacity micromap: an instance of its material and mode takes its
     // states (neither forced opaque nor forced non-opaque - either would override them); any other instance of the mesh

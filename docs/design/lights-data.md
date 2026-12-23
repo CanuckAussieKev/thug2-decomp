@@ -455,6 +455,75 @@ first) that only light rays see:
   -3450, out to z 4853), open to the sky at its walls' height: the afternoon sun came in over it under the gable's seal. With them and the glazing, Foundry's file no longer
   says `"outside": "none"`: daylight comes through its windows only.
 
+### 5.3 Placed fixtures (round REMASTER2)
+
+A light is a surface of a lamp that is there (3.3): where a level has no lamp, nothing lights the place. Some rooms the
+original lit only in its bake have no fitting at all - Slam City Jam's exit vestibules, beyond each concourse corridor's
+door. A level's file can place fittings there: real geometry, drawn, traced, reflected and shadow-casting like the
+level's own, and lit by a light entry like any other - no invisible fill light exists in this design.
+
+A placed fitting is a copy of one the level has (round REMASTER3; before, a shape the game built - a "batten" - which
+no level's art had drawn): the same meshes, materials and textures, the same size, so a placed lamp is the level's own
+lamp wherever it stands.
+
+```json
+"fixtures": [
+  { "id": "concourse-west-1", "kind": "copy", "of": ["c2160c9c"], "at": [-5252.5, -743.645, -292.079], "by": "hand" }
+],
+"lights": [
+  { "id": "concourse-west-1", "surface": { "fixture": "concourse-west-1", "material": "a0ecd179", "texture": "0e34b714" },
+    "colour": { "kelvin": 4000 }, "flux_lm": 9000, "emitting_m2": 1.65, "faces": "front", "pattern": "whole",
+    "switch": "always", "by": "hand" }
+]
+```
+- `kind`: `copy` - the only one; a file with another is refused.
+- `of`: the sectors of the level's scene the fitting is made of (their names' checksums, as a light's surface names a
+  sector): each is copied whole - every mesh, with its material and textures as they are. One fitting is often one
+  sector (Slam City Jam's four-tube fluorescent fitting: its mount, reflector, end plates and tubes are five meshes of
+  one sector); a fitting drawn as several sectors lists them all, and they move as one.
+- `at`: where the middle of those sectors' box goes (the box as the level's scene has it: `lights` shows a sector's);
+  `turn`: degrees about the up axis, from +z toward +x (absent: as the source stands). To hang a copy from a ceiling of
+  the source's height, keep the source's own height in `at`: the mount then meets the ceiling as the source's does.
+  Written to a thousandth of a unit.
+- A light names a material of the copy as it names any surface, with the fixture in place of the sector:
+  `"surface": { "fixture": "<id>", "material": ..., "texture": ... }` (`"part": n` for the n-th sector of `of`, from 0).
+  A light on a fixture the file doesn't place, or on a part it hasn't got, is refused, as are two fixtures of one id.
+  The copy's lamp is the source's: the same surface, colour and `emitting_m2`; its flux is the room's to set.
+- At run time (`src/render_pc/light_fixtures.h`): each source sector is copied within the level's scene by the engine's
+  own sector copy (what the park editor's pieces and the level editor's copies use: buffers of its own, the level's
+  materials), named `light_fixture_<id>` (`light_fixture_<id>_<n>` from the second), then turned and moved to its
+  place. From there on it is a sector of the level: the same draws, the same ray-traced instances, the same light
+  store, the one light path (`rt_light_world` matches the light to it by sector and material as it matches every
+  other); a rule that names the material (`cards.show`) holds for the copies as for the sources. No game data is in
+  the build: the geometry is read from the loaded level. A source the level hasn't got (or one that is an instanced
+  model, not the level's own meshes): the fixture isn't placed and the log says which
+  (`fixtures: "<id>" is a copy of sector ..., which the level hasn't got - not placed`). The file changing (the editor,
+  a reload) places them again; the level unloading removes them.
+- No collision: the copy's collision, where the source has any, is never put in the scene's grid and is switched off.
+  Place them out of the skater's reach - under a ceiling.
+- The tools carry them like seals: authored, never drafted, the existing file's kept through a redraft, a three-way
+  merge taking the side that changed them (`tools/game/light_merge.ts`).
+- Checks: `thug2_light_file_check` - the entry read, written and refused; where a source's point stands in the copy.
+
+Slam City Jam's six exit vestibules (each a funnel from its corridor's width to 12 m at the exit doors, 17 m long, no
+lamp in the original): three copies of their own corridor's fitting each, all along the corridor's direction - two side
+by side in the wide end, one on the corridor fitting's line in the funnel - at 9 000 lm against the originals'
+10 000 lm: what keeps the vestibules at a mean of 200 lx by `lights lux` (three at 10 000 lm: about 222 lx).
+
+**Look for the level's own fittings first.** Slam City Jam's corridors were reported as having no lamp (round
+REMASTER); each has one - a four-tube fluorescent fitting on its ceiling, whose tubes are an additive material
+(`a0ecd179`) the light-card rule took for a glow card and `lights cards hide` hid with the real cards. A lamp drawn
+additively is still the lamp: such a surface goes in `cards.show` and gets a light. Before placing a fixture, list
+what hangs in the room (`rt probe` up at the ceiling; the materials `cards.hide` names).
+
+**Measured illuminance.** Console `lights lux <x> <y> <z> [<nx> <ny> <nz>]` gives the light the level's lamps put on a
+point (facing up by default), in lux: direct - every lit light's triangles cut into pieces small against their
+distance, each piece's ray to the point traced (`light_file.h illuminance_samples`: luminance x cos x cos x area /
+distance^2, the point method of lighting practice) - and the first bounce (192 cosine-spread rays, each surface's own
+direct light x its albedo). The lamps alone: no sun or sky, no light after the first bounce - a floor of what the
+renderer shows. A level's fluxes are set from it: choose each area's target (EN 12193 for sports floors, EN 12464-1
+for circulation and work areas), measure a grid of its floor, scale the lamps that light it.
+
 ### 5.1 Leaks the renderer made (round SKYLEAK)
 
 Training in daylight showed light the leak check couldn't find (it has no geometric opening on those paths): a white
@@ -480,6 +549,51 @@ glow along a wall's foot, a grate's holes bright, smears along the hall's vaulte
 `rt_fog_check` holds a room of single sheets seen from under its roof: its air 0 (0.00021 of the open air's before).
 
 ---
+
+### 5.4 Daylight an interior's picture showed without a leak (round REMASTER3)
+
+Slam City Jam has no opening in its hall or concourse (`lights leaks`: 0), yet two things drew white there by day and
+not by night. Both are the renderer meeting geometry that is one sheet of triangles thick, with the open day beyond it
+- some 500 times the interior's light at the interior's exposure - and neither is a level's fault.
+
+- **No sky behind a surface the draws show** (round REMASTER4; round REMASTER3's rule was "the sky only where the
+  eye's ray leaves the world"). The draws cull back faces; the rays take every triangle as two-sided (5). The sky's
+  composite draws wherever the depth kept its far value, and that happens for three reasons, told apart by a ray
+  along the pixel (`vulkan_rt_sky_pass.cpp`, the sky-seen step; over the sky's samples only, while the scene is
+  traced; the ray is the pixel's own segment from the near plane to the far plane, what the draws clip to):
+  1. *Only what the draws cull lies there* - backs of one-sided faces: the camera behind a wall or under a floor, the
+     back of a facade past the level's edge. The game shows the sky through them, and so does the step: **what the
+     draws cull stays invisible.** Round REMASTER3 painted these black - every sky pixel of a camera under Boston's
+     plaza, slabs at Slam City Jam's street end.
+  2. *A blended surface is drawn there with the world's back behind it.* A blended draw keeps no depth where it
+     shows what is behind it (drawn alpha 0.85 - 0.9: 10 - 15 % of the pixels), and behind Slam City Jam's passage
+     floor is the escalator pit, its walls seen from the back and culled: the sky, white at the interior's exposure.
+     No light of the sky comes that way (the light's rays are blocked by those walls). The test: a blended surface the
+     draws show from the eye's side as a surface (`drawn_kept`, the camera rays' own test: an alpha blend at least
+     half covering - not glass's clear part, a filter, an added card or a cut-out's hole) with a surface of the solid
+     kinds behind it, whichever way that one faces. Black: the unlit back of the world.
+  3. *A crack of the draws* (a vertex on another triangle's edge): the ray meets a solid surface the draws show from
+     the eye's side (its material two-sided, or its front - `rt_scene.h` kFrontFaceSign). Black.
+  Left as the draws give it: glass or a thinly covered pane with culled backs beyond it (it was sky, and the pixels
+  beside the pane are sky by 1), an alpha-tested surface's kept texel (the draws' own test let the pixel through:
+  their texel is the mip's, a ray's is not), a camera outside the world looking at it through its culled faces - at
+  an interior's exposure that sky is white, as the daylight is. `[debug] rt_debug_view=sky_seen` paints the samples
+  the step takes (red 3, green 2) and, blue, the sky it leaves where round REMASTER3's rule took it;
+  `tools/game/sky_seen.ts` counts them over a level's sample places (street level, under the floor, behind a wall,
+  above the roofs).
+- **A light ray from a surface the eye sees starts back along the eye's own ray.** Every such ray started off the point
+  along its normal (1 unit and more for the sun's shadows, 0.02 + 2e-5 x the coordinate elsewhere). A face that meets
+  a one-sheet ceiling - a conduit's upper side along a wall top - lies within that offset of the ceiling over a strip
+  beside the contact, and its ray started above the ceiling: in the open, in the sun. Now the same clearance is taken
+  back along the eye's ray (at most four times as far along it): that segment is known to be free, and it is where
+  the point's own error lies (a depth's). The sun's shadows, the front layer, the forward-shaded see-through
+  fragments, ReSTIR GI's rays from the primary surface (`local_light_origin`, `ray_start`). Not changed: rays
+  from a path's later points (a hit knows no free segment but the ray that reached it: the same rule would apply with
+  that ray; their offset is the small one), the path reference, and **ReSTIR DI's lamp rays - open**: with the same
+  start there, the lit glow shapes at New Orleans' balcony spotlights shrank at night (a view from 600 units), away
+  from the reference's picture, which the normal's start matches; why was not found (their rays go through
+  `ray_light_leaving`, which takes the surface's normal for the side the ray leaves by). So a lamp's light still
+  starts along the normal: a face within the offset of a one-sheet wall with a lamp behind it could show that lamp.
 
 ## 6. Rounds
 

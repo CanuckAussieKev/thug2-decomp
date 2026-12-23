@@ -30,7 +30,7 @@ struct ViewName {
     DebugView view;
     const char* name;
 };
-constexpr std::array<ViewName, 12> kNames{{{.view = DebugView::kOff, .name = "off"},
+constexpr std::array<ViewName, 14> kNames{{{.view = DebugView::kOff, .name = "off"},
                                            {.view = DebugView::kLamps, .name = "lamps"},
                                            {.view = DebugView::kLampsSpecular, .name = "lamps_specular"},
                                            {.view = DebugView::kGi, .name = "gi"},
@@ -41,6 +41,8 @@ constexpr std::array<ViewName, 12> kNames{{{.view = DebugView::kOff, .name = "of
                                            {.view = DebugView::kFog, .name = "fog"},
                                            {.view = DebugView::kFront, .name = "front"},
                                            {.view = DebugView::kEmission, .name = "emission"},
+                                           {.view = DebugView::kSkySeen, .name = "sky_seen"},
+                                           {.view = DebugView::kSkyDrawn, .name = "sky_drawn"},
                                            {.view = DebugView::kFlicker, .name = "flicker"}}};
 
 // The view in use (set_debug_view: the camera effects' settings), and how many times it changed.
@@ -170,6 +172,8 @@ uint32_t debug_view_terms(DebugView view)
     case DebugView::kFront: return debug_term::kFront;
     case DebugView::kEmission: return 0U;
     case DebugView::kOff:
+    case DebugView::kSkySeen:
+    case DebugView::kSkyDrawn:
     case DebugView::kFlicker: break;
     }
     return debug_term::kAll;
@@ -191,6 +195,8 @@ void set_debug_view(DebugView view)
         get_log("vulkan: rt_debug_view %s%s", debug_view_name(view),
                 view == DebugView::kOff       ? ""
                 : view == DebugView::kFlicker ? " (each pixel's temporal deviation, display luma, as a heat map)"
+                : view == DebugView::kSkySeen ? " (the sky samples the sky-seen step takes, painted)"
+                : view == DebugView::kSkyDrawn ? " (the sky as the draws leave it: the sky-seen step off)"
                                               : " (that term of the light alone; the exposure held at the whole frame's)");
     }
     if (view == DebugView::kOff && own.held) {
@@ -204,7 +210,8 @@ void keep_debug_view(Backend& state)
     HeldState& own = held();
     const std::scoped_lock lock(own.mutex);
     const DebugView view = debug_view();
-    const bool term_view = view != DebugView::kOff && view != DebugView::kFlicker;
+    const bool term_view = view != DebugView::kOff && view != DebugView::kFlicker && view != DebugView::kSkySeen &&
+                           view != DebugView::kSkyDrawn;
     if (term_view && !own.held) {
         // (the whole frame's exposure, held: the term as bright as it is in the picture)
         float ev100 = 0.0F;

@@ -5,7 +5,9 @@
 // triangles named by their centroids (the nearest within the match distance, each once); the light cards' hide / show
 // over the rule; (round LD3) the faces' code and a fixture's shape (SAME LAMP EVERYWHERE); (round LD4c) a fixture's smooth
 // regions and its part put on a turned copy; (round GLAZING) painted windows'
-// glass and light-only seals. Exit code 0 when every check passes.
+// glass and light-only seals; (round REMASTER2) placed fixtures - the file's `fixtures` and a light on one's lens, a
+// batten's mesh (closed toward the room, wound outward, its strip the same triangles), and the illuminance samples
+// against the inverse square law and an endless ceiling's pi x L. Exit code 0 when every check passes.
 
 #include <algorithm>
 #include <array>
@@ -528,6 +530,140 @@ void drafter_rules()
            "small material) one");
 }
 
+// (round REMASTER2 / REMASTER3) Placed fixtures: the file's entries - copies of the level's own fittings -, a light on a
+// copy's material, where a source's point stands in the copy.
+void placed_fixtures()
+{
+    const std::string text = R"({ "version": 1, "scene": "17534f73", "level": "sj",
+      "lights": [ { "id": "row-1", "surface": { "fixture": "row-1", "material": "a0ecd179", "texture": "0e34b714" },
+                    "colour": { "kelvin": 4000 },
+                    "flux_lm": 9000, "emitting_m2": 1.5, "faces": "front", "pattern": "whole", "switch": "always", "by": "hand" } ],
+      "fixtures": [ { "id": "row-1", "kind": "copy", "of": ["c2160c9c", "0000beef"], "at": [100, -754, 20], "turn": 90,
+                      "by": "hand" } ] })";
+    rt::LightFile file;
+    std::string why;
+    expect(rt::read_light_file(text, &file, &why), "fixtures: a file with a placed copy and a light on it is read (" + why + ")");
+    expect(file.fixtures.size() == 1 && file.fixtures.front().id == "row-1" && file.fixtures.front().by_hand &&
+               file.fixtures.front().of == std::vector<uint32_t>{0xC2160C9CU, 0x0000BEEFU} &&
+               file.fixtures.front().at[1] == -754.0F && file.fixtures.front().turn == 90.0F,
+           "fixtures: its sources, place, turn and hand mark kept");
+    expect(file.lights.size() == 1 && file.lights.front().surfaces.front().fixture == "row-1" &&
+               file.lights.front().surfaces.front().sector == rt::light_fixture_sector("row-1") &&
+               file.lights.front().surfaces.front().material == 0xA0ECD179U &&
+               file.lights.front().surfaces.front().texture == 0x0E34B714U && !file.lights.front().surfaces.front().object,
+           "fixtures: a light's `fixture` surface is that fixture's first sector and the material it names");
+    expect(rt::light_fixture_sector("row-1") != rt::light_fixture_sector("row-2") && rt::light_fixture_sector("row-1") != 0U &&
+               rt::light_fixture_sector("ROW-1") == rt::light_fixture_sector("row-1") &&
+               rt::light_fixture_sector("row-1", 1) != rt::light_fixture_sector("row-1") &&
+               rt::light_fixture_sector("row-1", 0) == rt::light_fixture_sector("row-1"),
+           "fixtures: a sector's name is its id's (as the game's names: no case), each further part its own");
+    rt::LightFile again;
+    const std::string written = rt::write_light_file(file);
+    expect(rt::read_light_file(written, &again, &why) && rt::write_light_file(again) == written &&
+               written.find("\"fixture\": \"row-1\"") != std::string::npos && written.find("\"fixtures\"") != std::string::npos &&
+               written.find("\"of\": [\"c2160c9c\", \"0000beef\"]") != std::string::npos,
+           "fixtures: written and read back to the same text, the light still naming its fixture");
+    rt::LightFile plain;
+    plain.scene = 1;
+    expect(rt::write_light_file(plain).find("fixtures") == std::string::npos, "fixtures: a file without any is written as before");
+    const auto changed_to = [&](const std::string& from, const std::string& to, std::string* out) {
+        *out = text;
+        const std::size_t at = out->find(from);
+        if (at != std::string::npos) {
+            out->replace(at, from.size(), to);
+        }
+        return at != std::string::npos;
+    };
+    const auto refuses = [&](const std::string& from, const std::string& to, const std::string& what) {
+        std::string changed;
+        const bool found = changed_to(from, to, &changed);
+        rt::LightFile out;
+        std::string reason;
+        expect(found && !rt::read_light_file(changed, &out, &reason), "fixtures refused: " + what + " (" + reason + ")");
+    };
+    refuses("\"fixture\": \"row-1\"", "\"fixture\": \"row-9\"", "a light on a fixture the file doesn't place");
+    refuses("\"fixture\": \"row-1\"", "\"fixture\": \"row-1\", \"part\": 2", "a light on a part the fixture hasn't got");
+    refuses("\"material\": \"a0ecd179\", ", "", "a light on a fixture without the material it emits from");
+    refuses("\"kind\": \"copy\"", "\"kind\": \"batten\"", "a kind the game can't place");
+    refuses("\"of\": [\"c2160c9c\", \"0000beef\"], ", "", "no source");
+    refuses("\"of\": [\"c2160c9c\", \"0000beef\"]", "\"of\": []", "an empty list of sources");
+    refuses("\"of\": [\"c2160c9c\", \"0000beef\"]", "\"of\": [\"c2160c9c\", \"c2160c9c\"]", "a source twice");
+    refuses("\"at\": [100, -754, 20], ", "", "no place");
+    refuses("\"turn\": 90", "\"turn\": \"north\"", "a turn that isn't degrees");
+    refuses("\"by\": \"hand\" } ] }", "\"by\": \"hand\" }, { \"id\": \"ROW-1\", \"kind\": \"copy\", \"of\": [\"c2160c9c\"], "
+            "\"at\": [0, 0, 0] } ] }", "two fixtures of one name");
+    {
+        std::string second;
+        rt::LightFile out;
+        expect(changed_to("\"fixture\": \"row-1\"", "\"fixture\": \"row-1\", \"part\": 1", &second) &&
+                   rt::read_light_file(second, &out, &why) &&
+                   out.lights.front().surfaces.front().sector == rt::light_fixture_sector("row-1", 1) &&
+                   rt::write_light_file(out).find("\"part\": 1") != std::string::npos,
+               "fixtures: a light on a fixture's second part is that part's sector, and written so");
+    }
+
+    // where a source's point stands in the copy: turned about the middle of the sources' box (from +z toward +x), the
+    // middle then at `at`
+    const rt::LightFixture& copy = file.fixtures.front();
+    const std::array<float, 3> middle{-4421.5F, -743.5F, -129.0F};
+    const auto same_place = [](const std::array<float, 3>& a, const std::array<float, 3>& b) {
+        return std::abs(a[0] - b[0]) < 0.001F && std::abs(a[1] - b[1]) < 0.001F && std::abs(a[2] - b[2]) < 0.001F;
+    };
+    expect(same_place(rt::light_fixture_point(copy, middle, middle), copy.at), "copy: the sources' middle goes to its place");
+    expect(same_place(rt::light_fixture_point(copy, middle, {middle[0], middle[1] + 7.5F, middle[2] + 10.0F}),
+                {copy.at[0] + 10.0F, copy.at[1] + 7.5F, copy.at[2]}),
+           "copy: a quarter turn takes +z to +x, heights kept");
+    expect(same_place(rt::light_fixture_point(copy, middle, {middle[0] + 10.0F, middle[1], middle[2]}),
+                {copy.at[0], copy.at[1], copy.at[2] - 10.0F}),
+           "copy: ... and +x to -z");
+    rt::LightFixture straight = copy;
+    straight.turn = 0.0F;
+    expect(same_place(rt::light_fixture_point(straight, middle, {middle[0] + 3.0F, middle[1] - 2.0F, middle[2] + 5.0F}),
+                {straight.at[0] + 3.0F, straight.at[1] - 2.0F, straight.at[2] + 5.0F}),
+           "copy: no turn moves every point by the same step");
+}
+
+// (round REMASTER2) The illuminance samples: the point method.
+void illuminance()
+{
+    const auto lux = [](const std::vector<rt::LightTriangle>& triangles, rt::LightFaces faces, const std::array<float, 3>& point,
+                        const std::array<float, 3>& normal) {
+        std::vector<rt::LuxSample> samples;
+        for (const rt::LightTriangle& t : triangles) {
+            rt::illuminance_samples(t, faces, point, normal, &samples);
+        }
+        double sum = 0.0;
+        for (const rt::LuxSample& s : samples) {
+            sum += s.weight;
+        }
+        return sum;
+    };
+    // a square of side s at height h over the origin, facing down: wound so (b - a) x (c - a) points down
+    const auto square = [](float s, float h) {
+        const float r = s * 0.5F;
+        return std::vector<rt::LightTriangle>{{{{-r, h, -r}, {r, h, -r}, {r, h, r}}}, {{{-r, h, -r}, {r, h, r}, {-r, h, r}}}};
+    };
+    const std::array<float, 3> floor{0.0F, 0.0F, 0.0F};
+    const std::array<float, 3> up{0.0F, 1.0F, 0.0F};
+    const double distant = lux(square(10.0F, 1000.0F), rt::LightFaces::kFront, floor, up);
+    expect(std::abs(distant - (100.0 / 1.0e6)) < 1e-7, "lux: a small lamp far overhead - luminance x area / distance^2");
+    expect(lux(square(10.0F, 1000.0F), rt::LightFaces::kBack, floor, up) == 0.0 &&
+               std::abs(lux(square(10.0F, 1000.0F), rt::LightFaces::kBoth, floor, up) - distant) < 1e-9,
+           "lux: a lamp that sends from its other face gives nothing; from both, the same");
+    expect(lux(square(10.0F, 1000.0F), rt::LightFaces::kFront, floor, {0.0F, -1.0F, 0.0F}) == 0.0,
+           "lux: a surface facing away gets nothing");
+    const double slant = lux(square(10.0F, 1000.0F), rt::LightFaces::kFront, {1000.0F, 0.0F, 0.0F}, up);
+    expect(std::abs(slant - (distant / 4.0)) < distant * 0.01, "lux: 45 degrees off the lamp's axis - cos x cos / twice the distance squared: a quarter");
+    const double ceiling = lux(square(4000.0F, 100.0F), rt::LightFaces::kFront, floor, up);
+    expect(std::abs(ceiling - 3.14159265) < 0.03, "lux: a glowing ceiling far wider than it is high gives pi x its luminance (cut finely near)");
+    const double disc = lux(square(200.0F, 100.0F), rt::LightFaces::kFront, floor, up);
+    // (a square of half-side a at height h over the point: 4 x the corner formula of a rectangle a x a)
+    const double a = 100.0;
+    const double h = 100.0;
+    const double corner = (a / std::sqrt((a * a) + (h * h))) * std::atan(a / std::sqrt((a * a) + (h * h)));
+    expect(std::abs(disc - (4.0 * corner)) < 0.02 * 4.0 * corner, "lux: a panel as wide as it is near - within 2 % of the rectangle's exact sum");
+}
+
 int main()
 {
     tests::no_error_dialogs();
@@ -540,6 +676,8 @@ int main()
     shapes();
     fixture_parts();
     way_out();
+    placed_fixtures();
+    illuminance();
     triangles();
     cards();
     rt::request_light_file_reload();

@@ -1250,6 +1250,11 @@ void mesh_released(const MeshRef* mesh)
 {
     State& st = state();
     st.refused.erase(mesh);
+    // (round REMASTER2) out of the sector tables too: a sector deleted while its level stays (a light file's fixtures read
+    // again, an editor's piece) left its meshes listed, and the next paint decision read them - their count is in its key
+    st.sectors.erase(mesh);
+    st.geoms.erase(mesh);
+    st.paint.erase(mesh);
     const auto found = st.buffer_of.find(mesh);
     if (found == st.buffer_of.end()) {
         return;
@@ -1444,6 +1449,38 @@ OpeningsNow openings_now()
             openings.glazing = lights.file.glazing;
             openings.seals = lights.file.seals;
             for (const char c : rt::write_light_file(openings)) {
+                key = fnv_value(key, c);
+            }
+        }
+        kept = {.level = level, .generation = lights.generation, .version = version, .key = key};
+    }
+    return {.file = lights.found ? &lights.file : nullptr, .key = kept.key};
+}
+
+OpeningsNow fixtures_now()
+{
+    const uint32_t level = main_scene();
+    if (level == 0) {
+        return {};
+    }
+    const LevelLights& lights = level_lights(level);
+    struct Kept {
+        uint32_t level = 0;
+        uint64_t generation = 0;
+        uint64_t version = 0;
+        uint64_t key = 0;
+    };
+    static core::NoDestroy<Kept> made;
+    Kept& kept = made.get();
+    const uint64_t version = state().version;
+    if (kept.level != level || kept.generation != lights.generation || kept.version != version) {
+        // (the key the level and its fixtures as written: a reading of the same file, or an edit of a light, keeps it)
+        uint64_t key = fnv_value(kFnvBasis, level);
+        if (lights.found) {
+            rt::LightFile fixtures;
+            fixtures.scene = level;
+            fixtures.fixtures = lights.file.fixtures;
+            for (const char c : rt::write_light_file(fixtures)) {
                 key = fnv_value(key, c);
             }
         }

@@ -33,6 +33,9 @@
 //         "by": "hand", "draft": { ... } } ],
 //     "seals": [                                               (round GLAZING - LD6: light-only blockers)
 //       { "id": "gable-south", "polygon": [[x, y, z], ...], "by": "hand" } ],
+//     "fixtures": [                                            (round REMASTER2: fittings placed - copies of the level's own)
+//       { "id": "west-exit-1", "kind": "copy", "of": ["<sector>", ...], "at": [x, y, z], "turn": 90,
+//         "by": "hand" } ],
 //     "unplaced": [ ... ]                                      (the draft's)
 //   }
 //
@@ -67,6 +70,17 @@
 // draws (their alpha 0: the cut-out path - the alpha test, the rays' alpha test and opacity micromaps), so the sky is seen
 // through the panes and its light comes in. Thin glass counted as an opening for light, as UE5 Lumen and RTX Remix take
 // translucent glass for the sky light. `texture` 0 (absent): the material's first texture whatever it is.
+// `fixtures`: (round REMASTER2 - lights-data.md 5.3) a light fitting where the level's geometry had none, placed as real
+// geometry: sectors of its own in the level's scene (render_pc/light_fixtures.h), drawn, traced, reflected and shadowed
+// as every other sector - and lit like one: a light names a material of it as its surface (`"surface": { "fixture":
+// "<id>", "material": "<checksum>" }`) and emits from it by the one light path. A fixture without a light is a fitting
+// switched off; a light is never without its lamp object. (Round REMASTER3) A fixture is a copy of a fitting the level
+// has: `of` - the level's sectors that fitting is made of (their names' checksums; the whole of each is copied - its
+// meshes, materials and textures as they are, at their size, without collision); `at` - where the middle of those
+// sectors' box goes; `turn` - degrees about the up axis, from +z toward +x (absent: as the source stands). A source the
+// level hasn't got: the fixture isn't placed (a line in the log). The copy of `of`'s first sector is the sector
+// light_fixture_sector(id), of its n-th (from 0) light_fixture_sector(id, n): a surface says which with `"part": n`
+// (absent: 0).
 // `seals`: (round GLAZING - lights-data.md LD6) light-only blockers: a flat polygon (its corners in order, world units)
 // that only the light rays meet - the sun's, the sky's, the lamps', the bounce light's - never a camera ray, a reflection,
 // the collision: a missing wall or roof panel the original hid with its bake (UE5's shadow-only proxy: Visible off,
@@ -105,6 +119,11 @@ struct LightSurface {
     uint32_t material = 0;
     uint32_t texture = 0;
     std::vector<std::array<float, 3>> triangles; // centroids; empty: every triangle of the material in the sector
+    // (round REMASTER2) `"fixture": "<id>"` - a surface of the file's placed fixture of that id: `sector` is then the
+    // copy's (light_fixture_sector of the id and `part` - which of the fixture's sectors, from 0); kept as written for
+    // the writer
+    std::string fixture;
+    uint32_t part = 0;
 };
 
 struct LightEntry {
@@ -147,6 +166,22 @@ struct LightSeal {
     bool by_hand = false;
 };
 
+// (round REMASTER2) A placed light fitting (light_file.h's `fixtures`): (round REMASTER3) a copy of one the level has.
+struct LightFixture {
+    std::string id;
+    std::vector<uint32_t> of;      // the level's sectors the fitting is made of
+    std::array<float, 3> at{};     // where the middle of their box goes
+    float turn = 0.0F;             // degrees about the up axis, from +z toward +x
+    bool by_hand = false;
+};
+// A fixture's sectors in the level's scene: the copy of its `part`-th source (the checksum of "light_fixture_<id>", and
+// of "light_fixture_<id>_<part>" from the second on).
+[[nodiscard]] uint32_t light_fixture_sector(std::string_view id, uint32_t part = 0);
+// Where a point of a fixture's source stands in the copy: turned about the up axis through `middle` (the middle of the
+// sources' box), then moved so the middle is at the fixture's `at`.
+[[nodiscard]] std::array<float, 3> light_fixture_point(const LightFixture& fixture, const std::array<float, 3>& middle,
+                                                       const std::array<float, 3>& point);
+
 struct LightFile {
     uint32_t version = kLightFileVersion;
     uint32_t scene = 0;
@@ -165,6 +200,7 @@ struct LightFile {
     std::string unplaced; // (kept as their JSON text: the draft's lights with no surface, for the editor)
     std::vector<LightGlazing> glazing; // (round GLAZING)
     std::vector<LightSeal> seals;      // (round GLAZING - LD6)
+    std::vector<LightFixture> fixtures; // (round REMASTER2)
 };
 
 // The file's name for a level's main scene (no folder).
@@ -233,6 +269,22 @@ inline constexpr std::size_t kWayOutRound = 6;
 void way_out_rays(const LightTriangle& triangle, LightFaces faces, std::vector<WayOutRay>* out);
 // How far a ray must get for its light to count as out of the fixture: 3 m (world units - inches).
 inline constexpr float kWayOutReach = 118.0F;
+
+// (round REMASTER2 - the light a surface gets, in lux) The illuminance a diffuse emitting triangle of luminance 1 cd/m^2
+// gives a point with a normal: the triangle cut into pieces small against their distance (a piece's area over its
+// squared distance at most kLuxPieceShare, at most kLuxMostCuts cuts in four), each piece a sample - where its light
+// leaves from (its centroid) and its weight: cos at the point x cos at the emitter x its area / distance^2 (the faces it
+// sends from: front (b - a) x (c - a) x kFrontFaceSign, back, both), 0 pieces left out. The illuminance in lux is the
+// luminance x the sum of the weights of the samples the point sees (the caller's rays): lighting practice's point
+// method (E = L dA cos cos / d^2), the same for a tube overhead and a lens two rooms away.
+struct LuxSample {
+    std::array<float, 3> from{};
+    double weight = 0.0;
+};
+inline constexpr double kLuxPieceShare = 0.02;
+inline constexpr int kLuxMostCuts = 10;
+void illuminance_samples(const LightTriangle& triangle, LightFaces faces, const std::array<float, 3>& point,
+                         const std::array<float, 3>& normal, std::vector<LuxSample>* out);
 
 // (round LD4c - the editor's part of a fixture) A fixture's triangles are joined where they share an edge: two corners at
 // the same place (within kFixtureWeld - a mesh's corners are split by their texture coordinates and normals).

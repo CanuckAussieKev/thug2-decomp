@@ -337,7 +337,7 @@ void main()
     }
     vec3 dir = (here - eye) / dist;
     vec3 n = front_normal(p, here, dir);
-    vec3 at = here + n * local_light_offset(here);
+    vec3 at = local_light_origin(here, n, -dir); // (round REMASTER3: back along the eye's ray - vulkan_light_list.cpp)
     uint rng = path_sequence_start(uint(p.x), uint(p.y), pass.counts.y, 0x464C4159u);
     vec3 sun = vec3(0.0);
     float seen = 0.0;

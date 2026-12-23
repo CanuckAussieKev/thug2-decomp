@@ -255,7 +255,12 @@ void main()
     if (object_pixel || dot(normal, light) > 0.0) {
         // pushed off the surface by more as the depth's precision falls with distance
         float offset = OFFSET_SCALE * (1.0 + distance * 0.0005 + distance * distance * 6e-8);
-        vec3 origin = here + normal * offset;
+        // (round REMASTER3) ... back along the camera's own ray until it stands that clear of the surface (at most four
+        // times as far along the ray): that segment is free and the depth's error lies along
+        // it (vulkan_light_list.cpp local_light_origin's rule). Before, along the normal: a face within the offset of a
+        // ceiling made of one sheet started its ray above the ceiling - in the sun, at an interior's exposure a white line.
+        float facing = dot(normal, to_camera) / max(distance, 1e-6);
+        vec3 origin = here + (facing > 0.0 ? to_camera / (max(distance, 1e-6) * max(facing, 0.25)) : normal) * offset;
         uint rays = uint(pc.shape.y);
         if (rays <= 1u || pc.shape.x <= 0.0) {
             occlusion = blocked_by(world_mask, origin, normal, light);
