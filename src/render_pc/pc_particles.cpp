@@ -283,6 +283,10 @@ void PcParticleSystem::initialise()
     core::at(material->textures(), 0) = nullptr;
     if (const BitmapTexture* found = find_texture(args().texture())) {
         core::at(material->textures(), 0) = image_of(found);
+    } else if (args().texture() != 0U) {
+        // NOT ORIGINAL (round SPLATGUARD) - only logged: without its picture the system draws untextured, as the
+        // original (no crash on this path).
+        report_missing_particle_texture("particle system", nullptr, args().texture());
     }
 
     // The spread: the boxes and their radii.

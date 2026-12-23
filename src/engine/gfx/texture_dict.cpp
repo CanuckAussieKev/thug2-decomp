@@ -12,6 +12,8 @@
 #include <iterator>
 #include <string_view>
 #include <span>
+#include <mutex>
+#include <unordered_set>
 
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
@@ -21,6 +23,8 @@
 #include "engine/gfx/engine.h"
 #include "engine/gfx/engine_texture.h"
 #include "engine/lists/key_map.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
 #include "engine/sys/startup_init.h"
 #include <gsl/pointers>
 #include "base/core/format.h"
@@ -44,6 +48,9 @@ struct TextureDictState {
     std::array<int, kKeyMultiplierCount> key_multipliers_{{2, 3, 4, 6, 12, 8, 24, -1}};
     // NOT ORIGINAL - the source game of the level being played (set_particle_texture_game; empty for THUG2's own).
     std::array<char, 16> particle_texture_game_{};
+    // NOT ORIGINAL (round SPLATGUARD) - the missing particle pictures logged already (report_missing_particle_texture).
+    std::mutex missing_lock_;
+    std::unordered_set<uint32_t> missing_reported_;
     // The loaded dictionaries, by checksum (a static hash table).
     lists::KeyMap loaded_tex_dicts_{lists::KeyMap::Unconstructed{}}; // (the exe makes it with KeyMap(4) at start-up)
 };
@@ -443,6 +450,29 @@ BitmapTexture* fetch_engine_particle_texture(const char* name)
         }
     }
     return dictionary->fetch_skin(checksums::hash_from_text(name));
+}
+
+// NOT ORIGINAL (round SPLATGUARD)
+void report_missing_particle_texture(const char* user, const char* name, uint32_t checksum)
+{
+    const uint32_t key = name != nullptr ? checksums::hash_from_text(name) : checksum;
+    {
+        TextureDictState& state = texture_dict_state();
+        const std::scoped_lock guard(state.missing_lock_);
+        if (!state.missing_reported_.insert(key).second) {
+            return;
+        }
+    }
+    if (name == nullptr) {
+        name = script::look_up_hash_name(checksum);
+    }
+    if (name == nullptr && checksum == 0U) {
+        get_log("ERROR - %s: no particle picture given - drawn as nothing", user);
+    } else if (name != nullptr) {
+        get_log("ERROR - %s: particle picture \"%s\" not loaded - drawn as nothing", user, name);
+    } else {
+        get_log("ERROR - %s: particle picture %08x not loaded - drawn as nothing", user, checksum);
+    }
 }
 
 // 0x00640CB0 (a static initialiser)
