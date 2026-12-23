@@ -165,7 +165,11 @@ bool SkaterPhysicsModule::find_vert_target(const maths::Vec4* direction, const m
         feeler.line().start = at;
         feeler.line().end = at;
         feeler.line().end.y = static_cast<float>(at_y - maths::X87(kTargetDrop));
-        feeler.line().start.y = static_cast<float>(at_y + maths::X87(kTargetLift));
+        // (NOT ORIGINAL, round T1DIFFS2: from the point's own height in a career whose game started it there -
+        // kVertTargetFeelerFromPoint, THUG.exe 0x0055DF90)
+        if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kVertTargetFeelerFromPoint)) {
+            feeler.line().start.y = static_cast<float>(at_y + maths::X87(kTargetLift));
+        }
         if ((feeler.get_hit_shape(true, false) != 0) &&
             (core::any(feeler.hit().face_flags_ & render::FaceFlag::kVert)) &&
             !(maths::x87fn::fabs(maths::X87(feeler.surface_dir().y)) >= kTargetVertY ||
@@ -435,6 +439,12 @@ void SkaterPhysicsModule::turn_round_if_backwards()
     maths::Vec4& display_right = core::at(ground_.display_matrix.row, 0);
     display_right = -display_right;
     if (!scripted) {
+        // (round T1DIFFS2: the flip left as it was in a career whose game only turned the matrices -
+        // kTurnRoundKeepsFlip, THUG.exe 0x0055EE80)
+        if (skater::career_physics::differs(skater::career_physics::EngineDifference::kTurnRoundKeepsFlip)) {
+            jump_log::turned_round(this, "the career's matrices only"); // (not original: [debug] jump_log)
+            return;
+        }
         core::down_cast<objects::RiderSpinAndFlip>(object_of(this)->fetch_module(kSkaterFlipAndRotate))->get_flip();
         jump_log::turned_round(this, "the career's scriptless flip"); // (not original: [debug] jump_log)
         return;

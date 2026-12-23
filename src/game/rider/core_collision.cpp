@@ -210,12 +210,15 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
 
     // A bonk - unless a wallplant (not with +0x302) or 0x00508140 takes over.
     bool done = false;
-    if ((state_->in_trick_move() == 0U) && (bit_mark(this, PoseFlag::kBailing) == 0U)) {
-        if (((motoskateboard_ == 0U) && wall_plant(false, false, false)) || start_wall_ride()) {
-            done = true;
-        }
-    } else if (career_physics::differs(EngineDifference::kWallrideWhileTricking) && start_wall_ride()) {
-        done = true; // (NOT ORIGINAL, round PHYSDIFF: the wall ride tried mid-trick or bailing too)
+    // (NOT ORIGINAL, rounds PHYSDIFF / T1DIFFS2: the wall ride - kWallrideWhileTricking - and the wallplant -
+    // kWallplantWhileTricking - tried mid-trick or bailing too in a career whose game did.)
+    const bool out_of_trick = (state_->in_trick_move() == 0U) && (bit_mark(this, PoseFlag::kBailing) == 0U);
+    if ((out_of_trick || career_physics::differs(EngineDifference::kWallplantWhileTricking)) &&
+        (motoskateboard_ == 0U) && wall_plant(false, false, false)) {
+        done = true;
+    } else if ((out_of_trick || career_physics::differs(EngineDifference::kWallrideWhileTricking)) &&
+               start_wall_ride()) {
+        done = true;
     }
     if (!done) {
         set_flag(this, PoseFlag::kNoAcidDrop, 1);

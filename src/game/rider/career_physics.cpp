@@ -129,6 +129,15 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "wait_frame_sync",
     "turn_angle_sums_xyz",
     "bash_kept_at_reset",
+    "wallplant_press_tested_last",
+    "wallplant_while_tricking",
+    "no_late_wallplant",
+    "wallride_right_after_wallplant",
+    "turn_round_keeps_flip",
+    "no_shoulder_spin_delay",
+    "spin_buttons_independent",
+    "vert_target_feeler_from_point",
+    "balance_same_type_only",
 }};
 
 struct Profile {

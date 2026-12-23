@@ -1013,6 +1013,9 @@ private:
     // too soon, high enough, a steep wall, a wall plant trick pressed (else a few frames to press it late in), a late
     // plant's wall found again.)
     bool air_plant_allowed(bool late, bool check_only);
+    // (Part of 0x00507500: a wall plant trick pressed - `marking`: NOT ORIGINAL, round T1DIFFS2, an unused press marked
+    // used, career_physics kWallplantPressTestedLast.)
+    bool wallplant_pressed(bool marking);
     // (Parts of 0x0050F830, 0x00502240, 0x00508780 and 0x0050EE70: what the ride carries a wall riding skater by;
     // whether a feeler down hit a vert wall for an acid drop (its normal kept); a ledge snapped up onto (true) in the
     // air; the balance trick on the ground - braking, pushing off, a skitch or a manual.)
