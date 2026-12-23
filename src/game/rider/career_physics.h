@@ -659,6 +659,29 @@ enum class EngineDifference : uint8_t {
     // and IsATap is not read (THUG.exe 0x0055C370: Type compared with +0x18 at 0x0055C73B, then the start); the balance
     // args and ClearCheese are read (not kBalanceStartByKindOnly).
     kBalanceSameTypeOnly,
+    // (round T1WALK) Walking on the ground keeps one speed along the facing (THUG.exe's ground control 0x00465380, its
+    // caller 0x00469C50: speed = |velocity|, then velocity = facing x speed): far off the push and slow
+    // (max_rotate_in_place_speed / _angle, or min_skid_speed and nearly reversed) the facing turns in place
+    // (rotate_in_place_rate; x walk_rotate_factor walking, blocked or with a wall ahead), RotateLeft / RotateRight, the
+    // speed left; reversed past max_reverse_angle above min_skid_speed: skid_accel off it, Skid; else the facing eased
+    // to the push (worse_turn_factor .. worse_worse_turn_factor, dpad_* on the d-pad, toward best_turn_factor below
+    // max_pop_speed) and the speed eased to the target - Skid kept above walk_speed or stop_skidding_speed; the slope
+    // measured along the facing (0x00462870); the skid timer counted while the push is full. The forward lock scales
+    // the push by how far it points along the facing (0x004649C0's end); the walk speed clamp keeps a RotateLeft /
+    // RotateRight too (0x00464F80). THUG2 (0x00528950) steers a velocity apart from the facing.
+    kWalkGroundControlScalar,
+    // (round T1WALK) The walking acid drop tried on every ground frame (THUG.exe's walk tick 0x00469FED-0x00469FF5) -
+    // THUG2 (0x0052D4B0) only once 500 ms have passed since the ground state began.
+    kWalkAcidDropAtOnce,
+    // (round T1WALK) Getting off the board tilted (up.y <= 0.999), the turn upright over rotate_upright_duration
+    // (THUG.exe 0x00467270: axis (-up.z, 0, up.x), angle acos(up.y); upside down (up.y <= -0.999) the right row, pi; below
+    // the horizontal the skater 6 along its up and into the air) - its vert air boost then applies. THUG2 (0x0052AF40)
+    // never starts it.
+    kWalkRotateUprightOnDismount,
+    // (round T1WALK) The ground below a walker felt from 1 above to 4800 below (THUG.exe 0x00463340) and the model shaded
+    // by that hit; with nothing there: back to the frame's start, the velocity zero, on the ground, Land - THUG2
+    // (0x00527080) feels uber_frig_current_height x 12 down, shades by a second feeler and turns the walker round.
+    kWalkUberFrigStops,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

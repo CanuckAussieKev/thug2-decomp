@@ -47,6 +47,7 @@ constexpr uint32_t kLevelOffset = 0x398;
 // An object's position at +0x40 (the composite object's debug print 0x0041BFE0 "Obj details: pos" prints +0x40..+0x48),
 // its id at +0x14
 constexpr uint32_t kObjectPosition = 0x40;
+constexpr uint32_t kObjectForward = 0x80; // (round T1WALK) the matrix's forward row (+0x60 right, +0x70 up)
 constexpr uint32_t kObjectVelocity = 0xA0; // (its velocity, units a second: +0xA0..+0xA8 - the recorder's status line)
 constexpr uint32_t kObjectId = 0x14;
 // A script's SetScript (0x0040F8B0, thiscall (script, name, code, params, object), RET 0x10 - RunScript 0x0040FD00,
@@ -1306,13 +1307,15 @@ bool pad_decided(uint8_t* data)
             append_float(line, read<float>(skater + kObjectPosition + static_cast<uintptr_t>(c) * 4U));
             line += ' ';
         }
-        char text[160];
-        std::snprintf(text, sizeof(text), "%04x %u %u%s v=%g,%g,%g sticks=%02x%02x%02x%02x",
+        char text[224];
+        std::snprintf(text, sizeof(text), "%04x %u %u%s v=%g,%g,%g sticks=%02x%02x%02x%02x fwd=%g,%g,%g",
                       wire_of(data) | ((data[20] & 3U) << 16), g_draws[0], g_draws[1], have ? "" : " unsynced",
                       static_cast<double>(read<float>(skater + kObjectVelocity)),
                       static_cast<double>(read<float>(skater + kObjectVelocity + 4U)),
                       static_cast<double>(read<float>(skater + kObjectVelocity + 8U)), data[4], data[5], data[6],
-                      data[7]);
+                      data[7], static_cast<double>(read<float>(skater + kObjectForward)),
+                      static_cast<double>(read<float>(skater + kObjectForward + 4U)),
+                      static_cast<double>(read<float>(skater + kObjectForward + 8U)));
         line += text;
         g_draws = {};
         trace_line(line);

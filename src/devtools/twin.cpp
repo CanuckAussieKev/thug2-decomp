@@ -990,12 +990,15 @@ void polled(input::PortPoll& poll)
         }
         std::array<float, 3> at{};
         std::array<float, 3> velocity{};
+        std::array<float, 3> forward{};
         if (objects::Entity* object = objects::find_object(0)) {
             auto* skater_object = core::down_cast<objects::GameEntity>(object);
             const maths::Vec4& point = skater_object->at_point();
             const maths::Vec4& vel = skater_object->vel();
             at = {point.x, point.y, point.z};
             velocity = {vel.x, vel.y, vel.z};
+            const maths::Vec4& ahead = core::at(skater_object->basis_frame().row, 2);
+            forward = {ahead.x, ahead.y, ahead.z};
         }
         Pad& slot = core::at(s.shared->ring, k % kRingFrames);
         slot.data = pad;
@@ -1019,12 +1022,16 @@ void polled(input::PortPoll& poll)
         }
         if (s.trace) {
             const uint32_t wire = static_cast<uint16_t>(~(pad[2] | (pad[3] << 8U))) | ((pad[20] & 3U) << 16U);
-            // (v= the velocity, units a second; the sticks' bytes 4..7 as hex - round T1TWIN2)
-            trace_line(stamp('F') + text::format(" %.6g %.6g %.6g %04x %u %u v=%.6g,%.6g,%.6g sticks=%02x%02x%02x%02x",
+            // (v= the velocity, units a second; the sticks' bytes 4..7 as hex - round T1TWIN2; fwd= the object's
+            // forward row - round T1WALK)
+            trace_line(stamp('F') + text::format(" %.6g %.6g %.6g %04x %u %u v=%.6g,%.6g,%.6g sticks=%02x%02x%02x%02x"
+                                                 " fwd=%.6g,%.6g,%.6g",
                                                  static_cast<double>(at[0]), static_cast<double>(at[1]),
                                                  static_cast<double>(at[2]), wire, s.draws[0], s.draws[1],
                                                  static_cast<double>(velocity[0]), static_cast<double>(velocity[1]),
-                                                 static_cast<double>(velocity[2]), pad[4], pad[5], pad[6], pad[7]));
+                                                 static_cast<double>(velocity[2]), pad[4], pad[5], pad[6], pad[7],
+                                                 static_cast<double>(forward[0]), static_cast<double>(forward[1]),
+                                                 static_cast<double>(forward[2])));
             s.draws = {};
             if (const std::string physics = physics_line(); !physics.empty()) {
                 trace_line(stamp('K') + physics);
