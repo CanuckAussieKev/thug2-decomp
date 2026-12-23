@@ -11,6 +11,13 @@
 namespace render {
 
 class HitMeshCache;
+} // namespace render
+
+namespace objects {
+class GameEntity;
+} // namespace objects
+
+namespace render {
 
 // The movable objects' list (its head; made by the start-up initialisers), whether a caller (0x00410930) wants the
 // farthest hit rather than the nearest, and the cache queries use when the feeler has none. Made on first use, never
@@ -23,11 +30,17 @@ public:
     void set_want_farthest(bool value) { want_farthest_ = value; }
     [[nodiscard]] HitMeshCache* current_cache() const { return current_cache_; }
     void set_current_cache(HitMeshCache* value) { current_cache_ = value; }
+    // NOT ORIGINAL (round T4DIFFS1) - a movable whose owner the movables' walk passes over while set (THPS4.exe's
+    // 0x00AB5A44, set by its ground check 0x004BBD40 around its feeler while skitching: the skitched object's
+    // collision; read by the walk at 0x0041D7AB / 0x0041D88C). Null: none - THUG2's walk.
+    [[nodiscard]] const objects::GameEntity* ignored_owner() const { return ignored_owner_; }
+    void set_ignored_owner(const objects::GameEntity* owner) { ignored_owner_ = owner; }
 
 private:
     memory::ListNode movables_{};
     bool want_farthest_{};
     HitMeshCache* current_cache_{};
+    const objects::GameEntity* ignored_owner_{};
 };
 CollisionState& collision_state();
 

@@ -192,7 +192,8 @@ enum class EngineDifference : uint8_t {
     // (round PHYS3) The ground turn's rate kept as a float (the 600 ms ramp's too), and the velocity turned by
     // rate x frame unrounded - THUG2 turns it by the angle rounded to a float (THPS3.exe 0x0049C130, THPS4.exe
     // 0x004B7DA0: the rate a float local, the velocity's sine and cosine of the x87 product, the matrices by the
-    // rounded product).
+    // rounded product). (round T4DIFFS1) The sine stored as a float before it is used, the cosine left in the register
+    // (THPS3.exe 0x0049C2FB-0x0049C333, THPS4.exe 0x004B7F0D-0x004B7F3A).
     kGroundTurnFloatRate,
     // (round PHYS3) Kept to the ground: acos of the turn between the ground's and the hit's planes taken unclamped -
     // past 1 (or -1) by rounding the source game's reach was NaN, every comparison with it false, so the skater stayed
@@ -559,7 +560,8 @@ enum class EngineDifference : uint8_t {
     // then get_buttons) - one update late.
     kBalanceButtonsCurrent,
     // (round T3DIFFS1) A grind started with the velocity exactly across the rail goes forward: THPS3.exe's 0x004A60F0
-    // takes the rail's way when the dot is >= 0, no draw. THUG2 tosses a coin (rnd(2)).
+    // takes the rail's way when the dot is >= 0, no draw. THUG2 tosses a coin (rnd(2)). THPS4.exe's grind start 0x004C6750 the same (forwards when 0 <= the direction . velocity,
+    // no call of the generator). SkaterPhysicsModule::grind_along_rail.
     kGrindStartNoCoinToss,
     // (round T3DIFFS1) An air bonk plays its sound whatever the wall's slant: THPS3.exe's 0x004A08A0 calls 0x004AAFF0 at
     // every bonk not taken over by a trigger (0x004A0D43-0x004A0D5F). THUG2 only off a face whose normal's y < 0.05.
@@ -572,8 +574,49 @@ enum class EngineDifference : uint8_t {
     // move from a copy made after a corner's segment change.
     kRailFeelerMoveFromFrameStart,
     // (round T3DIFFS1) The wall bounce's second (corner) feeler starts one lift above the position (THPS3.exe 0x0049FF00
-    // at 0x004A0267-0x004A027C). THUG2 starts it two lifts up.
+    // at 0x004A0267-0x004A027C). THUG2 starts it two lifts up. THPS4.exe's 0x004BD370 (0x004BD82B-0x004BD88E) the same.
+    // SkaterPhysicsModule::check_wall_ahead.
     kCornerFeelerOneLift,
+    // (round T4DIFFS1) Skitching and settled at the tow point (not drawn to a new one), the ground check runs - the
+    // skater kept to the ground under him with Physics_Ground_Snap_Up_SKITCHING / Physics_Ground_Snap_Down_Skitching,
+    // the skitched object left out of its feeler, its triggers fired, GroundGone and the air when there's none: THPS4.exe
+    // ground step 0x004C0594-0x004C05BB (the skitch flag +0x348C, the drawn-in flag +0x2868), ground check 0x004BBD40
+    // (0x004BBDD5 / 0x004BC35B: the two values; 0x004BBE4C: the skitched object's collision object +0x60C ignored by the
+    // movables' walk 0x0041D7AB). THUG2's (0x0050EE70) only feels the terrain under the skater, 36 above to 200 below:
+    // he stays at the tow point over a kerb or a gap. While drawn to a new point neither runs (THPS4).
+    // SkaterPhysicsModule::move_on_ground.
+    kSkitchKeepsToGround,
+    // (round T4DIFFS1) A wall ride onto another object fires the left one's SKATE_OFF and the new one's SKATE_ONTO
+    // (THPS4.exe wall ride step 0x004C2670 pushes 4 then 5 at 0x004C32EC-0x004C3308, as its ground check does): kKickEvents
+    // {1,4} then {1,3}. THUG2's (0x0050F830) fires {1,5} (off the edge) then {1,3}. SkaterPhysicsModule::wall_ride_step.
+    kWallrideObjectChangeSkateOff,
+    // (round T4DIFFS1) A landing after a step-up waits only while the skater rises faster than 10 or the face is steep
+    // (THPS4.exe air step 0x004C0B70: 0x004BDDF0's step-up, then vel.y <= 10 and normal.y >= 0.1 land) - THUG2 adds
+    // "and more than 500 ms since the ride on a moving object stopped". SkaterPhysicsModule::land_on_hit.
+    kLandingStepUpNoRideTimer,
+    // (round T4DIFFS1) The vert wall followed in the air while riding an object too (THPS4.exe air step 0x004C0B70: the
+    // follow tests only the vert wall and vert air flags +0x340C / +0x3404); THUG2's skips it while riding.
+    // SkaterPhysicsModule::do_air_physics.
+    kVertWallFollowWhileRiding,
+    // (round T4DIFFS1) The recover in the air leaves early only while riding an object, rising or on a spine transfer
+    // (THPS4.exe 0x004B8870: 0x004B8895-0x004B88C7 - not (vel.y <= 0 or not riding) and (no spine or not riding)). THUG2's
+    // (0x00504B40) leaves whenever the spine (acid drop) flag is on, so a spine transfer held over flat ground keeps its
+    // lean; THPS4's clears vert air and turns the skater upright. SkaterPhysicsModule::recover_in_air.
+    kRecoverDuringSpine,
+    // (round T4DIFFS1) The skater's WaitAnim waits for the time asked even past the animation's end (THPS4.exe's WaitAnim
+    // member, in the dispatcher 0x004CF1E0, case 0x74CF5C94: no limit). THUG2's (0x0047FDCE) waits at most to the end.
+    // gfx::set_anim_wait_unclamped, the local skater's only (THPS4's only WaitAnim is the skater's).
+    kAnimWaitUnclamped,
+    // (round T4DIFFS1) A lip trick's start scans no gaps (THPS4.exe's lip start, in 0x004C6750, goes from the matrix to
+    // trigger 7 and LipTrick: its gaps only by the per-frame check 0x004D6330 after the state's step). THUG2's lip start
+    // scans them before LipTrick. SkaterPhysicsModule::start_lip_trick.
+    kLipStartNoGapScan,
+    // (round T4DIFFS1) The balance's frame-scaled terms as THPS4.exe's 0x0049CBF0 works them: each term rounded to a float
+    // first and then scaled by the frame (0x004B3F10: x frame x 60, left unrounded) - the cheese's rate, the lean's two
+    // growth parts (instable stored as a float; instable x lean x gravity, then instable x lean speed, each added and
+    // stored in turn), the push (Lean_Acc, then x frame x 60 x the safe period's ramp). THUG2 (0x00579EC2) groups them
+    // unrounded; THUG1 (balance_ramped_safe_push) stores the scaled terms too. Balance::tick_frame.
+    kBalanceFrameScaleLast,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

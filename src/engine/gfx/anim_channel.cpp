@@ -446,6 +446,16 @@ bool& anim_wait_keeps_other_waits()
 
 void set_anim_wait_keeps_other_waits(bool keep) { anim_wait_keeps_other_waits() = keep; }
 
+namespace {
+AnimWaitUnclampedRule& anim_wait_unclamped_rule()
+{
+    static AnimWaitUnclampedRule rule = nullptr;
+    return rule;
+}
+} // namespace
+
+void set_anim_wait_unclamped(AnimWaitUnclampedRule rule) { anim_wait_unclamped_rule() = rule; }
+
 
 // 0x0047E030 (x87: the blend's time left unrounded through the division)
 void BlendChannel::update_blend()
@@ -1355,10 +1365,12 @@ int BlendChannel::wait_anim(Struct* params)
     } else {
         wait_time_ = time;
     }
-    if (forwards ? wait_time_ > end : wait_time_ < end) {
+    objects::GameEntity* owner = get_owner(this);
+    // (NOT ORIGINAL, round T4DIFFS1: no limit for an object whose game had none - set_anim_wait_unclamped)
+    const AnimWaitUnclampedRule unclamped = anim_wait_unclamped_rule();
+    if ((forwards ? wait_time_ > end : wait_time_ < end) && (unclamped == nullptr || !unclamped(owner))) {
         wait_time_ = end;
     }
-    objects::GameEntity* owner = get_owner(this);
     if (!owner->own_script()) {
         owner->set_own_script(script::host().create());
     }

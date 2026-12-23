@@ -297,6 +297,12 @@ void Balance::tick_frame()
     // NOT ORIGINAL (round T1BRAKE): THUG1's balance - career_physics.h kBalanceRampedSafePush.
     const bool thug1_balance =
         skater::career_physics::differs(skater::career_physics::EngineDifference::kBalanceRampedSafePush);
+    // NOT ORIGINAL (round T4DIFFS1): THPS4's terms - career_physics.h kBalanceFrameScaleLast (THPS4.exe 0x0049CBF0; its
+    // frame scale 0x004B3F10: x frame x 60, unrounded).
+    const bool thps4_terms =
+        !thug1_balance &&
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kBalanceFrameScaleLast);
+    const auto frame_scaled = [&](float term) { return maths::X87(term) * frame * kFrames; };
     // The cheese wears off.
     if (cheese_ > kCheeseFloor) {
         auto cheese = static_cast<float>(get_physics(balance_trick_, kCheese));
@@ -304,6 +310,8 @@ void Balance::tick_frame()
         if (thug1_balance) { // (THUG1.exe 0x0050BA53-0x0050BA6C: the rate and the wear stored as floats)
             const auto rate = static_cast<float>(cheese / get_physics(balance_trick_, kCheeseFrames));
             wear = static_cast<float>(maths::X87(rate) * frame * kFrames);
+        } else if (thps4_terms) { // (THPS4.exe 0x0049CC3F-0x0049CC6D: the rate stored, the wear left unrounded)
+            wear = frame_scaled(static_cast<float>(cheese / get_physics(balance_trick_, kCheeseFrames)));
         }
         const maths::X87 left = cheese_ - wear;
         cheese_ = static_cast<float>(left);
@@ -330,6 +338,14 @@ void Balance::tick_frame()
         const auto speed = static_cast<float>(maths::X87(unstable) * lean_speed_);
         const auto moved = static_cast<float>(kFrames * (maths::X87(frame) * speed));
         lean_ = static_cast<float>(maths::X87(grown) + moved);
+    } else if (thps4_terms) {
+        // (THPS4.exe 0x0049CCEE-0x0049CD3D: instable stored; instable x lean x gravity, scaled, added and stored; then
+        // instable x lean speed, scaled, added to that and stored)
+        const auto unstable = static_cast<float>(instable);
+        const auto leaned = static_cast<float>(maths::X87(unstable) * lean_ * gravity);
+        lean_ = static_cast<float>(frame_scaled(leaned) + lean_);
+        const auto speed = static_cast<float>(maths::X87(unstable) * lean_speed_);
+        lean_ = static_cast<float>(frame_scaled(speed) + lean_);
     } else {
         const maths::X87 grown = ((gravity * instable * frame * kFrames) + 1.0) * lean_;
         lean_ = static_cast<float>(grown + (instable * lean_speed_ * frame * kFrames));
@@ -361,6 +377,11 @@ void Balance::tick_frame()
                                              frame * kFrames);
         return maths::X87(step) * scale;
     };
+    // THPS4's push (0x0049CE07-0x0049CE24, 0x0049CE77-0x0049CE91): Lean_Acc stored, scaled by the frame, times the
+    // ramp - unrounded.
+    const auto thps4_push = [&](float scale) {
+        return frame_scaled(static_cast<float>(get_physics(balance_trick_, kLeanAcc))) * scale;
+    };
     // The safe period's ramp: THUG2's integer division (0 inside the period), THUG1's float one (0x0050BC10).
     const auto safe_ramp = [&]() {
         if (thug1_balance) {
@@ -377,6 +398,7 @@ void Balance::tick_frame()
             scale = safe_ramp();
         }
         lean_speed_ = thug1_balance ? static_cast<float>(maths::X87(lean_speed_) - thug1_push(scale))
+                      : thps4_terms ? static_cast<float>(maths::X87(lean_speed_) - thps4_push(scale))
                                     : static_cast<float>(lean_speed_ - (get_physics(balance_trick_, kLeanAcc) * scale *
                                                                         frame * kFrames));
     } else if (right && pushed_) {
@@ -385,6 +407,7 @@ void Balance::tick_frame()
             scale = safe_ramp();
         }
         lean_speed_ = thug1_balance ? static_cast<float>(thug1_push(scale) + lean_speed_)
+                      : thps4_terms ? static_cast<float>(thps4_push(scale) + lean_speed_)
                                     : static_cast<float>((get_physics(balance_trick_, kLeanAcc) * scale * frame *
                                                           kFrames) + lean_speed_);
     } else {

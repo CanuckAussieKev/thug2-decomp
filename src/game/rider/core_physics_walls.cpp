@@ -496,7 +496,7 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     skater_position.w = nw + skater_position.w;
     collision_events::note_path(this, collision_events::RouteWay::kWallAhead, entry_velocity); // (not original)
 
-    // Then a feeler from there (twice the lift up) along the velocity, as far as the skater moved plus
+    // Then a feeler from there (twice the lift up - once, kCornerFeelerOneLift) along the velocity, as far as the skater moved plus
     // Skater_First_Forward_Collision_Length.
     object = object_of(this);
     auto moved =
@@ -511,7 +511,7 @@ void SkaterPhysicsModule::bounce_off_wall_ahead(const maths::Vec4* normal)
     start.w = lift.w + here.w;
     start.x = lift.x + here.x;
     start.y = lift.y + here.y;
-    // (NOT ORIGINAL, round T3DIFFS1: one lift up in a career whose game started it so, kCornerFeelerOneLift.)
+    // (NOT ORIGINAL, rounds T3DIFFS1 / T4DIFFS1: one lift up in a career whose game started it so, kCornerFeelerOneLift.)
     if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kCornerFeelerOneLift)) {
         start.x = lift.x + start.x;
         start.y = lift.y + start.y;

@@ -997,6 +997,8 @@ private:
         float along;
     };
     bool keep_to_ground(GroundReach hit, bool bike);
+    // NOT ORIGINAL (round T4DIFFS1): skitching, in a career whose game kept the skitching skater to the ground.
+    bool skitch_keeps_to_ground();
     // (Parts of 0x0050CA00, do_air_physics: what the ride carries the skater by; the way out of vert (the wall
     // feeler, the break time, the triggers); along a vert wall; a landing feeler's hit - landed (true) or pushed off.)
     maths::Vec4 carried_by_ride();
