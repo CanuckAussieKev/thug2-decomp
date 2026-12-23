@@ -107,6 +107,9 @@ private:
     // (Part of 0x005251D0, tick_frame: with the stick still, the camera's facing swung to the skater's - slerped by
     // its speed, or all the way.)
     void swing_facing(maths::Vec4& facing, const maths::Vec4& skater_facing, float turn);
+    // NOT ORIGINAL (round TWIN6CAM) - THUG.exe 0x004615D0's swing with its roundings (career_physics.h
+    // kWalkCameraSwingRounded); `swing` set to go all the way.
+    void swing_facing_source(maths::Vec4& facing, const maths::Vec4& skater_facing, bool& swing);
 
     int instant_frames_{}; // +0x18 frames left that jump straight to the target (3 after a teleport)
     bool flush_{};         // +0x1C a flush requested

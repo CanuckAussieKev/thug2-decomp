@@ -24,6 +24,7 @@
 #include "game/rider/walk_physics.h"
 #include "engine/sys/stopwatch.h"
 #include "game/rider/physics_control.h"
+#include "game/rider/career_physics.h"
 #include "game/rider/skater_state.h"
 #include "engine/objects/camera_component.h"
 #include "game/rider/skater_camera_component.h"
@@ -56,19 +57,83 @@ constexpr float kTiltRange = 0.6000000238418579F; // 0x006463C4
 constexpr float kTiltBase = 0.4000000059604645F;  // 0x0064BAF8
 
 
+// (round TWIN6CAM) THUG.exe 0x004615D0's constants where they differ (career_physics.h kWalkCameraSettlesCloser /
+// kWalkCameraSwingRounded): the alignment the double 0x0062FEF0, degrees the double 0x0062D610
+constexpr double kSourceAligned = 0.9998999834060669;
+constexpr double kSourceDegrees = 0.017453293005625408;
+
+bool source_settle()
+{
+    return skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkCameraSettlesCloser);
+}
+bool source_swing()
+{
+    return skater::career_physics::differs(skater::career_physics::EngineDifference::kWalkCameraSwingRounded);
+}
+
 // The right stick's turn of the facing (0x00525468-): the sine rounded to float: x' = z * sin + cos * x,
 // z' = -(sin * x) + z * cos.
 // (the facing's x and z turned; its y and w kept)
+// (not original, round TWIN6CAM: with kWalkCameraSwingRounded THUG.exe 0x0042F6D0's - the angle passed as a float, the
+// cosine stored too)
 void turn_by_stick(maths::X87 angle, maths::Vec4* facing)
 {
     float* x = &facing->x;
     float* z = &facing->z;
+    const bool source = source_swing();
+    if (source) {
+        angle = static_cast<float>(angle);
+    }
     const maths::X87 sine = static_cast<float>(maths::x87fn::sin(angle));
-    const maths::X87 cosine = maths::x87fn::cos(angle);
+    maths::X87 cosine = maths::x87fn::cos(angle);
+    if (source) {
+        cosine = static_cast<float>(cosine);
+    }
     const maths::X87 old_x = *x;
     const maths::X87 old_z = *z;
     *x = static_cast<float>((old_z * sine) + (cosine * old_x));
     *z = static_cast<float>((old_z * cosine) - (sine * old_x));
+}
+
+// NOT ORIGINAL (round TWIN6CAM) - THUG.exe 0x004610A0, lerp_by_range with every step stored as a float
+// (kWalkCameraSwingRounded): the differences, the fraction, each part and each sum.
+maths::Vec4 lerp_by_range_source(const maths::Vec4& a, const maths::Vec4& b, float value, float low, float high)
+{
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    const float dz = b.z - a.z;
+    const float dw = b.w - a.w;
+    const auto fraction = static_cast<float>((maths::X87(value) - low) / (maths::X87(high) - low));
+    return {.x = a.x + static_cast<float>(maths::X87(dx) * fraction),
+            .y = static_cast<float>(maths::X87(dy) * fraction) + a.y,
+            .z = a.z + static_cast<float>(maths::X87(dz) * fraction),
+            .w = static_cast<float>(maths::X87(dw) * fraction) + a.w};
+}
+
+// NOT ORIGINAL (round TWIN6CAM) - THUG.exe 0x004615D0's test that the camera looks where it should
+// (kWalkCameraSettlesCloser, 0x00461A71-0x00461AEB): each row's dot product stored as a float (the first x + y + z, the
+// second y + x + z, the third 0x00402110's y + x + z) and above the double 0.99989998.
+bool settled_source(const maths::Mat4& look, const maths::Mat4& matrix)
+{
+    const maths::Vec4& l0 = core::at(look.row, 0);
+    const maths::Vec4& m0 = core::at(matrix.row, 0);
+    const maths::Vec4& l1 = core::at(look.row, 1);
+    const maths::Vec4& m1 = core::at(matrix.row, 1);
+    const maths::Vec4& l2 = core::at(look.row, 2);
+    const maths::Vec4& m2 = core::at(matrix.row, 2);
+    const auto right = static_cast<float>(((maths::X87(l0.x) * m0.x) + (maths::X87(l0.y) * m0.y)) +
+                                          (maths::X87(l0.z) * m0.z));
+    if (!(right > kSourceAligned)) {
+        return false;
+    }
+    const auto up = static_cast<float>(((maths::X87(m1.y) * l1.y) + (maths::X87(l1.x) * m1.x)) +
+                                       (maths::X87(m1.z) * l1.z));
+    if (!(up > kSourceAligned)) {
+        return false;
+    }
+    const auto at = static_cast<float>(((maths::X87(l2.y) * m2.y) + (maths::X87(l2.x) * m2.x)) +
+                                       (maths::X87(l2.z) * m2.z));
+    return at > kSourceAligned;
 }
 
 } // namespace
@@ -223,9 +288,9 @@ void FootView::fetch_goal(maths::Vec4* out, bool instant)
         aim_point_ = skater_->at_point();
     } else {
         auto across = static_cast<float>(
-            frame_blend(skater_camera_->lerp_xz(), static_cast<float>(frame_clock::get_slomo_frame_seconds())));
+            skater::career_physics::camera_blend(skater_camera_->lerp_xz(), static_cast<float>(frame_clock::get_slomo_frame_seconds())));
         auto up = static_cast<float>(
-            frame_blend(skater_camera_->lerp_y(), static_cast<float>(frame_clock::get_slomo_frame_seconds())));
+            skater::career_physics::camera_blend(skater_camera_->lerp_y(), static_cast<float>(frame_clock::get_slomo_frame_seconds())));
         const maths::Vec4& skater = skater_->at_point();
         const float x = aim_point_.x;
         const float y = aim_point_.y;
@@ -273,7 +338,9 @@ FootView::ZoomOffsets FootView::get_zoomed_offsets()
 void FootView::swing_facing(maths::Vec4& facing, const maths::Vec4& skater_facing, float turn)
 {
     bool swing = false;
-    if (turn == 0.0F) {
+    if (turn == 0.0F && source_swing()) {
+        swing_facing_source(facing, skater_facing, swing);
+    } else if (turn == 0.0F) {
         auto cosine = static_cast<float>((maths::X87(skater_facing.x) * facing.x) +
                                          (maths::X87(skater_facing.z) * facing.z) +
                                          (maths::X87(skater_facing.y) * facing.y));
@@ -302,6 +369,40 @@ void FootView::swing_facing(maths::Vec4& facing, const maths::Vec4& skater_facin
     }
     if (swing || snap_next_) {
         facing = skater_facing;
+    }
+}
+
+// NOT ORIGINAL (round TWIN6CAM) - THUG.exe 0x004615D0's swing (kWalkCameraSwingRounded, 0x00461703-0x00461847): the
+// facings' dot (y + x + z) and the lock angle's cosine (the angle x the double degrees, stored; its cosine stored)
+// stored as floats; within the lock angle the walker's flat speed (x^2 + z^2 stored, its square root stored) from
+// full_slerp_speed swings all the way (`swing`), above min_slerp_speed it lerps (0x004610A0) and makes the facing unit.
+void FootView::swing_facing_source(maths::Vec4& facing, const maths::Vec4& skater_facing, bool& swing)
+{
+    const auto cosine = static_cast<float>(((maths::X87(skater_facing.y) * facing.y) +
+                                            (maths::X87(skater_facing.x) * facing.x)) +
+                                           (maths::X87(skater_facing.z) * facing.z));
+    const auto lock = static_cast<float>(maths::X87(get_param(kLockAngle)) * kSourceDegrees);
+    const auto lock_cosine = static_cast<float>(maths::x87fn::cos(maths::X87(lock)));
+    if (cosine < lock_cosine) {
+        return;
+    }
+    float full = 0.0F;
+    float least = 0.0F;
+    if (!walk_->using_dpad()) {
+        full = get_param(kFullSlerpSpeed);
+        least = get_param(kMinSlerpSpeed);
+    } else {
+        full = get_param(kDpadFullSlerpSpeed);
+        least = get_param(kDpadMinSlerpSpeed);
+    }
+    const maths::Vec4& velocity = skater_->vel();
+    const auto square = static_cast<float>((maths::X87(velocity.x) * velocity.x) + (maths::X87(velocity.z) * velocity.z));
+    const auto speed = static_cast<float>(maths::x87fn::sqrt(maths::X87(square)));
+    if (!(full > speed)) {
+        swing = true;
+    } else if (least < speed) {
+        facing = lerp_by_range_source(facing, skater_facing, speed, least, full);
+        facing.make_unit();
     }
 }
 
@@ -381,8 +482,13 @@ void FootView::tick_frame()
                        (maths::X87(a.x) * b.x) >
                    kAligned;
         };
-        if (aligned(core::at(look.row, 0), core::at(matrix.row, 0)) && aligned(core::at(look.row, 1), core::at(matrix.row, 1)) &&
-            aligned(core::at(look.row, 2), core::at(matrix.row, 2))) {
+        // (not original, round TWIN6CAM: THUG.exe's closer test with kWalkCameraSettlesCloser - settled_source)
+        const bool settled =
+            source_settle() ? settled_source(look, matrix)
+                            : (aligned(core::at(look.row, 0), core::at(matrix.row, 0)) &&
+                               aligned(core::at(look.row, 1), core::at(matrix.row, 1)) &&
+                               aligned(core::at(look.row, 2), core::at(matrix.row, 2)));
+        if (settled) {
             if (flush_) {
                 flush_ = false;
                 walk_->set_locked_to_heading(false);
@@ -417,7 +523,7 @@ void FootView::tick_frame()
                     rate = override_rate_;
                 }
             }
-            slerp.fetch_mat(matrix, static_cast<float>(frame_blend(rate, frame)));
+            slerp.fetch_mat(matrix, static_cast<float>(skater::career_physics::camera_blend(rate, frame)));
             const maths::Vec4& now = core::at(matrix.row, 2);
             const maths::Vec4& before = core::at(orientation_.row, 2);
             turn_cosine_ =

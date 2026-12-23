@@ -8,6 +8,7 @@
 #include "game/rider/skater_camera_component.h"
 #include "base/core/compiler.h"
 #include "game/rider/physics_control.h"
+#include "game/rider/career_physics.h"
 
 #include <array>
 #include <bit>
@@ -160,12 +161,12 @@ void RiderChaseView::fetch_goal(maths::Vec4* out, bool instant)
     bool snap = instant;
     if (vert_air(state)) {
         across = static_cast<float>(
-            frame_blend(static_cast<float>(vert_air_lerp_xz_ * maths::X87(rate_scale_)), seconds));
-        up = frame_blend(static_cast<float>(halfpipe_up_blend_ * maths::X87(rate_scale_)), seconds);
+            skater::career_physics::camera_blend(static_cast<float>(vert_air_lerp_xz_ * maths::X87(rate_scale_)), seconds));
+        up = skater::career_physics::camera_blend(static_cast<float>(halfpipe_up_blend_ * maths::X87(rate_scale_)), seconds);
     } else {
         across =
-            static_cast<float>(frame_blend(static_cast<float>(lerp_xz_ * maths::X87(rate_scale_)), seconds));
-        up = frame_blend(static_cast<float>(lerp_y_ * maths::X87(rate_scale_)), seconds);
+            static_cast<float>(skater::career_physics::camera_blend(static_cast<float>(lerp_xz_ * maths::X87(rate_scale_)), seconds));
+        up = skater::career_physics::camera_blend(static_cast<float>(lerp_y_ * maths::X87(rate_scale_)), seconds);
         state = state_ref_;
         if (state->flag(PoseFlag::kGroundSnapped).on != 0U) {
             up = 1.0;

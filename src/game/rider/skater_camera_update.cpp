@@ -523,14 +523,14 @@ void RiderChaseView::slerp_view(maths::Mat4& view, const maths::Mat4& orient, co
         const maths::Mat4 from = view;
         view = goal;
         if (vert_air(state_ref_)) {
-            slerp->fetch_mat(view, static_cast<float>(frame_blend(vert_air_slerp_, seconds)));
+            slerp->fetch_mat(view, static_cast<float>(skater::career_physics::camera_blend(vert_air_slerp_, seconds)));
             settle_time_ = 1.0F / kSettleDivisor;
         } else if (state_ref_->cur_phase() == 0 && settle_time_ >= seconds) {
             settle_time_ = static_cast<float>(settle_time_ - maths::X87(seconds));
-            slerp->fetch_mat(view, static_cast<float>(frame_blend(vert_air_landed_slerp_, seconds)));
+            slerp->fetch_mat(view, static_cast<float>(skater::career_physics::camera_blend(vert_air_landed_slerp_, seconds)));
         } else {
             settle_time_ = 0.0F;
-            slerp->fetch_mat(view, static_cast<float>(frame_blend(slerp_, seconds)));
+            slerp->fetch_mat(view, static_cast<float>(skater::career_physics::camera_blend(slerp_, seconds)));
             // How far the facing turned this frame: a sharper turn than the last slows the slerp from the last view.
             const maths::X87 turn = ((maths::X87(last_facing_z) * core::at(view.row, 2).z) +
                                  (maths::X87(last_facing_x) * core::at(view.row, 2).x)) +
@@ -541,7 +541,7 @@ void RiderChaseView::slerp_view(maths::Mat4& view, const maths::Mat4& orient, co
             } else {
                 auto rate = static_cast<float>(turn / limit * slerp_);
                 slerp->set_matrices(from, goal);
-                slerp->fetch_mat(view, static_cast<float>(frame_blend(rate, seconds)));
+                slerp->fetch_mat(view, static_cast<float>(skater::career_physics::camera_blend(rate, seconds)));
                 turn_cosine_ = static_cast<float>(turn_cosine_ * maths::X87(kCosineDecay));
             }
         }
