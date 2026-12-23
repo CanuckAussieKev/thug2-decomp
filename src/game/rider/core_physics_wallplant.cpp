@@ -384,7 +384,10 @@ bool SkaterPhysicsModule::start_wall_ride()
     if (!(maths::X87(skater::career_physics::fetch_float(kWallRideDelay)) * kToMilliseconds < since_plant)) {
         return false;
     }
-    if (entity()->vel().y > 0.0F && !wall_above_hit()) {
+    // (NOT ORIGINAL, round T3DIFFS1: no such refusal in a career whose game had none, kWallrideNoWallAboveTest.)
+    if (entity()->vel().y > 0.0F &&
+        !skater::career_physics::differs(skater::career_physics::EngineDifference::kWallrideNoWallAboveTest) &&
+        !wall_above_hit()) {
         return false;
     }
     // Fast enough along the wall, not upside down, not head-on, not tilted too far.
@@ -399,7 +402,9 @@ bool SkaterPhysicsModule::start_wall_ride()
     maths::Vec4 along = {.x = v.x, .y = 0.0F, .z = v.z, .w = v.w};
     along.flatten_onto_plane(flat_wall);
     auto speed = static_cast<float>(length_unrounded(along));
-    if (skater::career_physics::fetch_float(kWallRideMinSpeed) > speed) {
+    // (NOT ORIGINAL, round T3DIFFS1: any speed in a career whose game read no Wall_Ride_Min_Speed, kWallrideNoMinSpeed.)
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kWallrideNoMinSpeed) &&
+        skater::career_physics::fetch_float(kWallRideMinSpeed) > speed) {
         return false;
     }
     auto facing = static_cast<float>((maths::X87(heading.x) * flat_wall.x) +

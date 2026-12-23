@@ -357,10 +357,13 @@ void SkaterPhysicsModule::check_for_ground()
         set_timed_flag(flags, PoseFlag::kLeftVert, 1);
         // The original: unless both triggers are held. PartyMod only turns the first check's JZ into a JNZ (at
         // 0x00509E47), so under its PS2 controls this is skipped only while the second is held without the first.
-        const bool skip = ps2_controls() ? (input->pad_primary().shoulder_left_b().held_down() == 0U) &&
-                                               (input->pad_primary().shoulder_right_b().held_down() != 0U)
-                                         : (input->pad_primary().shoulder_left_b().held_down() != 0U) &&
-                                               (input->pad_primary().shoulder_right_b().held_down() != 0U);
+        // (NOT ORIGINAL, round T3DIFFS1: never skipped in a career whose game had no transfer - career_moves.h
+        // vert_triggers_read.)
+        const bool skip = ported_career::vert_triggers_read() &&
+                          (ps2_controls() ? (input->pad_primary().shoulder_left_b().held_down() == 0U) &&
+                                                (input->pad_primary().shoulder_right_b().held_down() != 0U)
+                                          : (input->pad_primary().shoulder_left_b().held_down() != 0U) &&
+                                                (input->pad_primary().shoulder_right_b().held_down() != 0U));
         if (!skip) {
             break_vert(false);
         }
@@ -531,8 +534,9 @@ void SkaterPhysicsModule::leave_vert(objects::PadInputModule* input, objects::Ga
             set_timed_flag(state_, PoseFlag::kLeftVert, 0);
         }
     } else if (flags->flag(PoseFlag::kVertAir).on != 0U) {
-        // (The original: both triggers. PartyMod's JZ -> JNZ at 0x0050CF89 makes it either.)
-        if ((triggers_held(input) || (transfer_blocked_ != 0U)) && (flags->flag(PoseFlag::kAcidDrop).on == 0U) &&
+        // (The original: both triggers. PartyMod's JZ -> JNZ at 0x0050CF89 makes it either. NOT ORIGINAL, round
+        // T3DIFFS1: not read in a career whose game had no transfer - career_moves.h vert_triggers_read.)
+        if (((ported_career::vert_triggers_read() && triggers_held(input)) || (transfer_blocked_ != 0U)) && (flags->flag(PoseFlag::kAcidDrop).on == 0U) &&
             object->vel().y > 0.0F) {
             break_vert(false);
         }
@@ -924,8 +928,11 @@ void SkaterPhysicsModule::land_from_air()
         const maths::Vec4& normal = feelers_.feeler.surface_dir();
         maths::Vec4& velocity = entity()->vel();
         const objects::PadInputModule* input = input_;
-        if ((air_flags_.landed_from_air_vert == 0U) && (air_flags_.landed_from_vert == 0U) && velocity.x == 0.0F &&
-            velocity.z == 0.0F && (input->pad_primary().btn_down().held_down() != 0U)) {
+        // (NOT ORIGINAL, round T3DIFFS1: after any air in a career whose game stopped so, kStraightDownStopAnyAir.)
+        const bool any_air =
+            skater::career_physics::differs(skater::career_physics::EngineDifference::kStraightDownStopAnyAir);
+        if ((any_air || ((air_flags_.landed_from_air_vert == 0U) && (air_flags_.landed_from_vert == 0U))) &&
+            velocity.x == 0.0F && velocity.z == 0.0F && (input->pad_primary().btn_down().held_down() != 0U)) {
             // (Landing straight down with button +0x40 held: no bounce.)
             velocity.y = 0.0F; // (the original stores the word 0)
         } else {

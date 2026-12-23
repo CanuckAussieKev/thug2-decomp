@@ -247,7 +247,10 @@ void SkaterPhysicsModule::tick_balance_trick(bool bike)
         balance_->skitch().tick_frame();
         perfect_cheat(kPerfectSkitch, balance_->skitch());
     } else if (kind == kNoseManual || kind == kManual) {
-        friction_.braking = 0;
+        // (NOT ORIGINAL, round T3DIFFS1: left as it was in a career whose game did so, kManualKeepsBraking.)
+        if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kManualKeepsBraking)) {
+            friction_.braking = 0;
+        }
         if (motoskateboard_ != 0U) {
             crouch_stats_ = 1;
             if (can_push_off()) {

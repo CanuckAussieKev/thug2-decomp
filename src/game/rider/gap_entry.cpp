@@ -458,7 +458,7 @@ void RiderGapTracker::start_gap(script::Struct* params, script::Script* script)
         gap_option_labels(gap) |= kGapDriving;
     }
 
-    // Checked against the state now - unless gap checks are Off (the settings' +0x40), when driving can't matter.
+    // Checked against the state now - in a normal level (the park editor's state +0x40 off) only when driving matters.
     const bool driving_matters =
         (state_of(physics_control_)->in_vehicle() != 0U) && ((gap_option_labels(gap) & kGapDriving) != 0U);
     if (!driving_matters && park_editing::ParkBuilderMode::sole()->editor_state() == kOff) {

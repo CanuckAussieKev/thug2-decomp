@@ -223,7 +223,9 @@ bool SkaterPhysicsModule::check_air_forward_collision(const maths::Vec4* from)
         done = trigger_took_over(this);
     }
     if (!done) {
-        if (feelers_.feeler.surface_dir().y < kMinSurfaceY) {
+        // (NOT ORIGINAL, round T3DIFFS1: off any face in a career whose game did so, kBonkSoundEveryBonk.)
+        if (feelers_.feeler.surface_dir().y < kMinSurfaceY ||
+            career_physics::differs(EngineDifference::kBonkSoundEveryBonk)) {
             // The bonk's sound: by speed and terrain - on a vehicle its own script.
             if (on_vehicle_ == 0U) {
                 const uint8_t terrain = feelers_.feeler.hit().terrain;

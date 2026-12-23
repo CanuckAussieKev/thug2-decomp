@@ -279,7 +279,7 @@ void set_rail_clear_override(RailClearOverride override) { rail_clear_override()
 // 0x0057C600
 bool rail_clear(maths::Vec4 a, maths::Vec4 b)
 {
-    if (game_hooks().park_editor_state() == kOff) { // (the park editor's)
+    if (game_hooks().park_editor_state() == kOff) { // (no park editor: a normal level)
         return true;
     }
     if (rail_clear_override() &&
@@ -658,9 +658,9 @@ void GrindRailHub::remove_overlaps() const
 }
 
 // 0x0057D7A0
-void GrindRailHub::remove_overlaps_if_not_park() const
+void GrindRailHub::remove_overlaps_in_park() const
 {
-    if (game_hooks().park_editor_state() == kOff) { // (the park editor's level)
+    if (game_hooks().park_editor_state() == kOff) { // (no park editor: a normal level)
         return;
     }
     remove_overlaps();

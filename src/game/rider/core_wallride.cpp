@@ -66,7 +66,10 @@ void SkaterPhysicsModule::off_wall_edge(bool reset_display)
     if (reset_display) {
         ground_.display_matrix = entity()->basis_frame();
     }
-    add_scaled(entity()->at_point(), wall_.normal, kPushOff);
+    // (NOT ORIGINAL, round T3DIFFS1: where it is in a career whose game left it there, kWallrideLeftInPlace.)
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kWallrideLeftInPlace)) {
+        add_scaled(entity()->at_point(), wall_.normal, kPushOff);
+    }
     set_physics_state(kAir);
     static_cast<objects::Entity*>(object_of(this))->announce(kOffEdge, nullptr, 0.0F);
     static_cast<objects::Entity*>(object_of(this))->post_own_event(kGroundGone, nullptr);
@@ -276,7 +279,9 @@ void SkaterPhysicsModule::step_wall_ride()
             off_wall_edge(false);
         }
     }
-    if (keep_off_ceiling_at_wall()) {
+    // (NOT ORIGINAL, round T3DIFFS1: no ceiling test in a career whose game had none, kWallrideNoCeiling.)
+    if (!skater::career_physics::differs(skater::career_physics::EngineDifference::kWallrideNoCeiling) &&
+        keep_off_ceiling_at_wall()) {
         off_wall_edge(false);
     }
 

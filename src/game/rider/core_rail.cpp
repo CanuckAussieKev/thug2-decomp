@@ -53,7 +53,7 @@ constexpr uint32_t kSlide = 0x8D10119D;            // Slide
 constexpr uint32_t kPerfectRail = 0xCD09E062;      // CHEAT_PERFECT_RAIL
 constexpr uint32_t kOffRail = 0xAFAA46BA;          // OffRail (event)
 constexpr uint32_t kName = 0xA1DC81F9;
-constexpr uint32_t kParkEditorLevel = 0xD443A2BC;
+constexpr uint32_t kParkEditorOff = 0xD443A2BC; // ParkBuilderMode::kStateOff - no park editor (a normal level)
 
 constexpr float kDegrees = 0.0174532924F;
 constexpr float kRaise = 6.0F;       // 0x00646284: the transfer line's start raised
@@ -61,7 +61,8 @@ constexpr float kRaiseEnd = 6.1F;    // 0x0064BDA8: its end
 constexpr float kFeelerAhead = 6.0F; // (the feeler past the move: 6 along it)
 constexpr float kTurnFacing = 0.3F;  // (how far the display facing turns to the rail each frame)
 
-bool in_park_editor() { return park_editing::ParkBuilderMode::sole()->editor_state() == kParkEditorLevel; }
+// No park editor running: a normal level (a created park is played in the editor's test_play / regular_play).
+bool park_editor_off() { return park_editing::ParkBuilderMode::sole()->editor_state() == kParkEditorOff; }
 
 // -1 for a dot product below 0, else 1 (NaN: 1).
 float sign_of(maths::X87 dot) { return dot < 0.0 ? -1.0F : 1.0F; }
@@ -96,10 +97,11 @@ maths::Vec4 SkaterPhysicsModule::Rail::grind_point_in_world(const objects::Grind
 // 0x0050C200
 void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
 {
-    // The line looked along: from `end` (in the park editor: back along the velocity) to the skater, raised.
+    // The line looked along: from `end` (in a normal level - no park editor: back along the velocity) to the skater,
+    // raised.
     const objects::GameEntity* object = object_of(this);
     maths::Vec4 start;
-    if (!in_park_editor()) {
+    if (!park_editor_off()) {
         start = *end;
     } else {
         const maths::Vec4& position = object->at_point();
@@ -124,13 +126,14 @@ void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
     maths::Vec4 point;
     objects::GrindPoint* found = nullptr;
     // (NOT ORIGINAL, round PHYSDIFF: straight off in a career whose game moved on only in custom parks,
-    // kNoRailCornerTransfer.)
-    const bool no_transfer = !in_park_editor() && skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRailCornerTransfer);
+    // kNoRailCornerTransfer - in a normal level, where THUG2 looks for the next rail; round T3DIFFS1: it had been
+    // tested the other way round, so it acted only in a park.)
+    const bool no_transfer = park_editor_off() && skater::career_physics::differs(skater::career_physics::EngineDifference::kNoRailCornerTransfer);
     bool onto = !no_transfer && rail_.manager->find_grind_rail(&start, &stop, &point, &found, rail_.node,
                                                {.min_alignment_ = alignment, .side = side}) &&
                 (found != nullptr) && found != rail_.node && (found->succ() != nullptr);
-    if (onto && !in_park_editor()) {
-        // (Not this rail's next or last node.)
+    if (onto && !park_editor_off()) {
+        // (In a park: not this rail's next or last node.)
         auto* current = rail_.node;
         onto = current->succ() != found && current->last_value() != found;
     }
@@ -146,9 +149,9 @@ void SkaterPhysicsModule::transfer_or_leave_rail(const maths::Vec4* end)
             (maths::X87(to_next.y) * to_found.y);
         auto toward_rounded = static_cast<float>(toward);
         if (!(toward < 0.0)) {
-            // Not between its two nodes: never in the park editor; elsewhere only when the move reaches as far as
+            // Not between its two nodes: never in a normal level; in a park only when the move reaches as far as
             // the segment is long - then onto its middle.
-            if (!in_park_editor()) {
+            if (!park_editor_off()) {
                 const maths::Vec4 found_point = rail_.grind_point_in_world(found);
                 const maths::Vec4 next_point = rail_.grind_point_in_world(next);
                 const maths::Vec4 segment = next_point - found_point;
@@ -487,13 +490,20 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
         overshot_position.w = overshot_position.w + 1.0F;
     }
     const maths::Vec4& now = entity()->at_point();
-    const maths::Vec4 move = {.x = now.x - old.x, .y = now.y - old.y, .z = now.z - old.z, .w = now.w - old.w};
+    // (NOT ORIGINAL, round T3DIFFS1: the move since the frame began - the object's old position - in a career whose
+    // game measured it so, kRailFeelerMoveFromFrameStart: past a corner the whole frame's move, not the part after it.)
+    const maths::Vec4 move_start =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kRailFeelerMoveFromFrameStart)
+            ? object_of(this)->old_pos()
+            : old;
+    const maths::Vec4 move = {.x = now.x - move_start.x, .y = now.y - move_start.y, .z = now.z - move_start.z,
+                              .w = now.w - move_start.w};
     maths::Vec4 move_direction = move;
     move_direction.make_unit();
 
-    // Going on along the rail: only (not in the park editor) when the next segment climbs as this one does.
+    // Going on along the rail: never in a normal level; in a park only when the next segment climbs as this one does.
     if (!no_next_segment) {
-        if (in_park_editor()) {
+        if (park_editor_off()) {
             return;
         }
         // (NOT ORIGINAL, round PHYSDIFF: no feeler at all in a career whose game looked ahead so only in custom parks,
@@ -538,9 +548,10 @@ void SkaterPhysicsModule::grind_along(objects::GrindPoint* start_node, objects::
     if (!get_feel(this, render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
         return;
     }
-    // Something ahead: off the rail (not for faces flagged 0x10 at +0xF9, outside the park editor).
-    // (NOT ORIGINAL, round PHYSDIFF: any face in a career whose game did so, kRailLeavesAtAnyFace.)
-    if (!in_park_editor() && !skater::career_physics::differs(skater::career_physics::EngineDifference::kRailLeavesAtAnyFace) &&
+    // Something ahead: off the rail (in a park not for faces flagged 0x10 at +0xF9).
+    // (NOT ORIGINAL, round PHYSDIFF: any face in a career whose game did so, kRailLeavesAtAnyFace - in a park only:
+    // in a normal level THUG2 leaves at any face already.)
+    if (!park_editor_off() && !skater::career_physics::differs(skater::career_physics::EngineDifference::kRailLeavesAtAnyFace) &&
         core::any(feelers_.feeler.hit().face_flags_ & render::FaceFlag::kNoParkEdit)) {
         return;
     }

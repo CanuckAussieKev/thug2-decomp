@@ -122,9 +122,10 @@ public:
     THUG2_API void append_vertex(uint32_t name, script::Struct* params) const;
     // 0x0057D260: overlapping rails removed: a later node whose segment runs along an earlier one's (within 6,
     // along it for more than 6 on two axes or matching on one) is switched off - the lower one of the two.
-    // 0x0057D7A0: that, but not in the park editor (its level 0xD443A2BC).
+    // 0x0057D7A0: that, only while a park editor runs (its state not 0xD443A2BC, off - a normal level's rails are
+    // left as they are).
     void remove_overlaps() const;
-    void remove_overlaps_if_not_park() const;
+    void remove_overlaps_in_park() const;
     // 0x0057D7C0: the node `name` switched on or off (`entireRail`: it and every node after it). 0x0057D840: whether
     // it's on (no such node: false).
     void change_live(checksums::Name rail, int active, bool entire_rail) const;
@@ -214,8 +215,8 @@ double span4(const std::array<float, 4>& values);
 double get_overlap(float a, float b, float value_c, float value_d);
 // 0x0057C3A0: whether a, b, c, d step by less than `tolerance` each.
 int nearly_equal4(float a, float b, float value_c, float value_d, float tolerance);
-// 0x0057C600: whether a rail from `a` to `b` can be grabbed: always in the park editor's level 0xD443A2BC; else
-// feelers across its middle, below it - see the source.
+// 0x0057C600: whether a rail from `a` to `b` can be grabbed: always in a normal level (the park editor's state
+// 0xD443A2BC, off); in a park feelers across its middle, below it - see the source.
 bool rail_clear(maths::Vec4 a, maths::Vec4 b);
 // NOT ORIGINAL: a hook the level editor sets (level_editor_chains.h - rails marked grindable on flat ground): RailClear
 // passes a segment it accepts (its ends' places), as the park editor's level passes every rail. Null (the default):

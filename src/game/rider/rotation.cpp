@@ -25,6 +25,7 @@
 #include "game/rider/trick_component.h"
 #include "game/rider/skater_state.h"
 #include "engine/objects/input_component.h"
+#include "game/skate/career_moves.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
@@ -299,7 +300,12 @@ void SkaterPhysicsModule::break_vert(bool force)
     objects::GameEntity* object = entity();
     objects::PadSnapshot* pad = &input_->pad_primary();
     // The two buttons: both (PartyMod's PS2 controls: either - its JNZs at 0x00507184 / 0x005071AE).
+    // (NOT ORIGINAL, round T3DIFFS1: not read in a career whose game had no transfer - career_moves.h
+    // vert_triggers_read.)
     auto triggers = [&] {
+        if (!ported_career::vert_triggers_read()) {
+            return false;
+        }
         return ps2_controls() ? pad->shoulder_left_b().held_down() || pad->shoulder_right_b().held_down()
                               : pad->shoulder_left_b().held_down() && pad->shoulder_right_b().held_down();
     };
