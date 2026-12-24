@@ -244,6 +244,7 @@ constexpr uint32_t kFlagGuide = 512U;
 // presampled points every pixel shares (its emission still a presampled point's)
 constexpr uint32_t kFlagOwnPoints = 1024U;
 constexpr uint32_t kFlagKeptEmission = 4096U; // (rt_dev.h di_kept_emission)
+constexpr uint32_t kFlagUnshadowed = 8192U; // (rt_dev.h di_unshadowed)
 constexpr uint32_t kFlagRayParallel = 2048U; // (rt_dev.h di_ray_parallel)
 struct CountName {
     const char* define; // DI_COUNT_<define> in the shaders
@@ -479,6 +480,7 @@ const uint FLAG_LAYER_DEPTH = 256u; // (round U2) layer 1: the triangle at the l
 const uint FLAG_GUIDE = 512u; // (round LD5) the visible lights guide the candidates and targets
 const uint FLAG_KEPT_EMISSION = 4096u; // (round FLICK1 - rt_dev.h di_kept_emission)
 const uint FLAG_RAY_PARALLEL = 2048u; // (round FLICK1 - rt_dev.h di_ray_parallel) the light ray as it was
+const uint FLAG_UNSHADOWED = 8192u; // (round FLICK1 - rt_dev.h di_unshadowed)
 const uint FLAG_OWN_POINTS = 1024u; // (round FLICK1) a candidate's point the pixel's own
 const uint MOST_SPATIAL = 4u;
 // (round PERF6) What the passes did this frame, with frame_profile on (read with the pass's time - collect_timing): each
@@ -1065,7 +1067,7 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
 // behind a smooth mesh's triangle lit it triangle by triangle); whether it gets there is this ray's, which toward a
 // light below the triangle's plane starts on the smooth surface (rt_brdf.h smooth_lift, brdf_ray_toward): a rounded
 // body's own triangles don't stop it, a hollow's and a flat surface's do.
-vec3 seen(Surface s, LightPoint lp)
+vec3 seen_ray(Surface s, LightPoint lp)
 {
     // (round FLICK1) The ray ends at the light's point - `reach` along lp.dir from the surface's point, where the sample
     // is measured from - wherever it starts: off the surface by the rays' offset, and on the smooth surface where that
@@ -1083,6 +1085,12 @@ vec3 seen(Surface s, LightPoint lp)
     }
     vec3 from = brdf_ray_toward(start, s.ng, s.lift, dir, reach);
     return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, from, s.ng, dir, reach);
+}
+// (round FLICK1 - rt_dev.h di_unshadowed) the shading's answer: every light point seen when asked (the held sample's
+// visibility taken out, to tell it from its weight's walk)
+vec3 seen(Surface s, LightPoint lp)
+{
+    return (pass.counts.w & FLAG_UNSHADOWED) != 0u ? vec3(1.0) : seen_ray(s, lp);
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
 
@@ -2379,7 +2387,7 @@ void main()
 #elif PROBE_MODE == 4
         stopped = ray_blocked(mask & ~RAY_SEEN_THROUGH, origin, lp.dir, lp.reach) ? 1u : 0u;
 #elif PROBE_MODE == 5
-        stopped = seen_at_all(seen(s, lp)) ? 0u : 1u;
+        stopped = seen_at_all(seen_ray(s, lp)) ? 0u : 1u;
 #else
         stopped = seen_at_all(seen_through(mask, origin, lp.dir, lp.reach)) ? 0u : 1u;
 #endif
@@ -4421,7 +4429,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U) |
                                (!check && dev::on(dev::Key::kDiOwnPoints) ? kFlagOwnPoints : 0U) |
                                (!check && dev::on(dev::Key::kDiRayParallel) ? kFlagRayParallel : 0U) |
-                               (!check && dev::on(dev::Key::kDiKeptEmission) ? kFlagKeptEmission : 0U);
+                               (!check && dev::on(dev::Key::kDiKeptEmission) ? kFlagKeptEmission : 0U) |
+                               (!check && dev::on(dev::Key::kDiUnshadowed) ? kFlagUnshadowed : 0U);
         RestirBlock layer_block = block;
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)

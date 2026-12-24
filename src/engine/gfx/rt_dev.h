@@ -47,6 +47,8 @@ enum class Key : uint8_t {
     kGiGrid,          // 0: the secondary vertices' / front layer's local-light candidates from the pool, not the cells' picks
     kGiCacheFreeze,   // 1: the radiance cache read as it is - no update paths, no resolve
     kExposureHold,    // 1: the meter not run - the camera's exposure and the frame's pre-exposure stay as they are
+    kRrInputMean,     // N > 0: the upscaler's colour replaced by its own mean over N frames of each jitter phase, then held (a still view: the upscaler's floor)
+    kDiUnshadowed,    // 1: ReSTIR DI's shading takes every light point as seen (no light ray): the picture without the held sample's visibility
     kDiKeptEmission,  // 1: ReSTIR DI shades with the emission its reservoir kept (what the weight was resampled by), not the point's own now
     kDiRayParallel,   // 1: the fault put back - ReSTIR DI's light ray parallel to its sample's direction from the offset start
     kDiOwnPoints,     // 1: a candidate's point on its triangle the pixel's own, not one of the frame's shared presampled points
