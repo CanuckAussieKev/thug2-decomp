@@ -483,10 +483,17 @@ function pan(folder: string, out: string, turn: number, size: number, fps: numbe
         }
     }
     const stats: (BlockStat & { frames: number })[] = [];
+    let change = 0;
+    let changes = 0;
     for (const b of blocks) {
         const to = b.to < 0 ? files.length : b.to;
         if (b.from < 0 || to - b.from < 4 * fps) continue;
         stats.push({ x: b.x, y: b.y, frames: to - b.from, ...seriesStat(b.series.subarray(b.from, to), fps) });
+        // (a world block's mean from one frame to the next: the picture's broad change a frame)
+        for (let t = b.from + 1; t < to; t++) {
+            change += Math.abs(b.series[t]! - b.series[t - 1]!);
+            changes++;
+        }
     }
     const pulsing = stats.filter(pulses);
     const worst = [...pulsing].sort((p, q) => q.swing - p.swing).slice(0, 8);
@@ -507,6 +514,7 @@ function pan(folder: string, out: string, turn: number, size: number, fps: numbe
             0.99,
         ),
         swingMax: stats.reduce((p, q) => Math.max(p, q.swing), 0),
+        changeMean: change / Math.max(changes, 1),
         worst,
     };
     fs.writeFileSync(out, JSON.stringify(result, null, 1));
@@ -527,7 +535,7 @@ function pan(folder: string, out: string, turn: number, size: number, fps: numbe
     const w = worst[0];
     print(
         `${path.basename(folder)}: turn ${turn} deg a frame, focal ${f.toFixed(0)} px; ${size}-pixel world blocks ${result.pulsing}/${result.blocks} pulsing, band ${result.bandMean.toFixed(2)} ` +
-            `(99th ${result.bandTop.toFixed(2)}), swing 99th ${result.swingTop.toFixed(1)} max ${result.swingMax.toFixed(1)}` +
+            `(99th ${result.bandTop.toFixed(2)}), swing 99th ${result.swingTop.toFixed(1)} max ${result.swingMax.toFixed(1)}, change a frame ${result.changeMean.toFixed(3)}` +
             (w
                 ? `; worst ${w.x},${w.y} mean ${w.mean.toFixed(0)} swing ${w.swing.toFixed(1)} ${w.pulses} pulses ${w.hz} Hz`
                 : ""),
