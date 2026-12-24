@@ -4,7 +4,7 @@
 // (README.md here).
 //
 //   node tools/release/round.ts setup <round> [core|compat|thps3|...]     worktree + clones + npm links
-//   node tools/release/round.ts release <plan.json> [--from <phase>]      phases: repos root install reconvert checks
+//   node tools/release/round.ts release <plan.json> [--from <phase>] [--min-free <GB>]   phases: repos root install reconvert checks
 //   node tools/release/round.ts cleanup <round> [--force]                 links, worktree, clones, branch
 //
 // release keeps its progress in out/release/<label>/state.json: run it again (or with --from) after a failure and the
@@ -110,6 +110,26 @@ const npm = (cwd: string, args: string, o: RunOpts = {}) => run("npm", [args], {
 const node = (args: string[], o: RunOpts = {}) => run(process.execPath, args, o);
 const ps = (args: string[], o: RunOpts = {}) =>
     run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", ...args], o);
+
+// Free commit (Windows' commit limit less what is committed), in GB; elsewhere the free memory.
+function freeGB(): number {
+    if (process.platform !== "win32") return os.freemem() / 2 ** 30;
+    const r = ps(["-Command", "(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory"], { allowFail: true });
+    const kb = Number.parseInt(r.out.trim(), 10);
+    return Number.isFinite(kb) ? kb / 2 ** 20 : Number.POSITIVE_INFINITY;
+}
+
+let minFree = 0; // --min-free <GB>: every heavy step waits for that much (other sessions' games share the machine)
+
+function waitForMemory(step: string): void {
+    if (minFree <= 0) return;
+    let said = false;
+    for (let free = freeGB(); free < minFree; free = freeGB()) {
+        if (!said) print(`${step}: waiting for ${minFree} GB free (${free.toFixed(1)} GB now)`);
+        said = true;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);
+    }
+}
 
 function commit(cwd: string, message: string, coauthor: string, extra: string[] = []): boolean {
     const f = path.join(os.tmpdir(), `thug2-release-msg-${process.pid}.txt`);
@@ -299,10 +319,12 @@ function release(planFile: string, from: Phase | undefined): number {
     const checks = (cwd: string, name: string) => {
         const log = path.join(dir, `${name}-checks.log`);
         fs.writeFileSync(log, "");
+        waitForMemory(`${name} npm ci`);
         if (npm(cwd, "ci --no-audit --no-fund", { log, allowFail: true, env }).status !== 0)
             npm(cwd, "ci --no-audit --no-fund", { log, env });
         npm(cwd, "run -s typecheck", { log, env });
         npm(cwd, "run -s lint", { log, env });
+        waitForMemory(`${name} npm test`);
         const t = npm(cwd, "test", { log, env, allowFail: true });
         if (t.status !== 0) {
             const failed = failingTests(t.out, cfg.ignoreTests);
@@ -458,6 +480,7 @@ function release(planFile: string, from: Phase | undefined): number {
             `@echo off\r\nset _MSPDBSRV_ENDPOINT_=thug2release\r\ncall "${cfg.vsDevCmd}" -arch=amd64 -host_arch=amd64 -no_logo\r\n` +
                 `cmake --build "${build}" -j 3\r\nexit /b %ERRORLEVEL%\r\n`,
         );
+        waitForMemory("build");
         const b = run("cmd", ["/c", cmd], { log: path.join(dir, "build.log"), allowFail: true });
         if (b.status !== 0)
             throw new Error(
@@ -516,6 +539,7 @@ function release(planFile: string, from: Phase | undefined): number {
         try {
             let failed = 0;
             for (const g of games) {
+                waitForMemory(`convert ${g}`);
                 fs.writeFileSync(path.join(dir, `convert-${g}.log`), "");
                 const r = node(["tools/pipeline/run.ts", convertCommand(g), "convert", "--thug2", game, "--ns", ns], {
                     log: path.join(dir, `convert-${g}.log`),
@@ -525,6 +549,7 @@ function release(planFile: string, from: Phase | undefined): number {
                 print(`${g}: ${r.status === 0 ? "converted" : "CONVERT-FAILED"}`);
                 if (r.status !== 0) failed++;
             }
+            waitForMemory("make_menu_level");
             fs.writeFileSync(path.join(dir, "menu.log"), "");
             const m = node(["tools/pipeline/menu_level/make_menu_level.ts", "--game", game, "--ns", ns], {
                 log: path.join(dir, "menu.log"),
@@ -562,6 +587,7 @@ function release(planFile: string, from: Phase | undefined): number {
                 .filter((l) => /^ERROR|ERROR -/i.test(l)).length;
             if (errors > 0) print(`${g}: ${errors} error line(s) in its convert`);
         }
+        waitForMemory("career_resolution");
         const res = node(["tools/pipeline/menu_level/career_resolution.ts", "--game", gameRoot, "--check"], {
             log: path.join(dir, "resolution.log"),
             allowFail: true,
@@ -569,6 +595,7 @@ function release(planFile: string, from: Phase | undefined): number {
         });
         print(res.status === 0 ? "resolution-ok" : "RESOLUTION-CHECK-FAILED");
         if (res.status !== 0) problems.push("career_resolution --check (resolution.log)");
+        waitForMemory("reach gates");
         const gates = node(["tools/reach_gates.ts", "--game", gameRoot, "--thug2", cfg.origGame], {
             log: path.join(dir, "gates.log"),
             allowFail: true,
@@ -598,6 +625,9 @@ function main(): number {
     if (cmd === "cleanup" && rest[0] !== undefined) return cleanup(rest[0], rest.includes("--force"));
     if (cmd === "release") {
         const from = flag("--from");
+        const free = flag("--min-free");
+        if (free !== undefined) minFree = Number(free);
+        if (!Number.isFinite(minFree) || minFree < 0) exitWith("--min-free: a number of GB");
         if (from !== undefined && !(PHASES as readonly string[]).includes(from))
             exitWith(`--from: one of ${PHASES.join(", ")}`);
         if (rest[0] === undefined) exitWith("usage: round.ts release <plan.json> [--from <phase>]");

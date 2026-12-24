@@ -4,7 +4,7 @@
 
 ```
 node tools/release/round.ts setup <round> [core|compat|thps2|thps3|thps4|thug1|thaw|thp8|thpg]
-node tools/release/round.ts release <plan.json> [--from repos|root|install|reconvert|checks]
+node tools/release/round.ts release <plan.json> [--from repos|root|install|reconvert|checks] [--min-free <GB>]
 node tools/release/round.ts cleanup <round> [--force]
 ```
 
@@ -59,6 +59,9 @@ The release runs these phases in order:
    - overlay names 0 and endless waits 0;
    - `career_resolution --check`;
    - the reach gates.
+
+`--min-free <GB>` makes every heavy step (npm ci, npm test, the build, each convert, make_menu_level, the checks) wait
+until that much commit is free - for a machine shared with other sessions' games.
 
 Progress is kept in `out/release/<label>/state.json` and the logs are in the same folder. After a failure, fix the
 cause and run the release again. Repos already released are not released again, and `--from` reruns a phase.
