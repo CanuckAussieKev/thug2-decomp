@@ -24,6 +24,7 @@
 #include "editor/level_editor_faces.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_node_create.h"
 #include "editor/level_editor_node_edit.h"
@@ -65,7 +66,6 @@ constexpr std::size_t kMessageTextSize = 128;
 
 constexpr float kRailLookDistance = 500.0F; // how far from a rail point the camera stops
 constexpr float kLookDistance = 400.0F;
-constexpr int kResetConfirmMilliseconds = 5000; // Reset level must be asked again within this time
 constexpr float kMinLookDistance = 300.0F;
 constexpr float kLookMargin = 1.5F; // the camera stops this many sizes away
 constexpr float kMinBoxLookDistance = 200.0F;
@@ -628,11 +628,7 @@ void show_collision(bool on)
     if (!on) {
         view::clear_wall();
     }
-    if (on && !ui::underway()) {
-        hud::get_message("Requires the editor UI (editor_ui=1)");
-    } else {
-        hud::get_message(on ? "Collision shown" : "Collision hidden");
-    }
+    hud::get_message(on ? "Collision shown" : "Collision hidden");
 }
 
 // L / the Inspector's Lock: the selection locked and deselected (every click passes it from now - the Inspector lists
@@ -885,6 +881,11 @@ bool save_layout(std::string* said)
         note_action("saved (Ctrl+S)");
     } else {
         note_action("save failed (Ctrl+S)");
+        // (round EDUI: a dialog with the reason - unless the caller shows it itself: the unsaved prompt, the
+        // automation channel)
+        if (said == nullptr) {
+            log_panel::error("Couldn't save", message);
+        }
     }
     if (said != nullptr) {
         *said = message;
@@ -951,39 +952,12 @@ void reset_level_now()
     hud::get_message(message, hud::kLongMessageSeconds);
 }
 
-// Ctrl+Shift+Delete / the toolbar: the UI asks in a window; the old HUD asks for the keys again within 5 seconds.
-void ask_reset_level()
-{
-    if (ui::underway()) {
-        confirmations().confirm_reset_ = true;
-        return;
-    }
-    const uint32_t now = platform::ticks_ms();
-    if ((confirmations().reset_asked_at_ != 0U) && now - confirmations().reset_asked_at_ < kResetConfirmMilliseconds) {
-        confirmations().reset_asked_at_ = 0;
-        reset_level_now();
-        return;
-    }
-    confirmations().reset_asked_at_ = now;
-    hud::get_message("Reset level? Press Ctrl+Shift+Delete again to confirm", hud::kMessageSeconds);
-}
+// Ctrl+Shift+Delete / the toolbar: asked in a window.
+void ask_reset_level() { confirmations().confirm_reset_ = true; }
 
-void toggle_help()
-{
-    tool_options().help_ = !tool_options().help_;
-    if (ui::underway()) {
-        // (the UI's Keyboard Shortcuts window - level_editor_ui_dialogs.cpp: a window of its own beside the Content
-        // Browser, which hosts the browser's state - closing that here made the Content Browser open it again next
-        // frame, and that took the help away: F1 never showed while the browser was on This Level)
-        return;
-    }
-    stored_browser().open = false; // (the old HUD: the help and the browser share the panel)
-    if (tool_options().help_) {
-        show_help();
-    } else {
-        hud::hide_panel();
-    }
-}
+// F1: the Keyboard Shortcuts window (level_editor_ui_dialogs.cpp) - a window of its own beside the Content Browser,
+// which hosts the browser's state (closing that here made the Content Browser open it again next frame).
+void toggle_help() { tool_options().help_ = !tool_options().help_; }
 
 void toggle_browser()
 {
@@ -991,13 +965,8 @@ void toggle_browser()
         return;
     }
     stored_browser().open = !stored_browser().open;
-    if (!ui::underway()) {
-        tool_options().help_ = false; // (the old HUD's shared panel; the UI's windows stand side by side)
-    }
     if (stored_browser().open) {
         fill_browser();
-    } else {
-        hud::hide_panel();
     }
 }
 

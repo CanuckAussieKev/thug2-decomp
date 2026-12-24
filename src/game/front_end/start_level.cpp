@@ -38,6 +38,7 @@
 #include <gsl/pointers>
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
+#include "platform/utf8_text.h"
 
 namespace frontend::begin_level {
 
@@ -62,9 +63,7 @@ const std::string& command_line() { return sys::startup_command_line(); }
 
 std::string from_ini(const char* key)
 {
-    std::array<char, kValueSize> value = {};
-    GetPrivateProfileStringA("features", key, "", value.data(), sizeof(value), game_folder_path("thug2-decomp.ini").c_str());
-    return value.data();
+    return platform::ini_text(game_folder_path("thug2-decomp.ini").c_str(), "features", key, "", kValueSize - 1);
 }
 
 // The level and where it came from: -edit, -level, -relit-bake, edit_level=, start_level= (the first given).

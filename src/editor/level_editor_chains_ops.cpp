@@ -490,7 +490,7 @@ bool insert_point(const ChainCall& call, State& state, Graph& graph)
     insert_after(&graph, name, made);
     put_graph(&state, graph);
     *select = made;
-    return get_apply(state, message, "A point put halfway to the next (Ctrl+Z takes it away)");
+    return get_apply(state, message, "Point added");
 }
 
 // Every link to `name` from outside its chain's family - a ped's or car's path, a node of another kind - sent on to
@@ -556,7 +556,7 @@ bool unlink_point(const ChainCall& call, State& state, Graph& graph)
     }
     put_graph(&state, graph);
     *select = name;
-    return get_apply(state, message, "Unlinked from its next point: the chain is split there");
+    return get_apply(state, message, "Split here");
 }
 
 // The rail's terrain (every point of it).
@@ -705,7 +705,7 @@ bool set_grind_flat(const ChainCall& call, State& state)
                 object_edit::caption(name).c_str());
     }
     return get_apply(state, message,
-                     (arg != 0U) ? "Grind on flat ground on" : "Ground beside it checked again, as the game does");
+                     (arg != 0U) ? "Grind on flat ground on" : "Grind on flat ground off");
 }
 
 // A segment's (or the whole rail's) speed-up.
@@ -841,7 +841,7 @@ bool assign_path(const ChainCall& call, bool object)
     }
     set_link_edit(&state, name, links);
     *select = name;
-    return get_apply(state, message, "No path now - it is made again without one");
+    return get_apply(state, message, "Path taken off");
 }
 
 } // namespace

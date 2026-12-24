@@ -1691,6 +1691,17 @@ std::optional<std::string> translated_text(std::string_view token)
         }
     }
     JS_FreeValue(context, global);
+    if (!found) {
+        // (read as the token itself, as tr does - a file made against tables that were made again without its tokens;
+        // the sync - thug2-level-converter-core's qbts/sync.ts - makes such a file again from its .qb. Each token once.)
+        static std::unordered_set<std::string> reported;
+        if (reported.insert(key).second) {
+            get_log("ts: ERROR - no text for the token %s in Data\\lang\\en.json: read as the token (the file's .ts was "
+                    "made against other tables - bring the scripts into step: tools/qbjs/unpack_game.ts --refresh or "
+                    "make_menu_level)",
+                    key.c_str());
+        }
+    }
     return found;
 }
 

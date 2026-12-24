@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the gizmos' lines in the 3D view against the world's depth (ours). See level_editor_gizmo_lines.h.
 
 #include "editor/level_editor_gizmo_lines.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <cmath>
@@ -110,7 +111,7 @@ void set_behind(Behind behind)
 
 void behind_menu()
 {
-    if (!ImGui::BeginMenu("Gizmos Behind Geometry")) {
+    if (!ImGui::BeginMenu(lang::tr("Gizmos Behind Geometry"))) {
         return;
     }
     const Behind now = behind_now();

@@ -20,7 +20,11 @@ a `.qb`, `make_menu_level.ts`, a converter: whichever side changed since the `.t
 from (a `.qb` changed: its `.ts` made again; a `.ts` or `.json` edited: its `.qb` compiled, and the `.ts` made again
 from it; both: an error naming the file, nothing written; a `.qb` with no `.ts`: made; a `.ts` with no `.qb`:
 compiled; a cutscene's `.ts` edited: compiled back into its `.cut`; a token's text edited by hand in
-`Data\lang\<language>.json`: the `.qb` - English - and the language copies using it made again with the new text). The
+`Data\lang\<language>.json`: the `.qb` - English - and the language copies using it made again with the new text; a
+`.ts` or `.json` using a token the tables have no text for - they were made again without it, e.g. `unpack_game.ts
+--refresh` after the overlay was made - made again from its `.qb`, or an error when it was edited too; TypeScript mode
+reads such a token as its own name, logged as `ts: ERROR - no text for the token`, and `node
+tools/qbjs/untexted_tokens.ts --game <folder>` lists them). The
 manifest records what to tell it by - `qb` (the `.qb`'s hash on disk), `made` (a hash of the `.ts` and `.json` as
 made), `langs` (each language copy's hash) - and `Data\lang\synced.json` what the last whole sync saw of the tables -
 core's README "Keeping a folder's .qb and .ts in step". Every tool that writes scripts into an unpacked game does this

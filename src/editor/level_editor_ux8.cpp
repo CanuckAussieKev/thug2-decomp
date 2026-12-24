@@ -518,8 +518,7 @@ void open_pie_if_asked(const TickCycle& tick_cycle)
     const bool key_context = squeezed(ids().pie_context_);
     const bool key_view = squeezed(ids().pie_view_);
     if ((key_context || key_view || pad_open) && !pie_menu().pie_.open && !tick_cycle.right && !tick_cycle.dragging &&
-        !tick_cycle.browser && !level_editor_ux8_state().walking_ &&
-        ui::underway()) { // (drawn by the UI: the old HUD has no pies)
+        !tick_cycle.browser && !level_editor_ux8_state().walking_) {
         // ([editor] wasd_flies=1: a pie key that's also a fly key held flies)
         const bool flying = xform::fly_always() && !pad_open &&
                             (get_held(tick_cycle.keys, kFlyDown) || get_held(tick_cycle.keys, kFlyUp) ||

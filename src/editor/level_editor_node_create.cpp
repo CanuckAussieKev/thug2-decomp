@@ -964,7 +964,10 @@ bool fabricate(const Spec& spec, int index, std::string* message)
         return false;
     }
     if (!valid_name(spec.name) || name_taken(spec.name)) {
-        *message = "A node named " + spec.name + " is there already";
+        *message = spec.name.empty()                       ? std::string("Give it a name")
+                   : spec.name.size() > kMaxNodeNameLength ? "Name too long"
+                   : !valid_name(spec.name)                ? "Letters, digits and _ only"
+                                                           : "A node named " + spec.name + " is there already";
         return false;
     }
     gsl::owner<script::Struct*> node = get_build(spec);
@@ -982,7 +985,7 @@ bool fabricate(const Spec& spec, int index, std::string* message)
         level_editor_node_create_state().structs_.erase(level_editor_node_create_state().structs_.begin() + index);
         dealloc(node);
         get_sync();
-        *message = "Couldn't add it to the node manager";
+        *message = "Couldn't add it to the level";
         return false;
     }
     make_live(spec, node);
@@ -1023,7 +1026,7 @@ int create_all(const LinkChain& specs, std::string* message)
             level_editor_node_create_state().structs_.pop_back();
         }
         get_sync();
-        *message = "Couldn't add the layout's nodes to the node manager";
+        *message = "Couldn't add the layout's nodes to the level";
         return 0;
     }
     for (const auto& made_entry : made) {

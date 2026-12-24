@@ -35,7 +35,7 @@ constexpr int kDisplayNtsc = 1;
 int& get_language(); // 0x007CEFA0 (1 Japanese, 2 English, 3 French, 4 Spanish, 5 German, 6 Italian, 7 Dutch, 8 Portuguese)
 // NOT ORIGINAL - the language's code for the scripts' text tables (Data\lang\<code>.json): [features] language=, else
 // the game's language's (fr, de; en otherwise).
-std::string language_code();
+THUG2_API std::string language_code();
 int& territory();          // 0x007CEFA4 (1 Europe, 2 US, 3 Asia)
 int& hardware();           // 0x007CEFA8 (1 PS2, 2 PS2 ProView, 3 PS2 Dev System, 4 XBox, 5 GameCube, 7 Win32)
 int& display_type();       // 0x00684FB0 (0 PAL, 1 NTSC)

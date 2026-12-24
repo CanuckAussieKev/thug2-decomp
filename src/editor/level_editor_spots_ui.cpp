@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "editor/level_editor_fields.h"
+#include "editor/level_editor_lang.h"
 #include "base/core/enum_ops.h"
 #include "editor/level_editor_names.h"
 #include "editor/level_editor_nodes.h"
@@ -45,7 +46,7 @@ void spawn_section(int node_index, std::vector<Request>* requests)
     }
     // (EDSETS, F5) every restart type the game reads, each a checkbox - the same field edit for the level's restarts
     // and the editor's (whose `node` record holds them: level_editor_names.h)
-    if (!ImGui::TreeNodeEx("Restart Types###restartTypes", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!ImGui::TreeNodeEx(lang::tr("Restart Types###restartTypes"), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     for (const std::string& name : names::restart_type_names()) {

@@ -4,6 +4,7 @@
 #include "editor/level_editor_names.h"
 #include "editor/level_editor_sets.h"
 #include "editor/level_editor_shell.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <array>
@@ -29,6 +30,7 @@
 #include "editor/level_editor_import.h"
 #include "editor/level_editor_internal.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_open.h"
 #include "editor/level_editor_play.h"
@@ -468,7 +470,7 @@ void filter_field(float width)
         ImGui::SetKeyboardFocusHere();
         state.browser_focus = false;
     }
-    if (ImGui::InputTextWithHint("##filter", "Filter levels", buffer.data(), buffer.size())) {
+    if (ImGui::InputTextWithHint("##filter", lang::tr("Filter levels"), buffer.data(), buffer.size())) {
         state.filter = buffer.substr(0, buffer.find('\0'));
     }
 }
@@ -500,16 +502,16 @@ void menu_bar(bool ready)
     if (!ImGui::BeginMainMenuBar()) {
         return;
     }
-    if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Import Level...", nullptr, false, ready)) {
+    if (ImGui::BeginMenu(lang::tr("File"))) {
+        if (ImGui::MenuItem(lang::tr("Import Level..."), nullptr, false, ready)) {
             import::open_window({});
         }
-        if (ImGui::BeginMenu("Recent", ready)) {
+        if (ImGui::BeginMenu(lang::tr("Recent"), ready)) {
             recent_list(ready);
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Exit")) {
+        if (ImGui::MenuItem(lang::tr("Exit"))) {
             ask(After::kQuit);
         }
         ImGui::EndMenu();
@@ -532,7 +534,7 @@ void start_page(const ux3::Fonts& fonts)
                                    ImGuiWindowFlags_NoBringToFrontOnFocus;
     if (ImGui::Begin("##start_page", nullptr, flags)) {
         ImGui::PushFont(fonts.heading);
-        ImGui::TextUnformatted("THUG2 Editor");
+        ImGui::TextUnformatted(lang::tr("THUG2 Editor"));
         ImGui::PopFont();
         if (state.phase == Phase::kStarting) {
             gui::text_disabled("%s", "Starting...");
@@ -543,7 +545,7 @@ void start_page(const ux3::Fonts& fonts)
         }
         ImGui::Spacing();
         ImGui::BeginDisabled(!ready);
-        if (ImGui::Button("Import Level...")) {
+        if (ImGui::Button(lang::tr("Import Level..."))) {
             import::open_window({});
         }
         ImGui::EndDisabled();
@@ -759,7 +761,7 @@ void unsaved_prompt(const ux3::Fonts& fonts)
     const ImVec2 button(kButtonWidth * fonts.scale, 0.0F);
     After answered = After::kNone;
     bool cancelled = false;
-    if (ImGui::Button("Save", button)) {
+    if (ImGui::Button(lang::tr("Save"), button)) {
         // (EDSAFE: only a save that worked goes on - a failed one keeps the question up with the reason)
         std::string said;
         if (internal::save_layout(&said)) {
@@ -770,7 +772,7 @@ void unsaved_prompt(const ux3::Fonts& fonts)
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Don't Save", button)) {
+    if (ImGui::Button(lang::tr("Don't Save"), button)) {
         // (the changes thrown away: the autosave deleted and nothing unsaved left to write on the way out - it was
         // offered back on the next visit, as if the editor had crashed)
         std::string ignored;
@@ -779,7 +781,7 @@ void unsaved_prompt(const ux3::Fonts& fonts)
         answered = state.after;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", button) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (ImGui::Button(lang::tr("Cancel"), button) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         cancelled = true;
     }
     if (answered != After::kNone || cancelled) {
@@ -876,7 +878,7 @@ void tick_frame(modules::FrontEnd* front_end)
         const bool paused = (front_end != nullptr) && front_end->is_paused();
         if (level_editor::live_now() || !paused) {
             if (state.phase_frames > kLeaveMostFrames) {
-                show_start("The editor didn't close - " + state.wanted.title + " not opened");
+                show_start("Couldn't leave this level, so " + state.wanted.title + " wasn't opened");
             }
             break;
         }
@@ -912,13 +914,14 @@ void tick_frame(modules::FrontEnd* front_end)
             state.failed_frames = steps_over ? state.failed_frames + 1 : 0;
             const bool never_asked = !state.own_open && !state.open_begun && !up && game_ready(front_end) &&
                                      state.settle_frames > kFrontEndSettleFrames + kNeverLoadedFrames;
+            const std::string& why = open_in_level::failure();
             if (state.failed_frames > kGiveUpFrames) {
                 state.failed_frames = 0;
-                show_start("The level editor didn't open in " + title + " (the log says why)");
+                show_start(title + " didn't open in the editor" + (why.empty() ? std::string() : " - " + why));
             } else if (never_asked) {
-                show_start("Couldn't open " + title + " (the log says why)");
+                show_start("Couldn't open " + title + " - no level by that name");
             } else if (state.phase_frames > kOpenMostFrames) {
-                show_start("The level didn't open in time");
+                show_start(title + " took too long to load");
             }
         }
         break;
@@ -960,6 +963,7 @@ void dialogs(const ux3::Fonts& fonts)
     open_level_window(fonts);
     import::window(fonts);
     unsaved_prompt(fonts);
+    log_panel::draw(fonts); // (the Log window and the error dialogs - level_editor_log_panel.h)
 }
 
 void file_menu_top()
@@ -967,15 +971,15 @@ void file_menu_top()
     if (!on()) {
         return;
     }
-    if (ImGui::MenuItem("Open Level...")) {
+    if (ImGui::MenuItem(lang::tr("Open Level..."))) {
         shell_state().browser_open = true;
         shell_state().browser_focus = true;
         shell_state().catalog_made = false;
     }
-    if (ImGui::MenuItem("Import Level...")) {
+    if (ImGui::MenuItem(lang::tr("Import Level..."))) {
         import::open_window({});
     }
-    if (ImGui::BeginMenu("Recent")) {
+    if (ImGui::BeginMenu(lang::tr("Recent"))) {
         recent_list(true);
         ImGui::EndMenu();
     }
@@ -988,14 +992,14 @@ void file_menu_bottom()
         return;
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Exit")) {
+    if (ImGui::MenuItem(lang::tr("Exit"))) {
         ask(After::kQuit);
     }
 }
 
 void play_file_menu()
 {
-    if (ImGui::MenuItem("Exit")) {
+    if (ImGui::MenuItem(lang::tr("Exit"))) {
         ask(After::kQuit);
     }
 }
@@ -1005,7 +1009,7 @@ void play_menu_top()
     if (!on()) {
         return;
     }
-    if (ImGui::MenuItem("Play")) {
+    if (ImGui::MenuItem(lang::tr("Play"))) {
         play_test::play_from_start();
     }
 }
@@ -1233,6 +1237,18 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
     }
     const std::string verb = words.size() > 1 ? words.at(1) : std::string();
     state.result.clear();
+    if (verb == "dialog") {
+        // (round EDUI: the error dialog showing - level_editor_log_panel.h - and the Start page's message; `dialog ok`
+        // answers it as its OK)
+        if (words.size() > 2 && words.at(2) == "ok") {
+            log_panel::dismiss();
+        }
+        const std::string showing = log_panel::showing();
+        *result = "ok " + (showing.empty() ? std::string("none") : showing) + " (" + std::to_string(log_panel::waiting()) +
+                  " waiting); page: " + (state.message.empty() ? std::string("-") : state.message);
+        get_log("editor mode: dialog - %s", result->c_str());
+        return true;
+    }
     if (verb == "start") {
         state.waiting = Waiting::kStart;
     } else if (verb == "open" && words.size() > 2) {
@@ -1285,7 +1301,7 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         quit_now();
         return true;
     } else {
-        *result = "error: fe editor start | open <level> [edited] | play | playhere | stop | exit | import <folder> | "
+        *result = "error: fe editor start | dialog [ok] | open <level> [edited] | play | playhere | stop | exit | import <folder> | "
                   "importrun <level>... | prop <level> <piece> | drag ... | save | split <layout> | pick <view> <x> <y> | "
                   "actions [text] | action <id> | state | camera <x> <y> <z> <yaw> <pitch>";
         return true;

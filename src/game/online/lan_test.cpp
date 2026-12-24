@@ -38,6 +38,7 @@
 #include "game/online/net_game_state.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
+#include "platform/utf8_text.h"
 
 namespace online::lan_test {
 
@@ -88,10 +89,7 @@ State& state()
 
 std::string from_ini(const char* key)
 {
-    std::array<char, kValueSize> value = {};
-    GetPrivateProfileStringA("network", key, "", value.data(), static_cast<DWORD>(value.size()),
-                             game_folder_path("thug2-decomp.ini").c_str());
-    return value.data();
+    return platform::ini_text(game_folder_path("thug2-decomp.ini").c_str(), "network", key, "", kValueSize - 1);
 }
 
 std::vector<std::string> split_words(const std::string& text)

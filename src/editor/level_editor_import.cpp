@@ -1,6 +1,9 @@
 // NOT ORIGINAL - the editor mode's Import Level window (level_editor_import.h).
 
 #include "editor/level_editor_import.h"
+#include "editor/level_editor_lang.h"
+#include "editor/level_editor_log_panel.h"
+#include "editor/level_editor_ui_rules.h"
 #include "editor/level_editor_counted.h"
 
 #include <windows.h>
@@ -90,6 +93,7 @@ struct ImportState {
     std::vector<Level> levels;
     std::vector<std::string> lines; // (the output shown)
     std::vector<std::string> converting; // (the levels of the import under way)
+    std::vector<uint8_t> started;        // (each of them named in the converter's output yet: the progress figure)
     std::string folder;       // the folder field
     std::string listed;       // the folder holding the game's files (the listing's)
     std::string game;         // its key (thps3) and title
@@ -199,6 +203,15 @@ void add_line(std::string line)
     ImportState& state = import_state();
     if (!line.empty() && line.back() == '\r') {
         line.pop_back();
+    }
+    // (the converter names each level as it begins it: the progress figure's levels begun)
+    if (state.phase == Phase::kConverting && !line.starts_with(">")) {
+        state.started.resize(state.converting.size());
+        for (std::size_t i = 0; i < state.converting.size(); ++i) {
+            if (core::at(state.started, i) == 0U && ui_rules::holds(line, core::at(state.converting, i))) {
+                core::at(state.started, i) = 1U;
+            }
+        }
     }
     state.lines.push_back(std::move(line));
     if (state.lines.size() > kMostLines) {
@@ -322,6 +335,7 @@ void start_import()
 {
     ImportState& state = import_state();
     state.converting.clear();
+    state.started.clear();
     for (const Level& level : state.levels) {
         if (level.checked) {
             state.converting.push_back(level.id);
@@ -575,6 +589,45 @@ void read_listing(const std::string& output)
     state.levels = std::move(levels);
 }
 
+// The step that stopped, in words (the failure's message and dialog).
+std::string failed_step_text(Phase phase)
+{
+    const ImportState& state = import_state();
+    switch (phase) {
+    case Phase::kListing:
+        return "Couldn't read " + (state.folder.empty() ? std::string("the game folder") : state.folder);
+    case Phase::kConverting:
+        return "Converting stopped";
+    case Phase::kBuilding:
+        return "Building the level list stopped";
+    case Phase::kExporting:
+        return state.export_verb == "install" ? "Installing stopped" : "Removing stopped";
+    case Phase::kChecking:
+        return "The limits check stopped";
+    case Phase::kIdle:
+    case Phase::kFailed:
+    case Phase::kDone:
+        break;
+    }
+    return "The import stopped";
+}
+
+// The progress figure: the import's two steps (converting, then the level list), converting's part the levels the
+// converter has begun (the one under way counted half). Nothing (no figure) for the other steps.
+ui_rules::ImportProgress progress_now()
+{
+    const ImportState& state = import_state();
+    if (state.phase == Phase::kConverting && !state.converting.empty()) {
+        const auto begun = static_cast<float>(std::ranges::count(state.started, uint8_t{1}));
+        const float half_done = begun > 0.0F ? begun - 0.5F : 0.0F;
+        return {.step = 1, .steps = 2, .part = half_done / static_cast<float>(state.converting.size())};
+    }
+    if (state.phase == Phase::kBuilding) {
+        return {.step = 2, .steps = 2, .part = 0.0F};
+    }
+    return {};
+}
+
 void step_finished(int exit_code)
 {
     ImportState& state = import_state();
@@ -596,11 +649,21 @@ void step_finished(int exit_code)
     if (exit_code != 0) {
         state.phase = Phase::kFailed;
         state.failed = true;
-        state.message = state.cancelled ? std::string("Cancelled") : error_line(state.step_output);
+        // (round EDUI: the step that stopped and its reason - the converter's own error line - not just its last line;
+        // and a dialog, unless it was cancelled)
+        const std::string step = failed_step_text(phase);
+        state.message = state.cancelled ? std::string("Cancelled") : step + " - " + error_line(state.step_output);
         if (phase == Phase::kListing && !state.relisting) {
             state.levels.clear();
         }
         get_log("level import: %s (exit code %d)", state.message.c_str(), exit_code);
+        if (!state.cancelled) {
+            log_panel::error("Import failed",
+                             step + ": " + error_line(state.step_output) +
+                                 (phase == Phase::kConverting || phase == Phase::kBuilding
+                                      ? ". Your levels and menus are as they were."
+                                      : "."));
+        }
         return;
     }
     switch (phase) {
@@ -679,9 +742,10 @@ std::string step_text()
     case Phase::kListing:
         return state.relisting ? "Updating the level list" : "Reading " + state.folder;
     case Phase::kConverting:
-        return "Converting " + std::to_string(count) + (count == 1 ? " level" : " levels") + " (step 1 of 2)";
+        return "Converting " + std::to_string(count) + (count == 1 ? " level" : " levels") + " - " +
+               ui_rules::progress_text(progress_now());
     case Phase::kBuilding:
-        return "Building the level list (step 2 of 2)";
+        return "Building the level list - " + ui_rules::progress_text(progress_now());
     case Phase::kExporting:
         return state.export_verb == "install" ? "Installing into the retail install" : "Taking the levels out of the retail install";
     case Phase::kChecking:
@@ -698,14 +762,14 @@ void folder_row(float scale, bool busy_now)
 {
     ImportState& state = import_state();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Game folder");
+    ImGui::TextUnformatted(lang::tr("Game folder"));
     ImGui::SameLine();
     std::string buffer = state.folder;
     buffer.resize(std::max<std::size_t>(buffer.size() + 1, kSettingSize));
     const float browse_width = kButtonWidth * scale;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browse_width - ImGui::GetStyle().ItemSpacing.x);
     ImGui::BeginDisabled(busy_now);
-    if (ImGui::InputTextWithHint("##import_folder", "The other game's install folder", buffer.data(), buffer.size(),
+    if (ImGui::InputTextWithHint("##import_folder", lang::tr("The other game's install folder"), buffer.data(), buffer.size(),
                                  ImGuiInputTextFlags_EnterReturnsTrue)) {
         state.folder = buffer.substr(0, buffer.find('\0'));
         start_listing(false);
@@ -713,7 +777,7 @@ void folder_row(float scale, bool busy_now)
         state.folder = buffer.substr(0, buffer.find('\0'));
     }
     ImGui::SameLine();
-    if (ImGui::Button("Browse...", ImVec2(browse_width, 0.0F)) && !sys::folder_dialog::is_open()) {
+    if (ImGui::Button(lang::tr("Browse..."), ImVec2(browse_width, 0.0F)) && !sys::folder_dialog::is_open()) {
         sys::folder_dialog::open(state.folder);
     }
     ImGui::EndDisabled();
@@ -733,7 +797,7 @@ void retail_row(float scale, bool busy_now)
 {
     ImportState& state = import_state();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Retail install");
+    ImGui::TextUnformatted(lang::tr("Retail install"));
     ImGui::SameLine();
     std::string buffer = state.retail_folder;
     buffer.resize(std::max<std::size_t>(buffer.size() + 1, kSettingSize));
@@ -742,7 +806,7 @@ void retail_row(float scale, bool busy_now)
     const float tick_width = ImGui::GetFrameHeight() + ImGui::CalcTextSize(kLimitsTick).x + (style.ItemInnerSpacing.x * 2.0F);
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browse_width - tick_width - (style.ItemSpacing.x * kRetailRowGaps));
     ImGui::BeginDisabled(busy_now);
-    const bool entered = ImGui::InputTextWithHint("##retail_folder", "A THUG2 folder to install the levels into", buffer.data(),
+    const bool entered = ImGui::InputTextWithHint("##retail_folder", lang::tr("A THUG2 folder to install the levels into"), buffer.data(),
                                                   buffer.size(), ImGuiInputTextFlags_EnterReturnsTrue);
     if (entered || ImGui::IsItemDeactivatedAfterEdit()) {
         const std::string chosen = without_last_slash(buffer.substr(0, buffer.find('\0')));
@@ -753,7 +817,7 @@ void retail_row(float scale, bool busy_now)
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Browse...##retail", ImVec2(browse_width, 0.0F)) && !sys::folder_dialog::is_open()) {
+    if (ImGui::Button(lang::tr("Browse...##retail"), ImVec2(browse_width, 0.0F)) && !sys::folder_dialog::is_open()) {
         state.dialog_retail = true;
         sys::folder_dialog::open(state.retail_folder);
     }
@@ -764,8 +828,7 @@ void retail_row(float scale, bool busy_now)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        gui::tooltip("%s", "Exports install the raised-limits dinput8.dll beside THUG2.exe, for levels too big for the original game "
-                           "(they are checked against its larger limits); unticked, an export takes it out again");
+        gui::tooltip("%s", lang::tr("For levels too big for the original game. Untick to take it out again"));
     }
 }
 
@@ -808,7 +871,7 @@ void level_table(float height, bool busy_now, float scale)
         if (level.missing) {
             gui::text_colored(ui_theme::kWarningColour, "%s", "Not in this install");
         } else if (level.imported) {
-            ImGui::TextUnformatted("Imported");
+            ImGui::TextUnformatted(lang::tr("Imported"));
         } else {
             gui::text_disabled("%s", "Not imported");
         }
@@ -819,7 +882,7 @@ void level_table(float height, bool busy_now, float scale)
             ImGui::TextUnformatted(retail_text(level));
         }
         ImGui::TableNextColumn();
-        if (level.imported && !level.load.empty() && ImGui::SmallButton("Open")) {
+        if (level.imported && !level.load.empty() && ImGui::SmallButton(lang::tr("Open"))) {
             shell::open_imported(level.load);
         }
         ImGui::PopID();
@@ -863,13 +926,13 @@ void button_row(float scale, bool busy_now)
     const auto checked = std::ranges::count_if(state.levels, [](const Level& level) { return level.checked; });
     const bool any_imported_checked = std::ranges::any_of(state.levels, [](const Level& level) { return level.checked && level.imported; });
     ImGui::BeginDisabled(busy_now || checked == 0);
-    if (ImGui::Button("Import", button)) {
+    if (ImGui::Button(lang::tr("Import"), button)) {
         start_import();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!busy_now);
-    if (ImGui::Button("Cancel", button) && state.child != 0) {
+    if (ImGui::Button(lang::tr("Cancel"), button) && state.child != 0) {
         state.cancelled = true;
         sys::child_process::stop(state.child);
         get_log("level import: cancelled");
@@ -877,13 +940,13 @@ void button_row(float scale, bool busy_now)
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(busy_now || state.levels.empty());
-    if (ImGui::Button("Select All")) {
+    if (ImGui::Button(lang::tr("Select All"))) {
         for (Level& level : state.levels) {
             level.checked = !level.missing;
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Select None")) {
+    if (ImGui::Button(lang::tr("Select None"))) {
         for (Level& level : state.levels) {
             level.checked = false;
         }
@@ -903,20 +966,20 @@ void button_row(float scale, bool busy_now)
     const bool has_folder = !state.retail_folder.empty();
     // (with no level checked it exports the prop packs placed in THUG2's own levels - the Content Browser's)
     ImGui::BeginDisabled(busy_now || !can_export || !has_folder || (checked > 0 && !any_imported_checked));
-    if (ImGui::Button("Export to Retail Install...", ImVec2(kWideButtonWidth * scale, 0.0F))) {
+    if (ImGui::Button(lang::tr("Export to Retail Install..."), ImVec2(kWideButtonWidth * scale, 0.0F))) {
         start_export(true);
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         if (!can_export) {
-            gui::tooltip("%s", "The retail export isn't in this version's tools");
+            gui::tooltip("%s", lang::tr("Not in this version"));
         } else if (!has_folder) {
             gui::tooltip("%s", "Choose the retail THUG2 folder first");
         }
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(busy_now || !can_export || !has_folder);
-    if (ImGui::Button("Uninstall", button)) {
+    if (ImGui::Button(lang::tr("Uninstall"), button)) {
         ImGui::OpenPopup("Uninstall from Retail Install");
     }
     ImGui::EndDisabled();
@@ -926,19 +989,19 @@ void button_row(float scale, bool busy_now)
     // (asked first: it changes the retail install)
     if (ImGui::BeginPopupModal("Uninstall from Retail Install", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         gui::text("Remove every exported level from %s?", state.retail_folder.c_str());
-        gui::text_disabled("%s", "Your own changes to the game's scripts are kept.");
-        if (ImGui::Button("Uninstall", button)) {
+        gui::text_disabled("%s", lang::tr("Your own script changes stay."));
+        if (ImGui::Button(lang::tr("Uninstall"), button)) {
             start_export(false);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", button) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button(lang::tr("Cancel"), button) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Close", button)) {
+    if (ImGui::Button(lang::tr("Close"), button)) {
         state.open = false;
     }
 }
@@ -1029,8 +1092,12 @@ void window(const ux3::Fonts& fonts)
 
     ImGui::Spacing();
     if (busy_now) {
-        const std::string text = step_text();
-        ImGui::ProgressBar(-static_cast<float>(ImGui::GetTime()), ImVec2(-1.0F, 0.0F), text.c_str());
+        const std::string text = lang::tr(step_text());
+        const ui_rules::ImportProgress progress = progress_now();
+        // (a figure where the step has one; else the bar runs to say it's busy)
+        const float fraction = progress.steps > 0 ? static_cast<float>(ui_rules::progress_percent(progress)) / 100.0F
+                                                  : -static_cast<float>(ImGui::GetTime());
+        ImGui::ProgressBar(fraction, ImVec2(-1.0F, 0.0F), text.c_str());
     } else if (!state.message.empty()) {
         if (state.failed) {
             gui::text_colored(ui_theme::kWarningColour, "%s", state.message.c_str());

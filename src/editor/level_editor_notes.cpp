@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's note pins (ours). See level_editor_notes.h.
 
 #include "editor/level_editor_notes.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <cctype>
@@ -461,7 +462,7 @@ void outliner_section(ImFont* mono, const char* search)
         ImGui::PopFont();
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("+ Note here")) {
+    if (ImGui::SmallButton(lang::tr("+ Note here"))) {
         level_editor_notes_state().queue_.emplace_back([] { add_here(); });
     }
     if (ImGui::IsItemHovered()) {
@@ -638,7 +639,7 @@ void pane(PaneArea area, float scale)
         });
     }
     held();
-    if (ImGui::Button("Go to")) {
+    if (ImGui::Button(lang::tr("Go to"))) {
         level_editor_notes_state().queue_.emplace_back([name] {
             if (const Note* found_note = get_find(name)) {
                 go_to_point(found_note->pos, kGoToDistance);
@@ -646,7 +647,7 @@ void pane(PaneArea area, float scale)
         });
     }
     ImGui::SameLine();
-    if (ImGui::Button("Move here")) {
+    if (ImGui::Button(lang::tr("Move here"))) {
         level_editor_notes_state().queue_.emplace_back([name] {
             V3 at{};
             Note* found_note = get_find(name);
@@ -661,7 +662,7 @@ void pane(PaneArea area, float scale)
         gui::tooltip("Move to the view center");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Delete")) {
+    if (ImGui::Button(lang::tr("Delete"))) {
         level_editor_notes_state().queue_.emplace_back([name] {
             if (!get_find(name)) {
                 return;

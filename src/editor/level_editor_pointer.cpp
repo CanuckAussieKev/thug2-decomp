@@ -90,7 +90,7 @@ void update_tool_hovers(const EditorFrame& editor_frame)
         hud::get_message("Not carrying objects");
     }
     // Shift with the collision shown: the invisible wall a Shift+click would take, highlighted (level_editor_view.h).
-    view::set_hover_wall(!drag_session().dragging_ && have_ray && shift && !alt && view::show_collision() && ui::underway()
+    view::set_hover_wall(!drag_session().dragging_ && have_ray && shift && !alt && view::show_collision()
                              ? view::pick_wall(fly_camera().pos_, make_unit(dir))
                              : 0);
     faces::get_hover(fly_camera().pos_, make_unit(dir), have_ray && !drag_session().dragging_ && drag_session().hover_axis_ < 0); // (map3: Faces mode's hover)
@@ -168,7 +168,7 @@ void update_hover(const EditorFrame& editor_frame)
         drag_session().hover_axis_ = have_ray && have_selection() ? arrow_at(frame, {.x = back_x, .y = back_y}) : -1;
         // (a selected trigger volume's resize handle - after the arrows: level_editor_triggers.h)
         if (!triggers::resizing()) {
-            drag_session().hover_handle_ = have_ray && drag_session().hover_axis_ < 0 && ui::underway()
+            drag_session().hover_handle_ = have_ray && drag_session().hover_axis_ < 0
                                  ? triggers::handle_at({.x = back_x, .y = back_y}, kHandlePickPixels * pixel_scale())
                                  : -1;
         }
@@ -212,10 +212,8 @@ void update_hover(const EditorFrame& editor_frame)
             scenery::Hit hit;
             scenery::get_pick(fly_camera().pos_, make_unit(dir), kMaxPickDistance, &hit);
             // (a gizmo behind the first occluding surface under the cursor isn't taken by a plain click)
-            candidates.node = ui::underway() ? nodes::pick_nearest(drawn_view().pickables_, {.x = back_x, .y = back_y},
-                                                                   kHandlePickPixels * pixel_scale(),
-                                                                   gizmo_occluder(frame, dir, hit, everything))
-                                             : -1;
+            candidates.node = nodes::pick_nearest(drawn_view().pickables_, {.x = back_x, .y = back_y},
+                                                  kHandlePickPixels * pixel_scale(), gizmo_occluder(frame, dir, hit, everything));
             float object_t = kMaxPickDistance;
             objects::GameEntity* object = object_edit::get_pick(fly_camera().pos_, dir, kMaxPickDistance, &object_t);
             candidates.object = object != nullptr;
@@ -268,7 +266,7 @@ bool click_scenery(bool one, bool shift)
 {
     bool drag = false;
     if (shift && !picked_set().objects_.empty()) {
-        show_message("Scenery and objects are selected apart: the objects let go"); // (one kind at a time)
+        show_message("Scenery only - objects let go"); // (one kind at a time)
     }
     picked_set().objects_.clear();
     if (one) {
@@ -348,7 +346,7 @@ void click_to_select(const EditorFrame& editor_frame)
     int trigger_node = -1;
     uint32_t trigger_sector = 0;
     const bool trigger = (wall == 0U) && (input.left_presses_ != 0) && !alt && drag_session().hover_axis_ < 0 &&
-                         picked_set().hover_node_ < 0 && ui::underway() &&
+                         picked_set().hover_node_ < 0 &&
                          triggers::get_pick(fly_camera().pos_, make_unit(dir), &trigger_node, &trigger_sector,
                                             trigger_reach(dir));
     if (wall != 0U) {

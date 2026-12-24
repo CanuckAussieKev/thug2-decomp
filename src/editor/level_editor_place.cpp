@@ -451,7 +451,7 @@ void unlink_list_node(bool confirmed)
         hud::get_message(why ? why : "Can't be hidden", hud::kMessageSeconds);
         return;
     }
-    if (ui::underway() && !confirmed) {
+    if (!confirmed) {
         confirmations().confirm_hide_ = node.name;
         return;
     }
@@ -578,7 +578,6 @@ void place_from_browser(V3 at, bool keep_open)
     adjust::get_note(placed);
     if (!keep_open) { // (Shift+click with the arrange tools' Click places: more of it - level_editor_arrange.h)
         stored_browser().open = false;
-        hud::hide_panel();
     }
     hud::get_message("Placed " + object_edit::caption(source));
     note_action("placed a copy of %s (the browser)", object_edit::caption(source).c_str());

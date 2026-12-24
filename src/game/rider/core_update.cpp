@@ -46,6 +46,7 @@ void SkaterPhysicsModule::tick_frame()
         set_flag(this, PoseFlag::kCrouched, 1);
     }
     clamp_skater_speed();
+    collision_events::checkpoint(this, "speed-capped"); // (not original)
     set_flag(this, PoseFlag::kGroundSnapped, 0);
     set_flag(this, PoseFlag::kWallplanted, 0);
     refresh_hit_cache();

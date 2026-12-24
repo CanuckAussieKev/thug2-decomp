@@ -9,6 +9,7 @@
 #include "editor/level_editor_arrange.h"
 #include "editor/level_editor_content.h"
 #include "editor/level_editor_ui.h"
+#include "editor/level_editor_lang.h"
 #include "engine/pad_input/input_event.h"
 #include <algorithm>
 #include <cctype>
@@ -251,9 +252,9 @@ void collision_legend(const ShapeMesh& model)
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove);
     ImGui::PushFont(imgui_setup().small_);
-    ImGui::TextUnformatted("Collision");
+    ImGui::TextUnformatted(lang::tr("Collision"));
     ImGui::SameLine();
-    if (ImGui::SmallButton("Hide##collisionLegend")) {
+    if (ImGui::SmallButton(lang::tr("Hide##collisionLegend"))) {
         get_ask(Request::Kind::kCollision); // (value 0: off)
     }
     if (ImGui::IsItemHovered()) {
@@ -290,7 +291,7 @@ void collision_legend(const ShapeMesh& model)
     if (model.view.companions > 0 || model.view.taken > 0) {
         gui::text_disabled("%s moved, %s moved", level_editor::counted(static_cast<std::size_t>(model.view.companions), "piece", "pieces").c_str(), level_editor::counted(static_cast<std::size_t>(model.view.taken), "face", "faces").c_str());
     }
-    if (ImGui::TreeNode("Triggers")) {
+    if (ImGui::TreeNode(lang::tr("Triggers"))) {
         for (int k = 0; k < triggers::kKinds; ++k) {
             auto kind = static_cast<triggers::Kind>(k);
             const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -332,7 +333,7 @@ void wall_section(const ShapeMesh& model)
         gui::text_wrapped("%s", model.view.wall_state_.c_str());
     }
     if (model.view.wall_off_) {
-        if (ImGui::Button("Restore Collision")) {
+        if (ImGui::Button(lang::tr("Restore Collision"))) {
             get_ask(Request::Kind::kWallCollision, 1);
         }
         if (ImGui::IsItemHovered()) {
@@ -340,7 +341,7 @@ void wall_section(const ShapeMesh& model)
         }
     } else {
         ImGui::PushStyleColor(ImGuiCol_Button, ui_theme::kDangerButtonColour);
-        if (ImGui::Button("Disable Collision")) {
+        if (ImGui::Button(lang::tr("Disable Collision"))) {
             get_ask(Request::Kind::kWallCollision, 0);
         }
         ImGui::PopStyleColor();
@@ -350,15 +351,15 @@ void wall_section(const ShapeMesh& model)
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!model.view.wall_moved_ && !model.view.wall_off_);
-    if (ImGui::Button("Revert##wall")) {
+    if (ImGui::Button(lang::tr("Revert##wall"))) {
         get_ask(Request::Kind::kReset);
     }
     ImGui::EndDisabled();
-    if (ImGui::Button("Drop to Ground##wall")) {
+    if (ImGui::Button(lang::tr("Drop to Ground##wall"))) {
         get_ask(Request::Kind::kDrop);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Close##wall")) {
+    if (ImGui::Button(lang::tr("Close##wall"))) {
         get_ask(Request::Kind::kClearWall);
     }
 }
@@ -390,14 +391,14 @@ void view_section(const ShapeMesh& model)
         ImGui::Separator();
         get_muted("Editor Visibility");
         ImGui::BeginDisabled(!model.view.can_hide_);
-        if (ImGui::Button("Hide")) {
+        if (ImGui::Button(lang::tr("Hide"))) {
             get_ask(Request::Kind::kViewHide);
         }
         if (ImGui::IsItemHovered()) {
             gui::tooltip("Hide Selection  (H)");
         }
         ImGui::SameLine();
-        if (ImGui::Button("Isolate")) {
+        if (ImGui::Button(lang::tr("Isolate"))) {
             get_ask(Request::Kind::kViewIsolate);
         }
         if (ImGui::IsItemHovered()) {
@@ -406,7 +407,7 @@ void view_section(const ShapeMesh& model)
         ImGui::EndDisabled();
         if (model.view.hidden > 0) {
             ImGui::SameLine();
-            if (ImGui::Button("Show All")) {
+            if (ImGui::Button(lang::tr("Show All"))) {
                 get_ask(Request::Kind::kViewShowAll);
             }
             gui::text_disabled("%d hidden", model.view.hidden);
@@ -527,12 +528,6 @@ void get_toolbar(const ShapeMesh& model)
 
 } // namespace
 
-bool is_switched_on()
-{
-    static build_info::LiveInt on{"features", "editor_ui", 1}; // (round CS: read again after the game writes the settings file - build_info::LiveInt)
-    return on.on();
-}
-
 bool underway() { return imgui_setup().running_; }
 
 int preview_pixels()
@@ -571,17 +566,16 @@ void start_viewports()
 
 } // namespace
 
-bool kickoff()
+bool kickoff(std::string* why)
 {
     if (imgui_setup().running_) {
         return true;
     }
-    if (!is_switched_on()) {
-        return false;
-    }
     create_context();
     if (!ui_backend::prepare_all()) {
-        get_log("level editor UI: not started - the old HUD instead");
+        if (why != nullptr) {
+            *why = ui_backend::start_failure();
+        }
         return false;
     }
     start_viewports();
@@ -835,19 +829,19 @@ void play_frame(bool playing)
     ImGui::PushFont(imgui_setup().ui_);
     if (ImGui::BeginMainMenuBar()) {
         // (the editor mode: File's Exit - level_editor_shell.h)
-        if (shell::on() && ImGui::BeginMenu("File")) {
+        if (shell::on() && ImGui::BeginMenu(lang::tr("File"))) {
             shell::play_file_menu();
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Play")) {
-            if (ImGui::MenuItem("Stop Playing", actions::get_keys_text(actions::kPlay).c_str())) {
+        if (ImGui::BeginMenu(lang::tr("Play"))) {
+            if (ImGui::MenuItem(lang::tr("Stop Playing"), actions::get_keys_text(actions::kPlay).c_str())) {
                 perform::ask_return();
             }
             ImGui::Separator();
             app::play_menu();
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Window")) {
+        if (ImGui::BeginMenu(lang::tr("Window"))) {
             app::window_menu();
             ImGui::EndMenu();
         }
@@ -857,7 +851,7 @@ void play_frame(bool playing)
     if (ImGui::BeginViewportSideBar("##status", ImGui::GetMainViewport(), ImGuiDir_Down,
                                    input_routing().layout_.status.height, kPanel | ImGuiWindowFlags_NoScrollbar)) {
         ImGui::PushFont(imgui_setup().small_);
-        ImGui::TextUnformatted("Playing");
+        ImGui::TextUnformatted(lang::tr("Playing"));
         ImGui::SameLine();
         get_muted((perform::stop_keys_text() + "  Back to the editor").c_str());
         ImGui::PopFont();
@@ -888,7 +882,7 @@ void play_frame(bool playing)
 
 bool shell_frame(ShellDraw draw)
 {
-    if (!is_switched_on() || imgui_setup().running_) {
+    if (imgui_setup().running_) {
         return false;
     }
     create_context();

@@ -11,6 +11,7 @@
 #include "base/core/checked_index.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
+#include "platform/utf8_text.h"
 
 namespace sys::editor_mode {
 
@@ -55,10 +56,9 @@ bool requested()
         if (has_flag(line, "edit") || line.find("--edit=") != std::string::npos) {
             return true;
         }
-        std::array<char, kValueSize> level{};
-        GetPrivateProfileStringA("features", "edit_level", "", level.data(), static_cast<DWORD>(level.size()),
-                                 game_folder_path("thug2-decomp.ini").c_str());
-        return level.front() != '\0';
+        return !platform::ini_text(game_folder_path("thug2-decomp.ini").c_str(), "features", "edit_level", "",
+                                   kValueSize - 1)
+                    .empty();
     }();
     return kAsked;
 }

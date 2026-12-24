@@ -30,6 +30,8 @@
 #include "engine/gfx/screen.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/input_component.h"
+#include "engine/objects/movable_contact.h"
+#include "engine/objects/ride_tracker.h"
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
 #include "engine/script/cell.h"
@@ -46,6 +48,7 @@
 #include "game/front_end/front_end.h"
 #include "game/front_end/start_level.h"
 #include "game/rider/balance_trick.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/controls.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/rider.h"
@@ -56,6 +59,7 @@
 #include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
+#include "platform/utf8_text.h"
 
 namespace devtools::twin {
 namespace {
@@ -167,10 +171,7 @@ State& state()
 
 std::string from_ini(const char* key)
 {
-    std::array<char, kValueSize> value = {};
-    GetPrivateProfileStringA("debug", key, "", value.data(), static_cast<DWORD>(value.size()),
-                             game_folder_path("thug2-decomp.ini").c_str());
-    return value.data();
+    return platform::ini_text(game_folder_path("thug2-decomp.ini").c_str(), "debug", key, "", kValueSize - 1);
 }
 std::string option(const char* command_line_option, const char* ini_key)
 {
@@ -715,6 +716,34 @@ uint8_t shot_for(uint32_t k, const std::array<float, 3>& at)
     return reason;
 }
 
+// (round TWIN9) What can hold the skater's speed: OverrideLimits' limits (time, max, max max, friction, gravity), the
+// speed override's factor, the velocity lock, the ride (1: riding a moving object) and the frame's length; then, with
+// [debug] collision_events=1, the horizontal speed at each checkpoint of the frame (ck=label:speed ...). THUG1's
+// tracer writes the same fields from THUG.exe's core physics (tools/physrec/recorder/twin_thug1.cpp).
+std::string speed_hold_text(const skater::SkaterPhysicsModule* core)
+{
+    const auto& limits = core->speed_limits();
+    const objects::MovingSurfaceModule* contact = core->ride();
+    const bool riding = contact != nullptr && contact->ride() != nullptr;
+    std::string text = text::format(" limits=%.4g,%.6g,%.6g,%.4g,%.4g override=%.4g lock=%u ride=%d dt=%.6g",
+                                    static_cast<double>(limits.time), static_cast<double>(limits.max),
+                                    static_cast<double>(limits.max_max), static_cast<double>(limits.friction),
+                                    static_cast<double>(limits.gravity), static_cast<double>(core->speed_override()),
+                                    core->lock_velocity(), riding ? 1 : 0, static_cast<double>(core->frame_length()));
+    // (round TWIN11) the ridden object: its id and where it is (the wall-ahead hit's object id to compare with)
+    if (riding) {
+        if (const objects::GameEntity* ridden = contact->ride()->entity().get_pull(); ridden != nullptr) {
+            const maths::Vec4& at = ridden->at_point();
+            text += text::format(" ride_obj=%08x@%.4f,%.4f,%.4f", ridden->ident(), static_cast<double>(at.x),
+                                 static_cast<double>(at.y), static_cast<double>(at.z));
+        }
+    }
+    if (const std::string marks = skater::collision_events::frame_marks_text(); !marks.empty()) {
+        text += " ck=" + marks;
+    }
+    return text;
+}
+
 // (round T1TWIN2) The skater's physics this frame - what decides its pushing and its speed: the K line.
 std::string physics_line()
 {
@@ -741,7 +770,8 @@ std::string physics_line()
                         core->can_brake(), core->braking(),
                         core->balance() != nullptr ? core->balance()->trick() : 0U,
                         // (round T1TWININPUT) the trigger tests' rules: "both" (L2 + R2) or "either" (PartyMod's PS2)
-                        skater::triggers_either() ? "either" : "both");
+                        skater::triggers_either() ? "either" : "both") +
+           speed_hold_text(core);
 }
 
 // The start gate (GameEntity::set_skater_gate): the skater's tick runs only in a pass that pace() let through as a sim

@@ -120,7 +120,11 @@ bool scale_selection_by(V3 factor, bool uniform)
         hud::get_message("Invisible walls can't be scaled");
         return false;
     }
-    if (picked_node_index() >= 0 || (objects.empty() && !scenery::has_selection())) {
+    if (picked_node_index() < 0 && objects.empty() && !scenery::has_selection()) {
+        hud::get_message("Nothing selected"); // (round EDUI: it said "Nodes can't be scaled")
+        return false;
+    }
+    if (picked_node_index() >= 0) {
         hud::get_message("Nodes can't be scaled");
         return false;
     }
@@ -132,7 +136,13 @@ bool scale_selection_by(V3 factor, bool uniform)
     const bool changed = objects.empty() ? !is_unit_scale(scenery::scale_selection(factor, uniform))
                                          : scale_objects(objects, factor, uniform);
     if (!changed) {
-        hud::get_message("Scale limit reached");
+        // (round EDUI: which way and how far - the limits of level_editor_scale.h; a piece with packed collision
+        // stops sooner)
+        const bool growing = factor.x * factor.y * factor.z > 1.0F;
+        // (the number through %s: the string table's patterns hold %s - level_editor_lang.h)
+        const std::string most = text::format("%g", static_cast<double>(growing ? scale_tool::kMax : scale_tool::kMin));
+        hud::get_message(growing ? text::format("As big as it goes (%sx at most)", most.c_str())
+                                 : text::format("As small as it goes (%sx at least)", most.c_str()));
         return false;
     }
     if (objects.empty()) {

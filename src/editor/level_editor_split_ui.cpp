@@ -5,6 +5,7 @@
 #include <string>
 
 #include "editor/level_editor_camera.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_overlays.h"
 #include "editor/level_editor_split.h"
 #include "editor/level_editor_ui.h"
@@ -120,7 +121,7 @@ bool draw_panel(const PanelDraw& panel)
 
 void layout_menu()
 {
-    if (!ImGui::BeginMenu("Layout")) {
+    if (!ImGui::BeginMenu(lang::tr("Layout"))) {
         return;
     }
     for (int i = 0; i < kLayouts; ++i) {

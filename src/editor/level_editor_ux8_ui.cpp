@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's navigation and hints: the UI (ours). See level_editor_ux8.h. Only ImGui's own API.
 
 #include "editor/level_editor_ux8.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -369,7 +370,7 @@ void get_windows(float vx, float vy, float vw, float vh, const Fonts& fonts)
 void sets_menu(const Fonts& fonts)
 {
     const float scale = fonts.scale;
-    if (!ImGui::BeginMenu("Selection Sets")) {
+    if (!ImGui::BeginMenu(lang::tr("Selection Sets"))) {
         return;
     }
     const organize::State& state = organize::at_hand();
@@ -384,12 +385,12 @@ void sets_menu(const Fonts& fonts)
                                 : "-");
         ImGui::TextUnformatted(label.data());
         ImGui::SameLine(kSetNameColumn * scale);
-        if (ImGui::SmallButton("Store")) {
+        if (ImGui::SmallButton(lang::tr("Store"))) {
             ux3::get_queue([name] { store_set(name); });
         }
         if (at >= 0) {
             ImGui::SameLine();
-            if (ImGui::SmallButton("Select")) {
+            if (ImGui::SmallButton(lang::tr("Select"))) {
                 ux3::get_queue([name] { recall_set(name); });
             }
             ImGui::SameLine();
@@ -425,7 +426,7 @@ void sets_menu(const Fonts& fonts)
         ImGui::PushID(kSetIdBase + group_index);
         ImGui::TextUnformatted(group.name.c_str());
         ImGui::SameLine(kSetNameColumn * scale);
-        if (ImGui::SmallButton("Select")) {
+        if (ImGui::SmallButton(lang::tr("Select"))) {
             ux3::get_queue([group_index] { organize::select_group(group_index); });
         }
         ImGui::SameLine();
@@ -444,10 +445,10 @@ void sets_menu(const Fonts& fonts)
 void prefs_section()
 {
     ImGui::Spacing();
-    ImGui::TextUnformatted("Controller");
+    ImGui::TextUnformatted(lang::tr("Controller"));
     ImGui::Separator();
     bool pad = pad_mode();
-    if (ImGui::Checkbox("Controller Mode", &pad)) {
+    if (ImGui::Checkbox(lang::tr("Controller Mode"), &pad)) {
         set_pad_mode(pad);
     }
     if (ImGui::IsItemHovered()) {
