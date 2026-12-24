@@ -1321,9 +1321,9 @@ void draw_kept(Backend& state)
         // without writing depth, so nothing that writes depth depends on when it is drawn, and a kept surface drawn
         // later behind one is now under it, as the game had it (in its place, that surface's EQUAL-tested fragments
         // overwrote the part). Drawn in place, each second emission stood between draws whose fragments trace: two
-        // pipelines alternating some 500 times a view at Slam City Jam's hall, and the device paid by the switch -
-        // 2.2 of the pass's 3.3 ms there at 1280x720, the same at every pixel count (measured: the same draws
-        // together 0.04 ms without their rays, 0.4 with; neither the depth test nor the pixels covered twice cost it).
+        // pipelines alternating some 500 times a view at Slam City Jam's hall (265 such draws), and the device paid
+        // by the switch - 2.4 of the pass's 4.0 ms there at 1280x720 and 2.9 of the frame's 16.1 (measured in one
+        // launch by rt dev coverage_under_order: in place 3.96 ms, together 1.58; all at the view's end 1.60).
         std::vector<DrawEmission>& later = own.under_emissions;
         later.clear();
         const auto emit_under = [&own, &run, &later] {

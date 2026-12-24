@@ -3827,7 +3827,7 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
         // (round RR5 - vulkan_surface_light.cpp draw_kept) The parts a half or under are drawn together, after every
         // other draw of the view's shading: the same pane as two draws has two second emissions in ONE run a view.
         // Drawn in place - each after its own kept part - they alternate pipelines with the draws that trace, which
-        // the device pays for by the switch (Slam City Jam's hall: 256 such draws a view, 2.2 of the pass's 3.3 ms),
+        // the device pays for by the switch (Slam City Jam's hall: 265 such draws a view, 2.4 of the pass's 4.0 ms),
         // and a kept surface drawn later behind one overwrote it.
         {
             const render::vulkan::SurfaceLightStats two_before = render::vulkan::surface_light_stats();
