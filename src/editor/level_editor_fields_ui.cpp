@@ -13,7 +13,9 @@
 #include <vector>
 #include <utility>
 
+#include "editor/level_editor_names.h"
 #include "editor/level_editor_fields.h"
+#include "editor/level_editor_rules.h"
 #include "editor/level_editor_level_props.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_ui.h"
@@ -428,6 +430,9 @@ void fields_section(int node_index, ImFont* mono, ImFont* small_font, std::vecto
     if (!ImGui::CollapsingHeader(header.data(), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
+    if (node.added) {
+        names::name_row(node.name); // (F5: an added node renamed - level_editor_names.h)
+    }
     const FieldsPanel panel{.node = &node, .mono = mono, .small_font = small_font, .requests = requests};
     const bool still_active = fields_table(panel, rows);
     if (!still_active && typing().active_set_) {
@@ -438,8 +443,9 @@ void fields_section(int node_index, ImFont* mono, ImFont* small_font, std::vecto
         }
         typing().active_set_ = there && typing().active_set_;
     }
-    if (!node.added) {
-        add_field_row(panel, rows);
+    const char* added_why = nullptr;
+    if (!node.added || names::added_field(node.name, 0, &added_why) != names::AddedField::kRefused) {
+        add_field_row(panel, rows); // (F5: a field added to an added node too - level_editor_names.h)
     }
     ImGui::PushFont(small_font);
     if (any_edited) {
@@ -650,7 +656,7 @@ void level_sky_row(const LevelPanel& panel)
             send_props(panel.requests, props, true);
         }
         for (const std::string& sky : level_props::skies()) {
-            if (ImGui::Selectable(sky.c_str(), _stricmp(sky.c_str(), props.sky.c_str()) == 0)) {
+            if (ImGui::Selectable(sky.c_str(), rules::same_name(sky, props.sky))) {
                 props.sky = sky;
                 send_props(panel.requests, props, true);
             }

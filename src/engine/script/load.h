@@ -24,6 +24,9 @@ SymbolTableEntry* define_script_symbol(std::span<const uint8_t> code, checksums:
 void read_qb_file(const char* filename, std::span<const uint8_t> file, int unused, bool use_qb_names, bool temporary);
 // Restart the scripts running (or calling) a script that was just (re)defined.
 void restart_changed_scripts();
+// NOT ORIGINAL (round TWIN11) - the scripts just (re)defined marked as settled with nothing restarted: the scripts already
+// running go on with the code they began (a ported career's source layer - game/skate/career_moves.cpp).
+void settle_changed_scripts();
 // Whether `script` is running `name` or has it on its call stack.
 bool script_refers_to(const Script* script, uint32_t name);
 // Define a .qb file already in memory (old or pre-compiled format), then restart changed scripts.

@@ -215,15 +215,18 @@ bool keeps_every_frame()
     return false;
 }
 
-LoopPace loop_pace()
+LoopPace loop_pace(bool covered)
 {
     LoopPace pace;
+    pace.covered = covered;
     for (Extension* extension : registered()) {
         if (extension->loop_pace(&pace)) {
             return pace;
         }
     }
-    return {};
+    LoopPace own;
+    own.covered = covered;
+    return own;
 }
 
 void held_frame()

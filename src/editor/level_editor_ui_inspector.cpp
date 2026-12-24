@@ -3,6 +3,7 @@
 
 #include "base/core/enum_ops.h"
 #include "editor/level_editor_lighting.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_ui.h"
 #include <algorithm>
 #include <cfloat>
@@ -247,7 +248,7 @@ void crown_rows(const ShapeMesh& model, const nodes::Elem& node)
     }
     if (model.nodes.node_only_ && !node.hidden) {
         ImGui::BeginDisabled(!model.nodes.crown_up_);
-        if (ImGui::SmallButton("Move Up")) {
+        if (ImGui::SmallButton(lang::tr("Move Up"))) {
             get_ask(Request::Kind::kCrownMove, -1);
         }
         ImGui::EndDisabled();
@@ -256,7 +257,7 @@ void crown_rows(const ShapeMesh& model, const nodes::Elem& node)
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(!model.nodes.crown_down_);
-        if (ImGui::SmallButton("Move Down")) {
+        if (ImGui::SmallButton(lang::tr("Move Down"))) {
             get_ask(Request::Kind::kCrownMove, 1);
         }
         ImGui::EndDisabled();
@@ -273,7 +274,7 @@ void node_buttons(const ShapeMesh& model)
         gui::text_colored(ui_theme::kWarningColour, "Modified");
     }
     ImGui::PopFont();
-    if (ImGui::Button("Drop to Ground")) {
+    if (ImGui::Button(lang::tr("Drop to Ground"))) {
         get_ask(Request::Kind::kDrop);
     }
     if (ImGui::IsItemHovered()) {
@@ -298,7 +299,7 @@ void node_buttons(const ShapeMesh& model)
         ImGui::SameLine();
     } else if (!model.nodes.added && !model.nodes.hidden && !model.nodes.why_no_hide_.empty()) {
         ImGui::BeginDisabled(true);
-        ImGui::Button("Hide");
+        ImGui::Button(lang::tr("Hide"));
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             gui::tooltip("%s", model.nodes.why_no_hide_.c_str());
@@ -381,7 +382,7 @@ void node_section(const ShapeMesh& model, int index)
     }
     play_test::restart_section(index); // (a restart's Play from here - level_editor_playtest.h)
     spawn_section(index, &input_routing().requests_); // (a HORSE spot - the feature map: level_editor_spots_ui.cpp)
-    if (ImGui::Button("Focus")) {
+    if (ImGui::Button(lang::tr("Focus"))) {
         get_ask(Request::Kind::kGoToNode, index);
     }
     // Every field of its structure, typed and editable (phase 6: level_editor_fields_ui.cpp).
@@ -397,14 +398,14 @@ void lock_list(const ShapeMesh& model)
     ImGui::Spacing();
     ImGui::Separator();
     std::array<char, kLockTitleSize> title{};
-    text::format_to(title, "Locked (%d)###locks", static_cast<int>(model.locks.size()));
+    text::format_to(title, "Unselectable (%d)###locks", static_cast<int>(model.locks.size()));
     if (!ImGui::CollapsingHeader(title.data(), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     for (size_t i = 0; i < model.locks.size(); ++i) {
         const ShapeMesh::LockView& lock = core::at(model.locks, i);
         ImGui::PushID(static_cast<int>(i));
-        if (ImGui::SmallButton("Unlock")) {
+        if (ImGui::SmallButton(lang::tr("Selectable"))) {
             get_ask(Request::Kind::kUnlock, static_cast<int>(lock.kind), lock.id);
         }
         ImGui::SameLine();
@@ -433,14 +434,14 @@ void member_list(const std::vector<ShapeMesh::Selection::Member>& members)
         const ShapeMesh::Selection::Member& member = core::at(members, i);
         ImGui::PushID(static_cast<int>(i));
         const int rail = member.rail ? 1 : 0;
-        if (ImGui::SmallButton("x")) {
+        if (ImGui::SmallButton(lang::tr("x"))) {
             get_ask(Request::Kind::kMemberRemove, rail, member.id);
         }
         if (ImGui::IsItemHovered()) {
             gui::tooltip("Remove from selection");
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Only")) {
+        if (ImGui::SmallButton(lang::tr("Only"))) {
             get_ask(Request::Kind::kMemberKeep, rail, member.id);
         }
         ImGui::SameLine();
@@ -504,7 +505,7 @@ void scale_fields(const ShapeMesh::Selection& selection)
         }
     }
     ImGui::PopFont();
-    ImGui::Checkbox("Uniform##scalelock", &scale_locked());
+    ImGui::Checkbox(lang::tr("Uniform##scalelock"), &scale_locked());
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Scale all axes together");
     }
@@ -627,14 +628,14 @@ void selection_transform(const ShapeMesh::Selection& selection)
 // The selection's buttons: Drop to Ground, Deselect, Lock / Unlock.
 void selection_buttons(const ShapeMesh& model)
 {
-    if (ImGui::Button("Drop to Ground")) {
+    if (ImGui::Button(lang::tr("Drop to Ground"))) {
         get_ask(Request::Kind::kDrop);
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Drop to Ground  (G)");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Deselect")) {
+    if (ImGui::Button(lang::tr("Deselect"))) {
         get_ask(Request::Kind::kDeselect);
     }
     if (ImGui::IsItemHovered()) {
@@ -642,11 +643,11 @@ void selection_buttons(const ShapeMesh& model)
     }
     if (model.selection_lockable_) {
         ImGui::SameLine();
-        if (ImGui::Button(model.selection_locked_ ? "Unlock" : "Lock")) {
+        if (ImGui::Button(model.selection_locked_ ? "Selectable" : "Unselectable")) {
             get_ask(Request::Kind::kToggleLock);
         }
         if (ImGui::IsItemHovered()) {
-            gui::tooltip("Prevent selection in the view  (L)");
+            gui::tooltip("Clicks in the view pass through it  (L)");
         }
     }
 }
@@ -654,9 +655,35 @@ void selection_buttons(const ShapeMesh& model)
 } // namespace
 namespace internal {
 
+namespace {
+
+Reveal& reveal_asked()
+{
+    static Reveal what = Reveal::kNone;
+    return what;
+}
+
+// The section's header opened (its state in the Inspector's storage, under the id its CollapsingHeader takes) and the
+// Inspector scrolled to where it begins - the asked one, once.
+void reveal_here(Reveal what, const char* header_id)
+{
+    if (reveal_asked() != what) {
+        return;
+    }
+    reveal_asked() = Reveal::kNone;
+    ImGui::GetStateStorage()->SetInt(ImGui::GetID(header_id), 1);
+    ImGui::SetScrollHereY(0.0F);
+}
+
+} // namespace
+
 void get_inspector(const ShapeMesh& model)
 {
     bool* open = app::panel_open(app::Panel::kInspector);
+    if (reveal_asked() != Reveal::kNone) {
+        *open = true;
+        ImGui::SetNextWindowFocus();
+    }
     if (!*open) {
         return;
     }
@@ -719,10 +746,15 @@ void get_inspector(const ShapeMesh& model)
     entities::view_options(); // (Show uncreated objects)
     lock_list(model);
     cameras::list_section(imgui_setup().mono_, imgui_setup().small_);   // (map3: the camera nodes - level_editor_cameras.h)
+    reveal_here(Reveal::kGoals, "Goals###goals"); // (Window > Goals)
     goal_edit::list_section(imgui_setup().mono_, imgui_setup().small_); // (Create-a-Goal goals of the edited copy - level_editor_goals.h)
+    reveal_here(Reveal::kLevel, "Level properties###levelprops"); // (Window > Level Properties)
     level_section(model.level_props_, imgui_setup().mono_, imgui_setup().small_, &input_routing().requests_); // (phase 6: level_editor_fields_ui.cpp)
     ImGui::End();
 }
 
 } // namespace internal
+
+void reveal_in_inspector(Reveal what) { internal::reveal_asked() = what; }
+
 } // namespace frontend::level_editor::ui

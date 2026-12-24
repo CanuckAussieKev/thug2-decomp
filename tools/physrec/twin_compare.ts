@@ -78,7 +78,7 @@ export interface TwinTrace {
     draws: TwinDraw[];
     frames: Map<string, TwinFrame>; // `${epoch}:${frame}`
     names: Map<string, string>; // checksum -> name (ours' N lines)
-    physics: Map<string, string>; // `${epoch}:${frame}` -> ours' K line (the skater's physics)
+    physics: Map<string, string>; // `${epoch}:${frame}` -> the K line (the skater's physics; THUG1's since TWIN9)
     // (round TWIN6) the skater's score as each T line wrote it (a change at a sim frame's pad read), by epoch
     scores?: Map<number, TwinScore[]>;
 }
@@ -242,6 +242,7 @@ export interface SkaterParting {
     apart: number; // their positions' distance there
     speeds: [number, number]; // horizontal speeds, units a second
     physics?: string; // ours' K line at that frame
+    thug1Physics?: string; // (round TWIN9) THUG1's K line there (its tracer writes one since TWIN9)
     // the horizontal speeds of the frames from the parting on (a few), and over the epoch's first 120 frames each
     // game's steady values: its highest speed and its biggest frame-to-frame gain (a second, a second)
     following: [number, number][];
@@ -307,6 +308,7 @@ function skaterParting(
             if (fa && fb) following.push([horizontal(fa), horizontal(fb)]);
         }
         const physics = ours.physics.get(`${e2.index}:${k}`);
+        const thug1Physics = thug1.physics.get(`${e1.index}:${k}`);
         return {
             seq: e1.seq,
             frame: k,
@@ -315,6 +317,7 @@ function skaterParting(
             apart: Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z),
             speeds: [horizontal(a), horizontal(b)],
             ...(physics ? { physics } : {}),
+            ...(thug1Physics ? { thug1Physics } : {}),
             following,
             topSpeed,
             topGain,
@@ -593,6 +596,7 @@ export function reportText(comparison: TwinComparison, max = 20): string {
                 `biggest gain a frame THUG1 ${p.topGain[0].toFixed(2)}, ours ${p.topGain[1].toFixed(2)}`,
         );
         if (p.physics) out.push(`  ours' physics there:${p.physics}`);
+        if (p.thug1Physics) out.push(`  THUG1's physics there:${p.thug1Physics}`);
     }
     if (comparison.draws.length) {
         out.push(

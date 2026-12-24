@@ -240,15 +240,10 @@ void draw_added_trigger(Painter& paint, const Added& added, Label& label)
                         get_dim(colour, added.spec.kind == Kind::kKill ? kKillArrowAlpha : kLinkArrowAlpha));
     }
     if (added.spec.kind == Kind::kGapStart) {
-        const int other = partner(editor_trigger_set().specs_, spec_index(added.spec.name));
+        const int other = live_partner(editor_trigger_set().added_, spec_index(added.spec.name));
         if (other >= 0) {
-            for (const Added& partner_trigger : editor_trigger_set().added_) {
-                if (partner_trigger.alive &&
-                    same_text(partner_trigger.spec.name, core::at(editor_trigger_set().specs_, other).name)) {
-                    paint.get_arrow(added.pos, partner_trigger.pos,
-                                    get_dim(kind_colour(Kind::kGapEnd), kGapArrowAlpha));
-                }
-            }
+            paint.get_arrow(added.pos, core::at(editor_trigger_set().added_, other).pos,
+                            get_dim(kind_colour(Kind::kGapEnd), kGapArrowAlpha));
         }
     }
     std::string text = added.spec.name + ": " + kind_name(added.spec.kind);

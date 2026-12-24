@@ -296,9 +296,10 @@ const char* game_problem(const Spec& spec)
     if (const char* problem = get_problem(spec)) {
         return problem;
     }
-    if ((spec.kind == Kind::kKill || spec.kind == Kind::kJumpTo) &&
+    // (a kill's restart, a teleport's node, a camera trigger's camera: the node it names must be there)
+    if ((spec.kind == Kind::kKill || spec.kind == Kind::kJumpTo || spec.kind == Kind::kViewCam) &&
         !level_nodes::fetch_vertex(checksum_of(spec.target), false)) {
-        return "That node isn't in this level";
+        return spec.kind == Kind::kViewCam ? "Its camera isn't in this level" : "That node isn't in this level";
     }
     if (spec.kind == Kind::kScripts && !is_script(checksum_of(spec.script))) {
         return "Script not found";
@@ -639,8 +640,9 @@ void sync_gaps(bool redefined)
 {
     // The gap list: built again as the level's load builds it; the editor's gaps no longer there taken out.
     std::vector<std::pair<std::string, int>> wanted;
-    for (const Added& added : editor_trigger_set().added_) {
-        if (added.alive && !added.problem && added.spec.kind == Kind::kGapEnd) {
+    for (size_t i = 0; i < editor_trigger_set().added_.size(); ++i) {
+        const Added& added = core::at(editor_trigger_set().added_, i);
+        if (added.alive && !added.problem && added.spec.kind == Kind::kGapEnd && gap_paired(static_cast<int>(i))) {
             wanted.emplace_back(clean_text(added.spec.text), added.spec.score);
         }
     }
@@ -680,12 +682,20 @@ void get_sync()
         spec.facing = added.yaw; // (a booster pushes along its node's heading: made again when it turns)
         scripted.push_back(spec);
     }
-    std::vector<uint8_t> file = scripted.empty() ? std::vector<uint8_t>() : qb_file(scripted);
+    // (asked every frame: the scripts made again only when what they're made from changed)
+    const bool same = scripted.size() == trigger_edit().scripted_.size() &&
+                      std::ranges::equal(scripted, trigger_edit().scripted_, [](const Spec& a, const Spec& b) {
+                          return same_spec(a, b) && a.facing == b.facing;
+                      });
     bool redefined = false;
-    if (file != trigger_edit().defined_ && !file.empty()) {
-        script::load_qb_data(kFileName.data(), file, 0, 0, 0);
-        trigger_edit().defined_ = file;
-        redefined = true;
+    if (!same) {
+        trigger_edit().scripted_ = scripted;
+        std::vector<uint8_t> file = scripted.empty() ? std::vector<uint8_t>() : qb_file(scripted);
+        if (file != trigger_edit().defined_ && !file.empty()) {
+            script::load_qb_data(kFileName.data(), file, 0, 0, 0);
+            trigger_edit().defined_ = file;
+            redefined = true;
+        }
     }
     sync_boxes();
     sync_replaced();
@@ -695,6 +705,26 @@ void get_sync()
 }
 
 } // namespace internal
+
+bool gap_paired(int index)
+{
+    const std::vector<Added>& added = editor_trigger_set().added_;
+    if (index < 0 || std::cmp_greater_equal(index, added.size())) {
+        return false;
+    }
+    if (live_partner(added, index) >= 0) {
+        return true;
+    }
+    const Spec& spec = core::at(added, index).spec;
+    const bool start = spec.kind == Kind::kGapStart;
+    if ((!start && spec.kind != Kind::kGapEnd) || spec.gap.empty()) {
+        return false;
+    }
+    const uint32_t gap = checksum_of(spec.gap);
+    return std::ranges::any_of(level_trigger_set().level_, [&](const LevelTrigger& level_trigger) {
+        return level_trigger.calls.gap_id_ == gap && (start ? level_trigger.calls.end_gap_ : level_trigger.calls.start_gap_);
+    });
+}
 
 bool get_editor_gaps(const goals::GapTally* checklist, std::vector<std::string>* names,
                      std::vector<std::string>* level_names)

@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's frame: its steps in order (systems, input, panels, the ray, tools, the
 // finish) (ours). See level_editor.h.
 
+#include "editor/level_editor_patterns.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_content.h"
 #include "editor/level_editor_rotate.h"
@@ -78,20 +79,16 @@ void tick_level_systems()
         const objects::GameEntity* primary = editor_session().active_ ? get_primary() : nullptr;
         entities::tick(editor_session().active_, primary ? primary->ident() : 0, drag_session().dragging_);
     }
-    chains::tick(); // (peds / cars made again after their path changed; old rail node arrays freed)
+    // (peds / cars made again after their path changed; old rail node arrays freed - at once while the game hasn't
+    // run since they were built)
+    chains::tick(!editor_session().active_ || play_test::get_simulating());
     lighting::tick(); // (edited pieces' light groups and shadow flags on their sectors - level_editor_lighting.h)
 }
 
 // The HUD and the autosave.
 void tick_hud_and_autosave()
 {
-    // (the UI runs: the HUD's elements - made by level_editor_enter after LevelEditor_Start - taken down, the first
-    // few frames)
-    if (ui::underway() && editor_session().hud_taken_down_ < 4) {
-        ++editor_session().hud_taken_down_;
-        script::launch_script("level_editor_hud_destroy", nullptr, nullptr, false);
-    }
-    update_hud();
+    hud::tick();
     // The autosave: the snapshot made again after each change (the frame after: the change is complete), written once a
     // minute while there are unsaved changes; an older autosave offered once the HUD is up.
     if (unsaved_changes().unsaved_ && unsaved_changes().changes_ != unsaved_changes().snapshot_changes_ &&
@@ -203,10 +200,10 @@ bool global_keys_and_walk(EditorFrame& editor_frame)
                             .rel_x_ = &input.rel_x_,
                             .rel_y_ = &input.rel_y_,
                             .wheel = &input.wheel},
-                           // (not over a gizmo's handle: Alt+drag there moves a copy - level_editor_rotate.h)
-                           ((core::at(input::keys(), SDL_SCANCODE_LALT) != 0U) ||
-                            (core::at(input::keys(), SDL_SCANCODE_RALT) != 0U)) &&
-                               drag_session().hover_axis_ < 0,
+                           // (Alt+drag orbits everywhere - over a gizmo's handle too: Shift+drag there moves a
+                           // copy, level_editor_rotate.h)
+                           (core::at(input::keys(), SDL_SCANCODE_LALT) != 0U) ||
+                               (core::at(input::keys(), SDL_SCANCODE_RALT) != 0U),
                            drawn_view().last_have_ray_, drawn_view().last_ray_);
     // The keys from the keymap (level_editor_actions.h: rebindable, [editor_keys] in the ini; the command search runs
     // them the same way).
@@ -222,7 +219,7 @@ bool global_keys_and_walk(EditorFrame& editor_frame)
     if (actions::squeezed(actions::kPlay) && !drag_session().dragging_) {
         perform::get_request();
     }
-    if (actions::squeezed(actions::kPreferences) && ui::underway()) {
+    if (actions::squeezed(actions::kPreferences)) {
         prefs::unseal() = !prefs::unseal();
     }
     // Simulate (F6) and the Trail window (F7) - level_editor_playtest.h.
@@ -273,7 +270,7 @@ void handle_escape()
             hold_frame_on_selection();
             hud::get_message("Cancelled");
             size_t copy_depth = 0;
-            (void)rotate_tool::take_copy_drag(&copy_depth); // (an Alt+drag's copy stays: its own undo step)
+            (void)rotate_tool::take_copy_drag(&copy_depth); // (a Shift+drag's copy stays: its own undo step)
         } else if (confirmations().confirm_reset_) {
             confirmations().confirm_reset_ = false;
         } else if (confirmations().confirm_hide_ != 0U) {
@@ -286,10 +283,8 @@ void handle_escape()
             place_palette().place_open_ = false;
         } else if (browser_has_keys()) {
             stored_browser().open = false;
-            hud::hide_panel();
         } else if (tool_options().help_) {
             tool_options().help_ = false;
-            hud::hide_panel();
         } else if (have_selection() || picked_set().node_selected_) {
             unpick();
         } else if (faces::has_selection()) {
@@ -332,24 +327,16 @@ void tick_panels(EditorFrame& editor_frame)
     if (actions::squeezed(actions::kHelp)) {
         toggle_help();
     }
-    // (B: the Content Browser on This Level with the UI - level_editor_content.h; the old palette without it)
+    // (B: the Content Browser on This Level - level_editor_content.h)
     if (actions::squeezed(actions::kBrowser) && !drag_session().dragging_) {
-        if (ui::underway()) {
-            content::show_this_level();
-        } else {
-            toggle_browser();
-        }
+        content::show_this_level();
     }
     content::tick_frame();
     if (actions::squeezed(actions::kPlace) && !drag_session().dragging_) {
-        if (ui::underway()) {
-            place_palette().place_open_ = !place_palette().place_open_;
-            place_palette().place_armed_ = -1;
-            if (place_palette().place_open_) {
-                entities::refresh_palette(); // (objects made since show up)
-            }
-        } else {
-            hud::get_message("Requires the editor UI (editor_ui=1)");
+        place_palette().place_open_ = !place_palette().place_open_;
+        place_palette().place_armed_ = -1;
+        if (place_palette().place_open_) {
+            entities::refresh_palette(); // (objects made since show up)
         }
     }
 }
@@ -472,6 +459,7 @@ void apply_ray_tools(EditorFrame& editor_frame)
     // (UX7: the arrange tools' keys, the adjust panel's changes, the linked copies - level_editor_arrange.h,
     // level_editor_adjust.h, level_editor_links.h)
     arrange::tick_frame();
+    patterns::tick(); // (round EDMAKE: array, radial, mirror - level_editor_patterns.h)
     adjust::tick();
     links::tick();
     if (!drag_session().dragging_) { // (digits typed while dragging aren't bookmarks - level_editor_transform.h)

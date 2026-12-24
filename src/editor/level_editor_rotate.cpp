@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's rotation tools (ours). See level_editor_rotate.h.
 
 #include "editor/level_editor_rotate.h"
+#include "editor/level_editor_lang.h"
 
 #include <SDL3/SDL.h>
 
@@ -184,7 +185,7 @@ void prepare_all()
                                               "Rotate without holding the mouse; X / Y / Z picks the axis"));
     hint({.id = "hint_fine_turn", .name = "Turn 1 Degree", .keys = "Shift+Z / Shift+X",
           .tip = "Turn by one degree instead of the snap"});
-    hint({.id = "hint_alt_duplicate", .name = "Duplicate and Move", .keys = "Alt+drag an arrow",
+    hint({.id = "hint_alt_duplicate", .name = "Duplicate and Move", .keys = "Shift+drag an arrow",
           .tip = "Move a copy, leave the original"});
     hint({.id = "hint_rotate_rings", .name = "Rotate Rings", .keys = "Drag a ring",
           .tip = "X / Y / Z rings, the outer ring turns about the view, inside turns freely"});
@@ -216,12 +217,12 @@ void dialogs(float scale)
     gui::text_wrapped("Put the selection back as the level has it?");
     gui::text_disabled("Undo brings your changes back.");
     ImGui::Spacing();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (ImGui::Button(lang::tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         state.asking_ = false;
     }
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, ui_theme::kDangerButtonColour);
-    if (ImGui::Button("Revert")) {
+    if (ImGui::Button(lang::tr("Revert"))) {
         state.asking_ = false;
         state.confirmed_ = true;
     }

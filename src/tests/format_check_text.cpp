@@ -10,6 +10,7 @@
 #include <string>
 
 #include "base/core/format.h"
+#include "base/core/str.h"
 #include "wire/gamenet_messages.h"
 #include "wire/received_text.h"
 #include "formats/byte_stream.h"
@@ -125,6 +126,24 @@ void check_readers()
           "received text: a player's name normalised as read");
 }
 
+// (round EDUI) The platform's paths are UTF-8 - a text that isn't is taken as the system's code page
+// (platform/utf8_text.h): text::is_utf8 tells them apart.
+void check_utf8()
+{
+    check(text::is_utf8(""), "an empty text is UTF-8");
+    check(text::is_utf8("C:\\Games\\THUG2\\Game"), "ASCII is UTF-8");
+    check(text::is_utf8("C:\\Users\\J\xC3\xB6rg"), "a two-byte letter");
+    check(text::is_utf8("\xE6\x97\xA5\xE6\x9C\xAC"), "three-byte letters");
+    check(text::is_utf8("\xF0\x9F\x9B\xB9"), "a four-byte one");
+    check(!text::is_utf8("C:\\Users\\J\xF6rg"), "the code page's \xF6 alone isn't");
+    check(!text::is_utf8("\xC3"), "cut short");
+    check(!text::is_utf8("\xC0\xAF"), "an overlong form");
+    check(!text::is_utf8("\xE0\x80\xAF"), "an overlong three-byte form");
+    check(!text::is_utf8("\xED\xA0\x80"), "a surrogate");
+    check(!text::is_utf8("\xF4\x90\x80\x80"), "past U+10FFFF");
+    check(!text::is_utf8("\x80"), "a stray continuation byte");
+}
+
 } // namespace
 
 int run()
@@ -132,6 +151,7 @@ int run()
     text::print("received text\n");
     check_rules();
     check_readers();
+    check_utf8();
     return failures();
 }
 

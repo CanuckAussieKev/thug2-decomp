@@ -9,9 +9,9 @@
 // size follows the surface under the cursor, Esc cancels (Unreal's drag-and-drop placement); Ctrl+F the search box.
 
 #include "editor/level_editor_content.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -44,6 +44,11 @@
 #include "editor/level_editor_internal.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_prefabs.h"
+#include "editor/level_editor_rules.h"
+#include "editor/level_editor_layout.h"
+#include "editor/level_editor_make_rules.h"
+#include "editor/level_editor_overlays.h"
+#include "editor/level_editor_transform.h"
 #include "editor/level_editor_props.h"
 #include "editor/level_editor_scenery.h"
 #include "editor/level_editor_ui.h"
@@ -66,6 +71,7 @@ constexpr const char* kIniSection = "editor_content";
 constexpr const char* kTool = "pipeline\\prop_packs\\prop_packs.ts";
 constexpr const char* kPropsFolder = "thug2-decomp-props";
 constexpr int kHexBase = 16;
+constexpr float kQuarterTurnRadians = 1.5707963F; // (the held piece's R)
 constexpr int kDecimalBase = 10;
 constexpr size_t kMostRecent = 24;
 constexpr size_t kMostPictures = 400;
@@ -75,7 +81,6 @@ constexpr float kTileMax = 192.0F;
 constexpr float kTileDefault = 96.0F;
 constexpr float kTreeWidth = 210.0F;
 constexpr size_t kSearchSize = 128;
-constexpr size_t kIniValueSize = 4096;
 constexpr float kBadgeAlpha = 0.85F;
 constexpr float kSelectedAlpha = 0.35F;
 constexpr float kHoverAlpha = 0.15F;
@@ -105,10 +110,13 @@ struct Job {
     std::string piece; // (extract: the piece's key - piece_key)
 };
 
-// A drop waiting for its pack to be cut out.
+// A drop waiting for its pack to be cut out: the piece, where it goes, and its ticket (the piece's key and the level
+// it was dropped into - level_editor_rules.h's drop_fate).
 struct Drop {
     Piece piece;
     V3 at{};
+    rules::DropTicket ticket;
+    int quarters = 0; // (round EDMAKE: the held piece's turn - R while dragging)
 };
 
 struct Thumb {
@@ -139,9 +147,10 @@ struct ContentState {
     std::deque<Job> jobs;
     Job running;
     Piece drag;
+    make_rules::Held held; // (round EDMAKE: the dragged piece's turn and raise - R, the wheel)
     std::string preview_tried; // (the pack the drag's preview tried to load / asked to have cut out: not asked again)
     std::string cut_asked;
-    std::optional<Drop> waiting;
+    std::vector<Drop> waiting; // (each placed when its own piece is cut out, in the level it was dropped into)
     std::optional<Drop> place_asked; // (Place at Cursor: the editor's cursor point, in its Update)
     int type = 0;         // 0 all, 1 scenery, 2 with rails
     int level_filter = 0; // 0 all, else levels[n - 1]
@@ -192,19 +201,10 @@ std::string lowered(std::string text)
 
 // --- the ini ---
 
-std::string ini_path() { return game_folder_path("thug2-decomp.ini"); }
+// (any length: a long favourites list was cut at 4096 characters, and saved cut)
+std::string ini_get(const char* key) { return config_long_text(kIniSection, key); }
 
-std::string ini_get(const char* key)
-{
-    std::array<char, kIniValueSize> value{};
-    GetPrivateProfileStringA(kIniSection, key, "", value.data(), static_cast<DWORD>(value.size()), ini_path().c_str());
-    return value.data();
-}
-
-void ini_set(const char* key, const std::string& value)
-{
-    WritePrivateProfileStringA(kIniSection, key, value.c_str(), ini_path().c_str());
-}
+void ini_set(const char* key, const std::string& value) { config_set_text(kIniSection, key, value.c_str()); }
 
 std::vector<std::string> split(const std::string& text, char by)
 {
@@ -410,11 +410,32 @@ void start_next()
     }
 }
 
-void place_now(const Piece& piece, V3 at)
+// (round EDMAKE) A piece just placed (its undo step above `depth`) turned by the held piece's quarter turns, its box's
+// middle kept over `at` - folded into the placing's step.
+void turn_placed(size_t depth, V3 at, int quarters)
+{
+    if (quarters == 0) {
+        return;
+    }
+    if (edit::deepness() <= depth) {
+        get_log("level editor: content browser: the placed copy not turned - no placing step");
+        return;
+    }
+    get_log("level editor: content browser: the placed copy turned %d quarter(s)", quarters);
+    edit::get_begin();
+    edit::turn_by(static_cast<float>(quarters) * kQuarterTurnRadians);
+    const V3 centre = edit::current_centre();
+    const V3 pos = edit::get_pos();
+    edit::place_at({.x = pos.x + (at.x - centre.x), .y = pos.y, .z = pos.z + (at.z - centre.z)});
+    edit::get_end();
+    edit::fold(depth);
+}
+
+void place_now(const Piece& piece, V3 at, int quarters = 0)
 {
     const std::string id = pack_id(piece.level, piece.name);
     std::string message;
-    if (props::place(id, at, &message)) {
+    if (props::place(id, at, &message, quarters)) {
         note_recent(piece);
         show_message("Placed " + piece.name + " (" + piece.level + ")");
     } else {
@@ -444,6 +465,31 @@ void line_out(const std::string& line)
     }
 }
 
+// A cut-out ended (`worked` or not): the drops waiting for that piece placed in the level they were dropped into, or
+// let go (said) - any other drop waits on; a drop from a level no longer up is let go.
+void settle_drops(const std::string& piece, bool worked)
+{
+    ContentState& content = state();
+    std::vector<Drop> waiting;
+    waiting.swap(content.waiting);
+    for (const Drop& drop : waiting) {
+        switch (rules::drop_fate(drop.ticket, piece, worked, layout::level_loads())) {
+        case rules::DropFate::kPlace:
+            place_now(drop.piece, drop.at, drop.quarters);
+            break;
+        case rules::DropFate::kLost:
+            show_message("Couldn't cut out " + drop.piece.name);
+            break;
+        case rules::DropFate::kStale:
+            get_log("level editor: content browser: %s not placed - another level is up", drop.ticket.piece.c_str());
+            break;
+        case rules::DropFate::kWait:
+            content.waiting.push_back(drop);
+            break;
+        }
+    }
+}
+
 void run_finished(int exit_code)
 {
     ContentState& content = state();
@@ -453,7 +499,7 @@ void run_finished(int exit_code)
         content.status = "The content tools stopped (" + job.kind + ", exit " + std::to_string(exit_code) + ")";
         get_log("level editor: content browser: %s", content.status.c_str());
         if (job.kind == "extract") {
-            content.waiting.reset();
+            settle_drops(job.piece, false);
         }
         return;
     }
@@ -464,11 +510,7 @@ void run_finished(int exit_code)
         content.missing.clear(); // (asked again)
     } else if (job.kind == "extract") {
         list_packs();
-        if (content.waiting) {
-            const Drop drop = *content.waiting;
-            content.waiting.reset();
-            place_now(drop.piece, drop.at);
-        }
+        settle_drops(job.piece, true);
     }
 }
 
@@ -497,19 +539,22 @@ void tick_child()
 }
 
 // A piece put at `at`: its pack placed at once when it is cut out, else cut out first.
-void ask_place(const Piece& piece, V3 at)
+void ask_place(const Piece& piece, V3 at, int quarters = 0)
 {
     ContentState& content = state();
     // (a pack cut by an older pipeline is cut again - unless it is loaded already, or there are no tools to do it)
     if (!needs_cut(piece) && !cut_pending(piece)) {
-        place_now(piece, at);
+        place_now(piece, at, quarters);
         return;
     }
     if (!tools_there()) {
         show_message("The content tools aren't installed (editor-tools)");
         return;
     }
-    content.waiting = Drop{.piece = piece, .at = at};
+    content.waiting.push_back(Drop{.piece = piece,
+                                   .at = at,
+                                   .ticket = {.piece = piece_key(piece), .level_loads_ = layout::level_loads()},
+                                   .quarters = quarters});
     if (!cut_pending(piece)) { // (a drag's preview may have asked for it already)
         queue("extract", {"--level", piece.level, "--piece", piece.name}, piece.name, piece_key(piece));
     }
@@ -635,7 +680,7 @@ void tooltip(const Piece& piece)
     if (piece.rails > 0) {
         gui::text("%s", level_editor::counted(static_cast<std::size_t>(piece.rails), "rail point", "rail points").c_str());
     } else {
-        ImGui::TextUnformatted("No rails");
+        ImGui::TextUnformatted(lang::tr("No rails"));
     }
     const std::vector<std::string>& packs = state().packs;
     if (std::ranges::find(packs, pack_id(piece.level, piece.name)) != packs.end()) {
@@ -650,18 +695,18 @@ void context_menu(const Piece& piece)
         return;
     }
     ContentState& content = state();
-    if (ImGui::MenuItem("Place at Cursor")) {
+    if (ImGui::MenuItem(lang::tr("Place at Cursor"))) {
         content.place_asked = Drop{.piece = piece};
     }
     if (ImGui::MenuItem(is_favourite(piece) ? "Remove from Favourites" : "Add to Favourites")) {
         toggle_favourite(piece);
     }
-    if (ImGui::MenuItem("Show Source Level")) {
+    if (ImGui::MenuItem(lang::tr("Show Source Level"))) {
         content.folder = Folder::kScenery;
         content.level = piece.level;
         content.selected = piece_key(piece);
     }
-    if (ImGui::MenuItem("Copy Name")) {
+    if (ImGui::MenuItem(lang::tr("Copy Name"))) {
         ImGui::SetClipboardText(piece.name.c_str());
     }
     ImGui::EndPopup();
@@ -678,6 +723,7 @@ void start_drag(const Piece& piece, uint32_t sector)
     content.cut_asked.clear();
     content.have_ghost = content.ghost_seen = content.ghost_ready = content.cutting = false;
     content.automated = false;
+    content.held = {};
 }
 
 // Clicks, the drag's start, the tooltip and the menu for the item just drawn.
@@ -899,7 +945,7 @@ void top_bar(float scale)
         content.focus_search = false;
     }
     ImGui::SetNextItemWidth(search_width);
-    ImGui::InputTextWithHint("##search", "Search (Ctrl+F)\xE2\x80\xA6", content.search.data(), content.search.size());
+    ImGui::InputTextWithHint("##search", lang::tr("Search (Ctrl+F)\xE2\x80\xA6"), content.search.data(), content.search.size());
     ImGui::SameLine();
     ImGui::SetNextItemWidth(kComboWidth * scale);
     ImGui::Combo("##type", &content.type, "All types\0Scenery\0With rails\0");
@@ -907,7 +953,7 @@ void top_bar(float scale)
     ImGui::SetNextItemWidth(kComboWidth * scale);
     const std::string only = filter_level();
     if (ImGui::BeginCombo("##level", only.empty() ? "All levels" : only.c_str())) {
-        if (ImGui::Selectable("All levels", content.level_filter == 0)) {
+        if (ImGui::Selectable(lang::tr("All levels"), content.level_filter == 0)) {
             content.level_filter = 0;
         }
         for (int index = 0; std::cmp_less(index, content.levels.size()); ++index) {
@@ -952,7 +998,7 @@ void preview_window(float scale)
         }
         gui::text("%.0f x %.0f x %.0f, %s, %s, %s", piece->max.x - piece->min.x,
                   piece->max.y - piece->min.y, piece->max.z - piece->min.z, level_editor::counted(static_cast<std::size_t>(piece->triangles), "triangle", "triangles").c_str(), level_editor::counted(static_cast<std::size_t>(piece->textures), "texture", "textures").c_str(), level_editor::counted(static_cast<std::size_t>(piece->rails), "rail point", "rail points").c_str());
-        if (ImGui::Button("Place at Cursor")) {
+        if (ImGui::Button(lang::tr("Place at Cursor"))) {
             content.place_asked = Drop{.piece = *piece};
         }
         ImGui::SameLine();
@@ -1004,7 +1050,19 @@ void drag_feedback(float scale)
         ui::internal::get_muted("Cutting out\xE2\x80\xA6");
     }
     ui::internal::get_muted(content.over_scene ? "Release to place - Esc cancels" : "Drag into the Scene to place it");
+    if (content.over_scene) {
+        ui::internal::get_muted("R turns - wheel raises");
+    }
     ImGui::EndTooltip();
+    // (round EDMAKE - park-editor placing: R a quarter turn (Shift+R back), the wheel a grid step up or down)
+    if (content.over_scene && !content.automated) {
+        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) {
+            make_rules::turn_held(&content.held, ImGui::GetIO().KeyShift ? -1 : 1);
+        }
+        if (ImGui::GetIO().MouseWheel != 0.0F) {
+            make_rules::raise_held(&content.held, ImGui::GetIO().MouseWheel, xform::get_grid());
+        }
+    }
     if (content.over_scene && content.have_ghost && !content.ghost_ready) {
         const Piece& piece = content.drag;
         const V3 half{.x = (piece.max.x - piece.min.x) / 2, .y = 0.0F, .z = (piece.max.z - piece.min.z) / 2};
@@ -1100,6 +1158,14 @@ void show_ghost()
         parts.push_back({.sector = content.drag_sector, .world = ghost::moved(content.ghost - bottom)});
     } else if (!props::ghost_parts(pack_id(content.drag.level, content.drag.name), content.ghost, &parts)) {
         return;
+    }
+    // (round EDMAKE: turned as the drop will turn it - about the spot)
+    if (content.held.quarters != 0) {
+        const ghost::Matrix turn =
+            make_rules::turn_matrix_about(content.ghost, static_cast<float>(content.held.quarters) * kQuarterTurnRadians);
+        for (ghost::Part& part : parts) {
+            part.world = ghost::after(part.world, turn);
+        }
     }
     ghost::show(parts);
 }
@@ -1248,7 +1314,7 @@ void tick_frame()
         }
     }
     // The Add Piece palette inside the browser while it shows This Level (B's list, Enter, the thumbnails).
-    const bool want = content.open && content.folder == Folder::kThisLevel && ui::underway();
+    const bool want = content.open && content.folder == Folder::kThisLevel;
     if (want != internal::stored_browser().open && (want || content.hosting)) {
         internal::toggle_browser();
     }
@@ -1274,9 +1340,22 @@ void tick_frame()
     if (content.dragging) {
         prepare_preview();
         if (content.over_scene) {
+            // (round EDMAKE: on the grid's plane when it has a height of its own, else the ground under the cursor;
+            // on the grid's lines while grid snapping is on; raised by the wheel)
             V3 point{};
-            if (edit::cursor_point_at(content.drag_back_x, content.drag_back_y, &point)) {
-                content.ghost = point;
+            bool found = false;
+            Ray ray{};
+            if (overlays::grid_plane().fixed && edit::ray_at(content.drag_back_x, content.drag_back_y, &ray)) {
+                found = make_rules::on_grid_plane(ray, overlays::grid_plane().y, &point);
+            }
+            if (!found) {
+                found = edit::cursor_point_at(content.drag_back_x, content.drag_back_y, &point);
+            }
+            if (found) {
+                const ImGuiIO& io = ImGui::GetIO();
+                const internal::Snapping snap = internal::snapping_now(io.KeyCtrl, io.KeyShift, io.KeyAlt);
+                const bool on_lines = snap.on && (snap.target == xform::SnapTarget::kGrid || snap.target == xform::SnapTarget::kWorldGrid);
+                content.ghost = make_rules::held_spot(point, content.held, xform::get_grid(), on_lines);
                 content.have_ghost = content.ghost_seen = true;
             }
         }
@@ -1290,9 +1369,11 @@ void tick_frame()
         V3 at = content.ghost;
         if (content.ghost_seen || edit::cursor_point_at(content.drag_back_x, content.drag_back_y, &at)) {
             if (content.drag_sector != 0U) {
+                const size_t depth = edit::deepness();
                 internal::place_piece_copy(content.drag_sector, at);
+                turn_placed(depth, at, content.held.quarters);
             } else {
-                ask_place(content.drag, at);
+                ask_place(content.drag, at, content.held.quarters);
             }
         }
         cancel_drag();
@@ -1377,6 +1458,14 @@ std::string automation_drag(const std::vector<std::string>& words)
         content.drop_asked = true;
         return text::format("ok dropping at (%.1f, %.1f, %.1f)", content.ghost.x, content.ghost.y, content.ghost.z);
     }
+    if (verb == "turn") {
+        make_rules::turn_held(&content.held, words.size() > 2 ? static_cast<int>(std::strtol(words.at(2).c_str(), nullptr, 10)) : 1);
+        return "ok quarters " + std::to_string(content.held.quarters);
+    }
+    if (verb == "raise" && words.size() > 2) {
+        make_rules::raise_held(&content.held, std::strtof(words.at(2).c_str(), nullptr), xform::get_grid());
+        return text::format("ok raised %.1f", static_cast<double>(content.held.raise));
+    }
     if (verb == "move" && words.size() > 3) {
         cursor_at(words.at(2), words.at(3));
         return text::format("ok %s (last shown at %.1f, %.1f, %.1f)", content.ghost_ready ? "piece shown" : "box shown",
@@ -1384,7 +1473,8 @@ std::string automation_drag(const std::vector<std::string>& words)
     }
     constexpr std::size_t kStartWords = 5; // (drag, the level or here, the piece or sector, x, y)
     if (words.size() < kStartWords) {
-        return "error: drag <level> <piece> <x> <y> | here <sector> <x> <y> | move <x> <y> | drop | cancel";
+        return "error: drag <level> <piece> <x> <y> | here <sector> <x> <y> | move <x> <y> | turn [n] | raise <notches> | drop | "
+               "cancel";
     }
     if (verb == "here") {
         const auto sector = static_cast<uint32_t>(std::strtoul(words.at(2).c_str(), nullptr, kHexBase));

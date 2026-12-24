@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/core/no_destroy.h"
@@ -27,6 +28,7 @@ struct LoadedPlugin {
 // NOT ORIGINAL grouping - the plugins loaded at start-up. Made on first use, never destroyed (plugins()).
 struct Plugins {
     std::vector<LoadedPlugin> loaded_;
+    std::vector<std::pair<std::string, std::string>> refused_; // (a file not loaded, and why - refusal)
     bool done_ = false;
 };
 
@@ -86,6 +88,8 @@ void log_build_mismatch(const std::string& file, const PluginBuild& plugin)
 
 // One plugin: loaded (through crt::library_function: the thread's x87 word kept around LoadLibrary), its entry called
 // and its info checked.
+void refuse(const std::string& file, const char* why) { plugins().refused_.emplace_back(file, why); }
+
 void load_one(const std::string& file)
 {
     const std::string path = game_folder_path(("plugins\\" + file).c_str());
@@ -93,21 +97,25 @@ void load_one(const std::string& file)
     if (entry == nullptr) {
         get_log("plugins: %s couldn't be loaded, or has no %s - not a plugin of this game", file.c_str(),
                 kPluginEntryName);
+        refuse(file, "it couldn't be loaded (a file missing beside it, or not a plugin of this game)");
         return;
     }
     const PluginInfo* info = entry();
     if (info == nullptr) {
         get_log("plugins: %s gave no plugin info - not loaded", file.c_str());
+        refuse(file, "it isn't a plugin of this game");
         return;
     }
     if (info->api_version != kPluginApiVersion) {
         get_log("ERROR - plugins: %s is for API version %u, the game's is %u - not loaded (a build of it for this game "
                 "is needed)",
                 file.c_str(), info->api_version, kPluginApiVersion);
+        refuse(file, "it was built for another version of the game");
         return;
     }
     if (!same_build(info->build)) {
         log_build_mismatch(file, info->build);
+        refuse(file, "it was built with another compiler or configuration than the game");
         return;
     }
     // (round STUCKLEAK) built against other engine headers - a class it shares laid out otherwise, Extension's virtual
@@ -118,15 +126,18 @@ void load_one(const std::string& file)
                 "deploy both",
                 file.c_str(), static_cast<unsigned long long>(info->interface_fingerprint),
                 static_cast<unsigned long long>(kInterfaceFingerprint));
+        refuse(file, "it was built for another version of the game");
         return;
     }
     if (info->slot == nullptr || info->extension == nullptr) {
         get_log("plugins: %s has no extension - not loaded", file.c_str());
+        refuse(file, "it isn't a plugin of this game");
         return;
     }
     const auto taken = std::ranges::find(plugins().loaded_, std::string(info->slot), &LoadedPlugin::slot);
     if (taken != plugins().loaded_.end()) {
         get_log("plugins: %s is another %s - not loaded (one plugin per slot)", file.c_str(), info->slot);
+        refuse(file, "another plugin of the same kind was loaded first");
         return;
     }
     plugins().loaded_.push_back({.slot = info->slot, .extension = info->extension});
@@ -151,6 +162,14 @@ void load_plugins()
     if (dlls.names_.empty()) {
         get_log("plugins: none (no plugins\\*.dll next to the exe)");
     }
+}
+
+std::string refusal(const std::string& file)
+{
+    const auto found = std::ranges::find_if(plugins().refused_, [&file](const auto& refused) {
+        return crt::stricmp(refused.first.c_str(), file.c_str()) == 0;
+    });
+    return found != plugins().refused_.end() ? found->second : std::string();
 }
 
 Extension* plugin_at(const char* slot)

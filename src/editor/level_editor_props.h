@@ -72,8 +72,9 @@ bool is_loaded(const std::string& id);
 // it didn't load.
 bool load(const std::string& id, std::string* message);
 // Placed at `at` (the middle of its bottom on it): loaded first if need be; selected; one undo step. False: refused
-// (`message`).
-bool place(const std::string& id, V3 at, std::string* message);
+// (`message`). (round EDMAKE) `quarters`: turned that many quarter turns about up through `at` (+z towards +x, as
+// turn_about_up) - the Content Browser's held piece.
+bool place(const std::string& id, V3 at, std::string* message, int quarters = 0);
 // The packs loaded in this level.
 const std::vector<std::string>& loaded_packs();
 // The loaded pack a sector is one of (its own sectors - a copy's source, not the copy): its id and the piece it was

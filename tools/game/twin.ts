@@ -247,6 +247,105 @@ export function windowedPartymod(text: string, width: number, height: number): s
     return setIniValue(out, "Graphics", "ResolutionY", String(height));
 }
 
+// (round TWIN10) Our bindings - the effective ones: the ini's value, else the game's default (src/engine/pad_input/
+// sdl_input.cpp load_key_binds / load_pad_binds; SDL 2 scan codes, PartyMod's controller numbers) - for every binding
+// THUG1's PartyMod reads. ([Keybinds] Caveman has no THUG1 binding: see sharedBindings.)
+export const OUR_KEY_DEFAULTS: Readonly<Record<string, number>> = {
+    Pause: 40,
+    ViewToggle: 9,
+    SwivelLock: 53,
+    Focus: 88,
+    Grind: 96,
+    Grab: 94,
+    Ollie: 90,
+    Flip: 92,
+    SpinLeft: 89,
+    SpinRight: 91,
+    Nollie: 95,
+    Switch: 97,
+    Right: 7,
+    Left: 4,
+    Forward: 26,
+    Backward: 22,
+    Feeble: 225,
+    CameraRight: 85,
+    CameraLeft: 84,
+    CameraUp: 87,
+    CameraDown: 86,
+    ItemRight: 15,
+    ItemLeft: 13,
+    ItemUp: 12,
+    ItemDown: 14,
+};
+export const OUR_PAD_DEFAULTS: Readonly<Record<string, number>> = {
+    Pause: 6,
+    ViewToggle: 4,
+    SwivelLock: 8,
+    Focus: 7,
+    Grind: 3,
+    Grab: 1,
+    Ollie: 0,
+    Flip: 2,
+    SpinLeft: 9,
+    SpinRight: 10,
+    Nollie: 22,
+    Switch: 21,
+    Right: 14,
+    Left: 13,
+    Forward: 11,
+    Backward: 12,
+    MovementStick: 0,
+    CameraStick: 1,
+};
+
+// An ini's integer value in [section] (the first key=value line there; undefined without one or not a number).
+export function iniInt(text: string, section: string, key: string): number | undefined {
+    let current = "";
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.replace(/;.*$/, "").trim();
+        const h = /^\[(.+)\]$/.exec(line);
+        if (h) {
+            current = h[1]!.trim().toLowerCase();
+            continue;
+        }
+        const kv = /^([^=]+?)\s*=\s*(-?\d+)\s*$/.exec(line);
+        if (current === section.toLowerCase() && kv && kv[1]!.toLowerCase() === key.toLowerCase()) return Number(kv[2]);
+    }
+    return undefined;
+}
+
+// (round TWIN10) THUG1's partymod.ini given our bindings, so a key or a button gives the same pad in either window. While
+// THUG1's window has the focus its recorder publishes THUG1's own devices' pad and ours merges it into the frame's pad
+// for both games (round T1TWIN3: src/devtools/twin.cpp merge_pads, the trace's "passes with THUG1's input"); THUG1's
+// PartyMod read the keyboard by its own [Keybinds] - the user's session 20261224-133743 had 1508 passes so (its 1448
+// sim frames all), with THUG1's SpinLeft=A / SpinRight=S (and Nollie=A / Switch=S): stepping off the board took A or S,
+// Tab (our SpinLeft) in ours - which window had the focus at the start decided the mapping. Both games' controls are
+// the same build of PartyMod's but for one difference ours made (sdl_input.cpp read_key_shoulders, UsePS2Controls off):
+// our keyboard's spin left gives the Xbox pad's black, spin right white - THUG1's PartyMod the other way round (the
+// session's pads: A in THUG1's window gave white + L1/L2) - so THUG1's SpinLeft / SpinRight take our SpinRight /
+// SpinLeft keys. The controller's are the same way round in both (read_pad_shoulders): copied as they are. Our
+// [Keybinds] Caveman (black in ours) has no binding in THUG1's PartyMod: in THUG1's window that key does nothing (our
+// SpinLeft key does the same there). A controller number THUG1's PartyMod hasn't (ours: 23-27, SDL 3's MISC2-MISC6)
+// is left as THUG1's and listed in `unshared`.
+export function sharedBindings(thug1Text: string, oursText: string, unshared: string[] = []): string {
+    let out = thug1Text;
+    const swap: Record<string, string> = { SpinLeft: "SpinRight", SpinRight: "SpinLeft" };
+    for (const [key, fallback] of Object.entries(OUR_KEY_DEFAULTS)) {
+        const from = swap[key] ?? key;
+        const value = iniInt(oursText, "Keybinds", from) ?? OUR_KEY_DEFAULTS[from] ?? fallback;
+        out = setIniValue(out, "Keybinds", key, String(value));
+    }
+    for (const [key, fallback] of Object.entries(OUR_PAD_DEFAULTS)) {
+        const value = iniInt(oursText, "Gamepad", key) ?? fallback;
+        if (value > 22) {
+            unshared.push(`[Gamepad] ${key}=${value}`);
+            continue;
+        }
+        out = setIniValue(out, "Gamepad", key, String(value));
+    }
+    return out;
+}
+
 // A program started on its own (PowerShell's Start-Process: it outlives this script and the console it came from), with
 // these variables added to its environment: its process id.
 export function startDetached(exe: string, args: string[], cwd: string, env: Record<string, string>): string {
@@ -354,13 +453,21 @@ function main(): number {
     }
     const width = layout?.thug1.width ?? asked?.width ?? 1280;
     const height = layout?.thug1.height ?? asked?.height ?? 720;
+    // (round TWIN10) and given our key and button bindings (sharedBindings: either window, the same pad)
+    const ourIni = path.join(game, "thug2-decomp.ini");
+    const unshared: string[] = [];
     fs.writeFileSync(
         partymod,
-        windowedPartymod(fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : "", width, height),
+        sharedBindings(
+            windowedPartymod(fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : "", width, height),
+            fs.existsSync(ourIni) ? fs.readFileSync(ourIni, "utf8") : "",
+            unshared,
+        ),
     );
+    print(`THUG1's partymod.ini: our key and button bindings (spin left / right keys swapped for its PartyMod)`);
+    if (unshared.length) print(`WARNING: not given to THUG1 (its PartyMod has no such button): ${unshared.join(", ")}`);
     // (round T1TWININPUT) the trick triggers follow each game's UsePS2Controls (THUG1's is off now): ours' on reads the PS2
     // sets (Trigger) where THUG1 reads the Xbox ones - say so
-    const ourIni = path.join(game, "thug2-decomp.ini");
     if (fs.existsSync(ourIni) && /^\s*UsePS2Controls\s*=\s*1/im.test(fs.readFileSync(ourIni, "utf8")))
         print(
             "WARNING: ours has UsePS2Controls=1 - its tricks read the PS2 trigger sets, THUG1's (UsePS2Controls=0 for the twin) the Xbox ones: trick buttons may differ",

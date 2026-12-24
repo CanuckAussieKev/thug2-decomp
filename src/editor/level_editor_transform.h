@@ -39,7 +39,8 @@ enum class Space : uint8_t { kWorld, kLocal };
 // Own: each object about its own position (scenery's group keeps its pivot - one group moves as one).
 enum class Pivot : uint8_t { kBase, kCentre, kOwn };
 // What snapping snaps to (the toolbar's Snap to - used while Snap is on; the held keys pick one for a drag).
-enum class SnapTarget : uint8_t { kGrid, kWorldGrid, kSurface, kVertex };
+// (round EDMAKE: Edge and Face - the toolbar's only, no held keys: level_editor_snap.h)
+enum class SnapTarget : uint8_t { kGrid, kWorldGrid, kSurface, kVertex, kEdge, kFace };
 
 struct Settings {
     Mode mode = Mode::kShiftBy;

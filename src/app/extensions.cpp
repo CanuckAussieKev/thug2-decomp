@@ -2,12 +2,18 @@
 
 #include "app/extensions.h"
 
+#include <string>
+
+#include <SDL3/SDL.h>
+
 #include "app/look_compare.h"
 #include "app/no_editor.h"
 #include "app/settings_appliers.h"
 #include "app/settings_report.h"
 #include "engine/sys/editor_mode.h"
 #include "platform/app_window.h"
+#include "platform/crt.h"
+#include "platform/test_workspace.h"
 #include "platform/run_log.h"
 #include "devtools/automation.h"
 #include "devtools/compare_split.h"
@@ -61,16 +67,26 @@ ext::Extension& editor()
 
 // The editor mode (engine/sys/editor_mode.h: -editor, [features] editor_mode=1), once the plugins are loaded: on with
 // the level editor's plugin - the window then an application's, "THUG2 Editor" (platform/app_window.h); without it,
-// logged, the game as usual.
+// (EDSAFE) its reason shown and the game ended: the editor was asked for (THUG2 Editor's launcher, -editor), and the
+// game starting in its place would only hide why.
 void choose_editor_mode()
 {
     if (!sys::editor_mode::requested()) {
         return;
     }
     if (ext::plugin_at("editor") == nullptr) {
-        get_log("editor mode: the level editor isn't installed (no plugins\\thug2-level-editor.dll) - the game starts as "
-                "usual");
-        return;
+        static constexpr const char* kPluginFile = "thug2-level-editor.dll";
+        const std::string refused = ext::refusal(kPluginFile);
+        const std::string why = refused.empty() ? "The level editor isn't installed (plugins\\thug2-level-editor.dll)."
+                                                : "The level editor couldn't start: " + refused +
+                                                      ". Install the editor that came with this game.";
+        get_log("ERROR - editor mode: %s", why.c_str());
+        // (a test workspace's game never leaves a dialog - platform/test_workspace.h; the log says it)
+        if (!platform::test_workspace() && !platform::batch_run()) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "THUG2 Editor", why.c_str(), nullptr);
+        }
+        log_flush();
+        crt::exit_fatal(1);
     }
     sys::editor_mode::set_on(true);
     sys::app_window::request({.title = "THUG2 Editor",

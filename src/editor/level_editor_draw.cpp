@@ -969,9 +969,9 @@ void update_highlights()
 void add_hover_boxes(const TickCycle& frame, objects::GameEntity* hover, std::vector<LineVertex>& lines)
 {
     OrientedBox box{};
-    // (with the UI and tints the hover's box is always drawn too - what a click takes: the object, or the scenery's
-    // group - its one piece with Alt; outlined, the stroke shows that)
-    if (!hover_tinted() || (ui::underway() && !marks().outlined)) {
+    // (with tints the hover's box is always drawn too - what a click takes: the object, or the scenery's group - its
+    // one piece with Alt; outlined, the stroke shows that)
+    if (!hover_tinted() || !marks().outlined) {
         if (hover && !is_picked(hover) && object_edit::model_box(hover, &box)) {
             add_box(box, frame, kGroupBoxColour, &lines);
         } else if (!drag_session().dragging_ && (picked_set().hover_sector_ != 0U) &&

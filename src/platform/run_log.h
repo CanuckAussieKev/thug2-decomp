@@ -46,6 +46,10 @@ std::vector<std::string> get_log_tail(size_t lines);
 // Called with each line logged, on the logging thread, after it's kept for get_log_tail (one listener: the loading console -
 // engine/gfx/loading_console.h). It must not wait for locks or log.
 void set_log_listener(void (*listener)(const char* line));
+// NOT ORIGINAL - (round EDUI) one more listener, as set_log_listener's (the level editor's Log window -
+// editor/level_editor_log_panel.h): called with each line after the first; up to four; the same one added twice is
+// called once. It must not wait for locks or log.
+THUG2_API void add_log_listener(void (*listener)(const char* line));
 
 // Called after a crash (a fatal exception in the game, or any report that ends the process - platform/crash.h)
 // has been logged - each of the first few, first
@@ -64,3 +68,7 @@ THUG2_API int config_int(const char* section, const char* key, int fallback);
 std::string config_text(const char* section, const char* key, const char* fallback);
 // Write an integer setting into thug2-decomp.ini (WritePrivateProfileString). Whether it was written.
 THUG2_API bool config_set_int(const char* section, const char* key, int value);
+// NOT ORIGINAL - a text setting of any length (a list: the level editor's favourites, recent pieces, keys) - "" if
+// absent; and one written (`value` null: the key taken out). The next reads see it.
+THUG2_API std::string config_long_text(const char* section, const char* key);
+THUG2_API bool config_set_text(const char* section, const char* key, const char* value);

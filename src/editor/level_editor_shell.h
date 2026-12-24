@@ -58,6 +58,8 @@ void play_menu_top();
 void levels_changed();
 // Opens a level by its load script's name (Load_<name>: an imported level), the unsaved-changes question first.
 void open_imported(const std::string& load);
+// (round EDMAKE) Opens an edited copy of a level (its key; 0 the level as shipped) - a copy just made or imported.
+void open_copy(uint32_t load, uint32_t copy);
 
 // Whether the game's keys and controller rest now (the editor's pages up, or the editor running).
 bool blocks_game_input();
@@ -78,6 +80,7 @@ bool take_leave_request();
 //   fe editor action <id>         runs an action as its menu item does ("refused" when it can't run now)
 //   fe editor state               the selection, undo / redo steps, unsaved changes and the camera on one line
 //   fe editor camera <x> <y> <z> <yaw> <pitch>   the editor's camera put there (radians, as `state` gives them)
+//   fe editor check problems | node <name>      the Problems checker run / a node selected (level_editor_checks.h)
 // (with the UI probe's `console ui ...` - engine/ui/ui_probe.h - the editor's windows can be clicked by label)
 // False: not an editor command.
 bool screen_command(const std::string& line, bool* done, std::string* result);

@@ -12,6 +12,8 @@
 #include <vector>
 #include <utility>
 #include <array>
+#include "editor/level_editor_names.h"
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_nav.h"
 #include "editor/level_editor_actions.h"
 #include "editor/level_editor_rotate.h"
@@ -397,12 +399,8 @@ void view_keys()
     // T: the trigger volumes shown (and the Triggers window) - level_editor_triggers.h; their changes, undo steps and
     // selections.
     if (scene_key(actions::kTriggers)) {
-        if (ui::underway()) {
-            triggers::set_shown(!triggers::get_shown());
-            hud::get_message(triggers::get_shown() ? "Trigger volumes shown" : "Trigger volumes hidden");
-        } else {
-            hud::get_message("Requires the editor UI (editor_ui=1)");
-        }
+        triggers::set_shown(!triggers::get_shown());
+        hud::get_message(triggers::get_shown() ? "Trigger volumes shown" : "Trigger volumes hidden");
     }
 }
 
@@ -443,12 +441,8 @@ void tick_triggers_and_tools(const EditorFrame& editor_frame)
     // (map3) K: Faces mode - clicks take collision faces (level_editor_faces.h); V: a camera node made from the view
     // (level_editor_cameras.h).
     if (scene_key(actions::kFaces) && !no_change) {
-        if (ui::underway()) {
-            faces::set_picking(!faces::get_picking());
-            hud::get_message(faces::get_picking() ? "Face Select on" : "Face Select off");
-        } else {
-            hud::get_message("Requires the editor UI (editor_ui=1)");
-        }
+        faces::set_picking(!faces::get_picking());
+        hud::get_message(faces::get_picking() ? "Face Select on" : "Face Select off");
     }
     if (scene_key(actions::kCameraNode) && !no_change) {
         cameras::create_from_view();
@@ -459,6 +453,8 @@ void tick_triggers_and_tools(const EditorFrame& editor_frame)
     goal_edit::tick_frame();
     checks::tick_frame(); // (UX5: the Problems window's Go to / Fix - level_editor_checks.h)
     notes::tick_frame();  // (UX5: note pins - level_editor_notes.h)
+    sets::tick_frame();   // (EDSETS: the Outliner's Sets clicks - level_editor_sets.h)
+    names::tick_frame();  // (EDSETS: the Inspector's renames - level_editor_names.h)
     ux9::tick_frame();    // (UX9: Alt+J / Alt+K / Alt+U and the forms - level_editor_ux9.h)
 }
 
@@ -504,7 +500,7 @@ void command_keys(const EditorFrame& editor_frame)
     if (!no_change && (confirmations().confirm_hide_ == 0U) && !confirmations().confirm_reset_) {
         if (scene_key(actions::kResetLevel)) {
             ask_reset_level(); // (Ctrl+Shift+Delete: Reset level)
-        } else if (scene_key(actions::kDelete) && !organize::selection_locked(true)) {
+        } else if (scene_key(actions::kDelete)) {
             erase_one();
         }
     }
@@ -571,9 +567,6 @@ void browser_keys(const EditorFrame& editor_frame)
         }
         if (squeezed(keys, SDL_SCANCODE_RETURN, &g_enter_key) || squeezed(keys, SDL_SCANCODE_KP_ENTER, &g_enter_key)) {
             place_from_browser(cursor_point(dir, have_ray, frame));
-        }
-        if (stored_browser().open) {
-            show_browser();
         }
     }
 }
@@ -657,11 +650,12 @@ void nudge_selection(const EditorFrame& editor_frame, bool change_locked)
     int forward_step = steps.forward;
     int right_step = steps.right;
     int u = steps.up;
-    if (ctrl || alt || change_locked) {
-        forward_step = right_step = u = 0; // (Ctrl+S, Ctrl+D; Alt+G / Alt+H...; the Outliner's lock)
+    if (ctrl || alt) {
+        forward_step = right_step = u = 0; // (Ctrl+S, Ctrl+D; Alt+G / Alt+H...)
     }
     if (((forward_step != 0) || (right_step != 0) || (u != 0)) && change_locked) {
-        organize::selection_locked(true);
+        refuse_locked(); // (the Outliner's lock: said, and no undo step begun)
+        forward_step = right_step = u = 0;
     }
     if (((forward_step != 0) || (right_step != 0) || (u != 0)) && !drag_session().dragging_ &&
         !picked_set().field_editing_) {
@@ -698,17 +692,16 @@ void turn_selection_keys(bool fine)
     // Z / X: turn it by the rotation snap's step (15 degrees unless the toolbar says otherwise) - objects about the
     // Pivot, scenery about its centre (any angle - level_editor_scenery.h's turn_by), an invisible wall a quarter turn;
     // Shift+Z / Shift+X by one degree.
-    int turn = (actions::squeezed(actions::kTurnRight) ? 1 : 0) - (actions::squeezed(actions::kTurnLeft) ? 1 : 0);
-    if ((turn != 0) && organize::selection_locked(true)) {
-        turn = 0;
-    }
+    const int turn = (actions::squeezed(actions::kTurnRight) ? 1 : 0) - (actions::squeezed(actions::kTurnLeft) ? 1 : 0);
     if ((turn != 0) && !drag_session().dragging_ && picked_node_index() >= 0 &&
         chains::is_ladder(picked_set().node_name_)) {
         run_chain_op(chains::ChainOp::kTurn, static_cast<uint32_t>(turn)); // (a ladder: its facing, whole)
     } else if ((turn != 0) && !drag_session().dragging_ &&
                !(picked_node_index() >= 0 &&
                  node_edit::is_chain(picked_set().node_name_))) { // (chain points don't turn)
-        push_undo(get_snapshot(), "Turn");
+        // (the undo step only for a turn made: a refused one - locked, or a piece that can't take the angle - leaves
+        // the history and the unsaved mark as they were)
+        const UndoStep before = get_snapshot();
         const bool wall = (get_primary() == nullptr) && picked_node_index() < 0 && (wall_only() != 0U);
         float step = fine ? 1.0F : xform::angle_step();
         if (wall) {
@@ -716,10 +709,19 @@ void turn_selection_keys(bool fine)
         }
         const float degrees = static_cast<float>(turn) * step;
         if (wall) {
+            if (refuse_locked()) {
+                return;
+            }
             turn_selection(turn);
         } else if (!turn_selection_by(degrees)) {
-            hud::get_message("Can't turn this piece to that angle");
+            if (!organize::selection_locked(false)) {
+                // (round EDUI: why - a piece's packed collision turns by quarter turns only; the selection turns
+                // together or not at all, so its pieces stay where they are to each other)
+                hud::get_message("Quarter turns only - a piece is too big to turn freely");
+            }
+            return;
         }
+        push_undo(before, "Turn");
         note_action("turned (Z / X): %s", describe_selection().c_str());
         adjust::ActStep action; // (level_editor_adjust.h)
         action.kind = adjust::Kind::kTurn;
@@ -737,10 +739,7 @@ void scale_selection_keys(const EditorFrame& editor_frame)
     const bool alt = editor_frame.alt;
     // [ / ]: scenery or objects scaled down / up a tenth (Shift: a hundredth); Alt+[ / ]: stretched so along the
     // world axis the camera faces most (looking down: y) - level_editor_scale.h.
-    int scaling = (actions::squeezed(actions::kScaleUp) ? 1 : 0) - (actions::squeezed(actions::kScaleDown) ? 1 : 0);
-    if ((scaling != 0) && organize::selection_locked(true)) {
-        scaling = 0;
-    }
+    const int scaling = (actions::squeezed(actions::kScaleUp) ? 1 : 0) - (actions::squeezed(actions::kScaleDown) ? 1 : 0);
     if ((scaling != 0) && !drag_session().dragging_ && !picked_set().field_editing_ && !ctrl) {
         const float step = shift ? scale_tool::kFineStep : scale_tool::kStep;
         const float factor = scaling > 0 ? step : 1.0F / step;
@@ -877,7 +876,7 @@ void move_with_keys(const EditorFrame& editor_frame)
         turn_selection_keys(editor_frame.shift);
         scale_selection_keys(editor_frame);
         // G: down onto the ground below it.
-        if (actions::squeezed(actions::kDrop) && !drag_session().dragging_ && !organize::selection_locked(true)) {
+        if (actions::squeezed(actions::kDrop) && !drag_session().dragging_) {
             drop_selection();
         }
         wheel_with_selection(editor_frame);

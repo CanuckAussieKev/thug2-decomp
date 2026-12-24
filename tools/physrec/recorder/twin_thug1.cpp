@@ -1048,6 +1048,63 @@ bool on() { return g_options.on && g_shared != nullptr; }
 bool pad_decided(uint8_t* data);
 void set_pump(PumpFn pump) { g_pump = pump; }
 
+// (round TWIN11) The wall-ahead check (THUG.exe 0x005640D0, fastcall (core), from the ground step 0x0056DF80 only) and
+// its bounce (0x00561530, thiscall (core, const normal*), RET 4, from 0x005640D0 only) wrapped: each time they run for
+// the K line's skater, what the feeler hit - at the bounce's entry, before the corner feeler reuses it - and the
+// velocity before and after, as " wa=" fields of the frame's K line. The feeler (core +0xA8): the hit face's flags
+// +0xF8 (u16), its terrain +0xFC, the hit point +0x120, the normal +0x130, the hit object's smart pointer +0x140 (the
+// object's id at +0x14); the line probe_touches_zone (0x005602F0) runs along +0x208 -> +0x218; skatable +0x228.
+// Raw words +0xE8..+0x11C too: THUG1's hit record isn't laid out quite as THUG2's (its terrain is a word further on).
+constexpr uintptr_t kWallAhead = 0x005640D0;
+constexpr uintptr_t kBounceOffWallAhead = 0x00561530;
+uintptr_t g_traced_core = 0;
+std::string g_wall_ahead;
+std::string vec_text(uintptr_t at)
+{
+    char text[96];
+    std::snprintf(text, sizeof(text), "%.5f,%.5f,%.5f", static_cast<double>(read<float>(at)),
+                  static_cast<double>(read<float>(at + 4)), static_cast<double>(read<float>(at + 8)));
+    return text;
+}
+std::string feeler_text(uintptr_t core)
+{
+    const uintptr_t hit_object = read<uintptr_t>(core + 0x140);
+    char text[256];
+    std::snprintf(text, sizeof(text), "flags:0x%04X;terrain:%u;obj:%08x;skatable:%u;n:", read<uint16_t>(core + 0xF8),
+                  read<uint32_t>(core + 0xFC), hit_object != 0 ? read<uint32_t>(hit_object + kObjectId) : 0U,
+                  read<uint8_t>(core + 0x228));
+    std::string out = text;
+    out += vec_text(core + 0x130) + ";at:" + vec_text(core + 0x120) + ";ray:" + vec_text(core + 0x208) + ">" +
+           vec_text(core + 0x218);
+    // (the hit collision object, +0x100: a movable's position at its +0x10, as THUG2's HitMovingMesh; the hit object's
+    // own position beside it - a collision placed a frame behind its object shows as the two apart)
+    if (const uintptr_t mesh = read<uintptr_t>(core + 0x100); mesh != 0 && hit_object != 0) {
+        out += ";mesh_at:" + vec_text(mesh + 0x10) + ";obj_at:" + vec_text(hit_object + kObjectPosition);
+    }
+    out += ";raw:";
+    for (uintptr_t at = 0xE8; at < 0x120; at += 4) {
+        std::snprintf(text, sizeof(text), "%s%08x", at == 0xE8 ? "" : ",", read<uint32_t>(core + at));
+        out += text;
+    }
+    return out;
+}
+void __fastcall t1_wall_ahead(uintptr_t core)
+{
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    const std::string before = object != 0 ? vec_text(object + kObjectVelocity) : std::string("-");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kWallAhead)(core);
+    if (core == g_traced_core && object != 0) {
+        g_wall_ahead += " wa=vel:" + before + ">" + vec_text(object + kObjectVelocity);
+    }
+}
+void __fastcall t1_bounce_off_wall_ahead(uintptr_t core, void* /*edx*/, const float* normal)
+{
+    if (core == g_traced_core) {
+        g_wall_ahead += " wa_bounce=" + feeler_text(core);
+    }
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kBounceOffWallAhead)(core, normal);
+}
+
 bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
 {
     g_log = log;
@@ -1137,6 +1194,11 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = jump_from(kRnd2, {0x8B, 0x0D, 0x28, 0x81, 0x69}, reinterpret_cast<const void*>(&t1_rnd2), "Rnd2") && ok;
     ok = jump_from(kSpread, {0x51, 0x8B, 0x0D, 0x34, 0x81}, reinterpret_cast<const void*>(&t1_spread), "the spread") && ok;
     ok = redirect_calls(kSetScript, reinterpret_cast<const void*>(&t1_set_script), "SetScript") > 0 && ok;
+    // (round TWIN11) the wall-ahead check and its bounce, for the K line's wa= fields
+    ok = redirect_calls(kWallAhead, reinterpret_cast<const void*>(&t1_wall_ahead), "the wall-ahead check") > 0 && ok;
+    ok = redirect_calls(kBounceOffWallAhead, reinterpret_cast<const void*>(&t1_bounce_off_wall_ahead),
+                        "the wall-ahead bounce") > 0 &&
+         ok;
     if (!o.calls.empty()) {
         wrap_commands();
         // (round TWIN6) the calls list's whole names - the skater's member functions among them - traced on both member
@@ -1267,6 +1329,74 @@ bool pad_polled(uint8_t* data)
     last_replaced = pad_decided(data);
     std::memcpy(last_data.data(), data, last_data.size());
     return last_replaced;
+}
+
+// (round TWIN9) The K line: the skater's core physics as the host's K line has it (devtools/twin.cpp physics_line,
+// speed_hold_text) - what decides its pushing and what can hold its speed. The component: the object's list at +0xF0
+// (each +0x4 its type, +0x10 the next - GetComponent 0x0041BDC0), type 0x5BD63B29. Its fields, as THUG.exe's ground
+// step 0x0056DF80, the push test 0x0055D410, the push 0x0055D4F0 and the speed cap 0x00560CF0 read them: +0x8C the
+// frame's length; +0x2D0 auto kick, +0x2D8 kicking off (no kick), +0x2DC the rolling friction, +0x2EC braking;
+// +0x314..+0x324 OverrideLimits' limits (time, max, max max, friction, gravity); +0x34C the velocity lock; +0x36C the
+// speed override's factor (0x0055E3B0); +0x4B4 the input (+0x40 down, +0x180 the push button held); +0x4CC the balance
+// trick (+0x18 its kind); +0x4D0 the state (+0x18 the physics state, +0x20 crouched); +0x4D4 the movable contact (+0x18
+// the ride, null when not riding).
+constexpr uint32_t kComponentList = 0xF0;
+constexpr uint32_t kComponentType = 0x4;
+constexpr uint32_t kComponentNext = 0x10;
+constexpr uint32_t kCorePhysicsType = 0x5BD63B29;
+uintptr_t component_of(uintptr_t object, uint32_t type)
+{
+    uintptr_t component = read<uintptr_t>(object + kComponentList);
+    for (int guard = 0; component != 0 && guard < 256; ++guard) {
+        if (read<uint32_t>(component + kComponentType) == type) {
+            return component;
+        }
+        component = read<uintptr_t>(component + kComponentNext);
+    }
+    return 0;
+}
+void trace_physics_line(uintptr_t skater)
+{
+    const uintptr_t core = component_of(skater, kCorePhysicsType);
+    if (core == 0) {
+        return;
+    }
+    g_traced_core = core;
+    const uintptr_t input = read<uintptr_t>(core + 0x4B4);
+    const uintptr_t balance = read<uintptr_t>(core + 0x4CC);
+    const uintptr_t state = read<uintptr_t>(core + 0x4D0);
+    const uintptr_t contact = read<uintptr_t>(core + 0x4D4);
+    char text[512];
+    std::snprintf(text, sizeof(text),
+                  " auto_kick=%u no_kick=%u crouched=%u state=%d rolling=%.3g down=%u box=%u braking=%u balance=%08x"
+                  " limits=%.4g,%.6g,%.6g,%.4g,%.4g override=%.4g lock=%u ride=%d dt=%.6g",
+                  read<uint8_t>(core + 0x2D0), read<uint8_t>(core + 0x2D8), read<uint8_t>(state + 0x20),
+                  read<int32_t>(state + 0x18), static_cast<double>(read<float>(core + 0x2DC)),
+                  read<uint8_t>(input + 0x40), read<uint8_t>(input + 0x180), read<uint8_t>(core + 0x2EC),
+                  balance != 0 ? read<uint32_t>(balance + 0x18) : 0U, static_cast<double>(read<float>(core + 0x314)),
+                  static_cast<double>(read<float>(core + 0x318)), static_cast<double>(read<float>(core + 0x31C)),
+                  static_cast<double>(read<float>(core + 0x320)), static_cast<double>(read<float>(core + 0x324)),
+                  static_cast<double>(read<float>(core + 0x36C)), read<uint8_t>(core + 0x34C),
+                  contact != 0 && read<uintptr_t>(contact + 0x18) != 0 ? 1 : 0,
+                  static_cast<double>(read<float>(core + 0x8C)));
+    // (round TWIN11) the ridden object (the ride tracker's first word: the object), its id and position
+    std::string ridden;
+    if (contact != 0) {
+        const uintptr_t tracker = read<uintptr_t>(contact + 0x18);
+        const uintptr_t object = tracker != 0 ? read<uintptr_t>(tracker) : 0;
+        if (object != 0) {
+            char line[96];
+            std::snprintf(line, sizeof(line), " ride_obj=%08x@", read<uint32_t>(object + kObjectId));
+            ridden = line;
+            char where[96];
+            std::snprintf(where, sizeof(where), "%.4f,%.4f,%.4f", static_cast<double>(read<float>(object + kObjectPosition)),
+                          static_cast<double>(read<float>(object + kObjectPosition + 4)),
+                          static_cast<double>(read<float>(object + kObjectPosition + 8)));
+            ridden += where;
+        }
+    }
+    trace_line(stamp('K') + text + ridden + g_wall_ahead);
+    g_wall_ahead.clear();
 }
 
 bool pad_decided(uint8_t* data)
@@ -1430,6 +1560,7 @@ bool pad_decided(uint8_t* data)
         line += text;
         g_draws = {};
         trace_line(line);
+        trace_physics_line(skater);
         // (round TWIN6) the score when it changed: `T <epoch> <frame> <total> <pot> <last landed>` (the host's too)
         static int last_epoch = -1;
         static std::array<int32_t, 3> last{};

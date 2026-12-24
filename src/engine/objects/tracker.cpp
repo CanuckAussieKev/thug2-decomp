@@ -23,6 +23,7 @@
 #include "engine/objects/signal.h"
 #include "engine/objects/smtptr.h"
 #include "engine/ui/screen_element_manager.h"
+#include "platform/run_log.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/entity_hub.h"
 #include "engine/objects/jump_log.h"
@@ -640,8 +641,14 @@ void EventWaitBoard::send_to_target(Signal& event)
             script::Script* script = script::look_up_spawned_script(event_target);
             if (!script) {
                 log_.echo_out(true, kLogSize);
+                // NOT ORIGINAL (round T3TUT3) - THUG2 passed the null on (receive_event read through it: a crash).
+                // An event for a target that is neither an object nor a spawned script is dropped, as THPS3's
+                // LaunchEvent dropped it: its menu's SelectElement (game.qb) deselects `contain1`, an element that
+                // isn't there - THPS3's RefreshGameMenu calls it at every level's start (GameFlow_Startup).
+                get_log("LaunchEvent: no object or spawned script 0x%08X - the event is dropped", event_target);
+                return;
             }
-            script::host().receive_event(script, &event); // (null when there's no such script - an original crash)
+            script::host().receive_event(script, &event);
         }
     }
 }

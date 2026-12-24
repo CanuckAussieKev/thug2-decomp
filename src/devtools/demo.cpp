@@ -1195,7 +1195,7 @@ std::string start_playback()
     lend_skater(run.demo);
     run.phase = Phase::kPlayArmed;
     std::string why;
-    if (!frontend::begin_level::read_in_load(run.demo.level_load, false, &why)) {
+    if (!frontend::begin_level::read_in_load(run.demo.level_load, 0U, &why)) {
         run.phase = Phase::kOff;
         get_log("demo: %s can't be played - %s", run.name.c_str(), why.c_str());
         return why;
@@ -2144,7 +2144,7 @@ std::string record_now(const std::string& name)
     run.name = clean_name(name);
     run.phase = Phase::kRecordArmed;
     std::string why;
-    if (!frontend::begin_level::read_in_load(skate()->level(), false, &why)) {
+    if (!frontend::begin_level::read_in_load(skate()->level(), 0U, &why)) {
         run.phase = Phase::kOff;
         return why;
     }

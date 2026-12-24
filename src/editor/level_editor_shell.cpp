@@ -1,7 +1,10 @@
 // NOT ORIGINAL - the level editor's own application: the editor mode's Start page, its levels, leaving and quitting
 // (level_editor_shell.h).
 
+#include "editor/level_editor_names.h"
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_shell.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <array>
@@ -20,12 +23,16 @@
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_checks.h"
 #include "editor/level_editor_actions.h"
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_content.h"
 #include "editor/level_editor_import.h"
 #include "editor/level_editor_internal.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_levels.h"
+#include "editor/level_editor_patterns.h"
+#include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_open.h"
 #include "editor/level_editor_play.h"
@@ -100,7 +107,7 @@ enum class After : uint8_t { kNone, kQuit, kOpen };
 // A level asked for.
 struct Wanted {
     uint32_t load = 0;
-    bool edited = false;
+    uint32_t copy = 0; // (its edited copy's key; 0: as shipped)
     std::string title;
 };
 
@@ -121,6 +128,7 @@ struct ShellState {
     std::string filter;
     std::string result; // (the automation channel's last answer)
     std::string loading_title; // (what the loading dialog was last told)
+    std::string save_failure; // (the unsaved prompt's Save that failed: why - shown in it, it stays up)
     Wanted wanted;      // (the level to open)
     std::unordered_map<std::string, Thumb> pictures;
     int settle_frames = 0;
@@ -190,13 +198,24 @@ const layout::CatalogLevel* find_level(uint32_t load)
     return nullptr;
 }
 
-std::string title_of(uint32_t load, bool edited)
+// A copy's key as the shell keeps it: 1 (a recent list from an older build: "the edited copy") is the level's first.
+uint32_t copy_of(const layout::CatalogLevel& level, uint32_t copy) { return copy == 1U ? level.scene : copy; }
+
+std::string title_of(uint32_t load, uint32_t copy)
 {
     const layout::CatalogLevel* level = find_level(load);
     if (level == nullptr) {
         return text::format("%08X", load);
     }
-    return edited && !level->edited_title.empty() ? level->edited_title : level->title;
+    if (copy != 0U) {
+        for (const layout::CatalogLevel::Copy& known : level->copies) {
+            if (known.key == copy_of(*level, copy)) {
+                return known.title;
+            }
+        }
+        return layout::edited_title(level->title.c_str(), "");
+    }
+    return level->title;
 }
 
 // The front end is far enough up for a level to load (as -level waits: the main menu's scripts, a second settled),
@@ -243,7 +262,7 @@ void start_load()
     std::string why;
     import::reload_if_pending(); // (an import finished while the last level was up: its levels known before this loads)
     state.loads_before = layout::level_loads();
-    if (!begin_level::read_in_load(state.wanted.load, state.wanted.edited, &why)) {
+    if (!begin_level::read_in_load(state.wanted.load, state.wanted.copy, &why)) {
         show_start("Couldn't open " + state.wanted.title + " - " + why);
         return;
     }
@@ -288,6 +307,11 @@ void carry_on(After after)
 void ask(After after)
 {
     ShellState& state = shell_state();
+    // (EDSAFE: an import running is waited for - level_editor_import.h)
+    if (import::busy()) {
+        import::say_busy(after == After::kQuit ? "Importing - cancel it to quit" : "Importing - cancel it to open a level");
+        return;
+    }
     if (!unsaved()) {
         carry_on(after);
         return;
@@ -301,9 +325,12 @@ void ask(After after)
     state.prompt = true;
 }
 
-void ask_open(uint32_t load, bool edited)
+void ask_open(uint32_t load, uint32_t copy)
 {
-    shell_state().wanted = {.load = load, .edited = edited, .title = title_of(load, edited)};
+    if (const layout::CatalogLevel* level = find_level(load); level != nullptr) {
+        copy = copy_of(*level, copy);
+    }
+    shell_state().wanted = {.load = load, .copy = copy, .title = title_of(load, copy)};
     ask(After::kOpen);
 }
 
@@ -358,11 +385,11 @@ std::string initials_of(const std::string& title)
 }
 
 // A level's card: its picture (or its name's initials) and its title. True when clicked.
-bool card(const layout::CatalogLevel& level, bool edited, float width, bool enabled)
+bool card(const layout::CatalogLevel& level, uint32_t copy, float width, bool enabled)
 {
     const float picture_height = width * kPictureAspect;
     const float height = picture_height + (ImGui::GetTextLineHeightWithSpacing() * 1.6F);
-    ImGui::PushID(static_cast<int>(level.load ^ (edited ? 1U : 0U)));
+    ImGui::PushID(static_cast<int>(level.load ^ copy));
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const bool clicked = ImGui::InvisibleButton("card", ImVec2(width, height)) && enabled;
     const bool hovered = ImGui::IsItemHovered() && enabled;
@@ -371,7 +398,14 @@ bool card(const layout::CatalogLevel& level, bool edited, float width, bool enab
     list->AddRectFilled(at, end, hovered ? kCardHoverColour : kCardColour, kCardRounding);
     const ImVec2 picture_end(at.x + width, at.y + picture_height);
     if (ImGui::IsRectVisible(at, end)) {
-        if (const ui_backend::Picture* picture = picture_for(level.picture)) {
+        // (round EDMAKE: a copy's own loading picture, when its level card names one)
+        std::string picture_name = level.picture;
+        for (const layout::CatalogLevel::Copy& known : level.copies) {
+            if (known.key == copy && !known.picture.empty()) {
+                picture_name = known.picture;
+            }
+        }
+        if (const ui_backend::Picture* picture = picture_for(picture_name)) {
             const ImVec2 top_uv(0.0F, picture->bottom_up ? 1.0F : 0.0F);
             const ImVec2 bottom_uv(1.0F, picture->bottom_up ? 0.0F : 1.0F);
             list->AddImageRounded(static_cast<ImTextureID>(picture->texture), at, picture_end, top_uv, bottom_uv,
@@ -383,7 +417,7 @@ bool card(const layout::CatalogLevel& level, bool edited, float width, bool enab
                           kPlaceholderText, letters.c_str());
         }
     }
-    const std::string& title = edited && !level.edited_title.empty() ? level.edited_title : level.title;
+    const std::string title = title_of(level.load, copy);
     const ImGuiStyle& style = ImGui::GetStyle();
     list->PushClipRect(at, end, true);
     list->AddText(ImVec2(at.x + style.FramePadding.x, picture_end.y + style.FramePadding.y),
@@ -392,6 +426,21 @@ bool card(const layout::CatalogLevel& level, bool edited, float width, bool enab
     list->AddRect(at, end, kCardEdgeColour, kCardRounding);
     if (hovered) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        // (round EDMAKE: a copy's level card - who made it, what it is)
+        for (const layout::CatalogLevel::Copy& known : level.copies) {
+            if (known.key == copy && (!known.author.empty() || !known.description.empty())) {
+                ImGui::BeginTooltip();
+                if (!known.author.empty()) {
+                    gui::text_disabled("by %s", known.author.c_str());
+                }
+                if (!known.description.empty()) {
+                    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 20.0F);
+                    ImGui::TextUnformatted(known.description.c_str());
+                    ImGui::PopTextWrapPos();
+                }
+                ImGui::EndTooltip();
+            }
+        }
     }
     ImGui::PopID();
     return clicked;
@@ -416,33 +465,51 @@ void level_grid(float scale, bool enabled)
     const std::vector<layout::CatalogLevel>& levels = catalog();
     // (the level clicked opened after the cards: opening it may make the list again)
     const layout::CatalogLevel* clicked = nullptr;
-    bool clicked_edited = false;
+    uint32_t clicked_copy = 0;
     for (const Section& section : sections) {
         int column = 0;
         bool header = false;
         for (const layout::CatalogLevel& level : levels) {
             const bool edited = section.index < 0;
-            if ((edited && !level.edited) || (!edited && level.section != section.index) ||
-                !matches(edited ? level.edited_title : level.title, state.filter)) {
+            if (!edited && level.section != section.index) {
                 continue;
             }
-            if (!header) {
-                header = true;
-                ImGui::Spacing();
-                ImGui::SeparatorText(section.name);
+            // (the edited copies' section: a card for each copy - round EDMAKE; a level's section: the level as shipped)
+            std::vector<uint32_t> keys;
+            if (edited) {
+                for (const layout::CatalogLevel::Copy& known : level.copies) {
+                    keys.push_back(known.key);
+                }
+            } else {
+                keys.push_back(0U);
             }
-            if (column > 0) {
-                ImGui::SameLine(0.0F, gap);
+            for (const uint32_t key : keys) {
+                if (!matches(title_of(level.load, key), state.filter)) {
+                    continue;
+                }
+                if (!header) {
+                    header = true;
+                    ImGui::Spacing();
+                    ImGui::SeparatorText(section.name);
+                }
+                if (column > 0) {
+                    ImGui::SameLine(0.0F, gap);
+                }
+                if (card(level, key, width, enabled)) {
+                    clicked = &level;
+                    clicked_copy = key;
+                }
+                // (round EDMAKE: an edited copy's menu - rename, duplicate, export, delete)
+                if (key != 0U && enabled && ImGui::BeginPopupContextItem(("copy_menu##" + std::to_string(key)).c_str())) {
+                    levels::card_menu(key, title_of(level.load, key));
+                    ImGui::EndPopup();
+                }
+                column = (column + 1) % columns;
             }
-            if (card(level, edited, width, enabled)) {
-                clicked = &level;
-                clicked_edited = edited;
-            }
-            column = (column + 1) % columns;
         }
     }
     if (clicked != nullptr) {
-        ask_open(clicked->load, clicked_edited);
+        ask_open(clicked->load, clicked_copy);
     }
     if (levels.empty()) {
         gui::text_disabled("%s", "No levels yet");
@@ -459,7 +526,7 @@ void filter_field(float width)
         ImGui::SetKeyboardFocusHere();
         state.browser_focus = false;
     }
-    if (ImGui::InputTextWithHint("##filter", "Filter levels", buffer.data(), buffer.size())) {
+    if (ImGui::InputTextWithHint("##filter", lang::tr("Filter levels"), buffer.data(), buffer.size())) {
         state.filter = buffer.substr(0, buffer.find('\0'));
     }
 }
@@ -476,10 +543,10 @@ void recent_list(bool enabled)
         if (find_level(level.load) == nullptr) {
             continue;
         }
-        const std::string label = title_of(level.load, level.edited) + "##recent" + std::to_string(level.load) +
-                                  (level.edited ? "e" : "");
+        const std::string label = title_of(level.load, level.copy) + "##recent" + std::to_string(level.load) + "_" +
+                                  std::to_string(level.copy);
         if (ImGui::Selectable(label.c_str(), false, enabled ? 0 : ImGuiSelectableFlags_Disabled)) {
-            ask_open(level.load, level.edited);
+            ask_open(level.load, level.copy);
         }
     }
 }
@@ -491,16 +558,16 @@ void menu_bar(bool ready)
     if (!ImGui::BeginMainMenuBar()) {
         return;
     }
-    if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Import Level...", nullptr, false, ready)) {
+    if (ImGui::BeginMenu(lang::tr("File"))) {
+        if (ImGui::MenuItem(lang::tr("Import Level..."), nullptr, false, ready)) {
             import::open_window({});
         }
-        if (ImGui::BeginMenu("Recent", ready)) {
+        if (ImGui::BeginMenu(lang::tr("Recent"), ready)) {
             recent_list(ready);
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Exit")) {
+        if (ImGui::MenuItem(lang::tr("Exit"))) {
             ask(After::kQuit);
         }
         ImGui::EndMenu();
@@ -523,7 +590,7 @@ void start_page(const ux3::Fonts& fonts)
                                    ImGuiWindowFlags_NoBringToFrontOnFocus;
     if (ImGui::Begin("##start_page", nullptr, flags)) {
         ImGui::PushFont(fonts.heading);
-        ImGui::TextUnformatted("THUG2 Editor");
+        ImGui::TextUnformatted(lang::tr("THUG2 Editor"));
         ImGui::PopFont();
         if (state.phase == Phase::kStarting) {
             gui::text_disabled("%s", "Starting...");
@@ -534,7 +601,7 @@ void start_page(const ux3::Fonts& fonts)
         }
         ImGui::Spacing();
         ImGui::BeginDisabled(!ready);
-        if (ImGui::Button("Import Level...")) {
+        if (ImGui::Button(lang::tr("Import Level..."))) {
             import::open_window({});
         }
         ImGui::EndDisabled();
@@ -742,16 +809,26 @@ void unsaved_prompt(const ux3::Fonts& fonts)
     const std::string level = layout::level_title();
     gui::text_wrapped("Save the changes to %s?", level.empty() ? "this level" : level.c_str());
     gui::text_disabled("%s", state.after == After::kQuit ? "The editor closes." : "Another level opens.");
+    if (!state.save_failure.empty()) {
+        ImGui::Spacing();
+        gui::text_wrapped("%s", state.save_failure.c_str());
+    }
     ImGui::Spacing();
     const ImVec2 button(kButtonWidth * fonts.scale, 0.0F);
     After answered = After::kNone;
     bool cancelled = false;
-    if (ImGui::Button("Save", button)) {
-        internal::save_layout();
-        answered = state.after;
+    if (ImGui::Button(lang::tr("Save"), button)) {
+        // (EDSAFE: only a save that worked goes on - a failed one keeps the question up with the reason)
+        std::string said;
+        if (internal::save_layout(&said)) {
+            answered = state.after;
+            state.save_failure.clear();
+        } else {
+            state.save_failure = said;
+        }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Don't Save", button)) {
+    if (ImGui::Button(lang::tr("Don't Save"), button)) {
         // (the changes thrown away: the autosave deleted and nothing unsaved left to write on the way out - it was
         // offered back on the next visit, as if the editor had crashed)
         std::string ignored;
@@ -760,12 +837,13 @@ void unsaved_prompt(const ux3::Fonts& fonts)
         answered = state.after;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", button) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (ImGui::Button(lang::tr("Cancel"), button) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         cancelled = true;
     }
     if (answered != After::kNone || cancelled) {
         ImGui::CloseCurrentPopup();
         state.after = After::kNone;
+        state.save_failure.clear();
     }
     ImGui::EndPopup();
     if (answered != After::kNone) {
@@ -856,7 +934,7 @@ void tick_frame(modules::FrontEnd* front_end)
         const bool paused = (front_end != nullptr) && front_end->is_paused();
         if (level_editor::live_now() || !paused) {
             if (state.phase_frames > kLeaveMostFrames) {
-                show_start("The editor didn't close - " + state.wanted.title + " not opened");
+                show_start("Couldn't leave this level, so " + state.wanted.title + " wasn't opened");
             }
             break;
         }
@@ -869,7 +947,7 @@ void tick_frame(modules::FrontEnd* front_end)
         if (level_editor::live_now()) {
             state.phase = Phase::kEditing;
             state.have_wanted = false;
-            ui::app::note_recent({.load = layout::loaded_level(), .edited = layout::editing_copy()});
+            ui::app::note_recent({.load = layout::loaded_level(), .copy = layout::editing_copy() ? layout::copy_key() : 0U});
             break;
         }
         if (state.own_open && !state.open_begun && layout::level_loads() != state.loads_before) {
@@ -892,13 +970,14 @@ void tick_frame(modules::FrontEnd* front_end)
             state.failed_frames = steps_over ? state.failed_frames + 1 : 0;
             const bool never_asked = !state.own_open && !state.open_begun && !up && game_ready(front_end) &&
                                      state.settle_frames > kFrontEndSettleFrames + kNeverLoadedFrames;
+            const std::string& why = open_in_level::failure();
             if (state.failed_frames > kGiveUpFrames) {
                 state.failed_frames = 0;
-                show_start("The level editor didn't open in " + title + " (the log says why)");
+                show_start(title + " didn't open in the editor" + (why.empty() ? std::string() : " - " + why));
             } else if (never_asked) {
-                show_start("Couldn't open " + title + " (the log says why)");
+                show_start("Couldn't open " + title + " - no level by that name");
             } else if (state.phase_frames > kOpenMostFrames) {
-                show_start("The level didn't open in time");
+                show_start(title + " took too long to load");
             }
         }
         break;
@@ -934,12 +1013,14 @@ bool draw_frame()
 
 void dialogs(const ux3::Fonts& fonts)
 {
+    levels::dialogs(fonts); // (Save As, Rename, Share - level_editor_levels.h: the editor's too, outside the editor mode)
     if (!on()) {
         return;
     }
     open_level_window(fonts);
     import::window(fonts);
     unsaved_prompt(fonts);
+    log_panel::draw(fonts); // (the Log window and the error dialogs - level_editor_log_panel.h)
 }
 
 void file_menu_top()
@@ -947,15 +1028,15 @@ void file_menu_top()
     if (!on()) {
         return;
     }
-    if (ImGui::MenuItem("Open Level...")) {
+    if (ImGui::MenuItem(lang::tr("Open Level..."))) {
         shell_state().browser_open = true;
         shell_state().browser_focus = true;
         shell_state().catalog_made = false;
     }
-    if (ImGui::MenuItem("Import Level...")) {
+    if (ImGui::MenuItem(lang::tr("Import Level..."))) {
         import::open_window({});
     }
-    if (ImGui::BeginMenu("Recent")) {
+    if (ImGui::BeginMenu(lang::tr("Recent"))) {
         recent_list(true);
         ImGui::EndMenu();
     }
@@ -968,14 +1049,14 @@ void file_menu_bottom()
         return;
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Exit")) {
+    if (ImGui::MenuItem(lang::tr("Exit"))) {
         ask(After::kQuit);
     }
 }
 
 void play_file_menu()
 {
-    if (ImGui::MenuItem("Exit")) {
+    if (ImGui::MenuItem(lang::tr("Exit"))) {
         ask(After::kQuit);
     }
 }
@@ -985,7 +1066,7 @@ void play_menu_top()
     if (!on()) {
         return;
     }
-    if (ImGui::MenuItem("Play")) {
+    if (ImGui::MenuItem(lang::tr("Play"))) {
         play_test::play_from_start();
     }
 }
@@ -1023,7 +1104,17 @@ void open_imported(const std::string& load)
         shell_state().phase == Phase::kLeaving) {
         return;
     }
-    ask_open(checksums::hash_from_text(load.c_str()), false);
+    ask_open(checksums::hash_from_text(load.c_str()), 0U);
+}
+
+void open_copy(uint32_t load, uint32_t copy)
+{
+    shell_state().catalog_made = false; // (a copy just made: on the Start page too)
+    if (!on() || shell_state().phase == Phase::kStarting || shell_state().phase == Phase::kOpening ||
+        shell_state().phase == Phase::kLeaving) {
+        return;
+    }
+    ask_open(load, copy);
 }
 
 namespace {
@@ -1048,11 +1139,7 @@ std::string preset_command(const std::string& which)
 std::string save_command()
 {
     std::string message;
-    const bool saved = layout::store_away(&message);
-    if (saved) {
-        internal::mark_saved();
-        internal::unsaved_changes().offer_pending_ = false;
-    }
+    const bool saved = internal::save_layout(&message);
     return saved ? "ok " + message : "error: " + message;
 }
 
@@ -1154,6 +1241,11 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = split_view::automation(words); // (the split view - level_editor_split.h)
     } else if (verb == "preset" && words.size() > 2) {
         *result = preset_command(words.at(2));
+    } else if (verb == "pattern") {
+        *result = patterns::automation(rest); // (round EDMAKE: array, radial, mirror - level_editor_patterns.h)
+    } else if (verb == "level") {
+        // (round EDMAKE: copies, Save As, rename, duplicate, delete, export, import - level_editor_levels.h)
+        *result = levels::automation(rest);
     } else if (verb == "prefab") {
         // (prefabs - level_editor_prefabs.h: list, create <name> [sectors= objects= nodes=], place <name> [x,y,z])
         *result = prefabs::automation(rest);
@@ -1175,6 +1267,12 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = action_command(words.at(2));
     } else if (verb == "state") {
         *result = state_command();
+    } else if (verb == "check") {
+        *result = checks::automation(rest); // (the Problems checker, a node selected - level_editor_checks.h)
+    } else if (verb == "set") {
+        *result = sets::automation(rest); // (EDSETS: sets and the goals that own them - level_editor_sets.h)
+    } else if (verb == "node") {
+        *result = names::automation(rest); // (EDSETS: a node renamed - level_editor_names.h)
     } else if (verb == "camera") {
         *result = camera_command(words);
     } else {
@@ -1199,12 +1297,30 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
     }
     ShellState& state = shell_state();
     *done = true;
+    if (words.size() > 1 && words.at(1) == "set" && !level_editor::live_now()) {
+        // (EDSETS: a set's members as the game has them now in a level that plays an edited copy - in the editor mode
+        // or a game's own; only reading verbs and `run` there - level_editor_sets.h)
+        *result = sets::automation(std::vector<std::string>(words.begin() + 1, words.end()));
+        return true;
+    }
     if (!on()) {
         *result = "refused: not the editor mode";
         return true;
     }
     const std::string verb = words.size() > 1 ? words.at(1) : std::string();
     state.result.clear();
+    if (verb == "dialog") {
+        // (round EDUI: the error dialog showing - level_editor_log_panel.h - and the Start page's message; `dialog ok`
+        // answers it as its OK)
+        if (words.size() > 2 && words.at(2) == "ok") {
+            log_panel::dismiss();
+        }
+        const std::string showing = log_panel::showing();
+        *result = "ok " + (showing.empty() ? std::string("none") : showing) + " (" + std::to_string(log_panel::waiting()) +
+                  " waiting); page: " + (state.message.empty() ? std::string("-") : state.message);
+        get_log("editor mode: dialog - %s", result->c_str());
+        return true;
+    }
     if (verb == "start") {
         state.waiting = Waiting::kStart;
     } else if (verb == "open" && words.size() > 2) {
@@ -1212,13 +1328,24 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         if (lowered(name.substr(0, begin_level::kLoadPrefixLength)) != "load_") {
             name = "Load_" + name;
         }
-        const bool edited = words.size() > 3 && words.at(3) == "edited";
-        if (state.phase == Phase::kStarting || state.phase == Phase::kOpening || state.phase == Phase::kLeaving) {
+        // ([edited]: the level's first copy; [copy <key, hex>]: that copy - round EDMAKE)
+        uint32_t copy = 0;
+        if (words.size() > 3 && words.at(3) == "edited") {
+            copy = 1U;
+        } else if (words.size() > 4 && words.at(3) == "copy") {
+            copy = static_cast<uint32_t>(std::strtoul(words.at(4).c_str(), nullptr, 16));
+        }
+        if (state.phase == Phase::kStarting || state.phase == Phase::kOpening || state.phase == Phase::kLeaving ||
+            import::busy()) {
             *result = "refused: busy";
             return true;
         }
         const uint32_t load = checksums::hash_from_text(name.c_str());
-        open_level({.load = load, .edited = edited, .title = find_level(load) != nullptr ? title_of(load, edited) : name});
+        const layout::CatalogLevel* known = find_level(load);
+        if (known != nullptr) {
+            copy = copy_of(*known, copy);
+        }
+        open_level({.load = load, .copy = copy, .title = known != nullptr ? title_of(load, copy) : name});
         state.waiting = Waiting::kEditor;
     } else if (verb == "import" && words.size() > 2) {
         // (the folder: the rest of the line - it may hold spaces)
@@ -1248,15 +1375,15 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         perform::ask_return();
         state.waiting = Waiting::kEditor;
     } else if (verb == "exit") {
-        if (unsaved()) {
-            *result = "refused: unsaved changes";
+        if (unsaved() || import::busy()) {
+            *result = import::busy() ? "refused: importing" : "refused: unsaved changes";
             return true;
         }
         *result = "ok";
         quit_now();
         return true;
     } else {
-        *result = "error: fe editor start | open <level> [edited] | play | playhere | stop | exit | import <folder> | "
+        *result = "error: fe editor start | dialog [ok] | open <level> [edited | copy <key>] | play | playhere | stop | exit | import <folder> | "
                   "importrun <level>... | prop <level> <piece> | drag ... | save | split <layout> | pick <view> <x> <y> | "
                   "actions [text] | action <id> | state | camera <x> <y> <z> <yaw> <pitch>";
         return true;

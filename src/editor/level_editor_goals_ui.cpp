@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <initializer_list>
 #include <string>
 #include <array>
 #include <vector>
 
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_goals.h"
 #include "editor/level_editor_hud.h"
 #include "imgui.h"
@@ -223,6 +225,7 @@ void goal_gap_fields(GoalEdit& edit)
     if (edited.type == KindTag::kGap) {
         ImGui::TextUnformatted("Gaps");
         std::vector<std::string> gaps = get_level_gaps();
+        const std::vector<std::string> level_gaps = gaps;
         for (const std::string& name : edited.gaps) {
             if (std::ranges::find(gaps, name) == gaps.end()) {
                 gaps.push_back(name); // (one the list hasn't now: shown so it can be taken off)
@@ -238,13 +241,20 @@ void goal_gap_fields(GoalEdit& edit)
         for (const std::string& name : gaps) {
             auto it = std::ranges::find(edited.gaps, name);
             bool on = it != edited.gaps.end();
-            if (ImGui::Checkbox(name.c_str(), &on)) {
-                if (on && edited.gaps.size() < kMaxGaps) {
-                    edited.gaps.push_back(name);
-                } else if (!on) {
-                    edited.gaps.erase(it);
+            // (a gap the level hasn't now - deleted or renamed: marked, to be taken off)
+            const bool gone = std::ranges::find(level_gaps, name) == level_gaps.end();
+            const std::string label = gone ? name + " (gone)##" + name : name;
+            if (ImGui::Checkbox(label.c_str(), &on)) {
+                if (on && edited.gaps.size() >= kMaxGaps) {
+                    hud::get_message("10 gaps at most"); // (nothing changed: no undo step)
+                } else {
+                    if (on) {
+                        edited.gaps.push_back(name);
+                    } else {
+                        edited.gaps.erase(it);
+                    }
+                    changed = done = true;
                 }
-                changed = done = true;
             }
         }
         ImGui::EndChild();
@@ -313,6 +323,7 @@ void current_settings(const Goal& goal, ImFont* mono)
     } else if (edit.done) {
         get_queue([] { end_drag(); });
     }
+    sets::goal_section(goal); // (EDSETS: the sets it brings in / takes away - level_editor_sets.h)
 }
 
 } // namespace
@@ -366,6 +377,24 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
             get_apply(changed, done);
         } else if (done) {
             get_queue([] { end_drag(); });
+        }
+    }
+    // (EDSETS) the point earlier / later among its kind - a race's checkpoints in another order
+    if (point >= 2) {
+        const std::string goal_id = goal.id;
+        for (const int delta : {-1, 1}) {
+            if (delta == 1) {
+                ImGui::SameLine();
+            }
+            if (ImGui::SmallButton(delta < 0 ? "Earlier##goalpoint" : "Later##goalpoint")) {
+                get_queue([goal_id, point, delta] {
+                    std::string message;
+                    if (move_point(goal_id, point, delta, &message)) {
+                        choose_one(goal_id, point + delta);
+                    }
+                    hud::get_message(message);
+                });
+            }
         }
     }
     // The goal's points: select one.

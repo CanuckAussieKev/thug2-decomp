@@ -2,6 +2,7 @@
 // See level_editor_rail_tools.h; Auto Rails is level_editor_auto_rails.cpp.
 
 #include "editor/level_editor_rail_tools.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
 #include <SDL3/SDL_scancode.h>
@@ -696,17 +697,17 @@ void edges_panel(float view_x, float view_y, float view_width, float scale)
                   tool.picked.size() == 1 ? "" : "s", static_cast<int>(runs.size()), runs.size() == 1 ? "" : "s");
         gui::text_disabled("Click: pick an edge. Shift+click: add.");
         gui::text_disabled("Click a picked edge to drop it.");
-        ImGui::Checkbox("Join nearby rail ends", &tool.join);
+        ImGui::Checkbox(lang::tr("Join nearby rail ends"), &tool.join);
         ImGui::Separator();
-        if (ImGui::Button("Create Rail")) {
+        if (ImGui::Button(lang::tr("Create Rail"))) {
             tool.queue.emplace_back([] { create_from_edges(); });
         }
         ImGui::SameLine();
-        if (ImGui::Button("Clear")) {
+        if (ImGui::Button(lang::tr("Clear"))) {
             tool.queue.emplace_back([] { tools().edges.picked.clear(); });
         }
         ImGui::SameLine();
-        if (ImGui::Button("Done")) {
+        if (ImGui::Button(lang::tr("Done"))) {
             tool.queue.emplace_back([] { set_edges_on(false); });
         }
     }
@@ -746,7 +747,7 @@ void prepare_all()
                                    {actions::Chord{.scancode = SDL_SCANCODE_J, .mods = actions::kCtrl}},
                                    [] { join_selected(); });
     tools().act_auto_ = add_action("auto_rails", "Auto Rails...",
-                                   "Experimental: find grindable edges and add rails along them", {},
+                                   "Find grindable edges and add rails along them", {},
                                    [] { auto_rails::set_open(!auto_rails::get_open()); });
     actions::set_checked(tools().act_auto_, [] { return auto_rails::get_open() ? 1 : 0; });
 }

@@ -2,6 +2,7 @@
 
 #include "platform/crt.h"
 #include "platform/code_address.h"
+#include "platform/utf8_text.h"
 #include "base/core/checked_index.h"
 #include "base/maths/fpu_precision.h"
 
@@ -13,6 +14,7 @@
 #include <array>
 #include <ctime>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -25,13 +27,15 @@ constexpr int kLowerCaseOffset = 0x20; // 'a' - 'A'
 
 void* library_function(Dll dll, const char* name)
 {
-    HMODULE module = GetModuleHandleA(dll.file);
+    // (UTF-8 - round EDUI: a plugin's full path in a game folder named outside the system's code page)
+    const std::wstring file = platform::wide(dll.file);
+    HMODULE module = GetModuleHandleW(file.c_str());
     if (!module) {
         // NOT ORIGINAL - the thread's x87 word kept: a DLL's start-up code can set its C runtime's default (the old Bink DLL's,
         // loaded at the first music stream: 53 bits over the device's 24 - base/maths/fpu_precision.h; FFmpeg's DLLs load
         // here too). The original imported its DLLs, loaded before anything ran.
         const unsigned int word = maths::fpu_word();
-        module = LoadLibraryA(dll.file);
+        module = LoadLibraryW(file.c_str());
         maths::restore_fpu_word(word);
     }
     return module ? code_address(GetProcAddress(module, name)) : nullptr;

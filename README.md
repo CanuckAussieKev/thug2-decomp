@@ -269,12 +269,13 @@ park editor or network games).
   recent levels and every installed level with its picture, edited copies included - and **File > Open Level** /
   **File > Recent** switch levels (asking about unsaved changes first); while a level loads a **Loading** box shows
   what is being read. **Play** plays from
-  the level's start, **Play from Here** (F5) from the camera, both in the Scene panel; F5 stops. In play the pause
+  the level's start, **Play from Here** (F5, or Ctrl+P - as bound in File > Preferences > Keymap) from the camera, both in the Scene panel; Esc,
+  the same key or **Play > Stop Playing** stops (paused in the pause menu, its LEVEL EDITOR does). In play the pause
   menu has no CHANGE LEVEL or QUIT (the data overlay from `make_menu_level.ts` leaves them out). Escape doesn't leave
   the editor; **File > Exit** or closing the window quits, asking about unsaved changes. The window is resizable, never
   full screen (the ini's resolution and full screen are for the game), and opens where it was left
   (`Game\thug2-decomp-editor-window.ini`, written as each move or resize ends). `-editor -edit <name>` opens that level straight away. Without the
-  plugin, `-editor` is logged and the game starts as usual.
+  plugin (or with one the game refuses - built for another version of it), `-editor` says why and closes.
 
 - **Other games' levels:** **File > Import Level...** (also on the Start page) imports levels from your own install
   of THPS2, THPS3, THPS4, THUG, THAW, Project 8 or Proving Ground: **Browse...** to the game's folder (the game is
@@ -288,15 +289,22 @@ park editor or network games).
   Export to Retail Install puts the imported levels into a THUG2 install of the original game; "Install the limits
   DLL" puts the DLL beside its THUG2.exe with them, for levels too big for the original game's limits.
 - **Learning it:** F1 lists every key; **Ctrl+Space** (or F3) searches every action; the status bar shows what the
-  mouse and keys do at that moment. Every key is rebindable (Preferences > Keys, saved in `[editor_keys]` of the ini).
-  The full list of controls and the editor's modules is at the top of `src/editor/level_editor.h`.
+  mouse and keys do at that moment. Every key is rebindable (File > Preferences > Keymap, saved in `[editor_keys]` of
+  the ini). The full list of controls and the editor's modules is at the top of `src/editor/level_editor.h`.
+- **Messages and errors:** short messages show on the status bar; **Window > Log** lists every line the game and the
+  editor log, searchable, with errors and warnings picked out (Copy puts them on the clipboard). A save, an import or a
+  layout that fails, and a level that doesn't open, show a dialog with the reason (**Show Log** opens the Log there).
+- **Language:** the editor's own text follows the game's language (`[features] language=` or the game's own). Its
+  English is `plugins\editor_text_en.txt` (made by `node tools/editor_text.ts --write`); a translation is a copy named
+  for the language - `editor_text_fr.txt`, `_de`, `_es`, `_it`, `_nl`, `_pt`, `_ja` - with each line's second cell
+  filled in. A text without a translation stays English.
 - **The window:** while the editor is open the game is the **Scene** panel, drawn at the panel's size, with the
   Outliner, the Inspector and the other windows docked around it - drag a tab to move, split, tab or float a panel;
   drag a panel out of the window and it becomes a window of its own on the desktop (on a second monitor, say; the
   Scene panel stays in the main window). **Window > Reset Layout** puts them back. The layout, the panels' own windows
   with it, is kept in `Game\thug2-decomp-editor.ini`. The editor always runs on Vulkan (`[Graphics] renderer=d3d9`
   is the game's alone). Play from here (F5)
-  plays in the Scene panel (**Play > Maximise on Play** gives it the whole window); F5 goes back to editing. With the
+  plays in the Scene panel (**Play > Maximise on Play** gives it the whole window); Esc or F5 goes back to editing. With the
   editor closed the game fills the window as ever.
 - **Edited copies:** edits never change a shipped level. Saving (Ctrl+S) writes the level's layout,
   `Game\thug2-decomp-layouts\<scene>.txt` (plain text, one record per line), and the level select then has a separate
@@ -310,7 +318,8 @@ park editor or network games).
   scenery is a slope to skate on, its rails turned with it; Z / X turn about up by the toolbar's rotation snap (1 to 90
   degrees), Shift+Z / Shift+X by one degree. While dragging, Ctrl snaps (or stops snapping when the toolbar's Snap is on), V holds a vertex
   snap and the angle so far shows by the pivot; Alt+R rotates without holding the mouse (X / Y / Z picks the axis, type
-  the degrees, Enter applies, Escape cancels); Alt+drag on a Move arrow moves a copy. Home frames the whole level; Edit >
+  the degrees, Enter applies, Escape cancels); Shift+drag on a Move arrow moves a copy (Alt
+  always means "this alone": a click takes one piece, Alt while moving leaves the carried objects, no rail join). Home frames the whole level; Edit >
   Revert to Original puts the selection back as the level has it (asked first).
 - **Baking a layout into a level's files:** `node tools/game/apply_layout.ts --level <name> [--dry-run]` writes a
   copy of the level's files with the layout built in, to `out\baked\<name>`; `--install --game <folder>` puts it in
@@ -361,7 +370,7 @@ The ini sits in the game folder. Every key is optional; the default applies when
 | `mouse_menus` | 1 | Mouse control of the menus (`debug_mouse=1` logs each click) |
 | `cursor_by_device` | 1 | A controller button hides the mouse cursor and a key, mouse movement or click shows it again (where there is one; the level editor keeps it); the controller doesn't rumble while you play with the keyboard, until a button on it is pressed |
 | `single_player_any_pad` | 1 | Outside split screen, every connected controller plays as player 1: the one a button was pressed on last (2-player games keep the controllers' seats) |
-| `editor_ui` / `debug_editor` | 1 / 0 | The level editor: `editor_ui=0` the old on-screen HUD instead of the Dear ImGui UI; `debug_editor=1` logs its picks and moves |
+| `debug_editor` | 0 | The level editor: 1 logs its picks and moves |
 | `start_level` / `edit_level` | (none) | Start straight in a level / the level editor in a level (as `-level` / `-edit`) |
 | `start_at` | (none) | With a start level: the skater put standing at `x,y,z[,heading]` once it's up (as `-at`) |
 | `screenshots` | 1 | The screenshot key (Print Screen, or F12 if Windows' Snipping Tool takes it): a PNG and a `.txt` of the game's state; `screenshot_dir=` changes the folder. The "Screenshot saved" notice is never in a later picture (it is taken down first); the `.txt` says whether photo mode was on and where its camera was |

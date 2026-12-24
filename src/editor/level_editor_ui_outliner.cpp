@@ -2,7 +2,9 @@
 // level_editor_ui.h.
 
 #include "base/core/enum_ops.h"
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_ui.h"
+#include "editor/level_editor_lang.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -357,12 +359,12 @@ void get_outliner(const ShapeMesh& model)
     if (const std::string asked = ux3::take_outliner_search(); !asked.empty()) {
         text::format_to(outliner_filter().outliner_search_, "%s", asked.c_str());
     }
-    ImGui::InputTextWithHint("##search", "Search\xE2\x80\xA6", outliner_filter().outliner_search_.data(), sizeof(outliner_filter().outliner_search_));
+    ImGui::InputTextWithHint("##search", lang::tr("Search\xE2\x80\xA6"), outliner_filter().outliner_search_.data(), sizeof(outliner_filter().outliner_search_));
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Filter by name. Prefixes: rail: spawn: object: group:<name> label: locked: hidden:");
     }
     // (only the rows the editor has changed - those with markers)
-    ImGui::Checkbox("Changed Only", &outliner_filter().changed_only_);
+    ImGui::Checkbox(lang::tr("Changed Only"), &outliner_filter().changed_only_);
     if (ImGui::IsItemHovered()) {
         std::string legend = "Show changed items only. Markers:";
         for (int bit = 0; bit < kMaxMarkers; ++bit) {
@@ -389,6 +391,7 @@ void get_outliner(const ShapeMesh& model)
         outliner_family(model, family_index, follow);
     }
     notes::outliner_section(imgui_setup().mono_, outliner_filter().outliner_search_.data()); // (UX5: note pins - level_editor_notes.h)
+    sets::outliner_section(imgui_setup().mono_); // (EDSETS - level_editor_sets.h)
     ImGui::EndChild();
     ImGui::End();
 }

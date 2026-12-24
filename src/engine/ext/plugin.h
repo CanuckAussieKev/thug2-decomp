@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "base/core/api.h"
 
@@ -81,6 +82,10 @@ inline constexpr const char* kPluginEntryName = "thug2_plugin_entry";
 void load_plugins();
 // The extension of the plugin loaded for `slot`, or none.
 Extension* plugin_at(const char* slot);
+// Why plugins\<file> (its name, "thug2-level-editor.dll") wasn't loaded, in a player's words ("it was built for
+// another version of the game"...): "" when it was loaded, or there was no such file. (EDSAFE: the editor mode says it
+// when its plugin is refused - app/extensions.cpp.)
+std::string refusal(const std::string& file);
 
 } // namespace ext
 

@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's skateability overlay (ours). See level_editor_skate_view.h.
 
 #include "editor/level_editor_skate_view.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <cmath>
@@ -455,7 +456,7 @@ void get_legend(float view_x, float view_y, float view_width, float view_height,
         ImGui::End();
         return;
     }
-    ImGui::TextUnformatted("Skateability");
+    ImGui::TextUnformatted(lang::tr("Skateability"));
     float box = ImGui::GetTextLineHeight();
     auto row = [&](uint32_t argb, const char* name, int count) {
         const ImVec2 at = ImGui::GetCursorScreenPos();

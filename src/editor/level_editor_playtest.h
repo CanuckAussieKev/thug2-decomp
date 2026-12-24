@@ -173,6 +173,11 @@ void tick_frame(modules::FrontEnd* front_end);
 // stopping (LevelEditor_Stop, first thing: a simulation stopped and the world put back).
 void on_editor_start();
 void on_editor_stop();
+// (EDSAFE B6) Play from Here / Play leaving the editor: the world noted as Simulate notes it (every object but the
+// skaters and cameras: where it is, how it moves), and put back as the editor starts again in the same level load -
+// what play knocked about is where the editor left it. One broken in play can't come back until the level loads again
+// (said once); its edit is saved from the editor's record (level_editor_objects.h keep_records).
+void note_play_start();
 // The editor's Update, after the keymap's begin_frame: its actions (Actions::kSimulate - F6, kTrailWindow - F7 by
 // default, rebindable) and the UI's requests done here.
 void tick(bool dragging);
@@ -202,6 +207,15 @@ enum class Ask : uint8_t { kNone, kToggleSimulate, kClear, kStoreAway, kReadIn, 
 void get_request(Ask ask);
 void delete_run(int number);
 void set_run_visible(int number, bool visible);
+// (round EDMAKE) A run played back in the Scene: a marker moving along its trail, as long as the run took (0: none -
+// stopped); the one played back now.
+void replay_run(int number);
+int replaying();
+// (round EDMAKE) Play from Here's stats: every skater's stats forced to 1..10 while playing from here (the game's
+// SetStatOverride), -1 as the skater has them; kept in the ini's [editor] play_stats=. Put on as play starts, taken
+// off as the editor comes back (level_editor_play.cpp).
+int& play_stats();
+void put_play_stats(bool playing);
 bool& show_trails();
 // For the UI: the current level's trails (null: none), its gaps as the checklist has them now, recording on.
 const LevelTrails* current_trails();

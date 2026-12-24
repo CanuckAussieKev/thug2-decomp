@@ -21,7 +21,9 @@
 #include "base/core/enum_ops.h"
 #include "editor/level_editor.h"
 #include "engine/render/coll_static.h"
+#include "editor/level_editor_goals.h"
 #include "editor/level_editor_hud.h"
+#include "editor/level_editor_modules.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_node_create.h"
 #include "editor/level_editor_nodes.h"
@@ -742,6 +744,7 @@ void set_spec(const std::string& name, const Spec& spec, bool undo)
     if (index < 0) {
         return;
     }
+    const std::size_t depth = edit::deepness();
     if (undo) {
         note_undo();
     }
@@ -749,6 +752,7 @@ void set_spec(const std::string& name, const Spec& spec, bool undo)
     stored_spec.name = core::at(editor_trigger_set().specs_, index).name;
     stored_spec.size = clamp_size(stored_spec.size);
     stored_spec.text = clean_text(stored_spec.text);
+    const Spec before = core::at(editor_trigger_set().specs_, index);
     // (a gap's name, score and flags are the same at both ends)
     if (stored_spec.kind == Kind::kGapStart || stored_spec.kind == Kind::kGapEnd) {
         for (Spec& other : editor_trigger_set().specs_) {
@@ -763,6 +767,13 @@ void set_spec(const std::string& name, const Spec& spec, bool undo)
         }
     }
     core::at(editor_trigger_set().specs_, index) = stored_spec;
+    // (EDSETS, the audit's B18) a gap's new name in the goals that name it - one undo step with the rename
+    if ((before.kind == Kind::kGapStart || before.kind == Kind::kGapEnd) &&
+        (stored_spec.kind == Kind::kGapStart || stored_spec.kind == Kind::kGapEnd) && !before.text.empty() &&
+        !stored_spec.text.empty() && before.text != stored_spec.text &&
+        goal_edit::rename_gap(before.text, stored_spec.text, undo) > 0 && undo) {
+        edit::fold_labelled(depth, "Rename Gap");
+    }
 }
 
 void begin_edit() { note_undo(); }
@@ -806,7 +817,7 @@ void make_editable(uint32_t sector)
         return;
     }
     if (trigger->script == 0U) {
-        hud::get_message("No TriggerScript to copy", hud::kShortMessageSeconds);
+        hud::get_message("No trigger script to copy", hud::kShortMessageSeconds);
         return;
     }
     if (!trigger->wall && !trigger->all_trigger_) {
@@ -835,9 +846,9 @@ void make_editable(uint32_t sector)
 void select_partner(const std::string& name)
 {
     const int index = spec_index(name);
-    const int other = partner(editor_trigger_set().specs_, index);
+    const int other = live_partner(editor_trigger_set().added_, index);
     if (other >= 0) {
-        trigger_edit().select_ = nodes::get_find(hash_of_name(core::at(editor_trigger_set().specs_, other).name));
+        trigger_edit().select_ = nodes::get_find(hash_of_name(core::at(editor_trigger_set().added_, other).spec.name));
     }
 }
 

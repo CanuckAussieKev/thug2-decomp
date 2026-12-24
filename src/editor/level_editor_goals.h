@@ -8,6 +8,7 @@
 #include <vector>
 #include <array>
 
+#include "editor/level_editor_set_rules.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_ui.h"
 #include "game/park_editing/goal_editor.h"
@@ -192,6 +193,8 @@ struct Goal {
     int combo_size_ = 2;              // 1..15
     int block_size_ = 3, to_win_ = kDefaultToWin; // Tricktris: 1..15, 1..1000
     std::vector<Point> points;        // min_points..max_points of them
+    // (EDSETS) the sets it owns - level_editor_sets.h: appear= / hidden= (|-separated set names), keep=1
+    set_rules::GoalSets owned;
 };
 bool get_same(const Goal& a, const Goal& b);
 // A new goal of `type` with Create-a-Goal's defaults (its menu's name, change_species's score - HighScore 15000, HighCombo
@@ -246,6 +249,12 @@ bool fabricate(KindTag type);
 bool get_edit(const std::string& id, const Goal& changed, bool done);
 // Removed with its points (one undo step).
 bool drop_out(const std::string& id);
+// (EDSETS, the audit's B18) A gap renamed (its trigger's name): the goals that name it name it so too - an undo step of
+// its own when `undo` (the trigger's rename folds it into its own). How many goals named it.
+int rename_gap(const std::string& from, const std::string& to, bool undo);
+// (EDSETS) A goal's point swapped with the one `delta` (-1 / +1) away of the same kind - a race's checkpoints put in
+// another order, a letter moved: one undo step. False and `message` why (the pro, the start, the first or last).
+bool move_point(const std::string& id, int point, int delta, std::string* message);
 // A race checkpoint added after the last / the last removed (one undo step).
 bool add_checkpoint(const std::string& id);
 bool remove_checkpoint(const std::string& id);
@@ -286,5 +295,7 @@ bool point_of_node(uint32_t node, std::string* id, int* point);
 void choose_one(const std::string& id, int point);
 bool in_play();
 std::vector<std::string> get_level_gaps();
+// A gap goal's gaps the level's gap list hasn't now (deleted or renamed since they were picked; none outside a level).
+std::vector<std::string> gaps_gone(const Goal& goal);
 
 } // namespace frontend::level_editor::goal_edit

@@ -2,8 +2,11 @@
 
 #include "engine/file/disk.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -104,6 +107,80 @@ Written write_text(const std::string& path, std::string_view text)
     result.written = disk().stream_write(stream.get(), text.data(), 1, text.size()) == text.size();
     result.closed = stream.reset() == 0;
     return result;
+}
+
+namespace {
+
+// The last part of a path (for the messages).
+std::string file_part(const std::string& path)
+{
+    const size_t slash = path.find_last_of("\\/");
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+void say(std::string* why, const std::string& text)
+{
+    if (why != nullptr) {
+        *why = text;
+    }
+}
+
+// `text` into `temporary` (made or emptied), flushed and closed, then read back: whether it holds exactly `text`.
+bool write_and_check(const std::string& temporary, std::string_view text)
+{
+    {
+        OwnedFile file(disk().open(temporary.c_str(), {.access = Access::kWrite,
+                                                       .sharing = Sharing::kNone,
+                                                       .disposition = Disposition::kCreateAlways,
+                                                       .hint = Hint::kNormal}));
+        if (!file) {
+            return false;
+        }
+        size_t done = 0;
+        while (done < text.size()) {
+            constexpr size_t kMostPiece = size_t{1} << 30U; // (one write's count is 32-bit)
+            const auto piece = static_cast<uint32_t>(std::min(text.size() - done, kMostPiece));
+            uint32_t written = 0;
+            if (!disk().write(file.get(), std::next(text.data(), static_cast<std::ptrdiff_t>(done)), piece, &written) ||
+                written != piece) {
+                return false;
+            }
+            done += piece;
+        }
+        if (!disk().flush(file.get())) {
+            return false;
+        }
+    }
+    std::string back;
+    return read_text(temporary, &back) && back == text;
+}
+
+} // namespace
+
+std::string previous_of(const std::string& path) { return path + ".bak"; }
+
+bool write_whole(const std::string& path, std::string_view text, WholeWrite how, std::string* why)
+{
+    const std::string temporary = path + ".tmp";
+    if (!write_and_check(temporary, text)) {
+        disk().remove(temporary.c_str());
+        say(why, "Couldn't write " + file_part(path));
+        return false;
+    }
+    if (how.keep_previous && disk().kind(path.c_str()) == PathKind::kFile) {
+        std::string previous;
+        if (!read_text(path, &previous) || !write_whole(previous_of(path), previous, {}, nullptr)) {
+            disk().remove(temporary.c_str());
+            say(why, "Couldn't keep the last " + file_part(path));
+            return false;
+        }
+    }
+    if (!disk().replace(temporary.c_str(), path.c_str(), true)) {
+        disk().remove(temporary.c_str());
+        say(why, "Couldn't replace " + file_part(path));
+        return false;
+    }
+    return true;
 }
 
 } // namespace fs

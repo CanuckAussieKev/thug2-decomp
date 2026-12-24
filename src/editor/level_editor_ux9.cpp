@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's UX9 tools: the glue and the Ground tool's form (ours). See level_editor_ux9.h.
 
 #include "editor/level_editor_ux9.h"
+#include "editor/level_editor_lang.h"
 
 #include <SDL3/SDL_scancode.h>
 
@@ -204,7 +205,7 @@ void ramp_combos(ground::Spec& draft)
 // Use Selected Material: the selected scenery piece's material, if it can give it.
 void material_button()
 {
-    if (ImGui::Button("Use Selected Material")) {
+    if (ImGui::Button(lang::tr("Use Selected Material"))) {
         goal_form().queue_.emplace_back([] {
             const std::vector<uint32_t>& selection = scenery::get_selection();
             std::string why;
@@ -246,9 +247,9 @@ void ground_form(float view_x, float view_y, float view_width, float scale)
     }
     ground::Spec& draft = goal_form().draft_;
     int mode = draft.lower ? 1 : 0;
-    ImGui::RadioButton("Raise", &mode, 0);
+    ImGui::RadioButton(lang::tr("Raise"), &mode, 0);
     ImGui::SameLine();
-    ImGui::RadioButton("Lower", &mode, 1);
+    ImGui::RadioButton(lang::tr("Lower"), &mode, 1);
     draft.lower = mode == 1;
     ImGui::DragFloat(draft.lower ? "Depth" : "Height", &draft.height, 1.0F, ground::kMinHeight, ground::kCeilingY,
                      "%.0f");
@@ -281,7 +282,7 @@ void ground_form(float view_x, float view_y, float view_width, float scale)
     }
     if (goal_form().editing_) {
         ImGui::SameLine();
-        if (ImGui::Button("Remove")) {
+        if (ImGui::Button(lang::tr("Remove"))) {
             goal_form().queue_.emplace_back([] {
                 ground::drop_out(goal_form().draft_.name);
                 show_message("Removed ground piece " + goal_form().draft_.name);
@@ -290,15 +291,15 @@ void ground_form(float view_x, float view_y, float view_width, float scale)
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("New Rectangle")) {
+    if (ImGui::Button(lang::tr("New Rectangle"))) {
         goal_form().queue_.emplace_back([] { change_stage(Stage::kFirst); });
     }
     ImGui::SameLine();
-    if (ImGui::Button("Close")) {
+    if (ImGui::Button(lang::tr("Close"))) {
         goal_form().queue_.emplace_back([] { change_stage(Stage::kDisengaged); });
     }
     // (the pieces of this level)
-    if (!ground::get_all().empty() && ImGui::CollapsingHeader("Pieces in this level")) {
+    if (!ground::get_all().empty() && ImGui::CollapsingHeader(lang::tr("Pieces in this level"))) {
         for (const ground::Spec& spec : ground::get_all()) {
             std::array<char, kPieceRowSize> row{};
             text::format_to(row, "%s  %s %.0f x %.0f, %.0f", spec.name.c_str(), spec.lower ? "pit" : "platform",

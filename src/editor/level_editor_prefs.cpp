@@ -2,6 +2,7 @@
 // API here (the renderer-independence rules: engine/ui/ui_backend.h).
 
 #include "editor/level_editor_prefs.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <array>
@@ -70,6 +71,7 @@ Values get_clamped(Values v)
     v.accent = std::clamp(v.accent, 0, kAccentCount - 1);
     v.gizmos_behind_ = std::clamp(v.gizmos_behind_, 0, kGizmosBehindMax);
     v.rail_range_ = std::clamp(v.rail_range_, kRailRangeMin, kRailRangeMax);
+    v.undo_depth_ = rules::undo_depth(v.undo_depth_);
     return v;
 }
 
@@ -131,6 +133,7 @@ constexpr auto kIntKeys = std::to_array<Key>({
     {.name = "accent", .field = &Values::accent},
     {.name = "gizmos_behind", .field = &Values::gizmos_behind_},
     {.name = "rail_range", .field = &Values::rail_range_},
+    {.name = "undo_depth", .field = &Values::undo_depth_},
 });
 struct BitMark {
     const char* name;
@@ -288,6 +291,7 @@ void pane(float scale, PaneFonts fonts)
     slider("Grid Size", &v.snap_move_, 1, kSnapMoveMax, {.format = "%d units", .tip = nullptr});
     slider("Rotation Snap", &v.snap_turn_, 1, kSnapTurnMax, {.format = "%d degrees", .tip = nullptr});
     slider("Autosave Interval", &v.autosave_seconds_, kAutosaveMin, kAutosaveMax, {.format = "%d s", .tip = nullptr});
+    slider("Undo Steps", &v.undo_depth_, rules::kLeastUndoDepth, rules::kMostUndoDepth, {.format = "%d", .tip = nullptr});
     check("Sound in Play", &v.play_sound_, "Music and sound effects while playing (the editor itself is always silent)");
     section("Gizmos");
     ImGui::SetNextItemWidth(kSliderWidth * scale);
@@ -299,7 +303,7 @@ void pane(float scale, PaneFonts fonts)
            {.format = "%d units", .tip = "Rails, ladders and paths fade out toward this distance"});
     section("Look");
     bool auto_scale = v.ui_scale_pct_ == 0;
-    if (ImGui::Checkbox("Automatic UI Scale", &auto_scale)) {
+    if (ImGui::Checkbox(lang::tr("Automatic UI Scale"), &auto_scale)) {
         v.ui_scale_pct_ = auto_scale ? 0 : kAutoScaleDefaultPercent;
         changed = true;
     }
@@ -307,7 +311,7 @@ void pane(float scale, PaneFonts fonts)
     if (!auto_scale) {
         slider("UI Scale", &v.ui_scale_pct_, kUiScaleMin, kUiScaleMax, {.format = "%d%%", .tip = nullptr});
     }
-    ImGui::TextUnformatted("Accent");
+    ImGui::TextUnformatted(lang::tr("Accent"));
     for (int i = 0; i < kAccentCount; ++i) {
         std::array<float, 3> rgb{};
         get_accent_rgb(i, rgb);
@@ -327,7 +331,7 @@ void pane(float scale, PaneFonts fonts)
     ux8::prefs_section(); // (UX8: controller mode - level_editor_ux8.h)
     // The keymap (level_editor_actions.h - UX3's Keys section, [editor_keys] in the ini).
     ImGui::Spacing();
-    if (ImGui::CollapsingHeader("Keys###prefskeys")) {
+    if (ImGui::CollapsingHeader(lang::tr("Keys###prefskeys"))) {
         ImGui::BeginChild("##prefskeys", ImVec2(0.0F, kKeysListHeight * scale), ImGuiChildFlags_Borders);
         ux3::keys_section();
         ImGui::EndChild();
@@ -341,18 +345,18 @@ void pane(float scale, PaneFonts fonts)
     if (small) {
         ImGui::PopFont();
     }
-    if (ImGui::Button("Defaults")) {
+    if (ImGui::Button(lang::tr("Defaults"))) {
         Values values;
         values.tips_seen_ = v.tips_seen_;
         v = values;
         changed = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Show tips")) {
+    if (ImGui::Button(lang::tr("Show tips"))) {
         show_tips();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Close")) {
+    if (ImGui::Button(lang::tr("Close"))) {
         level_editor_prefs_state().open_ = false;
     }
     if (changed || active) {
@@ -392,7 +396,7 @@ void tips_window(float scale, ImFont* heading, ImFont* mono)
     if (heading) {
         ImGui::PushFont(heading);
     }
-    ImGui::TextUnformatted("Essential Keys");
+    ImGui::TextUnformatted(lang::tr("Essential Keys"));
     if (heading) {
         ImGui::PopFont();
     }
@@ -423,7 +427,7 @@ void tips_window(float scale, ImFont* heading, ImFont* mono)
         ImGui::EndTable();
     }
     ImGui::Spacing();
-    const bool dismiss = ImGui::Button("Got it");
+    const bool dismiss = ImGui::Button(lang::tr("Got it"));
     ImGui::SameLine();
     gui::text_disabled("(Help > Show Tips shows this again)");
     ImGui::End();

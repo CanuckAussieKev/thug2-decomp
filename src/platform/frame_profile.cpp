@@ -1,6 +1,7 @@
 // NOT ORIGINAL - where a frame's time goes: see frame_profile.h.
 #include "platform/platform_config.h"
 #include "platform/frame_profile.h"
+#include "platform/utf8_text.h"
 
 #include <excpt.h>
 #include <windows.h>
@@ -13,6 +14,7 @@
 #include <cstring>
 #include <condition_variable>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <ios>
 #include <map>
@@ -118,7 +120,7 @@ LineWriter& line_writer()
 
 void run_line_writer(const std::string& path)
 {
-    std::ofstream file(path, std::ios::out | std::ios::trunc);
+    std::ofstream file(std::filesystem::path(platform::wide(path)), std::ios::out | std::ios::trunc);
     LineWriter& writer = line_writer();
     for (;;) {
         std::string chunk;
@@ -355,7 +357,8 @@ std::pair<std::string, uint64_t> module_of(Sampler& sampler, uint64_t address)
 
 void dump(Sampler& sampler)
 {
-    std::ofstream file(game_folder_path("thug2-decomp-samples.txt"), std::ios::out | std::ios::trunc);
+    std::ofstream file(std::filesystem::path(platform::wide(game_folder_path("thug2-decomp-samples.txt"))),
+                       std::ios::out | std::ios::trunc);
     if (!file) {
         return;
     }

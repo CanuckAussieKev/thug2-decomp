@@ -1177,7 +1177,6 @@ std::vector<Decl> declarations()
         feature("mute_unfocused", K::kSwitch, "1").live(O::kAudio),
         feature("cursor_by_device", K::kSwitch, "1").live(O::kInput),
         feature("single_player_any_pad", K::kSwitch, "1").live(O::kInput),
-        feature("editor_ui", K::kSwitch, "1").live(O::kSelf),
         feature("debug_editor", K::kSwitch, "0").live(O::kSelf),
         feature("start_level", K::kText, "").restart(t::kRestartStartUp),
         feature("edit_level", K::kText, "").restart(t::kRestartStartUp),

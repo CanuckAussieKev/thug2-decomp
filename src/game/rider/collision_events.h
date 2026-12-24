@@ -90,6 +90,11 @@ void end_frame(SkaterPhysicsModule* component);
 // between which two the velocity turned round (flipped=<before>><after>).
 void checkpoint(SkaterPhysicsModule* component, const char* label);
 
+// (round TWIN9) The newest frame's checkpoints as "label:<speed>" pairs, space-joined - the speed the horizontal
+// length (x, z) of the velocity there, as the speed cap measures it; empty when the switch is off or no mark is kept.
+// The twin's K line carries it (devtools/twin.cpp) to find which step of a frame changed (or kept) the speed.
+std::string frame_marks_text();
+
 // --- the decisions (pure) ----------------
 
 // A frame as the detector sees it.

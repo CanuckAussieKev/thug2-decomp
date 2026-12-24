@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's full Inspector: every field of a node, typed (ours). See level_editor_fields.h.
 
 #include "editor/level_editor_fields.h"
+#include "editor/level_editor_names.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -1121,8 +1122,9 @@ std::vector<Row> rows_of(const nodes::Elem& node)
             row.edited = !same_own(now, touched->origin, touched->flag);
         }
         row.editable = true;
-        if (node.added) {
-            row.why = "Set by the node type";
+        const char* added_why = nullptr;
+        if (node.added && names::added_field(node.name, key, &added_why) == names::AddedField::kRefused) {
+            row.why = added_why; // (F5: an added node's fields are edited as any node's - level_editor_names.h)
         } else if (row.when == When::kReadOnly || row.when == When::kElsewhere) {
             row.why = row.note;
         } else if (row.value.kind == Kind::kOther) {
@@ -1188,8 +1190,9 @@ bool assign_value(uint32_t name, uint32_t key, const Value& value, bool removed,
         *error = "No such node in this level";
         return false;
     }
-    if (node_create::is_added(name)) {
-        *error = "Set by the node type";
+    const char* added_why = nullptr;
+    if (node_create::is_added(name) && names::added_field(name, key, &added_why) != names::AddedField::kField) {
+        *error = added_why ? added_why : "Set in the node's record"; // (F5 - level_editor_names.h)
         return false;
     }
     const nodes::Elem* layer = layer_node(name);

@@ -549,12 +549,10 @@ std::vector<LinkRecord> get_capture(const std::vector<uint32_t>& clones)
             return objects::find_object(id) != nullptr;
         }
         if (scenery::is_clone(id)) {
-            auto it = std::ranges::find(clones, id);
-            if (it == clones.end()) {
-                return false; // (a hidden copy isn't written)
-            }
-            ref->clone = static_cast<int>(it - clones.begin());
-            return true;
+            // (by its checksum, which its clone record keeps from load to load - EDSAFE B9; `c<n>`, a record's place,
+            // only read from older layouts: a reverted record moved every later one)
+            ref->id = id;
+            return std::ranges::find(clones, id) != clones.end(); // (a hidden copy isn't written)
         }
         ref->id = id;
         return !scenery::get_hidden(id);

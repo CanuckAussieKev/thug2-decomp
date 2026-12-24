@@ -80,7 +80,7 @@ void set_selection(const SelectionIds& ids)
     if (!objects.empty()) {
         select_objects(objects);
     } else if (!ids.sectors.empty()) {
-        scenery::set_selection(ids.sectors);
+        select_scenery(ids.sectors);
     } else if (ids.node != 0U) {
         const int index = nodes::get_find(ids.node);
         if (index >= 0) {
@@ -206,7 +206,7 @@ bool set_selection_transform(const TransformValues& transform)
     if (!have_selection() || change_under_way()) {
         return false;
     }
-    if (organize::selection_locked(true)) {
+    if (refuse_locked()) {
         return false;
     }
     push_undo(get_snapshot(), "Paste transform");
@@ -342,10 +342,7 @@ void choose_one(const Selected& selected)
         break;
     }
     case Kind::kScenery:
-        picked_set().objects_.clear();
-        picked_set().node_selected_ = false;
-        view::clear_wall();
-        scenery::set_selection(selected.ids);
+        select_scenery(selected.ids);
         break;
     case Kind::kElem: {
         const int index = selected.ids.empty() ? -1 : nodes::get_find(selected.ids.front());
@@ -366,6 +363,8 @@ void choose_one(const Selected& selected)
     }
 }
 
+bool refuses_change() { return refuse_locked(); }
+
 V3 get_pos() { return selection_pos(); }
 float current_base() { return get_selection_base(); }
 V3 current_centre() { return selection_centre(); }
@@ -383,6 +382,28 @@ void place_at(V3 pos) { place_selection(pos); }
 void turn_by(float radians)
 {
     turn_selection_by(radians * kDegreesPerHalfTurn / maths::kPi);
+}
+
+void turn_about(V3 axis, float radians)
+{
+    constexpr float kUpright = 0.999999F; // (an axis this near up: a heading turn)
+    if (axis.y >= kUpright || refuse_locked()) {
+        turn_by(radians);
+        return;
+    }
+    const std::vector<objects::GameEntity*> objects = selected_objects();
+    if (!objects.empty()) {
+        turn_objects_about_axis(objects, axis, radians, selection_centre());
+        return;
+    }
+    if (picked_node_index() < 0 && wall_only() == 0U && scenery::has_selection()) {
+        if (scenery::turn_about_axis(axis, radians)) {
+            follow_scenery();
+            scenery::finalise();
+        }
+        return;
+    }
+    turn_by(radians); // (nodes, walls: their heading)
 }
 
 bool scale_by(V3 factor, bool uniform) { return scale_selection_by(factor, uniform); }
@@ -488,6 +509,19 @@ bool cursor_point_at(float back_x, float back_y, V3* point)
     }
     const TickCycle frame = fly_camera().frame();
     *point = level_editor::cursor_point(ray_direction(frame, drawn_view().lens_, nx, ny), true, frame);
+    return true;
+}
+
+bool ray_at(float back_x, float back_y, Ray* ray)
+{
+    float nx = 0.0F;
+    float ny = 0.0F;
+    if (!editor_session().active_ || !drawn_view().have_view_ ||
+        !pixel_to_ndc(drawn_view().viewport_, back_x, back_y, &nx, &ny)) {
+        return false;
+    }
+    const TickCycle frame = fly_camera().frame();
+    *ray = {.origin = fly_camera().pos_, .dir = make_unit(ray_direction(frame, drawn_view().lens_, nx, ny))};
     return true;
 }
 

@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's level properties (ours). See level_editor_level_props.h.
 
 #include "editor/level_editor_level_props.h"
+#include "editor/level_editor_rules.h"
 
 #include <algorithm>
 #include <cctype>
@@ -74,7 +75,7 @@ const char* tod_name(int tod) { return tod >= 0 && tod < kStates ? core::at(kTim
 bool tod_from_name(const std::string& name, int* tod)
 {
     for (int i = 0; i < kStates; ++i) {
-        if (_stricmp(name.c_str(), core::at(kTimeOfDayLabels, i)) == 0) {
+        if (rules::same_name(name, core::at(kTimeOfDayLabels, i))) {
             *tod = i;
             return true;
         }
@@ -88,8 +89,9 @@ bool get_same(const Props& a, const Props& b)
            a.has_ambient_ == b.has_ambient_ &&
            (!a.has_ambient_ || std::memcmp(a.ambient.data(), b.ambient.data(), sizeof(a.ambient)) == 0) && a.has_fog_ == b.has_fog_ &&
            (!a.has_fog_ || std::memcmp(a.fog.data(), b.fog.data(), sizeof(a.fog)) == 0) &&
-           _stricmp(a.sky.c_str(), b.sky.c_str()) == 0 && a.fall_depth == b.fall_depth && a.has_sun_ == b.has_sun_ &&
-           (!a.has_sun_ || a.sun == b.sun);
+           rules::same_name(a.sky, b.sky) && a.fall_depth == b.fall_depth && a.has_sun_ == b.has_sun_ &&
+           (!a.has_sun_ || a.sun == b.sun) && a.author == b.author && a.description == b.description &&
+           rules::same_name(a.loading, b.loading) && rules::same_name(a.music, b.music);
 }
 
 bool vacant(const Props& props) { return get_same(props, Props{}); }
@@ -107,6 +109,15 @@ bool valid_sky(const std::string& sky)
         lower += static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
     }
     return lower.find("_sky") != std::string::npos;
+}
+
+bool valid_asset(const std::string& name)
+{
+    constexpr std::size_t kMostAsset = 96;
+    return !name.empty() && name.size() <= kMostAsset && std::ranges::all_of(name, [](char character) {
+        return (std::isalnum(static_cast<unsigned char>(character)) != 0) || character == '_' || character == '-' ||
+               character == '.' || character == '\\' || character == '/';
+    });
 }
 
 int get_channel(int value) { return std::clamp(value, 0, kColourChannelMax); }
@@ -153,6 +164,19 @@ std::string write_record(const Props& props)
         text::format_to(text, " sun=%d,%d,%d,%d", core::at(props.sun, 0), core::at(props.sun, 1), core::at(props.sun, 2),
                         core::at(props.sun, 3));
         line += text.data();
+    }
+    // (round EDMAKE - the level card)
+    if (!props.author.empty()) {
+        line += " author=" + fields::escape(props.author);
+    }
+    if (!props.description.empty()) {
+        line += " desc=" + fields::escape(props.description);
+    }
+    if (!props.loading.empty()) {
+        line += " loading=" + fields::escape(props.loading);
+    }
+    if (!props.music.empty()) {
+        line += " music=" + fields::escape(props.music);
     }
     return line + "\n";
 }
@@ -213,6 +237,22 @@ bool read_record(std::istringstream& in, Props* props)
                 return false;
             }
             parsed.has_sun_ = true;
+        } else if (key == "author") {
+            if (!fields::unescape(value, &parsed.author) || parsed.author.size() > kMaxAuthorLength) {
+                return false;
+            }
+        } else if (key == "desc") {
+            if (!fields::unescape(value, &parsed.description) || parsed.description.size() > kMaxDescriptionLength) {
+                return false;
+            }
+        } else if (key == "loading") {
+            if (!fields::unescape(value, &parsed.loading) || !valid_asset(parsed.loading)) {
+                return false;
+            }
+        } else if (key == "music") {
+            if (!fields::unescape(value, &parsed.music) || !valid_asset(parsed.music)) {
+                return false;
+            }
         } // (another key: a later version's - skipped)
     }
     *props = parsed;
@@ -254,6 +294,19 @@ std::vector<std::pair<const char*, fields::Value>> structure_values(const Props&
         v.kind = fields::Kind::kChars;
         v.text = props.sky;
         out.emplace_back("sky", v);
+    }
+    // (round EDMAKE - the level card: load_level's own keys, another level's picture and sound)
+    if (valid_asset(props.loading)) {
+        fields::Value v;
+        v.kind = fields::Kind::kChars;
+        v.text = props.loading;
+        out.emplace_back("loading_screen", v);
+    }
+    if (valid_asset(props.music)) {
+        fields::Value v;
+        v.kind = fields::Kind::kChars;
+        v.text = props.music;
+        out.emplace_back("ambient_track", v);
     }
     // (level flags: load_level's own keys - the stock levels write them as floats)
     if (props.fall_depth >= 0) {
@@ -554,15 +607,61 @@ const std::vector<std::string>& skies()
         }
         bool there = false;
         for (const std::string& known_sky : level_editor_level_props_state().skies_) {
-            there = there || _stricmp(known_sky.c_str(), sky) == 0;
+            there = there || rules::same_name(known_sky, sky);
         }
         if (!there) {
             level_editor_level_props_state().skies_.emplace_back(sky);
         }
     }
     std::ranges::sort(level_editor_level_props_state().skies_,
-                      [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+                      [](const std::string& a, const std::string& b) { return rules::compare_names(a, b) < 0; });
     return level_editor_level_props_state().skies_;
+}
+
+namespace {
+
+// Every level structure's text under `key` (a structure that names its load script), each once (case aside), sorted -
+// that `accept` takes.
+std::vector<std::string> level_texts(const char* key_name, bool (*accept)(const std::string&))
+{
+    static const uint32_t kLoadScript = checksums::hash_from_text("load_script");
+    const uint32_t key = checksums::hash_from_text(key_name);
+    std::vector<std::string> found;
+    for (script::SymbolTableEntry* entry = script::get_next_symbol(nullptr); entry;
+         entry = script::get_next_symbol(entry)) {
+        const char* text = nullptr;
+        uint32_t load = 0;
+        if (entry->type() != script::QbValueKind::kStruct || (entry->value().structure() == nullptr) ||
+            !entry->value().structure()->read_hash_value(kLoadScript, &load, 0) ||
+            !entry->value().structure()->fetch_text(key, &text, 0) || (text == nullptr) || !accept(text)) {
+            continue;
+        }
+        if (std::ranges::none_of(found, [&](const std::string& known) { return rules::same_name(known, text); })) {
+            found.emplace_back(text);
+        }
+    }
+    std::ranges::sort(found, [](const std::string& a, const std::string& b) { return rules::compare_names(a, b) < 0; });
+    return found;
+}
+
+} // namespace
+
+const std::vector<std::string>& loading_pictures()
+{
+    static std::vector<std::string> pictures;
+    if (pictures.empty()) {
+        pictures = level_texts("loading_screen", valid_asset);
+    }
+    return pictures;
+}
+
+const std::vector<std::string>& background_sounds()
+{
+    static std::vector<std::string> sounds;
+    if (sounds.empty()) {
+        sounds = level_texts("ambient_track", valid_asset);
+    }
+    return sounds;
 }
 
 void export_to_struct(script::Struct* level, const Props& props)

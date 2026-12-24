@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 #include <span>
+#include <string_view>
 
 #include <gsl/assert>
 
@@ -22,6 +23,11 @@ constexpr int kUtf8Continuation = 0x80;       // a continuation byte is 10xxxxxx
 constexpr int kUtf8ContinuationMask = 0xC0;   // the bits that tell one
 constexpr int kUtf8PayloadBits = 6;           // the payload bits a continuation byte carries
 constexpr uint32_t kUtf8PayloadMask = 0x3F;
+
+// NOT ORIGINAL - (round EDUI) whether `text` is well-formed UTF-8: no stray continuation byte, no overlong form, no
+// surrogate, nothing past U+10FFFF (the platform's paths: UTF-8, and a text that isn't is the system's code page -
+// platform/utf8_text.h).
+bool is_utf8(std::string_view text);
 
 // Convert ASCII letters in place; other bytes are left alone.
 void to_lower_text(char* string);

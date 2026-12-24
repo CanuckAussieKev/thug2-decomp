@@ -170,6 +170,8 @@ bool set_links(uint32_t name, const std::vector<uint32_t>& links);
 int create_all(const LinkChain& specs, std::string* message);
 // An added node removed (its spec as it is now and its index: undo puts it back).
 bool drop_out(uint32_t name, Spec* spec, int* index);
+// Several removed at once (one re-registration - a chain's change of phase): how many were there.
+int drop_out_all(const std::vector<uint32_t>& names);
 // The overlay's order (by names) set again (undo of a reorder); crowns moved (delta -1 / +1).
 std::vector<std::string> get_order();
 void set_order(const std::vector<std::string>& names);

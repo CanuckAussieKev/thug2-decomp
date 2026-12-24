@@ -6,7 +6,6 @@
 #include "base/core/span_copy.h"
 
 #include <SDL3/SDL.h>
-#include <windows.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -104,7 +103,6 @@ PieMenu& pie_menu()
     return state.get();
 }
 
-std::string ini_path() { return game_folder_path("thug2-decomp.ini"); }
 
 void get_say(const std::string& text, double seconds = kDefaultSaySeconds) { show_message(text, seconds); }
 
@@ -267,7 +265,7 @@ void prepare_all()
         return;
     }
     done = true;
-    level_editor_ux8_state().pad_mode_ = GetPrivateProfileIntA("editor", "pad", 0, ini_path().c_str()) != 0;
+    level_editor_ux8_state().pad_mode_ = config_int("editor", "pad", 0) != 0;
     register_actions();
 }
 
@@ -291,7 +289,7 @@ bool pad_mode() { return level_editor_ux8_state().pad_mode_; }
 void set_pad_mode(bool on)
 {
     level_editor_ux8_state().pad_mode_ = on;
-    WritePrivateProfileStringA("editor", "pad", on ? "1" : "0", ini_path().c_str());
+    config_set_int("editor", "pad", on ? 1 : 0);
     get_say(on ? "Controller mode on" : "Controller mode off");
 }
 
@@ -520,8 +518,7 @@ void open_pie_if_asked(const TickCycle& tick_cycle)
     const bool key_context = squeezed(ids().pie_context_);
     const bool key_view = squeezed(ids().pie_view_);
     if ((key_context || key_view || pad_open) && !pie_menu().pie_.open && !tick_cycle.right && !tick_cycle.dragging &&
-        !tick_cycle.browser && !level_editor_ux8_state().walking_ &&
-        ui::underway()) { // (drawn by the UI: the old HUD has no pies)
+        !tick_cycle.browser && !level_editor_ux8_state().walking_) {
         // ([editor] wasd_flies=1: a pie key that's also a fly key held flies)
         const bool flying = xform::fly_always() && !pad_open &&
                             (get_held(tick_cycle.keys, kFlyDown) || get_held(tick_cycle.keys, kFlyUp) ||

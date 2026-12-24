@@ -15,6 +15,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 #include <array>
 #include "editor/level_editor_cameras.h"
@@ -52,6 +53,8 @@ constexpr std::size_t kLightLineSize = 96; // a light's brightness / inner / out
 constexpr std::size_t kRadiusLineSize = 32; // a radius line
 constexpr std::size_t kTurnPrefixLength = 5;  // "turn="
 constexpr std::size_t kTiltPrefixLength = 5;  // "tilt="
+constexpr std::size_t kIdPrefixLength = 3;    // "id="
+constexpr std::size_t kIdFieldSize = 16;      // " id=XXXXXXXX"
 constexpr double kDegreesPerRadian = 57.295779513082321;
 
 constexpr auto kHeader = std::to_array("thug2-decomp layout "); // (and the version)
@@ -200,11 +203,20 @@ bool read_tilt(const std::string& field, float* tilt_x, float* tilt_z)
     return true;
 }
 
-bool read_placed_fields(std::istringstream& in, Placement* placement)
+bool read_placed_fields(std::istringstream& in, Placement* placement, uint32_t* id = nullptr)
 {
     std::string field;
     while (in >> field) {
-        if (field.starts_with("scale=")) {
+        if (id != nullptr && field.starts_with("id=")) {
+            // (a copy's own checksum - EDSAFE B9; an older reader skips it)
+            char* end = nullptr;
+            const char* at = std::next(field.c_str(), kIdPrefixLength);
+            const unsigned long value = std::strtoul(at, &end, 16);
+            if (end == at || *end != '\0' || value == 0UL || value > 0xFFFFFFFFUL) {
+                return false;
+            }
+            *id = static_cast<uint32_t>(value);
+        } else if (field.starts_with("scale=")) {
             if (!scale_tool::read_token(field, &placement->scale)) {
                 return false;
             }
@@ -388,6 +400,11 @@ std::string emit_out(const FileLoad& file)
         get_hex(out, clone.source);
         get_placed(out, clone.placement);
         out << scale_tool::get_token(clone.placement.scale) << twist_token(clone.placement);
+        if (clone.id != 0U) {
+            std::array<char, kIdFieldSize> id{};
+            text::format_to(id, " id=%08X", clone.id);
+            out << id.data();
+        }
         get_comment(out, clone.source);
     }
     for (const auto& object : file.objects) {
@@ -505,12 +522,13 @@ bool read_placed_record(const std::string& kind, std::istringstream& in, FileLoa
     return ok;
 }
 
-// clone <source> <placement> [fields]: a copy of a scenery piece.
+// clone <source> <placement> [fields]: a copy of a scenery piece (id=<its checksum>: the same copy each time the
+// layout goes in - EDSAFE B9).
 bool read_clone_record(std::istringstream& in, FileLoad* file)
 {
     CloneRecord clone_record = {};
     const bool ok = read_hex(in, &clone_record.source) && read_placed(in, &clone_record.placement) &&
-                    read_placed_fields(in, &clone_record.placement);
+                    read_placed_fields(in, &clone_record.placement, &clone_record.id);
     if (ok) {
         file->clones.push_back(clone_record);
     }
@@ -635,6 +653,19 @@ bool read_wall_record(std::istringstream& in, FileLoad* file)
     return ok;
 }
 
+// One record of a list read (put in the list only when it was read: a line that isn't is kept in `unread` - none of it
+// half-read here).
+template <class T, class Read>
+bool read_into(std::vector<T>& list, Read read)
+{
+    T item{};
+    if (!read(&item)) {
+        return false;
+    }
+    list.push_back(std::move(item));
+    return true;
+}
+
 } // namespace
 
 bool get_take_in(const std::string& text, FileLoad* file, int* line_number)
@@ -680,7 +711,7 @@ bool get_take_in(const std::string& text, FileLoad* file, int* line_number)
         } else if (kind == "set") {
             ok = read_set_record(in, file);
         } else if (kind == "node") {
-            ok = read_node(in, &file->added.emplace_back());
+            ok = read_into(file->added, [&](auto* item) { return read_node(in, item); });
         } else if (kind == "order") {
             ok = read_order_record(in, file);
         } else if (kind == "hide") {
@@ -694,12 +725,13 @@ bool get_take_in(const std::string& text, FileLoad* file, int* line_number)
         } else if (kind == "trigger") {
             std::string rest;
             std::getline(in, rest);
-            ok = triggers::read_record(rest.substr(std::min(rest.size(), rest.find_first_not_of(' '))),
-                                       &file->triggers.emplace_back());
+            ok = read_into(file->triggers, [&](auto* item) {
+                return triggers::read_record(rest.substr(std::min(rest.size(), rest.find_first_not_of(' '))), item);
+            });
         } else if (kind == "proxim") {
             std::string rest;
             std::getline(in, rest);
-            ok = triggers::read_proxim_record(rest, &file->proxims.emplace_back());
+            ok = read_into(file->proxims, [&](auto* item) { return triggers::read_proxim_record(rest, item); });
         } else if (kind == "wall") {
             ok = read_wall_record(in, file);
         } else if (chains::is_record(kind)) {
@@ -709,19 +741,19 @@ bool get_take_in(const std::string& text, FileLoad* file, int* line_number)
         } else if (kind == "level") {
             ok = level_props::read_record(in, &file->level); // (phase 6: the level's properties)
         } else if (kind == "faces") {
-            ok = faces::read_record(in, &file->faces.emplace_back()); // (map3: level_editor_faces.h)
+            ok = read_into(file->faces, [&](auto* item) { return faces::read_record(in, item); }); // (map3: level_editor_faces.h)
         } else if (kind == "cluster") {
-            ok = clusters::read_record(in, &file->clusters.emplace_back()); // (map3: level_editor_clusters.h)
+            ok = read_into(file->clusters, [&](auto* item) { return clusters::read_record(in, item); }); // (map3: level_editor_clusters.h)
         } else if (kind == "camera") {
-            ok = cameras::read_record(in, &file->cameras.emplace_back()); // (map3: level_editor_cameras.h)
+            ok = read_into(file->cameras, [&](auto* item) { return cameras::read_record(in, item); }); // (map3: level_editor_cameras.h)
         } else if (kind == "goal") {
             std::string rest;
             std::getline(in, rest);
-            ok = goal_edit::read_record(rest, &file->goals.emplace_back()); // (level_editor_goals.h)
+            ok = read_into(file->goals, [&](auto* item) { return goal_edit::read_record(rest, item); }); // (level_editor_goals.h)
         } else if (kind == "note") {
-            ok = notes::read_record(in, &file->notes.emplace_back()); // (UX5: level_editor_notes.h)
+            ok = read_into(file->notes, [&](auto* item) { return notes::read_record(in, item); }); // (UX5: level_editor_notes.h)
         } else if (kind == "link") {
-            ok = links::read_record(in, &file->links.emplace_back()); // (UX7: level_editor_links.h)
+            ok = read_into(file->links, [&](auto* item) { return links::read_record(in, item); }); // (UX7: level_editor_links.h)
         } else {
             // (anything else: another module's record or a later version's - kept as it is: add_extension)
             const size_t first = line.find_first_not_of(" \t");
@@ -729,7 +761,10 @@ bool get_take_in(const std::string& text, FileLoad* file, int* line_number)
             file->extra.push_back(line.substr(first, last - first + 1));
         }
         if (!ok) {
-            return false;
+            // (kept as it is - level_editor_layout.h's Unread)
+            const size_t first = line.find_first_not_of(" \t");
+            const size_t last = line.find_last_not_of(" \t");
+            file->unread.push_back({.line = number, .text = line.substr(first, last - first + 1)});
         }
     }
     *line_number = 0;

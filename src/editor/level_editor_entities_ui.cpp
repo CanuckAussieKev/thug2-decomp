@@ -11,6 +11,8 @@
 #include <array>
 
 #include "editor/level_editor_ui.h"
+#include "editor/level_editor_lang.h"
+#include "editor/level_editor_rules.h"
 #include "editor/level_editor_counted.h"
 #include "base/core/checksums.h"
 #include "editor/level_editor_entities.h"
@@ -92,7 +94,7 @@ void model_section(uint32_t id, script::Struct* structure, std::vector<ui::Reque
     if (ImGui::BeginCombo("##modelswap", short_name(now))) {
         for (size_t i = 0; i < models.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
-            const bool same = _stricmp(core::at(models, i).c_str(), now.c_str()) == 0;
+            const bool same = rules::same_name(core::at(models, i), now);
             if (ImGui::Selectable(short_name(core::at(models, i)), same) && !same) {
                 const std::string& chosen = core::at(models, i);
                 get_queue([id, now] { detail::watch_model(id, now); });
@@ -169,7 +171,7 @@ void moving_section(uint32_t id)
     ImGui::SeparatorText("Path Speed");
     const float set = detail::speed_set(id);
     bool own = set > 0.0F;
-    if (ImGui::Checkbox("Path speed", &own)) {
+    if (ImGui::Checkbox(lang::tr("Path speed"), &own)) {
         get_queue([id, own] { detail::change_speed(id, own ? detail::default_mph(id) : 0.0F); });
     }
     if (ImGui::IsItemHovered()) {
@@ -192,12 +194,12 @@ void moving_section(uint32_t id)
         get_queue([id] { detail::preview_play(id); });
     }
     ImGui::SameLine();
-    if (ImGui::Button("Step")) {
+    if (ImGui::Button(lang::tr("Step"))) {
         get_queue([id] { detail::preview_step(id); });
     }
     if (previewing) {
         ImGui::SameLine();
-        if (ImGui::Button("Stop")) {
+        if (ImGui::Button(lang::tr("Stop"))) {
             get_queue([] { stop_preview(); });
         }
         gui::text_disabled("%.0f of %.0f along the path at %.1f mph", detail::preview_distance(),
@@ -226,7 +228,7 @@ void sound_section(uint32_t name)
     }
     ImGui::SetNextItemWidth(-1.0F);
     if (ImGui::BeginCombo("##emittersound", current.c_str())) {
-        if (ImGui::Selectable("(none)", emitter_sound.sound == 0) && emitter_sound.sound != 0) {
+        if (ImGui::Selectable(lang::tr("(none)"), emitter_sound.sound == 0) && emitter_sound.sound != 0) {
             EmitterSound changed = emitter_sound;
             changed.sound = 0;
             get_queue([changed] { detail::change_emitter(changed); });
@@ -262,7 +264,7 @@ void sound_section(uint32_t name)
         }
         active = active || ImGui::IsItemActive();
     } else {
-        gui::text_disabled("Area set by its level sector");
+        gui::text_disabled("Area set by the level");
     }
     if (active) {
         detail::set_ui_active(true);
@@ -314,7 +316,7 @@ void inspector_section(int node, checksums::Name object_name, ImFont* mono, std:
 
 void view_options()
 {
-    ImGui::Checkbox("Show Unspawned Objects", &show_uncreated());
+    ImGui::Checkbox(lang::tr("Show Unspawned Objects"), &show_uncreated());
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Show objects created later by scripts");
     }

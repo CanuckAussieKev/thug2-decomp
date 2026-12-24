@@ -1691,6 +1691,17 @@ std::optional<std::string> translated_text(std::string_view token)
         }
     }
     JS_FreeValue(context, global);
+    if (!found) {
+        // (read as the token itself, as tr does - a file made against tables that were made again without its tokens;
+        // the sync - thug2-level-converter-core's qbts/sync.ts - makes such a file again from its .qb. Each token once.)
+        static std::unordered_set<std::string> reported;
+        if (reported.insert(key).second) {
+            get_log("ts: ERROR - no text for the token %s in Data\\lang\\en.json: read as the token (the file's .ts was "
+                    "made against other tables - bring the scripts into step: tools/qbjs/unpack_game.ts --refresh or "
+                    "make_menu_level)",
+                    key.c_str());
+        }
+    }
     return found;
 }
 
@@ -2150,6 +2161,15 @@ bool load_standalone(const char* filename, bool temporary)
     std::string name;
     std::string ts;
     if (!read_game_ts(filename, &name, &ts)) {
+        // NOT ORIGINAL (round EDSETS) - a file the game doesn't have at all (no .ts, no .qb in the overlay, an archive or
+        // Data): its bytes are the caller's own, made in memory (the level editor's scripts - its sets, proximity
+        // nodes, rail speed-ups): read as QB by load_qb_data, as they are in QB mode. A game file without its .ts stays
+        // refused.
+        std::array<char, file::kOverlayPathSize> overlay{};
+        if (!packs::find_pre_entry(checksums::hash_from_text(filename)) && !file::is_present(filename) &&
+            !frontend::data_overlay::get_overlay_path(filename, overlay)) {
+            return false;
+        }
         get_log("ts: ERROR - %s has no .ts (%s): not loaded - TypeScript mode reads no .qb (tools/qbjs/unpack_game.ts)",
                 filename, name.c_str());
         return true;

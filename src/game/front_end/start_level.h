@@ -77,9 +77,9 @@ bool read_in(const char* name, std::string* why);
 bool level_loadable(const std::string& name, std::string* why);
 // NOT ORIGINAL - the same for the level whose load script's checksum is `load` (the level editor's Start page and Open
 // Level: editor/level_editor_shell.h), from the main menu or from a level's pause menu (the game's own change of level:
-// the level select's). `edited_copy`: the level editor's edited copy of it, as the level select's EDITED LEVELS entry
-// picks it (the edited_layout flag). False - logged, and why in `why` - as read_in.
-THUG2_API bool read_in_load(uint32_t load, bool edited_copy, std::string* why);
+// the level select's). `edited_copy`: the level editor's edited copy of it by its key (0: the level as shipped), as the
+// level select's EDITED LEVELS entry picks it (edited_layout=<key>). False - logged, and why in `why` - as read_in.
+THUG2_API bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why);
 // NOT ORIGINAL - (round CS) the level whose load script's checksum is `load` loaded again in the game mode it is in (the
 // level select's level_select_change_level, as read_in_load runs it, without its switch to free skate):
 // game/front_end/level_reload.h. False - why in `why` - as read_in_load.

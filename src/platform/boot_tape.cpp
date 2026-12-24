@@ -1,4 +1,5 @@
 // NOT ORIGINAL - the start-up animation's scene: see boot_tape.h.
+#include "platform/utf8_text.h"
 #include "platform/boot_tape.h"
 
 #include <algorithm>
@@ -202,7 +203,7 @@ void stroke(gp::Graphics* g, uint32_t rgb, float width, std::span<const gp::Poin
 std::vector<std::byte> file_bytes(const std::string& file)
 {
     std::vector<std::byte> bytes;
-    HANDLE handle = CreateFileA(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE handle = CreateFileW(platform::wide(file).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         return bytes;
     }

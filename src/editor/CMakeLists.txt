@@ -19,10 +19,14 @@ add_library(thug2_editor SHARED
     level_editor_draw.cpp
     level_editor_drag.cpp
     level_editor_undo.cpp
+    level_editor_work_rules.cpp
     level_editor_selection.cpp
     level_editor_geometry.cpp
     level_editor_gizmo_lines.cpp
     level_editor_hud.cpp
+    level_editor_log_panel.cpp
+    level_editor_lang.cpp
+    level_editor_ui_rules.cpp
     level_editor_layout.cpp
     level_editor_layout_text.cpp
     level_editor_objects.cpp
@@ -39,6 +43,9 @@ add_library(thug2_editor SHARED
     level_editor_checks.cpp
     level_editor_budget.cpp
     level_editor_notes.cpp
+    level_editor_names.cpp
+    level_editor_sets.cpp
+    level_editor_set_rules.cpp
     level_editor_ground.cpp
     level_editor_ground_game.cpp
     level_editor_gap_wizard.cpp
@@ -101,6 +108,12 @@ add_library(thug2_editor SHARED
     level_editor_ruler.cpp
     level_editor_thumbs.cpp
     level_editor_chains.cpp
+    level_editor_chain_graph.cpp
+    level_editor_rules.cpp
+    level_editor_make_rules.cpp
+    level_editor_levels.cpp
+    level_editor_levels_ui.cpp
+    level_editor_patterns.cpp
     level_editor_chains_ops.cpp
     level_editor_chains_restore.cpp
     level_editor_chains_records.cpp
@@ -148,11 +161,17 @@ if(THUG2_NODE)
         COMMAND "${THUG2_NODE}" "${CMAKE_SOURCE_DIR}/tools/hardening.ts" $<TARGET_FILE:thug2_editor>
         COMMENT "Checking the exe's exports against the level editor plugin's imports, and the plugin's hardening")
 endif()
+# (round EDUI) The editor's text in English beside it - the string table a translation starts from (tools/editor_text.ts
+# makes it from src/editor; the editor reads plugins\editor_text_<language>.txt: level_editor_lang.h).
+add_custom_command(TARGET thug2_editor POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/editor_text_en.txt"
+            "${CMAKE_BINARY_DIR}/plugins"
+    COMMENT "Copying the level editor's text table into plugins")
 # Into the game folder's plugins folder with the exe (THUG2_DEPLOY_DIR: the root CMakeLists.txt).
 if(EXISTS "${THUG2_DEPLOY_DIR}")
     add_custom_command(TARGET thug2_editor POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${THUG2_DEPLOY_DIR}/plugins"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:thug2_editor> $<TARGET_PDB_FILE:thug2_editor>
-                "${THUG2_DEPLOY_DIR}/plugins"
+                "${CMAKE_CURRENT_SOURCE_DIR}/editor_text_en.txt" "${THUG2_DEPLOY_DIR}/plugins"
         COMMENT "Copying thug2-level-editor.dll into ${THUG2_DEPLOY_DIR}/plugins")
 endif()

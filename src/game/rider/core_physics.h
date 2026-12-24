@@ -973,6 +973,9 @@ public:
     [[nodiscard]] uint8_t landed_from_air_vert() const { return air_flags_.landed_from_air_vert; }
     [[nodiscard]] uint32_t air_start() const { return air_time_.start; }
     [[nodiscard]] uint8_t lock_velocity() const { return lock_velocity_; }
+    // (round TWIN9: the twin's K line) OverrideLimits' limits and the speed override's factor.
+    [[nodiscard]] const SpeedLimits& speed_limits() const { return limits_; }
+    [[nodiscard]] float speed_override() const { return speed_override_; }
     void set_last_spin_backside(uint8_t value) { last_spin_backside_ = value; }
     void set_rail_adjust(int value) { rail_adjust_ = value; }
     [[nodiscard]] const maths::Mat4& drop_matrix() const { return drop_.matrix; }

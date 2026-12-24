@@ -24,6 +24,7 @@
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_scenery.h"
+#include "editor/level_editor_rules.h"
 #include "engine/render/probe_ray.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/rail_manager.h"
@@ -72,8 +73,20 @@ ChainTool& chain_tool()
 // The chain graph of a family's nodes (as their links= are now): rails (RailNode), paths (Waypoint).
 Graph graph_of(nodes::Family family)
 {
-    Graph graph;
+    // (asked every frame while drawing - the join preview, the ends - and by the Outliner's chain views: made again
+    // only when the nodes were scanned again)
+    struct Cached {
+        uint32_t generation = 0;
+        bool made = false;
+        Graph graph;
+    };
+    static std::map<nodes::Family, Cached> cache;
     const std::vector<nodes::Elem>& nodes = nodes::get_all();
+    Cached& cached = cache[family];
+    if (cached.made && cached.generation == nodes::get_generation()) {
+        return cached.graph;
+    }
+    Graph graph;
     for (const nodes::Elem& node : nodes) {
         if (node.family != family || (node.name == 0U) || node.hidden) {
             continue;
@@ -87,6 +100,7 @@ Graph graph_of(nodes::Family family)
         }
         graph[node.name] = links;
     }
+    cached = {.generation = nodes::get_generation(), .made = true, .graph = graph};
     return graph;
 }
 
@@ -163,14 +177,31 @@ std::string fresh_point_name(nodes::Family family, const State& state, bool ledg
     } else if (family == nodes::Family::kLadder) {
         stem = "ed_ladder";
     }
-    return node_create::fresh_name(stem, [&](const std::string& name) {
+    // (each stem's numbers tried on from the last one given in this level - Auto Rails' hundreds of points ask each
+    // number once, not every number from 1 again; a name freed since is still free, just not given first)
+    static struct {
+        int level_loads = -1;
+        std::map<std::string, int> next;
+    } series;
+    if (series.level_loads != layout::level_loads()) {
+        series.level_loads = layout::level_loads();
+        series.next.clear();
+    }
+    int& next = series.next[stem];
+    auto taken = [&](const std::string& name) {
         for (const Point& chain_point : state.points) {
             if (same_text(chain_point.name, name.c_str())) {
                 return true;
             }
         }
         return node_create::name_taken(name);
-    });
+    };
+    std::string name = rules::fresh_name_from(stem, taken, &next);
+    if (name.empty()) {
+        next = 1; // (the numbers past the hint all taken: from the start)
+        name = rules::fresh_name_from(stem, taken, &next);
+    }
+    return name;
 }
 
 // A new point drawn on from `from` (0: a new chain of `family`): its class, and the fields it copies.
@@ -459,7 +490,37 @@ bool insert_point(const ChainCall& call, State& state, Graph& graph)
     insert_after(&graph, name, made);
     put_graph(&state, graph);
     *select = made;
-    return get_apply(state, message, "A point put halfway to the next (Ctrl+Z takes it away)");
+    return get_apply(state, message, "Point added");
+}
+
+// Every link to `name` from outside its chain's family - a ped's or car's path, a node of another kind - sent on to
+// `next` (the point after it; 0: dropped), as drop_out does the chain's own: removing a point leaves no link naming it.
+void redirect_outside_links(State* state, uint32_t name, uint32_t next, nodes::Family family)
+{
+    const std::vector<nodes::Elem>& all = nodes::get_all();
+    const int target = nodes::get_find(name);
+    if (target < 0) {
+        return;
+    }
+    for (const nodes::Elem& elem : all) {
+        if (elem.family == family || std::ranges::find(elem.links, target) == elem.links.end()) {
+            continue;
+        }
+        const auto point = std::ranges::find_if(state->points, [&](const Point& chain_point) {
+            return name_hash(chain_point.name) == elem.name;
+        });
+        if (point != state->points.end()) {
+            redirect_links(&point->links, name, next);
+            continue;
+        }
+        const auto edit = std::ranges::find_if(state->links, [&](const LinkEdit& link_edit) {
+            return link_edit.name == elem.name;
+        });
+        std::vector<uint32_t> links = edit != state->links.end() ? edit->links : level_links_now(elem.name);
+        if (redirect_links(&links, name, next)) {
+            set_link_edit(state, elem.name, links);
+        }
+    }
 }
 
 // The point deleted (an added one) or hidden (the level's).
@@ -468,8 +529,10 @@ bool delete_point(const ChainCall& call, State& state, Graph& graph)
     const uint32_t name = call.name;
     const nodes::Elem& node = *call.node;
     std::string* message = call.message;
+    const std::vector<uint32_t> own = graph[name];
     drop_out(&graph, name);
     put_graph(&state, graph);
+    redirect_outside_links(&state, name, own.empty() ? 0U : own.front(), node.family);
     if (node.added) {
         std::erase_if(state.points, [&](const Point& chain_point) { return name_hash(chain_point.name) == name; });
     } else {
@@ -493,7 +556,7 @@ bool unlink_point(const ChainCall& call, State& state, Graph& graph)
     }
     put_graph(&state, graph);
     *select = name;
-    return get_apply(state, message, "Unlinked from its next point: the chain is split there");
+    return get_apply(state, message, "Split here");
 }
 
 // The rail's terrain (every point of it).
@@ -642,7 +705,7 @@ bool set_grind_flat(const ChainCall& call, State& state)
                 object_edit::caption(name).c_str());
     }
     return get_apply(state, message,
-                     (arg != 0U) ? "Grind on flat ground on" : "Ground beside it checked again, as the game does");
+                     (arg != 0U) ? "Grind on flat ground on" : "Grind on flat ground off");
 }
 
 // A segment's (or the whole rail's) speed-up.
@@ -778,7 +841,7 @@ bool assign_path(const ChainCall& call, bool object)
     }
     set_link_edit(&state, name, links);
     *select = name;
-    return get_apply(state, message, "No path now - it is made again without one");
+    return get_apply(state, message, "Path taken off");
 }
 
 } // namespace
@@ -851,6 +914,12 @@ bool apply_op(ChainOp op, uint32_t name, uint32_t arg, std::string* message, uin
         return set_hang(call, state);
     case ChainOp::kLinkArm:
         return arm_link(call, graph);
+    case ChainOp::kReverse:
+        // (EDSETS) the whole chain the other way: each link turned round, as Link To... turns a chain to join it
+        reverse_chain(&graph, name);
+        put_graph(&state, graph);
+        *select = name;
+        return get_apply(state, message, "Reversed");
     default:
         return false;
     }
@@ -1361,18 +1430,18 @@ uint32_t end_near(V3 point)
     const nodes::Family family = drawn_family();
     const Graph graph = graph_of(family);
     float best = kJoinReach * kJoinReach;
-    for (const auto& entry : graph) {
-        if (entry.first == chain_tool().draw_last_ || (!is_last(graph, entry.first) && !is_first(graph, entry.first))) {
+    for (const uint32_t point_name : chain_ends(graph)) { // (one pass - each point's first-or-last was a pass each)
+        if (point_name == chain_tool().draw_last_) {
             continue;
         }
-        if (chain_tool().draw_ == Blit::kLedge && !is_ledge_node(entry.first)) {
+        if (chain_tool().draw_ == Blit::kLedge && !is_ledge_node(point_name)) {
             continue; // (a ledge links onto ledges, not ladders)
         }
-        const V3 delta = place_of(entry.first) - point;
+        const V3 delta = place_of(point_name) - point;
         const float distance = get_dot(delta, delta);
         if (distance < best) {
             best = distance;
-            end = entry.first;
+            end = point_name;
         }
     }
     return end;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "editor/level_editor.h"
@@ -11,14 +12,16 @@ struct FrontEnd;
 }
 
 // NOT ORIGINAL - play from here (ours; see level_editor.h), after Unreal's Play-In-Editor and Unity's Play button:
-//   - In the editor, F5 or Ctrl+P closes it straight into play: the skater is put on the ground below the camera,
+//   - In the editor, the play key (Play from Here's keys in the keymap: F5 or Ctrl+P unless rebound) closes it straight into play: the skater is put on the ground below the camera,
 //     facing the camera's heading (as leaving always did: LevelEditor_Stop), then the pause menu that leaving brings
 //     back is closed too (exit_pause_menu, the pause menu's CONTINUE) - the game runs at once.
-//   - In play, F5 or Ctrl+P opens the editor again (Start pauses the game as a player's Start does, then the pause
-//     menu's LEVEL EDITOR - level_editor_enter - as the -edit start does: start_level.h). If the editor was left by play
-//     from here in the same level load, it comes back with the camera exactly where it was and the selection it had.
+//   - In play, Esc, the play key or the Play menu's Stop Playing opens the editor again - one way for all three: the
+//     game paused without its menu and the pause menu's LEVEL EDITOR (level_editor_enter) run at once, as the -edit
+//     start does (start_level.h). If it can't (paused in a menu, not offered here) it says so on screen. If the editor
+//     was left by play from here in the same level load, it comes back with the camera exactly where it was and the
+//     selection it had.
 //   - The editor's own guards hold: never in a network session or a career-type mode (LevelEditor_Available /
-//     Layout::Refused) - the key does nothing there; not while paused in a menu (the pause menu's LEVEL EDITOR is there).
+//     Layout::Refused) - the key says so there; not while paused in a menu (the pause menu's LEVEL EDITOR is there).
 // The play key in play is the editor's only key outside it; outside the editor mode it is off with the editor.
 namespace frontend::level_editor::perform {
 
@@ -34,7 +37,7 @@ struct Resume {
     uint32_t node = 0;             // a node selected by itself (its name; 0: none)
 };
 
-// The play key's press, in the editor (F5, Ctrl+P): asks for play from here.
+// The play key's press, in the editor: asks for play from here.
 void get_request();
 // The editor's input logic (input_logic, while it runs): a request taken - true once, then `resume` is kept (with the
 // level load it belongs to) and the editor runs level_editor_exit.
@@ -61,7 +64,9 @@ void ask_return();
 // paused, the editor offered here).
 enum class Step : uint8_t { kNone, kPauseThenEnter };
 Step on_key(bool pressed, bool in_level, bool paused, bool offered);
-// Whether the play key is down: F5, or Ctrl+P (pure, from SDL's keyboard state).
+// Whether the play key is down: Play from Here's keys in the keymap (level_editor_actions.h - F5, Ctrl+P by default).
 bool get_key_down(input::KeyState keys);
+// The keys that stop playing, as text for the screen: "Esc or F5 / Ctrl+P" (the keymap's, as rebound).
+std::string stop_keys_text();
 
 } // namespace frontend::level_editor::perform

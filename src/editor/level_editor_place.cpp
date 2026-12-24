@@ -2,6 +2,7 @@
 // chain point by point (ours). See level_editor.h.
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_rules.h"
 #include <cstdint>
 #include <initializer_list>
 #include <span>
@@ -395,13 +396,43 @@ void unlink_list_node(bool confirmed)
         UndoStep step;
         step.kind = UndoStep::Kind::kAdded;
         step.exist = true; // (undone: made again)
+        // (a flag set's flag and its base, made together, go together - the later one first, so the earlier's index
+        // still holds when undo puts them back in order)
+        const node_create::LinkChain overlay = node_create::at_hand();
+        std::vector<std::string> names;
+        for (const node_create::Spec& one : overlay) {
+            names.push_back(one.name);
+        }
+        const std::string own = nodes::caption(node.name);
+        const std::string partner = rules::flag_set_partner(names, own, [&](const std::string& name) {
+            const int index = node_create::get_index_of(overlay, name);
+            node_create::Kind kind{};
+            return index >= 0 && node_create::kind_of(core::at(overlay, index), &kind) &&
+                   kind == node_create::Kind::kFlagSet && !node_create::is_lobby_flag(name);
+        });
+        std::vector<uint32_t> going = {node.name};
+        if (!partner.empty()) {
+            going.push_back(node_create::name_hash(partner));
+            if (node_create::get_index_of(overlay, partner) > node_create::get_index_of(overlay, own)) {
+                std::swap(going.front(), going.back());
+            }
+        }
         node_create::Spec spec;
-        int at = 0;
-        if (!node_create::drop_out(node.name, &spec, &at)) {
+        for (const uint32_t name : going) {
+            int at = 0;
+            node_create::Spec gone;
+            if (!node_create::drop_out(name, &gone, &at)) {
+                continue;
+            }
+            if (name == node.name) {
+                spec = gone;
+            }
+            step.added.push_back(gone);
+            step.added_at_.push_back(at);
+        }
+        if (step.added.empty()) {
             return;
         }
-        step.added.push_back(spec);
-        step.added_at_.push_back(at);
         push_undo(step, "Delete node");
         picked_set().node_selected_ = false;
         drawn_view().pickables_.clear();
@@ -420,7 +451,7 @@ void unlink_list_node(bool confirmed)
         hud::get_message(why ? why : "Can't be hidden", hud::kMessageSeconds);
         return;
     }
-    if (ui::underway() && !confirmed) {
+    if (!confirmed) {
         confirmations().confirm_hide_ = node.name;
         return;
     }
@@ -525,8 +556,7 @@ void place_from_browser(V3 at, bool keep_open)
             hud::get_message("Couldn't copy the piece");
             return;
         }
-        picked_set().objects_.clear();
-        scenery::set_selection({copy});
+        select_scenery({copy});
         const V3 pivot = scenery::get_pivot();
         scenery::move_to({.x = at.x, .y = at.y + (pivot.y - scenery::get_bottom()), .z = at.z});
         scenery::finalise();
@@ -548,7 +578,6 @@ void place_from_browser(V3 at, bool keep_open)
     adjust::get_note(placed);
     if (!keep_open) { // (Shift+click with the arrange tools' Click places: more of it - level_editor_arrange.h)
         stored_browser().open = false;
-        hud::hide_panel();
     }
     hud::get_message("Placed " + object_edit::caption(source));
     note_action("placed a copy of %s (the browser)", object_edit::caption(source).c_str());
@@ -566,8 +595,7 @@ bool place_piece_copy(uint32_t source, V3 at)
     V3 high{};
     bounds_of(box, &low, &high);
     const V3 bottom = {.x = (low.x + high.x) * 0.5F, .y = low.y, .z = (low.z + high.z) * 0.5F};
-    picked_set().objects_.clear();
-    scenery::set_selection({copy});
+    select_scenery({copy});
     scenery::move_to(scenery::get_pivot() + (at - bottom));
     scenery::finalise();
     UndoStep step;

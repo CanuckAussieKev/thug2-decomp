@@ -190,8 +190,9 @@ void set_aside_lacked(script::Array* lacks)
 // the engine, an exception, a trick's Scr, a Goto, THUG2's own scripts - runs the source game's script while the career
 // runs. As a .qb load redefining a script does (load.h): the name's cached code dropped and the scripts running or
 // calling it begun again (restart_changed_scripts: the new symbols are marked new).
+// (round TWIN11) `relaunch` false: nothing running is begun again (settle_changed_scripts) - see use_career_moves.
 void install_skater_layer(script::Struct* layer, const char* what = "skater layer",
-                          std::vector<Installed>* into = nullptr)
+                          std::vector<Installed>* into = nullptr, bool relaunch = true)
 {
     script::ScriptStore* cache = script::script_store_instance();
     int replaced = 0;
@@ -216,7 +217,11 @@ void install_skater_layer(script::Struct* layer, const char* what = "skater laye
             script::remove_from_script_cache(field->name);
         }
     }
-    script::restart_changed_scripts();
+    if (relaunch) {
+        script::restart_changed_scripts();
+    } else {
+        script::settle_changed_scripts();
+    }
     get_log("career moves: its game's %s in use (%d scripts, %d of them THUG2's set aside)%s", what, installed, replaced,
             missing != 0 ? " - ERROR: some of its scripts aren't loaded" : "");
 }
@@ -611,7 +616,13 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     uint32_t source_layer = 0;
     if (entry != nullptr && entry->read_hash_value(kSourceLayer, &source_layer, 0) && source_layer != 0U) {
         if (script::Struct* layer = script::read_sub_struct(source_layer)) {
-            install_skater_layer(layer, "source layer");
+            // (round TWIN11) relaunching nothing: a script running when the career begins is the level's then - the
+            // new front end's level's cars' Car_CheckForSkater01 - and goes on with the code it began; the source game's
+            // definitions run in what starts from now on, the career's levels' objects. The source game booted with
+            // none of another game's level's scripts running its code: begun again here, those cars stepped the
+            // career's own skater-check counter (career_resolution.ts changedGlobals) twice before its first level -
+            // NJ's cars then checked for a skitching skater on other frames than THUG1's.
+            install_skater_layer(layer, "source layer", nullptr, false);
         } else {
             get_log("career moves: ERROR - the career's source layer %s isn't loaded - THUG2's scripts",
                     script::find_checksum_name_or_unknown(source_layer));

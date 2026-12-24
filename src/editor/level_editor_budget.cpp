@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's budget meter (ours). See level_editor_budget.h.
 
 #include "editor/level_editor_budget.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <cmath>
@@ -154,17 +155,17 @@ struct PoolInfo {
 };
 constexpr auto kPools = std::to_array<PoolInfo>({
     {.pair = &script::struct_pools, .name = "Script structures (CStruct)",
-     .where = "CStruct pool 0x006F3614 (CreateScriptPools; ini [memory] struct_pool, original 19800)"},
+     .where = "Filled by the level's scripts, nodes and goals. Raise it with [memory] struct_pool"}, // (the CStruct pool)
     {.pair = &script::component_pools, .name = "Script components",
-     .where = "CComponent pool 0x006F2338 (CreateScriptPools; ini [memory] component_pool, original 86000)"},
+     .where = "Filled by the level's scripts, nodes and goals. Raise it with [memory] component_pool"}, // (CComponent)
     {.pair = &script::vector_pools, .name = "Script vectors",
-     .where = "CVector pool 0x006F3654 (CreateScriptPools; ini [memory] vector_pool, original 9500)"},
+     .where = "Positions and angles in the level's scripts. Raise it with [memory] vector_pool"}, // (CVector)
     {.pair = &script::array_pools, .name = "Script arrays",
-     .where = "CArray pool 0x006F22B4 (CreateScriptPools; ini [memory] array_pool, original 7000)"},
+     .where = "Lists in the level's scripts. Raise it with [memory] array_pool"}, // (CArray)
     {.pair = &script::symbol_pools, .name = "Script symbols",
-     .where = "CSymbolTableEntry pool 0x006F362C (CreateScriptPools; ini [memory] symbol_pool, original 12500)"},
+     .where = "Named scripts and values. Raise it with [memory] symbol_pool"}, // (CSymbolTableEntry)
     {.pair = &script::script_pools, .name = "Running scripts",
-     .where = "CScript pool 0x006F3548 (CreateScriptPools; ini [memory] script_pool, original 300)"},
+     .where = "Scripts running at once: peds, cars, goals, triggers. Raise it with [memory] script_pool"}, // (CScript)
 });
 constexpr int kPoolCount = static_cast<int>(sizeof(kPools) / sizeof(core::at(kPools, 0)));
 
@@ -296,32 +297,31 @@ std::vector<Meter> get_meters()
         meters.push_back(meter);
     };
     count("Crowns", {.used = static_cast<double>(counts.crowns), .limit = static_cast<double>(node_create::kMaxCrowns), .added = static_cast<double>(counts.crowns - crowns_shipped)},
-          "CFunc_SpawnCrown 0x00538170: two 10-entry stack arrays (more overruns them)");
+          "King of the Hill crowns. More than this breaks the game"); // (CFunc_SpawnCrown's two 10-entry arrays)
     count("Restarts", {.used = static_cast<double>(counts.restarts), .limit = static_cast<double>(node_create::kMaxRestarts), .added = static_cast<double>(counts.restarts - restarts_shipped)},
-          "GetRestartNode 0x0046B790: a 256-name stack array for every restart (more overruns it)");
+          "Restart points. More than this breaks the game"); // (GetRestartNode's 256-name array)
     int added_lights = 0;
     for (const nodes::Elem& elem : nodes) {
         added_lights += static_cast<int>(elem.added && !elem.hidden && elem.family == nodes::Family::kLight);
     }
     count("Level lights", {.used = static_cast<double>(counts.level_lights_), .limit = static_cast<double>(node_create::kMaxLevelLights), .added = static_cast<double>(added_lights)},
-          "the light manager's level light list (count 0x006FAEF4; AddLight 0x00490570)");
+          "Lights placed in the level"); // (the light manager's level light list)
     count("Dynamic lights", {.used = static_cast<double>(counts.dynamic_lights_), .limit = static_cast<double>(node_create::kMaxDynamicLights), .added = static_cast<double>(0)},
-          "the light manager's dynamic light list (count 0x006FAEF0)");
+          "Lights that move or switch while you skate"); // (the light manager's dynamic list)
     count("Nodes", {.used = static_cast<double>(nodes.size()), .limit = static_cast<double>(memory::sizes::node_hash_slots()), .added = static_cast<double>(added_nodes)},
-          "the node manager's name hash 0x006F0D84 (HashNode 0x0045CE60): original 0x4000 slots, ours [memory] "
-          "node_hash_slots");
+          "Everything in the level with a name. Raise it with [memory] node_hash_slots"); // (the node name hash)
     if (const level_nodes::NodeManager* manager = level_nodes::node_manager_instance().get()) {
         count("Node arrays", {.used = static_cast<double>(manager->num()), .limit = static_cast<double>(0), .added = static_cast<double>(0)},
-              "the node manager's node arrays (AddNodeArray 0x0045D520): original 20, ours no fixed limit");
+              "The level's node lists. No limit"); // (the node manager's node arrays)
     }
-    count("Editor trigger volumes", {.used = static_cast<double>(triggers::added_triggers().size()), .limit = static_cast<double>(0), .added = static_cast<double>(triggers::added_triggers().size())}, "the movable collision list (no fixed limit)");
+    count("Editor trigger volumes", {.used = static_cast<double>(triggers::added_triggers().size()), .limit = static_cast<double>(0), .added = static_cast<double>(triggers::added_triggers().size())}, "Trigger volumes you placed. No limit");
     int faces = 0;
     const int companions = shared_collision::total_of(&faces);
     (void)companions;
     count("Collision faces taken along", {.used = static_cast<double>(faces), .limit = static_cast<double>(0), .added = static_cast<double>(faces)},
-          "companions' faces (at most 2048 a piece: SharedCollision::kMostFaces)");
-    count("Scenery copies", {.used = static_cast<double>(scenery::get_clones().size()), .limit = static_cast<double>(0), .added = static_cast<double>(scenery::get_clones().size())}, "CScene::CloneSector 0x0049DF30 (meshes in main memory)");
-    count("Object copies", {.used = static_cast<double>(object_edit::get_copies().size()), .limit = static_cast<double>(0), .added = static_cast<double>(object_edit::get_copies().size())}, "objects made from copies of their nodes");
+          "Collision carried by pieces you moved or copied. At most 2048 a piece"); // (SharedCollision::kMostFaces)
+    count("Scenery copies", {.used = static_cast<double>(scenery::get_clones().size()), .limit = static_cast<double>(0), .added = static_cast<double>(scenery::get_clones().size())}, "Scenery you copied. Uses main memory"); // (CScene::CloneSector)
+    count("Object copies", {.used = static_cast<double>(object_edit::get_copies().size()), .limit = static_cast<double>(0), .added = static_cast<double>(object_edit::get_copies().size())}, "Objects you copied");
     for (int i = 0; i < kPoolCount; ++i) {
         int used = 0;
         int total = 0;
@@ -347,8 +347,7 @@ std::vector<Meter> get_meters()
             meter.limit = size;
             meter.added = base().taken ? used - base().script : 0.0;
             meter.bytes = meter.approximate = true;
-            meter.where =
-                "the script region (InitStandardHeaps 0x005BBE80: original 0x434770 bytes, grown by the bigger pools)";
+            meter.where = "Memory for the level's scripts"; // (the script region, grown by the bigger pools)
             meters.push_back(meter);
         }
         if (region_use(manager->primary_zone(), &size, &used)) {
@@ -358,9 +357,7 @@ std::vector<Meter> get_meters()
             meter.limit = size;
             meter.added = base().taken ? used - base().main : 0.0;
             meter.bytes = meter.approximate = true;
-            meter.where =
-                "the main region (Mem::Manager::Construct 0x005BBC00: original 64 MB, grown by the bigger pools) "
-                "- geometry, copies' meshes, collision";
+            meter.where = "Memory for the level: models, copies, collision"; // (the main region)
             meters.push_back(meter);
         }
     }
@@ -417,7 +414,8 @@ void tooltip()
         gui::text_colored(ImGui::ColorConvertU32ToFloat4(get_colour(level_colour(stage_map))), "%s", "\xE2\x97\x8F");
         ImGui::SameLine();
         const std::string added = added_text(meter);
-        gui::text("%s: %s%s%s", meter.name, used_text(meter).c_str(), added.empty() ? "" : "  (edits ",
+        // (since the level loaded: peds, scripts and play tests move the pools and heaps too - not only edits)
+        gui::text("%s: %s%s%s", meter.name, used_text(meter).c_str(), added.empty() ? "" : "  (since load ",
                   added.empty() ? "" : (added + ")").c_str());
     }
     ImGui::EndTooltip();
@@ -436,14 +434,14 @@ void get_table()
     ImGui::TableSetupColumn("What");
     ImGui::TableSetupColumn("Used / limit");
     ImGui::TableSetupColumn("Fill", ImGuiTableColumnFlags_WidthFixed, kFillColumnWidth);
-    ImGui::TableSetupColumn("Edits");
+    ImGui::TableSetupColumn("Since load");
     ImGui::TableHeadersRow();
     for (const Meter& meter : meters) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(meter.name);
         if (ImGui::IsItemHovered()) {
-            gui::tooltip("%s", meter.where);
+            gui::tooltip("%s", lang::tr(meter.where));
         }
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(used_text(meter).c_str());

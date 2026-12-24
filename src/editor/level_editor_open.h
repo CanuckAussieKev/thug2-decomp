@@ -22,5 +22,10 @@ void begin(const std::string& level);
 bool pending();
 // Once a frame from start level's frame (after its -at teleport, if any): the steps above.
 void tick_frame(modules::FrontEnd* front_end);
+// Why the editor didn't open in the level, in words for the player (round EDUI: the Start page shows it in place of
+// "the log says why"): set by each give-up above and by the editor's own refusal (LevelEditor_Start); cleared by begin.
+// Empty: no reason known.
+void note_failure(const std::string& why);
+const std::string& failure();
 
 } // namespace frontend::level_editor::open_in_level

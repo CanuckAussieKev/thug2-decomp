@@ -57,7 +57,16 @@ public:
     // (false): its nodes hashed, its prefixes added (add_node_array_prefixes), every node's position= turned into pos=
     // with z negated, its links turned from indices into node names (resolve_links); with `flag`, 0x004696C0 on
     // 0x004694E0's object. True.
-    THUG2_API bool add_node_array(uint32_t name, bool flag);
+    bool add_node_array(uint32_t name, bool flag);
+    // NOT ORIGINAL - add_node_array of an array that came from no file (the level editor's added nodes): its prefixes
+    // are cut from the nodes' names in the .qb names' table (add_node_array_prefixes), which only a level file's load
+    // holds open (NodeTableResource::finish_loading) - so `names` (each node's name and its text) go into it for the
+    // while, as a level file's own do. Without them Create / Kill prefix= never find the array's nodes.
+    struct NodeName {
+        uint32_t checksum;
+        const char* text;
+    };
+    THUG2_API bool add_named_node_array(uint32_t name, bool flag, std::span<const NodeName> names);
     // 0x0045D1C0: the node array `name` taken out (its prefixes first, then unhash_node_array): the last
     // one moves into its place (the slots that pointed at the last one now point there). Whether it was there.
     THUG2_API bool remove_node_array(uint32_t name);

@@ -117,9 +117,10 @@ void SkaterPhysicsModule::do_ground_physics()
         v.w = gw + v.w;
     }
 
+    collision_events::checkpoint(this, "ground-gravity"); // (not original)
     // The balance trick.
     tick_balance_trick(bike);
-    collision_events::checkpoint(this, "gravity"); // (not original)
+    collision_events::checkpoint(this, "gravity"); // (not original: after the balance trick - the push or brake)
     apply_ground_friction();
     check_side_feelers();
     collision_events::checkpoint(this, "friction-side-feelers"); // (not original)

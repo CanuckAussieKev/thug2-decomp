@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <ios>
 #include <span>
-#include <windows.h>
 #include <sstream>
 #include <array>
 #include <string>
@@ -20,6 +19,7 @@
 #include "engine/file/disk_files.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_actions.h"
+#include "editor/level_editor_layout.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_prefs.h"
 #include "platform/run_log.h"
@@ -322,7 +322,11 @@ LevelEditorCameraState& level_editor_camera_state()
     return state.get();
 }
 
-std::string bookmarks_path() { return game_folder_path("thug2-decomp-layouts") + "\\" + bookmarks_file_name(level_editor_camera_state().scene_); }
+// (round EDMAKE: the edited copy's - layout::file_key)
+std::string bookmarks_path()
+{
+    return game_folder_path("thug2-decomp-layouts") + "\\" + bookmarks_file_name(layout::file_key(level_editor_camera_state().scene_));
+}
 
 void load_bookmarks()
 {
@@ -341,8 +345,8 @@ void load_bookmarks()
 bool save_bookmarks()
 {
     fs::disk().make_folder(game_folder_path("thug2-decomp-layouts").c_str());
-    // (whether it was written: as the stream's state before its close)
-    return fs::write_text(bookmarks_path(), format_bookmarks(level_editor_camera_state().marks_)).written;
+    // (whole or not at all: fs::write_whole)
+    return fs::write_whole(bookmarks_path(), format_bookmarks(level_editor_camera_state().marks_), {}, nullptr);
 }
 
 V3 get_forward(float yaw, float pitch) { return frame_from_yaw_pitch(yaw, pitch).back * -1.0F; }

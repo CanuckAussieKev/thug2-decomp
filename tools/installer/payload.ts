@@ -16,6 +16,7 @@ export const PAYLOAD_FILES: readonly string[] = [
     LAUNCH_EXE,
     ...SYMBOLS,
     "plugins/thug2-level-editor.dll",
+    "plugins/editor_text_en.txt", // (the level editor's text - the table a translation starts from: tools/editor_text.ts)
     "d3dx9_43.dll",
     "SDL3.dll",
     "gamecontrollerdb.txt",

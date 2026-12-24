@@ -1,5 +1,6 @@
 // NOT ORIGINAL - Win32's fs::Disk (win32_disk.h): each method is the Win32 or C runtime call the game made at that
-// place, unchanged - the same call with the same arguments (the original's file layer 0x005B9640-0x005BA010, its save
+// place - the same call with the same arguments, in its wide (UTF-16) form since round EDUI: the paths are UTF-8
+// (platform/utf8_text.h), so a game folder named outside the system's code page opens like any other (the original's file layer 0x005B9640-0x005BA010, its save
 // files 0x005BC740-0x005BCAE0, its sound streams 0x00453670 / 0x00454370, its waves 0x0047C870, the face pictures
 // 0x005A4730, and the files our tools keep in the game folder).
 
@@ -14,12 +15,14 @@
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
+#include <string>
 #include <system_error>
 
 #include "base/core/no_destroy.h"
 #include "engine/file/disk.h"
 #include "engine/memory/mem.h"
 #include "platform/startup_timeline.h"
+#include "platform/utf8_text.h"
 #include <gsl/pointers>
 
 namespace fs::win32 {
@@ -123,7 +126,7 @@ public:
     DiskFile* open(const char* path, OpenSpec spec) override
     {
         const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
-        return handle(CreateFileA(path, access_of(spec.access), sharing_of(spec.sharing), nullptr,
+        return handle(CreateFileW(platform::wide(path).c_str(), access_of(spec.access), sharing_of(spec.sharing), nullptr,
                                   disposition_of(spec.disposition), flags_of(spec.hint), nullptr));
     }
     bool close(DiskFile* file) override { return CloseHandle(native(file)) != FALSE; }
@@ -183,18 +186,15 @@ public:
         const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
         switch (sharing) {
         case StreamSharing::kAll: {
-            const gsl::owner<std::FILE*> stream = memory::adopt<std::FILE*>(_fsopen(path, mode, _SH_DENYNO));
+            const gsl::owner<std::FILE*> stream = memory::adopt<std::FILE*>(platform::open_file(path, mode, _SH_DENYNO));
             return handle(stream);
         }
         case StreamSharing::kDenyWrite: {
-            const gsl::owner<std::FILE*> stream = memory::adopt<std::FILE*>(_fsopen(path, mode, _SH_DENYWR));
+            const gsl::owner<std::FILE*> stream = memory::adopt<std::FILE*>(platform::open_file(path, mode, _SH_DENYWR));
             return handle(stream);
         }
         case StreamSharing::kSecure: {
-            gsl::owner<std::FILE*> stream = nullptr;
-            if (fopen_s(&stream, path, mode) != 0) {
-                return nullptr;
-            }
+            const gsl::owner<std::FILE*> stream = memory::adopt<std::FILE*>(platform::open_file(path, mode));
             return handle(stream);
         }
         }
@@ -224,7 +224,7 @@ public:
     PathKind kind(const char* path) override
     {
         const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
-        const DWORD attributes = GetFileAttributesA(path);
+        const DWORD attributes = GetFileAttributesW(platform::wide(path).c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES) {
             return PathKind::kNone;
         }
@@ -234,7 +234,7 @@ public:
     {
         const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
         WIN32_FILE_ATTRIBUTE_DATA data = {};
-        if (GetFileAttributesExA(path, GetFileExInfoStandard, &data) == FALSE) {
+        if (GetFileAttributesExW(platform::wide(path).c_str(), GetFileExInfoStandard, &data) == FALSE) {
             return false;
         }
         stat->folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0U;
@@ -251,32 +251,33 @@ public:
         *local = {.year = time.wYear, .month = time.wMonth, .day = time.wDay, .hour = time.wHour, .minute = time.wMinute, .second = time.wSecond};
         return converted;
     }
-    bool make_folder(const char* path) override { return CreateDirectoryA(path, nullptr) != FALSE; }
+    bool make_folder(const char* path) override { return CreateDirectoryW(platform::wide(path).c_str(), nullptr) != FALSE; }
     bool make_folders(const char* path) override
     {
         std::error_code error;
-        return std::filesystem::create_directories(std::filesystem::path(path), error);
+        return std::filesystem::create_directories(std::filesystem::path(platform::wide(path)), error);
     }
-    bool remove(const char* path) override { return DeleteFileA(path) != FALSE; }
+    bool remove(const char* path) override { return DeleteFileW(platform::wide(path).c_str()) != FALSE; }
     bool replace(const char* from, const char* to, bool write_through) override
     {
         const DWORD flags = MOVEFILE_REPLACE_EXISTING | (write_through ? MOVEFILE_WRITE_THROUGH : 0U);
-        return MoveFileExA(from, to, flags) != FALSE;
+        return MoveFileExW(platform::wide(from).c_str(), platform::wide(to).c_str(), flags) != FALSE;
     }
     bool list(const char* pattern, FoundVisitor& visitor) override
     {
         const startup_timeline::FileTimer timed(startup_timeline::FileWork::kOpen);
-        WIN32_FIND_DATAA found;
-        HANDLE search = FindFirstFileA(pattern, &found);
+        WIN32_FIND_DATAW found;
+        HANDLE search = FindFirstFileW(platform::wide(pattern).c_str(), &found);
         if (search == INVALID_HANDLE_VALUE) {
             return false;
         }
         for (bool again = true; again;) {
-            const Found file{.name = std::data(found.cFileName),
+            const std::string name = platform::utf8(std::data(found.cFileName));
+            const Found file{.name = name.c_str(),
                              .folder = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0U,
                              .size_low = found.nFileSizeLow,
                              .write_time = ticks(found.ftLastWriteTime)};
-            again = visitor.found(file) && (FindNextFileA(search, &found) != FALSE);
+            again = visitor.found(file) && (FindNextFileW(search, &found) != FALSE);
         }
         FindClose(search);
         return true;

@@ -20,9 +20,11 @@
 #include <io.h>
 #include <share.h>
 #include <array>
+#include <cstddef>
 
 #include "platform/crash.h"
 #include "platform/platform_config.h"
+#include "platform/utf8_text.h"
 #include "base/core/address.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
@@ -148,16 +150,24 @@ std::atomic<void (*)(const char*)>& stored_listener()
     static std::atomic<void (*)(const char*)> listener{nullptr};
     return listener;
 }
+// (round EDUI) and the listeners added after it (the level editor's Log window).
+constexpr std::size_t kMoreListeners = 4;
+std::array<std::atomic<void (*)(const char*)>, kMoreListeners>& more_listeners()
+{
+    static std::array<std::atomic<void (*)(const char*)>, kMoreListeners> listeners{};
+    return listeners;
+}
 } // namespace
 
 std::string game_folder_path(const char* file_name)
 {
-    std::array<char, MAX_PATH> path{};
-    GetModuleFileNameA(nullptr, path.data(), MAX_PATH);
-    if (const size_t slash = std::string_view(path.data()).rfind('\\'); slash != std::string_view::npos) {
-        core::at(path, slash + 1) = '\0';
+    // (the exe's path at any length - a folder deeper than MAX_PATH was cut off, and the ini read from a wrong place;
+    // UTF-8 - round EDUI: a folder named outside the system's code page was read as question marks)
+    std::string path = platform::module_file(nullptr);
+    if (const size_t slash = path.rfind('\\'); slash != std::string::npos) {
+        path.resize(slash + 1);
     }
-    return std::string(path.data()) + file_name;
+    return path + file_name;
 }
 
 int config_int(const char* section, const char* key, int fallback)
@@ -178,7 +188,32 @@ bool config_set_int(const char* section, const char* key, int value)
     std::array<char, kNumberTextSize> text{};
     text::format_to(text, "%d", value);
     const bool written =
-        WritePrivateProfileStringA(section, key, text.data(), game_folder_path("thug2-decomp.ini").c_str()) != 0;
+        platform::ini_write(game_folder_path("thug2-decomp.ini").c_str(), section, key, text.data());
+    build_info::forget_cached_reads();
+    return written;
+}
+
+std::string config_long_text(const char* section, const char* key)
+{
+    constexpr size_t kFirstSize = 1024;
+    constexpr size_t kMostSize = size_t{1} << 22; // (4 MB: past it, cut)
+    const std::string path = game_folder_path("thug2-decomp.ini");
+    std::string text(kFirstSize, '\0');
+    for (;;) {
+        const int length =
+            build_info::cached_profile_text(path.c_str(), section, key, "", text.data(), text.size());
+        if (length < 0 || static_cast<size_t>(length) + 1 < text.size() || text.size() >= kMostSize) {
+            text.resize(length < 0 ? 0 : std::min(static_cast<size_t>(length), text.size() - 1));
+            return text;
+        }
+        text.assign(text.size() * 2, '\0'); // (filled: it may go on)
+    }
+}
+
+bool config_set_text(const char* section, const char* key, const char* value)
+{
+    const bool written =
+        platform::ini_write(game_folder_path("thug2-decomp.ini").c_str(), section, key, value);
     build_info::forget_cached_reads();
     return written;
 }
@@ -202,7 +237,7 @@ std::string kept_log_path(const std::string& stem, int age)
 // Whether another process (another copy of the game - allow_multiple_instances) has the file open for writing.
 bool log_in_use(const std::string& path)
 {
-    HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+    HANDLE file = CreateFileW(platform::wide(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
         return GetLastError() == ERROR_SHARING_VIOLATION;
@@ -220,12 +255,13 @@ bool open_log(const std::string& stem)
         return false;
     }
     for (int age = kKeptLogs; age > 0; --age) {
-        MoveFileExA(kept_log_path(stem, age - 1).c_str(), kept_log_path(stem, age).c_str(), MOVEFILE_REPLACE_EXISTING);
+        MoveFileExW(platform::wide(kept_log_path(stem, age - 1)).c_str(), platform::wide(kept_log_path(stem, age)).c_str(),
+                    MOVEFILE_REPLACE_EXISTING);
     }
     // (others may read it while it's written - not write it: a second copy of the game takes the next name)
     // (round FASTBOOT: N, not inherited - NVIDIA's NGX starts its updater's processes from ours, which held the log for
     // seconds after the game had ended: one started again meanwhile took it for another copy's)
-    FILE* log = _fsopen(path.c_str(), "wN", _SH_DENYWR);
+    FILE* log = platform::open_file(path.c_str(), "wN", _SH_DENYWR);
     if (!log) {
         return false;
     }
@@ -266,6 +302,11 @@ void log_line(const char* line)
         const char* kept = keep_tail(line);
         if (void (*listener)(const char*) = stored_listener().load()) {
             listener(kept);
+        }
+        for (std::atomic<void (*)(const char*)>& slot : more_listeners()) {
+            if (void (*listener)(const char*) = slot.load()) {
+                listener(kept);
+            }
         }
     }
     if (run_log_state().console_) {
@@ -344,7 +385,9 @@ void log_keep_crash_copy()
             text::format_to(name, "%s-crash-%04u-%02u-%02u_%02u-%02u-%02u-%d.txt", state.stem_.data(), year, month,
                             day, hour, minute, second, attempt);
         }
-        copy = CreateFileA(name.data(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        // (the wide name made before: no allocation after a crash beyond this one)
+        copy = CreateFileW(platform::wide(name.data()).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
         if (copy == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_EXISTS) {
             return;
         }
@@ -359,7 +402,7 @@ void log_keep_crash_copy()
     get_log("  this log is kept as %s", file_name);
     log_flush();
     // (the log read through a handle of its own: it's open here for writing, shared for reading - open_log)
-    HANDLE log = CreateFileA(state.path_.data(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+    HANDLE log = CreateFileW(platform::wide(state.path_.data()).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (log != INVALID_HANDLE_VALUE) {
         // (static: no allocation, and not on a stack that may be what overflowed)
@@ -378,6 +421,21 @@ void log_keep_crash_copy()
 }
 
 void set_log_listener(void (*listener)(const char* line)) { stored_listener() = listener; }
+
+void add_log_listener(void (*listener)(const char* line))
+{
+    for (std::atomic<void (*)(const char*)>& slot : more_listeners()) {
+        if (slot.load() == listener) {
+            return;
+        }
+    }
+    for (std::atomic<void (*)(const char*)>& slot : more_listeners()) {
+        void (*empty)(const char*) = nullptr;
+        if (slot.compare_exchange_strong(empty, listener)) {
+            return;
+        }
+    }
+}
 
 std::vector<std::string> get_log_tail(size_t lines)
 {

@@ -31,7 +31,7 @@ using Bit = uint16_t;
 constexpr int kLabels = 1U << 0;     // texts over the view (gizmo labels, trigger names, the feature map's numbers)
 constexpr int kLegend = 1U << 1;     // the collision's legend (bottom left)
 constexpr int kFeatureMap = 1U << 2; // speed-ups' chevrons, boosts, proximity shapes, breakables (Triggers::add_extras)
-constexpr int kGrid = 1U << 3;       // a 100-unit grid on the ground below the camera (or the selection)
+constexpr int kGrid = 1U << 3;       // a grid at the Grid Size on the ground below the camera (or the selection)
 constexpr int kCarryHints = 1U << 4; // what a scenery move carries, outlined while it moves
 constexpr int kOutlinerMarks = 1U << 5; // the Outliner rows' change letters (M, A, H...)
 constexpr int kJumpArcs = 1U << 6;      // Y: the selected scenery's lips and the flight arcs off them
@@ -137,6 +137,14 @@ struct GridLine {
     bool major;
 };
 std::vector<GridLine> grid_lines(V3 centre, float y, float radius, float spacing);
+// (round EDMAKE) The grid's plane: on the ground below the selection / camera, or at a height of its own (Tools >
+// Grid Height) - the Content Browser's held piece goes onto it there, and its lines are every Grid Size units
+// (make_rules::grid_view).
+struct GridPlane {
+    bool fixed = false;
+    float y = 0.0F;
+};
+GridPlane& grid_plane();
 // The ini's overlays= value read back (unknown bits dropped; a missing value: kDefaultBits).
 uint32_t parse_bits(int value, bool present);
 

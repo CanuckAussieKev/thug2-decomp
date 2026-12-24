@@ -44,8 +44,12 @@ inline constexpr const char* kRetailExportTool = "retail/retail_export.ts";
 void open_window(const std::string& folder);
 // The window, inside the editor's frames (shell::dialogs). Ticks the running step too.
 void window(const ux3::Fonts& fonts);
-// Whether a step runs (the window's Import, or a listing).
+// Whether a step runs (the window's Import, or a listing). (EDSAFE) A busy state the shell respects: Open, Play and
+// Exit (the window's X too) wait for it - say_busy brings the window up with why; the window's Cancel stops it
+// (the data overlay is made beside the one in use and swapped in only when the step worked - make_menu_level.ts - so
+// a step stopped part way, or the game closed during one, leaves the game's files as they were).
 bool busy();
+void say_busy(const std::string& why);
 
 // The level list scripts read again if an import finished while a level was up (before another opens, as the Start
 // page shows). True when it read them (the Start page's list is to be made again).

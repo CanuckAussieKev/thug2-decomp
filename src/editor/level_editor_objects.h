@@ -97,7 +97,12 @@ const std::vector<uint32_t>& get_touched();
 // Where an object was when the editor first changed it this level (Home puts it back); noted before each change.
 void note_origin(objects::GameEntity* object);
 const State* get_origin(uint32_t id);
-// A new level: copies, touched objects and first places forgotten.
+// (EDSAFE) The edits as the editor leaves them: each object it moved and each copy, where it is now (the editor
+// stopping - level_editor.cpp). What the layout saves when the editor isn't running (a save asked in play) or the object
+// isn't there any more (a breakable broken in play): the editor's own record of an edit, never where play left it.
+void keep_records();
+const State* kept_record(uint32_t id);
+// A new level: copies, touched objects, first places and kept records forgotten.
 void forget_level();
 
 // The browser's objects: the level's nodes that can be copied ("<class> <name or model>").
