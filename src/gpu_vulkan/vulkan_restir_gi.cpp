@@ -49,6 +49,7 @@
 #include "gpu_vulkan/vulkan_rt_sky_pass.h"
 #include "gpu_vulkan/vulkan_surface_light.h"
 #include "gpu_vulkan/vulkan_upscale.h"
+#include "gpu_vulkan/vulkan_view_matrix.h"
 #include "gpu_vulkan/vulkan_restir_di.h"
 #include "platform/run_log.h"
 
@@ -2166,40 +2167,8 @@ bool invert(Matrix m, Matrix* inverse)
     return true;
 }
 
-bool pixel_to_world(const rt::ViewDrawn& view, Matrix* out)
-{
-    Matrix view_m{};
-    Matrix projection{};
-    for (std::size_t row = 0; row < kMatrixSide; ++row) {
-        for (std::size_t column = 0; column < kMatrixSide; ++column) {
-            core::at(core::at(view_m, row), column) = core::at(core::at(view.camera.view, row), column);
-            core::at(core::at(projection, row), column) = core::at(core::at(view.camera.projection, row), column);
-        }
-    }
-    const Matrix row_vectors = multiply(view_m, projection);
-    Matrix clip_from_world{};
-    for (std::size_t row = 0; row < kMatrixSide; ++row) {
-        for (std::size_t column = 0; column < kMatrixSide; ++column) {
-            core::at(core::at(clip_from_world, row), column) = core::at(core::at(row_vectors, column), row);
-        }
-    }
-    Matrix world_from_clip{};
-    if (!invert(clip_from_world, &world_from_clip)) {
-        return false;
-    }
-    const double x = core::at(view.rect, 0);
-    const double y = core::at(view.rect, 1);
-    const double width = std::max(1U, core::at(view.rect, 2));
-    const double height = std::max(1U, core::at(view.rect, 3));
-    const double near_z = core::at(view.depth_range, 0);
-    const double depth_span = std::max(1e-6, static_cast<double>(core::at(view.depth_range, 1)) - near_z);
-    const Matrix clip_from_pixel{{{2.0 / width, 0.0, 0.0, (-2.0 * x / width) - 1.0},
-                                  {0.0, -2.0 / height, 0.0, (2.0 * y / height) + 1.0},
-                                  {0.0, 0.0, 1.0 / depth_span, -near_z / depth_span},
-                                  {0.0, 0.0, 0.0, 1.0}}};
-    *out = multiply(world_from_clip, clip_from_pixel);
-    return true;
-}
+// (round PIX) the one mapping every pass whose shaders take pixel p's point at p + 0.5 reads (vulkan_view_matrix.h)
+bool pixel_to_world(const rt::ViewDrawn& view, Matrix* out) { return view_matrix::pixel_to_world(view, out); }
 
 std::array<float, 16> column_major(const Matrix& m)
 {
