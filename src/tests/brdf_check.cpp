@@ -454,6 +454,77 @@ bool probe_stopped(const ProbeMesh& m, const brdf::Vec3& origin, const brdf::Vec
     }
     return false;
 }
+// (round RAMP1) A point of a smooth surface as the rays take it - its shading normal and its lift - where the corners'
+// normals describe a height over the lift's bound (rt_brdf.h kMostLift). Three ways, compared below; the renderer's is
+// kCap (rt_brdf.h smooth_lift). kCap keeps the normal and cuts the lift: wedge rays the lift no longer carries over a
+// big flat face meet it again. kBendFace turns the triangle's three normals back toward its face until its height
+// fits, kBendPoint the point's own normal by the bound over its height: light and ray agree, and the shading steps at
+// every edge between two such triangles (each turns toward its own face).
+enum class OverBound : uint8_t { kUnbounded, kCap, kBendFace, kBendPoint };
+struct SmoothPoint {
+    brdf::Vec3 normal;
+    float lift = 0.0F;
+};
+brdf::Vec3 toward_face(const brdf::Vec3& normal, const brdf::Vec3& face, float keep)
+{
+    return brdf::normalise(brdf::Vec3{face.x + ((normal.x - face.x) * keep), face.y + ((normal.y - face.y) * keep),
+                          face.z + ((normal.z - face.z) * keep)});
+}
+SmoothPoint smooth_point(const brdf::Vec3& p, const brdf::Vec3& face, const std::array<brdf::Vec3, 3>& corners,
+                                              const std::array<brdf::Vec3, 3>& normals, const std::array<float, 3>& weights,
+                                              OverBound over = OverBound::kBendPoint)
+{
+    const auto shading = [&](const std::array<brdf::Vec3, 3>& from) {
+        brdf::Vec3 sum{};
+        for (std::size_t k = 0; k < 3; ++k) {
+            const brdf::Vec3& n = core::at(from, k);
+            const float w = core::at(weights, k) * (brdf::dot(n, face) < 0.0F ? -1.0F : 1.0F);
+            sum = brdf::Vec3{sum.x + (n.x * w), sum.y + (n.y * w), sum.z + (n.z * w)};
+        }
+        return brdf::shading_normal(brdf::normalise(sum), face);
+    };
+    SmoothPoint out{.normal = shading(normals), .lift = brdf::smooth_height(p, face, corners, normals, weights)};
+    if (over == OverBound::kUnbounded || !(out.lift > brdf::kMostLift)) {
+        return out;
+    }
+    if (over == OverBound::kCap) {
+        out.lift = brdf::kMostLift;
+    } else if (over == OverBound::kBendPoint) {
+        out.normal = toward_face(out.normal, face, brdf::kMostLift / out.lift);
+        out.lift = brdf::kMostLift;
+    }
+    return out;
+}
+// (kBendFace, for the comparison: the triangle's normals turned back by the bound over its largest height - at its
+// edges' middles and its own)
+SmoothPoint smooth_point_by_face(const brdf::Vec3& p, const brdf::Vec3& face, const std::array<brdf::Vec3, 3>& corners,
+                                                      const std::array<brdf::Vec3, 3>& normals, const std::array<float, 3>& weights)
+{
+    constexpr float kThird = 1.0F / 3.0F;
+    constexpr std::array<std::array<float, 3>, 4> kPoints{
+        {{0.5F, 0.5F, 0.0F}, {0.0F, 0.5F, 0.5F}, {0.5F, 0.0F, 0.5F}, {kThird, kThird, kThird}}};
+    float most = 0.0F;
+    for (const std::array<float, 3>& at : kPoints) {
+        brdf::Vec3 q{};
+        for (std::size_t k = 0; k < 3; ++k) {
+            const brdf::Vec3& c = core::at(corners, k);
+            q = brdf::Vec3{q.x + (c.x * core::at(at, k)), q.y + (c.y * core::at(at, k)), q.z + (c.z * core::at(at, k))};
+        }
+        most = std::max(most, brdf::smooth_height(q, face, corners, normals, at));
+    }
+    if (!(most > brdf::kMostLift)) {
+        return smooth_point(p, face, corners, normals, weights, OverBound::kUnbounded);
+    }
+    std::array<brdf::Vec3, 3> turned{};
+    for (std::size_t k = 0; k < 3; ++k) {
+        const brdf::Vec3 raw = brdf::normalise(core::at(normals, k));
+        const float side = brdf::dot(raw, face) < 0.0F ? -1.0F : 1.0F;
+        core::at(turned, k) = toward_face(brdf::Vec3{side * raw.x, side * raw.y, side * raw.z}, face, brdf::kMostLift / most);
+    }
+    SmoothPoint out = smooth_point(p, face, corners, turned, weights, OverBound::kUnbounded);
+    out.lift = std::min(out.lift, brdf::kMostLift);
+    return out;
+}
 struct ProbeResult {
     int wedge = 0;         // rays in front of the shading normal and behind the triangle's plane
     int wedge_plain = 0;   // ... the mesh stops from the triangle's point
@@ -468,7 +539,7 @@ struct ProbeResult {
 };
 // `outward`: 1 a body seen from outside (its triangles turned away from its middle), -1 a hollow seen from inside.
 // `sphere`: the mesh is one about the origin - the light against its own cosine.
-ProbeResult probe(const ProbeMesh& m, float outward, bool sphere)
+ProbeResult probe(const ProbeMesh& m, float outward, bool sphere, OverBound over = OverBound::kCap)
 {
     ProbeResult r;
     uint32_t seed = 12345;
@@ -488,7 +559,6 @@ ProbeResult probe(const ProbeMesh& m, float outward, bool sphere)
         }
         const std::array<float, 3> weights{1.0F - u - v, u, v};
         brdf::Vec3 p{};
-        brdf::Vec3 smooth{};
         for (std::size_t k = 0; k < 3; ++k) {
             p = added(p, core::at(corners, k), core::at(weights, k));
         }
@@ -497,12 +567,11 @@ ProbeResult probe(const ProbeMesh& m, float outward, bool sphere)
         if (brdf::dot(face, middle) * outward < 0.0F) {
             face = {-face.x, -face.y, -face.z};
         }
-        for (std::size_t k = 0; k < 3; ++k) {
-            const brdf::Vec3& n = core::at(normals, k);
-            smooth = added(smooth, n, core::at(weights, k) * (brdf::dot(n, face) < 0.0F ? -1.0F : 1.0F));
-        }
-        const brdf::Vec3 n = brdf::shading_normal(brdf::normalise(smooth), face);
-        const float lift = brdf::smooth_lift(p, face, corners, normals, weights);
+        const SmoothPoint at = over == OverBound::kBendFace
+                                         ? smooth_point_by_face(p, face, corners, normals, weights)
+                                         : smooth_point(p, face, corners, normals, weights, over);
+        const brdf::Vec3 n = at.normal;
+        const float lift = at.lift;
         r.most_lift = std::max(r.most_lift, lift);
         brdf::Vec3 d{};
         do {
@@ -531,6 +600,47 @@ ProbeResult probe(const ProbeMesh& m, float outward, bool sphere)
         }
     }
     return r;
+}
+// The largest step in the shading normal across the mesh's shared edges (degrees): each edge's quarter points as its two
+// triangles shade them.
+float edge_step(const ProbeMesh& m, OverBound over)
+{
+    float most = 0.0F;
+    const auto shade = [&](const std::array<std::size_t, 3>& t, std::size_t from, float along) {
+        const std::array<brdf::Vec3, 3> corners{core::at(m.points, core::at(t, 0)), core::at(m.points, core::at(t, 1)), core::at(m.points, core::at(t, 2))};
+        const std::array<brdf::Vec3, 3> normals{core::at(m.normals, core::at(t, 0)), core::at(m.normals, core::at(t, 1)), core::at(m.normals, core::at(t, 2))};
+        std::array<float, 3> weights{};
+        core::at(weights, from) = 1.0F - along;
+        core::at(weights, (from + 1) % 3) = along;
+        brdf::Vec3 p{};
+        for (std::size_t k = 0; k < 3; ++k) {
+            p = added(p, core::at(corners, k), core::at(weights, k));
+        }
+        brdf::Vec3 face = brdf::normalise(crossed(added(core::at(corners, 1), core::at(corners, 0), -1.0F), added(core::at(corners, 2), core::at(corners, 0), -1.0F)));
+        if (brdf::dot(face, p) < 0.0F) {
+            face = {-face.x, -face.y, -face.z};
+        }
+        return over == OverBound::kBendFace ? smooth_point_by_face(p, face, corners, normals, weights).normal
+                                                  : smooth_point(p, face, corners, normals, weights, over).normal;
+    };
+    for (std::size_t one = 0; one < m.triangles.size(); ++one) {
+        for (std::size_t two = one + 1; two < m.triangles.size(); ++two) {
+            for (std::size_t s1 = 0; s1 < 3; ++s1) {
+                for (std::size_t s2 = 0; s2 < 3; ++s2) {
+                    const auto& a = core::at(m.triangles, one);
+                    const auto& b = core::at(m.triangles, two);
+                    if (core::at(a, s1) != core::at(b, (s2 + 1) % 3) || core::at(a, (s1 + 1) % 3) != core::at(b, s2)) {
+                        continue;
+                    }
+                    for (const float along : {0.25F, 0.5F, 0.75F}) {
+                        const float cosine = std::clamp(brdf::dot(shade(a, s1, along), shade(b, s2, 1.0F - along)), -1.0F, 1.0F);
+                        most = std::max(most, std::acos(cosine) * 180.0F / brdf::kPi);
+                    }
+                }
+            }
+        }
+    }
+    return most;
 }
 std::string percent(int part, int whole) { return std::to_string(whole > 0 ? 100.0 * part / whole : 0.0) + " %"; }
 void check_smooth_surface()
@@ -580,15 +690,48 @@ void check_smooth_surface()
     expect(back.wedge > 100 && back.wedge_lifted == 0 && back.above_stopped == 0,
            "the same sheet's rounded side: the wedge's rays pass over the next strip (" + percent(back.wedge_plain, back.wedge) + " stopped from the triangle's point, " +
                percent(back.wedge_lifted, back.wedge) + " from the smooth surface)");
-    // (round RAMP1) normals that describe more than the lift's bound: a ray starts kMostLift over the face and no
-    // further - what stands on the face keeps its shadow, and part of the wedge's rays meet the box again (its
-    // terminator is darker than its normals ask: the price, on a shape too coarse for its normals)
-    const ProbeResult box = probe(probe_box(50.0F), 1.0F, true);
-    expect(box.wedge > 1000 && box.most_lift == brdf::kMostLift && box.wedge_lifted * 2 < box.wedge_plain && box.above_stopped == 0 &&
-               box.above_moved == 0,
-           "a box 100 wide with averaged corner normals: its normals describe a dome, taken " + std::to_string(box.most_lift) +
-               " over a face and no further - " + percent(box.wedge_lifted, box.wedge) + " of the wedge's rays stopped from there (" +
-               percent(box.wedge_plain, box.wedge) + " from the triangle's point), none above the face touched");
+    // (round RAMP1) normals that describe more than the lift's bound (rt_brdf.h smooth_point): the three ways compared
+    // on a box 100 wide with averaged corner normals and on a coarse sphere of radius 150 - the wedge's rays the mesh
+    // stops, the light's error against the sphere's own cosine, and the step in the shading normal across the
+    // triangles' shared edges
+    const ProbeMesh big_box = probe_box(50.0F);
+    const ProbeMesh big_sphere = probe_sphere(8, 6, 150.0F);
+    constexpr std::array<std::pair<OverBound, const char*>, 4> kWays{{{OverBound::kUnbounded, "unbounded"},
+                                                                           {OverBound::kCap, "lift cut"},
+                                                                           {OverBound::kBendFace, "normals turned, a face"},
+                                                                           {OverBound::kBendPoint, "normal turned, a point"}}};
+    std::array<ProbeResult, kWays.size()> boxes{};
+    std::array<ProbeResult, kWays.size()> spheres{};
+    std::array<float, kWays.size()> box_step{};
+    std::array<float, kWays.size()> sphere_step{};
+    for (std::size_t way = 0; way < kWays.size(); ++way) {
+        core::at(boxes, way) = probe(big_box, 1.0F, true, core::at(kWays, way).first);
+        core::at(spheres, way) = probe(big_sphere, 1.0F, true, core::at(kWays, way).first);
+        core::at(box_step, way) = edge_step(big_box, core::at(kWays, way).first);
+        core::at(sphere_step, way) = edge_step(big_sphere, core::at(kWays, way).first);
+        const ProbeResult& box = core::at(boxes, way);
+        const ProbeResult& ball = core::at(spheres, way);
+        std::printf("  over the bound, %-23s box: lift %5.1f, wedge %5d rays, %5.1f %% stopped, edge step %5.1f deg | sphere: lift "
+                    "%5.1f, wedge %5d, %5.1f %% stopped, light's error %.4f, edge step %5.1f deg\n",
+                    core::at(kWays, way).second, static_cast<double>(box.most_lift), box.wedge,
+                    box.wedge > 0 ? 100.0 * box.wedge_lifted / box.wedge : 0.0, static_cast<double>(core::at(box_step, way)),
+                    static_cast<double>(ball.most_lift), ball.wedge, ball.wedge > 0 ? 100.0 * ball.wedge_lifted / ball.wedge : 0.0,
+                    ball.error_new / ball.errors, static_cast<double>(core::at(sphere_step, way)));
+    }
+    const ProbeResult& box = core::at(boxes, 1);
+    const ProbeResult& ball = core::at(spheres, 1);
+    expect(box.most_lift == brdf::kMostLift && box.wedge_lifted * 3 < box.wedge_plain && box.above_stopped == 0 && box.above_moved == 0,
+           "a box 100 wide with averaged corner normals (normals 45 degrees and more off big flat faces): the ray starts " +
+               std::to_string(box.most_lift) + " over a face and no further - " + percent(box.wedge_lifted, box.wedge) +
+               " of the wedge's rays meet the box again (" + percent(box.wedge_plain, box.wedge) +
+               " from the triangle's point), none above the face touched");
+    expect(ball.most_lift == brdf::kMostLift && ball.wedge_lifted * 100 <= ball.wedge &&
+               std::fabs((ball.error_new / ball.errors) - (core::at(spheres, 0).error_new / core::at(spheres, 0).errors)) < 0.001,
+           "a coarse sphere of radius 150 (its normals its own, " + std::to_string(core::at(spheres, 0).most_lift) +
+               " over a face): with the lift cut " + percent(ball.wedge_lifted, ball.wedge) + " of the wedge's rays meet it again, the light as unbounded");
+    expect(core::at(sphere_step, 1) < 0.01F && core::at(sphere_step, 3) > 10.0F && core::at(sphere_step, 2) > 10.0F,
+           "... its shading continuous across its edges; with the normals turned back to fit the bound it steps by " +
+               std::to_string(core::at(sphere_step, 3)) + " degrees (a point's) / " + std::to_string(core::at(sphere_step, 2)) + " (a face's)");
 }
 
 } // namespace

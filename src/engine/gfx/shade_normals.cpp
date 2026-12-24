@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <numbers>
 #include <span>
 #include <unordered_map>
@@ -134,7 +135,7 @@ Vec3 read_position(std::span<const uint8_t> vertices, std::size_t stride, uint32
 }
 
 // A triangle's doubled-area normal (its length twice the area).
-Vec3 area_normal(const Vec3& a, const Vec3& b, const Vec3& c) { return cross(sub(b, a), sub(c, a)); }
+Vec3 area_normal(const Vec3& first, const Vec3& second, const Vec3& third) { return cross(sub(second, first), sub(third, first)); }
 
 // One triangle added to a strip being written: on the end of the run when it carries on from the last two indices at
 // the parity it is drawn at, else as a new run joined by degenerate triangles.
@@ -188,7 +189,8 @@ std::vector<uint16_t> rename_level(std::span<const uint16_t> strip, const std::v
         std::array<uint16_t, 3> renamed = in_strip;
         for (std::size_t k = 0; k < 3; ++k) {
             const std::vector<Copy>& choices = core::at(copies, core::at(in_strip, k));
-            float best = -2.0F;
+            constexpr float kUnderAnyCosine = -2.0F;
+            float best = kUnderAnyCosine;
             for (const Copy& choice : choices) {
                 const float facing = dot(core::at(group_normal, choice.group), face);
                 if (facing > best) {
@@ -673,7 +675,10 @@ void Scene::sum()
                 const float lengths = length(first) * length(second);
                 const float cosine = lengths > 0.0F ? std::clamp(dot(first, second) / lengths, -1.0F, 1.0F) : 1.0F;
                 const float angle = std::acos(cosine);
-                weight = options_.weight == Weight::kAngle ? angle : (lengths > 0.0F ? std::sin(angle) / lengths : 0.0F);
+                weight = angle;
+                if (options_.weight == Weight::kArc) {
+                    weight = lengths > 0.0F ? std::sin(angle) / lengths : 0.0F;
+                }
             }
             add_to(&core::at(group_normal_, root), scaled(core::at(normal_, face), weight));
         }
@@ -714,9 +719,10 @@ float point_of(const std::array<rt::brdf::Vec3, 3>& corners, std::size_t axis)
 {
     float sum = 0.0F;
     for (const rt::brdf::Vec3& corner : corners) {
-        sum += axis == 0 ? corner.x : axis == 1 ? corner.y : corner.z;
+        const std::array<float, 3> along{corner.x, corner.y, corner.z};
+        sum += core::at(along, axis);
     }
-    return sum / 3.0F;
+    return sum / static_cast<float>(corners.size());
 }
 
 void Scene::count(Audit* audit) const
@@ -760,12 +766,15 @@ void Scene::count(Audit* audit) const
             while (class_of < kRatios.size() && ratio >= core::at(kRatios, class_of)) {
                 ++class_of;
             }
-            ++core::at(core::at(joined                         ? audit->joined
-                                : edge.is == EdgeIs::kEnded    ? audit->ended
-                                : edge.is == EdgeIs::kFaceted  ? audit->faceted
-                                                               : audit->hard,
-                                bin),
-                       class_of);
+            auto* table = &audit->hard;
+            if (joined) {
+                table = &audit->joined;
+            } else if (edge.is == EdgeIs::kEnded) {
+                table = &audit->ended;
+            } else if (edge.is == EdgeIs::kFaceted) {
+                table = &audit->faceted;
+            }
+            ++core::at(core::at(*table, bin), class_of);
         }
         if (edge.is == EdgeIs::kCurved || edge.is == EdgeIs::kFaceted) {
             // which way it faces and turns, by its curve's gap
@@ -773,9 +782,12 @@ void Scene::count(Audit* audit) const
             constexpr float kUpward = 0.2F;
             const Candidate probe{.edge = key, .f1 = f1, .f2 = f2, .s1 = static_cast<uint8_t>(s1),
                                   .s2 = static_cast<uint8_t>(s2), .cosine = 0.0F};
-            const std::size_t kind = up > kUpward ? (hollow(probe) ? Audit::kHollowUp : Audit::kHumpedUp)
-                                     : up < -kUpward ? Audit::kDown
-                                                     : Audit::kUpright;
+            std::size_t kind = Audit::kUpright;
+            if (up > kUpward) {
+                kind = hollow(probe) ? Audit::kHollowUp : Audit::kHumpedUp;
+            } else if (up < -kUpward) {
+                kind = Audit::kDown;
+            }
             std::size_t step = 0;
             while (step < Audit::kGapSteps.size() && edge.gap > core::at(Audit::kGapSteps, step)) {
                 ++step;

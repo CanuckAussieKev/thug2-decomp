@@ -19,6 +19,7 @@
 #include "engine/gfx/graphics_options.h"
 #include "engine/gfx/paint_trails.h"
 #include "engine/gfx/render_device.h"
+#include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_clouds.h"
 #include "engine/gfx/rt_daylight.h"
@@ -902,6 +903,12 @@ void install_vulkan(const Resolution& in_effect)
     // the setting installs it on the device or not (read_ray_tracing), while the game runs too
     const Resolution could_trace = config::running_with({{"ray_tracing", "1"}});
     render::vulkan::set_ray_tracing_running(in_effect.on("ray_tracing")); // (before the device: installed with it or not)
+    {
+        // (round RAMP1 - rt_brdf.h lift_bound: before any shader's text is made)
+        constexpr float kNoBound = 1.0e9F;
+        const float bound = in_effect.number("rt_lift_bound", render::rt::brdf::kMostLift);
+        render::rt::brdf::lift_bound() = bound > 0.0F ? bound : kNoBound;
+    }
     render::vulkan::configure({.device_index = in_effect.integer("vulkan_device", -1),
                                .cache_folder = build_info::executable_directory(),
                                .validation = in_effect.on("vulkan_validation"),

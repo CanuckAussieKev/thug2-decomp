@@ -1825,7 +1825,7 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
     if ((row.flags & kGeometryNormal) == 0U && geometry.normal_stream != nullptr) {
         Buffer* const normals = live_buffer(state, object(geometry.normal_stream));
         if (normals != nullptr) {
-            constexpr VkDeviceSize kNormalBytes = 3 * kFloatBytes;
+            constexpr VkDeviceSize kNormalBytes = VkDeviceSize{3} * kFloatBytes;
             BufferVersion& normal_version = current_version(normals);
             hold(normal_version);
             named(3, normals);

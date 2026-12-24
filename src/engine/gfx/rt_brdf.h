@@ -236,6 +236,13 @@ inline constexpr float kNormalDroppedCosine = 0.087F; // cos 85 degrees
 // stands nearer the triangle than this may lose its contact shadow there, so the bound is small; normals that describe
 // more than it - a coarse dome's from its file, a wide strip's of a curve - are taken that far and no further.
 inline constexpr float kMostLift = 6.0F;
+// (the bound in effect: kMostLift unless [debug] rt_lift_bound names another before the first shader is made - the
+// before / after of the bound itself, a restart each; 0 there is no bound, the lift as round RR4 had it)
+[[nodiscard]] inline float& lift_bound()
+{
+    static float bound = kMostLift;
+    return bound;
+}
 // (the height the normals describe, without the bound: what the audits measure)
 [[nodiscard]] inline float smooth_height(const Vec3& p, const Vec3& face, const std::array<Vec3, 3>& corners,
                                          const std::array<Vec3, 3>& normals, const std::array<float, 3>& weights)
@@ -254,7 +261,7 @@ inline constexpr float kMostLift = 6.0F;
 [[nodiscard]] inline float smooth_lift(const Vec3& p, const Vec3& face, const std::array<Vec3, 3>& corners,
                                        const std::array<Vec3, 3>& normals, const std::array<float, 3>& weights)
 {
-    return std::min(smooth_height(p, face, corners, normals, weights), kMostLift);
+    return std::min(smooth_height(p, face, corners, normals, weights), lift_bound());
 }
 // Where a light ray from a surface starts: `start` (the point, clear of its triangle) for a direction above the
 // triangle's plane - nothing changes for those rays -, lifted to the smooth surface for one below it.
@@ -362,7 +369,6 @@ inline constexpr float kMostLift = 6.0F;
 // table's declaration.
 inline constexpr const char* kBrdfGlsl = R"(const float BRDF_PI = 3.14159265358979;
 const float BRDF_LEAST_ROUGHNESS = 0.045;
-const float BRDF_MOST_LIFT = 6.0; // (kMostLift)
 const float BRDF_HAIR_INDEX = 1.55;
 const float BRDF_HAIR_TILT = -0.1309;
 struct BrdfMaterial {
@@ -542,6 +548,9 @@ vec3 brdf_hair_direct(vec3 colour, float roughness, vec3 t, vec3 v, vec3 l, vec3
             out += number.data();
         }
         out += ");\n";
+        std::array<char, 64> bound{};
+        std::snprintf(bound.data(), bound.size(), "const float BRDF_MOST_LIFT = %.4f;\n", static_cast<double>(lift_bound()));
+        out += bound.data(); // (lift_bound: the terminator's lift, one number for both languages)
         out += kBrdfGlsl;
         return out;
     }();

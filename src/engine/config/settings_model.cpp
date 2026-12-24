@@ -1245,6 +1245,8 @@ std::vector<Decl> declarations()
         debug("rt_smooth_normals", K::kSwitch, "1").reload(),
         // (the curves' bound: how far a curve's strips may stand off its round surface, in units - shade_normals.h)
         debug("rt_smooth_normals_gap", K::kNumber, "6").need(on("rt_smooth_normals")).reload(),
+        // (rt_brdf.h lift_bound: how far over its triangle a light ray may start; 0 no bound. Read at start-up)
+        debug("rt_lift_bound", K::kNumber, "6").restart(t::kRestartStartUp),
         debug("rt_water_materials", K::kSwitch, "0").need(on("rt_water")).live(O::kSelf),
         debug("tess_log", K::kSwitch, "0").need(on("rt_tessellation")).reload(),
         debug("thaw_bmx_steer", K::kSwitch, "0").need(on("thaw_bmx")).live(O::kSelf),

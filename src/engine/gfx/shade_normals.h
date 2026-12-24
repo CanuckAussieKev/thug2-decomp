@@ -121,7 +121,11 @@ struct Audit {
     // the strips' edges (curved or faceted) by their curve's median gap - up to each step, then over the last - and by
     // what they are: hollow and facing up (a pipe, a bowl), humped and facing up, upright (walls, towers), facing down
     static constexpr std::array<float, 11> kGapSteps{0.25F, 0.5F, 1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F, 8.0F, 12.0F, 20.0F};
-    enum : uint8_t { kHollowUp, kHumpedUp, kUpright, kDown, kGapKinds };
+    static constexpr std::size_t kHollowUp = 0;
+    static constexpr std::size_t kHumpedUp = 1;
+    static constexpr std::size_t kUpright = 2;
+    static constexpr std::size_t kDown = 3;
+    static constexpr std::size_t kGapKinds = 4;
     std::array<std::array<uint32_t, kGapSteps.size() + 1>, kGapKinds> gaps{};
     // flat pieces of at least kBigArea: the largest angle a corner's normal leaves its face by, and how many faces pass
     // each step

@@ -1,7 +1,6 @@
 // NOT ORIGINAL - (round RAMP1) the shading normals of scene meshes that have none (mesh_normals.h).
 #include "render_pc/mesh_normals.h"
 
-#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>

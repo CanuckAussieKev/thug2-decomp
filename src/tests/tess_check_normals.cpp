@@ -11,6 +11,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <ios>
 #include <iterator>
 #include <numbers>
 #include <ratio>
@@ -679,6 +681,17 @@ struct LevelCounts {
     uint32_t own_faces = 0;
     uint32_t own_lift_over = 0; // their faces whose normals describe a height over the lift's bound
     float own_lift = 0.0F;
+    // ... of those faces, a corner's normal over 15 / 30 / 45 degrees off the face (where the bound costs light: brdf_check)
+    std::array<uint32_t, 3> own_lift_tilted{};
+    // ... the largest of those over 45 degrees (the level's own: not summed)
+    struct BoxLike {
+        float area = 0.0F;
+        float height = 0.0F;
+        float degrees = 0.0F;
+        Vec3 middle{};
+        Vec3 facing{};
+    };
+    std::vector<BoxLike> box_like;
     double milliseconds = 0.0;
     shade::Audit audit;
     std::vector<Spot> spots; // (the level's own: not summed)
@@ -699,6 +712,9 @@ struct LevelCounts {
         own_faces += other.own_faces;
         own_lift_over += other.own_lift_over;
         own_lift = std::max(own_lift, other.own_lift);
+        for (std::size_t k = 0; k < own_lift_tilted.size(); ++k) {
+            core::at(own_lift_tilted, k) += core::at(other.own_lift_tilted, k);
+        }
         milliseconds += other.milliseconds;
         audit.add(other.audit);
     }
@@ -752,7 +768,39 @@ void count_own_normals(const scene_format::MeshBody& body, const shade::MeshShap
             }
             ++counts->own_faces;
             counts->own_lift = std::max(counts->own_lift, height);
-            counts->own_lift_over += height > render::rt::brdf::kMostLift ? 1U : 0U;
+            if (height > render::rt::brdf::kMostLift) {
+                ++counts->own_lift_over;
+                float least = 1.0F;
+                for (const render::rt::brdf::Vec3& normal : normals) {
+                    least = std::min(least, std::fabs(render::rt::brdf::dot(render::rt::brdf::normalise(normal),
+                                                                            {.x = core::at(own, 0), .y = core::at(own, 1), .z = core::at(own, 2)})));
+                }
+                constexpr std::array<float, 3> kCosines{0.9659258F, 0.8660254F, 0.7071068F}; // 15, 30, 45 degrees
+                for (std::size_t k = 0; k < kCosines.size(); ++k) {
+                    core::at(counts->own_lift_tilted, k) += least < core::at(kCosines, k) ? 1U : 0U;
+                }
+                if (least < kCosines.back()) {
+                    constexpr std::size_t kKept = 12;
+                    constexpr float kHalf = 0.5F;
+                    const Vec3& first = core::at(shape.positions, core::at(mine.corner, 0));
+                    const Vec3& second = core::at(shape.positions, core::at(mine.corner, 1));
+                    const Vec3& third = core::at(shape.positions, core::at(mine.corner, 2));
+                    const Vec3 across = cross(sub(second, first), sub(third, first));
+                    LevelCounts::BoxLike found{.area = kHalf * std::sqrt(dot(across, across)),
+                                               .height = height,
+                                               .degrees = std::acos(least) * 180.0F / std::numbers::pi_v<float>,
+                                               .middle = {},
+                                               .facing = own};
+                    for (std::size_t axis = 0; axis < 3; ++axis) {
+                        core::at(found.middle, axis) = (core::at(first, axis) + core::at(second, axis) + core::at(third, axis)) / 3.0F;
+                    }
+                    auto& list = counts->box_like;
+                    list.insert(std::ranges::upper_bound(list, found.area, std::ranges::greater{}, &LevelCounts::BoxLike::area), found);
+                    if (list.size() > kKept) {
+                        list.pop_back();
+                    }
+                }
+            }
         }
         for (std::size_t side = 0; side < 3; ++side) {
             const uint32_t across = core::at(mine.across, side);
@@ -963,9 +1011,18 @@ void print_counts(const char* name, const LevelCounts& c)
                 a.curved_edges, a.still_stepping, a.beside_own_normals, a.curved_across_meshes);
     std::printf("  meshes with their own normals: %u curved edges, %u of them shaded apart by those normals (left); the "
                 "height their normals describe over a face at most %.2f units, over the lift's bound (%.1f) on %u of %u "
-                "faces\n",
+                "faces (a corner's normal over 15 / 30 / 45 degrees off the face on %u / %u / %u of those)\n",
                 c.own_curved_edges, c.own_flat_edges, static_cast<double>(c.own_lift),
-                static_cast<double>(render::rt::brdf::kMostLift), c.own_lift_over, c.own_faces);
+                static_cast<double>(render::rt::brdf::kMostLift), c.own_lift_over, c.own_faces,
+                core::at(c.own_lift_tilted, 0), core::at(c.own_lift_tilted, 1), core::at(c.own_lift_tilted, 2));
+    for (const LevelCounts::BoxLike& face : c.box_like) {
+        std::printf("    box-like, its own normals: %.0f square units, normals %.0f degrees off the face, height %.1f, at (%.0f, %.0f, "
+                    "%.0f) facing (%.2f, %.2f, %.2f)\n",
+                    static_cast<double>(face.area), static_cast<double>(face.degrees), static_cast<double>(face.height),
+                    static_cast<double>(core::at(face.middle, 0)), static_cast<double>(core::at(face.middle, 1)),
+                    static_cast<double>(core::at(face.middle, 2)), static_cast<double>(core::at(face.facing, 0)),
+                    static_cast<double>(core::at(face.facing, 1)), static_cast<double>(core::at(face.facing, 2)));
+    }
     std::printf("  flat pieces of %.0f square units and more: %u faces, a corner's normal moved by at most %.2f degrees; "
                 "over 1 / 3 / 5 / 10 / 20 degrees: %u / %u / %u / %u / %u\n",
                 static_cast<double>(shade::kBigArea), a.big_faces, static_cast<double>(a.big_tilt_degrees),
