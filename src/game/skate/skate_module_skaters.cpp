@@ -5,6 +5,7 @@
 #include "game/rider/career_physics.h"
 #include "game/skate/skate_module.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/level_intro_script.h"
 #include "game/skate/resident_front_end.h"
 
 #include <memory>
@@ -559,6 +560,7 @@ void Skate::tidy_up()
 {
     debug::printf(
         "Skate::Cleanup() - Deleting all session specific objects\n"); // "Skate::tidy_up() - Deleting all session specific objects\n"
+    ported_career::level_intro::level_tidied(); // (NOT ORIGINAL, round T3INTRO: THPS3's cleanup 0x00438880 deletes the intro script)
     for (uint32_t i = 0; i < ints::as_unsigned(count_riders()); ++i) {
         objects::Rider* skater = get_skater_at(i);
         if (!skater) {
