@@ -196,10 +196,12 @@ float blocked_by(uint mask, vec3 origin, vec3 face, vec3 direction)
 // where nothing does (index 0: a still dither of pc.shape.y samples). Before, a spiral fixed on the screen, never moved
 // in time - under Ray Reconstruction a pattern it could not average, hidden by four samples -, and every sample two
 // rays (the world's casters, the objects') with two walks of the seen-through surfaces each.
-float sun_seen(uint casters, vec3 origin, vec3 face, vec3 light, ivec2 p)
+// (round RR4 - rt_brdf.h smooth_lift) `smooth_lift`: the smooth surface's height over the point's triangle - a ray
+// toward a direction below the triangle's plane starts there (brdf_ray_start).
+float sun_seen(uint casters, vec3 origin, vec3 face, float smooth_lift, vec3 light, ivec2 p)
 {
     if (pc.shape.x <= 0.0) {
-        return 1.0 - blocked_by(casters, origin, face, light); // (a point light: its centre)
+        return 1.0 - blocked_by(casters, brdf_ray_start(origin, face, smooth_lift, light), face, light); // (a point light: its centre)
     }
     uint samples = max(uint(pc.shape.y), 1u);
     uint frame = floatBitsToUint(pc.camera.w) >> 8;
@@ -215,7 +217,7 @@ float sun_seen(uint casters, vec3 origin, vec3 face, vec3 light, ivec2 p)
     for (uint i = 0u; i < samples; ++i) {
         vec3 toward = path_to_world(light, path_cone_direction(cos_most, (float(i) + lift) / float(samples),
                                                                fract(turn + float(i) * 0.381966011)));
-        sum += 1.0 - blocked_by(casters, origin, face, toward);
+        sum += 1.0 - blocked_by(casters, brdf_ray_start(origin, face, smooth_lift, toward), face, toward);
     }
     return sum / float(samples);
 }
@@ -285,6 +287,10 @@ void main()
     }
     vec4 face = found.rows[row + 2u];
     vec3 normal = face.xyz;
+    // (round RR4) the normal the surface is shaded by, and its smooth surface's height over the triangle (the first
+    // row's w: 1 + it) - the light is in front of the surface where it is in front of this normal
+    vec3 shaded = found.rows[row + 1u].xyz;
+    float smooth_lift = max(found.rows[row].w - 1.0, 0.0);
     bool object_pixel = (floatBitsToUint(face.w) & 1u) != 0u;
     vec3 point = found.rows[row].xyz;
     bool point_traced = found.rows[row + 3u].w == 1.0; // (kSharedPrimaryTraced: on a triangle of the rays' scene)
@@ -311,6 +317,8 @@ void main()
     vec3 object_key;
     bool object_linear;
     bool object_pixel = on_object(here, to_camera, distance, normal, object_lit, object_all, object_key, object_linear);
+    vec3 shaded = normal; // (a view not lit per surface: the triangle's own is all that is known)
+    float smooth_lift = 0.0;
 #endif
     // (added for the skater's shadow) An object casts onto the world, not onto itself or another object (its low-poly
     // body traced against itself drew blotches over the skater): an object's pixel receives the world's shadows only.
@@ -320,7 +328,10 @@ void main()
     // (added for the skater's look) An object's pixel is never put in its own shadow by facing away from the light:
     // the depth's normal is its triangle's, flat, so the test shaded the skater's smooth body triangle by triangle
     // (dark facets over the shirt and arms); the game's own lighting already darkens its side away from the lights.
-    if (object_pixel || dot(normal, light) > 0.0) {
+    // (round RR4) The world's pixel: by the normal it is shaded with, not its triangle's - a smooth world mesh (a
+    // barrel, a pipe's rounded edge) went dark triangle by triangle at its terminator as the skater had; a light behind
+    // the triangle's plane and in front of that normal is the ray's to answer, from the smooth surface (sun_seen).
+    if (object_pixel || dot(shaded, light) > 0.0) {
         // (round RR4) the ray's start: the rule every light ray from a seen point takes (vulkan_light_list.h
         // local_light_origin - back along the eye's ray, which is known free, until it stands clear of the surface), clear
         // by the point's own error. In a view lit per surface the point is the primary surfaces': on a traced triangle it
@@ -333,7 +344,7 @@ void main()
         float clear = point_traced ? local_light_offset(point) : 1.0 + distance * 0.0005 + distance * distance * 6e-8;
         float facing = dot(normal, to_eye);
         vec3 origin = point + (facing > 0.0 ? to_eye / max(facing, 0.25) : normal) * clear;
-        seen = sun_seen(casters, origin, normal, light, p);
+        seen = sun_seen(casters, origin, normal, smooth_lift, light, p);
     }
     // (lighting round A - one shadow model, docs/design/vulkan.md "Each light counted once") The sun's visibility at
     // the pixel - its casters' and the clouds' share - takes the place of what its light was made

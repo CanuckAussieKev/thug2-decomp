@@ -485,8 +485,11 @@ float sky_density(vec3 dir) { return LL_SKY_DIST > 0.0 ? path_luma(sky_cells[sky
 // One light of the full list (the disc, the sky, an emitting triangle, a lamp - picked by power), one ray to it (the one
 // light ray, `mask`): the light arriving at `p` along `dir` x what of it gets through, over the sample's density - x a
 // BSDF x the cosine (a surface) or x a phase (a medium) it is the estimate of the light reflected or scattered. `n` /
-// `ng` the receiver's shading and geometric normals - directions below either bring nothing (no ray); vec3(0.0) for a
-// point in a medium (every direction).
+// `ng` the receiver's shading and geometric normals, `lift` its smooth surface's height over the triangle there
+// (rt_brdf.h smooth_lift; 0: none) - a direction below the shading normal brings nothing (no ray); (round RR4) one
+// above it and below the triangle's plane is the ray's to answer, started on the smooth surface (brdf_ray_start -
+// before, cut: a smooth mesh lit triangle by triangle near its terminator); ng vec3(0.0) for a point in a medium
+// (every direction).
 // (round REUSE) With LL_SAMPLE_KEPT (a caller that resamples the samples and traces only the one it keeps - the front
 // layer's reservoirs, ReSTIR) and ll_sample_traced false the sample's ray is left to the caller: the estimate unshadowed,
 // the sample itself kept in ll_sample - its kind, its light (unshadowed), density and reach, a local light's point.
@@ -507,7 +510,7 @@ LightSampleKept ll_sample;
 #else
 #define LL_KEEP(statement)
 #endif
-vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 dir)
+vec3 light_sample(vec3 p, vec3 n, vec3 ng, float lift, uint mask, inout uint rng, out vec3 dir)
 {
     LL_KEEP(ll_sample.kind = 0u;)
     float u = path_next(rng);
@@ -537,7 +540,7 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
         return vec3(0.0); // (round FL: the caller estimates the disc's light itself - the rest of the list by this sample)
 #endif
         dir = path_to_world(LL_SUN.xyz, path_cone_direction(LL_SUN.w, u1, u2));
-        if (surface && (dot(dir, ng) <= 0.0 || dot(dir, n) <= 0.0)) {
+        if (surface && dot(dir, n) <= 0.0) {
             return vec3(0.0);
         }
         float pdf = e.pdf / LL_SUN_RADIANCE.w;
@@ -546,7 +549,7 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
     } else if (kind == LIGHT_SKY) {
         uint cell;
         dir = sky_sample(u1, u2, u3, u4, cell);
-        if (surface && (dot(dir, ng) <= 0.0 || dot(dir, n) <= 0.0)) {
+        if (surface && dot(dir, n) <= 0.0) {
             return vec3(0.0);
         }
         vec3 radiance = sky_cells[cell].rgb;
@@ -602,8 +605,8 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
             if (!light_seen_from(pick, p, c) || !(c.pdf > 0.0)) {
                 continue;
             }
-            // (the receiver's side as the sample below is kept: above both normals)
-            float cosine = surface ? (dot(c.dir, ng) > 0.0 && dot(c.dir, n) > 1.0e-4 ? dot(c.dir, n) : 0.0) : 1.0;
+            // (the receiver's side as the sample below is kept: above the shading normal)
+            float cosine = surface ? (dot(c.dir, n) > 1.0e-4 ? dot(c.dir, n) : 0.0) : 1.0;
             float target = path_luma(c.light) * cosine;
             float w = target / c.pdf;
             if (!(w > 0.0) || isinf(w)) {
@@ -636,7 +639,7 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
     }
 #endif
     dir = l.dir;
-    if (surface && (dot(dir, ng) <= 0.0 || !(dot(dir, n) > 1.0e-4))) {
+    if (surface && !(dot(dir, n) > 1.0e-4)) {
         return vec3(0.0);
     }
     carried = l.light / l.pdf;
@@ -648,7 +651,16 @@ vec3 light_sample(vec3 p, vec3 n, vec3 ng, uint mask, inout uint rng, out vec3 d
         return carried;
     }
 #endif
-    return carried * ray_light_leaving(mask, p, ng, dir, reach);
+    // (round RR4) the ray: from the point for a direction above the triangle's plane, from the smooth surface for one
+    // below it - a local light's to the same point of it
+    vec3 ray_dir = dir;
+    float ray_reach = reach;
+    vec3 from = p;
+    if (surface) {
+        from = kind == LIGHT_DISC || kind == LIGHT_SKY ? brdf_ray_start(p, ng, lift, ray_dir)
+                                                       : brdf_ray_toward(p, ng, lift, ray_dir, ray_reach);
+    }
+    return carried * ray_light_leaving(mask, from, ng, ray_dir, ray_reach);
 }
 )";
     // (round DEPTH: the cache's readers apart - radiance_cache_read_glsl - for a pass without the list's sampling)
@@ -679,15 +691,15 @@ vec3 hit_lit_direct(HitSurface h, vec3 r, inout uint rng, bool emitting)
     vec3 lit = emitting ? max(h.emitted, vec3(0.0)) : vec3(0.0);
     ll_cell_candidates = false; // (its own candidates: no reuse smooths a shared cell's error - the reflections' hits)
     vec3 toward;
-    vec3 incident = light_sample(p, sn, ng, LL_RAYS, rng, toward);
+    vec3 incident = light_sample(p, sn, ng, h.lift, LL_RAYS, rng, toward);
     ll_cell_candidates = true;
     if (max(incident.r, max(incident.g, incident.b)) > 0.0) {
         lit += path_bsdf_cosine(h.material, sn, v, toward) * incident;
     }
     if (LL_SUN.w < 1.5) {
         vec3 l = path_to_world(LL_SUN.xyz, path_cone_direction(LL_SUN.w, path_next(rng), path_next(rng)));
-        if (dot(ng, l) > 0.0 && dot(sn, l) > 0.0) {
-            float seen = sun_kept(p) * ray_light_share(LL_RAYS, p, l, LL_REACH);
+        if (dot(sn, l) > 0.0) { // (round RR4: in front of the shading normal - light_sample's rule)
+            float seen = sun_kept(p) * ray_light_share(LL_RAYS, brdf_ray_start(p, ng, h.lift, l), l, LL_REACH);
             lit += path_bsdf_cosine(h.material, sn, v, l) * LL_SUN_RADIANCE.rgb * (LL_SUN_RADIANCE.w * seen);
         }
     }
