@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "editor/level_editor_fields.h"
+#include "editor/level_editor_lang.h"
 #include "base/core/enum_ops.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_ui.h"
@@ -43,7 +44,7 @@ void spawn_section(int node_index, std::vector<Request>* requests)
     }
     bool horse = core::any(node.restart_types_ & nodes::SpawnPointKind::kHorse);
     ImGui::BeginDisabled(node.added);
-    if (ImGui::Checkbox("HORSE Spot", &horse)) {
+    if (ImGui::Checkbox(lang::tr("HORSE Spot"), &horse)) {
         std::string text;
         for (const uint32_t type : types) {
             if (type == kHorse) {

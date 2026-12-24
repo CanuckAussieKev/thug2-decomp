@@ -3,6 +3,8 @@
 // a layout is written and read back) is level_editor_layout_text.cpp.
 
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_rules.h"
+#include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_counted.h"
 #include "editor/level_editor_props.h"
 #include <windows.h>
@@ -193,7 +195,7 @@ bool saved_layout_scene(const std::string& file_name, uint32_t* scene)
 {
     // (exactly "XXXXXXXX.txt": "XXXXXXXX.autosave.txt" and "XXXXXXXX.txt.tmp" aren't)
     if (file_name.size() != kSavedFileNameLength ||
-        _stricmp(std::next(file_name.c_str(), kSceneNameDigits), ".txt") != 0) {
+        !rules::same_name(file_name.substr(kSceneNameDigits), ".txt")) { // (standard C++, not the C runtime's)
         return false;
     }
     uint32_t value = 0;
@@ -1407,7 +1409,7 @@ bool enter_edited_copy(std::string* message)
         return false;
     }
     if (const char* mode = career_mode_active()) {
-        *message = std::string("The level editor isn't offered in ") + mode + " (free skate and single session only)";
+        *message = std::string("No level editor in ") + mode; // (free skate and single session only)
         return false;
     }
     layout_save().switch_ = 0;
@@ -1424,7 +1426,12 @@ bool enter_edited_copy(std::string* message)
         *message = "Editing " + level_title() + " (Edited)";
     } else {
         // (EDSAFE: a file that couldn't be read says so - it is kept, never saved over: keep_unreadable)
-        *message = has_saved_layout() ? loaded + " - the file is kept" : "New edited copy of " + level_title();
+        *message = has_saved_layout() ? loaded + " - the file is kept" : "Editing " + level_title() + " (New)";
+        if (has_saved_layout()) {
+            // (round EDUI: in a dialog too - the toast goes in seconds)
+            log_panel::error("Couldn't read the saved layout",
+                             loaded + ". The file is kept: saving puts it aside first (.unreadable.txt).");
+        }
     }
     get_log("level editor: %s (%s)", message->c_str(), loaded.c_str());
     return true;

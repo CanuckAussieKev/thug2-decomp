@@ -9,6 +9,7 @@
 // size follows the surface under the cursor, Esc cancels (Unreal's drag-and-drop placement); Ctrl+F the search box.
 
 #include "editor/level_editor_content.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
 
@@ -650,7 +651,7 @@ void tooltip(const Piece& piece)
     if (piece.rails > 0) {
         gui::text("%s", level_editor::counted(static_cast<std::size_t>(piece.rails), "rail point", "rail points").c_str());
     } else {
-        ImGui::TextUnformatted("No rails");
+        ImGui::TextUnformatted(lang::tr("No rails"));
     }
     const std::vector<std::string>& packs = state().packs;
     if (std::ranges::find(packs, pack_id(piece.level, piece.name)) != packs.end()) {
@@ -665,18 +666,18 @@ void context_menu(const Piece& piece)
         return;
     }
     ContentState& content = state();
-    if (ImGui::MenuItem("Place at Cursor")) {
+    if (ImGui::MenuItem(lang::tr("Place at Cursor"))) {
         content.place_asked = Drop{.piece = piece};
     }
     if (ImGui::MenuItem(is_favourite(piece) ? "Remove from Favourites" : "Add to Favourites")) {
         toggle_favourite(piece);
     }
-    if (ImGui::MenuItem("Show Source Level")) {
+    if (ImGui::MenuItem(lang::tr("Show Source Level"))) {
         content.folder = Folder::kScenery;
         content.level = piece.level;
         content.selected = piece_key(piece);
     }
-    if (ImGui::MenuItem("Copy Name")) {
+    if (ImGui::MenuItem(lang::tr("Copy Name"))) {
         ImGui::SetClipboardText(piece.name.c_str());
     }
     ImGui::EndPopup();
@@ -914,7 +915,7 @@ void top_bar(float scale)
         content.focus_search = false;
     }
     ImGui::SetNextItemWidth(search_width);
-    ImGui::InputTextWithHint("##search", "Search (Ctrl+F)\xE2\x80\xA6", content.search.data(), content.search.size());
+    ImGui::InputTextWithHint("##search", lang::tr("Search (Ctrl+F)\xE2\x80\xA6"), content.search.data(), content.search.size());
     ImGui::SameLine();
     ImGui::SetNextItemWidth(kComboWidth * scale);
     ImGui::Combo("##type", &content.type, "All types\0Scenery\0With rails\0");
@@ -922,7 +923,7 @@ void top_bar(float scale)
     ImGui::SetNextItemWidth(kComboWidth * scale);
     const std::string only = filter_level();
     if (ImGui::BeginCombo("##level", only.empty() ? "All levels" : only.c_str())) {
-        if (ImGui::Selectable("All levels", content.level_filter == 0)) {
+        if (ImGui::Selectable(lang::tr("All levels"), content.level_filter == 0)) {
             content.level_filter = 0;
         }
         for (int index = 0; std::cmp_less(index, content.levels.size()); ++index) {
@@ -967,7 +968,7 @@ void preview_window(float scale)
         }
         gui::text("%.0f x %.0f x %.0f, %s, %s, %s", piece->max.x - piece->min.x,
                   piece->max.y - piece->min.y, piece->max.z - piece->min.z, level_editor::counted(static_cast<std::size_t>(piece->triangles), "triangle", "triangles").c_str(), level_editor::counted(static_cast<std::size_t>(piece->textures), "texture", "textures").c_str(), level_editor::counted(static_cast<std::size_t>(piece->rails), "rail point", "rail points").c_str());
-        if (ImGui::Button("Place at Cursor")) {
+        if (ImGui::Button(lang::tr("Place at Cursor"))) {
             content.place_asked = Drop{.piece = *piece};
         }
         ImGui::SameLine();
@@ -1263,7 +1264,7 @@ void tick_frame()
         }
     }
     // The Add Piece palette inside the browser while it shows This Level (B's list, Enter, the thumbnails).
-    const bool want = content.open && content.folder == Folder::kThisLevel && ui::underway();
+    const bool want = content.open && content.folder == Folder::kThisLevel;
     if (want != internal::stored_browser().open && (want || content.hosting)) {
         internal::toggle_browser();
     }

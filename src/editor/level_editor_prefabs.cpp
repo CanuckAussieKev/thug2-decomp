@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's prefabs (ours). See level_editor_prefabs.h.
 
 #include "editor/level_editor_prefabs.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
 #include <algorithm>
@@ -1069,18 +1070,18 @@ void context_menu(const Prefab& prefab)
         return;
     }
     PrefabsState& prefabs = state();
-    if (ImGui::MenuItem("Place at Cursor")) {
+    if (ImGui::MenuItem(lang::tr("Place at Cursor"))) {
         prefabs.place_at_cursor = prefab.id;
     }
-    if (ImGui::MenuItem("Update from Selection")) {
+    if (ImGui::MenuItem(lang::tr("Update from Selection"))) {
         prefabs.create = Ask{.group = -1, .replace = prefab.id};
         prefabs.create_name = prefab.name;
     }
-    if (ImGui::MenuItem("Copy Name")) {
+    if (ImGui::MenuItem(lang::tr("Copy Name"))) {
         ImGui::SetClipboardText(prefab.name.c_str());
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Delete")) {
+    if (ImGui::MenuItem(lang::tr("Delete"))) {
         std::string message;
         delete_prefab(prefab.id, &message);
         show_message(message);
@@ -1162,7 +1163,7 @@ void name_popup()
         ImGui::SetKeyboardFocusHere();
     }
     const bool entered = ImGui::InputText("Name", prefabs.name_text.data(), prefabs.name_text.size(), ImGuiInputTextFlags_EnterReturnsTrue);
-    if (entered || ImGui::Button("Create")) {
+    if (entered || ImGui::Button(lang::tr("Create"))) {
         prefabs.create = prefabs.ask;
         prefabs.create_name = prefabs.name_text.data();
         prefabs.ask.reset();
@@ -1170,7 +1171,7 @@ void name_popup()
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (ImGui::Button(lang::tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         prefabs.ask.reset();
         prefabs.ask_open = false;
         ImGui::CloseCurrentPopup();
@@ -1400,7 +1401,7 @@ void folder_body(float scale)
         prefabs.pictures_asked = true;
         content::run_tool("prefab-thumbs", {"--prefabs", folder()}, "prefabs");
     }
-    if (ImGui::SmallButton("New from Selection")) {
+    if (ImGui::SmallButton(lang::tr("New from Selection"))) {
         ask_create(-1);
     }
     ImGui::SameLine();

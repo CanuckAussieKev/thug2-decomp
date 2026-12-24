@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's problem checker (ours). See level_editor_checks.h.
 
 #include "editor/level_editor_checks.h"
+#include "editor/level_editor_lang.h"
 
 #include <SDL3/SDL.h>
 
@@ -1592,7 +1593,7 @@ void go_to(const Issue& issue)
 void problems_tab(float scale, ImFont* mono)
 {
     (void)mono;
-    if (ImGui::Button("Check now")) {
+    if (ImGui::Button(lang::tr("Check now"))) {
         level_editor_checks_state().queue_.emplace_back([] { level_editor_checks_state().due_ = get_seconds(); });
     }
     ImGui::SameLine();
@@ -1665,14 +1666,14 @@ void problems_tab(float scale, ImFont* mono)
         ImGui::TableNextColumn();
         const bool can_go = (issue.node != 0U) || (issue.sector != 0U) || issue.has_pos_;
         ImGui::BeginDisabled(!can_go);
-        if (ImGui::SmallButton("Go to")) {
+        if (ImGui::SmallButton(lang::tr("Go to"))) {
             const Issue copy = issue;
             level_editor_checks_state().queue_.emplace_back([copy] { go_to(copy); });
         }
         ImGui::EndDisabled();
         if (issue.fixable) {
             ImGui::SameLine();
-            if (ImGui::SmallButton("Fix")) {
+            if (ImGui::SmallButton(lang::tr("Fix"))) {
                 const Issue copy = issue;
                 level_editor_checks_state().queue_.emplace_back([copy] { fix(copy); });
             }
@@ -1743,7 +1744,7 @@ void pane(PaneArea area, float scale, ImFont* mono)
             problems_tab(scale, mono);
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Budget###budgetTab", nullptr, budget_flags)) {
+        if (ImGui::BeginTabItem(lang::tr("Budget###budgetTab"), nullptr, budget_flags)) {
             level_editor_checks_state().tab_ = kBudgetTab;
             budget::get_table();
             ImGui::EndTabItem();

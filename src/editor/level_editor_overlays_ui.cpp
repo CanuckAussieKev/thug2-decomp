@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "editor/level_editor_nodes.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_overlays.h"
 #include "editor/level_editor_triggers.h"
 #include "editor/level_editor_ui.h"
@@ -56,13 +57,13 @@ void view_mode_items()
 
 void overlay_items(const ui::ShapeMesh& model, std::vector<ui::Request>* requests)
 {
-    if (ImGui::MenuItem("Collision", "C", model.view.collision)) {
+    if (ImGui::MenuItem(lang::tr("Collision"), "C", model.view.collision)) {
         ui::Request request{.kind = ui::Request::Kind::kCollision};
         request.value = model.view.collision ? 0 : 1;
         requests->push_back(request);
     }
     get_tip("Collision near the camera, coloured by surface");
-    if (ImGui::MenuItem("Trigger Volumes", "T", triggers::get_shown())) {
+    if (ImGui::MenuItem(lang::tr("Trigger Volumes"), "T", triggers::get_shown())) {
         triggers::set_shown(!triggers::get_shown());
     }
     get_tip("Kill zones, teleports, gaps and script triggers");
@@ -74,7 +75,7 @@ void overlay_items(const ui::ShapeMesh& model, std::vector<ui::Request>* request
         }
         get_tip(info.tip);
     }
-    if (ImGui::BeginMenu("Gizmos")) {
+    if (ImGui::BeginMenu(lang::tr("Gizmos"))) {
         const uint32_t families = model.nodes.families;
         for (int family_index = 0; family_index < nodes::kFamilies; ++family_index) {
             auto family = static_cast<nodes::Family>(family_index);
@@ -91,12 +92,12 @@ void overlay_items(const ui::ShapeMesh& model, std::vector<ui::Request>* request
             }
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Show All")) {
+        if (ImGui::MenuItem(lang::tr("Show All"))) {
             ui::Request request{.kind = ui::Request::Kind::kFamilies};
             request.id = nodes::kAllFamilies;
             requests->push_back(request);
         }
-        if (ImGui::MenuItem("Hide All")) {
+        if (ImGui::MenuItem(lang::tr("Hide All"))) {
             ui::Request request{.kind = ui::Request::Kind::kFamilies};
             request.id = 0;
             requests->push_back(request);

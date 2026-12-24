@@ -2,6 +2,7 @@
 // level_editor_presets.h.
 
 #include "editor/level_editor_presets.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <array>
@@ -120,7 +121,7 @@ void add_on_path(bool vehicle)
     }
     const object_edit::DupFrom copy = object_edit::get_copies().back();
     if (nodes::get_find(copy.name) < 0) {
-        hud::get_message("Placed, but its node wasn't found: assign a path in the Inspector", hud::kMessageSeconds);
+        hud::get_message("Placed - give it a path in the Inspector", hud::kMessageSeconds);
         return;
     }
     // The loop: ahead and to the right of the copy, flat, each corner on the ground.

@@ -1,5 +1,6 @@
 // NOT ORIGINAL - the game's window as an application's (app_window.h).
 
+#include "platform/utf8_text.h"
 #include "platform/app_window.h"
 
 #include <windows.h>
@@ -78,13 +79,12 @@ WindowState& window_state()
 // A kept number ([window] <key>), or false when it isn't there or isn't one.
 bool read_number(const char* key, int* value)
 {
-    std::array<char, kValueSize> kept{};
-    const DWORD length = GetPrivateProfileStringA(kSection, key, "", kept.data(), static_cast<DWORD>(kept.size()),
-                                                  window_state().settings.placement_file.c_str());
-    if (length == 0) {
+    const std::string kept =
+        platform::ini_text(window_state().settings.placement_file.c_str(), kSection, key, "", kValueSize - 1);
+    if (kept.empty()) {
         return false;
     }
-    const std::string_view digits(kept.data(), length);
+    const std::string_view digits(kept);
     const char* const end = text::number_detail::end_of(digits);
     const std::from_chars_result read = std::from_chars(text::number_detail::begin_of(digits), end, *value);
     return read.ec == std::errc{} && read.ptr == end;
@@ -92,8 +92,7 @@ bool read_number(const char* key, int* value)
 
 void write_number(const char* key, int value)
 {
-    WritePrivateProfileStringA(kSection, key, std::to_string(value).c_str(),
-                               window_state().settings.placement_file.c_str());
+    platform::ini_write(window_state().settings.placement_file.c_str(), kSection, key, std::to_string(value).c_str());
 }
 
 void set_text(IPropertyStore* store, const PROPERTYKEY& key, const std::wstring& text)

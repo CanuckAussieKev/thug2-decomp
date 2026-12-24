@@ -213,7 +213,7 @@ void rail_speed(const chains::View& chain, std::vector<Request>* requests)
         ImGui::SameLine();
         ImGui::SetNextItemWidth(kSpeedFieldWidth);
         if (ImGui::DragFloat("##speed", &percent, kSpeedDragStep, chains::kSpeedMin * 100.0F,
-                             chains::kSpeedMax * 100.0F, "+%.1f%% / frame", ImGuiSliderFlags_AlwaysClamp)) {
+                             chains::kSpeedMax * 100.0F, "Boost %.1f%%", ImGuiSliderFlags_AlwaysClamp)) {
             s_percent = percent;
         }
         if (ImGui::IsItemDeactivatedAfterEdit() && s_percent >= 0.0F) {

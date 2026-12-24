@@ -160,7 +160,6 @@ struct EditorSession {
     bool exit_requested_{};
     bool cancel_requested_{}; // (Escape: a drag put back, the browser or the help closed - before leaving)
     int saved_cursor_ = -1;
-    int hud_taken_down_{}; // (the UI runs: frames the HUD's screen elements have been taken down)
     std::array<char, kLastActionSize> last_action_ = {"none"};
 };
 
@@ -343,7 +342,6 @@ PlacePalette& place_palette();
 struct Confirmations {
     uint32_t confirm_hide_{};
     bool confirm_reset_{};
-    uint32_t reset_asked_at_{};
 };
 
 Confirmations& confirmations();
@@ -612,7 +610,6 @@ V3 get_fly_to(V3 from, V3 to);
 
 const char* mode_name();
 
-void update_hud();
 
 // --- adding and deleting nodes (level_editor_node_create.h) ---
 
@@ -654,11 +651,7 @@ void move_selected_crown(int delta);
 
 ui::ShapeMesh assemble_model();
 
-void show_help();
-
 void fill_browser();
-
-void show_browser();
 
 V3 cursor_point(V3 dir, bool have_ray, const TickCycle& frame);
 

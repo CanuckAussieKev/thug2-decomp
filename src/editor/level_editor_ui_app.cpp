@@ -2,6 +2,8 @@
 // docking and settings parts from imgui_internal.h), the engine's window title and game view here.
 
 #include "editor/level_editor_ui_app.h"
+#include "editor/level_editor_lang.h"
+#include "editor/level_editor_log_panel.h"
 
 #include <algorithm>
 #include <cctype>
@@ -310,12 +312,13 @@ bool* panel_open(Panel panel)
 void window_menu_panels()
 {
     AppState& state = app_state();
-    const bool outliner = ImGui::MenuItem("Outliner", nullptr, &state.outliner_open);
-    const bool inspector = ImGui::MenuItem("Inspector", nullptr, &state.inspector_open);
+    const bool outliner = ImGui::MenuItem(lang::tr("Outliner"), nullptr, &state.outliner_open);
+    const bool inspector = ImGui::MenuItem(lang::tr("Inspector"), nullptr, &state.inspector_open);
     // (the Content Browser keeps its own switch: level_editor_content.h)
-    if (ImGui::MenuItem("Content Browser", "Ctrl+Shift+B", content::open_flag())) {
+    if (ImGui::MenuItem(lang::tr("Content Browser"), "Ctrl+Shift+B", content::open_flag())) {
         content::note_toggled();
     }
+    ImGui::MenuItem(lang::tr("Log"), nullptr, log_panel::open_flag()); // (level_editor_log_panel.h)
     if (outliner || inspector) {
         ImGui::MarkIniSettingsDirty();
     }
@@ -323,7 +326,7 @@ void window_menu_panels()
 
 void window_menu_layout()
 {
-    if (ImGui::MenuItem("Reset Layout")) {
+    if (ImGui::MenuItem(lang::tr("Reset Layout"))) {
         AppState& state = app_state();
         state.rebuild = true;
         state.outliner_open = state.inspector_open = true;
@@ -339,7 +342,7 @@ void window_menu()
 
 void play_menu()
 {
-    if (ImGui::MenuItem("Maximise on Play", nullptr, &app_state().maximise_on_play)) {
+    if (ImGui::MenuItem(lang::tr("Maximise on Play"), nullptr, &app_state().maximise_on_play)) {
         ImGui::MarkIniSettingsDirty();
     }
 }

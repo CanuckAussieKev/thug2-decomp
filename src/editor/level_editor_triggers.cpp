@@ -806,7 +806,7 @@ void make_editable(uint32_t sector)
         return;
     }
     if (trigger->script == 0U) {
-        hud::get_message("No TriggerScript to copy", hud::kShortMessageSeconds);
+        hud::get_message("No trigger script to copy", hud::kShortMessageSeconds);
         return;
     }
     if (!trigger->wall && !trigger->all_trigger_) {

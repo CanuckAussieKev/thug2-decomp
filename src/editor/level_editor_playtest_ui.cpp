@@ -9,6 +9,7 @@
 #include <array>
 
 #include "editor/level_editor_nodes.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 #include "editor/level_editor_play.h"
 #include "editor/level_editor_playtest.h"
@@ -81,7 +82,7 @@ void restart_section(int node_index)
         return;
     }
     const uint32_t name = node.name;
-    if (ImGui::Button("Play from Here")) {
+    if (ImGui::Button(lang::tr("Play from Here"))) {
         play_from_restart(name);
     }
     get_tip(("Play from this restart  (" + perform::stop_keys_text() + " returns)").c_str());
@@ -136,7 +137,7 @@ void runs_table(const LevelTrails* trails)
         ImGui::TableNextColumn();
         gui::text("%d", top_combo_value(run));
         ImGui::SameLine();
-        if (ImGui::SmallButton("x")) {
+        if (ImGui::SmallButton(lang::tr("x"))) {
             remove = run.number;
         }
         get_tip("Delete this run");
@@ -194,10 +195,10 @@ void pane(float scale, PaneFonts fonts)
     }
     const LevelTrails* trails = current_trails();
     current_heading("Test runs", heading);
-    ImGui::Checkbox("Record Runs", &recording());
+    ImGui::Checkbox(lang::tr("Record Runs"), &recording());
     get_tip("Record a trail of each test run");
     ImGui::SameLine();
-    ImGui::Checkbox("Show", &show_trails());
+    ImGui::Checkbox(lang::tr("Show"), &show_trails());
     // The legend.
     for (int motion = 0; motion < kMotions; ++motion) {
         if ((motion % kSeparatorEvery) != 0) {
@@ -218,17 +219,17 @@ void pane(float scale, PaneFonts fonts)
     } else if (ImGui::BeginTable("##runs", kRunColumns, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
         runs_table(trails);
     }
-    if (ImGui::Button("Clear")) {
+    if (ImGui::Button(lang::tr("Clear"))) {
         get_request(Ask::kClear);
     }
     get_tip("Clear all runs and landed gaps");
     ImGui::SameLine();
-    if (ImGui::Button("Save")) {
+    if (ImGui::Button(lang::tr("Save"))) {
         get_request(Ask::kStoreAway);
     }
     get_tip("Save trails to disk");
     ImGui::SameLine();
-    if (ImGui::Button("Load")) {
+    if (ImGui::Button(lang::tr("Load"))) {
         get_request(Ask::kReadIn);
     }
     get_tip("Reload trails from disk");
@@ -243,7 +244,7 @@ void pane(float scale, PaneFonts fonts)
     text::format_to(title, "Gaps Landed: %d / %u", landed, static_cast<unsigned>(gaps.size()));
     current_heading(title.data(), heading);
     static bool g_untested_only;
-    ImGui::Checkbox("Untested Only", &g_untested_only);
+    ImGui::Checkbox(lang::tr("Untested Only"), &g_untested_only);
     if (gaps.empty()) {
         gui::text_disabled("No gaps");
     } else if (ImGui::BeginChild("##gaps", ImVec2(0.0F, kGapListHeight * scale), ImGuiChildFlags_Borders)) {
@@ -260,7 +261,7 @@ void pane(float scale, PaneFonts fonts)
     }
     ImGui::SameLine();
     bool keep = keep_simulation();
-    if (ImGui::Checkbox("Keep Positions", &keep)) {
+    if (ImGui::Checkbox(lang::tr("Keep Positions"), &keep)) {
         get_request(Ask::kToggleKeepSimulation);
     }
     get_tip("Keep objects where they are when stopping");

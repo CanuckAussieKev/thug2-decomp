@@ -1427,9 +1427,7 @@ void tick_frame()
     register_actions();
     run_queued();
     if (!edit::get_dragging()) {
-        if (actions::squeezed(arrange_actions().act_window_) && !ui::underway()) {
-            hud::get_message("Requires the editor UI (editor_ui=1)");
-        } else if (actions::squeezed(arrange_actions().act_window_)) {
+        if (actions::squeezed(arrange_actions().act_window_)) {
             flip_over(&at_hand().window);
         }
         if (actions::squeezed(arrange_actions().act_adjust_)) {

@@ -2,6 +2,7 @@
 // level_editor_auto_rails.h.
 
 #include "editor/level_editor_auto_rails.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
 #include <algorithm>
@@ -466,15 +467,15 @@ void create()
 
 void area_controls(AutoState& state)
 {
-    ImGui::RadioButton("Around camera", &state.area, static_cast<int>(Area::kCamera));
+    ImGui::RadioButton(lang::tr("Around camera"), &state.area, static_cast<int>(Area::kCamera));
     ImGui::SameLine();
-    ImGui::RadioButton("Selection", &state.area, static_cast<int>(Area::kSelection));
+    ImGui::RadioButton(lang::tr("Selection"), &state.area, static_cast<int>(Area::kSelection));
     ImGui::SameLine();
-    ImGui::RadioButton("Whole level", &state.area, static_cast<int>(Area::kLevel));
+    ImGui::RadioButton(lang::tr("Whole level"), &state.area, static_cast<int>(Area::kLevel));
     if (state.area == static_cast<int>(Area::kCamera)) {
         ImGui::SliderFloat("Radius", &state.radius, kRadiusLeast, kRadiusMost, "%.0f");
     }
-    if (ImGui::Button("Scan")) {
+    if (ImGui::Button(lang::tr("Scan"))) {
         state.queue.emplace_back([] { scan(); });
     }
 }
@@ -560,7 +561,7 @@ void window(float view_x, float view_y, float view_width, float scale)
         return;
     }
     bool open = true;
-    const char* title = "Auto Rails (Experimental)###autoRails";
+    const char* title = "Auto Rails###autoRails";
     ImGuiWindowFlags fit = 0;
     if (ui::app::place_floating(title, false)) {
         ImGui::SetNextWindowPos(
@@ -569,7 +570,7 @@ void window(float view_x, float view_y, float view_width, float scale)
         fit = ui::app::fit_floating(kPanelWidth * scale);
     }
     if (ImGui::Begin(title, &open, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | fit)) {
-        gui::text_wrapped("Experimental. Finds ledges and edges to grind. Check every rail before you save.");
+        gui::text_wrapped("%s", lang::tr("Finds ledges and edges to grind. Check each rail before you save."));
         ImGui::Separator();
         area_controls(state);
         limit_controls(state);
@@ -583,11 +584,11 @@ void window(float view_x, float view_y, float view_width, float scale)
         if (!state.message.empty()) {
             gui::text_disabled("%s%s", state.message.c_str(), state.capped ? " (capped)" : "");
         }
-        if (ImGui::Button("Create")) {
+        if (ImGui::Button(lang::tr("Create"))) {
             state.queue.emplace_back([] { create(); });
         }
         ImGui::SameLine();
-        if (ImGui::Button("Close")) {
+        if (ImGui::Button(lang::tr("Close"))) {
             state.queue.emplace_back([] { set_open(false); });
         }
     }

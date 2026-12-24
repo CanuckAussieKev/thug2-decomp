@@ -69,10 +69,6 @@ namespace frontend::level_editor {
 namespace {
 
 constexpr std::size_t kPlaceTextSize = 64;
-constexpr int kHintRefreshFrames = 6;       // the key hints are made again every this many frames
-constexpr std::size_t kHintTextSize = 200;
-constexpr int kHintStrandFirst = 5;         // the HUD strand of the first hint line
-constexpr int kHintStrandSecond = 6;        // ... and of the second
 
 constexpr uint32_t kRailColour = 0xFF7FB2D9;
 constexpr uint32_t kPathColour = 0xFF8FD18F;
@@ -82,16 +78,6 @@ constexpr uint32_t kLedgeColour = 0xFFB98CFF;
 constexpr int kModifierHintLimit = 9;       // modifier hints shown at most
 constexpr double kHalfTurnDegrees = 180.0;
 constexpr std::size_t kSizeTextSize = 48;
-constexpr float kHelpPanelX = 96.0F; // the key help panel (before the UI scale)
-constexpr float kHelpPanelY = 104.0F;
-constexpr float kHelpPanelWidth = 448.0F;
-constexpr float kBrowserPanelX = 380.0F; // the browser list panel
-constexpr float kBrowserPanelY = 34.0F;
-constexpr float kBrowserPanelWidth = 254.0F;
-
-// --- the HUD (level_editor_hud.h): what you're doing, what's selected and under the cursor, and the keys for it ---
-
-using hud::get_key;
 
 } // namespace
 namespace internal {
@@ -206,53 +192,6 @@ std::string hover_text()
 
 } // namespace
 namespace internal {
-
-void update_hud()
-{
-    static int frames = 0;
-    hud::tick();
-    if (frames++ % kHintRefreshFrames != 0) {
-        return;
-    }
-    std::array<char, kHintTextSize> text{};
-    // (which level: always its edited copy - never the level as shipped)
-    text::format_to(text, "EDITING %.24s (EDITED COPY)   %s%s%s", layout::level_title().c_str(), mode_name(),
-                    unsaved_changes().unsaved_ ? "   (unsaved)" : "", unsaved_changes().offer_pending_ ? "   (autosave: Ctrl+R)" : "");
-    hud::change_strand(1, text.data());
-    hud::change_strand(2, "Selected: " + describe_selection());
-    hud::change_strand(3, "Under the cursor: " + hover_text());
-    text::format_to(text, "Camera (%.0f, %.0f, %.0f)  speed %.0f    %s    %s moved", fly_camera().pos_.x, fly_camera().pos_.y,
-                    fly_camera().pos_.z, fly_camera().speed_, level_editor::counted(static_cast<std::size_t>(unsaved_changes().moves_), "change", "changes").c_str(),
-                    level_editor::counted(static_cast<std::size_t>(scenery::get_moved_count()), "piece", "pieces").c_str());
-    hud::change_strand(4, text.data());
-    // (each line at most 90 characters with its colour codes - 6 a key)
-    if (stored_browser().open) {
-        hud::change_strand(kHintStrandFirst, get_key("Up/Down") + " choose   " + get_key("Left/Right") + " scenery / objects   " +
-                                  get_key("Enter") + " place it");
-        hud::change_strand(kHintStrandSecond, get_key("F") + " show me the original   " + get_key("B") + " or " + get_key("Esc") +
-                                  " close");
-    } else if (drag_session().dragging_) {
-        if (drag_session().axis_ >= 0) {
-            hud::change_strand(kHintStrandFirst, get_key("Mouse") + " moves it along the arrow   " + get_key("Ctrl") + " snap");
-        } else {
-            hud::change_strand(kHintStrandFirst, get_key("Mouse") + " move   " + get_key("Shift") + " up / down   " +
-                                      get_key("Wheel") + " push / pull   " + get_key("Ctrl") + " snap");
-        }
-        hud::change_strand(kHintStrandSecond, get_key("Esc") + " put it back where it was");
-    } else if (have_selection()) {
-        hud::change_strand(kHintStrandFirst, get_key("Drag") + " move  " + get_key("Arrows") + " one axis  " + get_key("WASDQE") +
-                                  " nudge  " + get_key("ZX") + " turn  " + get_key("[ ]") + " scale  " + get_key("G") +
-                                  " drop");
-        hud::change_strand(kHintStrandSecond, (get_primary() ? std::string() : get_key("Ctrl+click") + " remove one  ") +
-                                  get_key("Ctrl+D") + " copy  " + get_key("Del") + " hide  " + get_key("Home") +
-                                  " reset  " + get_key("Esc") + " deselect  " + get_key("F1") + " help");
-    } else {
-        hud::change_strand(kHintStrandFirst, get_key("WASD") + " fly  " + get_key("QE") + " down / up  " + get_key("Shift") +
-                                  " fast  " + get_key("RMB") + " look  " + get_key("Wheel") + " dolly");
-        hud::change_strand(kHintStrandSecond, get_key("Click") + " select  " + get_key("B") + " add  " + get_key("Ctrl+S") + " save  " +
-                                  get_key("Ctrl+Z/Y") + " undo  " + get_key("F1") + " help");
-    }
-}
 
 } // namespace internal
 namespace {
@@ -711,44 +650,6 @@ ui::ShapeMesh assemble_model()
     return model;
 }
 
-void show_help()
-{
-    const std::vector<std::string> lines = {
-        "LEVEL EDITOR - KEYS    (F1 or Esc closes this)",
-        "Flying       W A S D move   Q / E down / up   Shift faster   right mouse looks",
-        "             wheel forward / back   - / = flying speed",
-        "Selecting    click an object or scenery (a piece of scenery takes its group)",
-        "             floors, ceilings, rooms around you and decals are passed by a click",
-        "             click again on the same spot: the next thing under the cursor",
-        "             Shift+click adds / removes   Alt+click (middle click) one piece, any",
-        "             Ctrl+click removes one piece from the selection (a group takes its shadows too)",
-        "             L locks the selection (clicks pass it); L with nothing selected unlocks all",
-        "             what clicks take: [editor] pick= in the ini (1 nodes 2 objects 4 scenery)",
-        "             Esc or Backspace deselects",
-        "Moving       hold and drag (Shift: up / down, wheel: push / pull, Ctrl: snap)",
-        "             drag an arrow to move along that axis only",
-        "             W A S D / Q E nudge   Z / X turn   G drops it to the ground",
-        "             [ / ] scale scenery / an object down / up 10% (Shift: 1%), 0.25x to 4x",
-        "             Alt+[ / ] stretch it along the axis the camera faces most (x, y or z)",
-        "             a rail / ladder / path point moves with its whole chain - L: by itself",
-        "             scenery carries what stands on it ([editor] carry=0 off; Alt while moving leaves it)",
-        "Chains       N > Rail / Path: click points (Alt: no edge snap), Enter / right click finishes",
-        "             on a point: Insert adds one after   Del deletes   End draws on   J links   U unlinks",
-        "Editing      Ctrl+D duplicates   Del hides (a copy / added node: deletes)   Home puts back",
-        "             Ctrl+Z undo   Ctrl+Y redo   Ctrl+Shift+Del twice: reset the level",
-        "Adding       B lists the level's pieces and objects: Enter places a copy",
-        "             N: new spawns, crowns, flags, lights... - pick one, click in the view",
-        "Saving       Ctrl+S saves the edited copy (the level select's EDITED entry)",
-        "             unsaved changes are autosaved: Ctrl+R restores, Ctrl+Shift+R discards",
-        "Leaving      Esc (first it cancels a drag, closes a panel or deselects)",
-        "View         H hides the selection while editing   I or / isolates it   Alt+H shows all",
-        "             (never saved, never in play; the collision view, C, needs the UI)",
-        "Triggers     T: kill zones, teleports, gaps - shown and added with the UI only",
-        "Camera       P writes where the camera is to the log (position, back, up)",
-    };
-    hud::show_panel(lines, kHelpPanelX, kHelpPanelY, kHelpPanelWidth);
-}
-
 // --- the browser (B): the level's pieces and objects, a copy placed where the cursor points ---
 
 void fill_browser()
@@ -773,32 +674,6 @@ void fill_browser()
     }
     stored_browser().index = std::min(stored_browser().index, std::max(0, static_cast<int>(stored_browser().items.size()) - 1));
     stored_browser().preview = -1;
-}
-
-void show_browser()
-{
-    std::vector<std::string> lines;
-    std::array<char, kCaptionTextSize> title{};
-    text::format_to(title, "ADD   %s / %s   (%d)", stored_browser().tab == 0 ? "SCENERY" : "scenery",
-                    stored_browser().tab == 1 ? "OBJECTS" : "objects", static_cast<int>(stored_browser().items.size()));
-    lines.emplace_back(title.data());
-    const int count = static_cast<int>(stored_browser().items.size());
-    stored_browser().top = std::min(stored_browser().top, stored_browser().index);
-    if (stored_browser().index >= stored_browser().top + kBrowserRows) {
-        stored_browser().top = stored_browser().index - kBrowserRows + 1;
-    }
-    for (int row = 0; row < kBrowserRows; ++row) {
-        const int index = stored_browser().top + row;
-        if (index >= count) {
-            const char* empty_line =
-                stored_browser().tab == 0 ? "(no pieces that can be moved)" : "(no objects that can be copied)";
-            lines.emplace_back(row == 0 ? empty_line : "");
-            continue;
-        }
-        const std::string label = core::at(stored_browser().items, index).label.substr(0, 40);
-        lines.push_back(index == stored_browser().index ? get_key(("> " + label).c_str()) : "  " + label);
-    }
-    hud::show_panel(lines, kBrowserPanelX, kBrowserPanelY, kBrowserPanelWidth);
 }
 
 } // namespace internal

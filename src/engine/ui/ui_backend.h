@@ -25,6 +25,8 @@ namespace frontend::ui_backend {
 // The backends started on the game's window and device (once; false - logged - while either is missing or a
 // backend refuses). An ImGui context must be current.
 THUG2_API bool prepare_all();
+// Why the last prepare_all failed, in words for the player (empty: it didn't).
+THUG2_API const std::string& start_failure();
 THUG2_API bool get_ready();
 // An SDL event for ImGui (true: ImGui used it).
 THUG2_API bool process_event(const SDL_Event* event);

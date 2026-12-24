@@ -37,6 +37,7 @@
 #include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
+#include "platform/utf8_text.h"
 #include <gsl/pointers>
 
 namespace objects::thugpro_cas {
@@ -254,18 +255,16 @@ std::vector<uint8_t> read_whole_file(const std::string& path)
 
 std::string install_folder()
 {
-    std::array<char, MAX_PATH> folder = {};
-    GetPrivateProfileStringA("features", "thugpro_folder", "", folder.data(), sizeof(folder),
-                             game_folder_path("thug2-decomp.ini").c_str());
-    if (core::at(folder, 0) != '\0') {
-        return folder.data();
+    if (std::string folder = platform::ini_text(game_folder_path("thug2-decomp.ini").c_str(), "features",
+                                                "thugpro_folder", "", MAX_PATH - 1);
+        !folder.empty()) {
+        return folder;
     }
-    std::array<char, MAX_PATH> local = {};
-    const DWORD length = GetEnvironmentVariableA("LOCALAPPDATA", local.data(), sizeof(local));
-    if ((length == 0U) || length >= sizeof(local)) {
+    const std::string local = platform::environment("LOCALAPPDATA"); // (UTF-8: a user name outside the code page)
+    if (local.empty()) {
         return "";
     }
-    return std::string(local.data()) + "\\THUG Pro";
+    return local + "\\THUG Pro";
 }
 
 } // namespace

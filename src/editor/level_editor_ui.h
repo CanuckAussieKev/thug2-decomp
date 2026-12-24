@@ -21,9 +21,7 @@ namespace frontend::level_editor::ux3 {
 struct Fonts;
 }
 
-// NOT ORIGINAL - the level editor's UI (ours; see level_editor.h): Dear ImGui panels over the game's view, in place of
-// the HUD made of the game's screen elements (level_editor_hud.h - hard to read, no tables or fields, 90 characters a
-// line). Inter for the UI, JetBrains Mono for numbers, names and checksums, both compressed into the exe
+// NOT ORIGINAL - the level editor's UI (ours; see level_editor.h): Dear ImGui panels over the game's view. Inter for the UI, JetBrains Mono for numbers, names and checksums, both compressed into the exe
 // (engine/ui/ui_fonts.h) and sized for the window (1280 x 720 up to 4K: level_editor_ui_layout.h).
 //   - An application window (level_editor_ui_app.h): a menu bar across the top (File, Edit, View, Tools, Window, Play,
 //     Help - level_editor_ui_menus.cpp) over a tool strip of the core controls (level_editor_ui_strip.h: the mode, the
@@ -39,17 +37,16 @@ struct Fonts;
 //   - Drawn after the game's 2D pass, where the editor draws (render::draw_world -> level_editor::Blit); nothing is drawn
 //     and nothing runs while the editor is closed. Device lost / reset (alt-tab): frame_loop::reset_device_if_lost drops
 //     ImGui's device objects first (device_lost), the next frame makes them again; a new window size re-sizes the fonts.
-// thug2-decomp.ini [features] editor_ui=0 brings back the old HUD (cheap to keep: the HUD is a few script calls the
-// editor already makes); the UI also falls back to it when ImGui can't start on the game's window or device.
+// The editor has no other face: when ImGui can't start on the game's window or device, the editor doesn't start (the
+// reason in the log and on screen - kickoff's `why`). (The old HUD of screen elements and [features] editor_ui=0 were
+// removed in round EDUI: they couldn't host the Start page, Open Level, Import or the unsaved prompt.)
 namespace frontend::level_editor::ui {
 
-// [features] editor_ui (default 1; read once).
-bool is_switched_on();
 // The UI is up (between Start and Stop, enabled and started).
 bool underway();
 // The editor starting (LevelEditor_Start): ImGui made once, its backends started on the game's window and device.
-// False (the old HUD then) when off or when it can't start.
-bool kickoff();
+// False when it can't start: `why` says why, in words for the player.
+bool kickoff(std::string* why);
 void halt();
 // frame_loop::reset_device_if_lost, before the device is reset.
 void device_lost();
@@ -361,6 +358,10 @@ void push_request(const Request& request);
 // The menu bar's menus (level_editor_ui_menus.cpp), drawn between BeginMenuBar and EndMenuBar: File, Edit, View, Tools,
 // Help - the registry's actions with their keys.
 void menu_bar(const ShapeMesh& model, const ux8::Fonts& fonts, std::vector<Request>* requests);
+// (round EDUI) An Inspector section the Window menu goes to: the Inspector opened, the section opened and scrolled to
+// on its next frame (the goals' list, the level's properties - they have no window of their own).
+enum class Reveal : uint8_t { kNone, kGoals, kLevel };
+void reveal_in_inspector(Reveal what);
 
 // The Inspector's chain section (level_editor_chains_ui.cpp): drawn inside the node's section; what's asked for added
 // to `requests`.
@@ -387,7 +388,7 @@ void play_frame(bool playing);
 void play_event(const input::Event& event);
 // The editor mode's frames while the editor isn't running and the game doesn't play from it (its Start page, a level
 // opening - level_editor_shell.h): ImGui made and started on the window if it isn't yet, then one frame that `draw`
-// fills. False (nothing drawn) with [features] editor_ui=0 or while ImGui can't start.
+// fills. False (nothing drawn) while ImGui can't start.
 using ShellDraw = void (*)(const ux3::Fonts& fonts);
 bool shell_frame(ShellDraw draw);
 

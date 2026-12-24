@@ -1,4 +1,5 @@
 #include "editor/level_editor_gui_text.h"
+#include "editor/level_editor_lang.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -11,9 +12,12 @@ namespace {
 
 // (ImGui's TextV runs the made text through TextEx with NoWidthForLargeClippedText - the same here; the text ends at its
 // terminator, as the formatted text did there.)
+// (round EDUI: in the game's language - the editor's string table, level_editor_lang.h; the texts are made from their
+// formats, which the table's patterns match)
 void put_unformatted(const std::string& made)
 {
-    ImGui::TextEx(made.c_str(), nullptr, ImGuiTextFlags_NoWidthForLargeClippedText);
+    const std::string shown = lang::tr(made);
+    ImGui::TextEx(shown.c_str(), nullptr, ImGuiTextFlags_NoWidthForLargeClippedText);
 }
 
 } // namespace

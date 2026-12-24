@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's scenery trick-object clusters (ours). See level_editor_clusters.h.
 
 #include "editor/level_editor_clusters.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor.h"
 
 #include <algorithm>
@@ -434,7 +435,7 @@ void inspector_section(const std::vector<uint32_t>& sectors, ImFont* mono, ImFon
     }
     ImGui::Spacing();
     ImGui::Separator();
-    if (!ImGui::CollapsingHeader("Trick object###clusters")) {
+    if (!ImGui::CollapsingHeader(lang::tr("Trick object###clusters"))) {
         return;
     }
     // What the selected pieces are now.
@@ -449,11 +450,11 @@ void inspector_section(const std::vector<uint32_t>& sectors, ImFont* mono, ImFon
     });
     ImGui::PushFont(mono);
     if (!same) {
-        ImGui::TextUnformatted("(mixed)");
+        ImGui::TextUnformatted(lang::tr("(mixed)"));
     } else if (core::at(now, 0).trick) {
         gui::text("cluster %s", get_name_of(core::at(now, 0).cluster).c_str());
     } else {
-        ImGui::TextUnformatted("not a trick object");
+        ImGui::TextUnformatted(lang::tr("not a trick object"));
     }
     ImGui::PopFont();
     if (edited) {
@@ -465,7 +466,7 @@ void inspector_section(const std::vector<uint32_t>& sectors, ImFont* mono, ImFon
     ImGui::PopFont();
     ImGui::SetNextItemWidth(-1.0F);
     ImGui::PushFont(mono);
-    ImGui::InputTextWithHint("##clustername", "Cluster name", level_editor_clusters_state().typed_.data(), sizeof(level_editor_clusters_state().typed_));
+    ImGui::InputTextWithHint("##clustername", lang::tr("Cluster name"), level_editor_clusters_state().typed_.data(), sizeof(level_editor_clusters_state().typed_));
     ImGui::PopFont();
     const std::vector<uint32_t>& pieces = sectors;
     const std::string typed = level_editor_clusters_state().typed_.data();
@@ -474,7 +475,7 @@ void inspector_section(const std::vector<uint32_t>& sectors, ImFont* mono, ImFon
         valid = valid && ((std::isalnum(static_cast<unsigned char>(character)) != 0) || character == '_');
     }
     ImGui::BeginDisabled(!valid);
-    if (ImGui::Button("Set Cluster")) {
+    if (ImGui::Button(lang::tr("Set Cluster"))) {
         level_editor_clusters_state().queue_.emplace_back([pieces, typed] {
             fields::remember(typed);
             assign_value(pieces, true, checksums::hash_from_text(typed.c_str()));
@@ -485,7 +486,7 @@ void inspector_section(const std::vector<uint32_t>& sectors, ImFont* mono, ImFon
         gui::tooltip("Add the selection to the named cluster");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Separate Clusters")) {
+    if (ImGui::Button(lang::tr("Separate Clusters"))) {
         level_editor_clusters_state().queue_.emplace_back([pieces] { assign_value(pieces, true, 0); });
     }
     if (ImGui::IsItemHovered()) {
@@ -494,18 +495,18 @@ void inspector_section(const std::vector<uint32_t>& sectors, ImFont* mono, ImFon
     if (same && core::at(now, 0).trick) {
         const uint32_t cluster = core::at(now, 0).cluster;
         ImGui::SameLine();
-        if (ImGui::SmallButton("Use Name")) {
+        if (ImGui::SmallButton(lang::tr("Use Name"))) {
             text::format_to(level_editor_clusters_state().typed_, "%s", get_name_of(cluster).c_str());
         }
     }
     ImGui::PushStyleColor(ImGuiCol_Button, ui_theme::kDangerButtonColour);
-    if (ImGui::Button("Clear Trick Object")) {
+    if (ImGui::Button(lang::tr("Clear Trick Object"))) {
         level_editor_clusters_state().queue_.emplace_back([pieces] { assign_value(pieces, false, 0); });
     }
     ImGui::PopStyleColor();
     ImGui::SameLine();
     ImGui::BeginDisabled(!edited);
-    if (ImGui::Button("Home##clusters")) {
+    if (ImGui::Button(lang::tr("Home##clusters"))) {
         level_editor_clusters_state().queue_.emplace_back([pieces] { get_home(pieces); });
     }
     ImGui::EndDisabled();

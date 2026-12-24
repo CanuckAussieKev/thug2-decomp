@@ -44,6 +44,7 @@
 #include "engine/sys/stopwatch.h"
 #include "platform/screenshot_files.h"
 #include "platform/sdl_keys.h"
+#include "platform/utf8_text.h"
 #include "engine/pad_input/input_event.h"
 #include "platform/sdl_window.h"
 #include "platform/run_log.h"
@@ -280,23 +281,22 @@ std::vector<Section> gather_sections(const TickCycle& frame, ShotFiles files, Bu
     sections.push_back(shot);
 
     Section build{.title = "build", .fields = {}};
-    std::array<char, MAX_PATH> exe = {""};
-    GetModuleFileNameA(nullptr, exe.data(), MAX_PATH);
-    build.fields.push_back({.key = "exe", .value = std::string(file_name_of(exe.data()))});
-    build.fields.push_back({.key = "exe file", .value = paths ? std::string() : file_time(exe.data())});
+    const std::string exe = platform::module_file(nullptr); // (UTF-8: platform/utf8_text.h)
+    build.fields.push_back({.key = "exe", .value = std::string(file_name_of(exe.c_str()))});
+    build.fields.push_back({.key = "exe file", .value = paths ? std::string() : file_time(exe.c_str())});
     if (paths) {
-        paths->exe = exe.data();
+        paths->exe = exe;
     }
     HMODULE dll = nullptr;
-    std::array<char, MAX_PATH> dll_path = {""};
+    std::string dll_path;
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            static_cast<LPCSTR>(code_address(&gather_sections)), &dll) != FALSE) {
-        GetModuleFileNameA(dll, dll_path.data(), MAX_PATH);
+        dll_path = platform::module_file(dll);
     }
     build.fields.push_back(
-        {.key = "dll", .value = (core::at(dll_path, 0) != '\0') ? std::string(file_name_of(dll_path.data())) : ""});
+        {.key = "dll", .value = !dll_path.empty() ? std::string(file_name_of(dll_path.c_str())) : ""});
     build.fields.push_back(
-        {.key = "dll file", .value = (core::at(dll_path, 0) != '\0' && !paths) ? file_time(dll_path.data()) : ""});
+        {.key = "dll file", .value = (!dll_path.empty() && !paths) ? file_time(dll_path.c_str()) : ""});
     if (paths) {
         paths->dll = dll_path.data();
     }

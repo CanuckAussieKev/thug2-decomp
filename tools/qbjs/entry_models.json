@@ -3969,41 +3969,6 @@
    "site": "editor/level_editor_entities.cpp:898"
   }
  ],
- "level_editor_hud_destroy": [
-  {
-   "params": "none",
-   "site": "editor/level_editor_frame.cpp:92"
-  }
- ],
- "level_editor_hud_set": [
-  {
-   "params": {
-    "members": {
-     "id": "name",
-     "text": "string"
-    }
-   },
-   "site": "editor/level_editor_hud.cpp:92"
-  }
- ],
- "level_editor_panel_show": [
-  {
-   "params": {
-    "members": {
-     "pos": "pair",
-     "scale": "pair",
-     "lines": "int"
-    }
-   },
-   "site": "editor/level_editor_hud.cpp:143"
-  }
- ],
- "level_editor_panel_hide": [
-  {
-   "params": "none",
-   "site": "editor/level_editor_hud.cpp:166"
-  }
- ],
  "create_panel_message": [
   {
    "params": {

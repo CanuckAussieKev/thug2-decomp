@@ -34,7 +34,7 @@ $GameProcessNames = @(@($LaunchExeName) + $GameExeNames | ForEach-Object { [IO.P
 # (deploy_build.ps1), under the lock, and release puts the other back. (A name with a folder - plugins\... - is that
 # file in that folder of the game's.)
 $DeployedFiles = @($LaunchExeName, 'thug2-decomp.pdb', 'thug2-editor.exe', 'thug2-editor.pdb',
-                   'plugins\thug2-level-editor.dll', 'plugins\thug2-level-editor.pdb',
+                   'plugins\thug2-level-editor.dll', 'plugins\thug2-level-editor.pdb', 'plugins\editor_text_en.txt',
                    'd3dx9_43.dll', 'SDL3.dll', 'gamecontrollerdb.txt', 'avutil-59.dll', 'avcodec-61.dll', 'avformat-61.dll',
                    'swscale-8.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'dinput8.dll',
                    # (the Vulkan renderer's upscalers - cmake/upscalers.cmake: AMD FSR, NVIDIA Streamline / DLSS, a 64-bit

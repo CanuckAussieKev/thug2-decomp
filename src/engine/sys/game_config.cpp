@@ -371,6 +371,17 @@ std::string language_code()
         return "fr";
     case core::kLanguageGerman:
         return "de";
+    // (round EDUI: the rest of the game's languages too - the level editor's text tables are named by these)
+    case core::kLanguageSpanish:
+        return "es";
+    case core::kLanguageItalian:
+        return "it";
+    case core::kLanguageDutch:
+        return "nl";
+    case core::kLanguagePortuguese:
+        return "pt";
+    case core::kLanguageJapanese:
+        return "ja";
     default:
         return "en";
     }
