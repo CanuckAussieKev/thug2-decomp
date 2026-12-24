@@ -916,9 +916,11 @@ bool read_in(std::string* message)
         *message = "Not in a level";
         return false;
     }
-    std::string why;
-    if (get_refused(&why)) {
-        *message = "Layout not applied: " + why;
+    // (round EDMAKE4: the copy's own rule, as the load that asked for it - copy_refused: offline as before, in a LAN
+    // session the session's own copy too. get_refused, the editor's, turned every LAN session's copy away here, after
+    // the load had agreed to it: host and players played the level as shipped)
+    if (const char* why = copy_refused(current_load())) {
+        *message = std::string("Layout not applied: ") + why;
         get_log("level editor: %s", message->c_str());
         return false;
     }
