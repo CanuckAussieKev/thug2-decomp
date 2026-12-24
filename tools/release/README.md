@@ -52,8 +52,8 @@ The release runs these phases in order:
    - It waits until no game runs from the main install.
    - It installs the build under the game lock (`install_build.ps1`) and checks the exe matches.
 4. **reconvert** - under the lock:
-   - It restores the unpacked game.
-   - It runs the converters (`"reconvert"`: all, none or a list), then make_menu_level, then unpacks the game again.
+   - It runs the converters (`"reconvert"`: all, none or a list) and make_menu_level on the game as it is, packed or
+     unpacked; on an unpacked game it then brings the scripts' .ts into step (`tools/qbjs/sync_scripts.ts`).
 5. **checks** - the release fails if any of these finds a problem:
    - 0 scripts that don't translate;
    - overlay names 0 and endless waits 0;

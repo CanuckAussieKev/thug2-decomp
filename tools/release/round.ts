@@ -14,6 +14,7 @@ import { type SpawnSyncOptions, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isUnpacked } from "thug2-level-converter-core/level_port/archive_files.ts";
 import { exitWith, helpFromHeader, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { requireNs } from "thug2-level-converter-core/lib/neverscript.ts";
 import {
@@ -502,10 +503,6 @@ function release(planFile: string, from: Phase | undefined): number {
         const lock = path.join(ROOT, "tools", "game", "game_lock.ps1");
         ps(["-File", lock, "-Action", "acquire", "-Owner", "lead-reconvert", "-Game", game, "-WaitMinutes", "30"]);
         try {
-            if (fs.existsSync(path.join(gameRoot, "thug2-decomp-backup", "unpacked.json")))
-                node(["tools/qbjs/unpack_game.ts", "--game", game, "--restore"], {
-                    log: path.join(dir, "restore.log"),
-                });
             let failed = 0;
             for (const g of games) {
                 fs.writeFileSync(path.join(dir, `convert-${g}.log`), "");
@@ -522,9 +519,12 @@ function release(planFile: string, from: Phase | undefined): number {
                 log: path.join(dir, "menu.log"),
                 allowFail: true,
             });
-            fs.writeFileSync(path.join(dir, "unpack.log"), "");
-            node(["tools/qbjs/unpack_game.ts", "--game", game], { log: path.join(dir, "unpack.log") });
-            if (m.status !== 0) throw new Error("MENU-FAILED (the game was unpacked again) - menu.log");
+            if (m.status !== 0) throw new Error("MENU-FAILED - menu.log");
+            // Converters and make_menu_level run on an unpacked game as it is (core archive_files); its scripts' .ts
+            // are then brought into step with what they wrote.
+            fs.writeFileSync(path.join(dir, "sync.log"), "");
+            if (isUnpacked(gameRoot))
+                node(["tools/qbjs/sync_scripts.ts", "--game", game], { log: path.join(dir, "sync.log") });
             if (failed > 0) throw new Error(`${failed} converter(s) failed - convert-*.log`);
         } finally {
             ps(["-File", lock, "-Action", "release", "-Owner", "lead-reconvert", "-Game", game], { allowFail: true });
@@ -535,9 +535,9 @@ function release(planFile: string, from: Phase | undefined): number {
         const problems: string[] = [];
         const read = (f: string) =>
             fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : "";
-        const untranslated = (read("unpack.log").match(/doesn't translate/g) ?? []).length;
+        const untranslated = (read("sync.log").match(/doesn't translate/g) ?? []).length;
         print(`doesn't translate: ${untranslated}`);
-        if (untranslated > 0) problems.push(`${untranslated} script(s) don't translate (unpack.log)`);
+        if (untranslated > 0) problems.push(`${untranslated} script(s) don't translate (sync.log)`);
         const menu = read("menu.log");
         for (const want of [/overlay names: (\d+) problem/, /endless waits: (\d+)/]) {
             const all = [...menu.matchAll(new RegExp(want, "g"))];
