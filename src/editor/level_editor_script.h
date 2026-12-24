@@ -51,6 +51,7 @@ struct Status {
     std::string error;         // what it said
     std::vector<std::string> by_hand; // regions kept as edited by hand ("block ed_block01")
     std::vector<std::string> scripts; // the scripts the file defines
+    std::vector<std::string> endless; // its loops that can never wait (script_rules::endless_loops)
 };
 const Status& status();
 

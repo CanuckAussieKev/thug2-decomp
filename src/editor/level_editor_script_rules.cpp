@@ -1054,6 +1054,121 @@ std::vector<std::string> script_names(const std::string& text)
     return names;
 }
 
+namespace {
+
+// The index of the bracket closing the one at `open` (`open_char` / `close_char`), past strings and // comments; npos
+// when it isn't closed.
+std::size_t closing(const std::string& text, std::size_t open, char open_char, char close_char)
+{
+    int depth = 0;
+    for (std::size_t i = open; i < text.size(); ++i) {
+        const char c = text.at(i);
+        if (c == '"' || c == '\'' || c == '`') {
+            for (++i; i < text.size() && text.at(i) != c; ++i) {
+                if (text.at(i) == '\\') {
+                    ++i;
+                }
+            }
+            continue;
+        }
+        if (c == '/' && i + 1 < text.size() && text.at(i + 1) == '/') {
+            i = text.find('\n', i);
+            if (i == std::string::npos) {
+                return std::string::npos;
+            }
+            continue;
+        }
+        if (c == open_char) {
+            ++depth;
+        } else if (c == close_char && --depth == 0) {
+            return i;
+        }
+    }
+    return std::string::npos;
+}
+
+bool is_word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$'; }
+
+bool has_word(const std::string& text, std::string_view word)
+{
+    for (std::size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+        const bool before = at > 0 && is_word_char(text.at(at - 1));
+        const bool after = at + word.size() < text.size() && is_word_char(text.at(at + word.size()));
+        if (!before && !after) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the loop body calls something that may wait: `yield* <name>(` / `yield* on(...).<name>(`.
+bool may_wait_in(const std::string& body, const std::function<bool(const std::string&)>& is_command)
+{
+    const std::string_view lead = "yield*";
+    for (std::size_t at = body.find(lead); at != std::string::npos; at = body.find(lead, at + 1)) {
+        std::size_t i = at + lead.size();
+        while (i < body.size() && body.at(i) == ' ') {
+            ++i;
+        }
+        if (body.compare(i, 3, "on(") == 0) { // (on(N.x).<name>(...): the name after the call's dot)
+            const std::size_t end = closing(body, i + 2, '(', ')');
+            if (end == std::string::npos || end + 1 >= body.size() || body.at(end + 1) != '.') {
+                return true;
+            }
+            i = end + 2;
+        }
+        std::size_t end = i;
+        while (end < body.size() && is_word_char(body.at(end))) {
+            ++end;
+        }
+        std::string name = body.substr(i, end - i);
+        std::string lower = name;
+        std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (name.empty() || lower.find("wait") != std::string::npos || !is_command || !is_command(name)) {
+            return true; // (a wait, a script - it may wait -, or something not a plain name)
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+std::vector<std::string> endless_loops(const std::string& text, const std::function<bool(const std::string&)>& is_command)
+{
+    std::vector<std::string> out;
+    const std::string_view lead = "while (true)";
+    const std::string_view script_lead = "\nscript(\"";
+    for (std::size_t at = text.find(lead); at != std::string::npos; at = text.find(lead, at + 1)) {
+        // (the script it's in: the last script("<name>" before it, at a line's start)
+        std::string script = "?";
+        if (const std::size_t found = text.rfind(script_lead, at); found != std::string::npos) {
+            const std::size_t name = found + script_lead.size();
+            script = text.substr(name, text.find('"', name) - name);
+        }
+        const std::size_t line_end = text.rfind('\n', at);
+        const std::size_t from = line_end == std::string::npos ? 0 : line_end + 1;
+        const std::string line = text.substr(from, at - from);
+        if (line.find("//") != std::string::npos || line.find('}') != std::string::npos) {
+            continue; // (in a comment; or a do { ... } while (true) - its body before it: not read)
+        }
+        const std::size_t open = text.find_first_not_of(' ', at + lead.size());
+        if (open == std::string::npos || text.at(open) != '{') {
+            continue;
+        }
+        const std::size_t close = closing(text, open, '{', '}');
+        if (close == std::string::npos) {
+            continue;
+        }
+        const std::string body = text.substr(open + 1, close - open - 1);
+        if (has_word(body, "break") || has_word(body, "return") || may_wait_in(body, is_command)) {
+            continue;
+        }
+        const auto line_number = 1 + std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(at), '\n');
+        out.push_back(script + ", line " + std::to_string(line_number));
+    }
+    return out;
+}
+
 bool may_use_file(uint32_t key, bool refused, bool layout_in_place) { return key != 0U && !refused && layout_in_place; }
 
 bool parse_fault(const std::string& output, int* line, std::string* message)

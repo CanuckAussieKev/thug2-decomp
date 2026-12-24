@@ -189,6 +189,11 @@ std::string file_header(const std::string& title);
 // had no blocks or goals yet and lost its regions (one edited by hand kept, its commands region gone: the file didn't
 // compile until the layout came and wrote it again).
 bool may_use_file(uint32_t key, bool refused, bool layout_in_place);
+// (round EDSCRIPT2) The file's loops that can never wait: a `while (true)` (QB's begin / repeat without a count) whose
+// body has no break or return and calls nothing that may wait - a command whose name has "wait" in it, or a script
+// (`is_command`: the name is a C function - it returns at once). One runs its whole body again in the same frame, for
+// ever: the game freezes, as the original's would. Each "<script>, line <n>" (n from 1).
+std::vector<std::string> endless_loops(const std::string& text, const std::function<bool(const std::string&)>& is_command);
 // The scripts the file defines (script("<name>", ...)), in order.
 std::vector<std::string> script_names(const std::string& text);
 // A compile's output read for its fault: the .ts line and the message (false: none found).

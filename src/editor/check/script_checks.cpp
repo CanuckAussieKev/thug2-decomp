@@ -349,6 +349,44 @@ void check_typescript()
     expect(sr::read_step("move 0,40,0 20", &read, &why) && !read.walk_on, "no walk on by default");
 }
 
+// (EDSCRIPT2) a hand-written loop that can never wait: found, with its script and line; one that waits, ends or calls a
+// script not
+void check_endless_loops()
+{
+    auto is_command = [](const std::string& name) { return name == "SetFlag" || name == "printf"; };
+    const std::string text = "import x;\n"
+                             "script(\"spins\", function* (p) {\n"
+                             "    while (true) {\n"
+                             "        yield* SetFlag({ flag: N.a });\n"
+                             "        yield* on(N.Ped01).printf(\"}\");\n"
+                             "    }\n"
+                             "});\n"
+                             "script(\"waits\", function* (p) {\n"
+                             "    while (true) {\n"
+                             "        yield* SetFlag();\n"
+                             "        yield* WaitOneGameFrame();\n"
+                             "    }\n"
+                             "});\n"
+                             "script(\"ends\", function* (p) {\n"
+                             "    while (true) {\n"
+                             "        if (p.x) {\n"
+                             "            break;\n"
+                             "        }\n"
+                             "    }\n"
+                             "});\n"
+                             "script(\"calls\", function* (p) {\n"
+                             "    while (true) {\n"
+                             "        yield* my_own_script();\n"
+                             "    }\n"
+                             "    // while (true) { }\n"
+                             "});\n";
+    const std::vector<std::string> found = sr::endless_loops(text, is_command);
+    expect(found.size() == 1 && found.front() == "spins, line 3",
+           "an endless loop without a wait found (its script and line); a wait, a break or a script call keep it off");
+    expect(sr::endless_loops("script(\"x\", function* (p) {\n    while (true) {\n    }\n});\n", is_command).size() == 1,
+           "an empty endless loop found");
+}
+
 void check_merge()
 {
     const std::vector<sr::Region> regions = sample_regions();
@@ -478,6 +516,7 @@ int script_checks()
     check_records();
     check_problems();
     check_typescript();
+    check_endless_loops();
     check_merge();
     check_faults();
     check_node_scripts();

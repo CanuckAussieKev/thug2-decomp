@@ -378,7 +378,14 @@ void write_regions(bool make)
 void read_scripts_list()
 {
     std::string text;
-    state().status.scripts = fs::read_text(ts_path(), &text) ? script_rules::script_names(text) : std::vector<std::string>{};
+    const bool read = fs::read_text(ts_path(), &text);
+    state().status.scripts = read ? script_rules::script_names(text) : std::vector<std::string>{};
+    // (round EDSCRIPT2) a hand-written loop that can never wait freezes the game, as it would the original
+    auto is_command = [](const std::string& name) {
+        const script::SymbolTableEntry* symbol = script::resolve_symbol(hash_of(name));
+        return symbol != nullptr && symbol->type() == script::QbValueKind::kNativeFunc;
+    };
+    state().status.endless = read ? script_rules::endless_loops(text, is_command) : std::vector<std::string>{};
 }
 
 // The compiled .qb defined through the game's loader.
@@ -882,6 +889,10 @@ std::vector<Problem> problems()
     }
     for (const std::string& region : s.by_hand) {
         out.push_back({.error = false, .text = "Script: " + region + " edited by hand - the editor leaves it", .node = {}});
+    }
+    for (const std::string& where : s.endless) {
+        out.push_back({.error = true, .text = "Script: " + where + " loops for ever without a wait - the game would freeze",
+                       .node = {}});
     }
     script_rules::Facts facts;
     facts.is_object = is_object_name;
