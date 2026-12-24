@@ -207,6 +207,15 @@ enum class Ask : uint8_t { kNone, kToggleSimulate, kClear, kStoreAway, kReadIn, 
 void get_request(Ask ask);
 void delete_run(int number);
 void set_run_visible(int number, bool visible);
+// (round EDMAKE) A run played back in the Scene: a marker moving along its trail, as long as the run took (0: none -
+// stopped); the one played back now.
+void replay_run(int number);
+int replaying();
+// (round EDMAKE) Play from Here's stats: every skater's stats forced to 1..10 while playing from here (the game's
+// SetStatOverride), -1 as the skater has them; kept in the ini's [editor] play_stats=. Put on as play starts, taken
+// off as the editor comes back (level_editor_play.cpp).
+int& play_stats();
+void put_play_stats(bool playing);
 bool& show_trails();
 // For the UI: the current level's trails (null: none), its gaps as the checklist has them now, recording on.
 const LevelTrails* current_trails();

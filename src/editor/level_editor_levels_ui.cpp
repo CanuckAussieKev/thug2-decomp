@@ -1,5 +1,6 @@
 // NOT ORIGINAL - making and sharing levels: the UI (ours; see level_editor_levels.h) - ImGui.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -10,9 +11,15 @@
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_lang.h"
+#include "editor/level_editor.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_level_props.h"
+#include "editor/level_editor_make_rules.h"
+#include "editor/level_editor_ui.h"
+#include "engine/ui/ui_backend.h"
 #include "editor/level_editor_levels.h"
 #include "editor/level_editor_log_panel.h"
+#include "editor/level_editor_patterns.h"
 #include "editor/level_editor_shell.h"
 #include "editor/level_editor_ui_theme.h"
 #include "editor/level_editor_ux3.h"
@@ -25,7 +32,21 @@ constexpr std::size_t kNameBuffer = 64;
 constexpr float kShareWidth = 420.0F;
 constexpr float kListHeight = 180.0F;
 
+constexpr std::size_t kAuthorBuffer = 48;
+constexpr std::size_t kDescriptionBuffer = 256;
+constexpr float kCardWidth = 380.0F;
+constexpr float kPreviewWidth = 240.0F;
+constexpr float kPreviewAspect = 0.5625F;
+constexpr float kDescriptionLines = 4.0F;
+
 struct LevelsUi {
+    bool card_open = false;
+    std::array<char, kNameBuffer> card_name{};
+    std::array<char, kAuthorBuffer> card_author{};
+    std::array<char, kDescriptionBuffer> card_description{};
+    bool card_typing = false; // (a field active: its buffer not refreshed from the level's)
+    std::string preview_name;
+    ui_backend::Picture preview{};
     bool ask_save_as = false;
     bool ask_rename = false;
     bool share_open = false;
@@ -138,6 +159,110 @@ void share_window(const ux3::Fonts& fonts)
     ImGui::End();
 }
 
+// A text into a fixed buffer.
+template <std::size_t N>
+void put_text(std::array<char, N>* buffer, const std::string& text)
+{
+    buffer->fill('\0');
+    text.copy(buffer->data(), buffer->size() - 1);
+}
+
+// The level's properties changed as the Level panel changes them: one undo step a field let go.
+void send_card(const level_props::Props& props)
+{
+    ui::Request request{.kind = ui::Request::Kind::kLevelProps};
+    request.props = props;
+    ui::push_request(request);
+    ui::push_request(ui::Request{.kind = ui::Request::Kind::kLevelPropsDone});
+}
+
+// A combo of names ("" the level's own); true when one was chosen.
+bool name_combo(const char* label, const std::vector<std::string>& names, std::string* chosen)
+{
+    bool changed = false;
+    if (ImGui::BeginCombo(label, chosen->empty() ? lang::tr("Level's own") : chosen->c_str())) {
+        if (ImGui::Selectable(lang::tr("Level's own"), chosen->empty())) {
+            chosen->clear();
+            changed = true;
+        }
+        for (const std::string& name : names) {
+            if (ImGui::Selectable(name.c_str(), name == *chosen)) {
+                *chosen = name;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+// The level card (File > Level Card...): name, author, description, loading picture, background sound - the edited
+// copy's level properties (level_editor_level_props.h), saved with the level and carried in a shared level.
+void card_window(const ux3::Fonts& fonts)
+{
+    LevelsUi& ui = levels_ui();
+    if (!ui.card_open) {
+        return;
+    }
+    ImGui::SetNextWindowSize(ImVec2(kCardWidth * fonts.scale, 0.0F), ImGuiCond_Appearing);
+    if (!ImGui::Begin(lang::tr("Level Card"), &ui.card_open, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::End();
+        return;
+    }
+    if (!live_now() || !layout::editing_copy()) {
+        gui::text_disabled("%s", "Open an edited level in the editor");
+        ImGui::End();
+        return;
+    }
+    level_props::Props props = level_props::at_hand();
+    if (!ui.card_typing) {
+        put_text(&ui.card_name, props.name);
+        put_text(&ui.card_author, props.author);
+        put_text(&ui.card_description, props.description);
+    }
+    bool active = false;
+    ImGui::InputTextWithHint(lang::tr("Name"), layout::level_title().c_str(), ui.card_name.data(), ui.card_name.size());
+    active = active || ImGui::IsItemActive();
+    const bool name_done = ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::InputText(lang::tr("Author"), ui.card_author.data(), ui.card_author.size());
+    active = active || ImGui::IsItemActive();
+    const bool author_done = ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::InputTextMultiline(lang::tr("About"), ui.card_description.data(), ui.card_description.size(),
+                              ImVec2(0.0F, ImGui::GetTextLineHeight() * kDescriptionLines));
+    active = active || ImGui::IsItemActive();
+    const bool description_done = ImGui::IsItemDeactivatedAfterEdit();
+    ui.card_typing = active;
+    if (name_done || author_done || description_done) {
+        props.name = make_rules::tidy_name(ui.card_name.data());
+        props.author = make_rules::tidy_name(ui.card_author.data()).substr(0, level_props::kMaxAuthorLength);
+        std::string description = ui.card_description.data();
+        std::ranges::replace(description, '\n', ' ');
+        props.description = description.substr(0, level_props::kMaxDescriptionLength);
+        send_card(props);
+    }
+    if (name_combo(lang::tr("Loading Picture"), level_props::loading_pictures(), &props.loading)) {
+        send_card(props);
+    }
+    if (name_combo(lang::tr("Background Sound"), level_props::background_sounds(), &props.music)) {
+        send_card(props);
+    }
+    // (the picture chosen, as the Start page shows it)
+    if (ui.preview_name != props.loading) {
+        if (ui.preview.texture != 0U) {
+            ui_backend::release_texture(ui.preview.texture);
+        }
+        ui.preview_name = props.loading;
+        ui.preview = props.loading.empty() ? ui_backend::Picture{} : ui_backend::load_picture(props.loading, 2);
+    }
+    if (ui.preview.texture != 0U) {
+        const float width = kPreviewWidth * fonts.scale;
+        ImGui::Image(static_cast<ImTextureID>(ui.preview.texture), ImVec2(width, width * kPreviewAspect),
+                     ImVec2(0.0F, ui.preview.bottom_up ? 1.0F : 0.0F), ImVec2(1.0F, ui.preview.bottom_up ? 0.0F : 1.0F));
+    }
+    gui::text_disabled("%s", "Picture and sound: next time the level loads");
+    ImGui::End();
+}
+
 } // namespace
 
 void file_menu_items()
@@ -149,6 +274,9 @@ void file_menu_items()
     }
     if (ImGui::MenuItem(lang::tr("Rename Level..."), nullptr, false, in_level && layout::editing_copy())) {
         ask_rename(layout::copy_key(), layout::level_title());
+    }
+    if (ImGui::MenuItem(lang::tr("Level Card..."), nullptr, false, in_level && layout::editing_copy())) {
+        levels_ui().card_open = true;
     }
     if (ImGui::MenuItem(lang::tr("Share Level..."))) {
         levels_ui().share_open = true;
@@ -206,6 +334,8 @@ void dialogs(const ux3::Fonts& fonts)
         say(ok, "Couldn't rename", message);
     }
     share_window(fonts);
+    card_window(fonts);
+    patterns::window(fonts); // (the Pattern window - level_editor_patterns.h)
 }
 
 } // namespace frontend::level_editor::levels

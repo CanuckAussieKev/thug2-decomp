@@ -390,6 +390,9 @@ struct CatalogLevel {
     struct Copy {
         uint32_t key = 0;
         std::string title;
+        std::string author;      // (its level card's - level_props::Props)
+        std::string description;
+        std::string picture;     // (its loading picture, "" the level's own)
     };
     std::vector<Copy> copies;
 };
@@ -415,6 +418,7 @@ struct SavedCopy {
     uint32_t key = 0;
     uint32_t scene = 0;
     std::string name;
+    level_props::Props card; // (its level properties: author, description, loading picture...)
 };
 std::vector<SavedCopy> saved_copies();
 // The layouts' folder (thug2-decomp-layouts in the game folder).

@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's frame: its steps in order (systems, input, panels, the ray, tools, the
 // finish) (ours). See level_editor.h.
 
+#include "editor/level_editor_patterns.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_content.h"
 #include "editor/level_editor_rotate.h"
@@ -458,6 +459,7 @@ void apply_ray_tools(EditorFrame& editor_frame)
     // (UX7: the arrange tools' keys, the adjust panel's changes, the linked copies - level_editor_arrange.h,
     // level_editor_adjust.h, level_editor_links.h)
     arrange::tick_frame();
+    patterns::tick(); // (round EDMAKE: array, radial, mirror - level_editor_patterns.h)
     adjust::tick();
     links::tick();
     if (!drag_session().dragging_) { // (digits typed while dragging aren't bookmarks - level_editor_transform.h)

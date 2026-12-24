@@ -615,8 +615,33 @@ std::string automation(const std::vector<std::string>& words)
         uint32_t load = 0;
         return import_file(file, &made, &load, &message) ? "ok " + mr::key_text(made) + " " + message : "error: " + message;
     }
+    // (the level card: card - shows it; card author|desc|loading|music <text> - sets one, "-" clears it)
+    if (verb == "card") {
+        if (!live_now() || !layout::editing_copy()) {
+            return "error: no edited level open";
+        }
+        level_props::Props props = level_props::at_hand();
+        if (words.size() > 2) {
+            const std::string field = words.at(2);
+            const std::string value = rest_from(3) == "-" ? std::string() : rest_from(3);
+            if (field == "author") {
+                props.author = mr::tidy_name(value).substr(0, level_props::kMaxAuthorLength);
+            } else if (field == "desc") {
+                props.description = value.substr(0, level_props::kMaxDescriptionLength);
+            } else if ((field == "loading" || field == "music") && (value.empty() || level_props::valid_asset(value))) {
+                (field == "loading" ? props.loading : props.music) = value;
+            } else {
+                return "error: card author|desc|loading|music <text>";
+            }
+            ui::Request request{.kind = ui::Request::Kind::kLevelProps};
+            request.props = props;
+            ui::push_request(request);
+            ui::push_request(ui::Request{.kind = ui::Request::Kind::kLevelPropsDone});
+        }
+        return "ok author=" + props.author + " loading=" + props.loading + " music=" + props.music + " desc=" + props.description;
+    }
     return "error: fe editor level copies | saveas <name> | rename <key> <name> | duplicate <key> | delete <key> | "
-           "export <key> | import <file>";
+           "export <key> | import <file> | card [<field> <text>]";
 }
 
 } // namespace frontend::level_editor::levels

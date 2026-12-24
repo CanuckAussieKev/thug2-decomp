@@ -6,7 +6,7 @@
 //     kind this build doesn't know kept, a cut-short file / a newer version / a stray line refused with the line;
 //     base64 both ways;
 //   - array and radial duplicates: the places and turns, and the repeat step that makes each from the source;
-//   - mirroring: which scales turn a piece inside out, the strip that winds every triangle the other way (checked
+//   - mirroring: places and headings reflected (each heading's facing checked against the reflection); which scales turn a piece inside out, the strip that winds every triangle the other way (checked
 //     triangle by triangle against the strip's own winding rule), a face's corners flipped;
 //   - edge and face snapping, the grid's height, the held piece's turn and raise;
 //   - the play options kept in range.
@@ -193,8 +193,24 @@ bool reversed(const std::array<uint16_t, 3>& t, const std::array<uint16_t, 3>& u
     return false;
 }
 
+// A heading's facing (as turn_about_up turns +z).
+V3 facing(float heading) { return frontend::level_editor::turn_about_up({.x = 0.0F, .y = 0.0F, .z = 1.0F}, heading); }
+
 void check_mirror()
 {
+    const V3 middle{.x = 100.0F, .y = 0.0F, .z = -50.0F};
+    expect(near(mr::mirror_place({.x = 130.0F, .y = 7.0F, .z = 5.0F}, middle, 0), {.x = 70.0F, .y = 7.0F, .z = 5.0F}) &&
+               near(mr::mirror_place({.x = 130.0F, .y = 7.0F, .z = 5.0F}, middle, 2), {.x = 130.0F, .y = 7.0F, .z = -105.0F}),
+           "a place mirrored across the plane through the middle");
+    bool facings = true;
+    for (const float heading : {0.0F, 0.5F, 1.5707963F, 2.5F, -1.0F, 3.1F}) {
+        const V3 before = facing(heading);
+        const V3 across_x = facing(mr::mirror_heading(heading, 0));
+        const V3 across_z = facing(mr::mirror_heading(heading, 2));
+        facings = facings && near(across_x, {.x = -before.x, .y = 0.0F, .z = before.z}) &&
+                  near(across_z, {.x = before.x, .y = 0.0F, .z = -before.z});
+    }
+    expect(facings, "a heading mirrored: its facing reflected across the plane (X and Z)");
     expect(!mr::turns_inside_out({.x = 1.0F, .y = 1.0F, .z = 1.0F}), "a plain scale doesn't turn a piece inside out");
     expect(mr::turns_inside_out({.x = -1.0F, .y = 1.0F, .z = 1.0F}), "one axis mirrored does");
     expect(!mr::turns_inside_out({.x = -1.0F, .y = 1.0F, .z = -2.0F}), "two mirrored axes are a half turn");
@@ -248,6 +264,22 @@ void check_snapping()
     expect(!mr::on_grid_plane({.origin = {.x = 0.0F, .y = 100.0F, .z = 0.0F}, .dir = {.x = 0.0F, .y = 1.0F, .z = 0.0F}}, 50.0F, &hit),
            "a ray away from the plane meets it nowhere");
 
+    const mr::GridView fine = mr::grid_view(5.0F);
+    const mr::GridView none = mr::grid_view(0.0F);
+    const mr::GridView coarse = mr::grid_view(500.0F);
+    expect(near(fine.spacing, 5.0F) && near(fine.radius, 75.0F) && near(none.spacing, 100.0F) &&
+               near(coarse.radius, mr::kGridRadiusMost),
+           "the grid shown follows the Grid Size (30 lines across, at most 3000 out)");
+    const V3 at{.x = 100.0F, .y = 0.0F, .z = 50.0F};
+    const std::array<float, 16> turn = mr::turn_matrix_about(at, 1.5707963F);
+    const V3 p{.x = 130.0F, .y = 7.0F, .z = 50.0F};
+    // (a point times the row-vector matrix)
+    const V3 q{.x = (p.x * turn.at(0)) + (p.y * turn.at(4)) + (p.z * turn.at(8)) + turn.at(12),
+               .y = (p.x * turn.at(1)) + (p.y * turn.at(5)) + (p.z * turn.at(9)) + turn.at(13),
+               .z = (p.x * turn.at(2)) + (p.y * turn.at(6)) + (p.z * turn.at(10)) + turn.at(14)};
+    expect(near(q, at + frontend::level_editor::turn_about_up(p - at, 1.5707963F), 1e-2F) &&
+               near(q, {.x = 100.0F, .y = 7.0F, .z = 20.0F}, 1e-2F),
+           "the held piece's ghost turned about its spot as the drop turns it");
     mr::Held held;
     mr::turn_held(&held, 1);
     mr::turn_held(&held, 1);
@@ -269,11 +301,18 @@ void check_snapping()
 
 void check_play_options()
 {
-    const mr::PlayOptions wild = mr::confined({.players = 5, .skater = "  Tony   Hawk ", .stats = 99});
-    expect(wild.players == 2 && wild.stats == mr::kMostStat && wild.skater == "Tony Hawk", "play options kept in range");
-    expect(mr::confined({.players = 0, .skater = "", .stats = -7}).players == 1 &&
-               mr::confined({.players = 0, .skater = "", .stats = -7}).stats == -1,
-           "one player at least; stats as the skater has them");
+    expect(mr::confined({.stats = 99}).stats == mr::kMostStat && mr::confined({.stats = 0}).stats == -1 &&
+               mr::confined({.stats = -7}).stats == -1 && mr::confined({.stats = 6}).stats == 6,
+           "play stats 1..10 or the skater's own (0 is the game's 'no override')");
+    const std::vector<mr::PathPoint> path = {{.pos = {.x = 0.0F, .y = 0.0F, .z = 0.0F}},
+                                             {.pos = {.x = 100.0F, .y = 0.0F, .z = 0.0F}},
+                                             {.pos = {.x = 500.0F, .y = 0.0F, .z = 0.0F}, .jump = true},
+                                             {.pos = {.x = 500.0F, .y = 0.0F, .z = 100.0F}}};
+    expect(near(mr::along_path(path, 0.25F), {.x = 50.0F, .y = 0.0F, .z = 0.0F}) &&
+               near(mr::along_path(path, 0.75F), {.x = 500.0F, .y = 0.0F, .z = 50.0F}) &&
+               near(mr::along_path(path, 2.0F), {.x = 500.0F, .y = 0.0F, .z = 100.0F}) &&
+               near(mr::along_path({}, 0.5F), {}),
+           "a run played back moves along its path by distance, a jump taking none");
 }
 
 } // namespace

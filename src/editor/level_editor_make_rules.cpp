@@ -383,6 +383,31 @@ V3 unturned_offset(V3 pos, const CopyPlace& place) { return turn_about_up(place.
 
 // --- mirroring ---------------------------------------------------------------------------------------------------
 
+V3 mirror_place(V3 pos, V3 middle, int axis)
+{
+    V3 out = pos;
+    if (axis == 0) {
+        out.x = (2.0F * middle.x) - pos.x;
+    } else {
+        out.z = (2.0F * middle.z) - pos.z;
+    }
+    return out;
+}
+
+float mirror_heading(float heading, int axis)
+{
+    // (across X the facing's x turns over: h to -h; across Z its z: h to pi - h)
+    constexpr float kHalfTurn = 3.14159265F;
+    float out = axis == 0 ? -heading : kHalfTurn - heading;
+    while (out > kHalfTurn) {
+        out -= 2.0F * kHalfTurn;
+    }
+    while (out <= -kHalfTurn) {
+        out += 2.0F * kHalfTurn;
+    }
+    return out;
+}
+
 bool turns_inside_out(V3 scale)
 {
     const int negative = (scale.x < 0.0F ? 1 : 0) + (scale.y < 0.0F ? 1 : 0) + (scale.z < 0.0F ? 1 : 0);
@@ -455,6 +480,22 @@ V3 flush_on_face(V3 pos, std::span<const V3> corners, V3 point, V3 normal)
     return point - normal * (any ? behind : 0.0F);
 }
 
+GridView grid_view(float grid)
+{
+    constexpr float kDefaultGrid = 100.0F;
+    const float spacing = grid > 0.0F ? grid : kDefaultGrid;
+    return {.spacing = spacing, .radius = std::min(spacing * kGridLines / 2.0F, kGridRadiusMost)};
+}
+
+std::array<float, 16> turn_matrix_about(V3 at, float radians)
+{
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
+    // (x' = x c + z s, z' = -x s + z c about `at`: rows 0 and 2 the turn, row 3 what keeps `at` where it is)
+    const V3 moved = at - turn_about_up(at, radians);
+    return {c, 0.0F, -s, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, s, 0.0F, c, 0.0F, moved.x, 0.0F, moved.z, 1.0F};
+}
+
 float snap_height(float y, float base, float grid) { return grid > 0.0F ? base + (std::round((y - base) / grid) * grid) : y; }
 
 bool on_grid_plane(Ray ray, float y, V3* point)
@@ -494,10 +535,32 @@ V3 held_spot(V3 point, const Held& held, float grid, bool snapped)
 PlayOptions confined(const PlayOptions& options)
 {
     PlayOptions out = options;
-    out.players = std::clamp(out.players, 1, 2);
-    out.stats = out.stats < 0 ? -1 : std::min(out.stats, kMostStat);
-    out.skater = tidy_name(out.skater);
+    out.stats = out.stats < 1 ? -1 : std::min(out.stats, kMostStat);
     return out;
+}
+
+V3 along_path(const std::vector<PathPoint>& points, float fraction)
+{
+    if (points.empty()) {
+        return {};
+    }
+    auto step_of = [&](size_t i) {
+        const V3 d = core::at(points, i).pos - core::at(points, i - 1).pos;
+        return core::at(points, i).jump ? 0.0F : std::sqrt(get_dot(d, d));
+    };
+    float total = 0.0F;
+    for (size_t i = 1; i < points.size(); ++i) {
+        total += step_of(i);
+    }
+    float left = std::clamp(fraction, 0.0F, 1.0F) * total;
+    for (size_t i = 1; i < points.size(); ++i) {
+        const float step = step_of(i);
+        if (step > 0.0F && left <= step) {
+            return core::at(points, i - 1).pos + ((core::at(points, i).pos - core::at(points, i - 1).pos) * (left / step));
+        }
+        left -= step;
+    }
+    return points.back().pos;
 }
 
 } // namespace frontend::level_editor::make_rules

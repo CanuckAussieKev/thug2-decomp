@@ -8,6 +8,8 @@
 // Properties, Undo History, Changes, Log); Play playing and its Trails; Help the keys and tips. Debug items (Log Camera
 // Position) only with [features] debug_editor=1.
 
+#include "editor/level_editor_modules.h"
+#include "editor/level_editor_patterns.h"
 #include "editor/level_editor_levels.h"
 #include "editor/level_editor_ui.h"
 
@@ -82,6 +84,28 @@ bool get_menu(const char* title)
     return open;
 }
 
+// (round EDMAKE) Where the grid lies: on the ground (as it always did) or at a height of its own - the Content
+// Browser's held piece goes onto it there (level_editor_overlays.h grid_plane).
+void grid_height_menu()
+{
+    if (!ImGui::BeginMenu(lang::tr("Grid Height"))) {
+        return;
+    }
+    overlays::GridPlane& plane = overlays::grid_plane();
+    if (ImGui::MenuItem(lang::tr("On the Ground"), nullptr, !plane.fixed)) {
+        plane.fixed = false;
+    }
+    if (ImGui::MenuItem(lang::tr("At the Selection"), nullptr, false, edit::get_selection().kind != edit::Kind::kNone)) {
+        plane.fixed = true;
+        plane.y = edit::current_base();
+    }
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0F);
+    if (ImGui::InputFloat(lang::tr("Height"), &plane.y, 0.0F, 0.0F, "%.0f")) {
+        plane.fixed = true;
+    }
+    ImGui::EndMenu();
+}
+
 void file_menu()
 {
     if (!get_menu("File")) {
@@ -115,6 +139,7 @@ void edit_menu(const ux8::Fonts& fonts)
     get_items({"copy", "paste", "copy_props", "paste_transform", "paste_fields"});
     ImGui::Separator();
     get_items({"duplicate", "linked_duplicate", "repeat_duplicate"});
+    patterns::menu_items(); // (Array, Radial, Mirror - level_editor_patterns.h)
     ImGui::Separator();
     get_items({"delete", "home", "lock"});
     ImGui::Separator();
@@ -188,6 +213,7 @@ void tools_menu()
     get_items({"tool_move", "tool_rotate", "tool_scale", "tool_space", "modal_transform"});
     ImGui::Separator();
     get_item({.id = "snap25"});
+    grid_height_menu(); // (round EDMAKE)
     xform::options_menu_items();
     get_items({"edge_snap", "carry_objects"});
     if (ImGui::BeginMenu(lang::tr("Pick"))) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <functional>
 #include <optional>
 #include <span>
@@ -106,6 +107,11 @@ V3 unturned_offset(V3 pos, const CopyPlace& place);
 
 // --- mirroring ---------------------------------------------------------------------------------------------------
 
+// A place reflected across the vertical plane through `middle` facing `axis` (0 X, 2 Z), and a heading (radians, as
+// the editor's: 0 along +z, positive towards +x - turn_about_up) mirrored with it, in -pi..pi.
+V3 mirror_place(V3 pos, V3 middle, int axis);
+float mirror_heading(float heading, int axis);
+
 // A scale turns a piece inside out when an odd number of its axes are negative: its faces then wind the other way.
 bool turns_inside_out(V3 scale);
 // A scale mirrored along one of the piece's axes (0 x, 1 y, 2 z): that axis's sign turned over.
@@ -125,6 +131,19 @@ V3 nearest_on_edges(std::span<const V3, 3> triangle, V3 point);
 // (the plane through `point` with unit `normal`) lies on it, over the point: the selection's place on the line through
 // the point along the normal, as far out as its corners reach behind its place.
 V3 flush_on_face(V3 pos, std::span<const V3> corners, V3 point, V3 normal);
+// The ground grid's lines for the Grid Size (the toolbar's: 1 - 100): every `grid` units (none set: 100), over a square
+// of kGridLines lines each way round its centre (at most kGridRadiusMost units out) - the grid shown is the grid
+// snapped to.
+constexpr float kGridLines = 30.0F;
+constexpr float kGridRadiusMost = 3000.0F;
+struct GridView {
+    float spacing = 0.0F;
+    float radius = 0.0F;
+};
+GridView grid_view(float grid);
+// A turn about the vertical line through `at` by `radians` (as turn_about_up), as a matrix in the renderer's row-vector
+// order (level_editor_ghost.h's Matrix: rows where x, y, z go, the fourth the move) - the held piece's ghost turned.
+std::array<float, 16> turn_matrix_about(V3 at, float radians);
 // A height on the grid that starts at `base` (the grid's height) with steps of `grid` (0: `y` as it is).
 float snap_height(float y, float base, float grid);
 // Where a ray meets the grid's plane at height `y` (false: parallel, or behind the start).
@@ -142,15 +161,22 @@ V3 held_spot(V3 point, const Held& held, float grid, bool snapped);
 
 // --- play options ---------------------------------------------------------------------------------------------------
 
-// How Play plays: players (1 or 2 - split screen), the skater (a profile's name, "" the one in use), the stats (-1 as
-// the skater has them, else every stat at 0..10). Kept in the ini's [editor] as play_players= play_skater=
-// play_stats=.
+// How Play from Here plays: the stats (-1 as the skater has them, else every stat at 1..10 - the game's own stat
+// override, SetStatOverride, where 0 means none). Kept in the ini's [editor] as play_stats=.
 struct PlayOptions {
-    int players = 1;
-    std::string skater;
     int stats = -1;
 };
 constexpr int kMostStat = 10;
 PlayOptions confined(const PlayOptions& options);
+
+// --- a run played back ----------------------------------------------------------------------------------------------
+
+// A run's path point (level_editor_playtest.h's Sample: `jump` - reached by a jump, no line to it).
+struct PathPoint {
+    V3 pos;
+    bool jump = false;
+};
+// Where a run played back is `fraction` (0..1) of the way along its path - by distance, a jump taking none.
+V3 along_path(const std::vector<PathPoint>& points, float fraction);
 
 } // namespace frontend::level_editor::make_rules

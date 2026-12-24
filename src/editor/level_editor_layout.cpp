@@ -1162,7 +1162,7 @@ std::vector<SavedCopy> read_saved_copies()
         int line = 0;
         if (!found.folder && saved_layout_scene(found.name, &key) && fs::read_text(get_folder() + "\\" + found.name, &text) &&
             get_take_in(text, &file, &line) && file.scene != 0U) {
-            copies.push_back({.key = key, .scene = file.scene, .name = file.level.name});
+            copies.push_back({.key = key, .scene = file.scene, .name = file.level.name, .card = file.level});
         }
         return true;
     });
@@ -1720,7 +1720,11 @@ std::vector<CatalogLevel> level_catalog()
             // (round EDMAKE: each of its copies, its first - the scene's own key - first)
             for (const SavedCopy& saved_copy : saved) {
                 if (saved_copy.scene == item.scene) {
-                    item.copies.push_back({.key = saved_copy.key, .title = edited_title(item.title.c_str(), saved_copy.name)});
+                    item.copies.push_back({.key = saved_copy.key,
+                                           .title = edited_title(item.title.c_str(), saved_copy.name),
+                                           .author = saved_copy.card.author,
+                                           .description = saved_copy.card.description,
+                                           .picture = saved_copy.card.loading});
                 }
             }
             item.edited = !item.copies.empty();

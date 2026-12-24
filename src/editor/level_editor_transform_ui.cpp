@@ -48,10 +48,10 @@ void options_menu_items()
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu(lang::tr("Snap To"))) {
-        static const std::array<const char*, 4> kKeys = {{"Ctrl", "Ctrl+Shift", "Alt+Shift", "Ctrl+Alt"}};
+        static const std::array<const char*, 6> kKeys = {{"Ctrl", "Ctrl+Shift", "Alt+Shift", "Ctrl+Alt", "", ""}};
         int index = 0;
-        for (const SnapTarget target :
-             {SnapTarget::kGrid, SnapTarget::kWorldGrid, SnapTarget::kSurface, SnapTarget::kVertex}) {
+        for (const SnapTarget target : {SnapTarget::kGrid, SnapTarget::kWorldGrid, SnapTarget::kSurface, SnapTarget::kVertex,
+                                        SnapTarget::kEdge, SnapTarget::kFace}) {
             if (ImGui::MenuItem(target_name(target), core::at(kKeys, index), settings.target == target)) {
                 settings.target = target;
             }

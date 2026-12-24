@@ -29,6 +29,7 @@
 #include "editor/level_editor_internal.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_levels.h"
+#include "editor/level_editor_patterns.h"
 #include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_open.h"
@@ -395,7 +396,14 @@ bool card(const layout::CatalogLevel& level, uint32_t copy, float width, bool en
     list->AddRectFilled(at, end, hovered ? kCardHoverColour : kCardColour, kCardRounding);
     const ImVec2 picture_end(at.x + width, at.y + picture_height);
     if (ImGui::IsRectVisible(at, end)) {
-        if (const ui_backend::Picture* picture = picture_for(level.picture)) {
+        // (round EDMAKE: a copy's own loading picture, when its level card names one)
+        std::string picture_name = level.picture;
+        for (const layout::CatalogLevel::Copy& known : level.copies) {
+            if (known.key == copy && !known.picture.empty()) {
+                picture_name = known.picture;
+            }
+        }
+        if (const ui_backend::Picture* picture = picture_for(picture_name)) {
             const ImVec2 top_uv(0.0F, picture->bottom_up ? 1.0F : 0.0F);
             const ImVec2 bottom_uv(1.0F, picture->bottom_up ? 0.0F : 1.0F);
             list->AddImageRounded(static_cast<ImTextureID>(picture->texture), at, picture_end, top_uv, bottom_uv,
@@ -416,6 +424,21 @@ bool card(const layout::CatalogLevel& level, uint32_t copy, float width, bool en
     list->AddRect(at, end, kCardEdgeColour, kCardRounding);
     if (hovered) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        // (round EDMAKE: a copy's level card - who made it, what it is)
+        for (const layout::CatalogLevel::Copy& known : level.copies) {
+            if (known.key == copy && (!known.author.empty() || !known.description.empty())) {
+                ImGui::BeginTooltip();
+                if (!known.author.empty()) {
+                    gui::text_disabled("by %s", known.author.c_str());
+                }
+                if (!known.description.empty()) {
+                    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 20.0F);
+                    ImGui::TextUnformatted(known.description.c_str());
+                    ImGui::PopTextWrapPos();
+                }
+                ImGui::EndTooltip();
+            }
+        }
     }
     ImGui::PopID();
     return clicked;
@@ -1216,6 +1239,8 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = split_view::automation(words); // (the split view - level_editor_split.h)
     } else if (verb == "preset" && words.size() > 2) {
         *result = preset_command(words.at(2));
+    } else if (verb == "pattern") {
+        *result = patterns::automation(rest); // (round EDMAKE: array, radial, mirror - level_editor_patterns.h)
     } else if (verb == "level") {
         // (round EDMAKE: copies, Save As, rename, duplicate, delete, export, import - level_editor_levels.h)
         *result = levels::automation(rest);
