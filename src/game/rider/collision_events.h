@@ -101,6 +101,12 @@ void note_ground_check(SkaterPhysicsModule* component, const std::string& text);
 // The bits of x, y and z, comma-joined (for note_ground_check).
 std::string bits_text(const maths::Vec4& v);
 std::string bits_text(float value);
+// (round TWIN13) A note of what follow_vert_wall's feeler found (kept only while the switch is on): the try that
+// found it (`stage`), the face (its sector / object, index, flags, normal, hit point), the feeler's line, the dot of
+// its normal with the wall's (x, z) and whether the skater stayed on it; and the notes since the last take,
+// space-joined (the twin's K line, vw=).
+void note_vert_wall(const SkaterPhysicsModule* component, const char* stage, double dot, bool kept);
+std::string take_vert_wall_notes();
 
 // --- the decisions (pure) ----------------
 

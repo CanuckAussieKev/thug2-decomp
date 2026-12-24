@@ -1228,6 +1228,60 @@ int restore_wrapped_calls()
     return restored;
 }
 
+// (round TWIN13) The vert air's wall feeler (the air step 0x0056BAD0 follows the vert wall with probe_touches_zone
+// 0x005602F0, thiscall (core, ignore, require), RET 8): its three calls there - the try a step up (0x0056C1E3), at the
+// takeoff's height (0x0056C22C) and each try lower down (0x0056C266) - wrapped, so the K line's vw= fields say what
+// each found: the try, whether it hit, the face and the dot of its normal with the wall's (x, z), which 0x0056C2DC
+// takes the root of with no fabs (a face turned away from the wall: no root, the wall lost). As ours'
+// (collision_events::note_vert_wall), the wall normal read before the hit replaces it.
+constexpr uintptr_t kProbeTouchesZone = 0x005602F0;
+constexpr uintptr_t kVertWallStepped = 0x0056C1E3;
+constexpr uintptr_t kVertWallLevel = 0x0056C22C;
+constexpr uintptr_t kVertWallLowered = 0x0056C266;
+std::string g_vert_wall;
+bool vert_wall_probe(uintptr_t core, uint32_t ignore, uint32_t require, const char* stage)
+{
+    const float wall_x = read<float>(core + 0x278);
+    const float wall_z = read<float>(core + 0x280);
+    const bool hit =
+        reinterpret_cast<bool(__thiscall*)(uintptr_t, uint32_t, uint32_t)>(kProbeTouchesZone)(core, ignore, require);
+    if (core == g_traced_core) {
+        const double dot = (static_cast<double>(wall_z) * read<float>(core + 0x138)) +
+                           (static_cast<double>(wall_x) * read<float>(core + 0x130));
+        char text[96];
+        std::snprintf(text, sizeof(text), "%s%s;hit:%d;dot:%.6f;", g_vert_wall.empty() ? "" : " ", stage, hit ? 1 : 0, dot);
+        g_vert_wall += text;
+        g_vert_wall += feeler_text(core);
+    }
+    return hit;
+}
+bool __fastcall t1_vert_wall_stepped(uintptr_t core, void* /*edx*/, uint32_t ignore, uint32_t require)
+{
+    return vert_wall_probe(core, ignore, require, "stepped");
+}
+bool __fastcall t1_vert_wall_level(uintptr_t core, void* /*edx*/, uint32_t ignore, uint32_t require)
+{
+    return vert_wall_probe(core, ignore, require, "level");
+}
+bool __fastcall t1_vert_wall_lowered(uintptr_t core, void* /*edx*/, uint32_t ignore, uint32_t require)
+{
+    return vert_wall_probe(core, ignore, require, "lowered");
+}
+// One CALL rel32 at `at`, if it calls `target`, made a call of `to`.
+bool redirect_call_at(uintptr_t at, uintptr_t target, const void* to, const char* what)
+{
+    uint8_t opcode = 0;
+    int32_t rel = 0;
+    if (!read_bytes(at, &opcode, 1) || !read_bytes(at + 1, &rel, 4) || opcode != 0xE8 ||
+        at + 5 + static_cast<uintptr_t>(rel) != target) {
+        TLOG("twin: patch refused - %s at 0x%08X is not a call of 0x%08X", what, static_cast<unsigned>(at),
+             static_cast<unsigned>(target));
+        return false;
+    }
+    const auto new_rel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(to) - (at + 5));
+    return write_code(at + 1, &new_rel, 4);
+}
+
 bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
 {
     g_log = log;
@@ -1325,6 +1379,16 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     // (round TWIN12) the ground check, for the K line's gc= fields; THUG.exe's own calls where a DLL wrapped them
     ok = redirect_calls(kGroundCheck, reinterpret_cast<const void*>(&t1_ground_check), "the ground check") > 0 && ok;
     restore_wrapped_calls();
+    // (round TWIN13) the vert wall feeler's three tries, for the K line's vw= fields
+    ok = redirect_call_at(kVertWallStepped, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_stepped),
+                          "the vert wall feeler a step up") &&
+         ok;
+    ok = redirect_call_at(kVertWallLevel, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_level),
+                          "the vert wall feeler") &&
+         ok;
+    ok = redirect_call_at(kVertWallLowered, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_lowered),
+                          "the vert wall feeler lower down") &&
+         ok;
     if (!o.calls.empty()) {
         wrap_commands();
         // (round TWIN6) the calls list's whole names - the skater's member functions among them - traced on both member
@@ -1521,7 +1585,18 @@ void trace_physics_line(uintptr_t skater)
             ridden += where;
         }
     }
-    trace_line(stamp('K') + text + ridden + g_wall_ahead + g_ground_check);
+    // (round TWIN13) the vert air: its flags (vert air +0x30, on the wall +0x38, left the vert +0x48 of the state), the
+    // record (takeoff +0x268, wall normal +0x278, the feeler's step +0x298) and what the wall feeler found (vw=)
+    char vert[192];
+    std::snprintf(vert, sizeof(vert), " vert=%u%u%u to=%.4f,%.4f,%.4f wn=%.5f,%.5f,%.5f step=%.4g",
+                  read<uint8_t>(state + 0x30), read<uint8_t>(state + 0x38), read<uint8_t>(state + 0x48),
+                  static_cast<double>(read<float>(core + 0x268)), static_cast<double>(read<float>(core + 0x26C)),
+                  static_cast<double>(read<float>(core + 0x270)), static_cast<double>(read<float>(core + 0x278)),
+                  static_cast<double>(read<float>(core + 0x27C)), static_cast<double>(read<float>(core + 0x280)),
+                  static_cast<double>(read<float>(core + 0x298)));
+    std::string wall = g_vert_wall.empty() ? std::string() : " vw=" + g_vert_wall;
+    g_vert_wall.clear();
+    trace_line(stamp('K') + text + ridden + vert + wall + g_wall_ahead + g_ground_check);
     g_wall_ahead.clear();
     g_ground_check.clear();
 }

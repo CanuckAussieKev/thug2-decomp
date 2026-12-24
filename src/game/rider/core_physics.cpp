@@ -645,11 +645,13 @@ void SkaterPhysicsModule::follow_vert_wall()
     end.w -= ww;
     float& step = vert_.step;
     bool found = false;
+    const char* stage = "none"; // (round TWIN13: the try that found the wall, for collision_events::note_vert_wall)
     if (step > kStepMin) {
         start.y = step + start.y;
         end.y = end.y + step;
         if (feelers_.probe_touches_zone(render::kNoFaceFlags, render::FaceFlag::kVert)) {
             found = true;
+            stage = "stepped";
         } else {
             start.y -= step;
             end.y -= step;
@@ -658,6 +660,7 @@ void SkaterPhysicsModule::follow_vert_wall()
     }
     if (!found && feelers_.probe_touches_zone(render::kNoFaceFlags, render::FaceFlag::kVert)) {
         found = true;
+        stage = "level";
     }
     // (NOT ORIGINAL, round PHYSDIFF: career_physics.h kVertWallNoLowering / kVertWallAnyNormal.)
     using skater::career_physics::EngineDifference;
@@ -668,13 +671,26 @@ void SkaterPhysicsModule::follow_vert_wall()
         if (feelers_.probe_touches_zone(render::kNoFaceFlags, render::FaceFlag::kVert)) {
             vert_.takeoff.y = feelers_.feeler.contact_pos().y;
             found = true;
+            stage = "lowered";
         }
     }
     const maths::Vec4& point = feelers_.feeler.contact_pos();
     const maths::Vec4& normal = feelers_.feeler.surface_dir();
-    if (found && (skater::career_physics::differs(EngineDifference::kVertWallAnyNormal) ||
-                  maths::x87fn::sqrt(maths::x87fn::fabs((maths::X87(wall.z) * normal.z) +
-                                      (maths::X87(wall.x) * normal.x))) > kNormalTolerance)) {
+    const maths::X87 along_wall = (maths::X87(wall.z) * normal.z) + (maths::X87(wall.x) * normal.x);
+    // (NOT ORIGINAL, round TWIN13: a face turned away from the wall loses it in a career whose game took the root of
+    // the dot as it was, stored as floats - career_physics.h kVertWallTurnedFaceLost. A negative dot has no root:
+    // the comparison fails as the original's NaN did.)
+    auto along_enough = [&] {
+        if (skater::career_physics::differs(EngineDifference::kVertWallTurnedFaceLost)) {
+            const auto dot = static_cast<float>(along_wall);
+            return dot >= 0.0F && static_cast<float>(maths::x87fn::sqrt(maths::X87(dot))) > kNormalTolerance;
+        }
+        return maths::x87fn::sqrt(maths::x87fn::fabs(along_wall)) > kNormalTolerance;
+    };
+    const bool kept =
+        found && (skater::career_physics::differs(EngineDifference::kVertWallAnyNormal) || along_enough());
+    collision_events::note_vert_wall(this, stage, static_cast<double>(along_wall), kept);
+    if (kept) {
         // Still along the wall: stay on it (not below the height so far); its normal is the new wall normal,
         // and the skater is pushed off it by a script value.
         const float height = (point.y < vert_.takeoff.y && !no_lowering) ? vert_.takeoff.y : point.y;

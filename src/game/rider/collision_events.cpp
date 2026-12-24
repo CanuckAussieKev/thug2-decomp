@@ -943,6 +943,44 @@ void note_ground_check(SkaterPhysicsModule* component, const std::string& text)
     notes.text += " gc=" + text;
 }
 
+namespace {
+std::string& vert_wall_notes()
+{
+    static std::string notes;
+    return notes;
+}
+} // namespace
+
+void note_vert_wall(const SkaterPhysicsModule* component, const char* stage, double dot, bool kept)
+{
+    if (!get_on()) {
+        return;
+    }
+    const render::ProbeRay& feeler = component->feeler();
+    const Face face = face_of(feeler);
+    const Ray ray = line_of(feeler);
+    std::string& notes = vert_wall_notes();
+    if (!notes.empty()) {
+        notes += ' ';
+    }
+    notes += text::format("%s;kept:%d;dot:%.6f;ray:%.3f,%.3f,%.3f>%.3f,%.3f,%.3f", stage, kept ? 1 : 0, dot,
+                          core::at(ray.start, 0), core::at(ray.start, 1), core::at(ray.start, 2), core::at(ray.end, 0),
+                          core::at(ray.end, 1), core::at(ray.end, 2));
+    if (face.hit) {
+        notes += text::format(";%s:%s;face:%d;flags:0x%04X;n:%.5f,%.5f,%.5f;at:%.3f,%.3f,%.3f",
+                              face.object ? "object" : "sector", get_name_of(face.checksum).c_str(), face.index,
+                              face.flags, core::at(face.normal, 0), core::at(face.normal, 1), core::at(face.normal, 2),
+                              core::at(face.point, 0), core::at(face.point, 1), core::at(face.point, 2));
+    }
+}
+
+std::string take_vert_wall_notes()
+{
+    std::string taken;
+    taken.swap(vert_wall_notes());
+    return taken;
+}
+
 std::string frame_marks_text()
 {
     const MarkRing& ring = mark_ring();
