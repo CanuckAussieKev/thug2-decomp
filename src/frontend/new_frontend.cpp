@@ -2470,20 +2470,23 @@ void choose_skin()
 {
     const bool ours = showing() || menu_mirror().mirror_.get_up();
     static int s_opens = -1;
-    static script::Struct* s_entry = nullptr;
+    // (round EDMAKE4: the career latched by its id - its entry is looked up each frame: Levels.qb, where the entries
+    // are, is read again by an import or New Level while screens are up)
+    static uint32_t s_career = 0;
     const int opens = menu_mirror().mirror_.opens() + menu_state().opens();
     if (opens != s_opens) {
         // (round CAREERSHOP) only a career's screen takes its look: THUG2's main menu is never a career's, whatever
         // career state is left over under it (the first launch after an overlay rebuild drew the main menu in THPS4's
         // skin)
         const bool main_menu = showing() && menu_state().get_shown() == Screen::kMain;
-        s_entry = main_menu ? nullptr : ported_career::shown_entry();
+        s_career = main_menu ? 0U : ported_career::shown_career();
     }
+    script::Struct* entry = ported_career::entry_of(s_career);
     const char* skin = nullptr;
-    if (s_entry != nullptr) {
-        s_entry->fetch_text(name_hash("skin"), &skin, 0);
+    if (entry != nullptr) {
+        entry->fetch_text(name_hash("skin"), &skin, 0);
     }
-    style::use_skin(skin != nullptr ? skin : "", s_entry);
+    style::use_skin(skin != nullptr ? skin : "", entry);
     style::set_voice_on(ours);
     if (ours && s_opens >= 0 && opens != s_opens) {
         const bool pause = menu_mirror().mirror_.get_up() && menu_mirror().mirror_.get_shown().kind == mirror::Kind::kFreeze;

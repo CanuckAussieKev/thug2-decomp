@@ -258,7 +258,6 @@ void show_start(const std::string& message)
     state.message = message;
     state.have_wanted = false;
     state.catalog_made = false; // (an edited copy may have been saved or reset meanwhile)
-    import::reload_if_pending(); // (an import finished while a level was up)
     ui::app::set_window_title({});
     if (!message.empty()) {
         get_log("editor mode: %s", message.c_str());
@@ -270,7 +269,6 @@ void start_load()
 {
     ShellState& state = shell_state();
     std::string why;
-    import::reload_if_pending(); // (an import finished while the last level was up: its levels known before this loads)
     state.loads_before = layout::level_loads();
     if (!begin_level::read_in_load(state.wanted.load, state.wanted.copy, &why, state.wanted.players)) {
         show_start("Couldn't open " + state.wanted.title + " - " + why);

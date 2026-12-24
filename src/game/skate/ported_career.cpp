@@ -1822,14 +1822,13 @@ bool goal_clock_shows_time_limit()
     return entry != nullptr && entry->read_hash_value(kGoalClock, &rule, 0) && rule == kTimeLimit;
 }
 
-script::Struct* shown_entry()
+uint32_t shown_career()
 {
     const State& s = state();
-    if (s.career != 0U) {
-        return career_entry(s.career);
-    }
-    return s.shown != 0U ? career_entry(s.shown) : nullptr;
+    return s.career != 0U ? s.career : s.shown;
 }
+
+script::Struct* shown_entry() { return entry_of(shown_career()); }
 
 bool cfunc_show_menu(script::Struct* params, script::Context /*context*/)
 {

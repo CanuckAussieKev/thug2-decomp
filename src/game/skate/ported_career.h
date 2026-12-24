@@ -140,8 +140,11 @@ void put_flag(uint32_t flag, bool on);
 // career whose own menu the front end shows before it is begun (its NEW / IMPORT / RESUME CAREER menu and its dialogs:
 // PortedCareer_ShowMenu career=<id>; PortedCareer_ShowMenu without one, PortedCareer_End - THUG2's main menu and CAREER
 // menu end any career - and PortedCareer_Begin, which makes it the active one, end it).
-// Null: none - THUG2's own screens.
+// Null: none - THUG2's own screens. shown_career: that career's id (0: none) - round EDMAKE4: the entries live in
+// Levels.qb, which an import / New Level reads again while a level is up: keep the id across frames (entry_of on
+// use), never the entry.
 [[nodiscard]] script::Struct* shown_entry();
+[[nodiscard]] uint32_t shown_career();
 bool cfunc_show_menu(script::Struct* params, script::Context context); // PortedCareer_ShowMenu
 // (round SKATERUI) The stats the skater has now, as stat_names' entries ({name= string= [short_string=]}): the active
 // career's own (its entry's stat_names: THPS3's nine, THPS4's ten) while they are the skater's - not under its THUG2

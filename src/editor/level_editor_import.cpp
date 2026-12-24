@@ -22,11 +22,11 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_gui_text.h"
+#include "editor/level_editor_level_props.h"
 #include "editor/level_editor_shell.h"
 #include "editor/level_editor_ui_theme.h"
 #include "editor/level_editor_ux3.h"
 #include "engine/file/disk.h"
-#include "engine/gfx/screen.h"
 #include "engine/script/load.h"
 #include "imgui.h"
 #include "platform/child_process.h"
@@ -121,7 +121,6 @@ struct ImportState {
     bool appearing = false;
     bool relisting = false; // (the list again after an import: the output kept)
     bool cancelled = false;
-    bool reload_pending = false;
     bool scroll = false;
     bool failed = false; // (the last outcome was a failure)
     bool settings_read = false;
@@ -564,17 +563,14 @@ void read_check(const std::string& output)
     }
 }
 
-// The level list scripts read again (the game's own loader: the overlay's files are read first) - not while a level
-// is up (its structures in use): then before the next one opens.
+// The level list scripts read again (the game's own loader: the overlay's files are read first) - at once, whatever
+// level is up (round EDMAKE4: put off until no level was up, it never came in the editor mode - a level stays up
+// under the Start page and while the next one is asked for -, so a level made or imported there couldn't be opened).
+// The loader replaces each definition; what kept a pointer into them across frames lets go first or keeps an id
+// instead (the edited copy's properties written into a level structure - level_props::restore_structure; the front
+// end's career look - ported_career::shown_career); running scripts whose code changed are restarted by the loader.
 void reload_lists()
 {
-    ImportState& state = import_state();
-    if (render::current_level() != 0) {
-        state.reload_pending = true;
-        get_log("level import: the level list is read again once this level is left");
-        return;
-    }
-    state.reload_pending = false;
     const std::string overlay = output_folder() + "\\thug2-decomp-data\\";
     for (const char* script : kListScripts) {
         if (fs::disk().kind((overlay + script).c_str()) != fs::PathKind::kFile) {
@@ -582,6 +578,7 @@ void reload_lists()
             return;
         }
     }
+    level_props::restore_structure();
     for (const char* script : kListScripts) {
         script::load_qb(script, 0, 0);
     }
@@ -1262,15 +1259,6 @@ void automation_new_level(const std::string& title)
         return;
     }
     start_new_level(title);
-}
-
-bool reload_if_pending()
-{
-    if (!import_state().reload_pending || render::current_level() != 0) {
-        return false;
-    }
-    reload_lists();
-    return true;
 }
 
 void automation_list(const std::string& folder)
