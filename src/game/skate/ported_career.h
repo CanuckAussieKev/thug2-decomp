@@ -449,6 +449,11 @@ struct CareerShop {
 // (round CAREERUI) PortedCareer_RecordRun - the run just ended (classic's end of run, before its menus) kept in the level's
 // records (LevelRecords): each value the best so far. False without a career or a career level loaded.
 bool cfunc_record_run(script::Struct* params, script::Context context);
+// (round T3CEND) PortedCareer_RunStatistics - the run's values (the fields of LevelRecords, high_score the run's total)
+// and the loaded career level's records (records={...}) into the calling script's params: what THPS3's end-of-run
+// statistics and level records screens show (records.qb statistics_screen / Records_screen, GetRecordText 0x004207B0).
+// False without a career or a career level loaded.
+bool cfunc_run_statistics(script::Struct* params, script::Context context);
 // (round CAREERUI: PortedCareer_GetCash total - the cash ever earned, THPS4's GoalManager_GetCash total: its TOTAL CASH
 // and its secret skater's $100,000 - into `cash` instead of the money held; cfunc_get_cash)
 

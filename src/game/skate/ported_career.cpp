@@ -4441,15 +4441,18 @@ std::optional<SkaterProgress> skater_progress(uint32_t skater)
     return std::nullopt;
 }
 
-// PortedCareer_RecordRun: the run's records into the loaded career level's (each the best so far), saved.
-bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
+namespace {
+
+using RunValues = std::array<std::pair<const char*, int>, 6>;
+
+// The run's values a level's records keep (LevelRecords' fields), from the home skater's score and balance tricks;
+// none without a skater.
+std::optional<RunValues> run_values()
 {
     static const uint32_t kBalance = 0x589E5FB3; // SkaterBalanceTrick
-    State& s = state();
-    const uint32_t level = modules::Skate::sole()->pending_level();
     objects::Rider* skater = modules::Skate::sole()->get_home_rider();
-    if (s.career == 0U || career_level(level) == nullptr || skater == nullptr) {
-        return false;
+    if (skater == nullptr) {
+        return std::nullopt;
     }
     modules::PointTally* score = skater->get_points_total();
     auto* balance = core::down_cast<objects::RiderTeeterMoves>(skater->fetch_module(kBalance));
@@ -4457,7 +4460,7 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
     // (round CAREERFIX) longest_combo as THPS3 kept it: the most tricks in one of the run's combos (its score's trick
     // count, the multiplier - 0x00435805 counts each trick, 0x00456300 keeps the most at the combo's end, 0x0043A8A0
     // records it), which its level screen shows as hundredths of a second (0x00445CDF: "Longest combo %3.2f secs")
-    const std::array<std::pair<const char*, int>, 6> run = {{
+    return RunValues{{
         {"high_score", score->get_total_score()},
         {"best_combo", score->top_chain()},
         {"longest_combo", score->best_tricks()},
@@ -4465,6 +4468,63 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
         {"longest_manual", hundredths(balance->manual().best_time())},
         {"longest_lip", hundredths(balance->lip().best_time())},
     }};
+}
+
+} // namespace
+
+// (round T3CEND) PortedCareer_RunStatistics: the run's values (RunValues - high_score the run's total) and the loaded
+// career level's records (LevelRecords, `records=`) into the calling script's params.
+bool cfunc_run_statistics(script::Struct* /*params*/, script::Context context)
+{
+    State& s = state();
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    const std::optional<RunValues> run = run_values();
+    if (s.career == 0U || career_level(level) == nullptr || !run) {
+        return false;
+    }
+    // each value, and as THPS3's GetRecordText (0x0043AAA0) wrote it: a time "%3.2f secs" of its hundredths, the longest
+    // combo "%d tricks" (`<key>_text`; a score is a number - FormatText's)
+    const auto put = [](script::Struct* into, const char* key, int value) {
+        into->put_int(checksums::Name{name_hash(key)}, value);
+        const std::string_view name = key;
+        std::string text;
+        if (name.starts_with("longest_") && name != "longest_combo") {
+            text = text::format("%3.2f secs", static_cast<double>(value) / 100.0);
+        } else if (name == "longest_combo") {
+            text = text::format("%d tricks", value);
+        } else {
+            return;
+        }
+        into->append_word(name_hash(text::format("%s_text", key).c_str()), text.c_str());
+    };
+    for (const auto& [key, value] : *run) {
+        put(context.args().get(), key, value);
+    }
+    const script::StructPtr records = script::make_struct();
+    script::Struct* all = extras_part(kLevelRecordsKey);
+    script::Struct* mine = nullptr;
+    if (all->read_sub_struct(level, &mine, 0) && mine != nullptr) {
+        for (const auto& [key, value] : *run) {
+            int best = 0;
+            if (mine->fetch_int_value(name_hash(key), &best, 0)) {
+                put(records.get(), key, best);
+            }
+        }
+    }
+    context.args()->put_sub_struct(name_hash("records"), records.get());
+    return true;
+}
+
+// PortedCareer_RecordRun: the run's records into the loaded career level's (each the best so far), saved.
+bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
+{
+    State& s = state();
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    const std::optional<RunValues> values = run_values();
+    if (s.career == 0U || career_level(level) == nullptr || !values) {
+        return false;
+    }
+    const RunValues& run = *values;
     script::Struct* all = extras_part(kLevelRecordsKey);
     script::Struct* mine = nullptr;
     if (!all->read_sub_struct(level, &mine, 0) || mine == nullptr) {
@@ -4856,6 +4916,7 @@ void register_script_functions()
         {.name = "PortedCareer_ViewGoalsLists", .function = &cfunc_view_goals_lists}, // (round T4GOALS3)
         {.name = "PortedCareer_MarkSkaterWon", .function = &cfunc_mark_skater_won},
         {.name = "PortedCareer_RecordRun", .function = &cfunc_record_run}, // (round CAREERUI)
+        {.name = "PortedCareer_RunStatistics", .function = &cfunc_run_statistics}, // (round T3CEND)
         {.name = "PortedCareer_GetGoalTotal", .function = &cfunc_get_goal_total}, // (round GOALFLOW)
         {.name = "PortedCareer_GoalsWonMoreThan", .function = &cfunc_goals_won_more_than}, // (round T3CAS5)
         {.name = "PortedCareer_LoadTexture", .function = &cfunc_load_picture}, // (round GOALTRICKS 2)
@@ -4886,6 +4947,7 @@ void register_script_functions()
         {.name = "PortedCareer_SetGoalBit", .function = &career_cheats::cfunc_set_goal_bit},
         {.name = "PortedCareer_SetLevelFlagBit", .function = &career_cheats::cfunc_set_level_flag_bit},
         {.name = "PortedCareer_GetLevelFlagBit", .function = &career_cheats::cfunc_get_level_flag_bit},
+        {.name = "PortedCareer_JustGotLevelFlagBit", .function = &career_cheats::cfunc_just_got_level_flag_bit}, // (round T3CEND)
         // (round T4MINI) THPS4's minigame and betting guy commands - goal_minigame.h
         {.name = "PortedCareer_AwardMinigameCash", .function = &goals::cfunc_award_minigame_cash},
         {.name = "PortedCareer_AddMinigameTime", .function = &goals::cfunc_add_minigame_time},

@@ -297,4 +297,14 @@ bool cfunc_get_level_flag_bit(script::Struct* params, script::Context /*context*
     return flag != 0U && flag_command(&ported_career::cfunc_get_flag, flag);
 }
 
+// (round T3CEND) THPS3's JustGotFlag flag=<bit> of the level (its source layer's - gameflow.qb GameFlow_End's
+// `JustGotFlag flag=GOAL_STAT_POINT<n>`): the career flag of that bit got since the level loaded.
+bool cfunc_just_got_level_flag_bit(script::Struct* params, script::Context /*context*/)
+{
+    int bit = -1;
+    params->fetch_int_value(kFlag, &bit, 0);
+    const uint32_t flag = level_flag_of(bit);
+    return flag != 0U && flag_command(&ported_career::cfunc_just_got_flag, flag);
+}
+
 } // namespace career_cheats
