@@ -187,7 +187,7 @@ std::vector<Group> make_groups()
          .name = t::kGfxUpscaling,
          .level_key = nullptr,
          .rows = {{"upscaler", {"off", N, N, N, N}}},
-         .members = {"upscaler", "upscale_quality", "ray_reconstruction", "denoiser", "upscale_sharpness", "fsr_version"}},
+         .members = {"upscaler", "upscale_quality", "ray_reconstruction", "denoiser", "upscale_sharpness", "fsr_version", "dlaa"}},
         {.id = "performance",
          .name = t::kGfxPerformance,
          .level_key = nullptr,

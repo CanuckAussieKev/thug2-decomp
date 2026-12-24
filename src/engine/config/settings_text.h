@@ -465,7 +465,9 @@ inline constexpr const char* kOptWatercolourOutlines = "Pencil lines";
 inline constexpr const char* kOptUpscaler = "Upscaler";
 inline constexpr const char* kOptUpscalerHelp = "Faster frames, sharp menus.";
 inline constexpr const char* kOptUpscaleQuality = "Upscale quality";
-inline constexpr const char* kOptUpscaleQualityHelp = "DLAA draws it all. Lower is faster.";
+inline constexpr const char* kOptUpscaleQualityHelp = "Lower is faster.";
+inline constexpr const char* kOptDlaa = "DLAA";
+inline constexpr const char* kOptDlaaHelp = "Full size. Up to half the frame rate.";
 inline constexpr const char* kOptRayReconstruction = "Ray Reconstruction";
 inline constexpr const char* kOptRayReconstructionHelp = "DLSS cleans up ray-traced noise.";
 inline constexpr const char* kOptDenoiser = "Denoiser";
@@ -545,12 +547,12 @@ inline constexpr const char* kDlssgNeedsRtx40 = "FSR - DLSS frame generation nee
 inline constexpr const char* kMultiNeedsRtx50 = "2x - 3x and 4x need an RTX 50";
 // (forced: a setting another one turns on)
 inline constexpr const char* kOnForFrameGeneration = "On - needed by Frame generation";
-inline constexpr const char* kNativeForFrameGeneration = "DLAA - Frame generation upscales at full size";
+inline constexpr const char* kDlaaIsOn = "DLAA is on";
+inline constexpr const char* kNeedsDlaaSwitch = "Quality - turn on DLAA for full size";
 // (round SKATERLIGHT) a ray-traced view is lit pixel by pixel on single-sampled targets: MSAA's anti-aliasing is the
-// upscaler's at full size instead
-inline constexpr const char* kMsaaUnderRayTracing = "Ray tracing anti-aliases at full size instead";
-inline constexpr const char* kOnForRayTracedAa = "On - ray tracing anti-aliases at full size";
-inline constexpr const char* kNativeForRayTracedAa = "DLAA - ray tracing anti-aliases at full size";
+// upscaler's instead
+inline constexpr const char* kMsaaUnderRayTracing = "The upscaler anti-aliases ray tracing";
+inline constexpr const char* kOnForRayTracedAa = "On - anti-aliases ray tracing";
 inline constexpr const char* kOnForSun = "On - needed by Sun";
 inline constexpr const char* kOneShadowModel = "Shadows follow the sun alone now";
 inline constexpr const char* kOnForThugproLobbies = "On with THUGPRO lobbies";
@@ -570,7 +572,6 @@ inline constexpr const char* kRecPresetOriginalNoRt = "Original look. This card 
 inline constexpr const char* kRecUpscalerDlss = "DLSS upscaling";
 inline constexpr const char* kRecUpscalerFsr = "FSR upscaling";
 inline constexpr const char* kRecUpscalerOff = "Off. Not needed for the original look";
-inline constexpr const char* kRecQualityDlaa = "Native resolution";
 inline constexpr const char* kRecQualityQuality = "Sharp image, high frame rate";
 inline constexpr const char* kRecQualityBalanced = "Between sharpness and frame rate";
 inline constexpr const char* kRecQualityPerformance = "Higher frame rate at this resolution";

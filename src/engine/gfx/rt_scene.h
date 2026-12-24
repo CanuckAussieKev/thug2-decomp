@@ -9,6 +9,7 @@
 // The work streams meet here: change this file only by adding (a member at a struct's end, a virtual with a default
 // body), so the others' branches still build.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -627,6 +628,13 @@ struct ViewScale {
 };
 void set_view_scale(const ViewScale& scale);
 ViewScale view_scale();
+// The height, in pixels, the view is shown at (the upscaler's output; the drawn one where the view isn't scaled): what a
+// size "in pixels" that decides what is drawn or how big - a grass blade's least width, how small a leaf is left out -
+// is measured by, so the picture's content is the same at every upscale_quality.
+[[nodiscard]] inline uint32_t shown_height(const ViewDrawn& view)
+{
+    return std::max({std::get<3>(view.output_rect), std::get<3>(view.rect), 1U});
+}
 // The rectangle `output` (x, y, width, height) drawn at `scale`: its top-left part, at least a pixel.
 std::array<uint32_t, 4> scaled_rect(const std::array<uint32_t, 4>& output, float scale);
 // The projection (D3D's row-vector layout) moved by `jitter` pixels of a `width` x `height` viewport: the clip-space x and

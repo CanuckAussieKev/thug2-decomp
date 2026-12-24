@@ -439,7 +439,6 @@ std::vector<GuidedChoice> guided_choices(GuidedStep step, const config::Capabili
         const char* quality = config::recommend::recommended_upscale_quality(machine);
         const auto is = [quality](const char* mode) { return quality != nullptr && std::string_view(quality) == mode; };
         return {{.name = tt::kGuidedUpscaleNameOff, .line = tt::kGuidedUpscaleOff, .recommended = quality == nullptr},
-                {.name = tt::kGuidedUpscaleNameNative, .line = tt::kGuidedUpscaleNative, .recommended = is("dlaa")},
                 {.name = tt::kGuidedUpscaleNameQuality, .line = tt::kGuidedUpscaleQuality, .recommended = is("quality")},
                 {.name = tt::kGuidedUpscaleNameBalanced, .line = tt::kGuidedUpscaleBalanced, .recommended = is("balanced")},
                 {.name = tt::kGuidedUpscaleNamePerformance, .line = tt::kGuidedUpscalePerformance,
@@ -477,8 +476,8 @@ std::vector<std::pair<int, std::string>> guided_writes(GuidedStep step, int choi
         add_writes(&out, config::levels::choose_enhanced(ini, config::levels::kLow + std::clamp(choice, 0, 3)));
         break;
     case GuidedStep::kUpscaling: {
-        static constexpr std::array<const char*, 5> kModes = {nullptr, "dlaa", "quality", "balanced", "performance"};
-        const char* quality = core::at(kModes, static_cast<size_t>(std::clamp(choice, 0, 4)));
+        static constexpr std::array<const char*, 4> kModes = {nullptr, "quality", "balanced", "performance"};
+        const char* quality = core::at(kModes, static_cast<size_t>(std::clamp(choice, 0, 3)));
         config::levels::Writes made;
         for (const auto& [key, value] : config::recommend::upscaling_writes(config::recommend::machine_of(caps), quality)) {
             made.emplace_back(key, value);

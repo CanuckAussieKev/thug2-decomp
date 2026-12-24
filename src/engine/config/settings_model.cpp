@@ -1095,8 +1095,15 @@ std::vector<Decl> declarations()
             .live(O::kDisplay),
         gfx("upscale_quality", K::kChoice, "quality")
             .tab(G::kUpscaling, t::kOptUpscaleQuality, t::kOptUpscaleQualityHelp)
-            .pick({c("dlaa", "DLAA"), c("quality", "Quality"), c("balanced", "Balanced"), c("performance", "Perf"), c("ultra", "Ultra perf")})
+            .pick({{.value = "dlaa", .label = "DLAA", .needs = {{.cond = is("dlaa", {"1"}), .reason = t::kNeedsDlaaSwitch}}, .instead = "quality"},
+                   c("quality", "Quality"), c("balanced", "Balanced"), c("performance", "Perf"), c("ultra", "Ultra perf")})
             .alias("native", "dlaa")
+            .need(is_not("upscaler", {"off"}))
+            .live(O::kDisplay),
+        // (the user, 2026-12-24) the upscaler at full size: measured at 1.7 - 2x Quality's frame time for a picture hard
+        // to tell from it - a switch of its own, never one of upscale_quality's steps nor turned on by another setting
+        gfx("dlaa", K::kSwitch, "0")
+            .tab(G::kUpscaling, t::kOptDlaa, t::kOptDlaaHelp)
             .need(is_not("upscaler", {"off"}))
             .live(O::kDisplay),
         gfx("ray_reconstruction", K::kSwitch, "0")
@@ -1287,31 +1294,23 @@ const std::vector<Setting>& settings()
 const std::vector<Force>& forces()
 {
     // (frame generation makes its frames from the upscaler's motion vectors and depth: with none asked for, the upscaler
-    // runs at native resolution - DLAA / FSR's anti-aliasing; DLSS-G needs Reflex running; THUGPRO's lobbies speak its
+    // runs at its quality step (upscale_quality; never DLAA by itself); DLSS-G needs Reflex running; THUGPRO's lobbies speak its
     // messages)
     static const std::vector<Force> kForces = {
         {.key = "upscaler",
          .value = "auto",
          .when = all({asked_is("upscaler", {"off"}), is_not("frame_generation", {"off"})}),
          .reason = t::kOnForFrameGeneration},
-        {.key = "upscale_quality",
-         .value = "dlaa",
-         .when = all({asked_is("upscaler", {"off"}), is_not("frame_generation", {"off"})}),
-         .reason = t::kNativeForFrameGeneration},
+        {.key = "upscale_quality", .value = "dlaa", .when = is("dlaa", {"1"}), .reason = t::kDlaaIsOn},
         // (round SKATERLIGHT) multisampling asked for under ray tracing: a ray-traced view is lit pixel by pixel on
         // single-sampled targets (gpu_vulkan/vulkan_surface_light.h view_can_be_lit) - a multisampled one fell back to a
         // tier where nothing gave the skater, peds and cars their indirect light (black under cover). Its anti-aliasing
-        // is the upscaler's at full size - DLAA / FSR's, as path-traced games anti-alias.
+        // is the upscaler's, as path-traced games anti-alias.
         {.key = "upscaler",
          .value = "auto",
          .when = all({asked_is("upscaler", {"off"}), ray_tracing(),
                       any({negate(asked_is("msaa", {"0"})), asked_is("AntiAliasing", {"1"})})}),
          .reason = t::kOnForRayTracedAa},
-        {.key = "upscale_quality",
-         .value = "dlaa",
-         .when = all({asked_is("upscaler", {"off"}), ray_tracing(),
-                      any({negate(asked_is("msaa", {"0"})), asked_is("AntiAliasing", {"1"})})}),
-         .reason = t::kNativeForRayTracedAa},
         {.key = "reflex", .value = "on", .when = all({asked_is("reflex", {"off"}), dlss_frames()}), .reason = t::kOnForFrameGeneration},
         {.key = "thugpro_peer", .value = "1", .when = is("OnlineGameName", {"thugpro"}), .reason = t::kOnForThugproLobbies},
     };

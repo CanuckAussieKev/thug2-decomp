@@ -1543,7 +1543,7 @@ bool plan_view(Backend& state, const rt::ViewDrawn& view, ViewPlan* plan)
         return false;
     }
     plan->motion = motion_wanted(state, colour_surface, colour) && state.motion.image.image != VK_NULL_HANDLE;
-    plan->shape = grass_view(own.settings, view, core::at(plan->rect, 3));
+    plan->shape = grass_view(own.settings, view, rt::shown_height(view));
     update_air_map(state, view.camera.position); // (round W: the level's air round the camera)
     plan->air = air_map(state).origin;
     plan->light = update_light_window(state, view.camera.position); // (round W2: the one light round the camera)
@@ -1733,7 +1733,7 @@ bool probe_grass(Backend& state, const rt::ViewDrawn& view, uint32_t first, uint
     }
     ViewPlan plan;
     plan.rect = view.rect;
-    plan.shape = grass_view(own.settings, view, std::max(core::at(view.rect, 3), 1U));
+    plan.shape = grass_view(own.settings, view, rt::shown_height(view));
     plan.air = air_map(state).origin;
     plan.light = update_light_window(state, view.camera.position);
     const std::optional<VkDescriptorBufferInfo> params = block_in_ring(state, params_for(state, plan, view, true));

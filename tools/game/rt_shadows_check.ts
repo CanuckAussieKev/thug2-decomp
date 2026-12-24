@@ -221,7 +221,9 @@ export function configValues(config: Config, effect: Effect = "shadows"): Record
     if (effect === "upscale") {
         if (config === "baseline") return {};
         return config === "on"
-            ? { "Graphics.upscaler": upscalerOn.upscaler, "Graphics.upscale_quality": upscalerOn.quality }
+            ? { "Graphics.upscaler": upscalerOn.upscaler, "Graphics.upscale_quality": upscalerOn.quality,
+                  "Graphics.dlaa": upscalerOn.quality === "dlaa" ? "1" : "0",
+              }
             : { "Graphics.upscaler": "off" };
     }
     if (effect === "pbr") {
