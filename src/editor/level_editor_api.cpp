@@ -517,5 +517,18 @@ bool cursor_point_at(float back_x, float back_y, V3* point)
     return true;
 }
 
+bool ray_at(float back_x, float back_y, Ray* ray)
+{
+    float nx = 0.0F;
+    float ny = 0.0F;
+    if (!editor_session().active_ || !drawn_view().have_view_ ||
+        !pixel_to_ndc(drawn_view().viewport_, back_x, back_y, &nx, &ny)) {
+        return false;
+    }
+    const TickCycle frame = fly_camera().frame();
+    *ray = {.origin = fly_camera().pos_, .dir = make_unit(ray_direction(frame, drawn_view().lens_, nx, ny))};
+    return true;
+}
+
 } // namespace edit
 } // namespace frontend::level_editor

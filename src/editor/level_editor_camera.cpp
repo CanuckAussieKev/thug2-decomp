@@ -19,6 +19,7 @@
 #include "engine/file/disk_files.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_actions.h"
+#include "editor/level_editor_layout.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_prefs.h"
 #include "platform/run_log.h"
@@ -321,7 +322,11 @@ LevelEditorCameraState& level_editor_camera_state()
     return state.get();
 }
 
-std::string bookmarks_path() { return game_folder_path("thug2-decomp-layouts") + "\\" + bookmarks_file_name(level_editor_camera_state().scene_); }
+// (round EDMAKE: the edited copy's - layout::file_key)
+std::string bookmarks_path()
+{
+    return game_folder_path("thug2-decomp-layouts") + "\\" + bookmarks_file_name(layout::file_key(level_editor_camera_state().scene_));
+}
 
 void load_bookmarks()
 {

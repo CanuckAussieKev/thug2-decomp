@@ -567,6 +567,8 @@ function release(planFile: string, from: Phase | undefined): number {
         if (problems.length > 0) throw new Error(`CHECKS-FAILED:\n${problems.join("\n")}`);
     });
 
+    // The fresh clones are only for the release: gone once it is done (kept after a failure, to look at).
+    fs.rmSync(path.join(os.tmpdir(), `thug2-release-${plan.label.toLowerCase()}`), { recursive: true, force: true });
     const v = Object.entries(state.repos).map(([r, x]) => `${shortName(r as Repo)} v${x.version} ${x.sha.slice(0, 8)}`);
     print(`RELEASE DONE ${plan.label}: main ${git(ROOT, ["rev-parse", "--short", "HEAD"])}; ${v.join(", ")}`);
     return 0;

@@ -31,6 +31,8 @@
 #include "editor/level_editor_import.h"
 #include "editor/level_editor_internal.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_levels.h"
+#include "editor/level_editor_patterns.h"
 #include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_open.h"
@@ -106,7 +108,7 @@ enum class After : uint8_t { kNone, kQuit, kOpen };
 // A level asked for.
 struct Wanted {
     uint32_t load = 0;
-    bool edited = false;
+    uint32_t copy = 0; // (its edited copy's key; 0: as shipped)
     std::string title;
 };
 
@@ -197,13 +199,24 @@ const layout::CatalogLevel* find_level(uint32_t load)
     return nullptr;
 }
 
-std::string title_of(uint32_t load, bool edited)
+// A copy's key as the shell keeps it: 1 (a recent list from an older build: "the edited copy") is the level's first.
+uint32_t copy_of(const layout::CatalogLevel& level, uint32_t copy) { return copy == 1U ? level.scene : copy; }
+
+std::string title_of(uint32_t load, uint32_t copy)
 {
     const layout::CatalogLevel* level = find_level(load);
     if (level == nullptr) {
         return text::format("%08X", load);
     }
-    return edited && !level->edited_title.empty() ? level->edited_title : level->title;
+    if (copy != 0U) {
+        for (const layout::CatalogLevel::Copy& known : level->copies) {
+            if (known.key == copy_of(*level, copy)) {
+                return known.title;
+            }
+        }
+        return layout::edited_title(level->title.c_str(), "");
+    }
+    return level->title;
 }
 
 // The front end is far enough up for a level to load (as -level waits: the main menu's scripts, a second settled),
@@ -250,7 +263,7 @@ void start_load()
     std::string why;
     import::reload_if_pending(); // (an import finished while the last level was up: its levels known before this loads)
     state.loads_before = layout::level_loads();
-    if (!begin_level::read_in_load(state.wanted.load, state.wanted.edited, &why)) {
+    if (!begin_level::read_in_load(state.wanted.load, state.wanted.copy, &why)) {
         show_start("Couldn't open " + state.wanted.title + " - " + why);
         return;
     }
@@ -313,9 +326,12 @@ void ask(After after)
     state.prompt = true;
 }
 
-void ask_open(uint32_t load, bool edited)
+void ask_open(uint32_t load, uint32_t copy)
 {
-    shell_state().wanted = {.load = load, .edited = edited, .title = title_of(load, edited)};
+    if (const layout::CatalogLevel* level = find_level(load); level != nullptr) {
+        copy = copy_of(*level, copy);
+    }
+    shell_state().wanted = {.load = load, .copy = copy, .title = title_of(load, copy)};
     ask(After::kOpen);
 }
 
@@ -370,11 +386,11 @@ std::string initials_of(const std::string& title)
 }
 
 // A level's card: its picture (or its name's initials) and its title. True when clicked.
-bool card(const layout::CatalogLevel& level, bool edited, float width, bool enabled)
+bool card(const layout::CatalogLevel& level, uint32_t copy, float width, bool enabled)
 {
     const float picture_height = width * kPictureAspect;
     const float height = picture_height + (ImGui::GetTextLineHeightWithSpacing() * 1.6F);
-    ImGui::PushID(static_cast<int>(level.load ^ (edited ? 1U : 0U)));
+    ImGui::PushID(static_cast<int>(level.load ^ copy));
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const bool clicked = ImGui::InvisibleButton("card", ImVec2(width, height)) && enabled;
     const bool hovered = ImGui::IsItemHovered() && enabled;
@@ -383,7 +399,14 @@ bool card(const layout::CatalogLevel& level, bool edited, float width, bool enab
     list->AddRectFilled(at, end, hovered ? kCardHoverColour : kCardColour, kCardRounding);
     const ImVec2 picture_end(at.x + width, at.y + picture_height);
     if (ImGui::IsRectVisible(at, end)) {
-        if (const ui_backend::Picture* picture = picture_for(level.picture)) {
+        // (round EDMAKE: a copy's own loading picture, when its level card names one)
+        std::string picture_name = level.picture;
+        for (const layout::CatalogLevel::Copy& known : level.copies) {
+            if (known.key == copy && !known.picture.empty()) {
+                picture_name = known.picture;
+            }
+        }
+        if (const ui_backend::Picture* picture = picture_for(picture_name)) {
             const ImVec2 top_uv(0.0F, picture->bottom_up ? 1.0F : 0.0F);
             const ImVec2 bottom_uv(1.0F, picture->bottom_up ? 0.0F : 1.0F);
             list->AddImageRounded(static_cast<ImTextureID>(picture->texture), at, picture_end, top_uv, bottom_uv,
@@ -395,7 +418,7 @@ bool card(const layout::CatalogLevel& level, bool edited, float width, bool enab
                           kPlaceholderText, letters.c_str());
         }
     }
-    const std::string& title = edited && !level.edited_title.empty() ? level.edited_title : level.title;
+    const std::string title = title_of(level.load, copy);
     const ImGuiStyle& style = ImGui::GetStyle();
     list->PushClipRect(at, end, true);
     list->AddText(ImVec2(at.x + style.FramePadding.x, picture_end.y + style.FramePadding.y),
@@ -404,6 +427,21 @@ bool card(const layout::CatalogLevel& level, bool edited, float width, bool enab
     list->AddRect(at, end, kCardEdgeColour, kCardRounding);
     if (hovered) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        // (round EDMAKE: a copy's level card - who made it, what it is)
+        for (const layout::CatalogLevel::Copy& known : level.copies) {
+            if (known.key == copy && (!known.author.empty() || !known.description.empty())) {
+                ImGui::BeginTooltip();
+                if (!known.author.empty()) {
+                    gui::text_disabled("by %s", known.author.c_str());
+                }
+                if (!known.description.empty()) {
+                    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 20.0F);
+                    ImGui::TextUnformatted(known.description.c_str());
+                    ImGui::PopTextWrapPos();
+                }
+                ImGui::EndTooltip();
+            }
+        }
     }
     ImGui::PopID();
     return clicked;
@@ -428,33 +466,51 @@ void level_grid(float scale, bool enabled)
     const std::vector<layout::CatalogLevel>& levels = catalog();
     // (the level clicked opened after the cards: opening it may make the list again)
     const layout::CatalogLevel* clicked = nullptr;
-    bool clicked_edited = false;
+    uint32_t clicked_copy = 0;
     for (const Section& section : sections) {
         int column = 0;
         bool header = false;
         for (const layout::CatalogLevel& level : levels) {
             const bool edited = section.index < 0;
-            if ((edited && !level.edited) || (!edited && level.section != section.index) ||
-                !matches(edited ? level.edited_title : level.title, state.filter)) {
+            if (!edited && level.section != section.index) {
                 continue;
             }
-            if (!header) {
-                header = true;
-                ImGui::Spacing();
-                ImGui::SeparatorText(section.name);
+            // (the edited copies' section: a card for each copy - round EDMAKE; a level's section: the level as shipped)
+            std::vector<uint32_t> keys;
+            if (edited) {
+                for (const layout::CatalogLevel::Copy& known : level.copies) {
+                    keys.push_back(known.key);
+                }
+            } else {
+                keys.push_back(0U);
             }
-            if (column > 0) {
-                ImGui::SameLine(0.0F, gap);
+            for (const uint32_t key : keys) {
+                if (!matches(title_of(level.load, key), state.filter)) {
+                    continue;
+                }
+                if (!header) {
+                    header = true;
+                    ImGui::Spacing();
+                    ImGui::SeparatorText(section.name);
+                }
+                if (column > 0) {
+                    ImGui::SameLine(0.0F, gap);
+                }
+                if (card(level, key, width, enabled)) {
+                    clicked = &level;
+                    clicked_copy = key;
+                }
+                // (round EDMAKE: an edited copy's menu - rename, duplicate, export, delete)
+                if (key != 0U && enabled && ImGui::BeginPopupContextItem(("copy_menu##" + std::to_string(key)).c_str())) {
+                    levels::card_menu(key, title_of(level.load, key));
+                    ImGui::EndPopup();
+                }
+                column = (column + 1) % columns;
             }
-            if (card(level, edited, width, enabled)) {
-                clicked = &level;
-                clicked_edited = edited;
-            }
-            column = (column + 1) % columns;
         }
     }
     if (clicked != nullptr) {
-        ask_open(clicked->load, clicked_edited);
+        ask_open(clicked->load, clicked_copy);
     }
     if (levels.empty()) {
         gui::text_disabled("%s", "No levels yet");
@@ -488,10 +544,10 @@ void recent_list(bool enabled)
         if (find_level(level.load) == nullptr) {
             continue;
         }
-        const std::string label = title_of(level.load, level.edited) + "##recent" + std::to_string(level.load) +
-                                  (level.edited ? "e" : "");
+        const std::string label = title_of(level.load, level.copy) + "##recent" + std::to_string(level.load) + "_" +
+                                  std::to_string(level.copy);
         if (ImGui::Selectable(label.c_str(), false, enabled ? 0 : ImGuiSelectableFlags_Disabled)) {
-            ask_open(level.load, level.edited);
+            ask_open(level.load, level.copy);
         }
     }
 }
@@ -892,7 +948,7 @@ void tick_frame(modules::FrontEnd* front_end)
         if (level_editor::live_now()) {
             state.phase = Phase::kEditing;
             state.have_wanted = false;
-            ui::app::note_recent({.load = layout::loaded_level(), .edited = layout::editing_copy()});
+            ui::app::note_recent({.load = layout::loaded_level(), .copy = layout::editing_copy() ? layout::copy_key() : 0U});
             break;
         }
         if (state.own_open && !state.open_begun && layout::level_loads() != state.loads_before) {
@@ -958,6 +1014,7 @@ bool draw_frame()
 
 void dialogs(const ux3::Fonts& fonts)
 {
+    levels::dialogs(fonts); // (Save As, Rename, Share - level_editor_levels.h: the editor's too, outside the editor mode)
     if (!on()) {
         return;
     }
@@ -1048,7 +1105,17 @@ void open_imported(const std::string& load)
         shell_state().phase == Phase::kLeaving) {
         return;
     }
-    ask_open(checksums::hash_from_text(load.c_str()), false);
+    ask_open(checksums::hash_from_text(load.c_str()), 0U);
+}
+
+void open_copy(uint32_t load, uint32_t copy)
+{
+    shell_state().catalog_made = false; // (a copy just made: on the Start page too)
+    if (!on() || shell_state().phase == Phase::kStarting || shell_state().phase == Phase::kOpening ||
+        shell_state().phase == Phase::kLeaving) {
+        return;
+    }
+    ask_open(load, copy);
 }
 
 namespace {
@@ -1178,6 +1245,11 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = split_view::automation(words); // (the split view - level_editor_split.h)
     } else if (verb == "preset" && words.size() > 2) {
         *result = preset_command(words.at(2));
+    } else if (verb == "pattern") {
+        *result = patterns::automation(rest); // (round EDMAKE: array, radial, mirror - level_editor_patterns.h)
+    } else if (verb == "level") {
+        // (round EDMAKE: copies, Save As, rename, duplicate, delete, export, import - level_editor_levels.h)
+        *result = levels::automation(rest);
     } else if (verb == "prefab") {
         // (prefabs - level_editor_prefabs.h: list, create <name> [sectors= objects= nodes=], place <name> [x,y,z])
         *result = prefabs::automation(rest);
@@ -1262,14 +1334,24 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         if (lowered(name.substr(0, begin_level::kLoadPrefixLength)) != "load_") {
             name = "Load_" + name;
         }
-        const bool edited = words.size() > 3 && words.at(3) == "edited";
+        // ([edited]: the level's first copy; [copy <key, hex>]: that copy - round EDMAKE)
+        uint32_t copy = 0;
+        if (words.size() > 3 && words.at(3) == "edited") {
+            copy = 1U;
+        } else if (words.size() > 4 && words.at(3) == "copy") {
+            copy = static_cast<uint32_t>(std::strtoul(words.at(4).c_str(), nullptr, 16));
+        }
         if (state.phase == Phase::kStarting || state.phase == Phase::kOpening || state.phase == Phase::kLeaving ||
             import::busy()) {
             *result = "refused: busy";
             return true;
         }
         const uint32_t load = checksums::hash_from_text(name.c_str());
-        open_level({.load = load, .edited = edited, .title = find_level(load) != nullptr ? title_of(load, edited) : name});
+        const layout::CatalogLevel* known = find_level(load);
+        if (known != nullptr) {
+            copy = copy_of(*known, copy);
+        }
+        open_level({.load = load, .copy = copy, .title = known != nullptr ? title_of(load, copy) : name});
         state.waiting = Waiting::kEditor;
     } else if (verb == "import" && words.size() > 2) {
         // (the folder: the rest of the line - it may hold spaces)
@@ -1307,7 +1389,7 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         quit_now();
         return true;
     } else {
-        *result = "error: fe editor start | dialog [ok] | open <level> [edited] | play | playhere | stop | exit | import <folder> | "
+        *result = "error: fe editor start | dialog [ok] | open <level> [edited | copy <key>] | play | playhere | stop | exit | import <folder> | "
                   "importrun <level>... | prop <level> <piece> | drag ... | save | split <layout> | pick <view> <x> <y> | "
                   "actions [text] | action <id> | state | camera <x> <y> <z> <yaw> <pitch>";
         return true;

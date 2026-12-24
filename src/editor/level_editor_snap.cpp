@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <utility>
 #include <vector>
 #include <array>
 
@@ -16,6 +17,8 @@
 #include "engine/gfx/mesh_records.h"
 #include "base/maths/vec4.h"
 #include "engine/render/probe_ray.h"
+#include "engine/render/coll_obj.h"
+#include "engine/render/coll_tri.h"
 #include "engine/gfx/engine_geom.h"
 #include "engine/gfx/vertex_view.h"
 #include "base/core/checked_index.h"
@@ -114,6 +117,18 @@ bool get_cast(V3 from, V3 to, SurfaceHit* hit)
     hit->normal = {.x = normal[0], .y = normal[1], .z = normal[2]};
     hit->point = {.x = point[0], .y = point[1], .z = point[2]};
     hit->checksum = ray->hit().object ? ray->hit().object_checksum_ : 0;
+    // (round EDMAKE: the face's corners, for edge snapping - each through the collision object's own vertex, in the
+    // world)
+    hit->have_corners = false;
+    const render::HitMesh* mesh = ray->hit().object;
+    const render::TriMeshSource* geometry = mesh != nullptr ? mesh->geometry() : nullptr;
+    if (geometry != nullptr && std::cmp_less(ray->hit().face, geometry->tri_count())) {
+        for (int corner = 0; corner < 3; ++corner) {
+            const maths::Vec4 v = mesh->read_vertex_point(static_cast<int>(geometry->face_vertex(static_cast<int>(ray->hit().face), corner)));
+            core::at(hit->corners, corner) = {.x = v.x, .y = v.y, .z = v.z};
+        }
+        hit->have_corners = true;
+    }
     return true;
 }
 

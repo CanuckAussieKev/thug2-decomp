@@ -35,6 +35,7 @@
 10 gaps at most	
 A THUG2 folder to install the levels into	
 A restart needs a type	
+About	
 Accent	
 Active: %s	
 Add Exit	
@@ -74,11 +75,16 @@ Apply to the whole rail
 Area set by the level	
 Around camera	
 Arrange	
+Array	
+Array...	
+At the Selection	
+Author	
 Auto Rails...	
 Automatic UI Scale	
 Autosave discarded	
 Autosave found: Ctrl+R restores, Ctrl+Shift+R discards	
 Back View	
+Background Sound	
 Bail and respawn at a restart	
 Bookmarks	
 Boost the way the skater is going (off: push the way the arrow points)	
@@ -104,8 +110,10 @@ Cameras
 Can only link chains of the same kind	
 Can't join: not two free rail ends	
 Can't link: no free end	
+Can't read the file	
 Cancel	
 Cancelled	
+Centre X Z	
 Chains	
 Changed Only	
 Changes	
@@ -152,6 +160,7 @@ Continue drawing from an end point
 Controller	
 Controller Mode	
 Copied: %s	
+Copies	
 Copy	
 Copy - drag to place it	
 Copy / paste	
@@ -184,6 +193,7 @@ Cycle Move, Rotate and Scale
 Decrease Fly Speed	
 Default: %s	
 Defaults	
+Degrees	
 Delete	
 Delete Ladder	
 Delete added items; hide original ones	
@@ -191,6 +201,7 @@ Delete the ladder  (Del)
 Delete this point  (Del)	
 Delete unsaved changes from a previous session	
 Deleted	
+Deleted (kept in thug2-decomp-layouts\\deleted)	
 Deleted points can be restored with Undo	
 Deselect	
 Deselect  (Esc)	
@@ -227,6 +238,8 @@ Equal gaps
 Errors and warnings	
 Essential Keys	
 Exit	
+Export	
+Export This Level	
 Export to Retail Install...	
 Extend	
 Extend from End	
@@ -285,6 +298,7 @@ Gone while the goal runs
 Got it	
 Grey: shared by the class	
 Grid	
+Grid Height	
 Grind sound and sparks for the whole %s	
 Ground Tool off	
 Ground Tool: click on the ground	
@@ -300,6 +314,7 @@ Groups
 Hang and shimmy ledge	
 Has non-trigger faces; can't be disabled	
 Has non-trigger faces; can't be replaced	
+Height	
 Help	
 Hidden	
 Hidden in Editor	
@@ -336,6 +351,7 @@ Isolate Selection  (I)
 Isolate off: all shown	
 It calls: %s	
 It has no next point	
+Its level isn't installed	
 Join Rails	
 Join Rails: no rail end within 64 of this rail's ends	
 Join Rails: select a rail point	
@@ -365,9 +381,13 @@ Layout
 Layout put back (unsaved)	
 Ledge started (Enter: finish)	
 Left View	
+Level Card	
+Level Card...	
 Level Properties	
 Level editor is not available online	
+Level name	
 Level trigger %s: %s%s	
+Level's own	
 Levels are imported into %s	
 Limit: 8192 faces	
 Link To...	
@@ -379,6 +399,7 @@ List of undo steps; click one to jump to it
 Lit	
 Load	
 Load this snapshot	
+Loading Picture	
 Local	
 Local %c scale (%.2f to %.0f)	
 Lock	
@@ -390,13 +411,17 @@ Look at the ground to place it
 Look through	
 Loops while in range	
 Lower	
+Make Array	
 Make Editable Copy	
 Make Group	
+Make Radial	
 Make group	
 Make linked copies independent	
 Material: %s	
 Maximise on Play	
 Measure between two points	
+Mirror X	
+Mirror Z	
 Modal Transform	
 Models already loaded by this level	
 Modified	
@@ -453,12 +478,15 @@ No problems
 No rail to make	
 No rails	
 No recent levels	
+No room for another copy of this level	
 No runs recorded	
 No sets	
 No shared editable fields	
+No shared levels yet - put .thug2level files in thug2-decomp-shared	
 No skater or ped shadow drawn on this piece (this game only)	
 No snapshots	
 No such goal	
+No such level	
 No surface under cursor	
 No surface under the cursor	
 No trails file for this level	
@@ -482,6 +510,7 @@ Not in this install
 Not in this version	
 Not part of a trick cluster	
 Not played: %s	
+Not saved: not in a level	
 Not shown: camera pass-through, not taggable	
 Nothing matches	
 Nothing selected	
@@ -502,7 +531,9 @@ Occlusion Culling
 Off	
 Off: see the level as its goal leaves it	
 Off: visible but not solid	
+Offset	
 On at Start	
+On the Ground	
 On the grid	
 One view: nothing to maximise	
 Online	
@@ -520,8 +551,11 @@ Only rails have speed-ups
 Only rails join	
 Only the last operation can be adjusted	
 Open	
+Open Imported Level	
 Open Level...	
 Open a level to edit	
+Open an edited level in the editor	
+Open an edited level to export it	
 Original	
 Original ledges keep their hang side	
 Original rails keep their trick object setting	
@@ -546,11 +580,13 @@ Paste at the cursor
 Paste fields	
 Path speed	
 Path started (Enter: finish)	
+Pattern	
 Perspective	
 Pick	
 Pick Edge	
 Pick a camera	
 Pick again	
+Picture and sound: next time the level loads	
 Piece has no bounds	
 Pieces in this level	
 Pits need floor pieces inside the rectangle	
@@ -564,6 +600,7 @@ Placed - give it a path in the Inspector
 Placement Preview	
 Placing cancelled	
 Play	
+Play Stats	
 Play a camera shot	
 Play from Here	
 Playing	
@@ -580,6 +617,8 @@ Put at the view
 Put the selection back as the level has it?	
 Quarter turns only - a piece is too big to turn freely	
 Quick Sets	
+Radial	
+Radial...	
 Rail on Level Edges	
 Rail on Level Edges off	
 Rail on Level Edges: click an edge (Shift: add more), Enter: make the rail	
@@ -605,6 +644,7 @@ Remove every exported level from %s?
 Remove from selection	
 Remove selection from set	
 Rename	
+Rename Level...	
 Rename...	
 Repeat Duplicate	
 Replace Selection	
@@ -614,6 +654,7 @@ Replace: highlight an item in Add Piece (B)
 Replace: that piece couldn't be copied	
 Replace: the replacement is part of the selection	
 Replaces %s	
+Replay	
 Reset	
 Reset Layout	
 Reset Level...	
@@ -652,10 +693,12 @@ Runs %s on enter%s
 Same Family (All)	
 Same name	
 Save	
+Save As...	
 Save Snapshot	
 Save and restore named versions of the layout	
 Save the changes to %s?	
 Save the edited level	
+Save the level first	
 Saved in thug2-decomp.ini [editor]	
 Saved with the layout	
 Scale Down	
@@ -709,6 +752,9 @@ Sets
 Sets take scenery, rails, ladders, ledges, proximity nodes and sounds	
 Settings	
 Shape	
+Share Level	
+Share Level...	
+Shared Levels	
 Shared level: spawn, crown and flag changes differ from THUGPRO players' copies	
 Shared with THUGPRO (ported from %s). %s affect online play.	
 Shatter when the skater hits it	
@@ -740,6 +786,7 @@ Simulation stopped
 Skate from the camera position; press again to return	
 Skateability	
 Skater speed after the boost (1000 fast, 2500 launch)	
+Skater's own	
 Slope limit: normal y %.2f	
 Snap To	
 Snap scenery flush to neighbours	
@@ -768,6 +815,7 @@ Takes everything the export installed out of the retail install again
 Teleport	
 Teleport exit	
 Teleport the skater to a node	
+That level is open	
 The Content Browser on This Level: the level's scenery and objects, to place copies	
 The content tools aren't installed (editor-tools)	
 The import tools aren't installed: %s	
@@ -804,6 +852,7 @@ Turn it to set the exit heading
 Turn off Whole Ladder to move the foot or top	
 Turn the whole chain round	
 Turn this wall's collision off  (Del)	
+Type a name	
 Undo	
 Undo History	
 Undo brings your changes back.	
@@ -825,6 +874,7 @@ Untested Only
 Update from Selection	
 Upward speed (600 hop, 900 jump, 2000+ launch)	
 Usage against engine limits. Amber: 80%% or more; red: over.	
+Use Cursor	
 Use Name	
 Use Selected Material	
 Use a game controller in the editor	
@@ -849,6 +899,7 @@ also: %s%s
 before %s	
 belongs to %s.	
 box	
+by %s	
 cluster %s	
 contacts	
 node %d in %s	

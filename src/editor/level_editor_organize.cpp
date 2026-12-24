@@ -554,10 +554,11 @@ public:
 
 std::string layouts_folder() { return game_folder_path("thug2-decomp-layouts"); }
 
+// (the snapshots' key: the edited copy's - round EDMAKE, layout::file_key)
 uint32_t scene_now()
 {
     render::WorldScene* scene = scenery::main_scene();
-    return scene ? scenery::world_scene_key(scene) : 0;
+    return scene ? layout::file_key(scenery::world_scene_key(scene)) : 0;
 }
 
 objects::GameEntity* live_object(uint32_t id)

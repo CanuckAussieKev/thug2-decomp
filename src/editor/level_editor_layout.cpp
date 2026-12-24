@@ -287,6 +287,11 @@ struct LayoutSave {
     // loaded now is its edited copy, whether the last scene was loaded for a network game, and a switch asked for in place
     // (the level picked is the one loaded: +1 to the edited copy, -1 back to the level as shipped) and its wait.
     uint32_t request_{};
+    // (round EDMAKE) the copy picked for a level: its key and the level's scene (0: the level's first copy - its files
+    // under the scene); and the copy whose layout is in place now (0: none)
+    uint32_t copy_key_{};
+    uint32_t copy_scene_{};
+    uint32_t live_key_{};
     bool edited_copy_{};
     bool net_scene_{};
     int switch_{};
@@ -315,9 +320,14 @@ uint32_t current_load()
 
 std::string get_folder() { return game_folder_path("thug2-decomp-layouts"); }
 
-std::string path_for(uint32_t scene) { return get_folder() + "\\" + saved_file_name(scene); }
-std::string autosave_path_for(uint32_t scene) { return get_folder() + "\\" + autosave_file_name(scene); }
-std::string autosave_later_path_for(uint32_t scene) { return get_folder() + "\\" + autosave_later_name(scene); }
+// (round EDMAKE: a level's files under the key of its copy picked - file_key)
+uint32_t key_of(uint32_t scene)
+{
+    return layout_save().copy_key_ != 0U && layout_save().copy_scene_ == scene ? layout_save().copy_key_ : scene;
+}
+std::string path_for(uint32_t scene) { return get_folder() + "\\" + saved_file_name(key_of(scene)); }
+std::string autosave_path_for(uint32_t scene) { return get_folder() + "\\" + autosave_file_name(key_of(scene)); }
+std::string autosave_later_path_for(uint32_t scene) { return get_folder() + "\\" + autosave_later_name(key_of(scene)); }
 std::string file_part(const std::string& path) { return path.substr(path.find_last_of('\\') + 1); }
 
 // A file's last-write time (false: no such file).
@@ -573,7 +583,7 @@ bool keep_unreadable(const std::string& path, uint32_t scene, std::string* kept,
         return true;
     }
     for (int number = 1; number < kMostUnreadableKept; ++number) {
-        const std::string aside = get_folder() + "\\" + unreadable_name(scene, number);
+        const std::string aside = get_folder() + "\\" + unreadable_name(key_of(scene), number);
         if (fs::disk().kind(aside.c_str()) != fs::PathKind::kNone) {
             continue;
         }
@@ -890,6 +900,7 @@ bool read_in(std::string* message)
         return false;
     }
     const std::string path = path_for(scenery::world_scene_key(scene));
+    layout_save().live_key_ = key_of(scenery::world_scene_key(scene)); // (the copy in place now, read or not)
     FileLoad file;
     if (!read_for(path, scenery::world_scene_key(scene), &file, message, "No saved layout for this level")) {
         return false;
@@ -1086,9 +1097,16 @@ void switch_in_place(int to)
         career::get_edited_copy(true); // (the career's gap list kept as it is first - game/skate/edited_copy_career.h)
         read_in(&message);
         get_log("level editor: switched to the edited copy in place (%s)", message.c_str());
+    } else if (to > 0 && layout_save().live_key_ != key_of(scenery::world_scene_key(scenery::main_scene()))) {
+        // (round EDMAKE: another copy of the level loaded picked - the one in place put back, the picked one read)
+        reset_to_level(FileLoad{});
+        read_in(&message);
+        get_log("level editor: switched to another edited copy in place (%s)", message.c_str());
     } else if (to < 0 && layout_save().edited_copy_) {
         reset_to_level(FileLoad{});
         layout_save().edited_copy_ = false;
+        layout_save().live_key_ = 0;
+        layout_save().copy_key_ = 0;
         career::get_edited_copy(false); // (the career's gap list put back as before)
         get_log("level editor: switched back to the level as shipped in place");
     } else {
@@ -1135,18 +1153,34 @@ std::unordered_map<uint32_t, LevelInfo> levels_by_load()
     return levels;
 }
 
-// The scenes with a saved layout (the folder's "<8 hex digits>.txt").
-std::vector<uint32_t> saved_scenes()
+// The copies saved (the folder's "<8 hex digits>.txt" that read as layouts), ordered by level then key - the level's
+// first copy (key == scene) first.
+std::vector<SavedCopy> read_saved_copies()
 {
-    std::vector<uint32_t> scenes;
+    std::vector<SavedCopy> copies;
     fs::list((get_folder() + "\\*.txt").c_str(), [&](const fs::Found& found) {
-        uint32_t scene = 0;
-        if (!found.folder && saved_layout_scene(found.name, &scene)) {
-            scenes.push_back(scene);
+        uint32_t key = 0;
+        std::string text;
+        FileLoad file;
+        int line = 0;
+        if (!found.folder && saved_layout_scene(found.name, &key) && fs::read_text(get_folder() + "\\" + found.name, &text) &&
+            get_take_in(text, &file, &line) && file.scene != 0U) {
+            copies.push_back({.key = key, .scene = file.scene, .name = file.level.name, .card = file.level});
         }
         return true;
     });
-    return scenes;
+    std::ranges::sort(copies, [](const SavedCopy& a, const SavedCopy& b) {
+        const bool a_first = a.key == a.scene;
+        const bool b_first = b.key == b.scene;
+        if (a.scene != b.scene) {
+            return a.scene < b.scene;
+        }
+        if (a_first != b_first) {
+            return a_first;
+        }
+        return rules::compare_names(a.name, b.name) < 0;
+    });
+    return copies;
 }
 
 } // namespace
@@ -1185,6 +1219,7 @@ void on_scene_loaded(const char* name, bool is_net)
     layout_save().autosave_ours_ = false;
     layout_save().offer_pending_ = false;
     layout_save().edited_copy_ = false;
+    layout_save().live_key_ = 0;
     career::get_edited_copy(false); // (the career's gap list put back as before the edited copy)
     layout_save().net_scene_ = is_net;
     layout_save().switch_ = 0;
@@ -1207,6 +1242,8 @@ void tick()
             reset_to_level(FileLoad{});
             layout_save().edited_copy_ = false;
             layout_save().request_ = 0;
+            layout_save().copy_key_ = 0;
+            layout_save().live_key_ = 0;
             level_editor_layout_state().pending_ = false;
             layout_save().switch_ = 0;
             career::get_edited_copy(false); // (the career's gap list put back as before)
@@ -1237,6 +1274,7 @@ void tick()
     // (the level's structure as the level has it again: load_level has read the edited copy's properties by now)
     level_props::restore_structure();
     if (!apply) {
+        layout_save().copy_key_ = 0; // (as shipped: a copy made from here is its first, unless one is picked)
         if (has_saved_layout()) {
             get_log("level editor: %s loaded as shipped%s - its edited copy is the level select's (EDITED) entry",
                     level_title().c_str(), refused ? (" (" + why + ")").c_str() : "");
@@ -1422,6 +1460,7 @@ bool enter_edited_copy(std::string* message)
         return true;
     }
     layout_save().edited_copy_ = true;
+    layout_save().live_key_ = key_of(scenery::world_scene_key(scenery::main_scene()));
     career::get_edited_copy(true); // (the career's gap list kept as it is first - game/skate/edited_copy_career.h)
     level_editor_layout_state().pending_ = false;             // (put in place here, not again by Tick)
     std::string loaded;
@@ -1512,7 +1551,9 @@ bool cfunc_pick_level(script::Struct* params, script::Context /*context*/)
     if (params) {
         params->read_hash_value(kLevel, &load, 0);
     }
-    const bool edited = (params != nullptr) && params->has_bare_flag(kEditedLayout);
+    // (round EDMAKE: edited_layout=<copy key> picks one copy; the bare flag the level's first)
+    uint32_t key = 0;
+    const bool edited = (params != nullptr) && (params->has_bare_flag(kEditedLayout) || params->read_hash_value(kEditedLayout, &key, 0));
     // (never in a network session or a career-type mode: the level as shipped)
     std::string why;
     const bool network = get_refused(&why);
@@ -1520,6 +1561,12 @@ bool cfunc_pick_level(script::Struct* params, script::Context /*context*/)
         get_log("level editor: an edited copy picked - refused, the level as shipped (%s)", why.c_str());
     }
     layout_save().request_ = request_from_pick(load, edited, network);
+    {
+        const std::unordered_map<uint32_t, LevelInfo> picked = levels_by_load();
+        const auto level = picked.find(load);
+        layout_save().copy_scene_ = level != picked.end() ? level->second.scene : 0U;
+        layout_save().copy_key_ = layout_save().request_ != 0U && key != layout_save().copy_scene_ ? key : 0U;
+    }
     // (phase 6) the edited copy's field edits go into its node array as it loads; its level properties into its level
     // structure now, before load_level reads it (put back once the level is up - Tick - or another level is picked)
     level_nodes::set_node_array_added_hook(&on_node_array_added);
@@ -1534,7 +1581,9 @@ bool cfunc_pick_level(script::Struct* params, script::Context /*context*/)
         }
     }
     // (the level already loaded: the level select won't load it again - switched in place once its menus are gone)
-    if (loaded_already && !network && (layout_save().request_ != 0) != layout_save().edited_copy_) {
+    const bool other_copy = layout_save().edited_copy_ && layout_save().request_ != 0U &&
+                            layout_save().live_key_ != key_of(layout_save().copy_scene_);
+    if (loaded_already && !network && ((layout_save().request_ != 0) != layout_save().edited_copy_ || other_copy)) {
         layout_save().switch_ = (layout_save().request_ != 0U) ? 1 : -1;
         layout_save().switch_wait_ = 0;
     }
@@ -1548,7 +1597,7 @@ bool cfunc_edited_levels(script::Struct* /*params*/, script::Context context)
     if (!context || !context.args() || get_refused()) {
         return false;
     }
-    std::vector<uint32_t> saved = saved_scenes();
+    const std::vector<SavedCopy> saved = read_saved_copies();
     if (saved.empty()) {
         return false;
     }
@@ -1575,29 +1624,30 @@ bool cfunc_edited_levels(script::Struct* /*params*/, script::Context context)
                 continue;
             }
             auto level = levels.find(load);
-            if (level == levels.end() || std::ranges::find(saved, level->second.scene) == saved.end() ||
-                std::ranges::find(done, level->second.scene) != done.end()) {
+            if (level == levels.end() || std::ranges::find(done, level->second.scene) != done.end()) {
                 continue;
             }
             done.push_back(level->second.scene);
             const char* text = nullptr;
             entry->fetch_text(kText, &text, 0);
-            // (phase 6 / map4: the edited copy's own name, when its level properties give it one - its title, and the
-            // label the overlay's level select draws on its sign: sign_label - tools/pipeline/menu_level/level_select.ts)
-            level_props::Props props;
-            std::string named;
-            if (saved_props(level->second.scene, &props)) {
-                named = props.name;
+            // (round EDMAKE: an entry for each of the level's copies - edited_layout=<its key>)
+            for (const SavedCopy& saved_copy : saved) {
+                if (saved_copy.scene != level->second.scene) {
+                    continue;
+                }
+                // (phase 6 / map4: the edited copy's own name, when its level properties give it one - its title, and
+                // the label the overlay's level select draws on its sign: sign_label -
+                // tools/pipeline/menu_level/level_select.ts)
+                gsl::owner<script::Struct*> copy = script::new_struct();
+                copy->merge_structure(entry);
+                for (const char* flag : kDropped) {
+                    copy->remove_flag(checksums::hash_from_text(flag));
+                }
+                copy->append_word(kText, edited_title(text, saved_copy.name).c_str());
+                copy->append_word(kSignLabel, sign_label(saved_copy.name).c_str());
+                copy->put_name_key(checksums::Name{kEditedLayout}, saved_copy.key);
+                entries.push_back(copy);
             }
-            gsl::owner<script::Struct*> copy = script::new_struct();
-            copy->merge_structure(entry);
-            for (const char* flag : kDropped) {
-                copy->remove_flag(checksums::hash_from_text(flag));
-            }
-            copy->append_word(kText, edited_title(text, named).c_str());
-            copy->append_word(kSignLabel, sign_label(named).c_str());
-            copy->put_name_key(checksums::Name{0U}, kEditedLayout);
-            entries.push_back(copy);
         }
     }
     if (entries.empty()) {
@@ -1639,7 +1689,7 @@ std::vector<CatalogLevel> level_catalog()
     static const uint32_t kCreatedPark = checksums::hash_from_text("load_sk5ed_gameplay");
     constexpr std::string_view kSelectPicture = "loadscrn_sel_";
     const std::unordered_map<uint32_t, LevelInfo> levels = levels_by_load();
-    const std::vector<uint32_t> saved = saved_scenes();
+    const std::vector<SavedCopy> saved = read_saved_copies();
     std::vector<CatalogLevel> catalog;
     for (size_t list = 0; list < kCatalogLists.size(); ++list) {
         script::Array* array = script::fetch_list(core::at(kCatalogLists, list));
@@ -1670,14 +1720,19 @@ std::vector<CatalogLevel> level_catalog()
                 picture != nullptr && std::string_view(picture).starts_with(kSelectPicture)) {
                 item.picture = picture;
             }
-            item.edited = std::ranges::find(saved, item.scene) != saved.end();
-            if (item.edited) {
-                level_props::Props props;
-                std::string named;
-                if (saved_props(item.scene, &props)) {
-                    named = props.name;
+            // (round EDMAKE: each of its copies, its first - the scene's own key - first)
+            for (const SavedCopy& saved_copy : saved) {
+                if (saved_copy.scene == item.scene) {
+                    item.copies.push_back({.key = saved_copy.key,
+                                           .title = edited_title(item.title.c_str(), saved_copy.name),
+                                           .author = saved_copy.card.author,
+                                           .description = saved_copy.card.description,
+                                           .picture = saved_copy.card.loading});
                 }
-                item.edited_title = edited_title(item.title.c_str(), named);
+            }
+            item.edited = !item.copies.empty();
+            if (item.edited) {
+                item.edited_title = item.copies.front().title;
             }
             catalog.push_back(std::move(item));
         }
@@ -1686,5 +1741,54 @@ std::vector<CatalogLevel> level_catalog()
 }
 
 uint32_t loaded_level() { return render::current_level() != 0 ? current_load() : 0U; }
+
+// --- edited copies (round EDMAKE) ---------------------------------------------------------------------------------
+
+uint32_t file_key(uint32_t scene) { return key_of(scene); }
+
+uint32_t copy_key()
+{
+    render::WorldScene* scene = scenery::main_scene();
+    return render::current_level() != 0 && scene != nullptr ? key_of(scenery::world_scene_key(scene)) : 0U;
+}
+
+std::vector<SavedCopy> saved_copies() { return read_saved_copies(); }
+
+std::string layouts_folder() { return get_folder(); }
+
+bool adopt_copy_key(uint32_t key)
+{
+    render::WorldScene* scene = scenery::main_scene();
+    if (render::current_level() == 0 || scene == nullptr || get_refused() || key == 0U) {
+        return false;
+    }
+    const uint32_t level_scene = scenery::world_scene_key(scene);
+    layout_save().copy_scene_ = level_scene;
+    layout_save().copy_key_ = key == level_scene ? 0U : key;
+    layout_save().live_key_ = key;
+    layout_save().request_ = current_load(); // (loaded again, it stays this copy)
+    if (!layout_save().edited_copy_) {
+        layout_save().edited_copy_ = true;
+        career::get_edited_copy(true); // (the career's gap list kept as it is first - game/skate/edited_copy_career.h)
+    }
+    // (the autosave state is this copy's from now on: the old copy's offer and snapshot don't follow it)
+    layout_save().offer_pending_ = false;
+    layout_save().offered_path_.clear();
+    layout_save().snapshot_ready_ = false;
+    layout_save().snapshot_written_ = true;
+    layout_save().autosave_ours_ = false;
+    get_log("level editor: the edited copy is %08X from now on", key);
+    return true;
+}
+
+uint32_t load_of_scene(uint32_t scene)
+{
+    for (const auto& [load, info] : levels_by_load()) {
+        if (info.scene == scene) {
+            return load;
+        }
+    }
+    return 0U;
+}
 
 } // namespace frontend::level_editor::layout

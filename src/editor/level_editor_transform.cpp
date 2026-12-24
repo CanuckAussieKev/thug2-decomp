@@ -141,6 +141,10 @@ const char* target_name(SnapTarget target)
         return "Surface";
     case SnapTarget::kVertex:
         return "Vertex";
+    case SnapTarget::kEdge:
+        return "Edge";
+    case SnapTarget::kFace:
+        return "Face";
     }
     return "?";
 }
