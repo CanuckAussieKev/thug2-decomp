@@ -2161,6 +2161,15 @@ bool load_standalone(const char* filename, bool temporary)
     std::string name;
     std::string ts;
     if (!read_game_ts(filename, &name, &ts)) {
+        // NOT ORIGINAL (round EDSETS) - a file the game doesn't have at all (no .ts, no .qb in the overlay, an archive or
+        // Data): its bytes are the caller's own, made in memory (the level editor's scripts - its sets, proximity
+        // nodes, rail speed-ups): read as QB by load_qb_data, as they are in QB mode. A game file without its .ts stays
+        // refused.
+        std::array<char, file::kOverlayPathSize> overlay{};
+        if (!packs::find_pre_entry(checksums::hash_from_text(filename)) && !file::is_present(filename) &&
+            !frontend::data_overlay::get_overlay_path(filename, overlay)) {
+            return false;
+        }
         get_log("ts: ERROR - %s has no .ts (%s): not loaded - TypeScript mode reads no .qb (tools/qbjs/unpack_game.ts)",
                 filename, name.c_str());
         return true;

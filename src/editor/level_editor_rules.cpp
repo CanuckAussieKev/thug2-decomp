@@ -162,6 +162,18 @@ std::vector<std::string> duplicate_names(const std::vector<std::string>& names)
     return twice;
 }
 
+int renamed_in_list(std::vector<std::string>* names, const std::string& from, const std::string& to)
+{
+    int count = 0;
+    for (std::string& name : *names) {
+        if (same_name(name, from)) {
+            name = to;
+            ++count;
+        }
+    }
+    return count;
+}
+
 std::vector<std::string> missing_names(const std::vector<std::string>& wanted, const std::vector<std::string>& have)
 {
     std::vector<std::string> missing;

@@ -293,6 +293,8 @@ void chain_section(const chains::View& chain, std::vector<Request>* requests)
     ImGui::SameLine();
     op_button("Unlink", chain.can_unlink_, "Split the chain after this point  (U)", "No next point", requests,
               chains::ChainOp::kUnlink);
+    ImGui::SameLine();
+    op_button("Reverse", true, "Turn the whole chain round", "", requests, chains::ChainOp::kReverse);
     if (chain.rail && !chain.terrains.empty()) {
         terrain_combo(chain, noun, requests);
     }

@@ -3,6 +3,7 @@
 // hook; the pieces (geometry / selection / undo / drag / draw / panels / place / requests / commands / keys / pointer / frame / api) are level_editor_<name>.cpp, sharing level_editor_internal.h.
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_content.h"
 #include "engine/gfx/render_device.h"
 #include "engine/pad_input/input_source.h"
@@ -564,6 +565,7 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     lights::kickoff();    // (round LD3: the Lights mode's action - level_editor_lights.h)
     triggers::kickoff();  // (the level's trigger volumes found)
     goal_edit::kickoff(); // (the goals out of play while editing - level_editor_goals.h)
+    sets::kickoff();      // (EDSETS: every set there to edit - level_editor_sets.h)
     entities::kickoff();
     // (occlusion off while flying the editor's camera: O turns it back on - kept for the next time; the setting from
     // [Graphics] OcclusionCulling comes back when the editor closes)
@@ -781,6 +783,7 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     lights::halt();
     carry::disarm();
     triggers::halt();
+    sets::halt();      // (EDSETS: each set as the level starts it - level_editor_sets.h)
     goal_edit::halt(); // (the goals put in play again, with their changes)
     entities::halt();  // (the previewed object put back)
     render::occlusion_off() = occlusion_switch().occlusion_in_play_;
@@ -841,6 +844,7 @@ void prepare_all()
     ux3::prepare_all(); // (the Outliner's records in the layouts, the actions' callbacks - level_editor_ux3.h)
     ux8::
         prepare_all(); // (pies, quick sets, walk / follow / teleport, controller mode: their actions - level_editor_ux8.h)
+    sets::prepare_all(); // (EDSETS: the sets' layout records - level_editor_sets.h)
     ux9::prepare_all(); // (UX9: its actions and the ground pieces' layout records - level_editor_ux9.h)
     content::prepare_all(); // (the Content Browser's keys, the prop packs' layout records - level_editor_content.h)
     rotate_tool::prepare_all(); // (Home, Revert, V, Alt+R and the rotation hints - level_editor_rotate.h)

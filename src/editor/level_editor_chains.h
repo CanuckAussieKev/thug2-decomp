@@ -318,6 +318,7 @@ enum class ChainOp : uint8_t {
     kSpeed = 14,     // (a rail point) `arg`: its speed-up's rate in 1/10000ths (0: none) - its segment
     kSpeedRail = 15, // (a rail point) the same for every point of its rail but the last
     kHang = 16,      // (a ledge) `arg` 0 / kHangLeft / kHangRight - the whole ledge
+    kReverse = 17,   // (EDSETS) every link of the chain turned round: its last point first (a rail's direction, a path's)
 };
 bool apply_op(ChainOp op, uint32_t name, uint32_t arg, std::string* message, uint32_t* select);
 // Drawing new chains (the Place palette's Rail / Path / Ladder, or Extend): each click a point linked on from the

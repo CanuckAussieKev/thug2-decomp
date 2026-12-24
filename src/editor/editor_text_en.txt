@@ -34,6 +34,7 @@
 0: automatic	
 10 gaps at most	
 A THUG2 folder to install the levels into	
+A restart needs a type	
 Accent	
 Active: %s	
 Add Exit	
@@ -227,6 +228,7 @@ Face Select Mode
 Face Select off	
 Facing %.0f°%s	
 Faded / dashed: collision off (%d)	
+Field set	
 File	
 Filter by name. Prefixes: rail: spawn: object: group:<name> label: locked: hidden:	
 Filter levels	
@@ -270,7 +272,9 @@ Go to
 Goal editor unavailable	
 Goal limit reached (10)	
 Goals	
+Goals are off in Free Skate	
 Goals for this level, saved with the layout	
+Gone while the goal runs	
 Got it	
 Grey: shared by the class	
 Grid	
@@ -286,7 +290,6 @@ Group name already in use
 Group name:	
 Grouped automatically. Click to select; right-click to make it a group of your own	
 Groups	
-HORSE Spot	
 Hang and shimmy ledge	
 Has non-trigger faces; can't be disabled	
 Has non-trigger faces; can't be replaced	
@@ -430,6 +433,7 @@ No rail to make
 No rails	
 No recent levels	
 No runs recorded	
+No sets	
 No shared editable fields	
 No skater or ped shadow drawn on this piece (this game only)	
 No snapshots	
@@ -444,12 +448,15 @@ Nodes can't be scaled
 None of those levels is in the list	
 None yet.	
 Not a rail, ladder or path point	
+Not a value for this field	
 Not active: %s	
 Not an end point: starting a new chain	
 Not available while moving	
 Not carrying objects	
 Not imported	
 Not in a level	
+Not in a set	
+Not in the layout	
 Not in this install	
 Not in this version	
 Not part of a trick cluster	
@@ -460,6 +467,7 @@ Nothing selected
 Nothing to adjust: the last operation has no settings	
 Nothing to copy	
 Nothing to make	
+Nothing to rename	
 Nothing to repeat: duplicate first (Ctrl+D)	
 Nudge Back	
 Nudge Down	
@@ -470,6 +478,7 @@ Nudge Up
 OK	
 Object has no model to scale	
 Occlusion Culling	
+Off: see the level as its goal leaves it	
 Off: visible but not solid	
 On the grid	
 One view: nothing to maximise	
@@ -505,6 +514,7 @@ Outliner
 Overlays	
 Override the scripted path speed	
 Panels	
+Part of the level's own rail - copy it first	
 Paste	
 Paste Fields	
 Paste Transform	
@@ -585,6 +595,7 @@ Reset Level...
 Reset all	
 Reset level	
 Resize: drag the face (Ctrl: snap)	
+Restart Types	
 Restore	
 Restore Autosave	
 Restore Autosave  (Ctrl+R)	
@@ -611,6 +622,7 @@ Run the script when leaving too
 Run the world with the skater frozen; press again to stop	
 Runs %s on enter%s	
 Same Family (All)	
+Same name	
 Save	
 Save Snapshot	
 Save and restore named versions of the layout	
@@ -654,6 +666,7 @@ Select collision faces to edit their flags
 Select everything of the same kind that isn't selected	
 Select items matching the selection	
 Select scenery first	
+Select something first	
 Selectable	
 Selection	
 Selection Bounds	
@@ -663,6 +676,7 @@ Selection: %s
 Separate Clusters	
 Set	
 Set Cluster	
+Sets take scenery, rails, ladders, ledges, proximity nodes and sounds	
 Settings	
 Shape	
 Shared level: spawn, crown and flag changes differ from THUGPRO players' copies	
@@ -706,6 +720,7 @@ Speed up the skater while grinding uphill
 Splash and respawn at a restart	
 Starting...	
 Starts at %s	
+Starts off - a goal brings it in	
 Step	
 Stop	
 Stop Playing	
@@ -717,6 +732,7 @@ Switch between perspective and orthographic
 Switch the gizmo between world and local axes	
 THPS2, THPS3, THPS4, THUG, THAW, Project 8 or Proving Ground	
 THUG2 Editor	
+Taken out of its set	
 Takes everything the export installed out of the retail install again	
 Teleport	
 Teleport exit	
@@ -726,10 +742,13 @@ The content tools aren't installed (editor-tools)
 The import tools aren't installed: %s	
 The other game's install folder	
 The selection isn't in a group	
+There only while the goal runs	
 This Level's Pieces	
 This level (ported from %s) is shared with THUGPRO. Changing spawns, crowns or flags makes it differ from other players' copies. Layouts are not used online.	
 This object type can't be copied	
+This point keeps its place	
 Tilt objects to the surface when surface snapping	
+To the name typed above	
 Toggle Perspective / Ortho	
 Toggle World / Local	
 Too many rails: narrow the area or raise the limits	

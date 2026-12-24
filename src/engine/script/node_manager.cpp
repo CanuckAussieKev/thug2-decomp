@@ -18,6 +18,7 @@
 #include "engine/script/names.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
+#include "engine/script/qb.h"
 #include "platform/run_log.h"
 #include <gsl/pointers>
 #include <array>
@@ -475,6 +476,24 @@ void NodeManager::resolve_links(Array* nodes)
         }
         links->change_species(script::QbValueKind::kName);
     }
+}
+
+bool NodeManager::add_named_node_array(uint32_t name, bool flag, std::span<const NodeName> names)
+{
+    const bool was_open = script::script_checksum_names_open();
+    if (!was_open) {
+        script::allocate_script_checksum_names(false);
+    }
+    for (const NodeName& node : names) {
+        if (node.text && (*node.text != '\0') && !script::find_script_checksum_name(node.checksum)) {
+            script::add_script_checksum_name(node.checksum, node.text);
+        }
+    }
+    const bool added = add_node_array(name, flag);
+    if (!was_open) {
+        script::free_script_checksum_names();
+    }
+    return added;
 }
 
 // 0x0045D520
