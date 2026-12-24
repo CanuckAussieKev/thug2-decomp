@@ -906,6 +906,43 @@ void checkpoint(SkaterPhysicsModule* component, const char* label)
     mark.ray = line_of(component->feeler());
 }
 
+// (round TWIN12) The frame's ground-check notes.
+struct GroundCheckNotes {
+    uint32_t frame = 0;
+    std::string text;
+};
+GroundCheckNotes& ground_check_notes()
+{
+    static core::NoDestroy<GroundCheckNotes> notes;
+    return notes.get();
+}
+
+std::string bits_text(float value)
+{
+    uint32_t word = 0;
+    std::memcpy(&word, &value, sizeof(word));
+    return text::format("%08x", word);
+}
+
+std::string bits_text(const maths::Vec4& v)
+{
+    return bits_text(v.x) + "," + bits_text(v.y) + "," + bits_text(v.z);
+}
+
+void note_ground_check(SkaterPhysicsModule* component, const std::string& text)
+{
+    if (component != collision_events_state().component_ || !get_on()) {
+        return;
+    }
+    GroundCheckNotes& notes = ground_check_notes();
+    const uint32_t frame = frame_loop::frames_run();
+    if (notes.frame != frame) {
+        notes.frame = frame;
+        notes.text.clear();
+    }
+    notes.text += " gc=" + text;
+}
+
 std::string frame_marks_text()
 {
     const MarkRing& ring = mark_ring();
@@ -961,6 +998,9 @@ std::string frame_marks_text()
                                 core::at(record.mesh_at, 1), core::at(record.mesh_at, 2), core::at(record.obj_at, 0),
                                 core::at(record.obj_at, 1), core::at(record.obj_at, 2));
         }
+    }
+    if (ground_check_notes().frame == frame) { // (round TWIN12)
+        out += ground_check_notes().text;
     }
     return out;
 }

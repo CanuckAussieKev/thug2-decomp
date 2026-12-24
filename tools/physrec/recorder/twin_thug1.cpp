@@ -1105,6 +1105,129 @@ void __fastcall t1_bounce_off_wall_ahead(uintptr_t core, void* /*edx*/, const fl
     reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kBounceOffWallAhead)(core, normal);
 }
 
+// (round TWIN12) The ground check (THUG.exe 0x00568C80, fastcall (core), the ground step's keep-to-ground) wrapped: for
+// the K line's skater, " gc=" with its inputs and outcome as exact float bits - the facing (object +0x80) and up (+0x70),
+// the ground normal (core +0x68), the position (+0x40) and last position (+0x50) at entry; the feeler's hit (normal
+// +0x130, point +0x120, flags +0xF8, skatable +0x228) and the physics state (state +0x18) after.
+constexpr uintptr_t kGroundCheck = 0x00568C80;
+std::string g_ground_check;
+std::string bits_text(uintptr_t at, int count)
+{
+    std::string out;
+    char text[16];
+    for (int i = 0; i < count; ++i) {
+        std::snprintf(text, sizeof(text), "%s%08x", i == 0 ? "" : ",", read<uint32_t>(at + (4 * static_cast<uintptr_t>(i))));
+        out += text;
+    }
+    return out;
+}
+int restore_wrapped_calls();
+void __fastcall t1_ground_check(uintptr_t core)
+{
+    // (PartyMod wraps its calls after the recorder is installed - checked again at the first ground check.)
+    static const int restored_late = restore_wrapped_calls();
+    (void)restored_late;
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    const bool traced = core == g_traced_core && object != 0;
+    std::string entry;
+    if (traced) {
+        entry = " gc=facing:" + bits_text(object + 0x80, 3) + ";up:" + bits_text(object + 0x70, 3) +
+                ";ground_n:" + bits_text(core + 0x68, 3) + ";pos:" + bits_text(object + 0x40, 3) +
+                ";old:" + bits_text(object + 0x50, 3);
+    }
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kGroundCheck)(core);
+    if (traced) {
+        const uintptr_t state = read<uintptr_t>(core + 0x4D0);
+        char text[96];
+        std::snprintf(text, sizeof(text), ";skatable:%u;state:%d", read<uint8_t>(core + 0x228),
+                      state != 0 ? read<int32_t>(state + 0x18) : -1);
+        g_ground_check += entry + ";hit_n:" + bits_text(core + 0x130, 3) + ";hit_at:" + bits_text(core + 0x120, 3) +
+                          ";flags:" + bits_text(core + 0xF8, 1) + text;
+    }
+}
+
+// (round TWIN12) The twin's THUG1 runs THUG.exe's own calls where a DLL wrapped them. PartyMod (partymod.dll, loaded by
+// THUGPM.exe) points some CALL rel32 of the exe at code of its own that ends by calling the call's original target
+// (`push <target>` in its first bytes - its acos clamp, partymod.dll +0x11F0, for the ground check's acos at
+// 0x00569081 and the net skater's at 0x005746FB). That clamp's jumps read the CPU's flags of its own SUB ESP, 8, not
+// the FPU's compare, so it always hands acos 1: the reach became Physics_Ground_Snap_Down alone, which THUG.exe never
+// did (its acos of a turn past 1 is NaN - kGroundSnapAcosUnclamped). The rule: every CALL in the code whose bytes on
+// disk called X, now calling into another module (not this recorder) whose first 64 bytes push X, is given its disk
+// bytes back. Calls a DLL replaced outright (no push of the original) are left alone - PartyMod's window / input work.
+int restore_wrapped_calls()
+{
+    char exe_path[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, exe_path, MAX_PATH);
+    FILE* file = std::fopen(exe_path, "rb");
+    if (file == nullptr) {
+        TLOG("twin: wrapped calls not checked - the exe can't be read");
+        return -1;
+    }
+    const Image img = image();
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(img.base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(img.base + static_cast<uintptr_t>(dos->e_lfanew));
+    const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+    long raw = -1;
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+        if (img.base + section->VirtualAddress == img.code) {
+            raw = static_cast<long>(section->PointerToRawData);
+        }
+    }
+    std::vector<uint8_t> disk(img.code_end - img.code);
+    size_t got = 0;
+    if (raw >= 0 && std::fseek(file, raw, SEEK_SET) == 0) {
+        got = std::fread(disk.data(), 1, disk.size(), file);
+    }
+    std::fclose(file);
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCSTR>(&restore_wrapped_calls), &self);
+    int restored = 0;
+    for (size_t i = 0; i + 5 <= got; ++i) {
+        const uintptr_t at = img.code + i;
+        if (disk[i] != 0xE8 || *reinterpret_cast<const uint8_t*>(at) != 0xE8 ||
+            std::memcmp(reinterpret_cast<const void*>(at + 1), &disk[i + 1], 4) == 0) {
+            continue;
+        }
+        int32_t was_rel = 0;
+        int32_t now_rel = 0;
+        std::memcpy(&was_rel, &disk[i + 1], 4);
+        std::memcpy(&now_rel, reinterpret_cast<const void*>(at + 1), 4);
+        const uintptr_t was = at + 5 + static_cast<uintptr_t>(was_rel);
+        const uintptr_t now = at + 5 + static_cast<uintptr_t>(now_rel);
+        HMODULE owner = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(now), &owner) == 0 ||
+            owner == self || owner == GetModuleHandleA(nullptr)) {
+            continue;
+        }
+        std::array<uint8_t, 64> head{};
+        if (!read_bytes(now, head.data(), head.size())) {
+            continue;
+        }
+        bool pushes = false;
+        for (size_t k = 0; k + 5 <= head.size() && !pushes; ++k) {
+            uint32_t value = 0;
+            std::memcpy(&value, &head[k + 1], 4);
+            pushes = head[k] == 0x68 && value == was;
+        }
+        if (!pushes) {
+            continue;
+        }
+        char name[MAX_PATH] = "?";
+        GetModuleFileNameA(owner, name, MAX_PATH);
+        const char* base_name = std::strrchr(name, '\\');
+        write_code(at + 1, &disk[i + 1], 4);
+        TLOG("twin: the call at 0x%08X to 0x%08X given back (%s +0x%X wrapped it)", static_cast<unsigned>(at),
+             static_cast<unsigned>(was), base_name != nullptr ? base_name + 1 : name,
+             static_cast<unsigned>(now - reinterpret_cast<uintptr_t>(owner)));
+        ++restored;
+        i += 4;
+    }
+    TLOG("twin: %d wrapped calls given back to THUG.exe's own targets", restored);
+    return restored;
+}
+
 bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
 {
     g_log = log;
@@ -1199,6 +1322,9 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = redirect_calls(kBounceOffWallAhead, reinterpret_cast<const void*>(&t1_bounce_off_wall_ahead),
                         "the wall-ahead bounce") > 0 &&
          ok;
+    // (round TWIN12) the ground check, for the K line's gc= fields; THUG.exe's own calls where a DLL wrapped them
+    ok = redirect_calls(kGroundCheck, reinterpret_cast<const void*>(&t1_ground_check), "the ground check") > 0 && ok;
+    restore_wrapped_calls();
     if (!o.calls.empty()) {
         wrap_commands();
         // (round TWIN6) the calls list's whole names - the skater's member functions among them - traced on both member
@@ -1395,8 +1521,9 @@ void trace_physics_line(uintptr_t skater)
             ridden += where;
         }
     }
-    trace_line(stamp('K') + text + ridden + g_wall_ahead);
+    trace_line(stamp('K') + text + ridden + g_wall_ahead + g_ground_check);
     g_wall_ahead.clear();
+    g_ground_check.clear();
 }
 
 bool pad_decided(uint8_t* data)
