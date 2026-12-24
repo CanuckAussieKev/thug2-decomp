@@ -1611,7 +1611,11 @@ void surface_lighting(std::string& out, const FragmentKey& key)
               // face's own there, as the rays' hit_surface takes it)
               "    vec3 surface_geo = dot(v_surface_normal, v_surface_normal) > 1.0e-12 ? "
               "brdf_shading_normal(normalize(v_surface_normal), surface_face) : surface_face;\n"
-              "    vec3 surface_n = surface_geo;\n    vec3 surface_v = normalize(-surface_eye);\n"
+              "    vec3 surface_v = normalize(-surface_eye);\n"
+              // (round RR4 - rt_brdf.h seen_normal) the mesh's normal on the seen side of its triangle and past the
+              // eye's horizon: bent back to it, as the rays' surfaces take it (a drawn back face's normal stays its own)
+              "    if (dot(surface_geo, surface_face) > 0.0) surface_geo = brdf_seen_normal(surface_geo, surface_v);\n"
+              "    vec3 surface_n = surface_geo;\n"
               "    float surface_rough = s.params.z;"});
     if ((key.detail & kDetailSkin) != 0U) {
         // (round M) the surface's radius of curvature, millimetres: how far the position moves over how far the normal

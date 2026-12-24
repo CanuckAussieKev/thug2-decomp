@@ -662,7 +662,7 @@ Secondary trace_secondary(uint mask, vec3 origin, vec3 dir, float spread, inout 
         }
         vec3 ng = h.normal;
         vec3 v = -dir;
-        vec3 n = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
+        vec3 n = brdf_seen_normal(h.shading_normal, v);
         BrdfMaterial m = hit_material(h);
         out_s.hit = true;
         out_s.at = h.position;
@@ -729,7 +729,7 @@ vec3 continue_path(Secondary sec, inout uint rng)
         }
         vec3 ng = h.normal;
         vec3 v = -dir;
-        vec3 n = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
+        vec3 n = brdf_seen_normal(h.shading_normal, v);
         BrdfMaterial m = hit_material(h);
         vec3 reflectance = good3(brdf_ambient(m, dot(n, v), vec3(1.0), vec3(1.0)));
         vec3 cached;

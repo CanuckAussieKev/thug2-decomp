@@ -532,6 +532,44 @@ ProbeResult probe(const ProbeMesh& m, float outward, bool sphere)
     }
     return r;
 }
+// (round RR4) The normal a seen surface is shaded by (rt_brdf.h seen_normal).
+void check_seen_normal()
+{
+    const brdf::Vec3 v{0.0F, 0.0F, 1.0F};
+    const brdf::Vec3 facing = brdf::normalise({0.3F, 0.2F, 0.5F});
+    const brdf::Vec3 kept = brdf::seen_normal(facing, v);
+    expect(kept.x == facing.x && kept.y == facing.y && kept.z == facing.z, "a normal facing the eye is used as it is");
+    float worst_turn = 0.0F;
+    float least = 1.0F;
+    float most = 0.0F;
+    float worst_step = 0.0F;
+    float worst_albedo = 0.0F;
+    brdf::Vec3 last = brdf::seen_normal({1.0F, 0.0F, 0.0F}, v);
+    for (int k = -300; k <= 50; ++k) { // (from 30 degrees past the horizon to 5 before it, 0.1 degree steps)
+        const float a = static_cast<float>(k) * 0.1F * brdf::kPi / 180.0F;
+        const brdf::Vec3 n{std::cos(a), 0.0F, std::sin(a)};
+        const brdf::Vec3 s = brdf::seen_normal(n, v);
+        if (k <= 0) {
+            least = std::min(least, brdf::dot(s, v));
+            most = std::max(most, brdf::dot(s, v));
+            worst_turn = std::max(worst_turn, std::fabs(std::acos(std::min(brdf::dot(s, n), 1.0F)) + a));
+        }
+        worst_step = std::max(worst_step, k > -300 ? std::sqrt(((s.x - last.x) * (s.x - last.x)) + ((s.z - last.z) * (s.z - last.z))) : 0.0F);
+        last = s;
+        // the drawn surface puts the lights' specular on the albedo at max(N.V, the least cosine): the bent normal's own
+        const brdf::Rgb drawn = brdf::specular_albedo({0.04F, 0.04F, 0.04F}, std::max(brdf::dot(n, v), brdf::kLeastCosine), 0.5F);
+        const brdf::Rgb bent = brdf::specular_albedo({0.04F, 0.04F, 0.04F}, std::max(brdf::dot(s, v), brdf::kLeastCosine), 0.5F);
+        worst_albedo = std::max(worst_albedo, std::fabs(core::at(drawn, 1) - core::at(bent, 1)));
+    }
+    expect(least >= brdf::kLeastCosine * 0.99F && most <= brdf::kLeastCosine * 1.2F,
+           "a normal past the eye's horizon is bent back to it (N.V " + std::to_string(least) + " - " + std::to_string(most) + ")");
+    expect(worst_turn < 2.0e-3F, "... by the angle it was past it and no more (worst " + std::to_string(worst_turn) + " rad off)");
+    expect(worst_step < 1.8e-3F, "... without a step where it meets the horizon (largest step " + std::to_string(worst_step) +
+                                     " a 0.1 degree step of the normal, itself 0.001745)");
+    expect(worst_albedo < 1.0e-4F, "... and its directional albedo is the one the drawn surface puts the specular on (worst " +
+                                       std::to_string(worst_albedo) + ")");
+}
+
 std::string percent(int part, int whole) { return std::to_string(whole > 0 ? 100.0 * part / whole : 0.0) + " %"; }
 void check_smooth_surface()
 {
@@ -604,6 +642,7 @@ int main(int argc, char** argv)
     check_table();
     check_shading_normal();
     check_smooth_surface();
+    check_seen_normal();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
