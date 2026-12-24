@@ -55,6 +55,14 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
      "0: a blended surface's fragments a half or under trace their own light even beside its kept part (that rule's saving)"},
     {"coverage_roulette", 0.0F,
      "1: a blended surface's small shares of a pixel trace their light by Russian roulette (0.6 ms at the hall; dims them under RR)"},
+    {"di_grid", 1.0F, "ReSTIR DI's candidates from the light grid's cells (0: the whole list by power)"},
+    {"gi_grid", 1.0F, "the secondary vertices' local-light candidates from the grid's picks (0: the pool)"},
+    {"gi_cache_freeze", 0.0F, "1: the radiance cache read as it is, not updated"},
+    {"exposure_hold", 0.0F, "1: the meter not run - exposure and pre-exposure stay as they are"},
+    {"di_own_points", 0.0F, "1: ReSTIR DI's candidates take the pixel's own point on a triangle, not a shared presampled one"},
+    {"gi_probe_x", 0.0F, "the reservoir probe's left pixel (the drawn size)"},
+    {"gi_probe_y", 0.0F, "the reservoir probe's top pixel"},
+    {"gi_probe", 0.0F, "any new number: ReSTIR GI's kept reservoirs in 48 x 48 pixels from (gi_probe_x, gi_probe_y) logged"},
     {"restart", 0.0F, "a new number starts the light passes' sequence again (histories, frame numbers, the cache)"},
 }};
 

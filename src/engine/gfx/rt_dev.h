@@ -42,6 +42,18 @@ enum class Key : uint8_t {
     kCoverageBehind,   // (round RR2) 0: such a surface's fragments trace nothing behind them (it covers its pixel wholly)
     kCoverageBeside,   // (round RR2) 0: its fragments a half or under never take the light of its kept part beside them
     kCoverageRoulette, // (round RR2) 1: a small share of a pixel traces its light by Russian roulette (an experiment: off)
+    // (round FLICK1) one mechanism at a time, for the region-flicker attribution
+    kDiGrid,          // 0: ReSTIR DI's candidates from the whole list by power, not from the light grid's cells
+    kGiGrid,          // 0: the secondary vertices' / front layer's local-light candidates from the pool, not the cells' picks
+    kGiCacheFreeze,   // 1: the radiance cache read as it is - no update paths, no resolve
+    kExposureHold,    // 1: the meter not run - the camera's exposure and the frame's pre-exposure stay as they are
+    kDiOwnPoints,     // 1: a candidate's point on its triangle the pixel's own, not one of the frame's shared presampled points
+    // (round FLICK1) the probe: any new number of gi_probe copies ReSTIR GI's kept reservoirs (layer 0, after the spatial
+    // pass) in the 48 x 48 pixels of the drawn size from (gi_probe_x, gi_probe_y) and logs them - where each sample's
+    // secondary point lies, its light, its weight
+    kGiProbeX,
+    kGiProbeY,
+    kGiProbe,
     kRestart,    // any new number: the light passes' sequence starts again at the next frame (histories dropped, the
                  // passes' frame numbers from 0, the cache cleared) - the frames after it the same on every run
     kCount,

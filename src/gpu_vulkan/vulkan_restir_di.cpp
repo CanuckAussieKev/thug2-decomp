@@ -240,6 +240,9 @@ constexpr uint32_t kFlagCount = 128U;
 constexpr uint32_t kFlagLayerDepth = 256U;
 // (round LD5) the visible lights guide the candidates and targets (kVisibleKeep; off only in the check's comparison)
 constexpr uint32_t kFlagGuide = 512U;
+// (round FLICK1 - rt_dev.h di_own_points) each candidate's point on its triangle the pixel's own, not one of the frame's
+// presampled points every pixel shares (its emission still a presampled point's)
+constexpr uint32_t kFlagOwnPoints = 1024U;
 struct CountName {
     const char* define; // DI_COUNT_<define> in the shaders
     const char* text;   // in the log
@@ -472,6 +475,7 @@ const uint FLAG_NO_SPECULAR = 64u;
 const uint FLAG_COUNT = 128u; // (round PERF6) the frame's counts kept (frame_profile - di_counts below)
 const uint FLAG_LAYER_DEPTH = 256u; // (round U2) layer 1: the triangle at the layer's depth (primary)
 const uint FLAG_GUIDE = 512u; // (round LD5) the visible lights guide the candidates and targets
+const uint FLAG_OWN_POINTS = 1024u; // (round FLICK1) a candidate's point the pixel's own
 const uint MOST_SPATIAL = 4u;
 // (round PERF6) What the passes did this frame, with frame_profile on (read with the pass's time - collect_timing): each
 // invocation's own counts summed over its subgroup, one atomic a subgroup. The counts take no random numbers and change
@@ -1299,7 +1303,9 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
         vec3 emitted = vec3(0.0);
         if (evaluate && e < count && light_kind(light_entries[e].payload) == LIGHT_TRIANGLE) {
             vec4 presampled = bounds[record_at(e) + 3u + min(uint(uv.x * float(PRESAMPLED)), PRESAMPLED - 1u)];
-            uv = unpackUnorm2x16(floatBitsToUint(presampled.x));
+            if ((pass.counts.w & FLAG_OWN_POINTS) == 0u) {
+                uv = unpackUnorm2x16(floatBitsToUint(presampled.x));
+            }
             emitted = presampled.yzw;
         }
         LightPoint lp;
@@ -2674,6 +2680,7 @@ struct RestirState {
     uint64_t list_structure = 0;
     uint64_t scan_structure = 0;
     uint64_t scan_serial = 0; // its submission (0: none in flight)
+    uint32_t list_drops = 0;  // (round FLICK1) the list's drops and scans logged so far (kListDropsLogged at most)
     int scan_buffer = 0;
     std::vector<float> triangle_powers;
     uint32_t candidates = 0;
@@ -3246,6 +3253,8 @@ bool wanted(Backend& state)
     return surface_inputs(state) != nullptr;
 }
 
+constexpr uint32_t kListDropsLogged = 400;
+
 // The local lights kept up for this frame (see restir_local_lights): a finished scan taken into use, a new one recorded when
 // the world or its lamps' own surfaces changed, the alias table and the lamps' records made again when their power
 // changed. False: the scan's pipeline or the table couldn't be made.
@@ -3276,14 +3285,30 @@ bool keep_local_lights(Backend& state, RestirState& own, VkCommandBuffer command
     // of the same triangles under an older emission is taken in (its powers a little old until the next scan's): the list
     // never empties while only the emission under its triangles changes - the relit store's first light is written over
     // seconds, and a gap of a scan's frames without a list took every emitting surface's light (BO's street lamps) away.
+    const uint64_t scanned_at = own.scan_serial;
     if (own.scan_serial != 0 && state.frames.completed() >= own.scan_serial) {
         if (own.scan_structure == structure) {
             adopt_scan(state, own);
+            if (own.list_drops < kListDropsLogged) {
+                ++own.list_drops;
+                get_log("restir: submission %llu: a scan taken into use (%zu emitting triangles, recorded at submission %llu)",
+                        static_cast<unsigned long long>(state.frames.serial()), own.triangle_powers.size(),
+                        static_cast<unsigned long long>(scanned_at));
+            }
         } else {
             own.scan_serial = 0; // (the world changed while it ran: scanned again)
         }
     }
     if (own.list_now >= 0 && own.list_structure != structure) {
+        // (round FLICK1) every drop of the list in the log (the first few hundred): until the next scan is in, no
+        // emitting triangle lights anything
+        if (own.list_drops < kListDropsLogged) {
+            ++own.list_drops;
+            get_log("restir: submission %llu: the emitters' list dropped - the world's instances changed (%zu in the record, "
+                    "%zu emitting triangles gone until the next scan)",
+                    static_cast<unsigned long long>(state.frames.serial()), record.instances.size(),
+                    own.triangle_powers.size());
+        }
         own.list_now = -1; // (its places name another world's triangles: none until the new scan is in)
         own.triangle_powers.clear();
         own.table_key = 0;
@@ -4145,7 +4170,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     block.list = {kListCapacity, 0U, 0U, 0U};
     // (round PT4c) the light grid round the camera, its corner on a cell's boundary (cells keep their place in the world
     // while the camera moves within one)
-    const bool grid = lights && (!check || own.overrides.grid) && own.entries > 0;
+    const bool grid = lights && (check ? own.overrides.grid : dev::on(dev::Key::kDiGrid)) && own.entries > 0;
     for (std::size_t axis = 0; axis < 3; ++axis) {
         const uint32_t across = axis == 1 ? kGridUp : kGridAcross;
         const float corner = std::floor(core::at(view.camera.position, axis) / kGridSide) - static_cast<float>(across / 2);
@@ -4373,7 +4398,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                ((check ? own.overrides.boiling_filter : dev::on(dev::Key::kDiBoiling)) ? kFlagBoiling : 0U) |
                                debug_flags(check) | terms | (counting && k == 0 ? kFlagCount : 0U) |
                                (k == 1 ? kFlagLayerDepth : 0U) |
-                               ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U);
+                               ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U) |
+                               (!check && dev::on(dev::Key::kDiOwnPoints) ? kFlagOwnPoints : 0U);
         RestirBlock layer_block = block;
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)
