@@ -777,8 +777,7 @@ Surface primary(ivec2 p)
     s.at = h.position;
     s.ng = h.normal;
     s.lift = h.lift;
-    // (round RR4 - rt_brdf.h seen_normal) past the eye's horizon: bent back to it, not the triangle's flat one
-    s.n = brdf_seen_normal(h.shading_normal, -dir);
+    s.n = dot(h.shading_normal, -dir) > 0.0 ? h.shading_normal : h.normal;
     // (round U2) where the surface carries a body's waves (water_surface_normal: its instance's water row), its shading
     // normal is their facet there - every ray's water (water_surface_facet): GI's specular sample follows the waves
     vec3 waves;

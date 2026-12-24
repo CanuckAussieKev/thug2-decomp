@@ -926,7 +926,7 @@ vec3 trace_path(vec3 origin, vec3 dir, inout uint rng)
         }
         vec3 v = -dir;
         vec3 ng = s.normal;
-        vec3 n = brdf_seen_normal(s.shading_normal, v); // (round RR4: the renderer's rule - rt_brdf.h seen_normal)
+        vec3 n = dot(s.shading_normal, v) > 0.0 ? s.shading_normal : ng;
         BrdfMaterial m = surface_material(s);
         vec3 p = s.position + ng * ray_offset(s.position);
         if (strategy != STRATEGY_BSDF) {

@@ -1131,7 +1131,7 @@ bool list_hit_light(uint id, uint instance, uint primitive, vec2 barycentrics, m
     }
     vec3 v = -dir;
     vec3 ng = h.normal;
-    vec3 n = brdf_seen_normal(h.shading_normal, v);
+    vec3 n = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
     // (round DO: each ray's own sequence - a rough pixel's rays all started the same one: the same candidates at each hit)
     uint rng = path_sequence_start(gl_GlobalInvocationID.x, gl_GlobalInvocationID.y, list.counts.z,
                                    0x57F1C0DEu ^ path_pcg(floatBitsToUint(dir.x) ^ path_pcg(floatBitsToUint(dir.y))));

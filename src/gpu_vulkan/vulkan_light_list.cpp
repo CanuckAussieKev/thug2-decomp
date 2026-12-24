@@ -686,7 +686,7 @@ vec3 hit_lit_direct(HitSurface h, vec3 r, inout uint rng, bool emitting)
 {
     vec3 v = -r;
     vec3 ng = dot(h.normal, v) >= 0.0 ? h.normal : -h.normal;
-    vec3 sn = brdf_seen_normal(h.shading_normal, v);
+    vec3 sn = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
     vec3 p = h.position + ng * local_light_offset(h.position);
     vec3 lit = emitting ? max(h.emitted, vec3(0.0)) : vec3(0.0);
     ll_cell_candidates = false; // (its own candidates: no reuse smooths a shared cell's error - the reflections' hits)
@@ -709,7 +709,7 @@ vec3 hit_lit(HitSurface h, vec3 r, inout uint rng, bool emitting)
 {
     vec3 v = -r;
     vec3 ng = dot(h.normal, v) >= 0.0 ? h.normal : -h.normal;
-    vec3 sn = brdf_seen_normal(h.shading_normal, v);
+    vec3 sn = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
     vec3 lit = hit_lit_direct(h, r, rng, emitting);
     // (round SQUARES: the jittered cell - a refracted or mirrored ray's hit shows it as the picture's)
     lit += brdf_ambient(h.material, dot(sn, v), vec3(1.0), vec3(1.0)) * cache_bounce(cache_jittered(h.position, ng, rng), ng);
@@ -767,7 +767,7 @@ vec3 traced_bounce_hit(vec3 at, vec3 n, inout uint rng, out vec3 hit_at, out vec
             // specular lobe reflects much (cache_may_end). Else lit as a vertex (hit_lit).
             vec3 v = -r;
             vec3 ng = dot(h.normal, v) >= 0.0 ? h.normal : -h.normal;
-            vec3 sn = brdf_seen_normal(h.shading_normal, v);
+            vec3 sn = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
             vec3 cached;
             vec3 cached_direct;
             hit_at = h.position;

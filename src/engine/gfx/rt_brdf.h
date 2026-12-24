@@ -256,27 +256,6 @@ inline constexpr float kNormalDroppedCosine = 0.087F; // cos 85 degrees
     return Vec3{start.x + (face.x * lift), start.y + (face.y * lift), start.z + (face.z * lift)};
 }
 
-// (round RR4) The normal a surface seen from `v` (unit, toward the eye) is shaded by. On a coarse mesh's silhouette
-// triangle the interpolated normal turns past the eye's horizon (N.V < 0) although the point is seen; the smooth
-// surface's own normal at a seen point is never past it. The normal is bent back to the horizon - its part facing away
-// from the eye taken out (to N.V = kLeastCosine, the cosine the light model clamps to) - and stays continuous with its
-// neighbours' (the usual correction of a shading normal against the view; cf. Keller et al. 2017 above). One rule for
-// every surface, met by a ray or drawn (brdf_seen_normal). Before, each ray pass took the triangle's flat normal there
-// and the drawn surface kept the turned one: a band along every smooth mesh's rim was lit by another normal than the
-// pixels beside it (20 degrees off on the skater's leg), and the lights' specular - divided there by the flat normal's
-// directional albedo in the ray passes - was put back on the turned normal's by the drawn surface (N.V clamped: the
-// grazing albedo, on that leg 0.94 against 0.19, five times the light).
-[[nodiscard]] inline Vec3 seen_normal(const Vec3& n, const Vec3& v)
-{
-    const float cosine = dot(n, v);
-    if (cosine >= kLeastCosine) {
-        return n;
-    }
-    const float add = kLeastCosine - cosine;
-    const Vec3 bent{n.x + (v.x * add), n.y + (v.y * add), n.z + (v.z * add)};
-    return dot(bent, bent) > 1.0e-12F ? normalise(bent) : v;
-}
-
 // The radiance toward `v` from one directional light (toward `l`, `light` as above) on a surface of normal `n`.
 [[nodiscard]] inline Rgb direct(const Material& m, const Vec3& n, const Vec3& v, const Vec3& l, const Rgb& light)
 {
@@ -471,16 +450,6 @@ vec3 brdf_shading_normal(vec3 vertex_n, vec3 face)
     }
     vec3 n = mix(face, side * vertex_n, keep);
     return dot(n, n) > 0.0 ? side * normalize(n) : face;
-}
-// (round RR4 - seen_normal above) the normal a surface seen from `v` is shaded by
-vec3 brdf_seen_normal(vec3 n, vec3 v)
-{
-    float c = dot(n, v);
-    if (c >= 1.0e-4) {
-        return n;
-    }
-    vec3 bent = n + v * (1.0e-4 - c);
-    return dot(bent, bent) > 1.0e-12 ? normalize(bent) : v;
 }
 // (round RR4 - smooth_lift above) the smooth surface's height over a triangle's point `p` (`w` its weights on the
 // corners a, b, c; their normals in the world, any length; `face` the triangle's unit normal on the side seen)
