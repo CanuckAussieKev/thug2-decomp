@@ -310,6 +310,25 @@ void check_typescript()
     expect(has(commands, "GoalManager_AddGoal") && has(commands, "SendException") && has(commands, "create_panel_message") &&
                has(commands, "Obj_PlayAnim") && !has(commands, "{ on,") && !has(commands, ", on,") && !has(commands, ", on }"),
            "the commands region binds the commands called bare (the owner's members too), not on()");
+    expect(!has(a, "Ped_StopMoving") && !has(b, "Ped_StopMoving"), "objects that don't walk a path: no walk stopped");
+
+    // (EDSCRIPT2) a ped's own move and a move of another ped: the walk stopped first (its ped logic overrides a move)
+    sr::Writer peds = sample_writer();
+    peds.walks_path = [](const std::string& name) { return name == "Ped01" || name == "Ped02"; };
+    Block walker;
+    walker.id = "ed_block09";
+    walker.owner = "Ped01";
+    walker.when = When::kEvent;
+    walker.event = "ED_Word";
+    walker.steps = {{.what = Do::kMove, .offset = {.x = 0.0F, .y = 40.0F, .z = 0.0F}, .amount = 20.0F},
+                    {.what = Do::kPath, .target = "Ped02", .name = "FishPath01", .amount = 10.0F},
+                    {.what = Do::kMove, .target = "Fish01", .offset = {.x = 1.0F, .y = 0.0F, .z = 0.0F}, .amount = 5.0F}};
+    const std::string w = sr::block_region(walker, peds).body;
+    expect(w.find("Ped_StopMoving()") < w.find("Obj_MoveToRelPos(vec(0, 40, 0)"),
+           "a ped's own move: its walk stopped before");
+    expect(w.find("on(N.Ped02).Ped_StopMoving()") < w.find("on(N.Ped02).Obj_MoveToNode"),
+           "another ped's path: its walk stopped before");
+    expect(count_of(w, "Ped_StopMoving") == 2, "an object that doesn't walk: its move alone");
 }
 
 void check_merge()

@@ -193,10 +193,17 @@ void statement(std::string* body, const std::string& text) { *body += "    yield
 // "on(N.x)." for a target, "" for the owner.
 std::string on_prefix(const std::string& target) { return target.empty() ? std::string() : "on(" + name_ref(target) + ")."; }
 
-void step_statements(const Step& step, bool owner_is_object, const Writer& writer, std::string* body)
+void step_statements(const Step& step, const std::string& owner, bool owner_is_object, const Writer& writer,
+                     std::string* body)
 {
     const std::string on = on_prefix(step.target);
     const bool own = step.target.empty();
+    // (a ped's walk stopped before a move of it: its ped logic would override the move - Writer::walks_path)
+    const bool stops_walk = (step.what == Do::kMove || step.what == Do::kPath) && writer.walks_path &&
+                            writer.walks_path(own ? owner : step.target);
+    if (stops_walk) {
+        statement(body, on + "Ped_StopMoving()");
+    }
     switch (step.what) {
     case Do::kAnim:
         statement(body, on + "Obj_PlayAnim({ Anim: " + name_ref(step.name) + " }" + (step.cycle ? ", N.Cycle" : "") + ")");
@@ -719,7 +726,7 @@ Region block_region(const Block& block, const Writer& writer)
     std::string body = when_comment(block);
     body += "script(" + string_literal(block.id) + ", function* (p) {\n";
     for (const Step& step : block.steps) {
-        step_statements(step, owner_is_object, writer, &body);
+        step_statements(step, owner_is_object ? block.owner : std::string(), owner_is_object, writer, &body);
     }
     body += "});\n";
     return {.kind = "block", .key = block.id, .body = body};

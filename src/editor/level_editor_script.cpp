@@ -163,6 +163,23 @@ bool object_has(const std::string& name, script_rules::Needs needs)
     return object->fetch_module(type) != nullptr;
 }
 
+// (round EDSCRIPT2) Whether the object walks a path of its own (script_rules::Writer::walks_path): one in the world with
+// a ped logic component, else a Pedestrian node (made later by a script - a goal's ped).
+bool walks_own_path(const std::string& name)
+{
+    if (name.empty()) {
+        return false;
+    }
+    const uint32_t key = hash_of(name);
+    if (auto* object = core::down_cast<objects::GameEntity>(objects::find_object(key))) {
+        constexpr uint32_t kPedLogic = 0x6EFDDFB8; // the ped logic component (PedLogic: Ped_StopMoving...)
+        return object->fetch_module(kPedLogic) != nullptr;
+    }
+    static const uint32_t kPedestrian = hash_of("Pedestrian"); // (the node's class)
+    const int index = nodes::get_find(key);
+    return index >= 0 && core::at(nodes::get_all(), index).cls == kPedestrian;
+}
+
 // An object the blocks can name: one in the world now, or a node that makes one (a ped, a car, a game object - one
 // not created at start is there once a script makes it).
 bool is_object_name(const std::string& name)
@@ -281,6 +298,7 @@ std::vector<script_rules::Region> regions_now()
     script_rules::Writer writer;
     writer.path_nodes = path_nodes;
     writer.is_object = [](const std::string& name) { return !is_trigger_name(name); };
+    writer.walks_path = walks_own_path;
     std::vector<script_rules::Region> regions;
     for (const Block& block : state().blocks) {
         regions.push_back(script_rules::block_region(block, writer));

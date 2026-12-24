@@ -153,6 +153,11 @@ uint32_t text_hash(const std::string& text);
 struct Writer {
     std::function<std::vector<std::string>(const std::string&)> path_nodes;
     std::function<bool(const std::string&)> is_object;
+    // (round EDSCRIPT2) Whether the object walks a path of its own (a ped: its ped logic moves it every frame - an
+    // Obj_MoveToRelPos / Obj_MoveToNode alone is overridden at once). A Move or Path step on one stops its walk first
+    // (Ped_StopMoving, as the stock scripts do before a ped's own moves - BO_STATECONTROL_drummer_drumstanding,
+    // ped_walker_hit_dead_end); it stays where the block put it.
+    std::function<bool(const std::string&)> walks_path;
 };
 Region block_region(const Block& block, const Writer& writer);
 Region setup_region(const std::vector<Block>& blocks);
