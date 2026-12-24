@@ -912,6 +912,12 @@ bool sample_from(Surface s, Reservoir r, out vec3 dir, out float reach, out floa
     // quarter pipes' patches of light that came and went: x 1.2 - 1.8 the reference's there; the check's smooth pipe
     // +18 % with the temporal reuse, +78 % with both).
     vec3 to = r.y - ray_start(s);
+    // (... and from the smooth surface over it where that ray starts there: toward a point below the triangle's plane -
+    // rt_brdf.h smooth_lift, ray_leaving. The lifted start is higher, so the way from it lies below the plane too: the
+    // ray's own test lifts it the same.)
+    if (s.lift > 0.0 && dot(s.ng, to) <= 0.0) {
+        to -= s.ng * s.lift;
+    }
     float d2 = dot(to, to);
     if (!(d2 > 0.0)) {
         return false;
@@ -948,17 +954,11 @@ float target_at(Surface s, vec3 eye, Reservoir r, out vec3 dir, out float reach,
 // normal: a sample's target is 0 below that) from the smooth surface over the point: the sky's direction kept, a
 // surface sample's ray to the same point of it. Before, a sample below the triangle's plane was worth nothing: the
 // bounce on a smooth mesh was cut triangle by triangle as the lamps' light was.
-vec3 ray_leaving(Surface s, inout vec3 dir, inout float reach)
-{
-    vec3 start = ray_start(s);
-    if (reach >= GI_REACH) {
-        return brdf_ray_start(start, s.ng, s.lift, dir);
-    }
-    return brdf_ray_toward(start, s.ng, s.lift, dir, reach);
-}
+// (Round FLICK1) `dir` and `reach` are sample_from's: measured from this start already, the lifted one too.
+vec3 ray_leaving(Surface s, vec3 dir) { return brdf_ray_start(ray_start(s), s.ng, s.lift, dir); }
 vec3 seen(Surface s, vec3 dir, float reach)
 {
-    vec3 from = ray_leaving(s, dir, reach);
+    vec3 from = ray_leaving(s, dir);
     return ray_light_leaving(rays_of(s), from, s.ng, dir, reach);
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
@@ -966,7 +966,7 @@ bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)
 // vulkan_rt_scene.h ray_seen_leaving)
 bool seen_any(Surface s, vec3 dir, float reach)
 {
-    vec3 from = ray_leaving(s, dir, reach);
+    vec3 from = ray_leaving(s, dir);
     return ray_seen_leaving(rays_of(s), from, s.ng, dir, reach);
 }
 
@@ -1026,7 +1026,7 @@ bool unblocked(Surface x, Reservoir r)
     if (!sample_from(x, r, dir, reach, g)) {
         return false;
     }
-    vec3 from = ray_leaving(x, dir, reach);
+    vec3 from = ray_leaving(x, dir);
     return !ray_blocked(rays_of(x) & ~RAY_SEEN_THROUGH, from, dir, reach);
 }
 void store_specular(bool history, uint i, Reservoir r)
@@ -1789,7 +1789,7 @@ vec3 specular_spatial(ivec2 local, uint i, Surface s, vec3 e, inout uint rng, ou
     // what the seen-through surfaces let through (nothing solid stands in the way: its weight's ray, or its own)
     vec3 through_dir = chosen_dir;
     float through_reach = chosen_reach;
-    vec3 through_from = ray_leaving(s, through_dir, through_reach);
+    vec3 through_from = ray_leaving(s, through_dir);
     vec3 through = seen_through(rays_of(s), through_from, through_dir, through_reach);
     hit = c.kind == KIND_SURFACE ? length(c.y - s.at) : GI_MISS_DISTANCE;
     full = good3(specular_lobe(s, view_of(s, eye), chosen_dir) * c.bounce * through * w_chosen);
