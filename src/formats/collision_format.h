@@ -219,6 +219,8 @@ public:
     // A small face's rejection byte (its last; the large faces keep theirs in a buffer of their own).
     [[nodiscard]] uint8_t small_rejection(int face) const { return byte(face, kSmallRejectionByte); }
     [[nodiscard]] int stride() const { return stride_; }
+    // NOT ORIGINAL - every face's record as one run (the editor's copy of a geometry's faces).
+    [[nodiscard]] std::span<uint8_t> bytes() const { return bytes_; }
 
 private:
     [[nodiscard]] THUG2_API uint8_t& byte(int face, int offset) const;

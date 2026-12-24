@@ -81,6 +81,10 @@ struct Picture {
     bool bottom_up{};
 };
 THUG2_API Picture load_picture(const std::string& name, int shrink);
+// (round EDMAKE2) A PNG file on disk (`path`) as such a texture, shrunk by whole steps until it is at most `widest`
+// pixels wide (each texel the average of the ones it stands for): the level editor's level card picture, taken from
+// a camera bookmark. Top row first (bottom_up false); texture 0: no such file, or not a PNG.
+THUG2_API Picture load_png(const std::string& path, int widest);
 // (round CASSETTE3) A sprite's picture (a menu's icon): the image file with its own alpha, each colour channel times
 // `scale` (held to 255) - a source game's colour that brightens a picture (THPS3 modulates by twice the colour) drawn
 // with the scale in its texels. Bottom first, as load_picture's.

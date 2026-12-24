@@ -490,6 +490,10 @@ void turn_about(Placement* placement, V3 pivot, int quarters);
 void turn_about_by(Placement* placement, V3 pivot, float radians);
 // Turned by `turn` about `pivot` (any axis: x'' = turn (x' - pivot) + pivot - the new turn split as set_orientation).
 void turn_about_point(Placement* placement, V3 pivot, const Orientation& turn);
+// (round EDMAKE2) Reflected across the plane through `middle` facing the world's `axis` (0 x, 2 z): turned by
+// make_rules::mirror_turn, its scale's x negated (a negative scale: the piece inside out - level_editor_scale.h winds
+// its meshes and collision the other way) and its place reflected - exactly the piece's mirror image.
+void mirror_placement(Placement* placement, V3 middle, int axis);
 // What the engine keeps for a placement: the sector's quarter turns (WorldCell +0x10, set by spin_around_up 0x0049E760)
 // and its geometry's world position (the meshes' pivot, MeshRef +0x90's translation), from those when first touched
 // (`quarters0`, `position0`). Unscaled, untwisted and untilted, its vertices are at get_quarter_turn(v, quarters) +

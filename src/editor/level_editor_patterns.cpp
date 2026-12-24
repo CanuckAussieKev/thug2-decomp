@@ -116,19 +116,30 @@ std::string make_mirror(int axis)
         return "Couldn't copy";
     }
     const edit::Selected copies = edit::get_selection();
+    int true_mirrors = 0;
+    int laid_out = 0;
     for (const uint32_t id : copies.ids) {
         edit::choose_one({.kind = copies.kind, .ids = {id}});
         const V3 pos = internal::selection_pos();
         const float heading = internal::selection_heading();
         edit::get_begin();
-        edit::turn_by(mr::mirror_heading(heading, axis) - heading); // (turned first: the place then exactly the mirror's)
-        edit::place_at(mr::mirror_place(pos, middle, axis));
+        // (round EDMAKE2: scenery is its mirror image - meshes and collision wound the other way; objects - a model
+        // shared by every object of it - and nodes are laid out as the mirror's: reflected place, mirrored heading)
+        const int mirrored = copies.kind == edit::Kind::kScenery ? edit::mirror_scenery(middle, axis) : 0;
+        if (mirrored > 0) {
+            ++true_mirrors;
+        } else {
+            edit::turn_by(mr::mirror_heading(heading, axis) - heading); // (turned first: the place then exactly the mirror's)
+            edit::place_at(mr::mirror_place(pos, middle, axis));
+            ++laid_out;
+        }
         edit::get_end();
     }
     edit::fold_labelled(depth, "Mirror");
     edit::choose_one(copies);
-    get_log("level editor: mirrored across %c = %.1f - %d piece(s)", axis == 0 ? 'x' : 'z',
-            static_cast<double>(axis == 0 ? middle.x : middle.z), static_cast<int>(copies.ids.size()));
+    get_log("level editor: mirrored across %c = %.1f - %d piece(s): %d mirror image(s), %d laid out as the mirror's",
+            axis == 0 ? 'x' : 'z', static_cast<double>(axis == 0 ? middle.x : middle.z), static_cast<int>(copies.ids.size()),
+            true_mirrors, laid_out);
     return {};
 }
 

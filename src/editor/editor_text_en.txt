@@ -38,6 +38,7 @@
 10 gaps at most	
 A THUG2 folder to install the levels into	
 A ped profile (blank: a random skater)	
+A picture is being taken	
 A restart needs a type	
 About	
 Accent	
@@ -122,6 +123,7 @@ Can't link: no free end
 Can't read the file	
 Cancel	
 Cancelled	
+Card Picture	
 Centre X Z	
 Chains	
 Changed Only	
@@ -193,6 +195,7 @@ Couldn't put it on the clipboard
 Couldn't read the saved layout	
 Couldn't restore the changes	
 Couldn't save	
+Couldn't take the picture	
 Count	
 Create	
 Create Gap	
@@ -402,6 +405,7 @@ Left View
 Level Card	
 Level Card...	
 Level Properties	
+Level card picture taken	
 Level editor is not available online	
 Level name	
 Level trigger %s: %s%s	
@@ -855,6 +859,7 @@ Switch between perspective and orthographic
 Switch the gizmo between world and local axes	
 THPS2, THPS3, THPS4, THUG, THAW, Project 8 or Proving Ground	
 THUG2 Editor	
+Take Picture	
 Taken out of its set	
 Takes everything the export installed out of the retail install again	
 Teleport	
@@ -868,6 +873,8 @@ The content tools aren't installed (editor-tools)
 The import tools aren't installed: %s	
 The objects to collect, by name	
 The other game's install folder	
+The screenshot stayed busy	
+The screenshot wasn't written - see the log	
 The script can't be written	
 The selection isn't in a group	
 There only while the goal runs	

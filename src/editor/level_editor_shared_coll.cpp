@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_make_rules.h"
 #include "engine/memory/arena_alloc.h"
 #include "base/core/checksums.h"
 #include "engine/memory/mem.h"
@@ -215,6 +216,15 @@ Companion::Companion(uint32_t checksum, const std::vector<FaceCopy>& faces)
 
 void Companion::get_place(const Placement& placement)
 {
+    // (round EDMAKE2) a mirrored placement (inside out: make_rules::turns_inside_out) winds every face the other way, so
+    // that its normal points out of the mirrored surface; back when it isn't
+    if (make_rules::turns_inside_out(placement.scale) != wound_other_way_) {
+        for (size_t face = 0; face * kFaceRecordBytes < faces_.size(); ++face) {
+            const std::span<uint8_t> corners = faces_.subspan((face * kFaceRecordBytes) + 6, 4); // (corners 1 and 2)
+            std::swap_ranges(corners.begin(), std::next(corners.begin(), 2), std::next(corners.begin(), 2));
+        }
+        wound_other_way_ = !wound_other_way_;
+    }
     for (size_t i = 0; i < base_.size(); ++i) {
         const V3 v = get_apply(placement, core::at(base_, i));
         core::at(vertices_, i * 3) = v.x;
@@ -226,6 +236,7 @@ void Companion::get_place(const Placement& placement)
 
 void Companion::rebase()
 {
+    wound_other_way_ = false; // (the faces as they are now go with the vertices made the base)
     for (size_t i = 0; i < base_.size(); ++i) {
         core::at(base_, i) = get_vertex(static_cast<int>(i));
     }

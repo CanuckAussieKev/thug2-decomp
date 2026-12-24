@@ -11,6 +11,7 @@
 #include "editor/level_editor_ghost.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_levels.h"
 #include "editor/level_editor_open.h"
 #include "editor/level_editor_play.h"
 #include "editor/level_editor_playtest.h"
@@ -86,6 +87,8 @@ public:
     bool begin_view(int index, ext::ViewPass* pass) override { return split_view::begin_view(index, pass); }
     void end_views() override { split_view::end_views(); }
     void draw_over_frame() override { blit(); }
+    // (round EDMAKE2: the level card picture's frames - level_editor_levels.h take_card_picture)
+    bool hides_overlays() override { return live_now() && levels::card_picture_frame(); }
     void device_lost() override { ui::device_lost(); }
 
     // (-edit: opened in the level start level loads)
@@ -93,6 +96,7 @@ public:
     void editor_opening_frame(modules::FrontEnd* front_end) override { open_in_level::tick_frame(front_end); }
 
     void scene_loaded(const char* name, bool is_net) override { layout::on_scene_loaded(name, is_net); }
+    void level_load_asked(uint32_t load) override { layout::on_level_load_asked(load); }
     bool plays_edited_copy() override { return layout::editing_copy(); }
     bool added_gaps(const goals::GapTally* checklist, std::vector<std::string>* names,
                     std::vector<std::string>* level_names) override

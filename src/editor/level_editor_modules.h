@@ -141,6 +141,10 @@ void turn_by(float radians);
 // walls about up only, as turn_by).
 void turn_about(V3 axis, float radians);
 bool scale_by(V3 factor, bool uniform);
+// (round EDMAKE2) Selected scenery reflected across the plane through `middle` facing the world's `axis` - its meshes
+// and collision its mirror image (scenery::mirror_selection), inside the caller's Begin / End. The pieces mirrored; 0:
+// no scenery selected; -1: a piece can't be mirrored (nothing changed).
+int mirror_scenery(V3 middle, int axis);
 // Ctrl+D (`repeat`: Ctrl+Shift+D's step; null: beside it) - its undo step; the copies selected. The sources and copies
 // it made, in pairs (objects' ids, sectors' checksums) - empty when nothing was copied.
 std::vector<std::pair<uint32_t, uint32_t>> get_duplicate(const void* repeat);

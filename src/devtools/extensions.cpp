@@ -102,7 +102,10 @@ public:
         clip::before_present(rendering);
     }
     bool keeps_every_frame() override { return series_running() || frontend::test_view::measuring(); }
-    bool request_event_shot(const std::string& note) override { return screenshot::request_event_shot(note); }
+    bool request_event_shot(const std::string& note, const std::string& path) override
+    {
+        return screenshot::request_event_shot(note, path);
+    }
     void show_notice(const std::string& text) override { screenshot::show_notice(text); }
     bool last_view(std::span<float, 3> position, std::span<float, 3> forward) override
     {
