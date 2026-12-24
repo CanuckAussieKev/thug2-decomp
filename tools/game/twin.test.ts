@@ -12,6 +12,7 @@ import {
     type MonitorInfo,
     ourLevelArgs,
     padsPath,
+    sharedBindings,
     sideBySide,
     twinIni,
     windowedPartymod,
@@ -154,6 +155,29 @@ test("THUG1's partymod.ini: windowed at the size, PartyMod's PS2 trigger patch o
     assert.match(out, /GlyphStyle=1/);
     assert.match(out, /Windowed=1/);
     assert.match(out, /ResolutionX=944/);
+});
+
+test("THUG1's partymod.ini given our bindings, its spin keys swapped for its PartyMod (round TWIN10)", () => {
+    const thug1 =
+        "[Keybinds]\nOllie=44\nSpinLeft=4\nSpinRight=22\nNollie=4\nSwitch=22\nCameraUp=87\n\n[Gamepad]\nSpinLeft=9\nOllie=0\n";
+    const ours =
+        "[Keybinds]\nOllie=44\nSpinLeft=43\nSpinRight=57\nNollie=4\nSwitch=22\nCaveman=8\n\n[Gamepad]\nOllie=1 ; x\nGrab=24\n";
+    const unshared: string[] = [];
+    const out = sharedBindings(thug1, ours, unshared);
+    // our SpinLeft (Tab, black in ours) is THUG1's SpinRight (black in its PartyMod), and the other way round
+    assert.match(out, /^SpinRight=43$/m);
+    assert.match(out, /^SpinLeft=57$/m);
+    assert.match(out, /^Nollie=4$/m);
+    assert.match(out, /^Switch=22$/m);
+    // a key our ini leaves out: our default (CameraUp: the keypad's plus, 87; Grind: keypad 8, 96)
+    assert.match(out, /^CameraUp=87$/m);
+    assert.match(out, /^Grind=96$/m);
+    assert.doesNotMatch(out, /Caveman/);
+    // the controller as it is: our value, else our default; a button THUG1's PartyMod hasn't left out and listed
+    assert.match(out, /\[Gamepad\][^[]*^Ollie=1$/m);
+    assert.match(out, /\[Gamepad\][^[]*^SpinLeft=9$/m);
+    assert.doesNotMatch(out, /^Grab=24$/m);
+    assert.deepEqual(unshared, ["[Gamepad] Grab=24"]);
 });
 
 test("the career's numbered flags for ours: each global of global_flags.qb as `<number> <name>` (round TWIN6)", () => {
