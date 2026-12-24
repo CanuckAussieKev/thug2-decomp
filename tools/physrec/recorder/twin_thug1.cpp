@@ -1147,6 +1147,65 @@ void __fastcall t1_frame_end_feeler(uintptr_t adjust)
                         ";end:" + bits_text(core + 0x218, 3) + ";hit_at:" + bits_text(core + 0x120, 3);
     }
 }
+// (round TWIN15) The velocity as float bits at the points ours' vb= notes are taken (core_update.cpp, core_ground.cpp):
+// the speed cap 0x00560CF0 (fastcall (core), from the update 0x0056F931) in / out; the ground step 0x0056DF80's align
+// of the velocity to the floor (0x00405B50, thiscall (vector, normal), RET 4, at 0x0056E09F) in / out and its flatten
+// of gravity onto the floor (0x00405AD0, the same convention, at 0x0056E118: " gg=" the gravity after and the
+// normal); the friction 0x00563B80's entry and the side feelers 0x00563BF0's exit (fastcall (core), the ground step's
+// 0x0056E2BF / 0x0056E2C6 only).
+constexpr uintptr_t kSpeedCap = 0x00560CF0;
+constexpr uintptr_t kAlignToPlane = 0x00405B50;
+constexpr uintptr_t kAlignVelocityCall = 0x0056E09F;
+constexpr uintptr_t kFlattenOntoPlane = 0x00405AD0;
+constexpr uintptr_t kFlattenGravityCall = 0x0056E118;
+constexpr uintptr_t kGroundFriction = 0x00563B80;
+constexpr uintptr_t kSideFeelers = 0x00563BF0;
+void note_velocity(uintptr_t core, const char* label)
+{
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    if (core == g_traced_core && object != 0) {
+        g_wall_ahead += std::string(" vb=") + label + ":" + bits_text(object + kObjectVelocity, 3);
+    }
+}
+void __fastcall t1_speed_cap(uintptr_t core)
+{
+    note_velocity(core, "cap_in");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kSpeedCap)(core);
+    note_velocity(core, "cap_out");
+}
+bool traced_velocity(uintptr_t vector)
+{
+    const uintptr_t object = g_traced_core != 0 ? read<uintptr_t>(g_traced_core + 0xC) : 0;
+    return object != 0 && vector == object + kObjectVelocity;
+}
+void __fastcall t1_align_velocity(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    const bool traced = traced_velocity(vector);
+    if (traced) {
+        note_velocity(g_traced_core, "align_in");
+    }
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kAlignToPlane)(vector, normal);
+    if (traced) {
+        note_velocity(g_traced_core, "aligned");
+    }
+}
+void __fastcall t1_flatten_gravity(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kFlattenOntoPlane)(vector, normal);
+    if (g_traced_core != 0 && reinterpret_cast<uintptr_t>(normal) == g_traced_core + 0x68) {
+        g_wall_ahead += " gg=g:" + bits_text(vector, 3) + ";n:" + bits_text(reinterpret_cast<uintptr_t>(normal), 3);
+    }
+}
+void __fastcall t1_ground_friction(uintptr_t core)
+{
+    note_velocity(core, "gravity");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kGroundFriction)(core);
+}
+void __fastcall t1_side_feelers(uintptr_t core)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kSideFeelers)(core);
+    note_velocity(core, "fsf");
+}
 int restore_wrapped_calls();
 void __fastcall t1_ground_check(uintptr_t core)
 {
@@ -1420,6 +1479,17 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = redirect_call_at(kFrameEndFeelerCall, kFrameEndFeeler, reinterpret_cast<const void*>(&t1_frame_end_feeler),
                           "the end-of-frame ground feeler") &&
          ok;
+    // (round TWIN15) the velocity's bits at the speed cap, the floor align, gravity, friction and side feelers (vb=, gg=)
+    ok = redirect_calls(kSpeedCap, reinterpret_cast<const void*>(&t1_speed_cap), "the speed cap") > 0 && ok;
+    ok = redirect_call_at(kAlignVelocityCall, kAlignToPlane, reinterpret_cast<const void*>(&t1_align_velocity),
+                          "the ground step's velocity align") &&
+         ok;
+    ok = redirect_call_at(kFlattenGravityCall, kFlattenOntoPlane, reinterpret_cast<const void*>(&t1_flatten_gravity),
+                          "the ground step's gravity flatten") &&
+         ok;
+    ok = redirect_calls(kGroundFriction, reinterpret_cast<const void*>(&t1_ground_friction), "the ground friction") > 0 &&
+         ok;
+    ok = redirect_calls(kSideFeelers, reinterpret_cast<const void*>(&t1_side_feelers), "the side feelers") > 0 && ok;
     // (round TWIN13) the vert wall feeler's three tries, for the K line's vw= fields
     ok = redirect_call_at(kVertWallStepped, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_stepped),
                           "the vert wall feeler a step up") &&

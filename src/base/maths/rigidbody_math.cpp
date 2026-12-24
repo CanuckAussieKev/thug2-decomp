@@ -20,6 +20,20 @@ float get_narrow(double value) { return static_cast<float>(value); }
 // 0x0042BBF0
 Vec4* Vec4::set_length(float length)
 {
+    if (vector_sums() == VectorSums::kXyz) {
+        // (NOT ORIGINAL, round TWIN15 - THUG.exe 0x00434480: the squared length summed x, y, z, its root and the scale
+        // each stored as a float, at the precision in force; x, y, z times the scale, each stored)
+        const auto squared = static_cast<float>(((maths::X87(x) * x) + (maths::X87(y) * y)) + (maths::X87(z) * z));
+        const auto current = static_cast<float>(maths::x87fn::sqrt(maths::X87(squared)));
+        if (!(current > 0.0F)) {
+            return this;
+        }
+        const auto scale = static_cast<float>(maths::X87(length) / current);
+        x = static_cast<float>(maths::X87(x) * scale);
+        y = static_cast<float>(maths::X87(scale) * y);
+        z = static_cast<float>(maths::X87(scale) * z);
+        return this;
+    }
     const double current = std::sqrt(((get_wide(x) * x) + (get_wide(y) * y)) + (get_wide(z) * z));
     if (!(current > 0.0)) {
         return this;

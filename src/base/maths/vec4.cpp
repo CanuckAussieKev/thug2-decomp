@@ -12,7 +12,28 @@ namespace maths {
 namespace {
 constexpr maths::X87 kShortestDirection = 0.5;           // a vector shorter than this has no direction to compare
 constexpr maths::X87 kDegreesPerRadian = 57.2957763671875; // the float at 0x00645468
+// (not original: round TWIN15) THUG.exe's degrees per radian, the double at 0x0062D630
+constexpr double kXyzDegreesPerRadian = 57.29577791868205;
+VectorSums g_vector_sums = VectorSums::kThug2; // (not original: round TWIN15)
+
+// (round TWIN15) THUG.exe 0x00403820's unit vector: the squared length summed x, y, z, its root and 1 / it each
+// stored as a float; x, y, z times that, each stored (left alone at length 0). Numerically make_unit's.
+void unit_xyz(Vec4& v)
+{
+    const auto squared =
+        static_cast<float>(((maths::X87(v.x) * v.x) + (maths::X87(v.y) * v.y)) + (maths::X87(v.z) * v.z));
+    const auto length = static_cast<float>(maths::x87fn::sqrt(maths::X87(squared)));
+    if (length > 0.0F) {
+        const auto scale = static_cast<float>(1.0 / maths::X87(length));
+        v.x = static_cast<float>(maths::X87(v.x) * scale);
+        v.y = static_cast<float>(maths::X87(v.y) * scale);
+        v.z = static_cast<float>(maths::X87(v.z) * scale);
+    }
+}
 } // namespace
+
+void set_vector_sums(VectorSums order) { g_vector_sums = order; }
+VectorSums vector_sums() { return g_vector_sums; }
 
 // 0x00402310 - the component at `index` (0 x, 1 y, 2 z, 3 w). Not original: an index outside 0-3 ends the game with
 // a report (the original read the memory after the vector).
@@ -68,6 +89,21 @@ Vec4& Vec4::operator-=(const Vec4& other)
 // 0x00406080
 Vec4& Vec4::flatten_onto_plane(const Vec4& normal)
 {
+    if (g_vector_sums == VectorSums::kXyz) {
+        // (NOT ORIGINAL, round TWIN15 - THUG.exe 0x00405AD0: the dot summed x, y, z and stored as a float, each part
+        // along the normal stored, then taken off; all products taken before writing, as below)
+        const auto dot = static_cast<float>(((maths::X87(normal.x) * x) + (maths::X87(normal.y) * y)) +
+                                            (maths::X87(normal.z) * z));
+        const auto along_x = static_cast<float>(maths::X87(normal.x) * dot);
+        const auto along_y = static_cast<float>(maths::X87(dot) * normal.y);
+        const auto along_z = static_cast<float>(maths::X87(dot) * normal.z);
+        const auto along_w = static_cast<float>(maths::X87(dot) * normal.w);
+        x = static_cast<float>(maths::X87(x) - along_x);
+        y = static_cast<float>(maths::X87(y) - along_y);
+        z = static_cast<float>(maths::X87(z) - along_z);
+        w = static_cast<float>(maths::X87(w) - along_w);
+        return *this;
+    }
     // All products are taken before writing, so this also works when `normal` is this vector. As the original's x87
     // code: the dot product and x's part along the normal stay in double; the other parts are rounded to floats
     // first, each difference rounded once more.
@@ -106,7 +142,13 @@ Vec4& Vec4::align_to_plane(const Vec4& normal)
 // 0x004061A0
 Vec4& Vec4::change_heading(const Vec4& direction)
 {
-    const float length = maths::x87fn::sqrt((z * z) + (y * y) + (x * x));
+    // (NOT ORIGINAL, round TWIN15: VectorSums::kXyz - THUG.exe 0x00405C10 sums the squares x, y, z, the sum and its
+    // root each stored as a float)
+    const float length =
+        g_vector_sums == VectorSums::kXyz
+            ? static_cast<float>(maths::x87fn::sqrt(maths::X87(static_cast<float>(
+                  ((maths::X87(x) * x) + (maths::X87(y) * y)) + (maths::X87(z) * z)))))
+            : maths::x87fn::sqrt((z * z) + (y * y) + (x * x));
     *this = {.x = length * direction.x, .y = length * direction.y, .z = length * direction.z, .w = length * direction.w};
     return *this;
 }
@@ -114,9 +156,13 @@ Vec4& Vec4::change_heading(const Vec4& direction)
 // 0x00406200
 Vec4& Vec4::project_onto(const Vec4& axis)
 {
-    // As the original's x87 code: the dot product stays in double, each component rounded once.
+    // As the original's x87 code: the dot product stays in double, each component rounded once. (NOT ORIGINAL, round
+    // TWIN15: VectorSums::kXyz - THUG.exe 0x00405CA0 sums it x, y, z and stores it as a float.)
     const maths::X87 dot =
-        ((maths::X87(axis.x) * x) + (maths::X87(z) * axis.z)) + (maths::X87(y) * axis.y);
+        g_vector_sums == VectorSums::kXyz
+            ? maths::X87(static_cast<float>(((maths::X87(axis.x) * x) + (maths::X87(axis.y) * y)) +
+                                            (maths::X87(axis.z) * z)))
+            : ((maths::X87(axis.x) * x) + (maths::X87(z) * axis.z)) + (maths::X87(y) * axis.y);
     *this = {.x = static_cast<float>(dot * axis.x), .y = static_cast<float>(dot * axis.y), .z = static_cast<float>(dot * axis.z),
              .w = static_cast<float>(dot * axis.w)};
     return *this;
@@ -337,6 +383,19 @@ maths::X87 clamped_cosine(maths::X87 dot)
 // float; the result is returned unrounded in ST0)
 maths::X87 read_turn_angle(const Vec4& a, const Vec4& b)
 {
+    if (g_vector_sums == VectorSums::kXyz) {
+        // (NOT ORIGINAL, round TWIN15 - THUG.exe 0x00405F50: copies made unit by 0x00403820, the dot summed x, y, z
+        // and stored, limited to [-1, 1] (NaN passes), its acos stored as a float, times the double degrees per
+        // radian and stored)
+        Vec4 unit_a = a;
+        Vec4 unit_b = b;
+        unit_xyz(unit_a);
+        unit_xyz(unit_b);
+        const auto dot = static_cast<float>(((maths::X87(unit_b.x) * unit_a.x) + (maths::X87(unit_b.y) * unit_a.y)) +
+                                            (maths::X87(unit_b.z) * unit_a.z));
+        const auto angle = static_cast<float>(maths::x87fn::acos(clamped_cosine(dot)));
+        return static_cast<float>(maths::X87(angle) * kXyzDegreesPerRadian);
+    }
     maths::X87 ax = a.x;
     maths::X87 ay = a.y;
     maths::X87 az = a.z;

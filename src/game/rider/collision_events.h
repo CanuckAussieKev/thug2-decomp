@@ -101,6 +101,9 @@ void note_ground_check(SkaterPhysicsModule* component, const std::string& text);
 // (round TWIN14) Any of the ground step's notes in the frame's order: " <key>=<text>" (wa= the wall-ahead check's
 // position before and after, its feeler and hit - THUG1's wrapper of 0x005640D0 writes the same fields).
 void note_step_field(SkaterPhysicsModule* component, const char* key, const std::string& text);
+// (round TWIN15) A step note of the velocity's bits: " vb=<label>:<x>,<y>,<z>" (THUG1's recorder writes the same at the
+// same points - tools/physrec/recorder/twin_thug1.cpp note_velocity).
+void note_velocity(SkaterPhysicsModule* component, const char* label);
 // The bits of x, y and z, comma-joined (for note_ground_check).
 std::string bits_text(const maths::Vec4& v);
 std::string bits_text(float value);

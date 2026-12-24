@@ -938,6 +938,14 @@ void note_ground_check(SkaterPhysicsModule* component, const std::string& text)
     note_step_field(component, "gc", text);
 }
 
+void note_velocity(SkaterPhysicsModule* component, const char* label)
+{
+    if (component != collision_events_state().component_ || !get_on()) {
+        return;
+    }
+    note_step_field(component, "vb", std::string(label) + ":" + bits_text(component->entity()->vel()));
+}
+
 void note_step_field(SkaterPhysicsModule* component, const char* key, const std::string& text)
 {
     if (component != collision_events_state().component_ || !get_on()) {
@@ -1027,6 +1035,10 @@ std::string frame_marks_text()
         }
         if (last == nullptr || std::memcmp(last->facing.data(), mark.facing.data(), sizeof(mark.facing)) != 0) {
             out += "@" + bits3(mark.facing);
+        }
+        // (round TWIN15) the velocity (~) as float bits where it changed
+        if (last == nullptr || std::memcmp(last->vel.data(), mark.vel.data(), sizeof(mark.vel)) != 0) {
+            out += "~" + bits3(mark.vel);
         }
         if (index == newest) {
             break;
