@@ -30,6 +30,7 @@
 #include "engine/memory/mem.h"
 #include "base/maths/mat4.h"
 #include "base/core/raw_view.h"
+#include "render_pc/mesh_normals.h"
 #include "render_pc/mesh_smoothing.h"
 #include "render_pc/water_bodies.h"
 #include "render_pc/water_geometry.h"
@@ -223,6 +224,7 @@ void MeshRef::create_vertex_buffer(const void* vertices, uint32_t bytes, VertexA
 void release_buffers()
 {
     rt_record::forget_meshes(); // (not original: ray tracing's record - the meshes given again after the reset)
+    mesh_normals::release_streams(); // (not original - round RAMP1: the normals' streams, made again when asked for)
     gpu().set_stream_source(0, nullptr, 0, 0);
     gpu().set_indices(nullptr);
     for (const BufferNode* node = vertex_buffer_list(); node; node = node->next) {
@@ -322,6 +324,7 @@ MeshRef::~MeshRef()
     }
     if ((flags_ & 1) == 0U) { // (its own buffers, not another mesh's)
         mesh_smoothing::forget_original(core::at(index_buffers_, 0)); // (not original: mesh_smoothing.h)
+        mesh_normals::forget(core::at(index_buffers_, 0));            // (not original - round RAMP1: mesh_normals.h)
         water_geometry::forget(core::at(index_buffers_, 0));           // (not original: water_geometry.h)
         water_bodies::forget(core::at(index_buffers_, 0));             // (not original: water_bodies.h)
         for (IndexBufferData*& ib : index_buffers_) {

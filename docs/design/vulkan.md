@@ -8948,3 +8948,64 @@ five times too bright.
   step), not a clamp; the normal's rule returns with it.
 - **Also still different**: a drawn back face keeps its vertex normal's own side while the rays turn it to the side
   seen; the reflections' shown-pixel normal has no trust rule.
+
+### Curves shaded by their curve (round RAMP1)
+
+A level mesh without vertex normals was shaded triangle by triangle - by the drawn shader (the derivative's face
+normal) and by every ray (`hit_corner_normals` false: the triangle's own) - so a quarter pipe of eight strips showed
+eight bands. THUG2's own levels carry normals in every mesh (Training 2,269 of 2,269, Boston 3,973 of 3,973) and are
+untouched; the meshes without are the ports' - 370,219 of 534,765 over the 316 level folders audited, 587 of the
+skate shop's 589. Now such a mesh gets the normals its shape describes, made once at load and read by everything.
+
+- **The rule** (`engine/gfx/shade_normals.h`; no level, mesh or material is named):
+  1. Faces that may be one surface across an edge: inside a mesh those its own smoothing rule joins (`smooth_tess.h
+     groups`: under the 50-degree crease, or a prism's ring - a six-sided rail); between two meshes an edge open in
+     both, their two faces the only ones on it, wound alike, under the crease. Positions are welded bit for bit over
+     the whole scene (a sector each where the scene has a hierarchy), so a curve runs on from one mesh, sector or
+     material into the next.
+  2. Faces turning by under 1 degree across such an edge are one *flat piece* (a floor, a deck, one strip of a pipe),
+     however it is cut into triangles.
+  3. An angle alone does not tell a curve from two flats that meet (the joined edges are spread evenly from 5 to 50
+     degrees at every size ratio). An edge is a curve's only if a *strip* lies on one side of it: a flat piece whose
+     neighbours turn the same way (both hollow or both humped) on two sides of it, leaning to opposite sides, and
+     which is the smaller piece at one of those edges. A floor to a pipe's first strip: curved, since the strip goes on
+     turning. Wall, bevel, wall: curved. A bank on its floor, a bank and its deck, a kicker, a roof's two sides: two
+     flats, hard - also where the same floor ends a quarter pipe elsewhere.
+  4. Strips joined across shared edges are one curve. A strip of width w turning by t stands w * t / 8 off the round
+     surface it is a facet of; a curve whose median gap is over `kMostGap` (units, about inches; `[debug]
+     rt_smooth_normals_gap`) is a shape of flat faces - an eight-sided tower, a faceted dome, a sky, coarse terrain -
+     and stays hard. Decided a curve, not an edge, so one ramp is shaded one way. Over the ports looked at, 91% of the
+     hollow curves facing up (pipes, bowls) are under 6, most between 0.5 and 3; walls and towers have the same
+     distribution, so the bound tells scale, not kind.
+  5. A group's normal is the sum of its faces' normals, each weighted by its flat piece's area shared among that
+     piece's triangles at the place. Measured on five shapes (tess_check; degrees a flat face's normal is moved / a
+     curve's is off the circle's): face weight 0.41 on the floor before a quarter pipe, 1.96 on a wall beside a bevel,
+     7.5 on a pipe of uneven strips; angle weight 2.81 / 22.5 / 3.75; arc weight (Max 1999) 5.22 / 43 / 0. The wide
+     flat stays flat and the narrow strip takes the bend.
+- **Where the normal lives**: a stream of its own, three floats a vertex, never the vertex format - a normal in the
+  format would turn on the fixed-function light and change the original renderer's picture. A vertex shared by two
+  surfaces (a box's corner, a kerb, a coping) is repeated at load once a further surface, after the file's own
+  vertices, and the strips written again; the copies are the same vertex in all but index, so a renderer that reads no
+  normals draws what it drew. After that a vertex has one normal. A mesh is first decided by itself (that is when its
+  vertices can be repeated), then the scene's pass joins what its neighbours add: it can only join more. A mesh that
+  would pass 65,535 vertices or indices is left as it was, shaded flat, and counted in the log (none in any level
+  audited). Vertices made later (tessellation, building relief) take the blend of their sources' normals, so with
+  `rt_tessellation` on or off the normals are the same rule's.
+- **Who reads it**: the Vulkan draw binds the stream at binding 3, at the normal's location (free in such a format),
+  and hands it on as the surface normal while the fixed-function normal stays zero (`kVertexNormalStream`); the rays'
+  geometry record names the stream's address (`kGeometryNormalStream`) and `hit_corner_normals` reads it - so primary
+  surfaces, direct and indirect light, reflections and `pt ref` shade the one normal. The trust rule and the
+  terminator's lift act on it as on a file's normals. Direct3D 9 reads none of it.
+- **Left out, by rule**: meshes with normals of their own (kept as the file has them, also where they split a curve:
+  194,706 of 1,064,655 curved edges over all folders); skinned and bone-scaled meshes and those with per-vertex
+  animation bytes (their positions are not the file's); billboards; water (its own surface); a mesh whose later-made
+  vertices have no source list. The lights draft's relit analysis keeps its own normals.
+- **The lift's bound** (`rt_brdf.h kMostLift`, 6 units): the smooth surface's height over a triangle, where a light ray
+  starts (round RR4), was unbounded - normals from a file describe more than 6 units on 5 - 11% of THUG2's own levels'
+  faces (Training 2,797 of 32,378, the largest 349 units; Barcelona 1,287), and a ray starting that far over a facet
+  passes whatever stands on it. It is now taken that far and no further, for every mesh.
+- **Numbers** (thug2_tess_check `--normals <level folders> [--gap <units>]`, the audit kept as the tool): at a bound
+  of 6, 2.27 M curved edges stepped before and none after except 1,748 beside meshes with their own normals; 1.44 M
+  edges under the crease are two flats meeting, 176,000 a faceted shape's. Vertices repeated: +23.7%. Normals 12 bytes
+  a vertex (Slam City Jam 1.0 MB). Both passes take about 0.25 s for Slam City Jam. `[debug] rt_smooth_normals=0`
+  loads and shades as before, for comparing.

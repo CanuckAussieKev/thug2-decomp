@@ -126,6 +126,9 @@ void vertex_declarations(std::string& out, const VertexKey& key)
     add(out, {"layout(location = ", num(kPositionLocation), ") in ", pre_transformed ? "vec4" : "vec3", " a_position;"});
     if ((key.fvf & kFvfNormal) != 0U) {
         add(out, {"layout(location = ", num(kNormalLocation), ") in vec3 a_normal;"});
+    } else if ((key.surface & kVertexNormalStream) != 0U) {
+        // (NOT ORIGINAL - round RAMP1) the mesh's shading normal from its own stream: the surface's alone
+        add(out, {"layout(location = ", num(kNormalLocation), ") in vec3 a_shade_normal;"});
     }
     if ((key.fvf & kFvfDiffuse) != 0U) {
         add(out, {"layout(location = ", num(kDiffuseLocation), ") in vec4 a_diffuse;"});
@@ -2765,7 +2768,11 @@ std::string vertex_shader_glsl(const VertexKey& key)
     vertex_normal(out, key);
     vertex_lighting(out, key);
     if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
-        add(out, {"    v_surface_normal = normal;\n    v_surface_eye = eye.xyz;"}); // (NOT ORIGINAL - rt_pbr)
+        // (NOT ORIGINAL - rt_pbr; round RAMP1: a mesh without normals hands on its stream's - into camera space as a
+        // vertex's own would be; the fixed-function light above keeps its zero normal)
+        const bool streamed = (key.surface & kVertexNormalStream) != 0U && (key.fvf & kFvfNormal) == 0U;
+        add(out, {"    v_surface_normal = ", streamed ? "mat3(u.normal_matrix) * a_shade_normal" : "normal",
+                  ";\n    v_surface_eye = eye.xyz;"});
     }
     if ((key.surface & kVertexCelStream) != 0U) { // (the store handed on)
         // (round L: the emission decoded and x the frame's pre-exposure - the one place the draws apply it)

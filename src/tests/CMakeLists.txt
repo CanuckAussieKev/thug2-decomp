@@ -132,10 +132,13 @@ endif()
 
 # NOT ORIGINAL - thug2_tess_check.exe: the smoothed curves' tessellation (engine/gfx/smooth_tess.h) on a faceted
 # cylinder, a rail and a quarter pipe against their analytic surfaces - no cracks, the cap, displacement; smoothing
-# (rt_tess_smooth: prisms rounded, hard edges kept); the water's grid (engine/gfx/water_tess.h) on flat quads; with
+# (rt_tess_smooth: prisms rounded, hard edges kept); the water's grid (engine/gfx/water_tess.h) on flat quads; the
+# shading normals of meshes without normals (engine/gfx/shade_normals.h; `--normals <folder>...`: their audit); with
 # `--level <folder>...` a level's own meshes measured against its collision, offline (src/tests/tess_check.cpp).
 if(TARGET thug2_base)
-    add_executable(thug2_tess_check tess_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/smooth_tess.cpp"
+    add_executable(thug2_tess_check tess_check.cpp tess_check_normals.cpp
+                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/smooth_tess.cpp"
+                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/shade_normals.cpp"
                                     "${PROJECT_SOURCE_DIR}/src/engine/gfx/water_tess.cpp"
                                     "${PROJECT_SOURCE_DIR}/src/engine/gfx/texture_mapping.cpp")
     target_link_libraries(thug2_tess_check PRIVATE thug2_base)

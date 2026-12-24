@@ -79,6 +79,7 @@ struct PreparedDraw {
     VkBuffer previous_buffer = VK_NULL_HANDLE;
     VkDeviceSize previous_offset = 0;
     VkBuffer stream = VK_NULL_HANDLE; // (the relit light store's / cel shading's stream at binding 2; none: not bound)
+    VkBuffer normals = VK_NULL_HANDLE; // (round RAMP1: the mesh's shading normals at binding 3; none: not bound)
     std::array<Image*, kPreparedImages> sampled{};
     uint64_t serial = 0; // the submission it was prepared in: its ring blocks and transitions hold only in that one
 };

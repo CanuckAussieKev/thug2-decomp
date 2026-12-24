@@ -63,6 +63,7 @@ struct CelSourceNamed {
     VkDeviceSize offset = 0;
     Buffer* stream = nullptr;
     Texture* emission = nullptr; // (round SUBPIX)
+    Buffer* normals = nullptr;   // (round RAMP1)
 };
 [[nodiscard]] CelSourceNamed cel_source_now();
 void cel_source_put(const CelSourceNamed& source);
@@ -70,6 +71,9 @@ void cel_source_put(const CelSourceNamed& source);
 // stream for this draw: the named source's when the draw's vertices are its buffer at its offset and the frame's world is
 // relit; null otherwise (render_pc names the source while cel shading or the snow is on).
 [[nodiscard]] Buffer* relit_stream_of(Backend& state, const DrawCall& call);
+// (round RAMP1) The shading normals named for this draw's vertices (Gpu::CelSource::normals - a mesh without normals in
+// its vertex format: render_pc/mesh_normals.h), relit or not; null: none.
+[[nodiscard]] Buffer* normal_stream_of(const DrawCall& call);
 // (round SUBPIX) The emission map named with that stream (Gpu::CelSource::emission - rt_emission_map.h); null: none.
 [[nodiscard]] Texture* relit_emission_of(Backend& state, const DrawCall& call);
 // (lighting round A) The relit light store a draw reads its colour from (rt_cel.h kCelColourWord - VertexKey::surface's

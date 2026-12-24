@@ -179,6 +179,7 @@ struct SourceState {
     VkDeviceSize offset = 0;
     Buffer* stream = nullptr;
     Texture* emission = nullptr; // (round SUBPIX) the store's emission map
+    Buffer* normals = nullptr;   // (round RAMP1) the mesh's shading normals (Gpu::CelSource::normals)
 };
 
 struct FrameView {
@@ -659,14 +660,21 @@ void set_cel_source_locked(Backend& state, const Gpu::CelSource& source)
 {
     Buffer* const vertices = source.vertices != nullptr ? object(source.vertices) : nullptr;
     Buffer* const stream = source.stream != nullptr ? object(source.stream) : nullptr;
-    const bool known = vertices != nullptr && stream != nullptr && state.buffers.contains(vertices) &&
-                       state.buffers.contains(stream);
+    // (round RAMP1: the store, the normals or both - each only when the Gpu knows the buffer)
+    Buffer* const normals = source.normals != nullptr ? object(source.normals) : nullptr;
+    const bool has_vertices = vertices != nullptr && state.buffers.contains(vertices);
+    const bool has_store = has_vertices && stream != nullptr && state.buffers.contains(stream);
+    const bool has_normals = has_vertices && normals != nullptr && state.buffers.contains(normals);
     Texture* const emission = source.emission != nullptr ? object(source.emission) : nullptr;
-    cel().source = known ? SourceState{.vertices = vertices,
-                                       .offset = source.offset,
-                                       .stream = stream,
-                                       .emission = emission != nullptr && state.textures.contains(emission) ? emission : nullptr}
-                         : SourceState{};
+    cel().source = has_store || has_normals
+                       ? SourceState{.vertices = vertices,
+                                     .offset = source.offset,
+                                     .stream = has_store ? stream : nullptr,
+                                     .emission = has_store && emission != nullptr && state.textures.contains(emission)
+                                                     ? emission
+                                                     : nullptr,
+                                     .normals = has_normals ? normals : nullptr}
+                       : SourceState{};
 }
 
 void cel_forget_texture_locked(const Texture* texture)
@@ -681,22 +689,45 @@ void cel_forget_buffer_locked(const Buffer* buffer)
 {
     surface_light_forget_buffer(buffer); // (round V: the draws kept for the view's shading forget it too)
     SourceState& source = cel().source;
-    if (buffer == nullptr || source.vertices == buffer || source.stream == buffer) {
+    if (buffer == nullptr || source.vertices == buffer || source.stream == buffer || source.normals == buffer) {
         source = {};
     }
 }
 
-bool cel_source_named() { return cel().source.vertices != nullptr || cel().source.stream != nullptr; }
+bool cel_source_named()
+{
+    return cel().source.vertices != nullptr || cel().source.stream != nullptr || cel().source.normals != nullptr;
+}
 
 CelSourceNamed cel_source_now()
 {
     const SourceState& source = cel().source;
-    return {.vertices = source.vertices, .offset = source.offset, .stream = source.stream, .emission = source.emission};
+    return {.vertices = source.vertices,
+            .offset = source.offset,
+            .stream = source.stream,
+            .emission = source.emission,
+            .normals = source.normals};
 }
 
 void cel_source_put(const CelSourceNamed& source)
 {
-    cel().source = {.vertices = source.vertices, .offset = source.offset, .stream = source.stream, .emission = source.emission};
+    cel().source = {.vertices = source.vertices,
+                    .offset = source.offset,
+                    .stream = source.stream,
+                    .emission = source.emission,
+                    .normals = source.normals};
+}
+
+Buffer* normal_stream_of(const DrawCall& call)
+{
+    const SourceState& source = cel().source;
+    if (source.vertices != nullptr && source.normals != nullptr && !source.vertices->versions.empty() &&
+        !source.normals->versions.empty() &&
+        core::at(source.vertices->versions, source.vertices->current).memory.buffer == call.vertex_buffer &&
+        source.offset == call.vertex_offset) {
+        return source.normals;
+    }
+    return nullptr;
 }
 
 Buffer* relit_stream_of(Backend& state, const DrawCall& call)

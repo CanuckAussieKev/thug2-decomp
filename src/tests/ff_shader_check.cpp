@@ -355,6 +355,13 @@ void add_surface_keys(ff_check::KeySets& sets)
                 ++added;
             }
             sets.pairs.push_back(key);
+            // (round RAMP1) a mesh without normals drawn with the normals made for it (the stream at binding 3 - modules
+            // only, as the cel stream's)
+            if ((key.vertex.fvf & render::vulkan::kFvfNormal) == 0U && (key.vertex.surface & ~render::vulkan::kVertexColourBits) != 0U) {
+                render::vulkan::VertexKey streamed = key.vertex;
+                streamed.surface = static_cast<uint8_t>(streamed.surface | render::vulkan::kVertexNormalStream);
+                sets.vertex.insert(streamed);
+            }
             // (round VCOLOUR) an object's draw whose vertex colour is its material's colour, where the key takes it
             ShaderKey own = key;
             own.fragment.surface = static_cast<uint8_t>(own.fragment.surface | render::vulkan::kSurfaceOwnColour);

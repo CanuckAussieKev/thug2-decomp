@@ -118,6 +118,8 @@ struct GeometryRecord {
     uint light_vertices;
     uint emission_slot;
     uvec2 water_address;
+    uvec2 normal_address;
+    uint normal_vertices;
 };
 // (round BIND) THUG2_GEOMETRY_ADDRESS (a uvec2 expression) and THUG2_GEOMETRY_COUNT: the table read by its device address
 // (a pass with no binding for it - the forward pass's draws), else its binding.
@@ -148,11 +150,12 @@ const uint GEOMETRY_NORMAL = 16u;
 const uint GEOMETRY_LIGHT = 32u;
 const uint GEOMETRY_OBJECT_LIGHT = 64u;
 const uint GEOMETRY_WATER = 128u;
+const uint GEOMETRY_NORMAL_STREAM = 4096u;
 GeometryRecord geometry_record(uint instance)
 {
     if (instance >= GEOMETRY_RECORD_COUNT) {
         return GeometryRecord(uvec2(0u), uvec2(0u), 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, uvec2(0u), uvec2(0u), 0u, 0u,
-                              0u, 0u, uvec2(0u));
+                              0u, 0u, uvec2(0u), uvec2(0u), 0u);
     }
     return geometry_records[instance];
 }
@@ -255,8 +258,28 @@ bool hit_corner_normals(uint instance, uint primitive, out vec3 normals[3])
     normals[1] = vec3(0.0);
     normals[2] = vec3(0.0);
     uvec3 corners;
-    if ((g.flags & GEOMETRY_NORMAL) == 0u || !geometry_triangle(g, primitive, corners)) {
+    if ((g.flags & (GEOMETRY_NORMAL | GEOMETRY_NORMAL_STREAM)) == 0u || !geometry_triangle(g, primitive, corners)) {
         return false;
+    }
+    // (round RAMP1) a mesh without normals in its vertices: the ones its geometry describes, from their own stream (a
+    // corner past it, or one in no group - a zero normal: the mesh has none there, the triangle's own is used)
+    if ((g.flags & GEOMETRY_NORMAL) == 0u) {
+        if (!all(lessThan(corners, uvec3(g.normal_vertices)))) {
+            return false;
+        }
+        for (uint k = 0u; k < 3u; ++k) {
+            uint at = corners[k] * 12u;
+            normals[k] = vec3(uintBitsToFloat(geometry_word(g.normal_address, at)),
+                              uintBitsToFloat(geometry_word(g.normal_address, at + 4u)),
+                              uintBitsToFloat(geometry_word(g.normal_address, at + 8u)));
+            if (dot(normals[k], normals[k]) < 0.25) {
+                normals[0] = vec3(0.0);
+                normals[1] = vec3(0.0);
+                normals[2] = vec3(0.0);
+                return false;
+            }
+        }
+        return true;
     }
     for (uint k = 0u; k < 3u; ++k) {
         uint corner = corners[k];
@@ -451,8 +474,8 @@ struct FrameScene {
 // (round PERSIST) The buffers a geometry row names by address - its vertices, indices and light stream (null: none) - and
 // the version of each it took (Buffer::current then): held again for each frame that reads the row.
 struct RowSources {
-    std::array<Buffer*, 3> buffers{};
-    std::array<std::size_t, 3> versions{};
+    std::array<Buffer*, 4> buffers{}; // (round RAMP1: and its normals' stream)
+    std::array<std::size_t, 4> versions{};
 };
 
 // The probe's compute pass (made on first use).
@@ -1797,6 +1820,19 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
         geometry.normal_offset + (3 * kFloatBytes) <= geometry.vertex_stride) {
         row.normal_offset = geometry.normal_offset;
         row.flags |= kGeometryNormal;
+    }
+    // (round RAMP1) a mesh without normals in its vertices: its stream of them (render_pc/mesh_normals.h)
+    if ((row.flags & kGeometryNormal) == 0U && geometry.normal_stream != nullptr) {
+        Buffer* const normals = live_buffer(state, object(geometry.normal_stream));
+        if (normals != nullptr) {
+            constexpr VkDeviceSize kNormalBytes = 3 * kFloatBytes;
+            BufferVersion& normal_version = current_version(normals);
+            hold(normal_version);
+            named(3, normals);
+            row.normal_address = address_words(address_of(made.device, normal_version.memory));
+            row.normal_vertices = static_cast<uint32_t>(normal_version.memory.bytes / kNormalBytes);
+            row.flags |= kGeometryNormalStream;
+        }
     }
     if (mesh->list_indices.buffer != VK_NULL_HANDLE) {
         row.index_address = address_words(address_of(made.device, mesh->list_indices));
@@ -4378,6 +4414,10 @@ void rt_scene_buffer_released_locked(Backend& state, const Buffer* buffer)
         }
     }
     for (auto& [id, mesh] : made.meshes) {
+        // (round RAMP1) its normals' stream gone: the mesh stays, shaded by its triangles
+        if (mesh.geometry.normal_stream != nullptr && object(mesh.geometry.normal_stream) == buffer) {
+            mesh.geometry.normal_stream = nullptr;
+        }
         if (object(mesh.geometry.vertices) != buffer && object(mesh.geometry.indices) != buffer) {
             continue;
         }

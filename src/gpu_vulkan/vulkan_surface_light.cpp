@@ -2625,7 +2625,7 @@ Image* surface_light_guides(Backend& state)
 void surface_light_forget_buffer(const void* buffer)
 {
     for (KeptDraw& kept : light_state().kept) {
-        if (buffer == nullptr || kept.cel.vertices == buffer || kept.cel.stream == buffer) {
+        if (buffer == nullptr || kept.cel.vertices == buffer || kept.cel.stream == buffer || kept.cel.normals == buffer) {
             kept.cel = {};
         }
         if (buffer == nullptr || kept.motion.previous == buffer) {

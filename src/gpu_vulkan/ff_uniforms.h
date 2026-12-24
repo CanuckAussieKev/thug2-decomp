@@ -113,6 +113,9 @@ constexpr uint32_t kCelEmitLocation = kCelFlagsLocation + 1;
 // (round WORLDPAINT3) its paint (kStorePaintWord: engine/gfx/rt_world_paint.h paint_word - D3DCOLOR) - with kVertexCelStream
 constexpr uint32_t kWorldPaintLocation = kCelEmitLocation + 1;
 constexpr uint32_t kCelStreamBinding = 2;
+// (round RAMP1) the shading normals of a mesh without normals (three floats a vertex, at kNormalLocation - free on such
+// a mesh) - read with VertexKey::surface's kVertexNormalStream
+constexpr uint32_t kNormalStreamBinding = 3;
 
 // Binding 0, the vertex shader's.
 struct VertexUniforms {

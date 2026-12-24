@@ -697,13 +697,19 @@ public:
     // Direct3D 9 ignores it.
     // (round SUBPIX) `emission`: the texture the store's emission is drawn through - the mesh's emission map
     // (rt_emission_map.h), sampled where its first stage's texture is; null: the draws emit nothing.
+    // (round RAMP1) `normals`: the mesh's shading normals where its vertices have none - three floats a vertex, vertex
+    // for vertex (render_pc/mesh_normals.h); null: none. Named whether or not the level is relit.
     struct CelSource {
         GpuVertexBuffer* vertices = nullptr;
         uint32_t offset = 0;
         GpuVertexBuffer* stream = nullptr;
         GpuTexture* emission = nullptr;
+        GpuVertexBuffer* normals = nullptr;
     };
     virtual void set_cel_source(const CelSource& source) { (void)source; }
+    // (round RAMP1) Whether the backend reads CelSource::normals / rt::Geometry::normal_stream (render_pc makes the
+    // streams only then). Direct3D 9: no - it draws the meshes as the original did.
+    [[nodiscard]] virtual bool takes_normal_streams() const { return false; }
     // NOT ORIGINAL - (round LS) how many pipelines the backend has made so far: a frame that made none drew only from
     // what was ready (render_pc/load_cover.h - the loading screen kept until then). Direct3D 9 makes none: always 0.
     [[nodiscard]] virtual uint64_t pipelines_made() const { return 0; }

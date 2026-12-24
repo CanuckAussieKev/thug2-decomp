@@ -181,6 +181,12 @@ constexpr uint8_t kVertexRelitColour = 0x10;
 // light_from_inputs) on a store draw lit per pixel, a filter (a draw multiplying what is under it) and rt_water's water
 // reading the front layer.
 constexpr uint8_t kVertexNeutralColour = 0x20;
+// (NOT ORIGINAL - round RAMP1, render_pc/mesh_normals.h) a mesh without normals in its vertices lit per pixel: the
+// normals its geometry describes, read at kNormalLocation from a stream of their own (binding kNormalStreamBinding) and
+// handed to the fragment half as the surface's normal - never the fixed-function light's (that mesh has none: lit by
+// ambient and emissive alone, as the original). Set by the draw's preparation only on a key that hands the surface's
+// inputs on and whose vertex format has no normal.
+constexpr uint8_t kVertexNormalStream = 0x40;
 // The bits that hand nothing on to the fragment half (the vertex colour's own source).
 constexpr uint8_t kVertexColourBits = kVertexRelitColour | kVertexNeutralColour;
 // (NOT ORIGINAL - round V, per-surface lighting: gpu_vulkan/vulkan_surface_light.h; docs/design/vulkan.md "Round V")

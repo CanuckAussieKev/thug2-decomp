@@ -232,8 +232,13 @@ inline constexpr float kNormalDroppedCosine = 0.087F; // cos 85 degrees
 // triangle's plane but in front of the smooth normal was cut triangle by triangle - hard dark triangles across a
 // character's clothes wherever a lamp stood low behind them (the same cut the first sun shadows had: "No faceted shading
 // on characters").
-[[nodiscard]] inline float smooth_lift(const Vec3& p, const Vec3& face, const std::array<Vec3, 3>& corners,
-                                       const std::array<Vec3, 3>& normals, const std::array<float, 3>& weights)
+// (round RAMP1) The lift's bound: how far over its triangle a light ray may start, in units (about inches) - what
+// stands nearer the triangle than this may lose its contact shadow there, so the bound is small; normals that describe
+// more than it - a coarse dome's from its file, a wide strip's of a curve - are taken that far and no further.
+inline constexpr float kMostLift = 6.0F;
+// (the height the normals describe, without the bound: what the audits measure)
+[[nodiscard]] inline float smooth_height(const Vec3& p, const Vec3& face, const std::array<Vec3, 3>& corners,
+                                         const std::array<Vec3, 3>& normals, const std::array<float, 3>& weights)
 {
     float lift = 0.0F;
     for (std::size_t k = 0; k < 3; ++k) {
@@ -245,6 +250,11 @@ inline constexpr float kNormalDroppedCosine = 0.087F; // cos 85 degrees
         lift += core::at(weights, k) * below * dot(n, face);
     }
     return std::max(lift, 0.0F);
+}
+[[nodiscard]] inline float smooth_lift(const Vec3& p, const Vec3& face, const std::array<Vec3, 3>& corners,
+                                       const std::array<Vec3, 3>& normals, const std::array<float, 3>& weights)
+{
+    return std::min(smooth_height(p, face, corners, normals, weights), kMostLift);
 }
 // Where a light ray from a surface starts: `start` (the point, clear of its triangle) for a direction above the
 // triangle's plane - nothing changes for those rays -, lifted to the smooth surface for one below it.
@@ -352,6 +362,7 @@ inline constexpr float kNormalDroppedCosine = 0.087F; // cos 85 degrees
 // table's declaration.
 inline constexpr const char* kBrdfGlsl = R"(const float BRDF_PI = 3.14159265358979;
 const float BRDF_LEAST_ROUGHNESS = 0.045;
+const float BRDF_MOST_LIFT = 6.0; // (kMostLift)
 const float BRDF_HAIR_INDEX = 1.55;
 const float BRDF_HAIR_TILT = -0.1309;
 struct BrdfMaterial {
@@ -465,8 +476,8 @@ float brdf_smooth_corner(vec3 p, vec3 face, vec3 corner, vec3 corner_n, float we
 }
 float brdf_smooth_lift(vec3 p, vec3 face, vec3 a, vec3 b, vec3 c, vec3 w, vec3 na, vec3 nb, vec3 nc)
 {
-    return max(brdf_smooth_corner(p, face, a, na, w.x) + brdf_smooth_corner(p, face, b, nb, w.y) +
-               brdf_smooth_corner(p, face, c, nc, w.z), 0.0);
+    return clamp(brdf_smooth_corner(p, face, a, na, w.x) + brdf_smooth_corner(p, face, b, nb, w.y) +
+                 brdf_smooth_corner(p, face, c, nc, w.z), 0.0, BRDF_MOST_LIFT);
 }
 // (ray_start above) where a light ray from a surface starts - toward a direction kept (a distant light's, a lobe's
 // sample), and toward a point `reach` along `dir` from `start` (a lamp's, a surface's: the lifted ray ends at the same

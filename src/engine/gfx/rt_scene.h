@@ -59,6 +59,10 @@ struct Geometry {
     // an object's pixel around it, not around the depth's flat, per-triangle normal.
     uint32_t normal_offset = 0;
     uint32_t normal_format = 0; // kAttributeNone or kNormalFloat3
+    // (round RAMP1) A mesh without normals in its vertices: the normals its geometry describes, a buffer of their own -
+    // three floats a vertex, vertex for vertex from the mesh's first (render_pc/mesh_normals.h; engine/gfx/
+    // shade_normals.h). Read where normal_format is kAttributeNone; null: none - the mesh is shaded by its triangles.
+    GpuVertexBuffer* normal_stream = nullptr;
     // (round PG - with `dynamic`) its triangles are another set each time it changes (the frame's particles): every
     // change is a build (made for a fast build), never a refit - a refit keeps the tree of triangles that have gone
     bool rebuilt = false;

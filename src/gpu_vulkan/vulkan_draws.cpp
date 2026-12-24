@@ -815,6 +815,16 @@ VkBuffer cel_stream_of(Backend& state, uint8_t vertex_surface, Buffer* stream)
     }
     return cel_stream_buffer(state, stream);
 }
+// (round RAMP1) A mesh's shading normals at binding 3 (render_pc/mesh_normals.h), vertex for vertex from their start.
+void bind_normal_stream(VkCommandBuffer commands, VkBuffer normals)
+{
+    if (normals == VK_NULL_HANDLE) {
+        return;
+    }
+    const VkDeviceSize offset = 0;
+    const VkDeviceSize stride = 3 * sizeof(float);
+    vkCmdBindVertexBuffers2(commands, kNormalStreamBinding, 1, &normals, &offset, nullptr, &stride);
+}
 void bind_cel_stream(VkCommandBuffer commands, VkBuffer stream_buffer)
 {
     if (stream_buffer == VK_NULL_HANDLE) {
@@ -1441,6 +1451,7 @@ constexpr uint8_t kTranslatedMotion = 1;      // the upscaler's motion wanted fo
 constexpr uint8_t kTranslatedRetro = 2;       // the retro art style's geometry
 constexpr uint8_t kTranslatedFogReplaced = 4; // the level's fog left to the volumetric fog
 constexpr uint8_t kTranslatedRelit = 8;       // the draw's vertices have a relit light store (relit_stream_of)
+constexpr uint8_t kTranslatedNormals = 16;    // (round RAMP1) ... have shading normals of their own (normal_stream_of)
 
 struct TranslationKeyHash {
     std::size_t operator()(const TranslationKey& key) const
@@ -1507,7 +1518,8 @@ bool translation_key(Backend& state, const GpuStateBlock& block, const DrawCall&
     *relit = relit_stream_of(state, call);
     key->flags = static_cast<uint8_t>((motion ? kTranslatedMotion : 0U) | (retro_geometry() ? kTranslatedRetro : 0U) |
                                       (rt_fog_replaces_level_fog() ? kTranslatedFogReplaced : 0U) |
-                                      (*relit != nullptr ? kTranslatedRelit : 0U));
+                                      (*relit != nullptr ? kTranslatedRelit : 0U) |
+                                      (normal_stream_of(call) != nullptr ? kTranslatedNormals : 0U));
     return true;
 }
 
@@ -1569,6 +1581,12 @@ Prepared finish_prepared(Backend& state, const GpuStateBlock& block, const DrawC
     }
     // (the light store: its flags and emission)
     out->stream = cel_stream_of(state, shaders.vertex.surface, stream_source);
+    // (round RAMP1: the mesh's shading normals, where the key reads them)
+    Buffer* const normals = (shaders.vertex.surface & kVertexNormalStream) != 0U ? normal_stream_of(call) : nullptr;
+    out->normals = normals != nullptr ? cel_stream_buffer(state, normals) : VK_NULL_HANDLE;
+    if ((shaders.vertex.surface & kVertexNormalStream) != 0U && normals == nullptr) {
+        return Prepared::kNone; // (its pipeline reads a stream that is gone: nothing sensible to draw)
+    }
     count_cel_draw(shaders.fragment.surface, out->hull != VK_NULL_HANDLE);
     const uint64_t serial = state.frames.serial();
     for (std::size_t stage = 0; stage < kStageCount; ++stage) {
@@ -1664,6 +1682,12 @@ Prepared prepare_translated(Backend& state, const GpuStateBlock& block, const Dr
     out->light = {};
     if (light_role == SurfaceDrawRole::kShaded) {
         surface_light_finish(state, block, &shaders, &out->light);
+    }
+    // NOT ORIGINAL - round RAMP1: a mesh without normals lit per pixel reads the normals its geometry describes
+    // (render_pc/mesh_normals.h) - the key's last change, on a key that hands the surface's inputs on
+    if ((shaders.vertex.surface & ~kVertexColourBits) != 0U && (shaders.vertex.fvf & kFvfNormal) == 0U &&
+        !fvf_pre_transformed(shaders.vertex.fvf) && !shaders.vertex.points && normal_stream_of(call) != nullptr) {
+        shaders.vertex.surface = static_cast<uint8_t>(shaders.vertex.surface | kVertexNormalStream);
     }
     std::string why;
     if (!supported(shaders, &why)) {
@@ -1805,7 +1829,7 @@ bool same_prepared(const PreparedDraw& a, const PreparedDraw& b)
                 da.depth_bias == db.depth_bias && da.blend_constants == db.blend_constants &&
                 same_buffer(a.vertex_block, b.vertex_block) && same_buffer(a.fragment_block, b.fragment_block) &&
                 a.motion == b.motion && a.previous_buffer == b.previous_buffer && a.previous_offset == b.previous_offset &&
-                a.stream == b.stream && a.sampled == b.sampled && a.light.on == b.light.on && a.light.set == b.light.set &&
+                a.stream == b.stream && a.normals == b.normals && a.sampled == b.sampled && a.light.on == b.light.on && a.light.set == b.light.set &&
                 a.water.on == b.water.on && a.paint.on == b.paint.on && a.wet.on == b.wet.on;
     for (std::size_t stage = 0; stage < kStageCount; ++stage) {
         same = same && same_image_info(core::at(a.images, stage), core::at(b.images, stage));
@@ -1968,6 +1992,7 @@ void emit_commands(const Backend& state, BoundState& bound, VkCommandBuffer comm
         }
     }
     bind_cel_stream(commands, draw.stream);
+    bind_normal_stream(commands, draw.normals);
     issue_draw(bound, commands, call);
     if (draw.hull != VK_NULL_HANDLE && how.pipeline == VK_NULL_HANDLE) {
         draw_cel_hull(bound, commands, draw.hull, call); // (added by cel shading)

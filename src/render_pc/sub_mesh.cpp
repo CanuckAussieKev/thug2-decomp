@@ -2,6 +2,7 @@
 // double precision where it keeps them in registers).
 
 #include "render_pc/sub_mesh.h"
+#include "render_pc/mesh_normals.h"
 #include "render_pc/mesh_smoothing.h"
 #include "render_pc/water_bodies.h"
 #include "render_pc/water_geometry.h"
@@ -291,6 +292,8 @@ MeshRef* MeshRef::replicate(bool share)
         }
         // (not original: a smoothed mesh's original strip kept for its copy too, mesh_smoothing.h)
         mesh_smoothing::copy_original(core::at(index_buffers_, 0), core::at(copy->index_buffers_, 0));
+        // (not original - round RAMP1: its shading normals, mesh_normals.h)
+        mesh_normals::copy(core::at(index_buffers_, 0), core::at(copy->index_buffers_, 0));
         water_geometry::copy(core::at(index_buffers_, 0), core::at(copy->index_buffers_, 0)); // (not original: the water's grid)
         water_bodies::copy(core::at(index_buffers_, 0), core::at(copy->index_buffers_, 0));   // (not original: its body)
         copy->unknowna4_ = unknowna4_;

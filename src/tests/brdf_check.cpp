@@ -580,10 +580,15 @@ void check_smooth_surface()
     expect(back.wedge > 100 && back.wedge_lifted == 0 && back.above_stopped == 0,
            "the same sheet's rounded side: the wedge's rays pass over the next strip (" + percent(back.wedge_plain, back.wedge) + " stopped from the triangle's point, " +
                percent(back.wedge_lifted, back.wedge) + " from the smooth surface)");
+    // (round RAMP1) normals that describe more than the lift's bound: a ray starts kMostLift over the face and no
+    // further - what stands on the face keeps its shadow, and part of the wedge's rays meet the box again (its
+    // terminator is darker than its normals ask: the price, on a shape too coarse for its normals)
     const ProbeResult box = probe(probe_box(50.0F), 1.0F, true);
-    expect(box.wedge > 1000 && box.wedge_lifted * 100 <= box.wedge && box.above_stopped == 0 && box.above_moved == 0,
-           "a box 100 wide with averaged corner normals: its normals describe a dome " + std::to_string(box.most_lift) + " over a face's middle - " +
-               percent(box.wedge_lifted, box.wedge) + " of the wedge's rays stopped from it (the height alone, not Hanika's point), none above the face touched");
+    expect(box.wedge > 1000 && box.most_lift == brdf::kMostLift && box.wedge_lifted * 2 < box.wedge_plain && box.above_stopped == 0 &&
+               box.above_moved == 0,
+           "a box 100 wide with averaged corner normals: its normals describe a dome, taken " + std::to_string(box.most_lift) +
+               " over a face and no further - " + percent(box.wedge_lifted, box.wedge) + " of the wedge's rays stopped from there (" +
+               percent(box.wedge_plain, box.wedge) + " from the triangle's point), none above the face touched");
 }
 
 } // namespace
