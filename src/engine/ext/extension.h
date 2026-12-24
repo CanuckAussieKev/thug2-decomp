@@ -67,6 +67,11 @@ struct LoopPace {
     // weather, the sun's scripts, the time of day's clock) and the game's random sequences are left as they were - the
     // simulation's state untouched while the frames are drawn.
     bool render_only = false;
+    // (added by round TWIN8 - an input, set by the main loop before it asks) this loop's simulation is held whatever
+    // the extensions answer: the level's first frames under the loading screen (engine/gfx/level_cover.h
+    // holds_simulation). An extension that counts the simulation's steps (the twin session's passes) counts no step
+    // here - the same steps run after the cover, in the same order.
+    bool covered = false;
 };
 
 // A section of the screenshot key's sidecar that an extension adds (title, then key / value lines).
@@ -251,8 +256,9 @@ void end_views();
 void draw_over_frame();
 void before_present(bool rendering);
 bool keeps_every_frame();
-// The first extension's pace for this loop (none: the game's own - every field false).
-LoopPace loop_pace();
+// The first extension's pace for this loop (none: the game's own - every field false but `covered`, the loop's own
+// input: whether the level cover holds its simulation).
+LoopPace loop_pace(bool covered);
 void held_frame();
 // False when any extension leaves the 2D out (or hides the overlays).
 bool draws_2d();

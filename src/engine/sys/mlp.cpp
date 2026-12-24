@@ -470,18 +470,19 @@ void Hub::get_main_loop()
             SystemParametersInfoA(SPI_SETSCREENSAVETIMEOUT, screen_saver_timeout, nullptr, 0);
             frames_since_screen_saver = 0;
         }
+        // Not original - the level's first frames under the loading screen (engine/gfx/level_cover.h): the simulation
+        // held until the level is shown - the loop held as the demo viewer's pause holds it (no clock, no input read for
+        // the game, no task), its frame drawn as a render-only frame. Original behaviour: the level's first frames step
+        // and are shown as they come. (round TWIN8: asked before the extensions' pace, which is told - a loop the cover
+        // holds is no simulation step for an extension that counts them: the twin session's)
+        const bool covered = render::level_cover::holds_simulation();
         // Not original - the extensions' pace for this loop (engine/ext/extension.h LoopPace; the demo viewer: paused,
         // slow motion, seeking). Original behaviour: every loop a logic frame at the frame's time, drawn unless late.
-        ext::LoopPace pace = ext::loop_pace();
+        ext::LoopPace pace = ext::loop_pace(covered);
         // Not original - (round FASTBOOT2) while the start-up's animation is over the window nobody sees the game's
         // frames: its scripts' waits of so many frames, until the first menu, run as fast as the frames do (12 frames
         // of nothing but the wait). Original behaviour: 60 a second from the first.
         pace.flat_out = pace.flat_out || boot_splash::hides_messages();
-        // Not original - the level's first frames under the loading screen (engine/gfx/level_cover.h): the simulation
-        // held until the level is shown - the loop held as the demo viewer's pause holds it (no clock, no input read for
-        // the game, no task), its frame drawn as a render-only frame. Original behaviour: the level's first frames step
-        // and are shown as they come.
-        const bool covered = render::level_cover::holds_simulation();
         // (round CUTCOVER) the streams the simulation started - a cutscene's music, kept in step with its clock - wait
         // with it (audio/stream.h hold_streams)
         if (static bool streams_held = false; covered != streams_held) {
