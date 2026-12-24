@@ -599,7 +599,7 @@ uint32_t scene_now() { return scenery::world_scene_key(scenery::main_scene()); }
 
 std::string trails_path(uint32_t scene)
 {
-    return game_folder_path("thug2-decomp-layouts") + "\\" + get_file_name(scene);
+    return game_folder_path("thug2-decomp-layouts") + "\\" + get_file_name(layout::file_key(scene)); // (its copy's)
 }
 
 bool ingest_file(uint32_t scene, bool quiet)
@@ -615,7 +615,7 @@ bool ingest_file(uint32_t scene, bool quiet)
     }
     levels()[scene] = std::move(read);
     if (!quiet) {
-        hud::get_message("Trails read from " + get_file_name(scene));
+        hud::get_message("Trails read from " + get_file_name(layout::file_key(scene)));
     }
     get_log("level editor: trails read: %u runs, %u gaps landed (%s)",
             static_cast<unsigned>(levels()[scene].runs().size()), static_cast<unsigned>(levels()[scene].landed().size()),
@@ -1026,7 +1026,7 @@ void tick(bool dragging)
     case Ask::kStoreAway: {
         const bool ok = (level_editor_playtest_state().editor_scene_ != 0U) &&
                         save_file(level_editor_playtest_state().editor_scene_);
-        hud::get_message(ok ? "Trails saved: " + get_file_name(level_editor_playtest_state().editor_scene_)
+        hud::get_message(ok ? "Trails saved: " + get_file_name(layout::file_key(level_editor_playtest_state().editor_scene_))
                             : std::string("Trails couldn't be saved"));
         get_log("level editor: trails %s %s", ok ? "saved to" : "not saved to", trails_path(level_editor_playtest_state().editor_scene_).c_str());
         break;

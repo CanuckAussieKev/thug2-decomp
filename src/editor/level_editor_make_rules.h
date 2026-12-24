@@ -1,0 +1,156 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "editor/level_editor.h"
+
+// NOT ORIGINAL - the level editor's rules for making and sharing levels and for placing (ours, round EDMAKE; see
+// level_editor_levels.h and level_editor.h) that need no game, kept apart so the editor's check program
+// (src/editor/check/make_checks.cpp) proves them:
+//   - edited copies: a level may have several (Save As, Duplicate, New Level); each is a key - the level's own scene
+//     checksum for its first copy (the files every earlier build wrote), a fresh one for the rest - and every file of
+//     a copy is named by its key;
+//   - the share file: one file that carries a whole edited copy (its layout and every file beside it) to another
+//     player - parts by kind, so a new kind needs no change of the format;
+//   - array and radial duplicates: where each copy goes and how it is turned;
+//   - mirroring: a scale that turns the piece inside out, and the strip that draws it the right way round;
+//   - edge and face snapping, the grid's height, the held piece's turn and raise;
+//   - the play options.
+namespace frontend::level_editor::make_rules {
+
+// --- edited copies -------------------------------------------------------------------------------------------------
+
+// A copy's key as its files spell it: 8 hex digits, upper case.
+std::string key_text(uint32_t key);
+// The key of a new copy of the level with scene `scene`: the first of a run of candidates (an FNV-1a hash of
+// "<scene's 8 hex digits> copy <n>", n from 2) that is neither 0, nor the scene itself, nor `taken` (a file of that
+// key there, or another level's scene). 0 when the first 9999 are all taken.
+uint32_t fresh_copy_key(uint32_t scene, const std::function<bool(uint32_t)>& taken);
+// Whether the rest of a file name after "<key>." is the layout's own (the layout, its backup, the autosaves, a file
+// kept aside as unreadable, a write under way) - every other file named "<key>.<rest>" is the copy's too (cameras,
+// trails, the view, snapshots, the card picture, and whatever a later build keeps beside the layout) and goes with it
+// when the copy is copied or shared.
+bool layout_own_rest(const std::string& rest);
+// A file of copy `from` renamed for copy `to` ("<FROM>.cameras.txt" -> "<TO>.cameras.txt"); none when the file isn't
+// one of `from`'s or is the layout's own (layout_own_rest).
+std::optional<std::string> sidecar_for(const std::string& file_name, uint32_t from, uint32_t to);
+// A name typed for a level: spaces at the ends taken off, runs of spaces made one, control characters dropped, at
+// most kNameMost characters (cut at a whole UTF-8 letter). Empty: no name.
+constexpr std::size_t kNameMost = 40;
+std::string tidy_name(const std::string& typed);
+// A name not among `taken` (letter case aside): `name`, else "<name> 2", "<name> 3"... (kept within kNameMost).
+std::string free_name(const std::string& name, const std::vector<std::string>& taken);
+
+// --- the share file ------------------------------------------------------------------------------------------------
+//
+// Text, a line each:
+//   thug2-decomp shared level 1              the format and its version (a later version: refused, said)
+//   base <load script> <scene>               the level it is a copy of: its load script's name and its scene (8 hex)
+//   name <text>                              the copy's name, to the end of the line
+//   part <kind> [<name>]                     a part: its kind (one word) and, for some kinds, a name - its lines
+//   | <line>                                 follow, each after "| " (any text: no line of a part ends it early)
+//   end                                      the part's end
+// '#' lines and blank lines between parts are skipped. Kinds this build writes: `layout` (the layout's text), `file
+// <rest>` (a file of the copy, "<key>.<rest>" - cameras, trails, view, snapshots, the card's picture as base64),
+// `prefab <id>` (a prefab made in that level), `pack <id> <level> <piece>` (a prop pack it uses: the receiver's content
+// tools cut it from its own game - never shipped). A kind this build doesn't know is kept as read and reported
+// (a newer editor's): nothing of the format changes for it.
+constexpr const char* kShareHeader = "thug2-decomp shared level";
+constexpr int kShareVersion = 1;
+constexpr const char* kShareExtension = ".thug2level";
+struct SharePart {
+    std::string kind;
+    std::string name; // (the rest of the part line after the kind; "" none)
+    std::vector<std::string> lines;
+};
+struct Share {
+    int version = kShareVersion;
+    std::string base_load; // "Load_BO"
+    uint32_t base_scene = 0;
+    std::string name;
+    std::vector<SharePart> parts;
+};
+std::string share_text(const Share& share);
+// False: not a share file, or a part not ended, or a later version (`line`: the line at fault, 0 none; `why` says).
+bool read_share(const std::string& text, Share* share, int* line, std::string* why);
+// A file name for a level's name: its letters and digits (others '_'), at most 40, ".thug2level" after; "level" when
+// nothing is left.
+std::string share_file_name(const std::string& name);
+// Bytes as base64 (RFC 4648, no line breaks) and back (false: not base64).
+std::string to_base64(std::span<const uint8_t> bytes);
+bool from_base64(const std::string& text, std::vector<uint8_t>* bytes);
+// A pack's id as the content tools name it ("pp_<level>_<piece>", level_editor_props.h) from its level and piece.
+std::string pack_id(const std::string& level, const std::string& piece);
+
+// --- array and radial duplicates ----------------------------------------------------------------------------------
+
+// Where copy i (1..count) goes from the source at `pos` (turned `turn` radians about up from the source, positive +z
+// towards +x as turn_about_up): an array - `offset` again each copy; a radial - round the vertical line through
+// `centre`, `total_degrees` shared out (a whole turn: count + 1 places round it, the source one of them; less: count
+// steps from the source to the end).
+struct CopyPlace {
+    V3 pos{};
+    float turn = 0.0F;
+};
+constexpr int kMostCopies = 64;
+std::vector<CopyPlace> array_places(V3 pos, V3 offset, int count);
+std::vector<CopyPlace> radial_places(V3 pos, V3 centre, int count, float total_degrees);
+// The repeat step that puts a copy of a source at `pos` at `place` (the duplicate's repeat_target turns its offset by
+// the turn: the offset is given unturned).
+V3 unturned_offset(V3 pos, const CopyPlace& place);
+
+// --- mirroring ---------------------------------------------------------------------------------------------------
+
+// A scale turns a piece inside out when an odd number of its axes are negative: its faces then wind the other way.
+bool turns_inside_out(V3 scale);
+// A scale mirrored along one of the piece's axes (0 x, 1 y, 2 z): that axis's sign turned over.
+V3 mirrored(V3 scale, int axis);
+// A triangle strip drawn the other way round: its first index once more at its front (a degenerate triangle - every
+// triangle after it then winds the other way). An empty strip stays empty.
+std::vector<uint16_t> flipped_strip(std::span<const uint16_t> strip);
+// A collision face's corners in the other order (its normal then points the other way): corners 1 and 2 swapped.
+void flip_face_corners(std::span<uint32_t, 3> corners);
+
+// --- placing and snapping ---------------------------------------------------------------------------------------
+
+// The nearest point to `point` on the segment a - b, and on a triangle's three edges.
+V3 nearest_on_segment(V3 a, V3 b, V3 point);
+V3 nearest_on_edges(std::span<const V3, 3> triangle, V3 point);
+// Face snapping: the selection (at `pos`, its box's corners `corners`) moved so that its box's face toward a surface
+// (the plane through `point` with unit `normal`) lies on it, over the point: the selection's place on the line through
+// the point along the normal, as far out as its corners reach behind its place.
+V3 flush_on_face(V3 pos, std::span<const V3> corners, V3 point, V3 normal);
+// A height on the grid that starts at `base` (the grid's height) with steps of `grid` (0: `y` as it is).
+float snap_height(float y, float base, float grid);
+// Where a ray meets the grid's plane at height `y` (false: parallel, or behind the start).
+bool on_grid_plane(Ray ray, float y, V3* point);
+// The held piece (the Content Browser's drag - park-editor placing): its quarter turns (R) and its raise (the wheel,
+// a grid step a notch; never below the surface it is held over).
+struct Held {
+    int quarters = 0;
+    float raise = 0.0F;
+};
+void turn_held(Held* held, int quarters);
+void raise_held(Held* held, float notches, float grid);
+// The held piece's spot: the point under the cursor on the grid (x / z on the grid's lines when snapping), raised.
+V3 held_spot(V3 point, const Held& held, float grid, bool snapped);
+
+// --- play options ---------------------------------------------------------------------------------------------------
+
+// How Play plays: players (1 or 2 - split screen), the skater (a profile's name, "" the one in use), the stats (-1 as
+// the skater has them, else every stat at 0..10). Kept in the ini's [editor] as play_players= play_skater=
+// play_stats=.
+struct PlayOptions {
+    int players = 1;
+    std::string skater;
+    int stats = -1;
+};
+constexpr int kMostStat = 10;
+PlayOptions confined(const PlayOptions& options);
+
+} // namespace frontend::level_editor::make_rules

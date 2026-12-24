@@ -102,6 +102,7 @@ Cameras
 Can only link chains of the same kind	
 Can't join: not two free rail ends	
 Can't link: no free end	
+Can't read the file	
 Cancel	
 Cancelled	
 Chains	
@@ -186,6 +187,7 @@ Delete
 Delete added items; hide original ones	
 Delete unsaved changes from a previous session	
 Deleted	
+Deleted (kept in thug2-decomp-layouts\\deleted)	
 Deleted points can be restored with Undo	
 Deselect	
 Deselect  (Esc)	
@@ -220,6 +222,8 @@ Equal gaps
 Errors and warnings	
 Essential Keys	
 Exit	
+Export	
+Export This Level	
 Export to Retail Install...	
 Extend from End	
 Face %u of %s	
@@ -324,6 +328,7 @@ Isolate Selection  (I)
 Isolate off: all shown	
 It calls: %s	
 It has no next point	
+Its level isn't installed	
 Join Rails	
 Join Rails: no rail end within 64 of this rail's ends	
 Join Rails: select a rail point	
@@ -352,6 +357,7 @@ Ledge started (Enter: finish)
 Left View	
 Level Properties	
 Level editor is not available online	
+Level name	
 Level trigger %s: %s%s	
 Levels are imported into %s	
 Limit: 8192 faces	
@@ -429,11 +435,14 @@ No problems
 No rail to make	
 No rails	
 No recent levels	
+No room for another copy of this level	
 No runs recorded	
 No shared editable fields	
+No shared levels yet - put .thug2level files in thug2-decomp-shared	
 No skater or ped shadow drawn on this piece (this game only)	
 No snapshots	
 No such goal	
+No such level	
 No surface under cursor	
 No surface under the cursor	
 No trails file for this level	
@@ -454,6 +463,7 @@ Not in this install
 Not in this version	
 Not part of a trick cluster	
 Not played: %s	
+Not saved: not in a level	
 Not shown: camera pass-through, not taggable	
 Nothing matches	
 Nothing selected	
@@ -488,8 +498,10 @@ Only rails have speed-ups
 Only rails join	
 Only the last operation can be adjusted	
 Open	
+Open Imported Level	
 Open Level...	
 Open a level to edit	
+Open an edited level to export it	
 Original	
 Original ledges keep their hang side	
 Original rails keep their trick object setting	
@@ -570,6 +582,7 @@ Remove every exported level from %s?
 Remove from selection	
 Remove selection from set	
 Rename	
+Rename Level...	
 Rename...	
 Repeat Duplicate	
 Replace Selection	
@@ -612,10 +625,12 @@ Run the world with the skater frozen; press again to stop
 Runs %s on enter%s	
 Same Family (All)	
 Save	
+Save As...	
 Save Snapshot	
 Save and restore named versions of the layout	
 Save the changes to %s?	
 Save the edited level	
+Save the level first	
 Saved in thug2-decomp.ini [editor]	
 Saved with the layout	
 Scale Down	
@@ -665,6 +680,9 @@ Set
 Set Cluster	
 Settings	
 Shape	
+Share Level	
+Share Level...	
+Shared Levels	
 Shared level: spawn, crown and flag changes differ from THUGPRO players' copies	
 Shared with THUGPRO (ported from %s). %s affect online play.	
 Shatter when the skater hits it	
@@ -721,6 +739,7 @@ Takes everything the export installed out of the retail install again
 Teleport	
 Teleport exit	
 Teleport the skater to a node	
+That level is open	
 The Content Browser on This Level: the level's scenery and objects, to place copies	
 The content tools aren't installed (editor-tools)	
 The import tools aren't installed: %s	
@@ -753,6 +772,7 @@ Turn collision back on  (Del)
 Turn it to set the exit heading	
 Turn off Whole Ladder to move the foot or top	
 Turn this wall's collision off  (Del)	
+Type a name	
 Undo	
 Undo History	
 Undo brings your changes back.	

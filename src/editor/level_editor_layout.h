@@ -368,8 +368,8 @@ bool put_back(const std::string& before, std::string* message);
 bool capture_text(std::string* text);
 
 // Script commands (registered with the editor's: level_editor::register_script_functions).
-// LevelEditor_PickLevel level=<load script> [edited_layout]: the level select chose a level (the first line of
-// level_select_change_level) - the edited copy or the level as shipped.
+// LevelEditor_PickLevel level=<load script> [edited_layout | edited_layout=<copy key>]: the level select chose a level
+// (the first line of level_select_change_level) - an edited copy (the bare flag: its first) or the level as shipped.
 bool cfunc_pick_level(script::Struct* params, script::Context context);
 // LevelEditor_EditedLevels: the level select's entries for the edited copies (edited_list, edited_count) - each the
 // level's own entry (from level_select_menu_level_info and the ported levels' lists) with the text "<TEXT> (EDITED)"
@@ -386,10 +386,44 @@ struct CatalogLevel {
     std::string picture;     // its level select picture (images\loadscrn_sel_<load>__<original>), "" if none
     bool edited = false;     // it has an edited copy (a saved layout)
     std::string edited_title; // the edited copy's title (its own name, else "<TEXT> (EDITED)")
+    // (round EDMAKE) every edited copy of it: its key and title (the first copy's key is the scene)
+    struct Copy {
+        uint32_t key = 0;
+        std::string title;
+    };
+    std::vector<Copy> copies;
 };
 std::vector<CatalogLevel> level_catalog();
 // A list's name (THUG2, THUG, THPS4...).
 const char* catalog_section(int section);
+
+// --- edited copies (round EDMAKE: Save As, Duplicate, New Level, shared levels - level_editor_levels.h) -----------
+//
+// A level may have several edited copies. Each is a key: the level's own scene checksum for its first copy (the files
+// every earlier build wrote), a fresh one for each other (level_editor_make_rules.h fresh_copy_key); every file of a
+// copy is named "<key>.<rest>" in thug2-decomp-layouts - its layout (whose `scene` record names the level), autosaves,
+// cameras, trails, view, snapshots, card picture. The level select's EDITED LEVELS and the Start page list each copy;
+// picking one (LevelEditor_PickLevel edited_layout=<key>, the bare flag: the first copy) makes it the copy that loads.
+// The key the files of the level with scene `scene` go under now: the copy picked for it (or being edited), else the
+// scene itself (its first copy).
+uint32_t file_key(uint32_t scene);
+// The current level's copy key (0: not in a level).
+uint32_t copy_key();
+// The edited copies saved (every "<8 hex digits>.txt" that reads as a layout): their key, the level's scene and their
+// own name (level properties; "" none).
+struct SavedCopy {
+    uint32_t key = 0;
+    uint32_t scene = 0;
+    std::string name;
+};
+std::vector<SavedCopy> saved_copies();
+// The layouts' folder (thug2-decomp-layouts in the game folder).
+std::string layouts_folder();
+// The current level's edited copy goes under `key` from now on (Save As: its files copied there first; false - not
+// in a level, or a network session / career mode).
+bool adopt_copy_key(uint32_t key);
+// The load script of the level whose scene is `scene` (0: none known) - a shared level's base, a copy's level.
+uint32_t load_of_scene(uint32_t scene);
 // The level loaded now (its load script; 0: none) and whether it is its edited copy.
 uint32_t loaded_level();
 

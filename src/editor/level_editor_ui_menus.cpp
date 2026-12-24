@@ -8,6 +8,7 @@
 // Properties, Undo History, Changes, Log); Play playing and its Trails; Help the keys and tips. Debug items (Log Camera
 // Position) only with [features] debug_editor=1.
 
+#include "editor/level_editor_levels.h"
 #include "editor/level_editor_ui.h"
 
 #include <initializer_list>
@@ -88,6 +89,7 @@ void file_menu()
     }
     shell::file_menu_top(); // (the editor mode's Open Level, Recent - level_editor_shell.h)
     get_items({"save", "snapshots"});
+    levels::file_menu_items(); // (Save As, Rename, Share - level_editor_levels.h)
     ImGui::Separator();
     get_items({"restore_autosave", "discard_autosave"});
     ImGui::Separator();

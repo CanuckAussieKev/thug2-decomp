@@ -204,7 +204,7 @@ namespace {
 // longer goes when the editor closes. Not the layout's: the level plays the same either way.
 std::string view_path(uint32_t scene)
 {
-    return game_folder_path("thug2-decomp-layouts") + "\\" + rules::view_file_name(scene);
+    return game_folder_path("thug2-decomp-layouts") + "\\" + rules::view_file_name(layout::file_key(scene)); // (its copy's)
 }
 
 void keep_view()

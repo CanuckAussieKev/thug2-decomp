@@ -152,7 +152,7 @@ void settings_line(ImGuiContext* /*context*/, ImGuiSettingsHandler* /*handler*/,
     } else if (read_number(text, "Bottom", &value)) {
         state->bottom = value;
     } else if (text.starts_with("Recent=")) {
-        // (Recent=<load script, hex>,<1: the edited copy>)
+        // (Recent=<load script, hex>,<the edited copy's key, hex; 0 as shipped; 1 the first copy>)
         const std::string_view recent_text = text.substr(std::string_view("Recent=").size());
         const std::size_t comma = recent_text.find(',');
         uint32_t load = 0;
@@ -161,7 +161,7 @@ void settings_line(ImGuiContext* /*context*/, ImGuiSettingsHandler* /*handler*/,
             read_number(std::string("L=").append(recent_text.substr(0, comma)), "L", &load) &&
             read_number(std::string("E=").append(recent_text.substr(comma + 1)), "E", &edited) && load != 0U &&
             state->recent.size() < kMostRecent) {
-            state->recent.push_back({.load = load, .edited = edited != 0U});
+            state->recent.push_back({.load = load, .copy = edited});
         }
     }
 }
@@ -173,7 +173,7 @@ void settings_write(ImGuiContext* /*context*/, ImGuiSettingsHandler* handler, Im
                                      handler->TypeName, state.outliner_open ? 1 : 0,
                                      state.inspector_open ? 1 : 0, state.maximise_on_play ? 1 : 0, state.bottom);
     for (const RecentLevel& level : state.recent) {
-        text::append_format(entry, "Recent=0x%08X,%d\n", level.load, level.edited ? 1 : 0);
+        text::append_format(entry, "Recent=0x%08X,0x%08X\n", level.load, level.copy);
     }
     entry += "\n";
     buffer->append(entry.c_str());
@@ -471,7 +471,7 @@ const std::vector<RecentLevel>& recent_levels() { return app_state().recent; }
 void note_recent(RecentLevel level)
 {
     std::vector<RecentLevel>& recent = app_state().recent;
-    std::erase_if(recent, [level](const RecentLevel& known) { return known.load == level.load && known.edited == level.edited; });
+    std::erase_if(recent, [level](const RecentLevel& known) { return known.load == level.load && known.copy == level.copy; });
     recent.insert(recent.begin(), level);
     if (recent.size() > kMostRecent) {
         recent.resize(kMostRecent);

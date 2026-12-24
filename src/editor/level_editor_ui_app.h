@@ -86,7 +86,7 @@ void set_window_title(const std::string& level);
 // The editor mode's recent levels (level_editor_shell.h), kept in the layout file: the latest first, at most 8.
 struct RecentLevel {
     uint32_t load = 0; // its load script
-    bool edited = false; // its edited copy
+    uint32_t copy = 0; // its edited copy's key (0: the level as shipped; 1, an older file's: the level's first copy)
 };
 const std::vector<RecentLevel>& recent_levels();
 void note_recent(RecentLevel level);
