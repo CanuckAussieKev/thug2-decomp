@@ -243,6 +243,7 @@ constexpr uint32_t kFlagGuide = 512U;
 // (round FLICK1 - rt_dev.h di_own_points) each candidate's point on its triangle the pixel's own, not one of the frame's
 // presampled points every pixel shares (its emission still a presampled point's)
 constexpr uint32_t kFlagOwnPoints = 1024U;
+constexpr uint32_t kFlagKeptEmission = 4096U; // (rt_dev.h di_kept_emission)
 constexpr uint32_t kFlagRayParallel = 2048U; // (rt_dev.h di_ray_parallel)
 struct CountName {
     const char* define; // DI_COUNT_<define> in the shaders
@@ -476,6 +477,7 @@ const uint FLAG_NO_SPECULAR = 64u;
 const uint FLAG_COUNT = 128u; // (round PERF6) the frame's counts kept (frame_profile - di_counts below)
 const uint FLAG_LAYER_DEPTH = 256u; // (round U2) layer 1: the triangle at the layer's depth (primary)
 const uint FLAG_GUIDE = 512u; // (round LD5) the visible lights guide the candidates and targets
+const uint FLAG_KEPT_EMISSION = 4096u; // (round FLICK1 - rt_dev.h di_kept_emission)
 const uint FLAG_RAY_PARALLEL = 2048u; // (round FLICK1 - rt_dev.h di_ray_parallel) the light ray as it was
 const uint FLAG_OWN_POINTS = 1024u; // (round FLICK1) a candidate's point the pixel's own
 const uint MOST_SPATIAL = 4u;
@@ -1632,6 +1634,10 @@ void main()
         // instead it was ~1.5 x too bright (the history then holds only seen samples).
         LightPoint exact;
         bool shown = light_point(taken[chosen].entry - 1u, taken[chosen].uv, s, exact); // (its own light: the texel's)
+        if (shown && (pass.counts.w & FLAG_KEPT_EMISSION) != 0u) {
+            exact.light = chosen_point.light;
+            exact.emitted = chosen_point.emitted;
+        }
         vec3 through = shown ? seen(s, chosen_point) : vec3(0.0);
         tried = shown;
         reached = seen_at_all(through);
@@ -4414,7 +4420,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                (k == 1 ? kFlagLayerDepth : 0U) |
                                ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U) |
                                (!check && dev::on(dev::Key::kDiOwnPoints) ? kFlagOwnPoints : 0U) |
-                               (!check && dev::on(dev::Key::kDiRayParallel) ? kFlagRayParallel : 0U);
+                               (!check && dev::on(dev::Key::kDiRayParallel) ? kFlagRayParallel : 0U) |
+                               (!check && dev::on(dev::Key::kDiKeptEmission) ? kFlagKeptEmission : 0U);
         RestirBlock layer_block = block;
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)

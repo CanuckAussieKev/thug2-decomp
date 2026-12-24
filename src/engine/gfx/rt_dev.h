@@ -47,6 +47,7 @@ enum class Key : uint8_t {
     kGiGrid,          // 0: the secondary vertices' / front layer's local-light candidates from the pool, not the cells' picks
     kGiCacheFreeze,   // 1: the radiance cache read as it is - no update paths, no resolve
     kExposureHold,    // 1: the meter not run - the camera's exposure and the frame's pre-exposure stay as they are
+    kDiKeptEmission,  // 1: ReSTIR DI shades with the emission its reservoir kept (what the weight was resampled by), not the point's own now
     kDiRayParallel,   // 1: the fault put back - ReSTIR DI's light ray parallel to its sample's direction from the offset start
     kDiOwnPoints,     // 1: a candidate's point on its triangle the pixel's own, not one of the frame's shared presampled points
     // (round FLICK1) the probe: any new number of gi_probe copies ReSTIR GI's kept reservoirs (layer 0, after the spatial
