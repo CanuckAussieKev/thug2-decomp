@@ -1,6 +1,8 @@
 // NOT ORIGINAL - the level editor's panel requests: what the UI asks for (set a field, pick a member, place, chain
 // operations) and how each is carried out (ours). See level_editor.h.
 
+#include "editor/level_editor_node_create.h"
+#include "editor/level_editor_names.h"
 #include "editor/level_editor_transform.h"
 #include "editor/level_editor_rotate.h"
 #include "base/maths/trig.h"
@@ -167,6 +169,16 @@ void field_request(const ui::Request& request)
     }
     if (request.id == fields::key_links() && request.kind != ui::Request::Kind::kFieldRemove) {
         set_links_from_inspector(node, request.text, request.kind == ui::Request::Kind::kFieldHome);
+        return;
+    }
+    // (F5) a field an added node's `node` record holds: changed there (one undo step - level_editor_names.h)
+    const char* added_why = nullptr;
+    if (request.kind != ui::Request::Kind::kFieldHome && node_create::is_added(node) &&
+        names::added_field(node, request.id, &added_why) == names::AddedField::kNodeRecord) {
+        std::string message;
+        names::set_in_node_record(node, request.id, request.text, request.kind == ui::Request::Kind::kFieldRemove,
+                                  &message);
+        hud::get_message(message, hud::kShortMessageSeconds);
         return;
     }
     UndoStep step;

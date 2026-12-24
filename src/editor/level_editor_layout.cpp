@@ -36,6 +36,7 @@
 #include "editor/level_editor_notes.h"
 #include "editor/level_editor_picking.h"
 #include "editor/level_editor_scenery.h"
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_triggers.h"
 #include "editor/level_editor_walls.h"
 #include "base/core/checksums.h"
@@ -438,7 +439,9 @@ bool get_capture(FileLoad* file)
     std::vector<uint32_t> clone_order; // (UX7: the linked copies' clones by their records' order)
     for (const scenery::Replicate& clone : scenery::get_clones()) {
         Placement now;
-        if (scenery::placement_now(clone.checksum, &now) && !scenery::get_hidden(clone.checksum)) {
+        // (a set's copy its set took away is kept - EDSETS: level_editor_sets.h)
+        if (scenery::placement_now(clone.checksum, &now) &&
+            (!scenery::get_hidden(clone.checksum) || sets::keeps_hidden(clone.checksum))) {
             file->clones.push_back(
                 {.source = clone.source, .placement = compose(now, clone.source_at_copy_), .id = clone.checksum});
             clone_order.push_back(clone.checksum);

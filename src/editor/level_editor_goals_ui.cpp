@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <initializer_list>
 #include <string>
 #include <array>
 #include <vector>
 
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_goals.h"
 #include "editor/level_editor_hud.h"
 #include "imgui.h"
@@ -321,6 +323,7 @@ void current_settings(const Goal& goal, ImFont* mono)
     } else if (edit.done) {
         get_queue([] { end_drag(); });
     }
+    sets::goal_section(goal); // (EDSETS: the sets it brings in / takes away - level_editor_sets.h)
 }
 
 } // namespace
@@ -374,6 +377,24 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
             get_apply(changed, done);
         } else if (done) {
             get_queue([] { end_drag(); });
+        }
+    }
+    // (EDSETS) the point earlier / later among its kind - a race's checkpoints in another order
+    if (point >= 2) {
+        const std::string goal_id = goal.id;
+        for (const int delta : {-1, 1}) {
+            if (delta == 1) {
+                ImGui::SameLine();
+            }
+            if (ImGui::SmallButton(delta < 0 ? "Earlier##goalpoint" : "Later##goalpoint")) {
+                get_queue([goal_id, point, delta] {
+                    std::string message;
+                    if (move_point(goal_id, point, delta, &message)) {
+                        choose_one(goal_id, point + delta);
+                    }
+                    hud::get_message(message);
+                });
+            }
         }
     }
     // The goal's points: select one.

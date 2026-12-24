@@ -21,7 +21,9 @@
 #include "base/core/enum_ops.h"
 #include "editor/level_editor.h"
 #include "engine/render/coll_static.h"
+#include "editor/level_editor_goals.h"
 #include "editor/level_editor_hud.h"
+#include "editor/level_editor_modules.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_node_create.h"
 #include "editor/level_editor_nodes.h"
@@ -742,6 +744,7 @@ void set_spec(const std::string& name, const Spec& spec, bool undo)
     if (index < 0) {
         return;
     }
+    const std::size_t depth = edit::deepness();
     if (undo) {
         note_undo();
     }
@@ -749,6 +752,7 @@ void set_spec(const std::string& name, const Spec& spec, bool undo)
     stored_spec.name = core::at(editor_trigger_set().specs_, index).name;
     stored_spec.size = clamp_size(stored_spec.size);
     stored_spec.text = clean_text(stored_spec.text);
+    const Spec before = core::at(editor_trigger_set().specs_, index);
     // (a gap's name, score and flags are the same at both ends)
     if (stored_spec.kind == Kind::kGapStart || stored_spec.kind == Kind::kGapEnd) {
         for (Spec& other : editor_trigger_set().specs_) {
@@ -763,6 +767,13 @@ void set_spec(const std::string& name, const Spec& spec, bool undo)
         }
     }
     core::at(editor_trigger_set().specs_, index) = stored_spec;
+    // (EDSETS, the audit's B18) a gap's new name in the goals that name it - one undo step with the rename
+    if ((before.kind == Kind::kGapStart || before.kind == Kind::kGapEnd) &&
+        (stored_spec.kind == Kind::kGapStart || stored_spec.kind == Kind::kGapEnd) && !before.text.empty() &&
+        !stored_spec.text.empty() && before.text != stored_spec.text &&
+        goal_edit::rename_gap(before.text, stored_spec.text, undo) > 0 && undo) {
+        edit::fold_labelled(depth, "Rename Gap");
+    }
 }
 
 void begin_edit() { note_undo(); }

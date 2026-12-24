@@ -2,6 +2,7 @@
 // level_editor_goals.h. The ImGui parts are in level_editor_goals_ui.cpp.
 
 #include "editor/level_editor_goals.h"
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_counted.h"
 #include "editor/level_editor_rules.h"
 
@@ -347,7 +348,8 @@ bool get_same(const Goal& a, const Goal& b)
         a.spin != b.spin || a.accel_interval_ != b.accel_interval_ || a.accel_percent_ != b.accel_percent_ ||
         a.combo_time_ != b.combo_time_ || a.stop_at_ != b.stop_at_ || a.max_tricks_ != b.max_tricks_ ||
         a.single_combo_ != b.single_combo_ || a.combo_size_ != b.combo_size_ || a.block_size_ != b.block_size_ ||
-        a.to_win_ != b.to_win_ || a.points.size() != b.points.size()) {
+        a.to_win_ != b.to_win_ || a.points.size() != b.points.size() || a.owned.appear != b.owned.appear ||
+        a.owned.hidden != b.owned.hidden || a.owned.keep != b.owned.keep) {
         return false;
     }
     for (size_t i = 0; i < a.points.size(); ++i) {
@@ -487,6 +489,23 @@ std::string write_record(const Goal& goal)
         number("combo", goal.combo_size_);
         number("block", goal.block_size_);
         number("towin", goal.to_win_);
+    }
+    // (EDSETS) the sets it owns
+    auto joined = [](const std::vector<std::string>& names) {
+        std::string list;
+        for (const std::string& name : names) {
+            list += (list.empty() ? "" : "|") + name;
+        }
+        return list;
+    };
+    if (!goal.owned.appear.empty()) {
+        text("appear", joined(goal.owned.appear));
+    }
+    if (!goal.owned.hidden.empty()) {
+        text("hidden", joined(goal.owned.hidden));
+    }
+    if (goal.owned.keep) {
+        number("keep", 1);
     }
     return out.substr(kGoalPrefixLength); // (after "goal ")
 }
@@ -636,6 +655,18 @@ bool read_goal_field(const GoalField& field, Goal& goal, GoalReading& reading)
         goal.trick = clean_text(value, kMaxTrickChars);
     } else if (key == "gaps") {
         read_gaps(value, goal);
+    } else if (key == "appear" || key == "hidden") {
+        // (EDSETS) the sets it owns: valid set names only
+        std::vector<std::string>& list = key == "appear" ? goal.owned.appear : goal.owned.hidden;
+        for (const std::string& name : get_split(value, '|')) {
+            if (!set_rules::valid_set_name(name)) {
+                return false;
+            }
+            list.push_back(name);
+        }
+    } else if (key == "keep") {
+        ok = value == "0" || value == "1";
+        goal.owned.keep = value == "1";
     } else if (key == "control") {
         ok = value == "Skate" || value == "Walk";
         goal.walk = value == "Walk";
@@ -1237,6 +1268,7 @@ void put_in_play()
     }
     std::string message;
     node_create::create_all(nodes, &message);
+    std::vector<sets::GoalHooks> hooks; // (EDSETS: the goals that own sets - level_editor_sets.h)
     for (const auto& [index, goal] : play) {
         // Create-a-Goal's own: AddEditedGoalToGoalManager (0x004EB6B0 on the record, MarkUnbeaten), then
         // GoalManager_InitializeGoal (its pro made from TRG_EditedGoal<n>_Pro).
@@ -1250,9 +1282,13 @@ void put_in_play()
         }
         initialize_goal(id);
         level_editor_goals_state().in_play_.push_back(index);
+        if (!set_rules::empty(goal->owned)) {
+            hooks.push_back({.index = index, .goal_id = get_goal_id(index), .sets = goal->owned});
+        }
         get_log("level editor: goal %s (%s, \"%s\") in play as %s", goal->id.c_str(), current_type_name(goal->type),
                 goal->name.c_str(), get_goal_id(index).c_str());
     }
+    sets::define_goal_hooks(hooks);
 }
 
 // Where the view looks, on the ground (the game's collision ray - a ProbeRay, as the triggers' Cast).
@@ -1408,6 +1444,59 @@ bool get_edit(const std::string& id, const Goal& changed, bool done)
     confine(&goal);
     core::at(level_editor_goals_state().goals_, index) = goal;
     return true;
+}
+
+bool move_point(const std::string& id, int point, int delta, std::string* message)
+{
+    const int index = index_of_goal_id(id);
+    if (index < 0) {
+        *message = "No such goal";
+        return false;
+    }
+    get_refresh();
+    Goal& goal = core::at(level_editor_goals_state().goals_, index);
+    const int other = point + delta;
+    const int count = static_cast<int>(goal.points.size());
+    const int kind = point >= 0 && point < count ? point_kind(goal.type, point) : 0;
+    if (point < 2 || kind == 0 || (delta != -1 && delta != 1)) {
+        *message = "This point keeps its place";
+        return false;
+    }
+    if (other < 2 || other >= count || point_kind(goal.type, other) != kind) {
+        *message = delta < 0 ? "Already first" : "Already last";
+        return false;
+    }
+    push_undo();
+    std::swap(core::at(goal.points, point), core::at(goal.points, other));
+    sync_nodes(level_editor_goals_state().goals_);
+    *message = point_label(goal.type, other) + " now";
+    get_log("level editor: goal %s point %d moved to %d", id.c_str(), point, other);
+    return true;
+}
+
+int rename_gap(const std::string& from, const std::string& to, bool undo)
+{
+    if (from.empty() || to.empty() || from == to) {
+        return 0;
+    }
+    int count = 0;
+    for (const Goal& goal : level_editor_goals_state().goals_) {
+        if (std::ranges::any_of(goal.gaps, [&](const std::string& gap) { return same_text(gap, from); })) {
+            ++count;
+        }
+    }
+    if (count == 0) {
+        return 0;
+    }
+    if (undo) {
+        push_undo();
+    }
+    for (Goal& goal : level_editor_goals_state().goals_) {
+        rules::renamed_in_list(&goal.gaps, from, to);
+    }
+    get_refresh();
+    get_log("level editor: gap \"%s\" renamed \"%s\" in %d goals", from.c_str(), to.c_str(), count);
+    return count;
 }
 
 bool drop_out(const std::string& id)

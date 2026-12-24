@@ -223,6 +223,22 @@ export function readNoteRecord(rest: string): NoteRecord | null {
     return pos ? note : null;
 }
 // level_props::valid_sky: 1-64 letters, digits, _, holding "_sky" (what the load takes for a sky).
+// (EDSETS) The set a node's name puts it in (<set>_..., letter case aside; the longest set name when two match), or
+// null - src/editor/level_editor_set_rules.h set_of.
+export function setOfName(name: string, sets: { name: string }[]): string | null {
+    let best: string | null = null;
+    for (const set of sets) {
+        const prefix = `${set.name}_`.toLowerCase();
+        if (
+            name.length > prefix.length &&
+            name.toLowerCase().startsWith(prefix) &&
+            set.name.length > (best?.length ?? 0)
+        )
+            best = set.name;
+    }
+    return best;
+}
+
 export function validSky(sky: string): boolean {
     return /^[A-Za-z0-9_]{1,64}$/.test(sky) && sky.toLowerCase().includes("_sky");
 }
@@ -231,7 +247,8 @@ export interface Layout {
     scene: number;
     sectors: { checksum: number; placement: Placement; hidden: boolean }[];
     rails: { name: number; placement: Placement; hidden: boolean }[];
-    clones: { source: number; placement: Placement }[];
+    // (id: the copy's checksum - id= on the record, 0 in an older file; a set's piece is named by it)
+    clones: { source: number; placement: Placement; id: number }[];
     // (scale: the object's model and collision along its own axes - a trailing scale= on the record, 1, 1, 1 without)
     objects: { id: number; pos: V3; rows: number[]; scale: V3 }[];
     copies: { name: number; source: number; pos: V3; rows: number[]; scale: V3 }[];
@@ -273,6 +290,10 @@ export interface Layout {
     // (prop packs - src/editor/level_editor_props.h) the packs the level loads: `prop <pack>` (their sectors' `sector` /
     // `clone` records name the packs' own sectors)
     props: string[];
+    // (EDSETS - src/editor/level_editor_sets.h) sets: `nodeset <name> on|off` - whether its members are there when the
+    // level starts; `setpiece <name>` - a scenery copy in a set, the copy whose id= is the name's checksum
+    nodeSets: { name: string; startsOn: boolean }[];
+    setPieces: string[];
 }
 
 // (UX7 - level_editor_links.h) a group of linked copies: `link sector|object <source> <member>[@q],...`. A sector is
@@ -628,6 +649,8 @@ export function readLayout(text: string): Layout {
         linkGroups: [],
         grounds: [],
         props: [],
+        nodeSets: [],
+        setPieces: [],
     };
     const lines = text.split("\n");
     let header = false;
@@ -678,7 +701,27 @@ export function readLayout(text: string): Layout {
                 const tilt = readTilt(words, 6);
                 if (tilt === null) fail("bad tilt=");
                 if (tilt) p.tilt = tilt;
-                layout.clones.push({ source, placement: p });
+                let id = 0;
+                for (const w of words.slice(6)) {
+                    if (w.startsWith("id=")) id = parseHex8(w.slice(3)) ?? fail("bad id=");
+                }
+                layout.clones.push({ source, placement: p, id });
+                break;
+            }
+            case "nodeset": {
+                // (set_rules::read_set_record) nodeset <name> on|off: 1-20 letters and digits, a letter first
+                const name = words[1] ?? "";
+                const state = words[2];
+                if (!/^[A-Za-z][A-Za-z0-9]{0,19}$/.test(name) || /^(trg|ed)$/i.test(name)) fail("bad set name");
+                if ((state !== "on" && state !== "off") || words.length !== 3) fail("bad nodeset record");
+                if (!layout.nodeSets.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+                    layout.nodeSets.push({ name, startsOn: state === "on" });
+                break;
+            }
+            case "setpiece": {
+                const name = words[1] ?? "";
+                if (!validWord(name) || words.length !== 2) fail("bad setpiece record");
+                layout.setPieces.push(name);
                 break;
             }
             case "object":

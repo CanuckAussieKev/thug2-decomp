@@ -2,6 +2,7 @@
 // level_editor_ui.h.
 
 #include "base/core/enum_ops.h"
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_ui.h"
 #include <algorithm>
 #include <cstddef>
@@ -389,6 +390,7 @@ void get_outliner(const ShapeMesh& model)
         outliner_family(model, family_index, follow);
     }
     notes::outliner_section(imgui_setup().mono_, outliner_filter().outliner_search_.data()); // (UX5: note pins - level_editor_notes.h)
+    sets::outliner_section(imgui_setup().mono_); // (EDSETS - level_editor_sets.h)
     ImGui::EndChild();
     ImGui::End();
 }

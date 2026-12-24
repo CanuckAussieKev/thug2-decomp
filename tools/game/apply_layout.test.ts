@@ -1562,3 +1562,74 @@ test("bake: prop packs - a pack's placed sector and its copy go into the level's
     assert.equal(out.warnings.filter((w) => w.includes("PackSec") || w.includes("prop")).length, 0);
     assert.equal(out.unsupported.length, 0);
 });
+
+test("bake: (EDSETS) sets - a set's piece named as its set names it, its node; a set that starts off made by create", () => {
+    const layout = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `sector ${hex("SecA")} 0 0 0 0 1`,
+            `clone ${hex("SecA")} 0 0 0 0 id=${hex("Ramps_piece01")}`,
+            `clone ${hex("SecA")} 0 0 0 500`,
+            "nodeset Ramps off",
+            "nodeset Kept on",
+            "setpiece Ramps_piece01",
+            "point Ramps_rail01 RailNode pos=0,0,0",
+            `point Ramps_rail02 RailNode pos=100,0,0 links=${hex("Ramps_rail01")}`,
+            "point Kept_rail01 RailNode pos=0,0,50",
+            "node Ramps_proxim01 ProximNode pos=1,2,3 angles=0,0,0 radius=100",
+            "node ed_restart01 Restart type=MultiPlayer pos=4,5,6 angles=0,1,0 types=Player1,Generic",
+            `set ${hex("ed_restart01")} f.RestartName=s:Mine`,
+        ].join("\n"),
+    );
+    assert.deepEqual(layout.nodeSets, [
+        { name: "Ramps", startsOn: false },
+        { name: "Kept", startsOn: true },
+    ]);
+    assert.deepEqual(layout.setPieces, ["Ramps_piece01"]);
+    assert.equal(layout.clones[0]!.id, checksum("Ramps_piece01"));
+    assert.equal(layout.clones[1]!.id, 0, "an older record: no id");
+    const out = bake(layout, level(), null);
+    assert.ok(
+        out.scene.sectors.some((s) => s.checksum === checksum("Ramps_piece01")),
+        "the piece's copy has the piece's name",
+    );
+    assert.ok(
+        out.scene.sectors.some((s) => s.checksum === checksum(`ed_clone_${hex("SecA")}_1`)),
+        "a plain copy too",
+    );
+    assert.equal(
+        out.scene.sectors.some((s) => s.checksum === checksum("SecA")),
+        false,
+        "the piece put in the set: hidden",
+    );
+    const nodes = nodesOf(out.qb);
+    const created = (n: Struct): boolean =>
+        n.entries.some(([k, v]) => k === null && v instanceof Name && v.value === checksum("CreatedAtStart"));
+    const piece = named(nodes, "Ramps_piece01");
+    assert.equal((piece.get("Class") as Name).value, checksum("LevelGeometry"));
+    assert.equal(created(piece), false, "a set that starts off: its piece's node not made at the start");
+    assert.equal(created(named(nodes, "Ramps_rail01")), false);
+    assert.equal(created(named(nodes, "Ramps_rail02")), false);
+    assert.equal(created(named(nodes, "Ramps_proxim01")), false);
+    assert.equal(created(named(nodes, "Kept_rail01")), true, "a set that starts on: as any node");
+    const restart = named(nodes, "ed_restart01");
+    assert.deepEqual(
+        (restart.get("restart_types") as Name[]).map((n) => n.value),
+        [checksum("Player1"), checksum("Generic")],
+        "(F5) an added restart's types",
+    );
+    assert.equal(restart.get("RestartName"), "Mine", "(F5) an added node's field edit baked over its own");
+});
+
+test("layout_file: (EDSETS) malformed set records refused", () => {
+    for (const bad of [
+        "nodeset 2x on",
+        "nodeset Ramps maybe",
+        "nodeset ed on",
+        "nodeset Ramps on more",
+        "setpiece",
+        "setpiece a b",
+    ])
+        assert.throws(() => readLayout(["thug2-decomp layout 2", bad].join("\n")), LayoutError, bad);
+});

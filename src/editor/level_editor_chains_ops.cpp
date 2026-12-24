@@ -914,6 +914,12 @@ bool apply_op(ChainOp op, uint32_t name, uint32_t arg, std::string* message, uin
         return set_hang(call, state);
     case ChainOp::kLinkArm:
         return arm_link(call, graph);
+    case ChainOp::kReverse:
+        // (EDSETS) the whole chain the other way: each link turned round, as Link To... turns a chain to join it
+        reverse_chain(&graph, name);
+        put_graph(&state, graph);
+        *select = name;
+        return get_apply(state, message, "Reversed");
     default:
         return false;
     }
