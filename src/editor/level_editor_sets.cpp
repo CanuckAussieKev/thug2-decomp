@@ -109,13 +109,14 @@ struct Writer {
         out.insert(out.end(), text.begin(), text.end());
         out.push_back(0);
     }
-    // create prefix="<set>_" / kill prefix="<set>_"
+    // create prefix="<set>" / kill prefix="<set>": the engine's prefix is the part of a node's name before a '_' (a
+    // prefix= given as a string is hashed whole - "Ramps_" would find nothing; the levels write prefix="MorningOff")
     void op(const set_rules::SetOp& set_op)
     {
         name(set_op.create ? "create" : "kill");
         name("prefix");
         byte(script::QbToken::kEquals);
-        string_value(set_op.set + "_");
+        string_value(set_op.set);
         line();
     }
     void begin(const std::string& script)
@@ -243,7 +244,12 @@ void write_scripts()
 void run(const std::string& script)
 {
     write_scripts();
+    if (!script::script_exists(hash_of(script))) {
+        get_log("level editor: ERROR - the sets' script %s isn't defined - not run", script.c_str());
+        return;
+    }
     script::launch_script(script.c_str(), nullptr, nullptr, false);
+    get_log("level editor: ran %s", script.c_str());
 }
 
 // --- the pieces: a set's copies and their level geometry nodes ---
@@ -492,7 +498,9 @@ std::vector<std::string> members(const std::string& set)
         }
     }
     for (const chains::Point& point : chains::at_hand().points) {
-        if (set_rules::is_member(point.name, set)) {
+        // (a chain's point is in the overlay's list too: once)
+        if (set_rules::is_member(point.name, set) &&
+            std::ranges::none_of(out, [&](const std::string& name) { return same(name, point.name); })) {
             out.push_back(point.name);
         }
     }
@@ -860,10 +868,12 @@ bool keeps_hidden(uint32_t sector)
 void kickoff()
 {
     state().previewed.clear();
-    sync_pieces();
+    // (each set there first: a piece its set took away while the copy played looks like a deleted copy once editing -
+    // sync_pieces would drop its node, and Create would find nothing to bring back)
     for (const Set& set : state().sets) {
         run(on_script(set.name)); // (everything there to edit)
     }
+    sync_pieces();
 }
 
 void halt()
@@ -1122,6 +1132,21 @@ std::string automation(const std::vector<std::string>& words)
         }
         return out;
     }
+    if (verb == "probe") {
+        // (each piece of the set as the game has it now: shown or taken away - its prefix's create / kill seen)
+        std::string out = "ok";
+        for (const std::string& piece : state().pieces) {
+            if (set_rules::is_member(piece, arg(2))) {
+                const bool gone = scenery::get_hidden(hash_of(piece));
+                out += " " + piece + (gone ? "=gone" : "=there");
+                get_log("level editor: set piece %s %s", piece.c_str(), gone ? "taken away" : "there");
+            }
+        }
+        return out;
+    }
+    if (!live_now() && verb != "list" && verb != "members" && verb != "run") {
+        return "refused: only while editing";
+    }
     if (verb == "members") {
         std::string out = "ok";
         for (const std::string& member : members(arg(2))) {
@@ -1181,7 +1206,7 @@ std::string automation(const std::vector<std::string>& words)
             return "error: no set " + arg(2);
         }
         run(arg(3) == "on" ? on_script(find_set(arg(2))->name) : off_script(find_set(arg(2))->name));
-        return "ok ran " + std::string(arg(3) == "on" ? "create" : "kill") + " prefix=" + find_set(arg(2))->name + "_";
+        return "ok ran " + std::string(arg(3) == "on" ? "create" : "kill") + " prefix=" + find_set(arg(2))->name;
     } else {
         return "error: set list|members <set>|make <name> [on|off]|delete <set>|rename <set> <to>|start <set> on|off|"
                "add <set>|remove|link <goal> <set> appear|hidden|none|keep <goal> on|off|preview <set> on|off|"

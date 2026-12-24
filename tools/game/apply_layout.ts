@@ -57,7 +57,7 @@
 //   (EDSETS, src/editor/level_editor_sets.h) nodeset / setpiece: a set's scenery piece is the copy whose id= is the
 //     piece's checksum, baked under that name, and a LevelGeometry node of that name appended; a set that starts off
 //     has its members' nodes (pieces, added nodes and points named <set>_...) without CreatedAtStart - the sector parsed
-//     inactive, the rail not made - so `create prefix="<set>_"` brings them in, as a goal's extra pieces in the game's
+//     inactive, the rail not made - so `create prefix="<set>"` brings them in, as a goal's extra pieces in the game's
 //     own levels; the goal scripts that do so are the editor's (its goals are played in the editor only);
 //   level (level_editor_level_props.h): the level's structure in Levels.qb (Level_<x>, else the one whose level= is
 //     the level's) gets the keys the game writes into it for the edited copy (level_props::structure_values): tod=

@@ -11,10 +11,9 @@
 // its end. Proved by the editor's check program (src/editor/check/editor_check.cpp).
 //
 // A set is the engine's own name prefix (src/engine/script/node_prefixes.cpp): THUG2 knows a node by the part of its
-// name before each '_', so `create prefix="Ramps_"` / `kill prefix="Ramps_"` make or take away every node named
-// Ramps_<anything> - rails, objects, level geometry, proximity nodes, emitters, lights - exactly as College's and the
-// Zoo's extra-ramp goals do with ProSet1_ ... ProSet7_ (their nodes not made at start, the goal scripts creating and
-// killing the prefix). So a set member's node is named <set>_<stem>; joining a set renames it, leaving it renames it
+// name before each '_', so `create prefix="Ramps"` / `kill prefix="Ramps"` make or take away every node named
+// Ramps_<anything> - rails, level geometry, proximity nodes, emitters - as the levels' own goal and time-of-day
+// scripts do with theirs (`kill prefix="MorningOff"`: no '_' - a prefix= given as a string is hashed whole). So a set member's node is named <set>_<stem>; joining a set renames it, leaving it renames it
 // back to ed_<stem> (the editor's own stem).
 namespace frontend::level_editor::set_rules {
 

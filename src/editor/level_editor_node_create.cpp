@@ -767,7 +767,14 @@ bool get_sync()
         // (links= are names already: kept out of AddNodeArray's resolve_links, which reads indices - put on after)
         core::at(level_editor_node_create_state().structs_, i)->erase_module(kLinks);
     }
-    level_editor_node_create_state().registered_ = manager->add_node_array(nodes::overlay_array(), false);
+    // (with the nodes' names: Create / Kill prefix= find them - a set, level_editor_sets.h, is such a prefix)
+    std::vector<level_nodes::NodeManager::NodeName> names;
+    names.reserve(level_editor_node_create_state().list_.size());
+    for (const Spec& spec : level_editor_node_create_state().list_) {
+        names.push_back({.checksum = name_hash(spec.name), .text = spec.name.c_str()});
+    }
+    level_editor_node_create_state().registered_ =
+        manager->add_named_node_array(nodes::overlay_array(), false, names);
     for (size_t i = 0; i < level_editor_node_create_state().structs_.size(); ++i) {
         write_links(core::at(level_editor_node_create_state().structs_, i), core::at(level_editor_node_create_state().list_, i).links);
     }

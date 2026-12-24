@@ -1229,6 +1229,16 @@ void put_in_play()
         level_editor_goals_state().goals_.empty()) {
         return;
     }
+    // (EDSETS) Free skate has no goals: the goal manager takes none there (GoalManager::enrol_objective refuses every
+    // goal outside a net game) - AddEditedGoalToGoalManager then used the goal it didn't make (a crash on opening a
+    // layout with goals through -edit, which starts free skate).
+    const layout::ModeFlags mode = layout::current_mode();
+    if (mode.freeskate && !mode.net) {
+        get_log("level editor: %u goals not in play - the goal manager takes none in free skate",
+                static_cast<unsigned>(level_editor_goals_state().goals_.size()));
+        hud::get_message("Goals are off in Free Skate", hud::kLongMessageSeconds);
+        return;
+    }
     get_refresh();
     const uint32_t level = current_level();
     node_create::LinkChain nodes;

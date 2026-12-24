@@ -13,11 +13,10 @@ struct Goal;
 }
 
 // NOT ORIGINAL - the level editor's sets (ours; see level_editor.h - round EDSETS, the audit's G1): named groups of
-// the level's things that are made or taken away as a whole, as THUG2's goals do with their extra ramps. Read from
-// the converted THPS4 careers (College's, San Francisco's and the Zoo's) and THUG2's own goal scripts
-// (goal_utilities.qb's goal_create_geo_prefix / goal_kill_geo_prefix / goal_create_proset_geom): a goal's extra pieces
-// are ordinary nodes, named by a prefix (ProSet1_..., G_Counter2_PinkElephant...), without CreatedAtStart; the goal's
-// scripts run `create prefix=<p>` when it starts and `kill prefix=<p>` when it ends. Nothing here is a mechanism of the
+// the level's things that are made or taken away as a whole, as THUG2's goals do with their extra pieces: in
+// goal_utilities.qb a goal's geo_prefix is made by `create prefix=<p>` when it starts (goal_create_geo_prefix) and
+// taken away by `kill prefix=<p>` when it ends (goal_deactivate), and the levels' time-of-day scripts switch theirs the
+// same way (`kill prefix="MorningOff"`). Nothing here is a mechanism of the
 // editor's own: a set IS such a prefix (level_editor_set_rules.h), so it plays the same in the edited copy, in a
 // baked level (tools/game/apply_layout.ts) and in any script that names it.
 //
@@ -41,7 +40,7 @@ struct Goal;
 //     Appears during / Hidden during / Keep after beating, its start and deactivate hooks);
 //   - baked: its members' nodes without CreatedAtStart when it starts off (apply_layout.ts).
 // The scripts are written here as QB (editor\thug2_decomp_sets.qb, made again when the sets or the goals in play
-// change): ed_set_on_<set> / ed_set_off_<set> (create / kill prefix="<set>_") and each goal's ed_goalsets_<n>_start /
+// change): ed_set_on_<set> / ed_set_off_<set> (create / kill prefix="<set>" - the part of a member's name before its first '_') and each goal's ed_goalsets_<n>_start /
 // ed_goalsets_<n>_end.
 // Layout records: nodeset / setpiece (level_editor_set_rules.h) - an older reader skips them (the copies and renamed
 // nodes stay, always there).
