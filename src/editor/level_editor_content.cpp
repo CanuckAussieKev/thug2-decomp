@@ -414,9 +414,14 @@ void start_next()
 // middle kept over `at` - folded into the placing's step.
 void turn_placed(size_t depth, V3 at, int quarters)
 {
-    if (quarters == 0 || edit::deepness() <= depth) {
+    if (quarters == 0) {
         return;
     }
+    if (edit::deepness() <= depth) {
+        get_log("level editor: content browser: the placed copy not turned - no placing step");
+        return;
+    }
+    get_log("level editor: content browser: the placed copy turned %d quarter(s)", quarters);
     edit::get_begin();
     edit::turn_by(static_cast<float>(quarters) * kQuarterTurnRadians);
     const V3 centre = edit::current_centre();
@@ -430,9 +435,7 @@ void place_now(const Piece& piece, V3 at, int quarters = 0)
 {
     const std::string id = pack_id(piece.level, piece.name);
     std::string message;
-    const size_t depth = edit::deepness();
-    if (props::place(id, at, &message)) {
-        turn_placed(depth, at, quarters);
+    if (props::place(id, at, &message, quarters)) {
         note_recent(piece);
         show_message("Placed " + piece.name + " (" + piece.level + ")");
     } else {

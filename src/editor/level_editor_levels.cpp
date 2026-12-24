@@ -376,13 +376,15 @@ bool export_copy(uint32_t key, std::string* path, std::string* message)
         return false;
     }
     const uint32_t load = layout::load_of_scene(copy.scene);
-    const char* load_name = script::look_up_hash_name(load);
-    if (load == 0U || load_name == nullptr) {
+    if (load == 0U) {
         *message = "Its level isn't installed";
         return false;
     }
+    // (the load script's name when the game knows it, else its checksum - only said in a message: import goes by the
+    // scene)
+    const char* load_name = script::look_up_hash_name(load);
     mr::Share share;
-    share.base_load = load_name;
+    share.base_load = load_name != nullptr ? std::string(load_name) : mr::key_text(load);
     share.base_scene = copy.scene;
     share.name = copy.name;
     const std::vector<std::string> layout_lines = lines_of(text);
@@ -637,6 +639,7 @@ std::string automation(const std::vector<std::string>& words)
             request.props = props;
             ui::push_request(request);
             ui::push_request(ui::Request{.kind = ui::Request::Kind::kLevelPropsDone});
+            return "ok asked " + field + " (done next frame)";
         }
         return "ok author=" + props.author + " loading=" + props.loading + " music=" + props.music + " desc=" + props.description;
     }
