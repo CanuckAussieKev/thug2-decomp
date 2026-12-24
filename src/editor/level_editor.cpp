@@ -38,6 +38,7 @@
 #include "editor/level_editor_grind_preview.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_make_rules.h"
 #include "editor/level_editor_open.h"
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor_log_panel.h"
@@ -472,7 +473,9 @@ bool pass_pause_key(bool down)
 // level_editor_layout.h)
 bool cfunc_available(script::Struct* /*params*/, script::Context /*context*/)
 {
-    return is_switched_on() && render::current_level() != 0 && !layout::get_refused();
+    // (round EDMAKE3: not while two players play the level - level_editor_shell.h)
+    return is_switched_on() && render::current_level() != 0 && !layout::get_refused() &&
+           make_rules::editor_players_refusal(layout::current_mode().players) == nullptr;
 }
 
 // The actions that work on the selection, refused while nothing is selected (their menu items greyed, their keys
@@ -1006,7 +1009,9 @@ void blit()
 {
     if (!editor_session().active_) {
         // (play from here: the game in the Scene panel while it plays - level_editor_ui_app.h)
-        const bool playing = render::device().device_made() && perform::playing(layout::level_loads());
+        // (round EDMAKE3: Play > Two Players plays there too - level_editor_shell.h)
+        const bool playing = render::device().device_made() &&
+                             (perform::playing(layout::level_loads()) || shell::two_players_up());
         // (the editor mode: its Start page, or a level opening - level_editor_shell.h)
         if (!playing && render::device().device_made() && shell::draw_frame()) {
             return;

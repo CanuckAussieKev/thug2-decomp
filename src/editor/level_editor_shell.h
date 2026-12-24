@@ -52,8 +52,17 @@ void dialogs(const ux3::Fonts& fonts);
 void file_menu_top();
 void file_menu_bottom();
 void play_file_menu();
-// The Play menu's Play: from the level's start.
+// The Play menu's Play (from the level's start) and Two Players.
 void play_menu_top();
+// (round EDMAKE3) Play > Two Players: the level - its edited copy as saved (the unsaved-changes question first) - loaded
+// again with two players on one screen (begin_level::read_in_load's two players: the game's own 2 PLAYER mode), played
+// in the Scene panel; Stop Playing, the play key or the game's own QUIT leave it as the game's QUIT does (to the main
+// menu, the session one player again) and the level opens in the editor again. The editor never opens with two
+// players up (make_rules::editor_players_refusal).
+void play_two_players();
+// Whether Play's two players are playing now (their level up) / their end asked for (Stop Playing, the play key).
+bool two_players_up();
+void stop_two_players();
 // The level list changed (an import: level_editor_import.h) - the Start page's made again.
 void levels_changed();
 // Opens a level by its load script's name (Load_<name>: an imported level), the unsaved-changes question first.
@@ -72,7 +81,9 @@ bool take_leave_request();
 //   fe editor start               waits for the Start page
 //   fe editor open <level> [edited]   opens a level (its load script with or without Load_) and waits for the editor
 //   fe editor play | playhere     plays from the level's start / from here, waits until it plays
-//   fe editor stop                back to the editor, waits for it
+//   fe editor twoplayers          Play > Two Players: waits until the two players play
+//   fe editor skater <name>       Play > Skater: that master_skater_list skater ("refused: <why>" when it can't)
+//   fe editor stop                back to the editor, waits for it (from play or from two players)
 //   fe editor exit                File > Exit ("refused: unsaved changes" when it would ask)
 //   fe editor import <folder>     Import Level on that folder: waits for its level list ("ok <game> <n> levels")
 //   fe editor importrun <level>...    imports those levels (the list's ids), waits until the level list is made again

@@ -2,6 +2,7 @@
 
 #include "game/online/net_outbound.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "engine/assets/resource_registry.h"
+#include "engine/ext/extension.h"
 #include "engine/file/data_overlay.h"
 #include "formats/byte_stream.h"
 #include "engine/file/disk_files.h"
@@ -262,6 +264,23 @@ bool prepare(MessageId id, std::span<const uint8_t> body, const Receiver& to, Pe
             thugpro::extend_change_level(
                 change, thugpro::change_level_name(change.level, Hub::level_list_name(change.level)), extended);
             out->bytes.assign(extended.begin(), extended.end());
+        }
+    }
+    // (round EDMAKE3) The level editor's copy the session loads, to our own players (a LAN session's edited level:
+    // they load the same copy or refuse it - net_guards.cpp; THUG2's and THUGPRO's read the first 8 bytes only and
+    // never get it).
+    if (host && id == MessageId::kLevelSwitch && peer == Peer::kOurs && body.size() == kLevelSwitchSize) {
+        util::ByteReader reader(body.data(), body.size());
+        LevelSwitch change;
+        ext::SessionCopy session;
+        if (read_level_switch(reader, &change) && ext::session_copy(change.level, &session)) {
+            edited::LevelCopy copy{.key = session.key, .hash = session.hash};
+            std::memcpy(copy.name.data(), session.name.c_str(), std::min(session.name.size(), copy.name.size() - 1));
+            std::array<uint8_t, edited::kLevelSwitchSize> extended{};
+            util::ByteWriter writer(extended.data(), extended.size());
+            if (edited::write_level_switch(writer, change, copy)) {
+                out->bytes.assign(extended.begin(), extended.end());
+            }
         }
     }
     // Chat in the receiver's layout (TP-R2).

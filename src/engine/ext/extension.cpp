@@ -334,6 +334,25 @@ bool plays_edited_copy()
     return false;
 }
 
+bool session_copy(uint32_t load, SessionCopy* out)
+{
+    for (Extension* extension : registered()) {
+        if (extension->session_copy(load, out)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool copy_offered(uint32_t load, const SessionCopy* copy, std::string* why)
+{
+    bool played = true;
+    for (Extension* extension : registered()) {
+        played = extension->copy_offered(load, copy, why) && played;
+    }
+    return played;
+}
+
 bool added_gaps(const goals::GapTally* checklist, std::vector<std::string>* names,
                 std::vector<std::string>* level_names)
 {

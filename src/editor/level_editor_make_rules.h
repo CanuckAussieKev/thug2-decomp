@@ -225,6 +225,72 @@ struct PlayOptions {
 constexpr int kMostStat = 10;
 PlayOptions confined(const PlayOptions& options);
 
+// --- Play's two players and skater (round EDMAKE3) ------------------------------------------------------------------
+
+// Why the editor doesn't open with `players` skaters in the game mode (its initial_players): two players on one screen
+// play the level - the editor opens again once Play's two players are over (nullptr: it may open).
+const char* editor_players_refusal(int players);
+
+// Play > Two Players, step by step (the editor mode's shell, once a frame): the level loaded in the game's two-player
+// mode (change_gamemode_freeskate_2p - read_in_load with two players), played, then left as the game's QUIT leaves a
+// level (level_select_change_level_quit to the main menu: the session made one player again) and the editor opened
+// there again on the same copy, one player.
+struct TwoPlayerNow {
+    bool level_up = false;   // a level and its skater up
+    bool split = false;      // the game mode's two players (and a level up)
+    bool menu_up = false;    // the front end's menu up, no level
+    bool seen_split = false; // the two-player level came up since it was asked for
+    bool back_asked = false; // Stop Playing, the play key
+    bool quit_sent = false;  // the quit to the main menu asked for
+    int frames = 0;          // since the two players were asked for
+};
+enum class TwoPlayerStep : uint8_t {
+    kWait,
+    kSendQuit,   // ask the game's quit to the main menu (once)
+    kOpenEditor, // back at the main menu after the two players: open the level in the editor, one player
+    kGiveUp,     // the two-player level never came up
+};
+constexpr int kTwoPlayerMostFrames = 60 * 120; // (as the shell's level opening: two minutes)
+TwoPlayerStep two_player_step(const TwoPlayerNow& now);
+
+// The skaters Play > Skater offers: master_skater_list's entries the select-skater menu shows - not not_in_frontend, a
+// secret one (is_secret) only once its unlock_flag is set (select_skater_menu_add_hmenu_items).
+struct SkaterEntry {
+    bool not_in_frontend = false;
+    bool secret = false;
+    bool unlocked = false;
+};
+bool skater_offered(const SkaterEntry& entry);
+// Why a skater can't be chosen now (nullptr: it can - load_pro_skater, as the pause menu's skater select runs it in a
+// level): no level or skater; a skater not in a session (between games: commands::skater_takes_profile); two players.
+const char* skater_choice_refusal(bool in_level, bool takes_profile, int players);
+
+// --- an edited copy in a LAN session (round EDMAKE3) ----------------------------------------------------------------
+
+// A layout's play hash: what decides whether two machines have the same copy, whatever each calls it. FNV-1a over its
+// lines (line ends and trailing spaces left out, so CR LF and LF agree), the `level` record's level-card fields (name=
+// author= desc= loading= music= - a copy's name changes on import, the card plays no part) left out of that line.
+uint32_t play_hash(std::string_view layout_text);
+// Whether an edited copy may be picked / put in place now. A network session: LAN only (never online), and in it only
+// the copy the session agreed on (the host's pick, a client's copy whose play hash is the host's) - in any of the
+// session's network modes; otherwise the mode's own refusal (mode_refusal).
+struct CopyAsk {
+    bool network = false;            // a network session (layout::network_active)
+    bool lan = false;                // a LAN one (not online)
+    bool agreed = false;             // the session's copy is this level's
+    const char* mode_refused = nullptr; // the game mode's refusal (layout::mode_refusal; nullptr: none)
+    bool net_mode = false;           // the mode is a network one (is_net)
+};
+const char* copy_refusal(const CopyAsk& ask);
+// A client's answer to the host's copy (its play hash): one of its own copies of that level with that hash (the
+// first; its index in `local`), else missing (no copy of the level at all) or different (copies, none the host's).
+enum class CopyMatch : uint8_t { kHave, kMissing, kDifferent };
+struct CopyAnswer {
+    CopyMatch match = CopyMatch::kMissing;
+    int index = -1;
+};
+CopyAnswer match_copy(uint32_t hash, std::span<const uint32_t> local_hashes);
+
 // --- a run played back ----------------------------------------------------------------------------------------------
 
 // A run's path point (level_editor_playtest.h's Sample: `jump` - reached by a jump, no line to it).

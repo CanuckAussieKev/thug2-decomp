@@ -525,6 +525,44 @@ bool write_server_info(util::ByteWriter& writer, const ServerInfo& message)
     return writer.ok();
 }
 
+} // namespace thugpro
+
+namespace edited {
+
+bool write_level_switch(util::ByteWriter& writer, const LevelSwitch& level, const LevelCopy& copy)
+{
+    online::write_level_switch(writer, level);
+    writer.bytes(kMagic.data(), kMagic.size());
+    writer.u32(copy.key);
+    writer.u32(copy.hash);
+    std::array<char, kNameSize> field = {};
+    std::memcpy(field.data(), copy.name.data(), strnlen(copy.name.data(), kNameSize - 1));
+    writer.bytes(field.data(), sizeof(field));
+    return writer.ok();
+}
+
+bool read_level_copy(std::span<const uint8_t> body, LevelCopy* copy)
+{
+    if (body.size() < kLevelSwitchSize) {
+        return false;
+    }
+    util::ByteReader reader(body.subspan(online::kLevelSwitchSize));
+    std::array<char, kMagicSize> magic = {};
+    reader.bytes(magic.data(), magic.size());
+    if (magic != kMagic) {
+        return false;
+    }
+    copy->key = reader.u32();
+    copy->hash = reader.u32();
+    reader.bytes(copy->name.data(), copy->name.size());
+    copy->name.back() = '\0';
+    return reader.ok();
+}
+
+} // namespace edited
+
+namespace thugpro {
+
 bool write_change_level(util::ByteWriter& writer, const LevelSwitch& level, const char* name)
 {
     write_level_switch(writer, level);

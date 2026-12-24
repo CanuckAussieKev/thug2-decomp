@@ -66,6 +66,7 @@ Already on the ground
 Already original	
 Also on Exit	
 An autosave is newer than the saved layout.	
+An empty lot to build on.	
 Appears	
 Applies on reload	
 Applies to all %d	
@@ -415,6 +416,7 @@ Look at the ground to place it
 Look through	
 Loops while in range	
 Lower	
+Make	
 Make Array	
 Make Editable Copy	
 Make Group	
@@ -456,9 +458,11 @@ Name shown in View Goals
 Named versions of the layout	
 New Camera from View	
 New Layer	
+New Level...	
 New Rectangle	
 New Set	
 New from Selection	
+New level failed	
 Next Tool	
 No Skater Shadow	
 No autosave to discard	
@@ -789,6 +793,7 @@ Simulating (F6: stop)
 Simulation stopped	
 Skate from the camera position; press again to return	
 Skateability	
+Skater	
 Skater speed after the boost (1000 fast, 2500 launch)	
 Skater's own	
 Slope limit: normal y %.2f	
@@ -824,6 +829,7 @@ That level is open
 The Content Browser on This Level: the level's scenery and objects, to place copies	
 The content tools aren't installed (editor-tools)	
 The import tools aren't installed: %s	
+The level tools aren't installed: %s	
 The other game's install folder	
 The screenshot stayed busy	
 The screenshot wasn't written - see the log	
@@ -859,6 +865,7 @@ Turn it to set the exit heading
 Turn off Whole Ladder to move the foot or top	
 Turn the whole chain round	
 Turn this wall's collision off  (Del)	
+Two Players	
 Type a name	
 Undo	
 Undo History	

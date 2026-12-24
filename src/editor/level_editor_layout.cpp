@@ -4,6 +4,7 @@
 
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_make_rules.h"
+#include "engine/ext/extension.h"
 #include "editor/level_editor_rules.h"
 #include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_counted.h"
@@ -297,6 +298,16 @@ struct LayoutSave {
     bool net_scene_{};
     int switch_{};
     int switch_wait_{};
+    // (round EDMAKE3) a LAN session's edited level: the level (its load script; 0 none), the copy's key on this machine,
+    // its play hash and name, and whether this machine is the host that picked it
+    struct SessionCopy {
+        uint32_t load = 0;
+        uint32_t key = 0;
+        uint32_t hash = 0;
+        std::string name;
+        bool host = false;
+    };
+    SessionCopy session_;
 };
 
 LayoutSave& layout_save()
@@ -330,6 +341,17 @@ std::string path_for(uint32_t scene) { return get_folder() + "\\" + saved_file_n
 std::string autosave_path_for(uint32_t scene) { return get_folder() + "\\" + autosave_file_name(key_of(scene)); }
 std::string autosave_later_path_for(uint32_t scene) { return get_folder() + "\\" + autosave_later_name(key_of(scene)); }
 std::string file_part(const std::string& path) { return path.substr(path.find_last_of('\\') + 1); }
+
+// (round EDMAKE3) A copy's layout file's play hash (make_rules::play_hash; false: no such file).
+bool file_play_hash(uint32_t key, uint32_t* hash)
+{
+    std::string text;
+    if (!fs::read_text(get_folder() + "\\" + saved_file_name(key), &text)) {
+        return false;
+    }
+    *hash = make_rules::play_hash(text);
+    return true;
+}
 
 // A file's last-write time (false: no such file).
 bool write_time(const std::string& path, uint64_t* time)
@@ -1239,7 +1261,8 @@ void tick()
     // shipped at once - nothing done from now on is done in the edited copy. (Not while the editor runs: the mode
     // can't change then; it's put back once the editor is left.)
     if (layout_save().edited_copy_ && up && !live_now()) {
-        if (const char* mode = career_mode_active()) {
+        // (round EDMAKE3: a LAN session's own copy plays in the session's network modes - copy_refused)
+        if (const char* mode = copy_refused(current_load())) {
             reset_to_level(FileLoad{});
             layout_save().edited_copy_ = false;
             layout_save().request_ = 0;
@@ -1264,9 +1287,11 @@ void tick()
     level_editor_layout_state().pending_ = false;
     // The level as shipped, unless it was picked as its edited copy (and never in a network session or a career-type
     // mode).
-    std::string why;
-    const bool refused = get_refused(&why);
     const uint32_t load = current_load();
+    // (round EDMAKE3: in a LAN session, the session's own copy - copy_refused)
+    const char* refusal = copy_refused(load);
+    const bool refused = refusal != nullptr;
+    const std::string why = refused ? refusal : "";
     const bool apply = apply_edited_copy(layout_save().request_, load, refused);
     layout_save().request_ = request_after_load(layout_save().request_, load, refused);
     // (map4: the level structure's own ambient light / fog - a bake's ed_ keys, or the edited copy's written there for
@@ -1291,7 +1316,7 @@ void tick()
 
 void on_node_array_added(uint32_t array)
 {
-    if ((layout_save().request_ == 0U) || get_refused()) {
+    if ((layout_save().request_ == 0U) || copy_refused(layout_save().request_) != nullptr) {
         return;
     }
     // (the level picked as its edited copy - its level structure names its node array (qb=) and its scene (level=))
@@ -1342,6 +1367,87 @@ bool network_active()
     return network_session((net != nullptr) && net->is_online(), in_net_game(), layout_save().net_scene_);
 }
 
+bool lan_session()
+{
+    const net::Hub* net = net::Hub::sole();
+    return network_active() && !((net != nullptr) && net->is_online());
+}
+
+const char* copy_refused(uint32_t load)
+{
+    const ModeFlags mode = current_mode();
+    const LayoutSave::SessionCopy& session = layout_save().session_;
+    return make_rules::copy_refusal({.network = network_active(),
+                                     .lan = lan_session(),
+                                     .agreed = load != 0U && session.load == load,
+                                     .mode_refused = mode_refusal(mode),
+                                     .net_mode = mode.net});
+}
+
+bool session_copy(uint32_t load, ext::SessionCopy* out)
+{
+    const LayoutSave::SessionCopy& session = layout_save().session_;
+    if (!lan_session() || !session.host || session.load == 0U || session.load != load) {
+        return false;
+    }
+    *out = {.key = session.key, .hash = session.hash, .name = session.name};
+    return true;
+}
+
+bool copy_offered(uint32_t load, const ext::SessionCopy* copy, std::string* why)
+{
+    LayoutSave& save = layout_save();
+    if (copy == nullptr) {
+        // (the level as shipped: no copy kept for it - a level the host loads plain is plain here)
+        if (!save.session_.host) {
+            if (save.session_.load != 0U) {
+                get_log("level editor: the host loads %s as shipped", object_edit::caption(load).c_str());
+            }
+            save.session_ = {};
+            if (save.request_ == load && network_active()) {
+                save.request_ = 0;
+                save.copy_key_ = 0;
+            }
+        }
+        return true;
+    }
+    // (the host's own client: its own pick)
+    if (save.session_.host && save.session_.load == load && save.session_.hash == copy->hash) {
+        return true;
+    }
+    const std::unordered_map<uint32_t, LevelInfo> levels = levels_by_load();
+    const auto level = levels.find(load);
+    const uint32_t scene = level != levels.end() ? level->second.scene : 0U;
+    std::vector<uint32_t> keys;
+    std::vector<uint32_t> hashes;
+    for (const SavedCopy& saved : read_saved_copies()) {
+        uint32_t hash = 0;
+        if (scene != 0U && saved.scene == scene && file_play_hash(saved.key, &hash)) {
+            keys.push_back(saved.key);
+            hashes.push_back(hash);
+        }
+    }
+    const make_rules::CopyAnswer answer = make_rules::match_copy(copy->hash, hashes);
+    const std::string name = copy->name.empty() ? std::string("the host's edited level") : copy->name;
+    if (answer.match != make_rules::CopyMatch::kHave) {
+        *why = answer.match == make_rules::CopyMatch::kMissing ? "You don't have " + name
+                                                                : "Your " + name + " isn't the host's";
+        get_log("level editor: the host's edited level %s (play hash %08X) - %s", name.c_str(), copy->hash,
+                answer.match == make_rules::CopyMatch::kMissing ? "no copy of that level here"
+                                                                : "this game's copies of it are other versions");
+        save.session_ = {};
+        return false;
+    }
+    const uint32_t key = core::at(keys, static_cast<std::size_t>(answer.index));
+    save.session_ = {.load = load, .key = key, .hash = copy->hash, .name = name, .host = false};
+    save.request_ = load;
+    save.copy_scene_ = scene;
+    save.copy_key_ = key != scene ? key : 0U;
+    level_nodes::set_node_array_added_hook(&on_node_array_added);
+    get_log("level editor: the host's edited level %s - this game's copy %08X loads with it", name.c_str(), key);
+    return true;
+}
+
 ModeFlags current_mode()
 {
     // (gamemode.qb's property names; is_career and is_classic as IsCareerMode 0x005AEFC0 / the goal win 0x005576D0 ask)
@@ -1367,6 +1473,7 @@ ModeFlags current_mode()
     flags.create_goals_ = is(kIsCreateGoals);
     flags.park_editor_ = is(kIsParkEditor);
     flags.net = is(kIsNet);
+    flags.players = mode->get_starting_rider_count();
     return flags;
 }
 
@@ -1452,6 +1559,12 @@ bool enter_edited_copy(std::string* message)
     }
     if (const char* mode = career_mode_active()) {
         *message = std::string("No level editor in ") + mode; // (free skate and single session only)
+        return false;
+    }
+    // (round EDMAKE3: two players on one screen play the level - Play > Two Players; the editor opens once it's one
+    // player again - level_editor_shell.h)
+    if (const char* players = make_rules::editor_players_refusal(current_mode().players)) {
+        *message = players;
         return false;
     }
     layout_save().switch_ = 0;
@@ -1549,8 +1662,9 @@ void on_level_load_asked(uint32_t load)
     level_props::restore_structure();
     // (a load comes: Tick puts the copy in place once the level is up - never also a switch in place)
     layout_save().switch_ = 0;
-    std::string why;
-    const bool refused = get_refused(&why);
+    const char* refusal = copy_refused(load); // (round EDMAKE3: a LAN session's own copy too)
+    const bool refused = refusal != nullptr;
+    const std::string why = refused ? refusal : "";
     if (!make_rules::props_for_load(layout_save().request_, load, refused)) {
         if (layout_save().request_ != 0U && refused) {
             get_log("level editor: a load of the edited copy asked - its level properties left out (%s)", why.c_str());
@@ -1579,9 +1693,11 @@ bool cfunc_pick_level(script::Struct* params, script::Context /*context*/)
     // (round EDMAKE: edited_layout=<copy key> picks one copy; the bare flag the level's first)
     uint32_t key = 0;
     const bool edited = (params != nullptr) && (params->has_bare_flag(kEditedLayout) || params->read_hash_value(kEditedLayout, &key, 0));
-    // (never in a network session or a career-type mode: the level as shipped)
+    // (never in a network session or a career-type mode: the level as shipped - except a LAN session's host, whose pick
+    // is the session's edited level: round EDMAKE3)
     std::string why;
-    const bool network = get_refused(&why);
+    const bool lan_pick = lan_session() && edited;
+    const bool network = !lan_pick && get_refused(&why);
     if (edited && network) {
         get_log("level editor: an edited copy picked - refused, the level as shipped (%s)", why.c_str());
     }
@@ -1591,6 +1707,28 @@ bool cfunc_pick_level(script::Struct* params, script::Context /*context*/)
         const auto level = picked.find(load);
         layout_save().copy_scene_ = level != picked.end() ? level->second.scene : 0U;
         layout_save().copy_key_ = layout_save().request_ != 0U && key != layout_save().copy_scene_ ? key : 0U;
+    }
+    // (round EDMAKE3) the LAN session's edited level: this host's pick, told to our clients with its play hash
+    if (lan_session()) {
+        LayoutSave::SessionCopy session;
+        const uint32_t picked = layout_save().copy_key_ != 0U ? layout_save().copy_key_ : layout_save().copy_scene_;
+        uint32_t hash = 0;
+        if (layout_save().request_ != 0U && file_play_hash(picked, &hash)) {
+            std::string name;
+            for (const SavedCopy& saved : read_saved_copies()) {
+                name = saved.key == picked ? saved.name : name;
+            }
+            if (name.empty()) {
+                const std::unordered_map<uint32_t, LevelInfo> levels = levels_by_load();
+                const auto level = levels.find(load);
+                name = edited_title(level != levels.end() ? level->second.title.c_str() : "", "");
+            }
+            session = {.load = load, .key = picked, .hash = hash, .name = name, .host = true};
+            get_log("level editor: the LAN session's level is the edited copy %08X (play hash %08X)", picked, hash);
+        } else if (layout_save().request_ != 0U) {
+            layout_save().request_ = 0; // (no saved layout: as shipped)
+        }
+        layout_save().session_ = session;
     }
     // (phase 6) the edited copy's field edits go into its node array as it loads; its level properties into its level
     // structure now, before load_level reads it (put back once the level is up - Tick - or another level is picked)
@@ -1614,7 +1752,8 @@ bool cfunc_pick_level(script::Struct* params, script::Context /*context*/)
 
 bool cfunc_edited_levels(script::Struct* /*params*/, script::Context context)
 {
-    if (!context || !context.args() || get_refused()) {
+    // (round EDMAKE3: a LAN session's host picks one too - copy_refusal)
+    if (!context || !context.args() || (get_refused() && !lan_session())) {
         return false;
     }
     const std::vector<SavedCopy> saved = read_saved_copies();

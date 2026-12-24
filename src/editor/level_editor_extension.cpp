@@ -98,6 +98,12 @@ public:
     void scene_loaded(const char* name, bool is_net) override { layout::on_scene_loaded(name, is_net); }
     void level_load_asked(uint32_t load) override { layout::on_level_load_asked(load); }
     bool plays_edited_copy() override { return layout::editing_copy(); }
+    // (round EDMAKE3: a LAN session's edited level - level_editor_layout.h)
+    bool session_copy(uint32_t load, ext::SessionCopy* out) override { return layout::session_copy(load, out); }
+    bool copy_offered(uint32_t load, const ext::SessionCopy* copy, std::string* why) override
+    {
+        return layout::copy_offered(load, copy, why);
+    }
     bool added_gaps(const goals::GapTally* checklist, std::vector<std::string>* names,
                     std::vector<std::string>* level_names) override
     {

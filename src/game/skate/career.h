@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+
+#include "base/core/api.h"
 #include <array>
 
 #include "engine/memory/mem.h"
@@ -54,7 +56,7 @@ public:
     static constexpr int kMostGlobalFlag = 0xFFFF;
     void set_global_flag(int flag);
     void un_set_global_flag(int flag);
-    bool get_global_flag(int flag);
+    THUG2_API bool get_global_flag(int flag);
     static void clear_session_flags();
     // 0x00584430 / 0x00584470 / 0x005844C0 / 0x00584500: a level flag, as the goals.
     void set_flag(int flag, int level);

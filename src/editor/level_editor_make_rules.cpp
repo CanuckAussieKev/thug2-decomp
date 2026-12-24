@@ -669,6 +669,139 @@ PlayOptions confined(const PlayOptions& options)
     return out;
 }
 
+// --- Play's two players and skater (round EDMAKE3) ------------------------------------------------------------------
+
+const char* editor_players_refusal(int players) { return players > 1 ? "Not with two players" : nullptr; }
+
+TwoPlayerStep two_player_step(const TwoPlayerNow& now)
+{
+    const bool seen = now.seen_split || (now.split && now.level_up);
+    if (!seen) {
+        return now.frames > kTwoPlayerMostFrames ? TwoPlayerStep::kGiveUp : TwoPlayerStep::kWait;
+    }
+    // (the two players over: QUIT from their pause menu or ours - the main menu up)
+    if (now.menu_up && !now.level_up) {
+        return TwoPlayerStep::kOpenEditor;
+    }
+    if (now.back_asked && now.level_up && !now.quit_sent) {
+        return TwoPlayerStep::kSendQuit;
+    }
+    return TwoPlayerStep::kWait;
+}
+
+bool skater_offered(const SkaterEntry& entry) { return !entry.not_in_frontend && (!entry.secret || entry.unlocked); }
+
+const char* skater_choice_refusal(bool in_level, bool takes_profile, int players)
+{
+    if (!in_level) {
+        return "No skater here";
+    }
+    if (players > 1) {
+        return "Not with two players";
+    }
+    if (!takes_profile) {
+        return "Not right now";
+    }
+    return nullptr;
+}
+
+// --- an edited copy in a LAN session (round EDMAKE3) ----------------------------------------------------------------
+
+namespace {
+
+uint32_t fnv_add(uint32_t hash, std::string_view text)
+{
+    for (const char c : text) {
+        hash = (hash ^ static_cast<uint8_t>(c)) * kFnvPrime;
+    }
+    return hash;
+}
+
+// The `level` record's line without its level-card fields: its words (a quoted value one word, its escapes kept).
+std::string without_card(std::string_view line)
+{
+    static constexpr auto kCard = std::to_array<std::string_view>({"name=", "author=", "desc=", "loading=", "music="});
+    std::string out;
+    std::size_t at = 0;
+    while (at < line.size()) {
+        while (at < line.size() && core::at(line, at) == ' ') {
+            ++at;
+        }
+        const std::size_t start = at;
+        bool quoted = false;
+        while (at < line.size() && (quoted || core::at(line, at) != ' ')) {
+            if (core::at(line, at) == '\\' && quoted && at + 1 < line.size()) {
+                ++at; // (an escaped character inside the quotes)
+            } else if (core::at(line, at) == '"') {
+                quoted = !quoted;
+            }
+            ++at;
+        }
+        const std::string_view word = line.substr(start, at - start);
+        if (word.empty() || std::ranges::any_of(kCard, [&](std::string_view key) { return word.starts_with(key); })) {
+            continue;
+        }
+        if (!out.empty()) {
+            out += ' ';
+        }
+        out += word;
+    }
+    return out;
+}
+
+} // namespace
+
+uint32_t play_hash(std::string_view layout_text)
+{
+    uint32_t hash = kFnvBasis;
+    std::size_t at = 0;
+    while (at <= layout_text.size()) {
+        std::size_t end = layout_text.find('\n', at);
+        if (end == std::string_view::npos) {
+            end = layout_text.size();
+        }
+        std::string_view line = layout_text.substr(at, end - at);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+            line.remove_suffix(1);
+        }
+        if (!line.empty()) {
+            const std::string kept = line.starts_with("level ") || line == "level" ? without_card(line) : std::string(line);
+            hash = fnv_add(hash, kept);
+            hash = fnv_add(hash, "\n");
+        }
+        if (end == layout_text.size()) {
+            break;
+        }
+        at = end + 1;
+    }
+    return hash;
+}
+
+const char* copy_refusal(const CopyAsk& ask)
+{
+    if (!ask.network) {
+        return ask.mode_refused;
+    }
+    if (!ask.lan) {
+        return "online: edited levels are LAN only";
+    }
+    if (!ask.agreed) {
+        return "a LAN session: only the session's own edited level";
+    }
+    // (a LAN session's modes are network ones - the lobby, its games: the copy plays in all of them)
+    return ask.net_mode ? nullptr : ask.mode_refused;
+}
+
+CopyAnswer match_copy(uint32_t hash, std::span<const uint32_t> local_hashes)
+{
+    for (std::size_t i = 0; i < local_hashes.size(); ++i) {
+        if (core::at(local_hashes, i) == hash) {
+            return {.match = CopyMatch::kHave, .index = static_cast<int>(i)};
+        }
+    }
+    return {.match = local_hashes.empty() ? CopyMatch::kMissing : CopyMatch::kDifferent, .index = -1};
+}
+
 V3 along_path(const std::vector<PathPoint>& points, float fraction)
 {
     if (points.empty()) {

@@ -145,17 +145,23 @@ LoadListener& load_listener()
     return listener;
 }
 
-void start_free_skate(uint32_t load, uint32_t edited_copy)
+void start_free_skate(uint32_t load, uint32_t edited_copy, int players = 1)
 {
     if (load_listener() != nullptr) {
         load_listener()(load);
     }
-    script::launch_script(name_hash("EnableSun"), nullptr, nullptr, false, "EnableSun");
     gsl::owner<script::Struct*> params = script::new_struct();
-    params->put_name_key(checksums::Name{0U}, name_hash("freeskate"));
-    script::launch_script(name_hash("SetGameType"), params, nullptr, false, "SetGameType");
-    params->get_clear();
-    script::launch_script(name_hash("SetCurrentGameType"), nullptr, nullptr, false, "SetCurrentGameType");
+    if (players == 2) {
+        // (round EDMAKE3: the game's own two-player mode - DisableSun, SetGameType freeskate2p, SetCurrentGameType)
+        script::launch_script(name_hash("change_gamemode_freeskate_2p"), nullptr, nullptr, false,
+                              "change_gamemode_freeskate_2p");
+    } else {
+        script::launch_script(name_hash("EnableSun"), nullptr, nullptr, false, "EnableSun");
+        params->put_name_key(checksums::Name{0U}, name_hash("freeskate"));
+        script::launch_script(name_hash("SetGameType"), params, nullptr, false, "SetGameType");
+        params->get_clear();
+        script::launch_script(name_hash("SetCurrentGameType"), nullptr, nullptr, false, "SetCurrentGameType");
+    }
     params->put_name_key(checksums::Name{name_hash("level")}, load);
     if (edited_copy != 0U) {
         params->put_name_key(checksums::Name{name_hash("edited_layout")}, edited_copy);
@@ -465,7 +471,7 @@ bool level_loadable(const std::string& name, std::string* why)
     return true;
 }
 
-bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why)
+bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why, int players)
 {
     const char* name = script::look_up_hash_name(load);
     const std::string level = name != nullptr ? std::string(name) : text::format("%08X", load);
@@ -483,8 +489,22 @@ bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why)
         }
         return false;
     }
-    get_log("start level: %s (free skate%s)", level.c_str(), edited_copy != 0U ? ", its edited copy" : "");
-    start_free_skate(load, edited_copy);
+    if (players != 1 && players != 2) {
+        if (why) {
+            *why = "one or two players only";
+        }
+        return false;
+    }
+    if (players == 2 && !is_script(name_hash("change_gamemode_freeskate_2p"))) {
+        get_log("start level: %s - no two-player mode (change_gamemode_freeskate_2p) in these scripts", level.c_str());
+        if (why) {
+            *why = "no two-player mode in these scripts";
+        }
+        return false;
+    }
+    get_log("start level: %s (%s%s)", level.c_str(), players == 2 ? "two players" : "free skate",
+            edited_copy != 0U ? ", its edited copy" : "");
+    start_free_skate(load, edited_copy, players);
     return true;
 }
 

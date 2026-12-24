@@ -2,6 +2,7 @@
 // as the new writer encodes it compared byte for byte with the struct / byte array the original's sender built
 // (padding zeroed), decoded and encoded again (identical), and cut short (the reader fails).
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -895,6 +896,35 @@ void check_chat_messages()
         online::thugpro::write_change_level(writer, level, "Custom Park\n");
         check(writer.ok() && writer.position() == sizeof(ref) && std::memcmp(bytes.data(), &ref, sizeof(ref)) == 0,
               "THUGPRO change level 70 (TP-R5): as THUGPRO's");
+    }    {
+        // (round EDMAKE3) our host's level switch naming the level editor's copy: THUG2's 8 bytes first, then ours
+        online::LevelSwitch level;
+        level.level = kLevelChecksumSample;
+        online::edited::LevelCopy copy{.key = 0x0000ABCDU, .hash = 0x12345678U};
+        text::copy_into(copy.name, "My Park");
+        std::array<uint8_t, online::edited::kLevelSwitchSize> bytes{};
+        util::ByteWriter writer(bytes.data(), sizeof(bytes));
+        online::edited::write_level_switch(writer, level, copy);
+        util::ByteReader reader(bytes.data(), bytes.size());
+        online::LevelSwitch plain;
+        const bool thug2_reads = online::read_level_switch(reader, &plain) && plain.level == kLevelChecksumSample;
+        online::edited::LevelCopy back;
+        const bool ours_reads = online::edited::read_level_copy(bytes, &back) && back.key == copy.key &&
+                                back.hash == copy.hash && std::strcmp(back.name.data(), "My Park") == 0;
+        check(writer.ok() && writer.position() == bytes.size() && thug2_reads && ours_reads,
+              "our level switch with an edited copy (56): THUG2's 8 bytes, then the copy - written and read back");
+        online::edited::LevelCopy none;
+        check(!online::edited::read_level_copy(std::span<const uint8_t>(bytes).first(online::kLevelSwitchSize), &none),
+              "THUG2's 8-byte level switch names no copy");
+        std::array<uint8_t, online::thugpro::kChangeLevelThugproSize + online::edited::kTrailerSize> thugpro{};
+        util::ByteWriter thugpro_writer(thugpro.data(), thugpro.size());
+        online::thugpro::write_change_level(thugpro_writer, level, "Custom Park");
+        check(!online::edited::read_level_copy(thugpro, &none), "THUGPRO's change level (a name, no magic) names no copy");
+        std::array<uint8_t, online::edited::kLevelSwitchSize> unended{};
+        std::ranges::copy(bytes, unended.begin());
+        std::fill(unended.end() - static_cast<std::ptrdiff_t>(online::edited::kNameSize), unended.end(), uint8_t{'x'});
+        check(online::edited::read_level_copy(unended, &back) && std::strlen(back.name.data()) == online::edited::kNameSize - 1,
+              "a copy's name without its NUL is ended inside its field");
     }
 }
 

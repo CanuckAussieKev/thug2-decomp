@@ -51,6 +51,14 @@ void window(const ux3::Fonts& fonts);
 bool busy();
 void say_busy(const std::string& why);
 
+// (round EDMAKE3) File > New Level: a window asking the level's name; Make runs the content pipeline's
+// editor_import/import_levels.ts new (an empty lot - ground, its collision, a sky, the Player1 / Player2 / MultiPlayer
+// restarts - in <output>\thug2-decomp-new, its levels.json entry the level list's YOUR LEVELS), then the level list
+// again (as an import's), then opens the new level in the editor (shell::open_imported). A busy step like an import's.
+void open_new_level();
+// The automation channel's `fe editor newlevel <name>`: made and opened; automation_done's result "ok Made <name>".
+void automation_new_level(const std::string& title);
+
 // The level list scripts read again if an import finished while a level was up (before another opens, as the Start
 // page shows). True when it read them (the Start page's list is to be made again).
 bool reload_if_pending();
@@ -61,7 +69,7 @@ bool reload_if_pending();
 void automation_list(const std::string& folder);
 void automation_import(const std::vector<std::string>& levels);
 bool automation_done(std::string* result);
-// "idle", "listing", "converting", "building", "exporting", "failed", "done" (the status line's).
+// "idle", "listing", "converting", "building", "exporting", "failed", "done", "checking", "making" (the status line's).
 const char* phase_name();
 
 // The folder the converted levels and the overlay go to (the converters' --thug2).

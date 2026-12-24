@@ -507,9 +507,85 @@ void check_card_steps()
     (void)clean;
 }
 
+// (round EDMAKE3) Play's two players, skater, and an edited copy in a LAN session.
+void check_two_players()
+{
+    expect(mr::editor_players_refusal(2) != nullptr, "the editor doesn't open with two players up");
+    expect(mr::editor_players_refusal(1) == nullptr, "one player: it may");
+    using Step = mr::TwoPlayerStep;
+    expect(mr::two_player_step({.level_up = true, .frames = 5}) == Step::kWait,
+           "asked, the one-player level still up: wait for the two-player one");
+    expect(mr::two_player_step({.menu_up = true, .frames = 5}) == Step::kWait,
+           "not seen yet: a menu on the way is no end of the two players");
+    expect(mr::two_player_step({.frames = mr::kTwoPlayerMostFrames + 1}) == Step::kGiveUp, "never came up: given up");
+    expect(mr::two_player_step({.level_up = true, .split = true}) == Step::kWait, "two players up: played");
+    expect(mr::two_player_step({.level_up = true, .seen_split = true, .back_asked = true}) == Step::kSendQuit,
+           "Stop Playing: the game's quit asked");
+    expect(mr::two_player_step({.level_up = true, .seen_split = true, .back_asked = true, .quit_sent = true}) ==
+               Step::kWait,
+           "the quit asked once");
+    expect(mr::two_player_step({.menu_up = true, .seen_split = true, .quit_sent = true}) == Step::kOpenEditor,
+           "back at the main menu: the editor opens the level again");
+    expect(mr::two_player_step({.menu_up = true, .seen_split = true}) == Step::kOpenEditor,
+           "the two players' own QUIT: the editor opens again too");
+
+    expect(mr::skater_offered({}), "a pro skater is offered");
+    expect(!mr::skater_offered({.not_in_frontend = true}), "a not_in_frontend skater isn't");
+    expect(!mr::skater_offered({.secret = true}), "a secret one not unlocked isn't");
+    expect(mr::skater_offered({.secret = true, .unlocked = true}), "a secret one unlocked is");
+    expect(mr::skater_choice_refusal(true, true, 1) == nullptr, "in a level, the skater in a session: chosen");
+    expect(mr::skater_choice_refusal(false, true, 1) != nullptr, "no level: refused");
+    expect(mr::skater_choice_refusal(true, false, 1) != nullptr, "the skater between games: refused");
+    expect(mr::skater_choice_refusal(true, true, 2) != nullptr, "two players: refused");
+}
+
+void check_lan_copy()
+{
+    // (the level record as level_props::write_record writes it: values %-escaped - fields::escape)
+    const std::string layout = "thug2-decomp layout 2\nscene E83F236F  # NJ\nlevel name=My%20Park start=1A2B3C4D "
+                               "author=me desc=a%20good%20one\nsector 1234ABCD 1 2 3 0\n";
+    const uint32_t hash = mr::play_hash(layout);
+    std::string crlf;
+    for (const char c : layout) {
+        crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    }
+    expect(mr::play_hash(crlf) == hash, "CR LF and LF: the same copy");
+    std::string renamed = layout;
+    renamed.replace(renamed.find("My%20Park"), 9, "My%20Park%202");
+    expect(mr::play_hash(renamed) == hash, "a copy renamed (an import's free name): the same copy");
+    std::string described = layout;
+    described.replace(described.find("author=me"), 9, "author=you");
+    expect(mr::play_hash(described) == hash, "its card's author changed: the same copy");
+    std::string moved = layout;
+    moved.replace(moved.find("1 2 3"), 5, "1 2 4");
+    expect(mr::play_hash(moved) != hash, "a piece moved: another copy");
+    std::string started = layout;
+    started.replace(started.find("1A2B3C4D"), 8, "1A2B3C4E");
+    expect(mr::play_hash(started) != hash, "the level's start changed (a level record field that plays): another copy");
+
+    expect(mr::copy_refusal({.mode_refused = nullptr}) == nullptr, "offline free skate: allowed");
+    expect(mr::copy_refusal({.mode_refused = "story mode"}) != nullptr, "offline story mode: refused");
+    expect(mr::copy_refusal({.network = true, .lan = false, .agreed = true, .net_mode = true}) != nullptr,
+           "online: never");
+    expect(mr::copy_refusal({.network = true, .lan = true, .agreed = false, .net_mode = true}) != nullptr,
+           "a LAN session, not the session's copy: refused");
+    expect(mr::copy_refusal({.network = true, .lan = true, .agreed = true, .mode_refused = "a network game mode",
+                             .net_mode = true}) == nullptr,
+           "a LAN session's own copy: allowed in its network modes");
+
+    const std::vector<uint32_t> mine = {0x11U, hash, 0x22U};
+    const mr::CopyAnswer have = mr::match_copy(hash, mine);
+    expect(have.match == mr::CopyMatch::kHave && have.index == 1, "a copy with the host's hash: loaded (whatever its key)");
+    expect(mr::match_copy(hash, std::vector<uint32_t>{0x11U}).match == mr::CopyMatch::kDifferent,
+           "copies of the level, none the host's: different");
+    expect(mr::match_copy(hash, std::vector<uint32_t>{}).match == mr::CopyMatch::kMissing, "no copy of the level: missing");
+}
+
 int make_checks()
 {
     check_copies();
+    check_two_players();
+    check_lan_copy();
     check_load_props();
     check_card_steps();
     check_share();

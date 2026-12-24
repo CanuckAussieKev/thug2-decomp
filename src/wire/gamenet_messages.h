@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <span>
 
 #include "wire/message_ids.h"
 
@@ -287,6 +288,29 @@ struct News {
 };
 // (fails when the size is negative or past the end, or the text has no NUL within it)
 bool read_news(util::ByteReader& reader, News* news);
+
+// NOT ORIGINAL (round EDMAKE3) - an edited level in a LAN session: our host's level switch to our own clients names the
+// level editor's copy it loads (game/online/net_outbound.cpp prepare, as THUGPRO's level name goes to THUGPRO's -
+// thugpro::extend_change_level below). THUG2 and THUGPRO players never get it.
+//   70 level switch + edited copy (56): THUG2's 8 bytes (LevelSwitch), then char[8] kMagic, u32 the copy's key on the
+//     host, u32 its play hash (editor/level_editor_make_rules.h play_hash: the same copy whatever each machine calls
+//     it), char[32] its name (NUL-ended, cut to 31 characters).
+namespace edited {
+constexpr size_t kMagicSize = 8;
+constexpr std::array<char, kMagicSize> kMagic = {{'T', 'H', 'U', 'G', '2', 'E', 'D', 'C'}};
+constexpr size_t kNameSize = 32;
+constexpr size_t kTrailerSize = kMagicSize + 4 + 4 + kNameSize;
+constexpr size_t kLevelSwitchSize = online::kLevelSwitchSize + kTrailerSize; // 56
+struct LevelCopy {
+    uint32_t key = 0;
+    uint32_t hash = 0;
+    std::array<char, kNameSize> name = {}; // (ended inside its field)
+};
+bool write_level_switch(util::ByteWriter& writer, const LevelSwitch& level, const LevelCopy& copy);
+// The copy a level switch's `body` names: false for THUG2's 8 bytes, THUGPRO's 40 or anything else (no magic, too
+// short); the name ended inside its field whatever was sent.
+bool read_level_copy(std::span<const uint8_t> body, LevelCopy* copy);
+} // namespace edited
 
 namespace thugpro {
 
