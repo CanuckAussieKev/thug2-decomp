@@ -896,6 +896,39 @@ void checkpoint(SkaterPhysicsModule* component, const char* label)
     mark.ray = line_of(component->feeler());
 }
 
+std::string frame_marks_text()
+{
+    const MarkRing& ring = mark_ring();
+    if (!get_on() || ring.marker_total_ == 0) {
+        return {};
+    }
+    const int newest = (ring.mark_next_ + kMarks - 1) % kMarks;
+    const uint32_t frame = core::at(ring.marks_, newest).frame;
+    // The newest frame's marks, oldest first: back from the newest while the frame is the same.
+    int first = newest;
+    for (int n = 1; n < ring.marker_total_; ++n) {
+        const int index = (newest + kMarks - n) % kMarks;
+        if (core::at(ring.marks_, index).frame != frame) {
+            break;
+        }
+        first = index;
+    }
+    std::string out;
+    for (int index = first;; index = (index + 1) % kMarks) {
+        const Mark& mark = core::at(ring.marks_, index);
+        const double x = core::at(mark.vel, 0);
+        const double z = core::at(mark.vel, 2);
+        if (!out.empty()) {
+            out += ' ';
+        }
+        out += text::format("%s:%.4f", mark.label, std::sqrt((x * x) + (z * z)));
+        if (index == newest) {
+            break;
+        }
+    }
+    return out;
+}
+
 void end_frame(SkaterPhysicsModule* component)
 {
     if (frame_loop::frames_run() == 0 || !get_on()) { // (not in the early self-tests)
