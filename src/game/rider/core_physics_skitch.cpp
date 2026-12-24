@@ -7,6 +7,7 @@
 #include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
@@ -15,6 +16,7 @@
 #include "engine/objects/smtptr.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/career_physics.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/skitch.h"
@@ -181,6 +183,15 @@ void SkaterPhysicsModule::get_skitch()
     maths::Vec4 point;
     if (!static_cast<objects::TowRideHandler*>(skitch)->get_hook_point(&point, skitch_.point)) {
         return;
+    }
+    if (collision_events::get_on()) {
+        // (not original: round TWIN16 - the twin's sk= note: the hook point, the car's position and axes as float bits)
+        using collision_events::bits_text;
+        const maths::Mat4& axes = car->basis_frame();
+        collision_events::note_step_field(this, "sk",
+                                          "hook:" + bits_text(point) + ";car:" + bits_text(car->at_point()) +
+                                              ";r0:" + bits_text(core::at(axes.row, 0)) + ";r1:" +
+                                              bits_text(core::at(axes.row, 1)) + ";r2:" + bits_text(core::at(axes.row, 2)));
     }
     objects::GameEntity* object = object_of(this);
     object->at_point().w = 0.0F;

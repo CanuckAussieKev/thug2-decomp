@@ -11,6 +11,10 @@ namespace maths {
 // then x / y in the order below)
 Vec4& Vec4::multiply_by(const Mat4& matrix)
 {
+    if (vector_sums() == VectorSums::kXyz) {
+        *this = rows_summed_in_order(matrix, *this, 4); // (NOT ORIGINAL, round TWIN16 - THUG.exe 0x00451360)
+        return *this;
+    }
     const maths::X87 vx = x;
     const maths::X87 vy = y;
     const maths::X87 vz = z;

@@ -1206,6 +1206,42 @@ void __fastcall t1_side_feelers(uintptr_t core)
     reinterpret_cast<void(__fastcall*)(uintptr_t)>(kSideFeelers)(core);
     note_velocity(core, "fsf");
 }
+// (round TWIN16) The skitch (THUG.exe 0x005610E0, fastcall (core), from the ground step at 0x0056E3AA and 0x005672D0
+// at 0x0056730F) and its hook point (0x0044E330, thiscall (the car's skitch handler, out*, index), RET 8, at
+// 0x00561304): " sk=" the hook point, the car's position (+0x40) and axes (+0x60 / +0x70 / +0x80) as float bits, and,
+// from the ground step's call, a second " sk=" with the skater's position after it - ours' sk= notes
+// (core_physics_skitch.cpp, core_ground.cpp) have the same fields.
+constexpr uintptr_t kSkitch = 0x005610E0;
+constexpr uintptr_t kSkitchGroundCall = 0x0056E3AA;
+constexpr uintptr_t kSkitchOtherCall = 0x0056730F;
+constexpr uintptr_t kHookPoint = 0x0044E330;
+constexpr uintptr_t kHookPointCall = 0x00561304;
+uintptr_t g_skitching_core = 0;
+bool __fastcall t1_hook_point(uintptr_t handler, void* /*edx*/, float* out, int index)
+{
+    const bool found = reinterpret_cast<bool(__thiscall*)(uintptr_t, float*, int)>(kHookPoint)(handler, out, index);
+    const uintptr_t car = read<uintptr_t>(handler + 0xC);
+    if (found && g_skitching_core != 0 && g_skitching_core == g_traced_core && car != 0) {
+        g_wall_ahead += " sk=hook:" + bits_text(reinterpret_cast<uintptr_t>(out), 3) + ";car:" +
+                        bits_text(car + kObjectPosition, 3) + ";r0:" + bits_text(car + 0x60, 3) +
+                        ";r1:" + bits_text(car + 0x70, 3) + ";r2:" + bits_text(car + 0x80, 3);
+    }
+    return found;
+}
+void __fastcall t1_skitch_other(uintptr_t core)
+{
+    g_skitching_core = core;
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kSkitch)(core);
+    g_skitching_core = 0;
+}
+void __fastcall t1_skitch_ground(uintptr_t core)
+{
+    t1_skitch_other(core);
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    if (core == g_traced_core && object != 0) {
+        g_wall_ahead += " sk=pos:" + bits_text(object + kObjectPosition, 3);
+    }
+}
 int restore_wrapped_calls();
 void __fastcall t1_ground_check(uintptr_t core)
 {
@@ -1490,6 +1526,15 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = redirect_calls(kGroundFriction, reinterpret_cast<const void*>(&t1_ground_friction), "the ground friction") > 0 &&
          ok;
     ok = redirect_calls(kSideFeelers, reinterpret_cast<const void*>(&t1_side_feelers), "the side feelers") > 0 && ok;
+    // (round TWIN16) the skitch's hook point and the position after it (sk=)
+    ok = redirect_call_at(kSkitchGroundCall, kSkitch, reinterpret_cast<const void*>(&t1_skitch_ground),
+                          "the ground step's skitch") &&
+         ok;
+    ok = redirect_call_at(kSkitchOtherCall, kSkitch, reinterpret_cast<const void*>(&t1_skitch_other), "the other skitch call") &&
+         ok;
+    ok = redirect_call_at(kHookPointCall, kHookPoint, reinterpret_cast<const void*>(&t1_hook_point),
+                          "the skitch's hook point") &&
+         ok;
     // (round TWIN13) the vert wall feeler's three tries, for the K line's vw= fields
     ok = redirect_call_at(kVertWallStepped, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_stepped),
                           "the vert wall feeler a step up") &&
