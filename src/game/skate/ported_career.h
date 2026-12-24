@@ -222,10 +222,16 @@ void goal_set_won(uint32_t goal_id, int medal);
 // level_launched: a level loaded (Skate::enter_stage) - the flags noted, the goals won since then forgotten, the score
 // goals cleared. tick_score_goals: once a frame (the skate module's logic task).
 void level_launched();
+// (round T3CEND) level_restarted: the level restarted for a run (Skate::restart_level - THPS3's RestartLevel 0x00422400
+// -> 0x00438C60 -> 0x004BAEF0, which GameFlow_Startup runs at every load and retry: the career's flags noted for the run,
+// what THPS3's JustGotFlag 0x00420DD0 -> 0x004BB330 compares the level's flags with). Read by
+// PortedCareer_JustGotLevelFlagBit.
+void level_restarted();
 void tick_score_goals();
 bool cfunc_set_goal_won(script::Struct* params, script::Context context);
 bool cfunc_just_got_goal(script::Struct* params, script::Context context);
 bool cfunc_just_got_flag(script::Struct* params, script::Context context);
+bool cfunc_just_got_flag_this_run(script::Struct* params, script::Context context); // (round T3CEND: since level_restarted)
 bool cfunc_just_got_level_flag(script::Struct* params, script::Context context);
 bool cfunc_set_score_goal(script::Struct* params, script::Context context);
 bool cfunc_clear_score_goals(script::Struct* params, script::Context context);

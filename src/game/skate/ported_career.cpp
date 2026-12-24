@@ -2961,6 +2961,7 @@ struct ScoreGoal {
 
 struct GoalLayer {
     script::StructPtr flags_at_load = script::make_struct(); // the career's flags as the level was loaded
+    script::StructPtr flags_at_run = script::make_struct();  // (round T3CEND) the career's flags as the run's level restarted
     std::vector<uint32_t> won_since_load;                    // goals first set won since the level was loaded
     std::vector<ScoreGoal> score_goals;                      // in the order set (THPS3: by goal number)
     int last_total = 0;                                      // the run's total score at the last test
@@ -2984,6 +2985,12 @@ bool set_at_load(uint32_t name)
 {
     int value = 0;
     return goal_layer().flags_at_load->fetch_int_value(name, &value, 0) && value != 0;
+}
+
+bool set_at_run(uint32_t name)
+{
+    int value = 0;
+    return goal_layer().flags_at_run->fetch_int_value(name, &value, 0) && value != 0;
 }
 
 bool set_now(uint32_t name)
@@ -3014,9 +3021,17 @@ void level_launched()
     GoalLayer& layer = goal_layer();
     layer.flags_at_load->get_clear();
     layer.flags_at_load->append_structure_if_any(state().flags.get());
+    level_restarted();
     layer.won_since_load.clear();
     layer.score_goals.clear();
     layer.last_total = 0;
+}
+
+void level_restarted()
+{
+    GoalLayer& layer = goal_layer();
+    layer.flags_at_run->get_clear();
+    layer.flags_at_run->append_structure_if_any(state().flags.get());
 }
 
 void tick_score_goals()
@@ -3078,6 +3093,13 @@ bool cfunc_just_got_flag(script::Struct* params, script::Context /*context*/)
     }
     const uint32_t flag = flag_param(params);
     return state().career != 0U && flag != 0U && set_now(flag) && !set_at_load(flag);
+}
+
+// (round T3CEND) THPS3's JustGotFlag as its engine had it (0x00420DD0 -> 0x004BB330): set now, not at the run's restart
+bool cfunc_just_got_flag_this_run(script::Struct* params, script::Context /*context*/)
+{
+    const uint32_t flag = flag_param(params);
+    return state().career != 0U && flag != 0U && set_now(flag) && !set_at_run(flag);
 }
 
 bool cfunc_just_got_level_flag(script::Struct* params, script::Context /*context*/)
