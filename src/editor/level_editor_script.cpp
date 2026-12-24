@@ -20,6 +20,7 @@
 
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
+#include "base/core/down_cast.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor.h"
@@ -146,6 +147,20 @@ bool is_live_object(const std::string& name)
 }
 
 bool is_trigger_name(const std::string& name) { return triggers::is_trigger(hash_of(name)); }
+
+// Whether the object has the component a step's command works on. One not in the world yet (a node a script
+// creates) is taken as able: its components are known once it's made.
+bool object_has(const std::string& name, script_rules::Needs needs)
+{
+    auto* object = core::down_cast<objects::GameEntity>(objects::find_object(hash_of(name)));
+    if (object == nullptr || needs == script_rules::Needs::kNothing) {
+        return true;
+    }
+    constexpr uint32_t kMotion = 0x0A015E17;       // the motion component (Obj_MoveToRelPos, Obj_FollowPath...)
+    constexpr uint32_t kAnimBlender = 0x7149B753; // the animation component (Obj_PlayAnim)
+    const uint32_t type = needs == script_rules::Needs::kMotion ? kMotion : kAnimBlender;
+    return object->fetch_module(type) != nullptr;
+}
 
 // An object the blocks can name: one in the world now, or a node that makes one (a ped, a car, a game object - one
 // not created at start is there once a script makes it).
@@ -863,6 +878,7 @@ std::vector<Problem> problems()
             return goal.script == goal_edit::ScriptType::kCounter && rules::same_name(goal.id, id);
         });
     };
+    facts.has = object_has;
     for (const Block& block : state().blocks) {
         const std::string why = script_rules::block_problem(block, facts);
         if (!why.empty()) {
@@ -1166,6 +1182,43 @@ std::string automation(const std::vector<std::string>& words)
     if (verb == "takeback" && words.size() > 3) {
         return take_back(words.at(2) + " " + words.at(3), &message) ? "ok " + message : "refused: " + message;
     }
+    // goal add <type>: a new script goal where the view looks (its id back); goal set <id> count|name|text <value>.
+    if (verb == "goal" && words.size() > 3 && words.at(2) == "add") {
+        goal_edit::ScriptType type = goal_edit::ScriptType::kNone;
+        if (!goal_edit::script_type_of(words.at(3), &type)) {
+            return "refused: no goal type " + words.at(3);
+        }
+        const std::vector<goal_edit::Goal> before = goal_edit::get_all();
+        if (!goal_edit::fabricate_script(type)) {
+            return "refused: no view";
+        }
+        for (const goal_edit::Goal& goal : goal_edit::get_all()) {
+            if (std::ranges::none_of(before, [&](const goal_edit::Goal& old) { return old.id == goal.id; })) {
+                return "ok " + goal.id;
+            }
+        }
+        return "refused: not made";
+    }
+    if (verb == "goal" && words.size() > 5 && words.at(2) == "set") {
+        const std::string& id = words.at(3);
+        const std::string& field = words.at(4);
+        for (goal_edit::Goal goal : goal_edit::get_all()) {
+            if (goal.id != id) {
+                continue;
+            }
+            if (field == "count") {
+                goal.count = std::atoi(words.at(5).c_str());
+            } else if (field == "name") {
+                goal.name = joined(5);
+            } else if (field == "text") {
+                goal.text = joined(5);
+            } else {
+                return "refused: goal set <id> count|name|text <value>";
+            }
+            return goal_edit::get_edit(id, goal, true) ? "ok " + goal_edit::write_record(goal) : "refused: not changed";
+        }
+        return "refused: no goal " + id;
+    }
     if (verb == "run" && words.size() > 2) {
         if (live_now()) {
             return "refused: editing";
@@ -1241,7 +1294,8 @@ std::string automation(const std::vector<std::string>& words)
         }
     }
     return "refused: script status|write|reload|edit|scripts|problems|blocks|block add <owner> <when> [arg]|"
-           "block step <id> <step>|block clear <id>|block delete <id>|block show <id>|takeback <kind> <key>|run <script>";
+           "block step <id> <step>|block clear <id>|block delete <id>|block show <id>|takeback <kind> <key>|run <script>|"
+           "goal add <type>|goal set <id> count|name|text <value>";
 }
 
 } // namespace frontend::level_editor::script_file

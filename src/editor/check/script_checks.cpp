@@ -238,6 +238,22 @@ void check_problems()
     block = sample_blocks().back();
     block.goal = "ed_goal09";
     expect(has(sr::block_problem(block, facts), "no script goal"), "a goal block of no goal");
+    // An object without a motion / animation component: the move or animation would be skipped in the game.
+    facts.has = [](const std::string& name, sr::Needs needs) { return name != "Seal01" || needs == sr::Needs::kNothing; };
+    expect(sr::do_needs(sr::Do::kMove) == sr::Needs::kMotion && sr::do_needs(sr::Do::kPath) == sr::Needs::kMotion &&
+               sr::do_needs(sr::Do::kAnim) == sr::Needs::kAnimation && sr::do_needs(sr::Do::kSay) == sr::Needs::kNothing,
+           "which steps need a motion / animation component");
+    block = {};
+    block.id = "ed_block09";
+    block.owner = "Fish01";
+    block.when = sr::When::kNear;
+    sr::Step move;
+    move.what = sr::Do::kMove;
+    move.target = "Seal01";
+    block.steps.push_back(move);
+    expect(has(sr::block_problem(block, facts), "needs an object that moves (Seal01"), "a move of an object without motion");
+    block.steps.front().target = "Fish01";
+    expect(sr::block_problem(block, facts).empty(), "a move of an object with motion");
 }
 
 void check_typescript()

@@ -46,6 +46,11 @@ const char* do_title(Do what);
 bool do_from_word(const std::string& word, Do* what);
 // Whether it acts on an object (the owner or its target).
 bool do_needs_object(Do what);
+// What the object it acts on must have for the step's command to do anything: Obj_MoveToRelPos / Obj_FollowPath
+// move the object's motion component, Obj_PlayAnim plays on its animation component (an object without one -
+// a level object - has the command skipped).
+enum class Needs : uint8_t { kNothing, kMotion, kAnimation };
+Needs do_needs(Do what);
 
 constexpr float kDefaultRadius = 10.0F; // feet (the scripts give the proximity radii in feet)
 constexpr float kDefaultSpeed = 10.0F;
@@ -94,6 +99,7 @@ struct Facts {
     std::function<bool(const std::string&)> is_trigger;
     std::function<bool(const std::string&)> is_goal;
     std::function<bool(const std::string&)> is_counter_goal;
+    std::function<bool(const std::string&, Needs)> has; // the object has what the step needs (unset: not checked)
 };
 std::string block_problem(const Block& block, const Facts& facts);
 

@@ -54,12 +54,13 @@ struct DoInfo {
     const char* word;
     const char* title;
     bool object;
+    Needs needs = Needs::kNothing;
 };
 constexpr std::array<DoInfo, kDos> kDoInfo = {{
-    {.word = "anim", .title = "Play Animation", .object = true},
+    {.word = "anim", .title = "Play Animation", .object = true, .needs = Needs::kAnimation},
     {.word = "sound", .title = "Play Sound", .object = false},
-    {.word = "path", .title = "Move Along Path", .object = true},
-    {.word = "move", .title = "Move By", .object = true},
+    {.word = "path", .title = "Move Along Path", .object = true, .needs = Needs::kMotion},
+    {.word = "move", .title = "Move By", .object = true, .needs = Needs::kMotion},
     {.word = "seton", .title = "Show Set", .object = false},
     {.word = "setoff", .title = "Hide Set", .object = false},
     {.word = "send", .title = "Send Event", .object = false},
@@ -378,6 +379,7 @@ bool when_from_word(const std::string& word, When* when)
 const char* do_word(Do what) { return core::at(kDoInfo, static_cast<std::size_t>(what)).word; }
 const char* do_title(Do what) { return core::at(kDoInfo, static_cast<std::size_t>(what)).title; }
 bool do_needs_object(Do what) { return core::at(kDoInfo, static_cast<std::size_t>(what)).object; }
+Needs do_needs(Do what) { return core::at(kDoInfo, static_cast<std::size_t>(what)).needs; }
 
 bool do_from_word(const std::string& word, Do* what)
 {
@@ -680,6 +682,11 @@ std::string block_problem(const Block& block, const Facts& facts)
         const std::string& acts_on = step.target.empty() ? block.owner : step.target;
         if (do_needs_object(step.what) && !is(facts.is_object, acts_on)) {
             return std::string("\"") + do_title(step.what) + "\" needs an object (" + acts_on + " isn't one)";
+        }
+        const Needs needs = do_needs(step.what);
+        if (needs != Needs::kNothing && facts.has && !facts.has(acts_on, needs)) {
+            return std::string("\"") + do_title(step.what) + "\" needs an object that " +
+                   (needs == Needs::kMotion ? "moves" : "animates") + " (" + acts_on + " doesn't)";
         }
         if (step.what == Do::kSend && !is(facts.is_object, step.target)) {
             return "the event goes to " + step.target + ", which isn't an object";
