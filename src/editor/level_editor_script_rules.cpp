@@ -256,6 +256,10 @@ void step_statements(const Step& step, const std::string& owner, bool owner_is_o
         statement(body, "Wait(" + float_text(step.amount) + ", N.seconds)");
         break;
     }
+    // (the owner's own move waited for above: then on along its own path)
+    if (stops_walk && own && step.walk_on) {
+        statement(body, "Ped_StartMoving()");
+    }
 }
 
 std::string when_comment(const Block& block)
@@ -446,10 +450,10 @@ std::string step_text(const Step& step)
     case Do::kCount:
         return verb + " " + step.name;
     case Do::kPath:
-        return verb + " " + step.name + " " + number_text(step.amount);
+        return verb + " " + step.name + " " + number_text(step.amount) + (step.walk_on ? " walk" : "");
     case Do::kMove:
         return verb + " " + number_text(step.offset.x) + "," + number_text(step.offset.y) + "," + number_text(step.offset.z) +
-               " " + number_text(step.amount);
+               " " + number_text(step.amount) + (step.walk_on ? " walk" : "");
     case Do::kSend:
         return verb + " " + step.name + " " + step.target;
     case Do::kSay:
@@ -485,6 +489,15 @@ bool read_step(const std::string& text, Step* out, std::string* why)
     if (!step.target.empty() && !do_needs_object(step.what) && step.what != Do::kSound) {
         fail_with(why, std::string("a ") + verb + " step takes no target");
         return false;
+    }
+    // (a move / path of the owner may end "walk": walk on after it - Step::walk_on)
+    if ((step.what == Do::kPath || step.what == Do::kMove) && words.size() == 4 && words.back() == "walk") {
+        if (!step.target.empty()) {
+            fail_with(why, "only the owner's own move walks on");
+            return false;
+        }
+        step.walk_on = true;
+        words.pop_back();
     }
     const std::size_t args = words.size() - 1;
     auto need = [&](std::size_t count) {

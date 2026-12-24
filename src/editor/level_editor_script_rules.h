@@ -64,6 +64,9 @@ struct Step {
     Vec3 offset;        // move
     float amount = 0.0F; // move / path: the speed; wait: seconds
     bool cycle = false;  // anim: loop it
+    // (round EDSCRIPT2) move / path of the owner: a ped walks on along its own path once there (Ped_StartMoving, as
+    // the stock scripts do after a ped's own stop - AU_STATECONTROL_MetalDetect_Standing); record word "walk"
+    bool walk_on = false;
 };
 
 struct Block {

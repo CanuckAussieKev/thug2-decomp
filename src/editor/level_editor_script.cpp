@@ -942,6 +942,19 @@ void number_box(const char* label, float* value, bool* changed)
     *changed |= ImGui::IsItemDeactivatedAfterEdit();
 }
 
+// (round EDSCRIPT2) A move / path of the owner: a ped walks on along its own path afterwards (Step::walk_on). Not for
+// another object's move (not waited for).
+void walk_on_box(Step* step, bool* changed)
+{
+    if (!step->target.empty()) {
+        *changed |= step->walk_on;
+        step->walk_on = false;
+        return;
+    }
+    *changed |= ImGui::Checkbox(lang::tr("Then Walk On"), &step->walk_on);
+    ImGui::SetItemTooltip("%s", lang::tr("A ped stops for the move, then carries on along its path"));
+}
+
 void step_editor(Step* step, bool* changed, bool* removed)
 {
     ImGui::SetNextItemWidth(field_width());
@@ -974,6 +987,7 @@ void step_editor(Step* step, bool* changed, bool* removed)
         name_box(lang::tr("First Node"), &step->name, changed);
         number_box(lang::tr("Speed"), &step->amount, changed);
         name_box(on_label, &step->target, changed);
+        walk_on_box(step, changed);
         break;
     case Do::kMove: {
         std::array<float, 3> offset = {step->offset.x, step->offset.y, step->offset.z};
@@ -984,6 +998,7 @@ void step_editor(Step* step, bool* changed, bool* removed)
         *changed |= ImGui::IsItemDeactivatedAfterEdit();
         number_box(lang::tr("Speed"), &step->amount, changed);
         name_box(on_label, &step->target, changed);
+        walk_on_box(step, changed);
         break;
     }
     case Do::kSetOn:

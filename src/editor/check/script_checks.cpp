@@ -329,6 +329,24 @@ void check_typescript()
     expect(w.find("on(N.Ped02).Ped_StopMoving()") < w.find("on(N.Ped02).Obj_MoveToNode"),
            "another ped's path: its walk stopped before");
     expect(count_of(w, "Ped_StopMoving") == 2, "an object that doesn't walk: its move alone");
+    expect(!has(w, "Ped_StartMoving"), "a stopped ped stays put unless it walks on");
+
+    // (EDSCRIPT2) "then walk on": after its own (waited) move, the ped carries on along its path
+    Block on_again = walker;
+    on_again.steps = {{.what = Do::kMove, .offset = {.x = 0.0F, .y = 40.0F, .z = 0.0F}, .amount = 20.0F, .walk_on = true}};
+    const std::string again = sr::block_region(on_again, peds).body;
+    expect(again.find("Ped_StopMoving()") < again.find("Obj_WaitMove()") &&
+               again.find("Obj_WaitMove()") < again.find("Ped_StartMoving()"),
+           "walk on: stopped, moved, waited, then walking again");
+    on_again.owner = "Fish01";
+    expect(!has(sr::block_region(on_again, peds).body, "Ped_StartMoving"), "walk on: nothing for an object that doesn't walk");
+    sr::Step read;
+    std::string why;
+    expect(sr::read_step("move 0,40,0 20 walk", &read, &why) && read.walk_on && sr::step_text(read) == "move 0,40,0 20 walk",
+           "walk on: written and read back");
+    expect(sr::read_step("path FishPath01 10 walk", &read, &why) && read.walk_on, "walk on: on a path too");
+    expect(!sr::read_step("move@Ped02 0,40,0 20 walk", &read, &why), "walk on: refused on another object's move");
+    expect(sr::read_step("move 0,40,0 20", &read, &why) && !read.walk_on, "no walk on by default");
 }
 
 void check_merge()

@@ -38,6 +38,7 @@
 10 gaps at most	
 A THUG2 folder to install the levels into	
 A ped profile (blank: a random skater)	
+A ped stops for the move, then carries on along its path	
 A picture is being taken	
 A restart needs a type	
 About	
@@ -908,6 +909,7 @@ The screenshot stayed busy
 The screenshot wasn't written - see the log	
 The script can't be written	
 The selection isn't in a group	
+Then Walk On	
 There only while the goal runs	
 This Level's Pieces	
 This level (ported from %s) is shared with THUGPRO. Changing spawns, crowns or flags makes it differ from other players' copies. Layouts are not used online.	
