@@ -8770,3 +8770,181 @@ experiments are one patch in the round's record, not in the tree):
   7.40 -, Barcelona's harbour at night at 2048 x 1152 42.05 / 39.27 / 41.93 (1.73 / 1.78 / 5.50), Training at
   2560 x 1440 34.03 / 30.08 / 30.71 (1.59 / 1.67 / 2.37). So the rule costs 4.9 ms at the hall, 2.7 at the harbour and
   0.6 at Training, and the hall is 0.6 ms slower than before round RR1.
+
+### One primary surface a view, the pixel's own point, and the sun's visibility as one estimate (rounds RR4, PIX)
+
+Three passes found the surface under a pixel again for themselves: ReSTIR DI's camera ray, the sun's pass (the
+triangle at the depth's point for its face, and a second query for "is this an object's pixel"), and the reflections'
+camera ray; ReSTIR GI kept a copy of DI's pass for the frames DI did not run.
+
+- **One record** (`vulkan_restir_di.h view_primary_surfaces`): the view's primary surfaces - point, shading and face
+  normal, flags, albedo, f0, material, the point a frame before, and since this round the instance, the primitive and
+  the barycentrics - are found once a frame, by the first pass that asks, and read by the rest. Its rule is ReSTIR
+  DI's, unchanged: the nearest surface the prepass keeps along the camera ray where it lies at the depth's distance,
+  else the triangle nearest that distance, else the depth's own surface. The sun's pass reads the face and the object
+  flag from it, the reflections the triangle they shade (where its instance is one their mask reflects on), ReSTIR GI
+  the whole record; GI's duplicate pass and the sun's two queries are deleted.
+- **Why a shared camera ray and not a raster visibility buffer**: the rays' scene is built from the drawn vertex and
+  index buffers, but the two are not the same picture - a drawn LOD against the rays' LOD 0, draws without a traced
+  copy, the water's swell, what is drawn apart - and the buffer would save only the camera ray (0.43 ms of the hall's
+  2.57 ms primary pass: the rest is reading the material) for an id a draw, a primitive mapping a LOD and one more
+  prepass target.
+- **What differs from each pass's own find** (1920 x 1080, the sun's old find against the record, a debug comparison
+  in the pass; Barcelona's harbour at noon, the other places within a third of it): another triangle in 0.96 % of the
+  surface pixels, another material 0.78 %, faces more than 2.6 degrees apart 0.39 %, the sun's facing test answered
+  otherwise 0.30 %, object or not 0.16 %, no triangle where the old find had one 0.000 %. They are posters, flags and
+  paint lying in a wall's plane (the record takes the surface the prepass kept, the old find the triangle nearest the
+  depth), cut-out foliage (the record's ray passes the holes), thin two-sided things seen edge-on (a cable car's
+  frame, cones) and an object's cut-out parts (below). The reflections' own ray against the record: the same triangle
+  wherever both reflect; the record adds the pixels seen through a cut-out's hole (0.01 - 0.02 %), which the old ray,
+  taking every triangle as opaque, stopped in front of.
+- **A named change: what "an object's pixel" is.** The sun's pass exempts an object's pixel from the objects' shadows
+  (below). Its own test was a ray against the objects' mask alone, and an object's cut-out parts - a lace, a cuff -
+  are in the cut-outs' mask: they counted as the object's only where an opaque part of it lay within two units behind
+  them. A lace on the shoe did; a lace end hanging beside it did not, and took the body's shadow. The record says
+  what the instance is, so every pixel of an object is the object's: the lace end is lit as the laces on the shoe
+  are (0.16 % of the pixels at Barcelona's harbour at noon, 0.41 % at Slam City Jam's glass, 0.47 % in New Orleans).
+  The path-traced reference has the lace end - and the whole shoe - in the leg's shadow: the exemption itself is what
+  is wrong there.
+- **The pixel's own point** (round PIX). That comparison first read 5.9 % other triangles and 29.5 % of the hit points
+  apart: the two families of passes did not mean the same point by "pixel p". The Gpu moves every draw half a pixel
+  (Direct3D 9's pixel centres), so pixel p holds the depth of the point at p in the view's pixel mapping. The sun's
+  pass, the lamps' pass, the reflections, the fog, the sky and the upscaler ask for p. ReSTIR DI and GI, the denoiser,
+  the front layer, the meter and the path-traced reference asked the same mapping for p + 0.5: their camera rays went
+  through the point half a pixel right of and below the drawn one - along a silhouette another surface or none (4 200
+  pixels of a 1080p frame where no triangle lay at the depth's distance: 25 now), on a floor seen at a low angle a
+  point further away than its depth. Measured directly (the triangle's distance along the ray against the depth's,
+  both ways, in the same frame): nearer at p in 97 % of the pixels at Barcelona (median error 0.1 against 9.4 parts in
+  10 000), 94 % in Slam City Jam's lobby, 82 % in its hall - the same with the upscaler's jitter and without. The
+  mapping those passes share (`vulkan_view_matrix.h pixel_to_world`; ReSTIR DI's and GI's private copies now call it)
+  maps p + 0.5 to the drawn pixel's point, and the reference's film is p - 0.5 ... p + 0.5: one meaning of a pixel in
+  every pass. The check programs' own pinhole (no draws: they modelled p + 0.5 as the centre of p ... p + 1) follows.
+  A thing one or two pixels wide shows it most: a barrier's top rail at night is lit along its whole length where it
+  was lit in dots (its pixels read the net half a pixel beside it), as the reference draws such rails. The record
+  without this mapping must not be used by the sun's pass: read half a pixel off, the ground along a shoe's edge is
+  taken for the shoe and left out of its shadow (a lit line inside the shadow).
+- **The sun's visibility, one estimate** (`vulkan_rt_shadows.cpp sun_seen`). Before: the setting's four directions on
+  a spiral fixed to the screen, each two rays (the world's casters, the objects') with two walks of the seen-through
+  surfaces, from the depth's point lifted a unit and more. Now the disc's directions come from the light list's cone
+  sampler (the one the lamps' and the paths' disc samples use), stratified in radius and turned by the golden angle;
+  each is one light ray against everything that casts on the pixel; and the pixel's pattern is new every frame where
+  something integrates over time (Ray Reconstruction, a temporal upscaler), still where nothing does. The ray starts
+  as every light ray from a seen point does (`local_light_origin`: back along the eye's ray) and clear by the point's
+  own error: on a traced triangle the record's point and the lamps' rays' offset, on a depth's point the old
+  distance-growing unit. The spiral, the two-mask loop and the pass's own offset are deleted.
+- **How many samples** (`rt_sun_samples`): where Ray Reconstruction denoises the view, one a pixel a frame - the same
+  share of the disc in expectation (the check: 48 frames of two samples against sixteen still ones, 146.57 and 146.66
+  of 255 over the pixels that change) - once it has frames to average: for the first eight frames after a cut (the
+  signal that throws the upscaler's history away) the setting's count. Elsewhere the setting's count
+  (`rt_shadow_rays`, four). Measured on a building's shadow edge far from its caster (Barcelona's plaza in the
+  afternoon, 1920 x 1080): settled, one, two and four samples are one picture (fine grain 1.17 / 1.16 / 1.14 of 255,
+  distance from the path-traced reference 4.97 / 4.96 / 4.95) - and the old spiral a herringbone dither across the
+  whole penumbra that Ray Reconstruction kept (1.49; 5.74); a running skater's long shadow and rope posts under a pan:
+  alike; the first two frames after the camera jumps: one sample 6 - 12 % more grain than four in the penumbra, equal
+  from the fourth to the eighth frame - hence the count after a cut. Without Ray Reconstruction one sample does not
+  hold (a stipple with coloured blotches still there eight frames after a jump): the setting's four, new every frame.
+- **What the estimate changes in the picture** (against the path-traced reference, stills): a caster within a unit
+  of the surface casts now - the scaffold's planks on its net at a low sun: mean difference from the reference 8.97
+  -> 3.42 of 255, pixels more than 24 apart 14 % -> 0.6 % -; a character's shadow lies where the reference's does (the
+  old one was displaced by its ray's lifted start: an outline several pixels wide around it in the difference); the
+  nine crops of the harbour at noon and in the afternoon are nearer the reference or within the runs' own variation.
+- **What it costs** (GPU pass times, DLAA + Ray Reconstruction, interleaved segments, no contended sample; before RR1 /
+  RR2 / the record / + the pixel's point / the sun with four, two, one sample): Slam City Jam's hall at 2560 x 1440 all
+  passes 52.89 / 53.53 / 52.72 / 52.66 / 51.51 / 50.11 / 49.56 ms (the sun's pass 4.91 / 4.74 / 4.10 / 4.10 / 2.98 /
+  1.63 / 0.97, the reflections 0.82 / 0.79 / 0.62); Barcelona's harbour at night at 2048 x 1152 41.48 / 41.07 / 40.23 /
+  40.38 / 39.02 / 38.26 / 37.90 (the sun's pass 3.81 / 3.70 / 3.09 / 3.09 / 1.60 / 0.91 / 0.57); Training (indoors:
+  no sun's pass) at 2560 x 1440 33.83 / 30.40 / 30.39 / 30.35 / 30.37. So the record saves 0.8 ms where the sun's pass
+  runs, the merged ray 1.2 - 1.4, and three samples fewer 1.1 - 1.9.
+  Against the build before RR1 itself, a launch a build, at 1920 x 1080 (DLSS Quality / DLAA): the hall 14.2 ->
+  15.8 - 15.9 / 27.6 -> 28.0 - 28.3 ms - slower, the per-surface shading's 0.3 -> 3.9 / 0.4 -> 5.5 (RR2's second
+  estimate) taking back more than these rounds save; Training 10.5 -> 10.0 / 19.6 -> 17.9; Barcelona at night
+  18.8 -> 18.3 / 35.8 -> 32.9. That pass does not shrink with the inner size as the ray passes do: at the hall
+  3.65 / 3.95 / 5.06 / 5.57 ms at 0.73 / 0.92 / 1.64 / 2.07 million pixels.
+- **Named compromises**: the sun's light on a seen surface is still its analytic BRDF times this visibility, not a
+  sample in ReSTIR DI's reservoirs with the lamps; the sun's visibility at other points (the light list's disc sample
+  at the paths' and the reflections' vertices, the fog's, the clutter's) keep their own rays - other points, the same
+  sampler. A pixel uncovered without a cut (behind a moving thing, at the screen's edge in a pan) has one sample and
+  no history of its own.
+- **What stops an object's shadow on an object** (not done here; the reference has the shoe in the leg's shadow): two
+  exemptions in the sun's pass, both made for the skater's low-poly body before a pixel's exact surface was known -
+  an object's pixel takes no shadow from the objects' mask (its body traced against itself drew blotches: the flat
+  triangles' shadow terminator under smooth shading normals), and it skips the facing test (the face normal was the
+  depth's, flat). The record now gives the shading normal and the smooth surface's height (the next section), so the
+  sun's ray on an object could face the light and start as every other light ray does; what is left to prove is that
+  a skinned mesh's traced pose is the drawn one in the same frame, and that an object's cut-out parts cast and take
+  shadow by their alpha.
+
+### A light in front of the shading normal, a ray from the smooth surface (round RR4: the terminator)
+
+Hard dark triangles along the terminator of every smooth-shaded mesh under the lamps (a character's shorts and
+thighs, most visibly) - in the lamps' light itself, before any denoiser; a denoiser that blurs hid them, Ray
+Reconstruction alone keeps them. Every light sampler cut a light standing behind the pixel's flat triangle
+(`dot(ng, dir) <= 0`) although the smooth shading normal still faced it: ReSTIR DI's light points, the light list's
+`light_sample` (the reflections' hits, the paths' vertices), ReSTIR GI's targets and first directions, the hits' sun,
+the sun's pass on a world pixel - and the path-traced reference's own sampler and BSDF test, so the reference drew the
+same triangles and proved nothing. (The older passes had exempted an object's pixel for this very fault - "No faceted
+shading on characters" above; the ReSTIR passes that replaced them never took the exemption over.)
+
+- **The rule** (`rt_brdf.h`: `smooth_lift`, `ray_start`; GLSL `brdf_smooth_lift`, `brdf_ray_start`, `brdf_ray_toward`):
+  a light counts where it is in front of the shading normal, and what stands in between is the ray's to find. A ray
+  toward a direction below the triangle's own plane starts on the smooth surface the corner normals describe: the
+  triangle's point lifted along the face normal by the height of the point Hanika's construction gives ("Hacking the
+  Shadow Terminator", Ray Tracing Gems II, 2021, ch. 4: the point projected onto each corner's tangent plane where it
+  lies below it, the three blended by the barycentric weights - the surface Phong tessellation makes, Boubekeur and
+  Alexa 2008). A ray above the plane starts where it always did, so no contact shadow moves; a hollow or flat-shaded
+  triangle has no height, so a ray below its plane meets its own triangle and nothing leaks through a sheet or into
+  a closed body. The height is one float a surface, made at the hit from the corner normals (each through the trust
+  rule `shading_normal`) and kept in the primary record beside `valid`. The geometric cuts are deleted in every
+  sampler, the reference's included: one definition for the renderer and for what it is compared with.
+- **What is true, without a game** (the check programs): rays cast on the CPU at meshes with their own normals
+  (`thug2_brdf_check`, 40 000 a body) - a 12 x 8 sphere: 95.4 % of the rays the cut used to refuse are stopped by the
+  sphere's own triangles from the triangle's point, none from the lifted one, and a distant lamp's light is the
+  sphere's cosine (mean error 0.0035 with the cut, 0 with the rule); an 8-sided cylinder 96.5 % -> 0 %; a quarter pipe
+  from inside: no height, every such ray stopped. On the device (`thug2_vulkan_restir_check`): a 12 x 8 smooth sphere
+  beside a lamp against the exact light of the surface its normals describe (the lamp model on the light model,
+  nothing in the way) - the reference within 0.01 % over the lit pixels, 0.02 % near the terminator, 0.04 % on the
+  pixels whose triangle has the lamp behind its plane; ReSTIR DI within 0.01 % as a world mesh (its own triangles in
+  its rays' way) and as an object; the largest step between neighbouring pixels 1.5 % of the lit mean (flat-shaded:
+  145 %). Without the lifted start the same pixels lose 38 - 46 % and the case fails. A sphere of many triangles at the
+  same pixels is not the measure (the coarse mesh lies inside it and each pixel sees another point: 7 % apart); the
+  measure is the coarse mesh's own point with its own normal.
+- **A consequence to know**: a box whose corners carry normals averaged over its faces (55 degrees off them, which the
+  trust rule keeps) is lit as the dome those normals describe - by a lamp below a face's plane too, the ray starting
+  up to a third of the box's size over the face. The cut hid what such normals say.
+- **Not changed**: an object's pixel still takes no shadow from the objects' mask in its light rays (the bullet above);
+  the sun's pass still skips the facing test on an object's pixel (skin's wrap lights beyond the terminator).
+- **In the game** (three launches a level, the tree before the rule / with it; a pedestrian and the skater in Training,
+  Barcelona night and day, New Orleans): the hard dark triangles on the shorts, the sleeves, the neck and a pedestrian's
+  shirt are gone from every side looked at, and the path-traced reference - the same rule - draws those places smooth
+  too. The mean light of a view's parts moves by at most 6 % (the parts full of the character), nothing elsewhere.
+  A car's body (a few flat faces a side) shows no difference.
+
+### The rim of a smooth mesh: what is still wrong, and a rule that waits (round RR4)
+
+Along the rim of a smooth mesh (a calf, a shirt's shoulder) a thin dark line with a pale one beside it and, in some
+launches, single bright pixels. Where the interpolated normal of a silhouette triangle turns past the eye's horizon
+(N.V < 0) every ray pass takes the triangle's flat normal instead (ReSTIR DI's primary, GI twice, the light list three
+times, the reference, the reflections), while the drawn surface keeps the turned normal with its N.V clamped. The
+lights' specular is divided by the directional albedo of the pass's normal and multiplied back by the drawn
+surface's: two different normals in a band one to four pixels wide - 0.19 against 0.94 on skin, the specular put back
+five times too bright.
+
+- **The rule that was tried** (kept out of the tree): a normal past the eye's horizon bent back to it - its part
+  facing away from the eye taken out, to N.V = the light model's least cosine - continuous with its neighbours, one
+  definition for the rays' surfaces and the drawn one, the eight flat-normal fallbacks gone.
+- **What it does, against the reference** (Training, brightness across a rim relative to the view's part). The
+  calf's lit rim: the reference is 0.9 - 1.3 in the first six pixels and falls to 0.3 inside; with the rule the picture
+  is within a tenth of it from the second pixel in, without it the first pixel is 2.7 times the reference. The pale
+  band along such a rim is therefore the material's own grazing reflection on a coarse mesh, in the reference as in
+  the picture. The knee's shadow-side rim: the reference has no outline (about 1.0 of the floor beside it), without
+  the rule the picture has 0.74 - 0.87, with it 0.37 - 0.41 - a dark outline two pixels wide.
+- **Why it waits**: at those pixels the specular albedo is 0.87 - 0.94, so the pixel's light is the lamps' specular,
+  and ReSTIR DI's estimate of it is heavy-tailed at a grazing angle - in a part of the view 44 x 90 pixels at the
+  calf's rim the median pixel is 0, the mean 0.1 and single pixels 15 - 80 (one of 600) in every frame, at other pixels
+  each frame - because its candidates are light points only and a narrow grazing lobe is met by few of them. The mean
+  is about right; Ray Reconstruction without a filter before it drops the rare samples (the outline) or keeps one (a
+  bright pixel). With the flat normal the lobe is a broad one - the wrong lobe, but an even one. The remedy is in
+  the sampling (candidates drawn from the lobe beside the light points, weighted against each other, in DI's first
+  step), not a clamp; the normal's rule returns with it.
+- **Also still different**: a drawn back face keeps its vertex normal's own side while the rays turn it to the side
+  seen; the reflections' shown-pixel normal has no trust rule.
