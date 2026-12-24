@@ -620,11 +620,14 @@ const float PRIMARY_NONE = 0.0;
 const float PRIMARY_TRACED = 1.0;
 const float PRIMARY_DEPTH = 2.0;
 // (round U1 LAYERS) a pixel's rows: the five above, then where its point was the frame before (xyz; w 1: moved by the
-// view's motion - PASS_PRIMARY)
-const uint SHARED_ROWS = 6u;
+// view's motion - PASS_PRIMARY); (round RR4) then which triangle it is - its instance and primitive (their bits) and the
+// point's barycentrics on it (a traced surface's: PRIMARY_TRACED)
+// (SHARED_ROWS: vulkan_restir_di.h kSharedSurfaceRows)
 layout(buffer_reference, buffer_reference_align = 16, scalar) writeonly buffer SharedSurfaces { vec4 rows[]; };
 // (round ALBEDO - `pt frames ... inputs`' di_material) the traced primary's material id + 1 (0: none) in the F0 row's w
 uint g_primary_material = 0u;
+uvec2 g_primary_triangle = uvec2(0u); // (round RR4) the traced primary's instance and primitive, its barycentrics
+vec2 g_primary_bary = vec2(0.0);
 Surface shared_primary(ivec2 p, Surface s, bool metal, vec3 f0, float rough, float kind)
 {
     if (pass.surfaces.z != 0u) {
@@ -637,6 +640,7 @@ Surface shared_primary(ivec2 p, Surface s, bool metal, vec3 f0, float rough, flo
         rows.rows[at + 2u] = vec4(s.ng, uintBitsToFloat(flags));
         rows.rows[at + 3u] = vec4(s.albedo, kind);
         rows.rows[at + 4u] = vec4(f0, float(g_primary_material));
+        rows.rows[at + 6u] = vec4(uintBitsToFloat(g_primary_triangle.x), uintBitsToFloat(g_primary_triangle.y), g_primary_bary);
     }
     return s;
 }
@@ -774,21 +778,16 @@ Surface primary(ivec2 p)
         s.n = water_surface_facet(instance, h.position, h.normal, dir);
     }
     s.albedo = h.base_colour;
-#ifdef CHECK
-    s.f0 = vec3(pass.force.y); // (the check's material)
-    s.rough = pass.force.x;
-#else
+    // (the albedo, the material's F0 and roughness as the surface has them: a check's material is put on them by who
+    // reads the rows - primary_found, ReSTIR GI's shared_surface)
     s.f0 = h.material.f0;
     s.rough = h.material.roughness;
-#endif
     s.object = (geometry_record(instance).instance_flags & HIT_INSTANCE_OBJECT) != 0u;
     s.valid = true;
-    // (GI's: the albedo, the material's F0 and roughness as the surface has them - it puts its check's on them itself)
-    Surface written = s;
-    written.albedo = h.base_colour;
     g_primary_material = id + 1u;
-    shared_primary(p, written, h.kind == HIT_KIND_METAL, h.material.f0, h.material.roughness, PRIMARY_TRACED);
-    return s;
+    g_primary_triangle = uvec2(instance, primitive);
+    g_primary_bary = bary;
+    return shared_primary(p, s, h.kind == HIT_KIND_METAL, h.material.f0, h.material.roughness, PRIMARY_TRACED);
 }
 
 // (round PERF6) The pixel's surface as PASS_PRIMARY found it, from the shared rows it wrote (full precision: the same
@@ -871,7 +870,6 @@ void main()
         return;
     }
     Surface s = primary(pass.rect.xy + local);
-    put_surface(uint(local.y * pass.rect.z + local.x), s);
     if (pass.surfaces.z != 0u) {
         vec3 then = s.at;
         bool moved = false;
@@ -1317,10 +1315,9 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
 
 // The pixel's reservoir after the initial candidates (initial_candidates' pick) and the temporal reuse; `weight` its sample's
 // contribution (target x W - what the boiling filter compares).
-Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
+Reservoir temporal_reservoir(ivec2 local, uint i, Surface s, out float weight)
 {
     weight = 0.0;
-    Surface s = primary_found(local); // (round PERF6: PASS_PRIMARY's)
     float cap = float(pass.params.z);
     if (!s.valid) {
         return no_reservoir(0.0);
@@ -1425,7 +1422,12 @@ void main()
     float weight = 0.0;
     Reservoir r = no_reservoir(0.0);
     if (inside) {
-        r = temporal_reservoir(local, i, weight);
+        // (round PERF6) the pixel's surface as the view's primary pass found it - (round RR4) kept here for this frame's
+        // spatial pass and the next frame's history (the primary pass is the view's, not this light's: it writes its rows
+        // alone)
+        Surface s = primary_found(local);
+        put_surface(i, s);
+        r = temporal_reservoir(local, i, s, weight);
     }
     if ((pass.counts.w & FLAG_COUNT) != 0u) { // (round PERF6)
         count_one(DI_COUNT_PIXELS, g_pixel); // (round BUDGET: the candidates' counts - their pass is this one)
@@ -2379,6 +2381,7 @@ std::string shader_source(Shader which, bool check, uint32_t probe_mode = 0)
     // (round PERF6) the frame's counts (kCountNames)
     source += "#extension GL_KHR_shader_subgroup_basic : require\n#extension GL_KHR_shader_subgroup_arithmetic : require\n";
     source += "#define DI_COUNTS " + std::to_string(kDiCounts) + "u\n";
+    source += "#define SHARED_ROWS " + std::to_string(kSharedSurfaceRows) + "u\n";
     source += "#define PRESAMPLED_POINTS " + std::to_string(kPresampled) + "u\n"; // (round BUDGET)
     source += "#define PRESAMPLED_POINTS_SIDE " + std::to_string(kPresampledSide) + "u\n"; // (round NOISE)
     for (std::size_t k = 0; k < kCountNames.size(); ++k) {
@@ -2620,10 +2623,21 @@ struct DiLayer {
     std::array<DeviceBuffer, 2> at{};
     std::array<DeviceBuffer, 2> more{};
     DeviceBuffer shared;
-    SharedPrimary shared_view;
     bool history = false;       // last frame's reservoirs and surfaces are this view's
     uint64_t history_layout = 0;
     bool history_check = false; // (made by the check's variant)
+};
+
+// (round RR4 - vulkan_restir_di.h view_primary_surfaces) The view the primary surfaces were last found for: its frame, its
+// own rectangle and camera, the variant - and what was found: the rectangle inside its images, each layer's rows.
+struct PrimaryView {
+    uint64_t serial = 0; // (0: none found)
+    bool check = false;
+    std::array<uint32_t, 4> asked{};
+    std::array<float, 3> eye{};
+    std::array<float, 16> to_world{};
+    std::array<int32_t, 4> rect{};
+    std::array<uint64_t, 2> address{}; // (a layer's rows' device address; 0: the view has no such layer)
 };
 
 struct RestirState {
@@ -2697,6 +2711,14 @@ struct RestirState {
     DeviceBuffer sums;
     DeviceBuffer counters;
     uint64_t frames = 0;
+    // (round RR4) the view whose primary surfaces were found last, the camera they were found with (now_*) and the one
+    // before it (prev_*: what this view's passes reproject into - the primary pass's own and the light's after it)
+    PrimaryView primary_view;
+    uint64_t primary_passes = 0;
+    std::array<float, 16> now_to_pixel{};
+    std::array<float, 16> now_to_world{};
+    std::array<float, 3> now_forward{};
+    std::array<float, 3> now_eye{};
     std::array<float, 16> prev_to_pixel{};
     std::array<float, 16> prev_to_world{}; // (round U1 LAYERS - the view's motion: the last view's pixels to the world)
     std::array<float, 3> prev_forward{};
@@ -2717,12 +2739,6 @@ RestirState& restir_state()
 {
     static RestirState made;
     return made;
-}
-
-bool& shared_primary_on()
-{
-    static bool on = true;
-    return on;
 }
 
 bool first_report(Backend& state, uint64_t what) { return state.reported.insert(what).second; }
@@ -2862,12 +2878,6 @@ bool ensure_pipelines(Backend& state, bool check, std::string* error)
         }
     }
     const std::size_t variant = check ? 1U : 0U;
-    if (core::at(own.primary, variant) == VK_NULL_HANDLE) {
-        core::at(own.primary, variant) = make_compute(device, own.layout, shader_source(Shader::kPrimary, check), error);
-        if (core::at(own.primary, variant) == VK_NULL_HANDLE) {
-            return false;
-        }
-    }
     if (core::at(own.temporal, variant) == VK_NULL_HANDLE) {
         core::at(own.temporal, variant) = make_compute(device, own.layout, shader_source(Shader::kTemporal, check), error);
         if (core::at(own.temporal, variant) == VK_NULL_HANDLE) {
@@ -2878,6 +2888,21 @@ bool ensure_pipelines(Backend& state, bool check, std::string* error)
         core::at(own.spatial, variant) = make_compute(device, own.layout, shader_source(Shader::kSpatial, check), error);
     }
     return core::at(own.spatial, variant) != VK_NULL_HANDLE;
+}
+
+// (round RR4) The primary surfaces' pass alone (the view's, whether or not a lamp is lit by ReSTIR there): the layout and
+// its variant - the game's or the check's.
+bool ensure_primary_pipeline(Backend& state, bool check, std::string* error)
+{
+    RestirState& own = restir_state();
+    if (!ensure_scan(state, error)) {
+        return false;
+    }
+    VkPipeline& pipeline = core::at(own.primary, check ? 1U : 0U);
+    if (pipeline == VK_NULL_HANDLE) {
+        pipeline = make_compute(state.context.device(), own.layout, shader_source(Shader::kPrimary, check), error);
+    }
+    return pipeline != VK_NULL_HANDLE;
 }
 
 bool ensure_buffer(Backend& state, DeviceBuffer* buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, BufferPlace place)
@@ -3600,10 +3625,13 @@ bool read_restir_primary(Backend& state, RestirPrimaryReadback* out)
     *out = RestirPrimaryReadback{};
     RestirState& own = restir_state();
     const DeviceBuffer& shared = core::at(own.layers, 0).shared;
-    if (shared.buffer == VK_NULL_HANDLE || own.width == 0 || own.height == 0 || !finish_work(state)) {
+    const auto width = static_cast<uint32_t>(core::at(own.primary_view.rect, 2));
+    const auto height = static_cast<uint32_t>(core::at(own.primary_view.rect, 3));
+    if (shared.buffer == VK_NULL_HANDLE || core::at(own.primary_view.address, 0) == 0 || width == 0 || height == 0 ||
+        !finish_work(state)) {
         return false;
     }
-    const std::size_t pixels = static_cast<std::size_t>(own.width) * own.height;
+    const std::size_t pixels = static_cast<std::size_t>(width) * height;
     constexpr std::size_t kRowFloats = kSharedSurfaceBytes / sizeof(float);
     constexpr std::size_t kAlbedoRow = 3; // (at, normal, triangle normal, albedo + kind, F0)
     std::vector<uint8_t> bytes;
@@ -3611,8 +3639,8 @@ bool read_restir_primary(Backend& state, RestirPrimaryReadback* out)
         bytes.size() < pixels * kSharedSurfaceBytes) {
         return false;
     }
-    out->width = own.width;
-    out->height = own.height;
+    out->width = width;
+    out->height = height;
     constexpr std::size_t kMaterialFloat = (4 * 4) + 3; // (the F0 row's w)
     out->albedo_kind.resize(pixels);
     out->material.resize(pixels);
@@ -3644,13 +3672,300 @@ RestirStats restir_stats()
 
 bool restir_lit_view(const Backend& /*state*/) { return restir_state().lit_view; }
 
+namespace {
+constexpr uint64_t kReportPrimary = 0x52450006U; // (round RR4)
+
+// (round PERF6) Whether the frame's counts are kept (frame_profile on): read back with the pass's time.
+bool counting_frame(Backend& state, RestirState& own, bool check)
+{
+    return !check && frame_profile::on() && ensure_timing(state, own) &&
+           ensure_buffer(state, &own.timing.counts, kTimingSlots * kCountersBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                         BufferPlace::kReadBack);
+}
+
+// The view's rectangle inside an image of its target's size.
+std::array<uint32_t, 4> rect_inside(const rt::ViewDrawn& view, const Image* sized)
+{
+    std::array<uint32_t, 4> rect = view.rect;
+    if (sized != nullptr) {
+        const Extent extent{.width = sized->extent.width, .height = sized->extent.height};
+        core::at(rect, 0) = std::min(core::at(rect, 0), extent.width);
+        core::at(rect, 1) = std::min(core::at(rect, 1), extent.height);
+        core::at(rect, 2) = std::min(core::at(rect, 2), extent.width - core::at(rect, 0));
+        core::at(rect, 3) = std::min(core::at(rect, 3), extent.height - core::at(rect, 1));
+    }
+    return rect;
+}
+
+// (round U1 LAYERS - the skater's temporal reuse) The view's motion, where a draw wrote it this frame at the inputs' size
+// (layer 0's surfaces: the prepass's draws write it - vulkan_motion.h); null: none.
+Image* view_motion(Backend& state, const SurfaceInputs* inputs, bool check)
+{
+    const MotionVectors& motion = state.motion;
+    return !check && inputs != nullptr && motion.active && motion.frame == state.frame &&
+                   motion.image.image != VK_NULL_HANDLE && motion.image.extent.width == inputs->depth->extent.width &&
+                   motion.image.extent.height == inputs->depth->extent.height
+               ? &state.motion.image
+               : nullptr;
+}
+
+// (round RR4 - vulkan_restir_di.h view_primary_surfaces) The view's primary surfaces found - once: a second call for the
+// same view in the same frame finds them made. Each layer the view has (layer 0: a view lit per surface, or the check's;
+// layer 1: its front layer) gets its rows from the primary pass, recorded here; the camera this view was found with
+// becomes the next one's "before". False: none (no ray tracing, no scene, no inputs, or the pass couldn't be made).
+bool find_primary_surfaces(Backend& state, RestirState& own, const rt::ViewDrawn& view, bool check)
+{
+    PrimaryView& found = own.primary_view;
+    const uint64_t serial = state.frames.serial();
+    Matrix to_world{};
+    if (!pixel_to_world(view, &to_world)) {
+        return false;
+    }
+    const std::array<float, 16> columns = column_major(to_world);
+    if (found.serial == serial && found.check == check && found.asked == view.rect && found.eye == view.camera.position &&
+        found.to_world == columns) {
+        return true;
+    }
+    found = PrimaryView{};
+    LayerOne one;
+    const bool layer_one = !check && front_layer_one(state, &one);
+    const SurfaceInputs* const inputs = check ? nullptr : surface_inputs(state);
+    const bool layer_zero = check || (inputs != nullptr && inputs->depth != nullptr && inputs->lamps != nullptr);
+    if (own.failed || (!layer_zero && !layer_one) || !ray_tracing_running(state) || rt::ray_tracing() == nullptr) {
+        return false;
+    }
+    const SceneView scene = current_scene(state);
+    if (scene.tlas == VK_NULL_HANDLE || scene.geometry == VK_NULL_HANDLE || scene.instances_address == 0 ||
+        !state.materials.ready() || state.materials.descriptor_set() == VK_NULL_HANDLE) {
+        return false;
+    }
+    std::string error;
+    if (!ensure_primary_pipeline(state, check, &error)) {
+        own.failed = true;
+        if (first_report(state, kReportPrimary)) {
+            get_log("restir: the primary surfaces' pass couldn't be made (%s) - nothing lit by rays", error.c_str());
+        }
+        return false;
+    }
+    if (own.material_layout != state.materials.layout()) {
+        return false;
+    }
+    const Image* const sized = inputs != nullptr ? inputs->depth : (layer_one ? one.inputs.depth : nullptr);
+    const std::array<uint32_t, 4> rect = rect_inside(view, sized);
+    const uint32_t width = core::at(rect, 2);
+    const uint32_t height = core::at(rect, 3);
+    if (width == 0 || height == 0) {
+        return false;
+    }
+    const std::size_t pixels = static_cast<std::size_t>(width) * height;
+    const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                       VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    const std::array<bool, 2> has{layer_zero, layer_one};
+    std::array<LayerTiles, 2> tiles{};
+    bool made = ensure_buffer(state, &own.counters, kCountersBytes, storage, BufferPlace::kDevice) &&
+                (!layer_zero || all_tiles(state, width, height, &core::at(tiles, 0)));
+    if (layer_one) {
+        core::at(tiles, 1) = one.tiles;
+    }
+    for (std::size_t k = 0; k < own.layers.size() && made; ++k) {
+        if (core::at(has, k)) {
+            made = ensure_buffer(state, &core::at(own.layers, k).shared, pixels * kSharedSurfaceBytes,
+                                 storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
+        }
+    }
+    if (!made) {
+        if (first_report(state, kReportBuffers)) {
+            get_log("restir: the primary surfaces (%ux%u) couldn't be made - nothing lit by rays", width, height);
+        }
+        return false;
+    }
+    const bool counting = counting_frame(state, own, check);
+    Image* const motion_image = view_motion(state, inputs, check);
+
+    // the camera before this one: the last view found
+    own.prev_to_pixel = own.now_to_pixel;
+    own.prev_to_world = own.now_to_world;
+    own.prev_eye = own.now_eye;
+    own.prev_forward = own.now_forward;
+    Matrix to_pixel{};
+    if (invert(to_world, &to_pixel)) {
+        own.now_to_pixel = column_major(to_pixel);
+    }
+    own.now_to_world = columns;
+    own.now_eye = view.camera.position;
+    // (the view's forward: its matrix's third column - a point's depth in the view, the clip w the motion's draws wrote)
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        core::at(own.now_forward, axis) = core::at(core::at(view.camera.view, axis), 2);
+    }
+
+    RestirBlock block;
+    block.to_world = columns;
+    block.prev_to_pixel = own.prev_to_pixel;
+    block.prev_to_world = own.prev_to_world;
+    block.eye = {core::at(view.camera.position, 0), core::at(view.camera.position, 1), core::at(view.camera.position, 2),
+                 rt::frame_pre_exposure()};
+    block.prev_eye = {core::at(own.prev_eye, 0), core::at(own.prev_eye, 1), core::at(own.prev_eye, 2), 0.0F};
+    block.rect = {static_cast<int32_t>(core::at(rect, 0)), static_cast<int32_t>(core::at(rect, 1)),
+                  static_cast<int32_t>(width), static_cast<int32_t>(height)};
+    // (round BAKEALB - ray cones: the raster's level bias and anisotropy, as vulkan_draws.cpp samples the game's textures)
+    block.cone = {upscale_texture_lod_bias(),
+                  static_cast<float>(std::max(1, graphics_options::device_anisotropy(
+                                                     graphics_options::get_pull().anisotropy, state.sampler_limits.anisotropy,
+                                                     static_cast<uint32_t>(state.sampler_limits.max_anisotropy)))),
+                  // (round SKIN - rt_coverage.h) the seed of a blended surface's threshold at a pixel ((round RR2) -1: a half)
+                  check ? -1.0F : rt::coverage_seed(serial, state.motion.active && state.motion.resolve), 0.0F};
+    block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
+                       static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};
+
+    VkCommandBuffer commands = outside_pass(state);
+    if (counting) {
+        // (the frame's counts start here: this pass's - the camera rays' candidates - are the first of them)
+        vkCmdFillBuffer(commands, own.counters.buffer, 4 * sizeof(uint32_t), kDiCounts * sizeof(uint32_t), 0);
+    }
+    barrier(commands,
+            VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+            VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+                VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+            VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+    std::vector<Image*> images_used;
+    const std::array<const SurfaceInputs*, 2> layer_inputs_of{inputs, layer_one ? &one.inputs : nullptr};
+    for (const SurfaceInputs* layer_inputs : layer_inputs_of) {
+        if (layer_inputs != nullptr) {
+            images_used.push_back(layer_inputs->depth);
+        }
+    }
+    // (the view's motion where it has one; else - and for layer 1 - the layer's lamps input in its place: an image of
+    // its format, never read - prev_forward.w 0)
+    for (std::size_t k = 0; k < layer_inputs_of.size(); ++k) {
+        const SurfaceInputs* const layer_inputs = core::at(layer_inputs_of, k);
+        if (layer_inputs != nullptr && layer_inputs->lamps != nullptr && (k != 0 || motion_image == nullptr)) {
+            images_used.push_back(layer_inputs->lamps);
+        }
+    }
+    if (motion_image != nullptr) {
+        images_used.push_back(motion_image);
+    }
+    for (Image* image : images_used) {
+        Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
+    }
+    const VkWriteDescriptorSetAccelerationStructureKHR scene_info{
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
+        .pNext = nullptr,
+        .accelerationStructureCount = 1,
+        .pAccelerationStructures = &scene.tlas};
+    const VkDescriptorSet material_set = state.materials.descriptor_set();
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, kMaterialSet, 1, &material_set, 0, nullptr);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.primary, check ? 1U : 0U));
+    for (std::size_t k = 0; k < own.layers.size(); ++k) {
+        if (!core::at(has, k)) {
+            continue;
+        }
+        const SurfaceInputs* const layer_inputs = core::at(layer_inputs_of, k);
+        const VkBufferDeviceAddressInfo address_info{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+                                                     .pNext = nullptr,
+                                                     .buffer = core::at(own.layers, k).shared.buffer};
+        const VkDeviceAddress address = vkGetBufferDeviceAddress(state.context.device(), &address_info);
+        RestirBlock layer_block = block;
+        layer_block.counts = {0U, 0U, 0U, (k == 1 ? kFlagLayerDepth : 0U) | (counting && k == 0 ? kFlagCount : 0U)};
+        layer_block.tiles = {static_cast<uint32_t>(core::at(tiles, k).address & 0xFFFFFFFFULL),
+                             static_cast<uint32_t>(core::at(tiles, k).address >> 32U), static_cast<uint32_t>(k), 0U};
+        core::at(layer_block.prev_forward, 3) = k == 0 && motion_image != nullptr ? 1.0F : 0.0F;
+        layer_block.shared = {static_cast<uint32_t>(address & 0xFFFFFFFFULL), static_cast<uint32_t>(address >> 32U), 1U, 0U};
+        std::array<uint8_t, sizeof(RestirBlock)> block_bytes{};
+        std::memcpy(block_bytes.data(), &layer_block, sizeof(layer_block));
+        const std::optional<RingSpan> block_span = state.ring.copy(block_bytes, kUniformAlignment);
+        if (!block_span) {
+            state.bound = BoundState{};
+            return false;
+        }
+        // what the pass reads: the scene and its tables, its block, the layer's depth and the view's motion (the game's),
+        // the counters
+        const VkDescriptorBufferInfo geometry_info{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes};
+        const VkDescriptorBufferInfo block_info{
+            .buffer = block_span->buffer, .offset = block_span->offset, .range = sizeof(RestirBlock)};
+        const VkDescriptorBufferInfo counters_info{.buffer = own.counters.buffer, .offset = 0, .range = VK_WHOLE_SIZE};
+        std::array<VkDescriptorImageInfo, 2> image_infos{};
+        std::vector<VkWriteDescriptorSet> writes;
+        const auto add = [&writes](uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* buffer,
+                                   const VkDescriptorImageInfo* image, const void* next) {
+            VkWriteDescriptorSet one_write{};
+            one_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            one_write.pNext = next;
+            one_write.dstBinding = binding;
+            one_write.descriptorCount = 1;
+            one_write.descriptorType = type;
+            one_write.pBufferInfo = buffer;
+            one_write.pImageInfo = image;
+            writes.push_back(one_write);
+        };
+        add(kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, &scene_info);
+        add(kBindingGeometry, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &geometry_info, nullptr, nullptr);
+        add(kBindingBlock, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &block_info, nullptr, nullptr);
+        add(kBindingCounters, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &counters_info, nullptr, nullptr);
+        if (layer_inputs != nullptr) {
+            core::at(image_infos, 0) = {.sampler = VK_NULL_HANDLE, .imageView = layer_inputs->depth->view,
+                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+            core::at(image_infos, 1) = {.sampler = VK_NULL_HANDLE,
+                                        .imageView = k == 0 && motion_image != nullptr ? motion_image->view
+                                                                                       : layer_inputs->lamps->view,
+                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+            add(kBindingDepth, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(image_infos, 0), nullptr);
+            add(kBindingMotion, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(image_infos, 1), nullptr);
+        }
+        vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
+                                  static_cast<uint32_t>(writes.size()), writes.data());
+        {
+            // (round PERF6) the primary surfaces in their own pass (the camera rays)
+            const FrameStep step(state.frames, commands, gpu_markers::section::of_layer(gpu_markers::section::kDiPrimary, k));
+            dispatch_layer(commands, core::at(tiles, k));
+        }
+        core::at(found.address, k) = address;
+    }
+    barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+    state.bound = BoundState{};
+    for (Image* image : images_used) {
+        image->used = serial;
+    }
+    found.serial = serial;
+    found.check = check;
+    found.asked = view.rect;
+    found.eye = view.camera.position;
+    found.to_world = columns;
+    found.rect = block.rect;
+    if (++own.primary_passes == 1) {
+        get_log("restir: the view's primary surfaces found once a frame - %ux%u, read by every pass that needs the surface "
+                "under a pixel",
+                width, height);
+    }
+    return true;
+}
+} // namespace
+
+SharedPrimary view_primary_surfaces(Backend& state, const rt::ViewDrawn& view, uint32_t layer, bool check)
+{
+    RestirState& own = restir_state();
+    if (!find_primary_surfaces(state, own, view, check) || core::at(own.primary_view.address, layer) == 0) {
+        return SharedPrimary{};
+    }
+    const PrimaryView& found = own.primary_view;
+    return SharedPrimary{.address = core::at(found.address, layer),
+                         .serial = found.serial,
+                         .rect = found.rect,
+                         .to_world = found.to_world,
+                         .eye = found.eye,
+                         .check = found.check};
+}
+
+uint64_t view_primary_passes() { return restir_state().primary_passes; }
+
 bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
 {
     RestirState& own = restir_state();
     own.lit_view = false;
-    for (DiLayer& layer : own.layers) {
-        layer.shared_view = SharedPrimary{}; // (round OM: none for this view until its first pass is recorded)
-    }
     const bool check = own.overrides.on;
     // (round RETHINK0 - rt_dev.h restart) an experiment's fresh start: the frames after it the same on every run
     if (const float asked = rt::dev::value(rt::dev::Key::kRestart); !check && asked != own.dev_restart) {
@@ -3684,6 +3999,14 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     if (own.material_layout != state.materials.layout()) {
         return false;
     }
+    // (round RR4) the view's primary surfaces - found by whichever pass asked first this frame (the sun's, by day)
+    if (!find_primary_surfaces(state, own, view, check)) {
+        return false;
+    }
+    const PrimaryView& primary = own.primary_view;
+    if ((layer_zero && core::at(primary.address, 0) == 0) || (layer_one && core::at(primary.address, 1) == 0)) {
+        return false;
+    }
     // the view's rectangle and its images (each layer's inputs: layer 0's the view's, layer 1's the front layer's)
     const SurfaceInputs* const inputs = check || !layer_zero ? nullptr : surface_inputs(state);
     if (layer_zero && !check &&
@@ -3691,14 +4014,11 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
          inputs->specular == nullptr)) {
         return false;
     }
-    const Image* const sized = inputs != nullptr ? inputs->lamps : (layer_one ? one.inputs.lamps : nullptr);
-    std::array<uint32_t, 4> rect = view.rect;
-    if (sized != nullptr) {
-        const Extent extent{.width = sized->extent.width, .height = sized->extent.height};
-        core::at(rect, 0) = std::min(core::at(rect, 0), extent.width);
-        core::at(rect, 1) = std::min(core::at(rect, 1), extent.height);
-        core::at(rect, 2) = std::min(core::at(rect, 2), extent.width - core::at(rect, 0));
-        core::at(rect, 3) = std::min(core::at(rect, 3), extent.height - core::at(rect, 1));
+    const std::array<uint32_t, 4> rect =
+        rect_inside(view, inputs != nullptr ? inputs->lamps : (layer_one ? one.inputs.lamps : nullptr));
+    if (primary.rect != std::array<int32_t, 4>{static_cast<int32_t>(core::at(rect, 0)), static_cast<int32_t>(core::at(rect, 1)),
+                                               static_cast<int32_t>(core::at(rect, 2)), static_cast<int32_t>(core::at(rect, 3))}) {
+        return false; // (the inputs' images are all the target's size: never)
     }
     const uint32_t width = core::at(rect, 2);
     const uint32_t height = core::at(rect, 3);
@@ -3773,12 +4093,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
             made = ensure_buffer(state, &core::at(layer.at, h), pixels * 16, storage, BufferPlace::kDevice) &&
                    ensure_buffer(state, &core::at(layer.more, h), pixels * 16, storage, BufferPlace::kDevice);
         }
-        // (round OM) the shared primary surface, read by ReSTIR GI through its address - (round PERF6) and by this view's
-        // temporal pass (PASS_PRIMARY writes it): made whether or not GI may read it
-        made = made && ensure_buffer(state, &layer.shared, pixels * kSharedSurfaceBytes,
-                                     storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
     }
-    const bool sharing = shared_primary_on() && made;
     // (round U1 LAYERS) the layers' tile lists: layer 0 every tile of the view, layer 1 the front layer's
     std::array<LayerTiles, 2> tiles{};
     made = made && (!layer_zero || all_tiles(state, width, height, &core::at(tiles, 0)));
@@ -3802,18 +4117,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     }
 
     // (round PERF6) the frame's counts with frame_profile on, read back with the pass's time
-    const bool counting = !check && frame_profile::on() && ensure_timing(state, own) &&
-                          ensure_buffer(state, &own.timing.counts, kTimingSlots * kCountersBytes,
-                                        VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferPlace::kReadBack);
-    // (round U1 LAYERS - the skater's temporal reuse) the view's motion, where a draw wrote it this frame at this size
-    // (layer 0's surfaces: the prepass's draws write it - vulkan_motion.h)
-    const MotionVectors& motion = state.motion;
-    Image* const motion_image = !check && inputs != nullptr && motion.active && motion.frame == state.frame &&
-                                        motion.image.image != VK_NULL_HANDLE &&
-                                        motion.image.extent.width == inputs->lamps->extent.width &&
-                                        motion.image.extent.height == inputs->lamps->extent.height
-                                    ? &state.motion.image
-                                    : nullptr;
+    const bool counting = counting_frame(state, own, check);
+    Image* const motion_image = view_motion(state, inputs, check);
 
     // the block (each layer's from it)
     ++own.frames;
@@ -3886,9 +4191,6 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         }
         vkCmdFillBuffer(commands, own.counters.buffer, 0, VK_WHOLE_SIZE, 0);
         own.restart = false;
-    }
-    if (counting) {
-        vkCmdFillBuffer(commands, own.counters.buffer, 4 * sizeof(uint32_t), kDiCounts * sizeof(uint32_t), 0);
     }
     if (!check && rt::dev::on(rt::dev::Key::kRayProbe)) { // (round RETHINK0: the ray test pass's counts, each frame's own)
         vkCmdFillBuffer(commands, own.counters.buffer, sizeof(uint32_t), 3 * sizeof(uint32_t), 0);
@@ -4097,9 +4399,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         layer_block.tiles = {static_cast<uint32_t>(core::at(tiles, k).address & 0xFFFFFFFFULL),
                              static_cast<uint32_t>(core::at(tiles, k).address >> 32U), static_cast<uint32_t>(k), 0U};
         core::at(layer_block.prev_forward, 3) = k == 0 && motion_image != nullptr ? 1.0F : 0.0F;
-        const VkBufferDeviceAddressInfo address_info{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .pNext = nullptr, .buffer = layer.shared.buffer};
-        const VkDeviceAddress shared_address = vkGetBufferDeviceAddress(state.context.device(), &address_info);
+        const uint64_t shared_address = core::at(primary.address, k);
         layer_block.shared = {static_cast<uint32_t>(shared_address & 0xFFFFFFFFULL),
                               static_cast<uint32_t>(shared_address >> 32U), 1U, 0U};
         std::array<uint8_t, sizeof(RestirBlock)> block_bytes{};
@@ -4108,24 +4408,10 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         if (!block_span) {
             return false;
         }
-        if (sharing) { // (round OM: what ReSTIR GI's passes of this view may read)
-            layer.shared_view = {.address = shared_address,
-                                 .serial = state.frames.serial(),
-                                 .rect = layer_block.rect,
-                                 .to_world = layer_block.to_world,
-                                 .eye = {core::at(layer_block.eye, 0), core::at(layer_block.eye, 1),
-                                         core::at(layer_block.eye, 2)},
-                                 .check = check};
-        }
         bind(*block_span, layer, layer_inputs, k == 0);
         const LayerTiles& layer_tiles = core::at(tiles, k);
-        {
-            // (round PERF6) the primary surfaces in their own pass (the camera rays), then the candidates and the reuse
-            const FrameStep step(state.frames, commands, gpu_markers::section::of_layer(gpu_markers::section::kDiPrimary, k));
-            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.primary, variant));
-            dispatch_layer(commands, layer_tiles);
-            step_barrier(!lights);
-        }
+        // (round PERF6: the primary surfaces are found in their own pass - round RR4: the view's, find_primary_surfaces;
+        // here the candidates and the reuse)
         if (lights) {
             {
                 const FrameStep step(state.frames, commands,
@@ -4205,15 +4491,6 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     for (Image* image : images_used) {
         image->used = serial;
     }
-    if (invertible) {
-        own.prev_to_pixel = column_major(to_pixel);
-    }
-    own.prev_to_world = block.to_world;
-    own.prev_eye = view.camera.position;
-    // (the view's forward: its matrix's third column - a point's depth in the view, the clip w the motion's draws wrote)
-    for (std::size_t axis = 0; axis < 3; ++axis) {
-        core::at(own.prev_forward, axis) = core::at(core::at(view.camera.view, axis), 2);
-    }
     ++own.passes;
     own.lit_view = !check && layer_zero;
     if (own.passes == 1 && first_report(state, kReportFirst)) {
@@ -4272,14 +4549,6 @@ bool restir_splat_into_layer(Backend& state, Image* layer)
     own.splat_serial = 0; // (added once)
     return true;
 }
-
-SharedPrimary restir_shared_primary(const Backend& state, uint32_t layer)
-{
-    const SharedPrimary& shared = core::at(restir_state().layers, layer).shared_view;
-    return shared.serial == state.frames.serial() ? shared : SharedPrimary{};
-}
-
-void set_restir_shared_primary(bool on) { shared_primary_on() = on; }
 
 void install_restir_di() { rt::add_view_listener(&listener()); }
 

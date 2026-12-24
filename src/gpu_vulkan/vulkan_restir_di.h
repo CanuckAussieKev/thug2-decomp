@@ -153,15 +153,21 @@ void release_restir_di(Backend& state);
 // inputs, no scene).
 bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view);
 
-// (round OM) One primary surface a view for ReSTIR DI and GI (NVIDIA's RTXDI / ReSTIR GI samples' shared G-buffer): the
-// pixel's surface - the camera ray's drawn surface (trace_drawn, hit_surface) or the depth's own - found once, by ReSTIR
-// DI's first pass, and written in full precision (the material as the surface has it - kSharedSurfaceBytes a pixel, its
-// row-major index in the view's rectangle: at + valid, shading normal + roughness, triangle normal + flags (1 an object's,
-// 2 a metal), albedo, F0); ReSTIR GI's passes read it where it is this view's (the same frame, rectangle, camera and
-// matrix - else they trace their own, as before). Its device address, the frame's submission and the view it was
-// written for: the caller holds the lock. set_restir_shared_primary(false): never shared (the checks' comparison).
+// (round OM) One primary surface a view (NVIDIA's RTXDI / ReSTIR GI samples' shared G-buffer): the pixel's surface - the
+// camera ray's drawn surface (trace_drawn, hit_surface) or the depth's own - written in full precision (the material as
+// the surface has it - kSharedSurfaceBytes a pixel, its row-major index in the view's rectangle: at + valid, shading
+// normal + roughness, triangle normal + flags (1 an object's, 2 a metal), albedo + which surface it is, F0 + its
+// material's id + 1).
 // (round U1 LAYERS) + a sixth row: where the point was the frame before (xyz; w 1: moved by the view's motion)
-inline constexpr std::size_t kSharedSurfaceBytes = 96;
+// (round RR4) + a seventh: the traced surface's triangle - its instance and primitive (their bits) and the point's
+// barycentrics on it. And the record is the view's, not ReSTIR DI's: found ONCE a frame for a view, by the first pass
+// that asks for it (view_primary_surfaces - by day the sun's visibility, at order kShadows), and read by every pass that
+// needs the surface under a pixel: the sun's visibility (its face and whether it is an object's), ReSTIR DI, ReSTIR GI
+// (which traced its own where DI lit nothing), the reflections (the triangle). Before, the sun's pass asked the scene
+// for the triangle at the depth's point and again for an object there, and the reflections sent a camera ray of their
+// own: three more finds of the same surface a pixel.
+inline constexpr std::size_t kSharedSurfaceBytes = 112;
+inline constexpr std::size_t kSharedSurfaceRows = kSharedSurfaceBytes / 16;
 struct SharedPrimary {
     uint64_t address = 0; // (a device address) 0: none this frame
     uint64_t serial = 0;
@@ -170,8 +176,15 @@ struct SharedPrimary {
     std::array<float, 3> eye{};
     bool check = false; // (the check's camera rays through the pixels' centres)
 };
-// (round U1 LAYERS) `layer`: 0 the opaque surfaces', 1 the front layer's (vulkan_front_layer.h)
-[[nodiscard]] SharedPrimary restir_shared_primary(const Backend& state, uint32_t layer = 0);
+// The view's primary surfaces - found now (the primary pass recorded: the caller is outside a render pass afterwards, its
+// bound state forgotten) unless they were already found for this view in this frame. `layer`: 0 the opaque surfaces' (a
+// view lit per surface), 1 the front layer's (vulkan_front_layer.h); `check`: the checks' variant - camera rays through
+// the pixels' centres, no depth read. An address of 0: none (no such layer in the view, no ray tracing or scene, or the
+// pass couldn't be made). The caller holds the lock.
+[[nodiscard]] SharedPrimary view_primary_surfaces(Backend& state, const rt::ViewDrawn& view, uint32_t layer = 0,
+                                                  bool check = false);
+// (the checks) How many times the primary pass was recorded (once a view a frame, however many passes read it).
+[[nodiscard]] uint64_t view_primary_passes();
 // (round SUBPIX - emitters smaller than a pixel: engine/gfx/rt_emission_map.h emission_splat_share) Whether this frame's
 // view made the listed emitters' splat (their directly seen share the draws leave out under Ray Reconstruction), and
 // its adding into the view's transparency layer (an R16G16B16A16 image in the general layout, the view's target size: the
@@ -179,7 +192,6 @@ struct SharedPrimary {
 // The caller holds the lock.
 [[nodiscard]] bool restir_splat_pending(const Backend& state);
 bool restir_splat_into_layer(Backend& state, Image* layer);
-void set_restir_shared_primary(bool on);
 
 // (round NOBIAS3) Which surface a pixel's primary is - the albedo row's w: none (no depth there), the camera ray's
 // traced surface, or the depth's own (depth_surface: no traced triangle at the depth's point - its albedo 0).

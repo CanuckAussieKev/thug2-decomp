@@ -90,6 +90,7 @@
 #include "gpu_vulkan/vulkan_loader.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_prepared_draw.h"
+#include "gpu_vulkan/vulkan_restir_di.h"
 #include "gpu_vulkan/vulkan_restir_gi.h"
 #include "gpu_vulkan/vulkan_rt_fog.h"
 #include "gpu_vulkan/vulkan_rt_lights.h"
@@ -3202,6 +3203,7 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
     bool ok = gpu.create_render_target(colour, &targets.colour) == value::kResultOk &&
               gpu.create_depth_surface(depth, &targets.depth) == value::kResultOk;
     const render::vulkan::SurfaceLightStats before = render::vulkan::surface_light_stats();
+    const uint64_t primaries_before = render::vulkan::view_primary_passes(); // (round RR4)
     std::array<std::vector<uint8_t>, 5> shots; // floor first, box first, glass, glow, marked
     std::vector<uint8_t> guides;
     std::vector<uint8_t> lit_glow_shot;
@@ -3246,6 +3248,14 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                               static_cast<unsigned long long>(after.kept - before.kept),
                               static_cast<unsigned long long>(after.prepassed - before.prepassed),
                               static_cast<unsigned long long>(after.shaded - before.shaded)));
+    // (round RR4 - vulkan_restir_di.h view_primary_surfaces) the surface under each pixel found once a view a frame: the
+    // sun's pass (the first to ask), ReSTIR DI and ReSTIR GI read the one record - as many primary passes as views lit.
+    // Before, the sun's pass asked the scene twice a pixel for what ReSTIR DI's primary pass found again after it.
+    const uint64_t primaries = render::vulkan::view_primary_passes() - primaries_before;
+    tally->check(ok && primaries == after.views - before.views,
+                 text::format("the view's primary surfaces found once a view a frame: %llu passes for %llu views lit",
+                              static_cast<unsigned long long>(primaries),
+                              static_cast<unsigned long long>(after.views - before.views)));
     const Rgb floor_light = linear_of(core::at(kScene, 0).drawn);
     // order and the shadow
     // (round LD2b - the passes tier gone: the light inputs are ReSTIR DI's and GI's) The floor's colour lit already takes

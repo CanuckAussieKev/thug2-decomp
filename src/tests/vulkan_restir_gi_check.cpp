@@ -1032,20 +1032,22 @@ void check_grid_candidates(render::Gpu& gpu, const Targets& targets, const std::
                               grid_flicker.region_variation, pool_flicker.region_variation));
 }
 
-// (round OM - vulkan_restir_di.h SharedPrimary) One primary surface a view: ReSTIR DI on beside ReSTIR GI (its check's
-// variant - the same camera rays through the pixels' centres), GI run twice from the same start (its random numbers the
-// same) - reading DI's surfaces, and tracing its own - must give the same image.
+// (round OM; round RR4 - vulkan_restir_di.h view_primary_surfaces) One primary surface a view, found once a frame by the
+// first pass that asks: ReSTIR GI run from the same start (its random numbers the same) beside ReSTIR DI (its check's
+// variant: DI asks first, GI reads what it found) and alone (GI asks) must record the primary pass once a frame each
+// time and give the same image.
+constexpr int kSharedFrames = 12;
 bool shared_run(render::Gpu& gpu, const Targets& targets, std::span<const SceneMesh> meshes, const Lighting& lighting,
-                bool shared, vk::RestirGiAccumulation* image)
+                bool direct_too, vk::RestirGiAccumulation* image)
 {
-    constexpr int kSharedFrames = 12;
-    vk::set_restir_shared_primary(shared);
-    vk::RestirOverrides direct;
-    direct.on = true;
-    direct.lamps = lighting.lamps;
-    direct.lamps_surfaced.assign(lighting.lamps.size(), 0);
-    direct.seed = 31U;
-    vk::set_restir_overrides(direct);
+    if (direct_too) {
+        vk::RestirOverrides direct;
+        direct.on = true;
+        direct.lamps = lighting.lamps;
+        direct.lamps_surfaced.assign(lighting.lamps.size(), 0);
+        direct.seed = 31U;
+        vk::set_restir_overrides(direct);
+    }
     vk::forget_restir_history();
     vk::RestirGiOverrides overrides;
     overrides.on = true;
@@ -1076,7 +1078,6 @@ bool shared_run(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
     }
     vk::set_restir_gi_overrides({});
     vk::set_restir_overrides({});
-    vk::set_restir_shared_primary(true);
     vk::set_restir_gi_pool(true);
     return read;
 }
@@ -1084,32 +1085,35 @@ bool shared_run(render::Gpu& gpu, const Targets& targets, std::span<const SceneM
 void check_shared_primary(render::Gpu& gpu, const Targets& targets, std::span<const SceneMesh> meshes,
                           const Lighting& lighting, Tally* tally)
 {
-    text::print("one primary surface for ReSTIR DI and GI (round OM):\n");
-    vk::RestirGiAccumulation traced;
-    vk::RestirGiAccumulation shared;
-    const uint64_t before = vk::restir_gi_stats().shared_views;
-    const bool read_traced = shared_run(gpu, targets, meshes, lighting, false, &traced);
-    const uint64_t after_traced = vk::restir_gi_stats().shared_views;
-    const bool read_shared = shared_run(gpu, targets, meshes, lighting, true, &shared);
-    const uint64_t after_shared = vk::restir_gi_stats().shared_views;
+    text::print("one primary surface a view, found once a frame (round OM, round RR4):\n");
+    vk::RestirGiAccumulation alone;
+    vk::RestirGiAccumulation beside;
+    const uint64_t before = vk::view_primary_passes();
+    const bool read_alone = shared_run(gpu, targets, meshes, lighting, false, &alone);
+    const uint64_t after_alone = vk::view_primary_passes();
+    const bool read_beside = shared_run(gpu, targets, meshes, lighting, true, &beside);
+    const uint64_t after_beside = vk::view_primary_passes();
     double largest = 0.0;
     double total = 0.0;
     std::size_t lit = 0;
-    for (std::size_t i = 0; read_traced && read_shared && i < traced.mean.size() && i < shared.mean.size(); ++i) {
+    for (std::size_t i = 0; read_alone && read_beside && i < alone.mean.size() && i < beside.mean.size(); ++i) {
         for (std::size_t ch = 0; ch < 3; ++ch) {
-            const double a = core::at(core::at(traced.mean, i), ch);
-            const double b = core::at(core::at(shared.mean, i), ch);
+            const double a = core::at(core::at(alone.mean, i), ch);
+            const double b = core::at(core::at(beside.mean, i), ch);
             largest = std::max(largest, std::abs(a - b));
             total += a;
             lit += a > 0.0 ? 1 : 0;
         }
     }
     const double mean = lit > 0 ? total / static_cast<double>(lit) : 0.0;
-    tally->check(read_traced && read_shared && after_traced == before && after_shared > after_traced && lit > 0 &&
-                     largest <= 1.0e-6 * std::max(mean, 1.0e-6),
-                 text::format("ReSTIR GI with ReSTIR DI's primary surfaces (%llu views shared) and with its own: the "
-                              "same image - the largest difference %.3g (mean %.4g over %zu lit channels)",
-                              static_cast<unsigned long long>(after_shared - after_traced), largest, mean, lit));
+    tally->check(read_alone && read_beside && after_alone - before == kSharedFrames &&
+                     after_beside - after_alone == kSharedFrames && lit > 0 && largest <= 1.0e-6 * std::max(mean, 1.0e-6),
+                 text::format("ReSTIR GI alone and beside ReSTIR DI: the primary pass recorded %llu and %llu times in %d "
+                              "frames each (once a frame), the same image - the largest difference %.3g (mean %.4g over "
+                              "%zu lit channels)",
+                              static_cast<unsigned long long>(after_alone - before),
+                              static_cast<unsigned long long>(after_beside - after_alone), kSharedFrames, largest, mean,
+                              lit));
 }
 
 // (round OM - round PF's gap: the fog with emitting triangles) The haze lit by the disc's 16 emitting triangles (the
