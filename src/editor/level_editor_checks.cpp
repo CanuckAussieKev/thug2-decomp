@@ -27,6 +27,7 @@
 
 #include "base/core/enum_ops.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_script.h"
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_clusters.h"
 #include "editor/level_editor_entities.h"
@@ -145,6 +146,8 @@ const char* rule_name(Rule rule)
         return "Gap name twice";
     case Rule::kHiddenTarget:
         return "Target hidden";
+    case Rule::kScript:
+        return "Script";
     }
     return "?";
 }
@@ -903,6 +906,20 @@ void check_goals(std::vector<Issue>* out)
     }
 }
 
+// (EDSCRIPT) The script file's problems: a compile error with its line, a region edited by hand, a block that can't
+// work - level_editor_script.h.
+void check_scripts(std::vector<Issue>* out)
+{
+    for (const script_file::Problem& problem : script_file::problems()) {
+        Issue issue;
+        issue.rule = Rule::kScript;
+        issue.severity = problem.error ? Severity::kError : Severity::kWarning;
+        issue.text = problem.text;
+        issue.node = problem.node.empty() ? 0U : checksums::hash_from_text(problem.node.c_str());
+        append_one(out, issue, problem.text);
+    }
+}
+
 void check_links(std::vector<Issue>* out)
 {
     const std::vector<nodes::Elem>& all = nodes::get_all();
@@ -1120,6 +1137,7 @@ void get_run()
         check_limits(&issues);
         check_triggers(&issues, world);
         check_goals(&issues);
+        check_scripts(&issues);
         check_links(&issues);
         check_gap_names_and_targets(&issues);
         check_online(&issues);

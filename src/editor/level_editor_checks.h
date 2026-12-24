@@ -82,8 +82,9 @@ enum class Rule : uint8_t {
     kShortChain,   // a path or ladder of one point, a loop of two
     kGapName,      // a gap name given twice
     kHiddenTarget, // a kill / teleport aimed at a hidden node
+    kScript,       // the script file: a compile error (its line), a region edited by hand, a block that can't work
 };
-constexpr int kRules = 19;
+constexpr int kRules = 20;
 const char* rule_name(Rule rule); // "Inside solid"...
 
 struct Issue {

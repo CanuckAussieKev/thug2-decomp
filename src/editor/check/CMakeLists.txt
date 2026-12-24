@@ -9,6 +9,7 @@ add_executable(thug2_editor_check
     work_checks.cpp
     ui_checks.cpp
     make_checks.cpp
+    script_checks.cpp
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_work_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_layer_rules.cpp"
@@ -17,6 +18,7 @@ add_executable(thug2_editor_check
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_chain_graph.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_make_rules.cpp"
+    "${PROJECT_SOURCE_DIR}/src/editor/level_editor_script_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/base/core/checked_index.cpp"
     "${PROJECT_SOURCE_DIR}/src/base/core/format.cpp"
 )

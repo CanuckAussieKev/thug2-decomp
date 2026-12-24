@@ -3,6 +3,7 @@
 
 #include "editor/level_editor_patterns.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_script.h"
 #include "editor/level_editor_content.h"
 #include "editor/level_editor_rotate.h"
 #include "engine/pad_input/input_source.h"
@@ -83,6 +84,7 @@ void tick_level_systems()
     // run since they were built)
     chains::tick(!editor_session().active_ || play_test::get_simulating());
     lighting::tick(); // (edited pieces' light groups and shadow flags on their sectors - level_editor_lighting.h)
+    script_file::tick(); // (EDSCRIPT: the copy's script file written, watched, compiled and run - level_editor_script.h)
 }
 
 // The HUD and the autosave.

@@ -156,7 +156,8 @@ std::string describe(Mode mode, const Typed& typed, int default_axis);
 
 // The repeat of the last duplicate (Ctrl+Shift+D, Blender's Shift+R): what the last Ctrl+D (or repeat) copied from and
 // made - so the copies' move and turn since can be done again from them.
-enum class Kind : uint8_t { kNone, kObject, kScenery, kElem };
+// (kGroup: a mixed selection's - its objects', pieces' and nodes' ids together; its place and heading its primary's.)
+enum class Kind : uint8_t { kNone, kObject, kScenery, kElem, kGroup };
 struct Repeat {
     Kind kind = Kind::kNone;
     std::vector<uint32_t> made; // (object ids, sector checksums, a node's name)

@@ -37,7 +37,9 @@
 #include <cstdio>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -52,6 +54,8 @@
 int work_checks(); // work_checks.cpp
 int ui_checks();   // ui_checks.cpp
 int make_checks(); // make_checks.cpp
+int script_checks();                     // script_checks.cpp
+bool print_sample_ts();                  // script_checks.cpp
 
 namespace {
 
@@ -477,9 +481,14 @@ void check_sets()
 }
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
     no_error_dialogs();
+    // (`--sample-ts`: the script rules' sample file printed, nothing else - tools/editor_script.test.ts compiles it)
+    const std::span<char*> args(argv, static_cast<std::size_t>(argc));
+    if (args.size() == 2 && std::string_view(core::at(args, 1)) == "--sample-ts") {
+        return print_sample_ts() ? 0 : 1;
+    }
     check_scale_spread();
     check_along_axis();
     check_chains();
@@ -496,6 +505,7 @@ int main()
     const int work_failures = work_checks();
     const int ui_failures = ui_checks();
     const int make_failures = make_checks();
+    const int script_failures = script_checks();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);
-    return g_failures == 0 && work_failures == 0 && ui_failures == 0 && make_failures == 0 ? 0 : 1;
+    return g_failures == 0 && work_failures == 0 && ui_failures == 0 && make_failures == 0 && script_failures == 0 ? 0 : 1;
 }

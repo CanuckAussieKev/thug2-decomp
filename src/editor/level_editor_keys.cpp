@@ -14,6 +14,7 @@
 #include <array>
 #include "editor/level_editor_names.h"
 #include "editor/level_editor_sets.h"
+#include "editor/level_editor_script.h"
 #include "editor/level_editor_nav.h"
 #include "editor/level_editor_actions.h"
 #include "editor/level_editor_rotate.h"
@@ -454,6 +455,7 @@ void tick_triggers_and_tools(const EditorFrame& editor_frame)
     checks::tick_frame(); // (UX5: the Problems window's Go to / Fix - level_editor_checks.h)
     notes::tick_frame();  // (UX5: note pins - level_editor_notes.h)
     sets::tick_frame();   // (EDSETS: the Outliner's Sets clicks - level_editor_sets.h)
+    script_file::tick_frame(); // (EDSCRIPT: the Inspector's Scripts section - level_editor_script.h)
     names::tick_frame();  // (EDSETS: the Inspector's renames - level_editor_names.h)
     ux9::tick_frame();    // (UX9: Alt+J / Alt+K / Alt+U and the forms - level_editor_ux9.h)
 }
