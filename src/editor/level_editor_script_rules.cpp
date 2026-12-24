@@ -1034,6 +1034,8 @@ std::vector<std::string> script_names(const std::string& text)
     return names;
 }
 
+bool may_use_file(uint32_t key, bool refused, bool layout_in_place) { return key != 0U && !refused && layout_in_place; }
+
 bool parse_fault(const std::string& output, int* line, std::string* message)
 {
     // compile_qb's TsFault: "<file>.ts:<line>: <message>" (Node prints it after "TsFault [Error]: ").

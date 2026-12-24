@@ -193,7 +193,12 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   - **Looking at one spot frame by frame** (src/game/rider/test_view.h, src/devtools/screenshot.h start_series):
     `teleport <x> <y> <z> [heading] [board] [on <object>]` (`on <object>`: x y z relative to that object's position now -
     a spot on a moving object) puts the skater there standing (walking, no momentum, on the ground below, the walk camera cut to behind it facing the heading - as `start_at` / `-at`;
-    heading in degrees as the screenshot sidecar gives it), `camera <x> <y> <z> <dx> <dy> <dz> [<vx> <vy> <vz>]` holds
+    heading in degrees as the screenshot sidecar gives it; `teleport <x> <y> <z> <heading> board air <speed>` puts it on
+    its board exactly at the point instead - no ground snap, in the air, moving along the heading at `speed` inches a
+    second - and the game's own physics go on from there: with the grind button held (`press triangle 120`) its rail
+    snap takes a rail below, a deterministic way onto a rail to test a gap, e.g. a few units above the middle of a rail
+    node's segment, heading along it: `teleport -580 -40 698 270 board air 120;trace 400;press triangle 150`),
+    `camera <x> <y> <z> <dx> <dy> <dz> [<vx> <vy> <vz>]` holds
     viewport 0's camera at that pose (a screenshot sidecar's [camera] lines), moved by (vx, vy, vz) every game frame
     when given (`camera off` lets go; round MV: `camera <x> <y> <z> <dx> <dy> <dz> <vx> <vy> <vz> <turn> [<frames>]`
     also turns the view about the world's up by `turn` degrees a frame, and stops the move after `frames` frames -

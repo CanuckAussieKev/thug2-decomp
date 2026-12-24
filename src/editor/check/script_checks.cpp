@@ -389,6 +389,11 @@ void check_faults()
                message == "Wiat isn't a command this file binds (const { Wiat } = cmd;)",
            "a compile error's line and message");
     expect(!sr::parse_fault("Error: Cannot find module 'x.ts'\n", &line, &message), "no line: none");
+    // (EDSCRIPT2) the file waits for the layout: the scene up, its blocks and goals not in place yet - not written
+    expect(!sr::may_use_file(0x34E098ECU, false, false), "the layout not in place yet: the file not written");
+    expect(!sr::may_use_file(0U, false, true), "no level: not written");
+    expect(!sr::may_use_file(0x34E098ECU, true, true), "layouts refused: not written");
+    expect(sr::may_use_file(0x34E098ECU, false, true), "the edited copy up: written");
 }
 
 // A node's editor script (a rail point with a speed-up and a gap end: one script, its own called first).

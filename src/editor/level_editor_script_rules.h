@@ -175,6 +175,12 @@ struct Merged {
 Merged merge_file(const std::string& existing, const std::vector<Region>& regions, const std::string& header);
 // A new file's top (the imports and a line for the modder's own commands).
 std::string file_header(const std::string& title);
+// (round EDSCRIPT2) Whether the level's script file may be written, compiled or loaded now: a level up (`key`, its
+// copy key, not 0), layouts not refused, and its edited copy's layout in place (`layout_in_place`:
+// layout::editing_copy()). The level's scene is up a while before its layout is put in place; written then, the file
+// had no blocks or goals yet and lost its regions (one edited by hand kept, its commands region gone: the file didn't
+// compile until the layout came and wrote it again).
+bool may_use_file(uint32_t key, bool refused, bool layout_in_place);
 // The scripts the file defines (script("<name>", ...)), in order.
 std::vector<std::string> script_names(const std::string& text);
 // A compile's output read for its fault: the .ts line and the message (false: none found).

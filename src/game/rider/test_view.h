@@ -77,6 +77,11 @@ struct CameraPose {
 // (the level editor's Play from Here puts the skater down with it - level_editor.cpp)
 THUG2_API std::string jump_to(Vec3 position, bool has_heading, float heading_degrees, Vec3* out_position,
                                   bool on_board = false);
+// (round EDSCRIPT2) The local skater on its board exactly at `position` - no ground snap: in the air, falling from
+// there - facing `heading_degrees` and moving along it at `speed` (inches a second). The game's own physics take it
+// from there (with the grind button held, its rail snap takes a rail below - a deterministic way onto a rail for a
+// gap's test: automation's `teleport ... board air <speed>`). "" or why not.
+std::string drop_to(Vec3 position, float heading_degrees, float speed, Vec3* out_position);
 bool lock_camera(const CameraHold& hold);
 void unlock_camera();
 bool camera_locked();

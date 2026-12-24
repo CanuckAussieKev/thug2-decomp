@@ -126,9 +126,14 @@ std::string describe(const OrderCode& command)
             return "camera off";
         }
         std::string text = command.op == Op::kJumpTo ? "teleport" : "camera";
-        for (const float number : command.numbers) {
+        const bool air = command.op == Op::kJumpTo && command.target == "air"; // (its speed the last number)
+        for (std::size_t i = 0; i < command.numbers.size(); ++i) {
             std::array<char, kNumberTextSize> value{};
-            text::format_to(value, " %g", static_cast<double>(number));
+            if (air && i + 1 == command.numbers.size()) {
+                text::format_to(value, " board air %g", static_cast<double>(::core::at(command.numbers, i)));
+            } else {
+                text::format_to(value, " %g", static_cast<double>(::core::at(command.numbers, i)));
+            }
             text += value.data();
         }
         if (command.op == Op::kJumpTo && command.target == "board") {
