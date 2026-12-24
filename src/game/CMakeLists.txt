@@ -97,6 +97,7 @@ add_library(thug2_game STATIC
     skate/career_engine_particles.cpp
     skate/ported_career.cpp
     skate/ported_career_story.cpp
+    skate/level_intro_script.cpp
     skate/front_end_models.cpp
     skate/front_end_rotation.cpp
     skate/resident_front_end.cpp

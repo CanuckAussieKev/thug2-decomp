@@ -95,6 +95,7 @@ const REVIEWED_HARMLESS = new Set([
     "PortedCareer_JustGotLevelFlag", // (round REACH-T3GOALS: reads - a level flag set since the level loaded)
     "PortedCareer_ClearScoreGoals", // (round REACH-T3GOALS: the run's score goals off - nothing saved, nothing run)
     "PortedCareer_CareerStartLevel", // (round T3CHEATS: the level the next writes act on - the writes are denied)
+    "PortedCareer_CareerLevelIs", // (round T3INTRO2: reads THPS3's career level - CareerLevelIs)
     "PortedCareer_GetGoalTotal", // (a read of the career's goal count: nothing changed)
     "PortedCareer_GoalsWonMoreThan", // (round T3CAS5: a read of the goals the career has won)
     "PortedCareer_CanReplayGoal",

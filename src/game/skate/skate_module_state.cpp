@@ -3,6 +3,7 @@
 
 #include "game/skate/skate_module.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/level_intro_script.h"
 #include "game/skate/resident_front_end.h"
 #include "engine/net/net_lists.h"
 #include <windows.h>
@@ -345,6 +346,7 @@ void Skate::enter_stage(uint32_t level)
         }
     }
     ported_career::front_end_level_launched(level); // (NOT ORIGINAL, round CAREERSHOP2: a career's front-end layer)
+    ported_career::level_intro::level_loading(level); // (NOT ORIGINAL, round T3INTRO: THPS3's 0x00438BA0 intro flag)
     if (level != kLoadNothing) {
         count_stage(true); // (NOT ORIGINAL, round TPFIX2: stage_counts)
         ported_career::resident_front_end::level_launching(level); // (NOT ORIGINAL, round RESIDENTFE)

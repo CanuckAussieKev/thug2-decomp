@@ -232,6 +232,23 @@ bool cfunc_career_start_level(script::Struct* params, script::Context /*context*
     return true;
 }
 
+void level_structure_named(script::Struct* structure)
+{
+    static const uint32_t kSourceCareerLevel = checksums::hash_from_text("source_career_level");
+    int level = 0;
+    if (structure != nullptr && structure->fetch_int_value(kSourceCareerLevel, &level, 0)) {
+        start_level() = level;
+    }
+}
+
+// THPS3's CareerLevelIs <n> (0x00420720): the unnamed number (asserted there) against the career module's level.
+bool cfunc_career_level_is(script::Struct* params, script::Context /*context*/)
+{
+    int level = 0;
+    params->fetch_int_value(0U, &level, 1);
+    return start_level() == level;
+}
+
 bool cfunc_set_goal_bit(script::Struct* params, script::Context /*context*/)
 {
     int bit = -1;
