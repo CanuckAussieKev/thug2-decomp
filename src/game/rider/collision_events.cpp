@@ -109,6 +109,9 @@ struct PathRecord {
     RouteWay path{};
     Face face;
     Ray ray{};
+    std::array<float, 3> vel{}; // (round TWIN11: the velocity the path was entered with)
+    std::array<float, 3> mesh_at{}; // (round TWIN11: an object's hit: its collision's position, the object's)
+    std::array<float, 3> obj_at{};
 };
 
 // NOT ORIGINAL grouping - collision_events.cpp's state (the original's globals). Made on first use, never destroyed
@@ -862,7 +865,7 @@ bool get_on()
     return on.on();
 }
 
-void note_path(SkaterPhysicsModule* component, RouteWay path, const maths::Vec4& /*unused*/)
+void note_path(SkaterPhysicsModule* component, RouteWay path, const maths::Vec4& entry_velocity)
 {
     if (component != collision_events_state().component_ ||
         !get_on()) { // (collision_events_state().component_: set by end_frame, only while on)
@@ -877,6 +880,13 @@ void note_path(SkaterPhysicsModule* component, RouteWay path, const maths::Vec4&
     record.path = path;
     record.face = face_of(component->feeler());
     record.ray = line_of(component->feeler());
+    copy3(record.vel, entry_velocity);
+    if (record.face.object && record.face.coll_obj_ != nullptr) {
+        copy3(record.mesh_at, *static_cast<render::HitMesh*>(record.face.coll_obj_)->get_absolute_point());
+        if (const objects::GameEntity* owner = component->feeler().entity().get_pull(); owner != nullptr) {
+            copy3(record.obj_at, owner->at_point());
+        }
+    }
 }
 
 void checkpoint(SkaterPhysicsModule* component, const char* label)
@@ -924,6 +934,32 @@ std::string frame_marks_text()
         out += text::format("%s:%.4f", mark.label, std::sqrt((x * x) + (z * z)));
         if (index == newest) {
             break;
+        }
+    }
+    // (round TWIN11) The frame's collision paths: which path, the face it hit (the object's id or the sector's
+    // checksum, the face, its flags, normal and the hit point), the feeler's line and the velocity it was entered with.
+    const CollisionEventsState& events = collision_events_state();
+    for (int n = events.path_count_; n >= 1; --n) {
+        const PathRecord& record = core::at(events.paths_, (events.path_next_ + kPathRecords - n) % kPathRecords);
+        if (record.frame != frame) {
+            continue;
+        }
+        const Face& face = record.face;
+        out += text::format(" path=%s@%s:%s;face:%d;flags:0x%04X;n:%.5f,%.5f,%.5f;at:%.3f,%.3f,%.3f;ray:%.3f,%.3f,%.3f>"
+                            "%.3f,%.3f,%.3f;vel:%.4f,%.4f,%.4f",
+                            path_name(record.path), face.object ? "object" : "sector",
+                            get_name_of(face.checksum).c_str(), face.index, face.flags, core::at(face.normal, 0),
+                            core::at(face.normal, 1), core::at(face.normal, 2), core::at(face.point, 0),
+                            core::at(face.point, 1), core::at(face.point, 2), core::at(record.ray.start, 0),
+                            core::at(record.ray.start, 1), core::at(record.ray.start, 2), core::at(record.ray.end, 0),
+                            core::at(record.ray.end, 1), core::at(record.ray.end, 2), core::at(record.vel, 0),
+                            core::at(record.vel, 1), core::at(record.vel, 2));
+        // (an object's collision: where its collision is placed and where the object is - apart when the collision
+        // is a frame behind)
+        if (face.object && face.coll_obj_ != nullptr) {
+            out += text::format(";mesh_at:%.4f,%.4f,%.4f;obj_at:%.4f,%.4f,%.4f", core::at(record.mesh_at, 0),
+                                core::at(record.mesh_at, 1), core::at(record.mesh_at, 2), core::at(record.obj_at, 0),
+                                core::at(record.obj_at, 1), core::at(record.obj_at, 2));
         }
     }
     return out;

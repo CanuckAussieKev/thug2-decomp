@@ -31,6 +31,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/input_component.h"
 #include "engine/objects/movable_contact.h"
+#include "engine/objects/ride_tracker.h"
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
 #include "engine/script/cell.h"
@@ -731,6 +732,14 @@ std::string speed_hold_text(const skater::SkaterPhysicsModule* core)
                                     static_cast<double>(limits.max_max), static_cast<double>(limits.friction),
                                     static_cast<double>(limits.gravity), static_cast<double>(core->speed_override()),
                                     core->lock_velocity(), riding ? 1 : 0, static_cast<double>(core->frame_length()));
+    // (round TWIN11) the ridden object: its id and where it is (the wall-ahead hit's object id to compare with)
+    if (riding) {
+        if (const objects::GameEntity* ridden = contact->ride()->entity().get_pull(); ridden != nullptr) {
+            const maths::Vec4& at = ridden->at_point();
+            text += text::format(" ride_obj=%08x@%.4f,%.4f,%.4f", ridden->ident(), static_cast<double>(at.x),
+                                 static_cast<double>(at.y), static_cast<double>(at.z));
+        }
+    }
     if (const std::string marks = skater::collision_events::frame_marks_text(); !marks.empty()) {
         text += " ck=" + marks;
     }

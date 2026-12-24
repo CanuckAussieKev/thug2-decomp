@@ -351,6 +351,15 @@ void restart_changed_scripts()
     }
 }
 
+void settle_changed_scripts()
+{
+    for (SymbolTableEntry* symbol = get_next_symbol(nullptr); symbol; symbol = get_next_symbol(symbol)) {
+        if (((symbol->unknown0() & 1) != 0) && symbol->type() == QbValueKind::kScriptBody) {
+            symbol->unknown0() &= kSymbolNotNewMask;
+        }
+    }
+}
+
 // 0x0046ED90
 void load_qb_data(const char* filename, std::span<uint8_t> data, int unused, int use_qb_names, int temporary)
 {
