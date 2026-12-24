@@ -495,7 +495,7 @@ function release(planFile: string, from: Phase | undefined): number {
 
     phase("reconvert", () => {
         const games = convertersOf(plan);
-        if (games.length === 0) {
+        if (plan.reconvert === "none") {
             print("no reconvert");
             return;
         }
