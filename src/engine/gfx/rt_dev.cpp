@@ -59,6 +59,7 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"gi_grid", 1.0F, "the secondary vertices' local-light candidates from the grid's picks (0: the pool)"},
     {"gi_cache_freeze", 0.0F, "1: the radiance cache read as it is, not updated"},
     {"exposure_hold", 0.0F, "1: the meter not run - exposure and pre-exposure stay as they are"},
+    {"di_ray_parallel", 0.0F, "1: ReSTIR DI's light ray as before round FLICK1 (parallel from the offset start: a near lamp hides itself)"},
     {"di_own_points", 0.0F, "1: ReSTIR DI's candidates take the pixel's own point on a triangle, not a shared presampled one"},
     {"gi_probe_x", 0.0F, "the reservoir probe's left pixel (the drawn size)"},
     {"gi_probe_y", 0.0F, "the reservoir probe's top pixel"},
