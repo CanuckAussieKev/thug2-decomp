@@ -151,6 +151,7 @@ struct CopyRecord {
 struct CloneRecord {
     uint32_t source{};
     Placement placement;
+    uint32_t id{}; // (the copy's checksum, kept: the same copy each time the layout goes in - 0 in an older file)
 };
 struct SetRecord {
     uint32_t name;
@@ -193,6 +194,14 @@ struct FileLoad {
     // (UX5) lines written again as they are, at the end: the loaded layout's records that didn't resolve (Capture fills
     // it from level_editor_checks.h; Read never does - they are records like any other there)
     std::vector<std::string> carried;
+    // Lines of a known kind this reader couldn't read (a hand edit, a later version's numbers): kept as they are, by
+    // their line number, and carried as the records that didn't resolve are (level_editor_checks.h: listed, written
+    // again by the next save unless dropped) - one such line never costs the rest of the file.
+    struct Unread {
+        int line = 0;
+        std::string text;
+    };
+    std::vector<Unread> unread;
 };
 
 // Another module's records, carried by the layout (level_editor_organize.h's groups, labels, locks, snapshot name):
@@ -207,8 +216,8 @@ struct Extension {
 };
 void add_extension(const Extension& extension);
 
-// The text of a layout, and a layout read back (false: not a layout file; `line` the first line that isn't
-// understood).
+// The text of a layout, and a layout read back (false: not a layout file - no header, or one of another format; `line`
+// then the line at fault). A record line that can't be read is kept in `unread` and the rest still read.
 std::string emit_out(const FileLoad& file);
 bool get_take_in(const std::string& text, FileLoad* file, int* line);
 
@@ -219,18 +228,29 @@ bool get_take_in(const std::string& text, FileLoad* file, int* line);
 // the crash logger (platform/run_log.h set_crash_hook - a text made after each change, written with no allocation). Never over
 // <scene>.txt: Ctrl+S saves there and deletes the autosave. Entering the editor with an autosave newer than the saved
 // layout that this run didn't write (a crash, or the game closed without saving) offers it: Ctrl+R puts it in place of
-// the current layout, Ctrl+Shift+R deletes it. While it is offered, nothing is autosaved over it.
+// the current layout, Ctrl+Shift+R deletes it. While it is offered, nothing is autosaved over it; Later moves it aside to
+// <scene>.autosave.later.txt (still offered by Ctrl+R, and on the next visit) and autosaving goes on.
+// Saving (EDSAFE): the layout read back before anything is written, then written whole (fs::write_whole: the file is
+// the old one or the new one), the one it replaces kept as <scene>.txt.bak; a <scene>.txt this build can't read is
+// moved aside to <scene>.unreadable.txt (-2, -3...) - never written over. Reset level keeps the layout as
+// <scene>.txt.bak too.
 
-// The files' names (pure): "<8 hex digits>.txt" and "<8 hex digits>.autosave.txt".
+// The files' names (pure): "<8 hex digits>.txt", "<8 hex digits>.autosave.txt", "<8 hex digits>.autosave.later.txt",
+// "<8 hex digits>.unreadable.txt" (number 1) / "<8 hex digits>.unreadable-<n>.txt".
 std::string saved_file_name(uint32_t scene);
 std::string autosave_file_name(uint32_t scene);
+std::string autosave_later_name(uint32_t scene);
+std::string unreadable_name(uint32_t scene, int number);
+// Whether a layout's lines that didn't read back (pure) are all lines it carried as they were (the loaded file's
+// unreadable lines): a line Save made itself that wouldn't read again stops the save.
+bool only_carried(const std::vector<FileLoad::Unread>& unread, const std::vector<std::string>& carried);
 // Whether an autosave is worth offering (pure): there is one, and it was written after the saved layout (or there is
 // none). Times: the files' last-write times (FILETIME as a number).
 bool autosave_newer(bool have_autosave, uint64_t autosave_time, bool have_saved, uint64_t saved_time);
 
 // The game side.
-// Ctrl+S: the level's changes written (false: nothing to write to - not in a level; `message` says what happened);
-// the level's autosave deleted.
+// Ctrl+S: the level's changes written (false: not in a level, or not written - it wouldn't read back, or the disk
+// refused - and the file left as it was; `message` says what happened); the level's autosaves deleted.
 bool store_away(std::string* message);
 // The level's layout as it is now made into the autosave's text (after each change; false: not in a level). Kept
 // until write_autosave / the crash hook writes it.
@@ -246,6 +266,9 @@ bool autosave_offered();
 // couldn't be read). Ctrl+Shift+R: the autosave deleted. Either way it isn't offered again.
 bool restore_autosave(std::string* message);
 bool discard_autosave(std::string* message);
+// Later: the offered autosave moved aside (Ctrl+R still restores it) and autosaving on again (false: nothing offered,
+// or it couldn't be moved - autosaving then stays off).
+bool postpone_autosave();
 // How many times a level's scenes have loaded (the editor's unsaved changes belong to one level).
 int level_loads();
 // The saved layout put in place (false: none, or not in a level, or a network session).
@@ -336,12 +359,12 @@ struct ResetText {
 };
 
 // Reset level: everything the editor changed in this level put back as the level has it (moved scenery, objects,
-// rails, nodes; hidden things shown; copies and added nodes removed), and the saved layout and its autosave deleted.
-// `before`: the layout as it was (Write's text) - put_back puts it in place again (undo, this session; the files stay
-// deleted until saved again). False: not in a level.
+// rails, nodes; hidden things shown; copies and added nodes removed), the saved layout kept as <scene>.txt.bak (out of
+// the level select) and its autosaves deleted. `before`: the layout as it was (Write's text) - put_back puts it in place
+// again (undo, this session; the file comes back with the next save). False: not in a level.
 bool reset_level(ResetText reset_text);
 bool put_back(const std::string& before, std::string* message);
-// The level's changes as they are now, as a layout's text (false: not in a level) - redo of an undone reset.
+// The level's changes as they are now, as a layout's text (false: not in a level) - a whole-layout undo step's other side.
 bool capture_text(std::string* text);
 
 // Script commands (registered with the editor's: level_editor::register_script_functions).

@@ -275,6 +275,38 @@ Placement compose(const Placement& outer, const Placement& inner)
     return composed;
 }
 
+bool outer_of(const Placement& whole, const Placement& inner, Placement* outer)
+{
+    if (is_tilted(whole) || is_tilted(inner) || inner.scale.x == 0.0F || inner.scale.y == 0.0F || inner.scale.z == 0.0F) {
+        return false;
+    }
+    // inner(x) = Q S x + o: its inverse S^-1 Q^-1 (x - o) - as a placement, Q^-1 first seen through the scale undone
+    // (the stretch turned with it: odd quarter turns swap x and z), then the offset.
+    Placement back = {.quarters = (4 - (inner.quarters & 3)) & 3,
+                      .offset = {.x = 0.0F, .y = 0.0F, .z = 0.0F},
+                      .scale = turned_scale({.x = 1.0F / inner.scale.x, .y = 1.0F / inner.scale.y, .z = 1.0F / inner.scale.z},
+                                            inner.quarters),
+                      .twist = -inner.twist};
+    normalise_twist(&back);
+    back.offset = get_apply(back, inner.offset) * -1.0F;
+    const Placement candidate = compose(whole, back);
+    // (exact or not at all: checked on the unit box's corners)
+    const Placement again = compose(candidate, inner);
+    constexpr float kClose = 1.0e-3F;
+    for (int corner = 0; corner < 8; ++corner) {
+        const V3 x = {.x = (corner & 1) != 0 ? 1.0F : 0.0F,
+                      .y = (corner & 2) != 0 ? 1.0F : 0.0F,
+                      .z = (corner & 4) != 0 ? 1.0F : 0.0F};
+        const V3 a = get_apply(again, x);
+        const V3 b = get_apply(whole, x);
+        if (std::fabs(a.x - b.x) > kClose || std::fabs(a.y - b.y) > kClose || std::fabs(a.z - b.z) > kClose) {
+            return false;
+        }
+    }
+    *outer = candidate;
+    return true;
+}
+
 void turn_about(Placement* placement, V3 pivot, int quarters)
 {
     // x'' = R (x' - pivot) + pivot, x' = Q x + offset: x'' = R Q x + R (offset - pivot) + pivot.

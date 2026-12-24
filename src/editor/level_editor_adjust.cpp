@@ -89,7 +89,7 @@ bool get_same(const ActStep& a, const ActStep& b)
     return a.kind == b.kind && same3(a.offset, b.offset) && a.degrees == b.degrees && a.quarters == b.quarters &&
            same3(a.factor, b.factor) && a.uniform == b.uniform && a.count == b.count && a.grid == b.grid &&
            a.axis == b.axis && a.edge == b.edge && a.reference == b.reference && a.local == b.local &&
-           a.gaps == b.gaps && same3(a.pos, b.pos);
+           a.gaps == b.gaps && same3(a.pos, b.pos) && same3(a.turn_axis, b.turn_axis);
 }
 
 xform::RepeatStep step_of(const ActStep& action)
@@ -138,7 +138,7 @@ bool same_selection(const edit::Selected& a, const edit::Selected& b) { return a
 void get_apply(const ActStep& wanted)
 {
     const ActStep adjusted = normalised(wanted, xform::get_grid());
-    if (get_same(adjusted, level_editor_adjust_state().last_.action)) {
+    if (get_same(adjusted, level_editor_adjust_state().last_.action) || edit::refuses_change()) {
         return;
     }
     level_editor_adjust_state().applying_ = true;
@@ -167,7 +167,8 @@ void get_apply(const ActStep& wanted)
     case Kind::kTurn:
         edit::take_back();
         edit::get_begin();
-        edit::turn_by(adjusted.degrees * maths::kPi / kDegreesPerHalfTurn);
+        // (made again about the axis it was made about: a tilt stays a tilt)
+        edit::turn_about(adjusted.turn_axis, adjusted.degrees * maths::kPi / kDegreesPerHalfTurn);
         edit::get_end();
         break;
     case Kind::kScale:

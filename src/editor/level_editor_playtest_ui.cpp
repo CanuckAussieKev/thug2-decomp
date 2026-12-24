@@ -10,6 +10,7 @@
 
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_counted.h"
+#include "editor/level_editor_play.h"
 #include "editor/level_editor_playtest.h"
 #include "game/skate/play_trackers.h"
 #include "imgui.h"
@@ -83,7 +84,7 @@ void restart_section(int node_index)
     if (ImGui::Button("Play from Here")) {
         play_from_restart(name);
     }
-    get_tip("Play from this restart  (Esc or F5 returns)");
+    get_tip(("Play from this restart  (" + perform::stop_keys_text() + " returns)").c_str());
     ImGui::SameLine();
 }
 

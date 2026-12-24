@@ -49,6 +49,10 @@ int key_from_name(const std::string& name);
 // a modifier alone.
 std::string format_chord(Chord chord);
 bool parse_chord(const std::string& text, Chord* chord);
+// A chord as shown (menus, hints, the Keymap, the command search): the letter and punctuation keys named as the
+// keyboard's own layout prints them (a German keyboard's Z key, where a US one has Y: "Z") - format_chord's names,
+// the US layout's, are what the ini keeps.
+std::string chord_label(Chord chord);
 // A list: "Ctrl+Y, Ctrl+Shift+Z" / "none" (the empty list) and back (false: any chord unreadable).
 std::string format_keys(const std::vector<Chord>& keys);
 bool parse_keys(const std::string& text, std::vector<Chord>* keys);

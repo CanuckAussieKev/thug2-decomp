@@ -76,6 +76,7 @@ constexpr std::size_t kSummarySize = 360; // the layout-applied summary line
 constexpr std::size_t kRefusalTextSize = 256; // the "refused" message text
 constexpr float kRefusalPositionY = 70.0F;
 constexpr int kRefusalMilliseconds = 5000; // how long it stays
+constexpr int kMostUnreadableKept = 100;      // <scene>.unreadable-<n>.txt: the most kept aside
 
 } // namespace
 
@@ -93,6 +94,31 @@ std::string autosave_file_name(uint32_t scene)
     std::array<char, kFileNameSize> name{};
     text::format_to(name, "%08X.autosave.txt", scene);
     return name.data();
+}
+
+std::string autosave_later_name(uint32_t scene)
+{
+    std::array<char, kFileNameSize> name{};
+    text::format_to(name, "%08X.autosave.later.txt", scene);
+    return name.data();
+}
+
+std::string unreadable_name(uint32_t scene, int number)
+{
+    std::array<char, kFileNameSize> name{};
+    if (number <= 1) {
+        text::format_to(name, "%08X.unreadable.txt", scene);
+    } else {
+        text::format_to(name, "%08X.unreadable-%d.txt", scene, number);
+    }
+    return name.data();
+}
+
+bool only_carried(const std::vector<FileLoad::Unread>& unread, const std::vector<std::string>& carried)
+{
+    return std::ranges::all_of(unread, [&](const FileLoad::Unread& line) {
+        return std::ranges::find(carried, line.text) != carried.end();
+    });
 }
 
 bool autosave_newer(bool have_autosave, uint64_t autosave_time, bool have_saved, uint64_t saved_time)
@@ -251,6 +277,9 @@ struct LayoutSave {
     volatile bool snapshot_written_ = true;
     bool autosave_ours_{};
     bool offer_pending_{};
+    // (EDSAFE) the autosave offered: its path - the autosave itself, or the one put off by Later (autosave_later_name) -
+    // what Restore reads and Discard removes.
+    std::string offered_path_;
     // The edited copy: the level picked as edited (its load script; 0: none - LevelEditor_PickLevel), whether the level
     // loaded now is its edited copy, whether the last scene was loaded for a network game, and a switch asked for in place
     // (the level picked is the one loaded: +1 to the edited copy, -1 back to the level as shipped) and its wait.
@@ -285,6 +314,8 @@ std::string get_folder() { return game_folder_path("thug2-decomp-layouts"); }
 
 std::string path_for(uint32_t scene) { return get_folder() + "\\" + saved_file_name(scene); }
 std::string autosave_path_for(uint32_t scene) { return get_folder() + "\\" + autosave_file_name(scene); }
+std::string autosave_later_path_for(uint32_t scene) { return get_folder() + "\\" + autosave_later_name(scene); }
+std::string file_part(const std::string& path) { return path.substr(path.find_last_of('\\') + 1); }
 
 // A file's last-write time (false: no such file).
 bool write_time(const std::string& path, uint64_t* time)
@@ -362,6 +393,24 @@ objects::GameEntity* live_object(uint32_t id)
     return object && ((object->object_flags() & objects::kObjectFlagDead) == 0U) ? object : nullptr;
 }
 
+// An object's edit as the layout saves it (EDSAFE B6): where it is while the editor runs; else - in play, or gone since
+// (broken in play) - the editor's own record of it, kept as the editor stopped (object_edit::keep_records), never where
+// play left it. False: no edit to save.
+bool edit_now(uint32_t id, object_edit::State* edit)
+{
+    if (level_editor::live_now()) {
+        if (objects::GameEntity* object = live_object(id)) {
+            *edit = object_edit::store_away(object);
+            return true;
+        }
+    }
+    if (const object_edit::State* kept = object_edit::kept_record(id)) {
+        *edit = *kept;
+        return true;
+    }
+    return false;
+}
+
 // The level's changes as they are now (false: not in a level).
 bool get_capture(FileLoad* file)
 {
@@ -390,30 +439,30 @@ bool get_capture(FileLoad* file)
     for (const scenery::Replicate& clone : scenery::get_clones()) {
         Placement now;
         if (scenery::placement_now(clone.checksum, &now) && !scenery::get_hidden(clone.checksum)) {
-            file->clones.push_back({.source = clone.source, .placement = compose(now, clone.source_at_copy_)});
+            file->clones.push_back(
+                {.source = clone.source, .placement = compose(now, clone.source_at_copy_), .id = clone.checksum});
             clone_order.push_back(clone.checksum);
         }
     }
     file->links = links::get_capture(clone_order);
     for (const uint32_t id : object_edit::get_touched()) {
-        objects::GameEntity* object = live_object(id);
-        if (!object) {
+        object_edit::State edit;
+        if (!edit_now(id, &edit)) {
             continue;
         }
-        ObjectRecord record = {.id = id, .pos = {object->at_point().x, object->at_point().y, object->at_point().z}, .rows = {}};
-        rows_of(object->basis_frame(), record.rows);
-        record.scale = scale_tool::get_object_scale(object);
+        ObjectRecord record = {.id = id, .pos = {edit.pos.x, edit.pos.y, edit.pos.z}, .rows = {}};
+        rows_of(edit.matrix, record.rows);
+        record.scale = edit.scale;
         file->objects.push_back(record);
     }
     for (const object_edit::DupFrom& copy : object_edit::get_copies()) {
-        objects::GameEntity* object = live_object(copy.name);
-        if (!object) {
+        object_edit::State edit;
+        if (!edit_now(copy.name, &edit)) {
             continue;
         }
-        CopyRecord record = {
-            .name = copy.name, .source = copy.source, .pos = {object->at_point().x, object->at_point().y, object->at_point().z}, .rows = {}};
-        rows_of(object->basis_frame(), record.rows);
-        record.scale = scale_tool::get_object_scale(object);
+        CopyRecord record = {.name = copy.name, .source = copy.source, .pos = {edit.pos.x, edit.pos.y, edit.pos.z}, .rows = {}};
+        rows_of(edit.matrix, record.rows);
+        record.scale = edit.scale;
         file->copies.push_back(record);
     }
     // Added nodes (as `node` records, where they are now; the crowns' order is theirs), hidden ones.
@@ -486,12 +535,54 @@ bool read_for(const std::string& path, uint32_t scene, FileLoad* file, std::stri
         return false;
     }
     int line = 0;
-    if (!get_take_in(text, file, &line) || file->scene != scene) {
-        *message = "Couldn't read " + path.substr(path.find_last_of('\\') + 1);
-        get_log("level editor: %s %s (line %d)", message->c_str(), path.c_str(), line);
+    if (!get_take_in(text, file, &line)) {
+        *message = "Couldn't read " + file_part(path) + " (line " + std::to_string(line) + ")";
+        get_log("ERROR - level editor: %s - %s", message->c_str(), path.c_str());
         return false;
     }
+    if (file->scene != scene) {
+        *message = "Couldn't read " + file_part(path) + " (another level's layout)";
+        get_log("ERROR - level editor: %s - %s", message->c_str(), path.c_str());
+        return false;
+    }
+    if (!file->unread.empty()) {
+        get_log("level editor: %s - %d line(s) couldn't be read, kept (the first: line %d)", path.c_str(),
+                static_cast<int>(file->unread.size()), file->unread.front().line);
+    }
     return true;
+}
+
+// (EDSAFE) A file at `path` that isn't a layout of `scene` this build can read, moved aside before a save writes there -
+// never written over (`kept`: its new name; empty when there was nothing to keep). False: it couldn't be moved (the
+// save mustn't go on).
+bool keep_unreadable(const std::string& path, uint32_t scene, std::string* kept, std::string* message)
+{
+    kept->clear();
+    std::string text;
+    if (fs::disk().kind(path.c_str()) != fs::PathKind::kFile || !fs::read_text(path, &text)) {
+        return true;
+    }
+    FileLoad file;
+    int line = 0;
+    if (get_take_in(text, &file, &line) && file.scene == scene) {
+        return true;
+    }
+    for (int number = 1; number < kMostUnreadableKept; ++number) {
+        const std::string aside = get_folder() + "\\" + unreadable_name(scene, number);
+        if (fs::disk().kind(aside.c_str()) != fs::PathKind::kNone) {
+            continue;
+        }
+        if (!fs::disk().replace(path.c_str(), aside.c_str(), true)) {
+            break;
+        }
+        *kept = file_part(aside);
+        get_log("level editor: %s couldn't be read (line %d) - kept as %s, not saved over", path.c_str(), line,
+                aside.c_str());
+        return true;
+    }
+    *message = "Not saved: " + file_part(path) + " can't be read and couldn't be kept";
+    get_log("ERROR - level editor: %s", message->c_str());
+    return false;
 }
 
 // A layout put in place: copies of sectors made (each of its source as loaded - the sources aren't moved yet - then
@@ -505,10 +596,27 @@ std::string get_apply(const FileLoad& file)
     std::vector<scenery::SectorState> clones;
     std::vector<uint32_t> clone_made;
     for (const CloneRecord& record : file.clones) {
-        const uint32_t made = scenery::get_duplicate(record.source);
+        // (EDSAFE B9) The copy its id names, when this level load still has it (put back by an undo, a layout put back:
+        // hidden by reset_to_level) - shown and placed again, the same copy: the undo steps, locks, labels and groups
+        // that name it still do. Else made again with that id (a layout loading: nothing has it yet).
+        uint32_t made = 0;
+        Placement placement = record.placement;
+        if (record.id != 0U && std::ranges::find(clone_made, record.id) == clone_made.end()) {
+            for (const scenery::Replicate& clone : scenery::get_clones()) {
+                // (only one taken away - a paste of a copy that's still there makes another)
+                if (clone.checksum == record.id && clone.source == record.source && scenery::get_hidden(clone.checksum) &&
+                    outer_of(record.placement, clone.source_at_copy_, &placement)) {
+                    made = clone.checksum;
+                }
+            }
+        }
+        if (made == 0U) {
+            placement = record.placement;
+            made = scenery::get_duplicate(record.source, record.id);
+        }
         clone_made.push_back(made); // (UX7: by the records' order, 0 for one not made - the linked copies)
         if (made != 0U) {
-            clones.push_back({.checksum = made, .placement = record.placement, .hidden = false});
+            clones.push_back({.checksum = made, .placement = placement, .hidden = false});
         }
     }
     scenery::apply_states(clones, {});
@@ -711,12 +819,29 @@ bool store_away(std::string* message)
         *message = "No level loaded";
         return false;
     }
+    // (EDSAFE) read back as the next load will read it: a record that wouldn't read again isn't written (the file
+    // stays as it was)
+    const std::string layout_text = emit_out(file);
+    FileLoad again;
+    int line = 0;
+    if (!get_take_in(layout_text, &again, &line) || again.scene != file.scene || !only_carried(again.unread, file.carried)) {
+        const int bad = again.unread.empty() ? line : again.unread.front().line;
+        *message = "Not saved: line " + std::to_string(bad) + " wouldn't read back";
+        get_log("ERROR - level editor: %s: %s", message->c_str(),
+                again.unread.empty() ? "" : again.unread.front().text.c_str());
+        return false;
+    }
     fs::disk().make_folder(get_folder().c_str());
     const std::string path = path_for(file.scene);
-    const fs::Written written = fs::write_text(path, emit_out(file));
-    if (!written.written || !written.closed) {
-        *message = "Couldn't write " + path;
-        get_log("level editor: %s", message->c_str());
+    std::string kept;
+    if (!keep_unreadable(path, file.scene, &kept, message)) {
+        return false;
+    }
+    // (whole or not at all; the layout it replaces kept as <scene>.txt.bak - one generation)
+    std::string why;
+    if (!fs::write_whole(path, layout_text, {.keep_previous = kept.empty()}, &why)) {
+        *message = "Not saved: " + why;
+        get_log("ERROR - level editor: %s - %s", message->c_str(), path.c_str());
         return false;
     }
     std::array<char, kRefusalTextSize> text{};
@@ -729,11 +854,16 @@ bool store_away(std::string* message)
         static_cast<unsigned>(file.added.size()), static_cast<unsigned>(file.hidden.size()),
         level_editor::counted(static_cast<std::size_t>(file.triggers.size()), "trigger", "triggers").c_str());
     *message = text.data();
-    get_log("level editor: %s - %s", text.data(), path.c_str());
-    // (saved: the autosave's changes are in the layout now, or the user chose these over them)
-    const std::string autosave = autosave_path_for(file.scene);
-    if (fs::disk().remove(autosave.c_str())) {
-        get_log("level editor: autosave deleted - %s", autosave.c_str());
+    if (!kept.empty()) {
+        *message += " (the old file couldn't be read: kept as " + kept + ")";
+    }
+    get_log("level editor: %s - %s", message->c_str(), path.c_str());
+    // (saved: the autosave's changes are in the layout now, or the user chose these over them - one put off by Later
+    // too)
+    for (const std::string& autosave : {autosave_path_for(file.scene), autosave_later_path_for(file.scene)}) {
+        if (fs::disk().remove(autosave.c_str())) {
+            get_log("level editor: autosave deleted - %s", autosave.c_str());
+        }
     }
     layout_save().snapshot_ready_ = false;
     layout_save().snapshot_written_ = true;
@@ -823,16 +953,59 @@ bool autosave_offered()
         return false;
     }
     const uint32_t name = scenery::world_scene_key(scene);
-    uint64_t autosave_time = 0;
     uint64_t saved_time = 0;
-    const bool have_autosave = write_time(autosave_path_for(name), &autosave_time);
     const bool have_saved = write_time(path_for(name), &saved_time);
-    layout_save().offer_pending_ = autosave_newer(have_autosave, autosave_time, have_saved, saved_time);
+    // (the autosave, else one put off by Later in an earlier visit - the newer of the two when both are there)
+    layout_save().offer_pending_ = false;
+    uint64_t offered_time = 0;
+    for (const std::string& path : {autosave_path_for(name), autosave_later_path_for(name)}) {
+        uint64_t autosave_time = 0;
+        const bool have_autosave = write_time(path, &autosave_time);
+        if (autosave_newer(have_autosave, autosave_time, have_saved, saved_time) &&
+            (!layout_save().offer_pending_ || autosave_time > offered_time)) {
+            layout_save().offer_pending_ = true;
+            layout_save().offered_path_ = path;
+            offered_time = autosave_time;
+        }
+    }
     if (layout_save().offer_pending_) {
         get_log("level editor: an autosave newer than the saved layout - %s (Ctrl+R restores, Ctrl+Shift+R discards)",
-                autosave_path_for(name).c_str());
+                layout_save().offered_path_.c_str());
     }
     return layout_save().offer_pending_;
+}
+
+namespace {
+
+// The autosave Restore reads and Discard removes: the one offered (the autosave itself, or the one Later put off), else
+// the autosave.
+std::string offered_now(uint32_t scene)
+{
+    const std::string& offered = layout_save().offered_path_;
+    return !offered.empty() && fs::disk().kind(offered.c_str()) == fs::PathKind::kFile ? offered : autosave_path_for(scene);
+}
+
+} // namespace
+
+bool postpone_autosave()
+{
+    render::WorldScene* scene = scenery::main_scene();
+    if (render::current_level() == 0 || !scene || !layout_save().offer_pending_) {
+        return false;
+    }
+    const uint32_t name = scenery::world_scene_key(scene);
+    const std::string later = autosave_later_path_for(name);
+    if (layout_save().offered_path_ != later &&
+        !fs::disk().replace(layout_save().offered_path_.c_str(), later.c_str(), true)) {
+        get_log("ERROR - level editor: the autosave couldn't be put off - %s (autosaving stays off until it's restored "
+                "or discarded)",
+                layout_save().offered_path_.c_str());
+        return false;
+    }
+    layout_save().offered_path_ = later;
+    layout_save().offer_pending_ = false; // (autosaving goes on: the offered file is beside it now)
+    get_log("level editor: the autosave put off (Later) - %s; autosaving goes on", later.c_str());
+    return true;
 }
 
 bool restore_autosave(std::string* message)
@@ -843,7 +1016,7 @@ bool restore_autosave(std::string* message)
         return false;
     }
     const uint32_t name = scenery::world_scene_key(scene);
-    const std::string path = autosave_path_for(name);
+    const std::string path = offered_now(name);
     FileLoad file;
     if (!read_for(path, name, &file, message, "No autosave for this level")) {
         return false;
@@ -852,6 +1025,10 @@ bool restore_autosave(std::string* message)
     *message = "Autosave restored: " + get_apply(file);
     get_log("level editor: %s - %s", message->c_str(), path.c_str());
     layout_save().offer_pending_ = false;
+    if (path != autosave_path_for(name)) {
+        fs::disk().remove(path.c_str()); // (a put-off one: restored, it's this run's changes now - autosaved as they go)
+    }
+    layout_save().offered_path_.clear();
     layout_save().autosave_ours_ = true; // (it's this run's now: the next autosave goes over it)
     return true;
 }
@@ -863,8 +1040,9 @@ bool discard_autosave(std::string* message)
         *message = "Not in a level";
         return false;
     }
-    const std::string path = autosave_path_for(scenery::world_scene_key(scene));
+    const std::string path = offered_now(scenery::world_scene_key(scene));
     layout_save().offer_pending_ = false;
+    layout_save().offered_path_.clear();
     if (!fs::disk().remove(path.c_str())) {
         *message = "No autosave to discard";
         return false;
@@ -1245,7 +1423,8 @@ bool enter_edited_copy(std::string* message)
     if (has_saved_layout() && read_in(&loaded)) {
         *message = "Editing " + level_title() + " (Edited)";
     } else {
-        *message = "A new edited copy of " + level_title() + " - made by the first save (Ctrl+S)";
+        // (EDSAFE: a file that couldn't be read says so - it is kept, never saved over: keep_unreadable)
+        *message = has_saved_layout() ? loaded + " - the file is kept" : "New edited copy of " + level_title();
     }
     get_log("level editor: %s (%s)", message->c_str(), loaded.c_str());
     return true;
@@ -1262,19 +1441,28 @@ bool reset_level(ResetText reset_text)
     }
     *before = emit_out(file);
     reset_to_level(FileLoad{});
-    // (the edited copy's files: the saved layout - its level select entry - and the autosave)
-    int deleted = 0;
-    for (const std::string& path : {path_for(file.scene), autosave_path_for(file.scene)}) {
+    // (the edited copy's files: the saved layout - its level select entry - kept as its previous generation,
+    // <scene>.txt.bak, never deleted; the autosaves deleted)
+    const std::string saved = path_for(file.scene);
+    const std::string kept = fs::previous_of(saved);
+    bool had_layout = fs::disk().kind(saved.c_str()) == fs::PathKind::kFile;
+    if (had_layout && !fs::disk().replace(saved.c_str(), kept.c_str(), true)) {
+        get_log("ERROR - level editor: reset - %s couldn't be kept as %s: left as it is", saved.c_str(), kept.c_str());
+        had_layout = false; // (nothing was moved: the message says only the reset)
+    } else if (had_layout) {
+        get_log("level editor: reset - the saved layout kept as %s", kept.c_str());
+    }
+    for (const std::string& path : {autosave_path_for(file.scene), autosave_later_path_for(file.scene)}) {
         if (fs::disk().remove(path.c_str())) {
-            ++deleted;
             get_log("level editor: reset - deleted %s", path.c_str());
         }
     }
+    layout_save().offered_path_.clear();
     layout_save().snapshot_ready_ = false;
     layout_save().snapshot_written_ = true;
     layout_save().autosave_ours_ = false;
     layout_save().offer_pending_ = false;
-    *message = (deleted != 0) ? "Level reset; saved layout deleted" : "Level reset";
+    *message = had_layout ? "Level reset; the saved layout kept as " + file_part(kept) : std::string("Level reset");
     get_log("level editor: %s", message->c_str());
     return true;
 }
@@ -1301,7 +1489,7 @@ bool put_back(const std::string& before, std::string* message)
     }
     reset_to_level(file);
     const std::string summary = get_apply(file);
-    *message = "Reset undone (unsaved)";
+    *message = "Layout put back (unsaved)";
     get_log("level editor: %s - %s", message->c_str(), summary.c_str());
     return true;
 }

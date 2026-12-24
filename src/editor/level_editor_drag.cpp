@@ -29,6 +29,7 @@
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_prefs.h"
 #include "editor/level_editor_rail_tools.h"
+#include "editor/level_editor_rules.h"
 #include "editor/level_editor_scale.h"
 #include "editor/level_editor_scenery.h"
 #include "editor/level_editor_snap.h"
@@ -109,6 +110,9 @@ namespace internal {
 // (nodes, or at its limit - said on the message line).
 bool scale_selection_by(V3 factor, bool uniform)
 {
+    if (refuse_locked()) {
+        return false;
+    }
     std::vector<objects::GameEntity*> objects = selected_objects();
     if (wall_only() != 0U) {
         // (level_editor_walls.h: a wall's collision is moved by the geometry's own Translate / RotateY on the BSP
@@ -150,6 +154,9 @@ V3 selection_scale_now()
 // The selection scaled to `scale` (along its own axes, as selection_scale_now): the Inspector's fields.
 void scale_selection_to(V3 scale)
 {
+    if (refuse_locked()) {
+        return;
+    }
     const V3 now = selection_scale_now();
     const V3 local = {.x = scale_tool::confine(scale.x) / now.x, .y = scale_tool::confine(scale.y) / now.y,
                       .z = scale_tool::confine(scale.z) / now.z};
@@ -375,6 +382,9 @@ namespace {
 // pivot to any angle (level_editor_scenery.h's turn_by), invisible walls by whole quarter turns (level_editor_walls.h).
 void apply_turn_to(float target)
 {
+    if (refuse_locked()) {
+        return;
+    }
     const std::vector<objects::GameEntity*> objects = selected_objects();
     node_edit::Values node;
     if (!objects.empty()) {
@@ -448,6 +458,9 @@ V3 scale_applied_now()
 // bottom (Centre: about its middle).
 void apply_scale_to(V3 wanted, bool uniform)
 {
+    if (refuse_locked()) {
+        return;
+    }
     const V3 applied = scale_applied_now();
     const V3 ratio = {.x = wanted.x / applied.x, .y = wanted.y / applied.y, .z = wanted.z / applied.z};
     if (std::fabs(ratio.x - 1.0F) < kRatioEpsilon && std::fabs(ratio.y - 1.0F) < kRatioEpsilon &&
@@ -458,11 +471,6 @@ void apply_scale_to(V3 wanted, bool uniform)
     const bool centre = xform::at_hand().pivot == xform::Pivot::kCentre;
     std::vector<objects::GameEntity*> objects = selected_objects();
     if (!objects.empty()) {
-        std::vector<V3> before;
-        before.reserve(objects.size());
-        for (const objects::GameEntity* object : objects) {
-            before.push_back(object_edit::pos_of(object));
-        }
         if (local) {
             for (objects::GameEntity* object : objects) {
                 if (!scale_tool::object_scalable(object)) {
@@ -478,18 +486,17 @@ void apply_scale_to(V3 wanted, bool uniform)
         } else {
             scale_objects(objects, ratio, uniform);
         }
-        if (centre) {
+        // (Centre: the places spread from the middle by the scale reached since the drag started - from where they
+        // were then, so a scale held at its limit doesn't push them on each update)
+        const std::vector<V3>& start = transform_session().scale_start_pos_;
+        if (centre && start.size() == objects.size()) {
             std::array<V3, 3> axes{};
             selection_axes(axes);
-            const std::array<float, 3> ratios = {{ratio.x, ratio.y, ratio.z}};
+            const V3 reached = scale_applied_now();
             for (size_t i = 0; i < objects.size(); ++i) {
-                const V3 delta = core::at(before, i) - transform_session().transform_pivot_;
-                V3 placed = transform_session().transform_pivot_;
-                for (int axis_index = 0; axis_index < 3; ++axis_index) {
-                    placed = placed + core::at(axes, axis_index) *
-                                          (get_dot(delta, core::at(axes, axis_index)) * core::at(ratios, axis_index));
-                }
-                object_edit::get_place(core::at(objects, i), placed);
+                object_edit::get_place(core::at(objects, i), rules::spread_from_pivot(core::at(start, i),
+                                                                                     transform_session().transform_pivot_,
+                                                                                     axes, reached));
             }
         }
     } else {
@@ -640,6 +647,10 @@ void start_transform_drag(V3 origin, V3 dir, const TickCycle& frame)
         return;
     }
     transform_session().scale_start_ = selection_scale_now();
+    transform_session().scale_start_pos_.clear();
+    for (const objects::GameEntity* object : selected_objects()) {
+        transform_session().scale_start_pos_.push_back(object_edit::pos_of(object));
+    }
     transform_session().scale_s0_ = 0.0F;
     if (drag_session().axis_ >= 0 && drag_session().axis_ < 3) {
         closest_on_axis({.origin = transform_session().transform_pivot_, .dir = axis_vector(drag_session().axis_)}, {.origin = origin, .dir = dir}, &transform_session().scale_s0_);
@@ -861,6 +872,17 @@ std::vector<V3> selection_corners()
 
 // Surface snapping: the selection's base onto what the collision ray meets first under the cursor (its own pieces
 // passed); an object stood square to the slope with the toolbar's Align.
+// A snapped place kept on the drag's axis when it has one (an arrow, or X / Y / Z typed): surface and vertex
+// snapping move along it as grid snapping does - its nearest point on the line through where the drag began.
+V3 kept_on_axis(V3 wanted)
+{
+    int axis = drag_session().axis_;
+    if (transform_session().typed_.axis >= 0) {
+        axis = transform_session().typed_.axis;
+    }
+    return axis >= 0 && axis < 3 ? rules::along_axis(drag_session().drag_start_, axis_vector(axis), wanted) : wanted;
+}
+
 void surface_drag(V3 origin, V3 dir)
 {
     std::vector<uint32_t> skip;
@@ -875,7 +897,7 @@ void surface_drag(V3 origin, V3 dir)
         return;
     }
     const V3 pos = selection_pos();
-    const V3 wanted = snap::on_surface(pos, get_selection_base(), hit.point);
+    const V3 wanted = kept_on_axis(snap::on_surface(pos, get_selection_base(), hit.point));
     if (wanted.x != pos.x || wanted.y != pos.y || wanted.z != pos.z) {
         place_selection(wanted);
     }
@@ -956,7 +978,7 @@ void vertex_drag(Ray ray, const TickCycle& frame)
     if (nearest < 0) {
         return;
     }
-    const V3 wanted = core::at(targets, nearest) - transform_session().vertex_corner_;
+    const V3 wanted = kept_on_axis(core::at(targets, nearest) - transform_session().vertex_corner_);
     if (wanted.x != pos.x || wanted.y != pos.y || wanted.z != pos.z) {
         place_selection(wanted);
     }
@@ -1099,7 +1121,13 @@ void note_for_adjust(xform::Mode mode, V3 moved, bool uniform)
 {
     adjust::ActStep action;
     if (mode == xform::Mode::kSpinBy) {
+        if (transform_session().rot_trackball_) {
+            return; // (the trackball turns about no one axis: nothing the Adjust panel could make again)
+        }
         action.kind = adjust::Kind::kTurn;
+        if (transform_session().rot_free_) {
+            action.turn_axis = transform_session().rot_axis_; // (a ring's axis: a tilt is made again as a tilt)
+        }
         action.quarters = (get_primary() == nullptr) && picked_node_index() < 0 && (wall_only() != 0U);
         action.degrees =
             action.quarters ? static_cast<float>(transform_session().quarters_applied_) * kQuarterTurnDegrees : transform_session().rot_applied_ * kDegreesPerHalfTurn / maths::kPi;
@@ -1131,7 +1159,7 @@ void end_drag()
     rail_tools::drag_done(); // (a rail end snapped onto another: joined, in the move's undo step)
     size_t copy_depth = 0;
     if (rotate_tool::take_copy_drag(&copy_depth)) {
-        edit::fold(copy_depth); // (Alt+drag: the copy and its move one undo step)
+        edit::fold(copy_depth); // (Shift+drag on an arrow: the copy and its move one undo step)
     }
     const V3 at = selection_pos();
     const char* done = "dragged";

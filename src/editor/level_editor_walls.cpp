@@ -352,7 +352,9 @@ std::vector<WallState> get_changed()
     std::vector<WallState> changed;
     for (const auto& entry : tracks_state()) {
         const Track& track = entry.second;
-        if (scenery::is_clone(entry.first) || !at_hand(entry.first, track)) {
+        // (a copy of scenery too, since its checksum is kept from load to load - EDSAFE B9 - unless taken away: a copy
+        // is never a wall, so only its collision switch is written)
+        if ((scenery::is_clone(entry.first) && scenery::get_hidden(entry.first)) || !at_hand(entry.first, track)) {
             continue;
         }
         if (!is_home(track.placement) || track.off != track.off0) {

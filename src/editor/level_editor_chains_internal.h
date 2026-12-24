@@ -102,6 +102,7 @@ std::map<uint32_t, TerrainSet>& terrains_state();
 struct RebuiltRails {
     std::vector<void*> retired_;
     objects::GrindPoint* built_{}; // (the node array rebuild_rails made last)
+    bool game_ran_ = false;        // (the game has run - play, or out of the editor - since built_ was made)
     std::vector<uint32_t> remake_;
 };
 

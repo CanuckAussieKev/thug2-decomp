@@ -19,6 +19,7 @@ add_library(thug2_editor SHARED
     level_editor_draw.cpp
     level_editor_drag.cpp
     level_editor_undo.cpp
+    level_editor_work_rules.cpp
     level_editor_selection.cpp
     level_editor_geometry.cpp
     level_editor_gizmo_lines.cpp
@@ -101,6 +102,8 @@ add_library(thug2_editor SHARED
     level_editor_ruler.cpp
     level_editor_thumbs.cpp
     level_editor_chains.cpp
+    level_editor_chain_graph.cpp
+    level_editor_rules.cpp
     level_editor_chains_ops.cpp
     level_editor_chains_restore.cpp
     level_editor_chains_records.cpp

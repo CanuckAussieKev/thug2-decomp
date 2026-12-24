@@ -915,8 +915,11 @@ bool create(const Members& members, const Naming& naming, std::string* message)
         });
     }
     fs::disk().make_folders(folder().c_str());
-    if (!fs::write_text(file_of(prefab.id), prefab_text(prefab)).closed) {
-        *message = "Couldn't write " + file_of(prefab.id);
+    // (whole or not at all - a short write once still said "Created prefab"; one made again keeps the last as .bak)
+    std::string why;
+    if (!fs::write_whole(file_of(prefab.id), prefab_text(prefab), {.keep_previous = true}, &why)) {
+        *message = why;
+        get_log("ERROR - level editor: prefab %s not written - %s", prefab.id.c_str(), why.c_str());
         return false;
     }
     list_prefabs();

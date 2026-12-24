@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "editor/level_editor.h"
@@ -178,8 +181,24 @@ bool extend(Graph* graph, uint32_t from, uint32_t point);
 bool insert_after(Graph* graph, uint32_t from, uint32_t point);
 // `name` taken out: the nodes linking to it link on to its next (if any, and not already); its links cleared.
 void drop_out(Graph* graph, uint32_t name);
-// Two ends linked: a (no next) -> b, else b (no next) -> a. False: neither has a free next, or the same node.
+// Two ends linked: a (no next) -> b (no previous), else b (no next) -> a (no previous). False: not two such ends (a
+// link into the middle of a chain would branch it), the same node, or a loop of fewer than kLoopMinPoints.
 bool get_link(Graph* graph, uint32_t a, uint32_t b);
+// A loop needs this many points: a link from a chain's point to another of the same chain closes a loop, and a loop of
+// two points is one segment drawn twice.
+constexpr std::size_t kLoopMinPoints = 3;
+// Whether linking `from` and `to` would close a loop of fewer than kLoopMinPoints points (both of one chain).
+bool closes_short_loop(const Graph& graph, uint32_t from, uint32_t to);
+// Every chain end (no next, or nothing links to it), in name order - one pass.
+std::vector<uint32_t> chain_ends(const Graph& graph);
+// A removed point's name in a list of links: replaced by `next` (the point after it; 0 - none, or already linked: the
+// link goes). False: the list didn't name it.
+bool redirect_links(std::vector<uint32_t>* links, uint32_t removed, uint32_t next);
+// The Problems checker's chain rules: points linked to nothing and by nothing (a chain of one point), pairs linked
+// both ways (a loop of two points), and links (by name) to a name not in `known`.
+std::vector<uint32_t> lone_points(const Graph& graph);
+std::vector<std::pair<uint32_t, uint32_t>> two_point_loops(const Graph& graph);
+std::vector<std::pair<uint32_t, uint32_t>> dangling_links(const Graph& links, const std::set<uint32_t>& known);
 // `name`'s link to its next (its first link) removed: the chain split there. False: none.
 bool uncouple(Graph* graph, uint32_t name);
 // The points of `name`'s chain (linked either way), `name` first.
@@ -256,8 +275,9 @@ State at_hand();
 bool change_phase(const State& target);
 // A new level: forgotten (the last level's links put back if its node array is still the one loaded).
 void forget_level();
-// Once a frame (on or off): objects waiting to be made again.
-void tick();
+// Once a frame (on or off): objects waiting to be made again; old rail node arrays freed. `game_runs`: the game is
+// running this frame (play, or out of the editor) - a node array built since it last ran is freed at its next rebuild.
+void tick(bool game_runs);
 
 // The rail manager built again (see the top); its node array before is kept until the level goes.
 void rebuild_rails();

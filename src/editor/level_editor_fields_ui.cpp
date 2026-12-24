@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "editor/level_editor_fields.h"
+#include "editor/level_editor_rules.h"
 #include "editor/level_editor_level_props.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_ui.h"
@@ -650,7 +651,7 @@ void level_sky_row(const LevelPanel& panel)
             send_props(panel.requests, props, true);
         }
         for (const std::string& sky : level_props::skies()) {
-            if (ImGui::Selectable(sky.c_str(), _stricmp(sky.c_str(), props.sky.c_str()) == 0)) {
+            if (ImGui::Selectable(sky.c_str(), rules::same_name(sky, props.sky))) {
                 props.sky = sky;
                 send_props(panel.requests, props, true);
             }

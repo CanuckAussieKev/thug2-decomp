@@ -405,6 +405,9 @@ void switch_scenery_collision(bool off)
 // Delete: scenery hidden (undoable); object copies deleted (undoable); other objects can't be.
 void erase_one()
 {
+    if (refuse_locked()) {
+        return;
+    }
     if (picked_node_index() >= 0) {
         unlink_list_node(false);
         return;
@@ -640,14 +643,14 @@ void toggle_lock()
     if (locks.empty() && !picked_set().node_selected_ && !picking::get_locks().empty()) {
         // (nothing selected: every lock dropped - the old HUD has no Inspector to unlock one)
         std::array<char, kPickTextSize> text{};
-        text::format_to(text, "Unlocked %d", static_cast<int>(picking::get_locks().size()));
+        text::format_to(text, "Selectable again: %d", static_cast<int>(picking::get_locks().size()));
         push_locks_undo(); // (one undo step - unsaved with it)
         picking::clear_locks();
         hud::get_message(text.data());
         return;
     }
     if (locks.empty()) {
-        hud::get_message(picked_set().node_selected_ ? "Nodes can't be locked" : "Nothing selected");
+        hud::get_message(picked_set().node_selected_ ? "Nodes are always selectable" : "Nothing selected");
         return;
     }
     bool all = true;
@@ -658,12 +661,12 @@ void toggle_lock()
     for (const picking::Lock& lock : locks) {
         picking::set_locked(lock.kind, lock.id, !all);
     }
-    note_action("%s %d", all ? "unlocked" : "locked", static_cast<int>(locks.size()));
+    note_action("%s %d", all ? "made selectable" : "made unselectable", static_cast<int>(locks.size()));
     if (all) {
-        hud::get_message("Unlocked");
+        hud::get_message("Selectable");
     } else {
         unpick();
-        hud::get_message("Locked");
+        hud::get_message("Unselectable");
     }
 }
 
@@ -844,7 +847,7 @@ bool ground_below_own(V3 pos, float base, V3* ground)
 
 void drop_selection()
 {
-    if (!have_selection() || drag_session().dragging_) {
+    if (!have_selection() || drag_session().dragging_ || refuse_locked()) {
         return;
     }
     const V3 pos = selection_pos();
@@ -868,15 +871,25 @@ void drop_selection()
 }
 
 // Ctrl+S: the layout saved.
-void save_layout()
+bool save_layout(std::string* said)
 {
     std::string message;
-    if (layout::store_away(&message)) {
+    const bool saved = layout::store_away(&message);
+    if (saved) {
         mark_saved();
         unsaved_changes().offer_pending_ = false; // (the autosave is gone with the save)
     }
-    hud::get_message(message, hud::kShortMessageSeconds);
-    note_action("saved (Ctrl+S)");
+    // (a failed save stays up longer: the reason matters)
+    hud::get_message(message, saved ? hud::kShortMessageSeconds : hud::kLongMessageSeconds);
+    if (saved) {
+        note_action("saved (Ctrl+S)");
+    } else {
+        note_action("save failed (Ctrl+S)");
+    }
+    if (said != nullptr) {
+        *said = message;
+    }
+    return saved;
 }
 
 // Ctrl+R: an autosave restored in place of the current layout; Ctrl+Shift+R (`discard`): it's discarded.

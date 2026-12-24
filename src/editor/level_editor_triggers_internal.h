@@ -107,6 +107,7 @@ struct TriggerEdit {
     std::vector<Cuboid> boxes_;
     // The scripts last defined, the gaps the editor put in the checklist (their names and scores) and the checklist.
     std::vector<uint8_t> defined_;
+    std::vector<Spec> scripted_; // (what defined_ was made from: the script file made again only when it changes)
     std::vector<std::pair<std::string, int>> gaps_added_;
     goals::GapTally* checklist_{};
     std::vector<std::string> level_gap_names_;

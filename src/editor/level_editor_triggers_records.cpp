@@ -969,29 +969,6 @@ bool read_record(const std::string& line, Placed* placed)
     return have_pos;
 }
 
-int partner(const std::vector<Spec>& specs, int index)
-{
-    if (index < 0 || std::cmp_greater_equal(index, specs.size())) {
-        return -1;
-    }
-    const Spec& spec = core::at(specs, index);
-    Kind other{};
-    if (spec.kind == Kind::kGapStart) {
-        other = Kind::kGapEnd;
-    } else if (spec.kind == Kind::kGapEnd) {
-        other = Kind::kGapStart;
-    } else {
-        return -1;
-    }
-    for (size_t i = 0; i < specs.size(); ++i) {
-        if (ints::as_signed(i) != index && core::at(specs, i).kind == other && !spec.gap.empty() &&
-            same_text(core::at(specs, i).gap, spec.gap)) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
-
 // --- proximity nodes ---
 
 bool same_proxim(const ProximEdit& a, const ProximEdit& b)

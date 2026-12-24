@@ -70,6 +70,7 @@ Values get_clamped(Values v)
     v.accent = std::clamp(v.accent, 0, kAccentCount - 1);
     v.gizmos_behind_ = std::clamp(v.gizmos_behind_, 0, kGizmosBehindMax);
     v.rail_range_ = std::clamp(v.rail_range_, kRailRangeMin, kRailRangeMax);
+    v.undo_depth_ = rules::undo_depth(v.undo_depth_);
     return v;
 }
 
@@ -131,6 +132,7 @@ constexpr auto kIntKeys = std::to_array<Key>({
     {.name = "accent", .field = &Values::accent},
     {.name = "gizmos_behind", .field = &Values::gizmos_behind_},
     {.name = "rail_range", .field = &Values::rail_range_},
+    {.name = "undo_depth", .field = &Values::undo_depth_},
 });
 struct BitMark {
     const char* name;
@@ -288,6 +290,7 @@ void pane(float scale, PaneFonts fonts)
     slider("Grid Size", &v.snap_move_, 1, kSnapMoveMax, {.format = "%d units", .tip = nullptr});
     slider("Rotation Snap", &v.snap_turn_, 1, kSnapTurnMax, {.format = "%d degrees", .tip = nullptr});
     slider("Autosave Interval", &v.autosave_seconds_, kAutosaveMin, kAutosaveMax, {.format = "%d s", .tip = nullptr});
+    slider("Undo Steps", &v.undo_depth_, rules::kLeastUndoDepth, rules::kMostUndoDepth, {.format = "%d", .tip = nullptr});
     check("Sound in Play", &v.play_sound_, "Music and sound effects while playing (the editor itself is always silent)");
     section("Gizmos");
     ImGui::SetNextItemWidth(kSliderWidth * scale);

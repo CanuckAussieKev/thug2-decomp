@@ -23,6 +23,7 @@
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_entities.h"
 #include "editor/level_editor_hud.h"
+#include "editor/level_editor_layout.h"
 #include "editor/level_editor_node_edit.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
@@ -158,6 +159,10 @@ void field_request(const ui::Request& request)
 {
     uint32_t node = request.node;
     if ((node == 0U) || nodes::get_find(node) < 0) {
+        return;
+    }
+    if (organize::latched(node)) {
+        hud::get_message("Locked: unlock in the Outliner to edit");
         return;
     }
     if (request.id == fields::key_links() && request.kind != ui::Request::Kind::kFieldRemove) {
@@ -322,14 +327,17 @@ void unlock_request(const ui::Request& request, bool no_change)
     if (!no_change && picking::latched(static_cast<uint32_t>(request.value), request.id)) {
         push_locks_undo(); // (one undo step - unsaved with it)
         picking::set_locked(static_cast<uint32_t>(request.value), request.id, false);
-        hud::get_message("Unlocked");
+        hud::get_message("Selectable");
     }
 }
 
 // The Inspector's fields (typed, or dragged to scrub): one undo step until they're let go.
 void node_set_request(const ui::Request& request)
 {
-    if (picked_node_index() >= 0 && !drag_session().dragging_ && !fly_camera().key_moving_) {
+    // (a value that isn't a number - typed "nan", "inf" - never reaches the node: the layout couldn't read it back)
+    const bool finite = std::ranges::all_of(request.a, [](float v) { return std::isfinite(v); }) &&
+                        std::ranges::all_of(request.b, [](float v) { return std::isfinite(v); });
+    if (finite && picked_node_index() >= 0 && !drag_session().dragging_ && !fly_camera().key_moving_) {
         if (!picked_set().field_editing_) {
             begin_change();
             picked_set().field_editing_ = true;
@@ -383,7 +391,7 @@ void scale_done_request()
 void position_set_request(const ui::Request& request)
 {
     if (!(get_primary() || scenery::has_selection()) || picked_node_index() >= 0 || drag_session().dragging_ ||
-        fly_camera().key_moving_ || organize::selection_locked(true)) {
+        fly_camera().key_moving_ || refuse_locked()) {
         return;
     }
     if (!picked_set().field_editing_) {
@@ -553,6 +561,9 @@ void apply_request(const ui::Request& request, const RequestFrame& request_frame
         if (!no_change) {
             answer_autosave(request.kind == ui::Request::Kind::kDiscardAutosave);
         }
+        break;
+    case ui::Request::Kind::kLaterAutosave:
+        layout::postpone_autosave();
         break;
     case ui::Request::Kind::kToggleHelp:
         toggle_help();

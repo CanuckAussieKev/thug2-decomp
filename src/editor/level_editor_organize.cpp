@@ -3,9 +3,10 @@
 
 #include "editor/level_editor_counted.h"
 #include "editor/level_editor_organize.h"
+#include "editor/level_editor_rules.h"
+#include "editor/level_editor_snap.h"
 
 #include <cstddef>
-#include <windows.h>
 
 #include <algorithm>
 #include <cctype>
@@ -55,6 +56,7 @@ constexpr std::size_t kHexDigits = 8;
 constexpr std::size_t kMemberTextLength = 10; // "<o|s|n>:<8 hex digits>"
 constexpr std::size_t kMaxGroupNameLength = 40; // the longest group name accepted
 constexpr float kSizeTolerance = 0.5F;          // two boxes this close in every axis count as the same size
+constexpr std::size_t kMeshVertices = 65536;     // Select Similar "mesh": the vertices read of a piece at most
 constexpr std::size_t kMaxSetNameLength = 32; // the longest saved selection name
 constexpr std::size_t kBoxStatusSize = 160; // the box select's status line
 constexpr float kFarthest = 1e30F;          // the nearest-node search starts from this distance
@@ -445,6 +447,9 @@ bool alike(const Thing& a, const Thing& b, Similar by)
             if ((a.source != 0U) && a.source == b.source) {
                 return true;
             }
+            if (a.mesh != 0U && b.mesh != 0U) {
+                return a.mesh == b.mesh; // (the mesh itself - moved or turned, the same; another of the same box, not)
+            }
             return std::fabs(a.size.x - b.size.x) <= kSizeTolerance && std::fabs(a.size.y - b.size.y) <= kSizeTolerance &&
                    std::fabs(a.size.z - b.size.z) <= kSizeTolerance;
         }
@@ -501,7 +506,8 @@ namespace {
 // (level_editor_organize_state()).
 struct LevelEditorOrganizeState {
     State state_{};
-    std::vector<uint32_t> hidden_gizmos_; // (the eye on a node: its gizmo hidden while editing - never saved)
+    std::vector<uint32_t> hidden_gizmos_; // (the eye on a node: its gizmo hidden while editing - kept for the next
+                                          // session in <scene>.view.txt, not in the layout: level_editor.cpp)
 };
 
 LevelEditorOrganizeState& level_editor_organize_state()
@@ -620,7 +626,7 @@ bool screen_box(const OrientedBox& box, bool whole, Rect2* rect)
     return any;
 }
 
-Thing thing_of(uint32_t id, bool sector)
+Thing thing_of(uint32_t id, bool sector, bool mesh = false)
 {
     Thing thing;
     thing.id = id;
@@ -637,6 +643,10 @@ Thing thing_of(uint32_t id, bool sector)
         OrientedBox box{};
         if (scenery::cuboid(id, &box)) {
             thing.size = box_size(box);
+        }
+        if (mesh) {
+            const std::vector<V3> vertices = snap::sector_vertices(checksums::Name{id}, kMeshVertices);
+            thing.mesh = rules::mesh_signature(vertices);
         }
         if (index < 0) {
             index = nodes::get_find(source);
@@ -708,20 +718,9 @@ std::vector<uint32_t> clone_order()
     return order;
 }
 
-// A group's copies of scenery written as their clone records' places (`c:<n>`, the layout's records) and read back
-// as the copies made from them.
-void to_clone_indexes(State* state)
-{
-    const std::vector<uint32_t> order = clone_order();
-    for (GroupSet& group : state->groups) {
-        for (Member& member : group.members) {
-            const auto found = std::ranges::find(order, member.id);
-            if (member.kind == 's' && found != order.end()) {
-                member = {.kind = 'c', .id = static_cast<uint32_t>(found - order.begin())};
-            }
-        }
-    }
-}
+// A group's copies of scenery are written by their checksums, which their clone records keep from load to load
+// (EDSAFE B9); `c:<n>` - a clone record's place - is read from older layouts as the copy made from that record (a
+// reverted record once moved every later one: from_clone_indexes).
 
 void from_clone_indexes(State* state)
 {
@@ -750,8 +749,7 @@ void prepare_all()
     extension.keywords = {"group", "label", "edlock", "nopick", "snapshot"};
     extension.capture = []() {
         std::vector<std::string> lines;
-        State written = level_editor_organize_state().state_;
-        to_clone_indexes(&written);
+        const State& written = level_editor_organize_state().state_;
         std::istringstream in(write_records(written));
         for (std::string line; std::getline(in, line);) {
             lines.push_back(line);
@@ -840,14 +838,18 @@ void set_selectable(const nodes::Elem& node, bool selectable)
         if (picking::latched(kind, node.name) == !selectable) {
             return;
         }
-        push_locks_undo_labelled(selectable ? "Selectable" : "Not selectable");
+        push_locks_undo_labelled(selectable ? "Selectable" : "Unselectable");
         picking::set_locked(kind, node.name, !selectable);
         return;
     }
     State next = level_editor_organize_state().state_;
     set_flag(&next.unpickable, node.name, !selectable);
-    get_change(next, selectable ? "Selectable" : "Not selectable");
+    get_change(next, selectable ? "Selectable" : "Unselectable");
 }
+
+std::vector<uint32_t> hidden_gizmos() { return level_editor_organize_state().hidden_gizmos_; }
+
+void set_hidden_gizmos(const std::vector<uint32_t>& names) { level_editor_organize_state().hidden_gizmos_ = names; }
 
 bool gizmo_hidden(uint32_t name) { return !level_editor_organize_state().hidden_gizmos_.empty() && get_has(level_editor_organize_state().hidden_gizmos_, name); }
 bool gizmo_pickable(uint32_t name) { return level_editor_organize_state().state_.unpickable.empty() || !get_has(level_editor_organize_state().state_.unpickable, name); }
@@ -1119,8 +1121,13 @@ void apply_box()
     std::array<char, kBoxStatusSize> text{};
     if (!objects.empty() || (op == 2 && !now.objects.empty())) {
         next.objects = combine(now.objects, objects, op);
-        text::format_to(text, "Box (%s): %s - %d selected", how, level_editor::counted(objects.size(), "object", "objects").c_str(),
-                        static_cast<int>(next.objects.size()));
+        // (objects and scenery select apart: the scenery the box held too is said, not dropped without a word)
+        const std::string left_out =
+            sectors.empty() ? std::string()
+                            : " (" + level_editor::counted(sectors.size(), "scenery piece", "scenery pieces") + " left out)";
+        text::format_to(text, "Box (%s): %s - %d selected%s", how,
+                        level_editor::counted(objects.size(), "object", "objects").c_str(),
+                        static_cast<int>(next.objects.size()), left_out.c_str());
     } else if (!sectors.empty() || (op == 2 && !now.sectors.empty())) {
         next.sectors = combine(now.sectors, sectors, op);
         text::format_to(text, "Box (%s): %s - %d selected", how,
@@ -1209,12 +1216,12 @@ void select_similar(Similar by)
         const bool sectors = selection_ids.objects.empty();
         std::vector<Thing> chosen;
         for (const uint32_t id : sectors ? selection_ids.sectors : selection_ids.objects) {
-            chosen.push_back(thing_of(id, sectors));
+            chosen.push_back(thing_of(id, sectors, by == Similar::kMesh));
         }
         SelectionIds next;
         std::vector<uint32_t>& out = sectors ? next.sectors : next.objects;
         for (const uint32_t id : sectors ? selectable_sectors() : selectable_objects()) {
-            Thing thing = thing_of(id, sectors);
+            Thing thing = thing_of(id, sectors, by == Similar::kMesh);
             if (std::ranges::any_of(chosen,
                                     [&](const Thing& chosen_thing) { return alike(chosen_thing, thing, by); })) {
                 out.push_back(id);
@@ -1234,19 +1241,14 @@ void select_similar(Similar by)
         if (index < 0) {
             return;
         }
+        // (the count is what the Outliner then lists - the family -, whichever likeness was asked for)
         const nodes::Elem& elem = core::at(nodes::get_all(), index);
-        int count = 0;
-        for (const nodes::Elem& other_elem : nodes::get_all()) {
-            Thing thing;
-            Thing other_thing;
-            thing.family = elem.family, thing.cls = elem.cls, thing.type = elem.type;
-            other_thing.family = other_elem.family, other_thing.cls = other_elem.cls,
-            other_thing.type = other_elem.type;
-            count += alike(thing, other_thing, by == Similar::kMesh ? Similar::kKindTag : by) ? 1 : 0;
-        }
+        const auto count = std::ranges::count_if(nodes::get_all(), [&](const nodes::Elem& other_elem) {
+            return other_elem.family == elem.family && !other_elem.hidden;
+        });
         const std::string family = nodes::family_name(elem.family);
         outliner_search() = get_lower(family) + ":";
-        show_message(std::to_string(count) + " similar nodes listed in the Outliner: " + family);
+        show_message(std::to_string(count) + " " + family + " listed in the Outliner");
         return;
     }
     show_message("Nothing selected");
@@ -1257,6 +1259,10 @@ void select_family() { select_similar(Similar::kFamily); }
 void select_all()
 {
     const SelectionIds selection_ids = current_selection();
+    if (selection_ids.node != 0U && selection_ids.sectors.empty() && selection_ids.objects.empty()) {
+        select_similar(Similar::kFamily); // (a node: all of its kind, listed in the Outliner - as Select Similar)
+        return;
+    }
     SelectionIds next;
     if (!selection_ids.sectors.empty() || ((pick_filter_now() & picking::kObjects) == 0U)) {
         next.sectors = combine(selection_ids.sectors, selectable_sectors(), 1);
@@ -1323,9 +1329,11 @@ bool write_snapshot_file(const std::string& name, std::string* message)
     }
     fs::disk().make_folder(layouts_folder().c_str());
     const std::string path = layouts_folder() + "\\" + snapshot_file_name(scene_now(), name);
-    const fs::Written written = fs::write_text(path, text);
-    if (!written.written || !written.closed) {
-        *message = "Couldn't write " + path;
+    // (whole or not at all; a snapshot saved again keeps the one it replaces as <file>.bak)
+    std::string why;
+    if (!fs::write_whole(path, text, {.keep_previous = true}, &why)) {
+        *message = why;
+        get_log("ERROR - level editor: layout snapshot %s not written - %s", name.c_str(), why.c_str());
         return false;
     }
     get_log("level editor: layout snapshot %s written - %s", name.c_str(), path.c_str());

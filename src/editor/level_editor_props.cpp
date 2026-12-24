@@ -374,7 +374,8 @@ bool place(const std::string& id, V3 at, std::string* message)
         }
     }
     scenery::apply_states(states, {});
-    scenery::set_selection(placed);
+    // (the pieces selected by themselves: an object or a node selected before lets go)
+    edit::choose_one({.kind = edit::Kind::kScenery, .ids = placed});
     add_rails(manifest, target, placed.front());
     log_collision_probe(placed, at.y);
     push_module_undo_labelled(before, "Place prop");

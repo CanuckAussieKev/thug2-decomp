@@ -984,6 +984,13 @@ void open_window(const std::string& folder)
 
 bool busy() { return busy_phase(import_state().phase); }
 
+void say_busy(const std::string& why)
+{
+    open_window({});
+    add_line("> " + why);
+    get_log("level import: %s", why.c_str());
+}
+
 void window(const ux3::Fonts& fonts)
 {
     ImportState& state = import_state();

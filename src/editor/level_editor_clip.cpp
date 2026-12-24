@@ -25,6 +25,7 @@
 #include "editor/level_editor_scale.h"
 #include "editor/level_editor_scenery.h"
 #include "editor/level_editor_triggers.h"
+#include "editor/level_editor_rules.h"
 #include "engine/objects/entity.h"
 #include "platform/run_log.h"
 #include "base/core/down_cast.h"
@@ -354,8 +355,11 @@ bool dup_from(std::string* message)
         *message = skipped.empty() ? "Nothing selected to copy" : "Can't copy " + skipped.front();
         return false;
     }
+    // (where the selection stood: Paste puts it at the cursor by the same offset - rules::clip_anchor_text)
+    const V3 at = {.x = edit::get_pos().x, .y = edit::current_base(), .z = edit::get_pos().z};
     const std::string text = std::string(kHeaderComment) + " - " + std::to_string(count) + " things from " +
-                             object_edit::caption(fragment.scene) + "\n" + layout::emit_out(fragment);
+                             object_edit::caption(fragment.scene) + rules::clip_anchor_text(at) + "\n" +
+                             layout::emit_out(fragment);
     if (!SDL_SetClipboardText(text.c_str())) {
         *message = "Couldn't put it on the clipboard";
         return false;
@@ -364,6 +368,32 @@ bool dup_from(std::string* message)
                (skipped.empty() ? "" : " (not copied: " + skipped.front() + ")");
     return true;
 }
+
+namespace {
+
+// Everything a clip makes moved by `delta` (its copies of scenery and objects, its nodes, triggers and chain points).
+void shift_fragment(layout::FileLoad* fragment, V3 delta)
+{
+    for (layout::CloneRecord& clone : fragment->clones) {
+        clone.placement.offset = clone.placement.offset + delta; // (a point x of it is at turn(x) + offset)
+    }
+    for (layout::CopyRecord& copy : fragment->copies) {
+        core::at(copy.pos, 0) += delta.x;
+        core::at(copy.pos, 1) += delta.y;
+        core::at(copy.pos, 2) += delta.z;
+    }
+    for (node_create::Spec& spec : fragment->added) {
+        spec.pos = spec.pos + delta;
+    }
+    for (triggers::Placed& placed : fragment->triggers) {
+        placed.pos = placed.pos + delta;
+    }
+    for (chains::Point& point : fragment->chains.points) {
+        point.pos = point.pos + delta;
+    }
+}
+
+} // namespace
 
 bool graft(std::string* message)
 {
@@ -384,6 +414,13 @@ bool graft(std::string* message)
     if (!layout::capture_text(&current) || !layout::get_take_in(current, &now, &line)) {
         *message = "Not in a level";
         return false;
+    }
+    // (at the cursor: the whole clip moved by as much as its selection's base is from the cursor's ground - a clip
+    // from before it said where it stood goes in place)
+    V3 anchor{};
+    const bool at_cursor = rules::read_clip_anchor(text.substr(0, text.find('\n')), &anchor);
+    if (at_cursor) {
+        shift_fragment(&fragment, edit::cursor_point() - anchor);
     }
     PasteHooks hooks;
     hooks.sector_exists_ = [](uint32_t sector) { return scenery::sector_of(sector) != nullptr; };
@@ -412,8 +449,8 @@ bool graft(std::string* message)
         select.objects = copies;
         set_selection(select);
     }
-    *message =
-        "Pasted " + std::to_string(added) + (fragment.scene == now.scene ? " (in place)" : " from another level");
+    *message = "Pasted " + std::to_string(added) +
+               (at_cursor ? " at the cursor" : fragment.scene == now.scene ? " (in place)" : " from another level");
     if (!missing.empty()) {
         *message += " - missing in this level: " + missing.front() +
                     (missing.size() > 1 ? " and " + std::to_string(missing.size() - 1) + " more" : "");

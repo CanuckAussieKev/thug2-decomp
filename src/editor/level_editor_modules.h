@@ -118,6 +118,9 @@ struct Selected {
     std::vector<uint32_t> ids; // objects' ids, sectors' checksums, the node's name, the wall's checksum
 };
 Selected get_selection();
+// Whether the selection may not be changed now (locked in the Outliner - said on the message line): asked by every
+// change an arrange tool makes.
+bool refuses_change();
 // Exactly that selected again (objects by id - those still there -, sectors, a node by name).
 void choose_one(const Selected& selected);
 // The selection's place (as the drags go by: the first object's position, a node's place, the scenery's pivot), its
@@ -134,6 +137,9 @@ void get_end();
 // step; false when nothing changed).
 void place_at(V3 pos);
 void turn_by(float radians);
+// Turned by `radians` about the unit `axis` through the selection's middle (objects and scenery - any axis; nodes and
+// walls about up only, as turn_by).
+void turn_about(V3 axis, float radians);
 bool scale_by(V3 factor, bool uniform);
 // Ctrl+D (`repeat`: Ctrl+Shift+D's step; null: beside it) - its undo step; the copies selected. The sources and copies
 // it made, in pairs (objects' ids, sectors' checksums) - empty when nothing was copied.
@@ -144,6 +150,11 @@ std::vector<std::pair<uint32_t, uint32_t>> get_duplicate(const void* repeat);
 uint64_t top_serial();
 size_t deepness();
 void fold(size_t depth);
+// The same with the folded step's name (null: the last step's).
+void fold_labelled(size_t depth, const char* label);
+// Once a frame: whether a rail, ladder or path is being drawn. From the start of a drawing to its end, every step it
+// made (a point, a link, an end joined) is folded into one, "Draw" - one Ctrl+Z takes the drawn chain away.
+void note_drawing(bool drawing);
 bool take_back();
 // What an action made: objects and sectors (checksums).
 struct MadeThings {

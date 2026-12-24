@@ -286,6 +286,7 @@ struct TransformSession {
     int quarters_applied_{};
     float scale_s0_{};
     V3 scale_start_ = {.x = 1.0F, .y = 1.0F, .z = 1.0F};
+    std::vector<V3> scale_start_pos_; // (Scale about the Centre: each selected object's place when the drag started)
     float cursor_x_{};
     float cursor_y_{};
     bool vertex_have_{};
@@ -396,6 +397,8 @@ void select_node_only(int index);
 bool is_picked(objects::GameEntity* object);
 
 void select_objects(const std::vector<objects::GameEntity*>& objects);
+// Scenery selected by itself (objects, a node, a wall, faces let go).
+void select_scenery(const std::vector<uint32_t>& sectors);
 
 void unpick();
 
@@ -406,6 +409,10 @@ float get_selection_base();
 V3 target_of();
 
 void place_selection(V3 pos);
+// Whether the selection may not be changed now: it holds something locked in the Outliner (said on the message line).
+// Every change of the selection asks it - place, turn, scale, drop, delete, the Inspector's fields, the arrange tools
+// - so no tool has to (level_editor_organize.h's lock).
+bool refuse_locked();
 
 V3 selection_centre();
 
@@ -495,9 +502,10 @@ struct UndoStep {
     std::vector<uint32_t> hidden_names_;
     bool hidden = false;
     std::vector<std::string> order;
-    // kLevel (Reset level): put back, the level is reset again (`reset`) or the layout `layout` (Write's text) put in
-    // place again.
-    bool reset = false;
+    // kLevel (a whole-layout step: Reset level, Paste, Place prefab, Switch snapshot, Revert, Restore autosave): put
+    // back, the layout `layout` (Write's text) is put in place - the level as it was before the step, or on the other
+    // stack as it was after it. Each way is a layout of its own, read when the step is moved (at_hand): a redo puts
+    // back what the action made, never a reset.
     std::string layout;
     // kTriggers: the trigger volumes' state to put back (level_editor_triggers.h).
     triggers::State triggers;
@@ -514,6 +522,8 @@ struct UndoSteps {
     uint64_t history_serial_{};
     UndoStep pending_{};
     bool has_pending_{};
+    bool drawing_{};          // (a chain being drawn: its steps folded into one when it stops - edit::note_drawing)
+    size_t drawing_depth_{};  // (the history's depth when it began)
     int load_ = -1; // (the level load the steps were made in: a play test and back keeps them - layout::level_loads)
 };
 
@@ -711,7 +721,8 @@ void go_to_node(int index);
 
 void drop_selection();
 
-void save_layout();
+// Ctrl+S: whether it was saved; `message` (may be null): what was said.
+bool save_layout(std::string* message = nullptr);
 
 void answer_autosave(bool discard);
 

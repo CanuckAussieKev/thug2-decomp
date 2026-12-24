@@ -28,6 +28,9 @@
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_picking.h"
+#include "editor/level_editor_prefs.h"
+#include "editor/level_editor_work_rules.h"
+#include "editor/level_editor_transform.h"
 #include "editor/level_editor_scale.h"
 #include "editor/level_editor_scenery.h"
 #include "editor/level_editor_triggers.h"
@@ -58,11 +61,6 @@ UndoSteps& undo_steps()
 }
 
 } // namespace internal
-namespace {
-
-constexpr size_t kMaxUndo = 64;
-
-} // namespace
 namespace internal {
 
 // The selection as it is now (before a change; the objects noted as changed, for layouts and Home).
@@ -168,8 +166,18 @@ void push_undo(UndoStep step, const char* label)
     step.serial = ++undo_steps().undo_serial_;
     step.history_id = ++undo_steps().history_serial_;
     undo_steps().undo_.push_back(std::move(step));
-    if (undo_steps().undo_.size() > kMaxUndo) {
+    // (the history's depth: [editor] undo_depth - level_editor_work_rules.h; a step dropped at or before the saved point
+    // loses it: undone back to the bottom, the level still has the dropped steps' changes - not "saved")
+    const auto depth = static_cast<size_t>(rules::undo_depth(prefs::get_pull().undo_depth_));
+    while (undo_steps().undo_.size() > depth) {
+        if (rules::trim_loses_saved_point(unsaved_changes().saved_valid_, unsaved_changes().saved_top_,
+                                          undo_steps().undo_.front().history_id)) {
+            lose_saved_point();
+        }
         undo_steps().undo_.erase(undo_steps().undo_.begin());
+        if (undo_steps().drawing_depth_ > 0) {
+            --undo_steps().drawing_depth_; // (a drawing's start moves down with the history)
+        }
     }
     undo_steps().redo_.clear();
     mark_unsaved();
@@ -207,7 +215,11 @@ void end_change()
                              : undo_steps().pending_.where.x != now.x || undo_steps().pending_.where.y != now.y || undo_steps().pending_.where.z != now.z;
     // (a turn or a scale by a drag - level_editor_transform.h: a step though the position may be where it was)
     if (changed || transform_session().pending_forced_) {
-        push_undo(undo_steps().pending_, "Move");
+        // (named by the tool that made it: Undo History lists a turn as Rotate, a scale as Scale)
+        const xform::Mode mode = transform_session().drag_mode_;
+        push_undo(undo_steps().pending_, rules::change_label(mode == xform::Mode::kSpinBy ? rules::Tool::kRotate
+                                                            : mode == xform::Mode::kScale ? rules::Tool::kScale
+                                                                                          : rules::Tool::kMove));
     }
     transform_session().pending_forced_ = false;
 }
@@ -356,14 +368,11 @@ void get_restore(UndoStep& step)
         break;
     case UndoStep::Kind::kLevel: {
         std::string message;
-        std::string before;
         picked_set().objects_.clear();
         scenery::clear_selection();
         picked_set().node_selected_ = false;
-        if (step.reset) {
-            layout::reset_level({.before = &before, .message = &message});
-        } else {
-            layout::put_back(step.layout, &message);
+        if (!layout::put_back(step.layout, &message)) {
+            get_log("level editor: %s - the step's layout wasn't put back", message.c_str());
         }
         break;
     }
@@ -503,11 +512,9 @@ UndoStep at_hand(const UndoStep& step)
         now.order = node_create::get_order();
         break;
     case UndoStep::Kind::kLevel:
-        now.reset = !step.reset;
+        // (the layout as it is now: what moving the step back again puts in place - for every whole-layout step alike)
         now.layout.clear();
-        if (!now.reset) {
-            layout::capture_text(&now.layout);
-        }
+        layout::capture_text(&now.layout);
         break;
     case UndoStep::Kind::kChains:
         now.chains = chains::at_hand();
@@ -632,7 +639,6 @@ bool apply_layout_step(const std::string& text, const char* label, std::string* 
     }
     UndoStep step;
     step.kind = UndoStep::Kind::kLevel;
-    step.reset = false;
     if (!layout::capture_text(&step.layout)) {
         *message = "Not in a level";
         return false;
@@ -652,7 +658,9 @@ namespace edit {
 
 size_t deepness() { return undo_steps().undo_.size(); }
 
-void fold(size_t depth)
+void fold(size_t depth) { fold_labelled(depth, nullptr); }
+
+void fold_labelled(size_t depth, const char* given)
 {
     depth = std::min(depth, undo_steps().undo_.size());
     if (undo_steps().undo_.size() - depth < 2) {
@@ -660,11 +668,23 @@ void fold(size_t depth)
     }
     UndoStep group;
     group.kind = UndoStep::Kind::kGroup;
-    const std::string label = undo_steps().undo_.back().label;
+    const std::string label = given != nullptr ? std::string(given) : undo_steps().undo_.back().label;
     group.group.assign(undo_steps().undo_.begin() + static_cast<long>(depth), undo_steps().undo_.end());
     undo_steps().undo_.erase(undo_steps().undo_.begin() + static_cast<long>(depth), undo_steps().undo_.end());
     group.where = selection_pos();
     push_undo(group, label.c_str());
+}
+
+void note_drawing(bool drawing)
+{
+    UndoSteps& steps = undo_steps();
+    if (drawing && !steps.drawing_) {
+        steps.drawing_ = true;
+        steps.drawing_depth_ = steps.undo_.size();
+    } else if (!drawing && steps.drawing_) {
+        steps.drawing_ = false;
+        fold_labelled(steps.drawing_depth_, "Draw");
+    }
 }
 
 bool take_back()

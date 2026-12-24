@@ -173,6 +173,11 @@ void tick_frame(modules::FrontEnd* front_end);
 // stopping (LevelEditor_Stop, first thing: a simulation stopped and the world put back).
 void on_editor_start();
 void on_editor_stop();
+// (EDSAFE B6) Play from Here / Play leaving the editor: the world noted as Simulate notes it (every object but the
+// skaters and cameras: where it is, how it moves), and put back as the editor starts again in the same level load -
+// what play knocked about is where the editor left it. One broken in play can't come back until the level loads again
+// (said once); its edit is saved from the editor's record (level_editor_objects.h keep_records).
+void note_play_start();
 // The editor's Update, after the keymap's begin_frame: its actions (Actions::kSimulate - F6, kTrailWindow - F7 by
 // default, rebindable) and the UI's requests done here.
 void tick(bool dragging);

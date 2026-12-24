@@ -152,12 +152,24 @@ std::atomic<void (*)(const char*)>& stored_listener()
 
 std::string game_folder_path(const char* file_name)
 {
-    std::array<char, MAX_PATH> path{};
-    GetModuleFileNameA(nullptr, path.data(), MAX_PATH);
-    if (const size_t slash = std::string_view(path.data()).rfind('\\'); slash != std::string_view::npos) {
-        core::at(path, slash + 1) = '\0';
+    // (the exe's path at any length - a folder deeper than MAX_PATH was cut off, and the ini read from a wrong place)
+    std::string path(MAX_PATH, '\0');
+    for (;;) {
+        const DWORD length = GetModuleFileNameA(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length == 0) {
+            path.clear();
+            break;
+        }
+        if (length < path.size()) {
+            path.resize(length);
+            break;
+        }
+        path.resize(path.size() * 2); // (cut off: a bigger buffer)
     }
-    return std::string(path.data()) + file_name;
+    if (const size_t slash = path.rfind('\\'); slash != std::string::npos) {
+        path.resize(slash + 1);
+    }
+    return path + file_name;
 }
 
 int config_int(const char* section, const char* key, int fallback)
@@ -179,6 +191,31 @@ bool config_set_int(const char* section, const char* key, int value)
     text::format_to(text, "%d", value);
     const bool written =
         WritePrivateProfileStringA(section, key, text.data(), game_folder_path("thug2-decomp.ini").c_str()) != 0;
+    build_info::forget_cached_reads();
+    return written;
+}
+
+std::string config_long_text(const char* section, const char* key)
+{
+    constexpr size_t kFirstSize = 1024;
+    constexpr size_t kMostSize = size_t{1} << 22; // (4 MB: past it, cut)
+    const std::string path = game_folder_path("thug2-decomp.ini");
+    std::string text(kFirstSize, '\0');
+    for (;;) {
+        const int length =
+            build_info::cached_profile_text(path.c_str(), section, key, "", text.data(), text.size());
+        if (length < 0 || static_cast<size_t>(length) + 1 < text.size() || text.size() >= kMostSize) {
+            text.resize(length < 0 ? 0 : std::min(static_cast<size_t>(length), text.size() - 1));
+            return text;
+        }
+        text.assign(text.size() * 2, '\0'); // (filled: it may go on)
+    }
+}
+
+bool config_set_text(const char* section, const char* key, const char* value)
+{
+    const bool written =
+        WritePrivateProfileStringA(section, key, value, game_folder_path("thug2-decomp.ini").c_str()) != 0;
     build_info::forget_cached_reads();
     return written;
 }

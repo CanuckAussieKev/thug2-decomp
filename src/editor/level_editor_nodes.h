@@ -84,6 +84,7 @@ struct Elem {
     V3 pos = {}, angles = {};
     V3 forward = {.x = 0.0F, .y = 0.0F, .z = 1.0F}; // its heading (the matrix the game makes of its angles: its at row)
     std::vector<int> links;                    // linked nodes (indices into All())
+    std::vector<uint32_t> missing_links_;      // the names its links= gives that no node has (the Problems checker)
     uint32_t colour = kDefaultNodeColour;              // ARGB
     int order = -1;                            // crowns: the index among the crowns; spawns: among the restarts
     float radius = 0.0F, inner_radius_ = 0.0F; // a light's outer / inner radius, a proximity node's radius

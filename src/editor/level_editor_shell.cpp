@@ -20,6 +20,7 @@
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_checks.h"
 #include "editor/level_editor_actions.h"
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_content.h"
@@ -121,6 +122,7 @@ struct ShellState {
     std::string filter;
     std::string result; // (the automation channel's last answer)
     std::string loading_title; // (what the loading dialog was last told)
+    std::string save_failure; // (the unsaved prompt's Save that failed: why - shown in it, it stays up)
     Wanted wanted;      // (the level to open)
     std::unordered_map<std::string, Thumb> pictures;
     int settle_frames = 0;
@@ -288,6 +290,11 @@ void carry_on(After after)
 void ask(After after)
 {
     ShellState& state = shell_state();
+    // (EDSAFE: an import running is waited for - level_editor_import.h)
+    if (import::busy()) {
+        import::say_busy(after == After::kQuit ? "Importing - cancel it to quit" : "Importing - cancel it to open a level");
+        return;
+    }
     if (!unsaved()) {
         carry_on(after);
         return;
@@ -742,13 +749,23 @@ void unsaved_prompt(const ux3::Fonts& fonts)
     const std::string level = layout::level_title();
     gui::text_wrapped("Save the changes to %s?", level.empty() ? "this level" : level.c_str());
     gui::text_disabled("%s", state.after == After::kQuit ? "The editor closes." : "Another level opens.");
+    if (!state.save_failure.empty()) {
+        ImGui::Spacing();
+        gui::text_wrapped("%s", state.save_failure.c_str());
+    }
     ImGui::Spacing();
     const ImVec2 button(kButtonWidth * fonts.scale, 0.0F);
     After answered = After::kNone;
     bool cancelled = false;
     if (ImGui::Button("Save", button)) {
-        internal::save_layout();
-        answered = state.after;
+        // (EDSAFE: only a save that worked goes on - a failed one keeps the question up with the reason)
+        std::string said;
+        if (internal::save_layout(&said)) {
+            answered = state.after;
+            state.save_failure.clear();
+        } else {
+            state.save_failure = said;
+        }
     }
     ImGui::SameLine();
     if (ImGui::Button("Don't Save", button)) {
@@ -766,6 +783,7 @@ void unsaved_prompt(const ux3::Fonts& fonts)
     if (answered != After::kNone || cancelled) {
         ImGui::CloseCurrentPopup();
         state.after = After::kNone;
+        state.save_failure.clear();
     }
     ImGui::EndPopup();
     if (answered != After::kNone) {
@@ -1048,11 +1066,7 @@ std::string preset_command(const std::string& which)
 std::string save_command()
 {
     std::string message;
-    const bool saved = layout::store_away(&message);
-    if (saved) {
-        internal::mark_saved();
-        internal::unsaved_changes().offer_pending_ = false;
-    }
+    const bool saved = internal::save_layout(&message);
     return saved ? "ok " + message : "error: " + message;
 }
 
@@ -1175,6 +1189,8 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = action_command(words.at(2));
     } else if (verb == "state") {
         *result = state_command();
+    } else if (verb == "check") {
+        *result = checks::automation(rest); // (the Problems checker, a node selected - level_editor_checks.h)
     } else if (verb == "camera") {
         *result = camera_command(words);
     } else {
@@ -1213,7 +1229,8 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
             name = "Load_" + name;
         }
         const bool edited = words.size() > 3 && words.at(3) == "edited";
-        if (state.phase == Phase::kStarting || state.phase == Phase::kOpening || state.phase == Phase::kLeaving) {
+        if (state.phase == Phase::kStarting || state.phase == Phase::kOpening || state.phase == Phase::kLeaving ||
+            import::busy()) {
             *result = "refused: busy";
             return true;
         }
@@ -1248,8 +1265,8 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         perform::ask_return();
         state.waiting = Waiting::kEditor;
     } else if (verb == "exit") {
-        if (unsaved()) {
-            *result = "refused: unsaved changes";
+        if (unsaved() || import::busy()) {
+            *result = import::busy() ? "refused: importing" : "refused: unsaved changes";
             return true;
         }
         *result = "ok";
