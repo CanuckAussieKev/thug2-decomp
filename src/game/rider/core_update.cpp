@@ -45,7 +45,9 @@ void SkaterPhysicsModule::tick_frame()
     if ((bit_mark(this, PoseFlag::kCrouched) == 0U) && (input_->pad_primary().pos_x().held_down() != 0U)) {
         set_flag(this, PoseFlag::kCrouched, 1);
     }
+    collision_events::note_velocity(this, "cap_in"); // (not original: round TWIN15)
     clamp_skater_speed();
+    collision_events::note_velocity(this, "cap_out");   // (not original: round TWIN15)
     collision_events::checkpoint(this, "speed-capped"); // (not original)
     set_flag(this, PoseFlag::kGroundSnapped, 0);
     set_flag(this, PoseFlag::kWallplanted, 0);

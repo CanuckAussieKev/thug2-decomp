@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cfloat>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -1088,13 +1089,21 @@ std::string feeler_text(uintptr_t core)
     }
     return out;
 }
+std::string bits_text(uintptr_t at, int count);
 void __fastcall t1_wall_ahead(uintptr_t core)
 {
     const uintptr_t object = read<uintptr_t>(core + 0xC);
     const std::string before = object != 0 ? vec_text(object + kObjectVelocity) : std::string("-");
+    // (round TWIN14) the position before and after as float bits, the feeler's line (+0x208 / +0x218), its hit point
+    // (+0x120), normal (+0x130) and skatable byte (+0x228) - ours' wa= note (core_ground.cpp) has the same fields
+    const std::string position = object != 0 ? bits_text(object + kObjectPosition, 3) : std::string("-");
     reinterpret_cast<void(__fastcall*)(uintptr_t)>(kWallAhead)(core);
     if (core == g_traced_core && object != 0) {
-        g_wall_ahead += " wa=vel:" + before + ">" + vec_text(object + kObjectVelocity);
+        g_wall_ahead += " wa=vel:" + before + ">" + vec_text(object + kObjectVelocity) + ";pos:" + position + ">" +
+                        bits_text(object + kObjectPosition, 3) + ";start:" + bits_text(core + 0x208, 3) +
+                        ";end:" + bits_text(core + 0x218, 3) + ";hit_at:" + bits_text(core + 0x120, 3) +
+                        ";hit_n:" + bits_text(core + 0x130, 3) +
+                        ";skatable:" + std::to_string(static_cast<unsigned>(read<uint8_t>(core + 0x228)));
     }
 }
 void __fastcall t1_bounce_off_wall_ahead(uintptr_t core, void* /*edx*/, const float* normal)
@@ -1103,6 +1112,270 @@ void __fastcall t1_bounce_off_wall_ahead(uintptr_t core, void* /*edx*/, const fl
         g_wall_ahead += " wa_bounce=" + feeler_text(core);
     }
     reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kBounceOffWallAhead)(core, normal);
+}
+
+// (round TWIN12) The ground check (THUG.exe 0x00568C80, fastcall (core), the ground step's keep-to-ground) wrapped: for
+// the K line's skater, " gc=" with its inputs and outcome as exact float bits - the facing (object +0x80) and up (+0x70),
+// the ground normal (core +0x68), the position (+0x40) and last position (+0x50) at entry; the feeler's hit (normal
+// +0x130, point +0x120, flags +0xF8, skatable +0x228) and the physics state (state +0x18) after.
+constexpr uintptr_t kGroundCheck = 0x00568C80;
+std::string g_ground_check; // (round TWIN14: unused - the gc= fields go into g_wall_ahead, in order with wa=)
+std::string bits_text(uintptr_t at, int count)
+{
+    std::string out;
+    char text[16];
+    for (int i = 0; i < count; ++i) {
+        std::snprintf(text, sizeof(text), "%s%08x", i == 0 ? "" : ",", read<uint32_t>(at + (4 * static_cast<uintptr_t>(i))));
+        out += text;
+    }
+    return out;
+}
+// (round TWIN14) The end-of-frame ground feeler (THUG.exe 0x0055B530, thiscall (the adjust-physics component), called
+// only from 0x0055BC52): " fe=" with the position before and after as float bits, its line (+0x208 / +0x218 of the
+// core, +0x20 of the component) and its hit (+0x120) - ours' keep_above_ground notes the same fields.
+constexpr uintptr_t kFrameEndFeeler = 0x0055B530;
+constexpr uintptr_t kFrameEndFeelerCall = 0x0055BC52;
+void __fastcall t1_frame_end_feeler(uintptr_t adjust)
+{
+    const uintptr_t object = read<uintptr_t>(adjust + 0xC);
+    const uintptr_t core = read<uintptr_t>(adjust + 0x20);
+    const bool traced = core == g_traced_core && object != 0;
+    const std::string before = traced ? bits_text(object + 0x40, 3) : std::string();
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kFrameEndFeeler)(adjust);
+    if (traced) {
+        g_wall_ahead += " fe=pos:" + before + ">" + bits_text(object + 0x40, 3) + ";start:" + bits_text(core + 0x208, 3) +
+                        ";end:" + bits_text(core + 0x218, 3) + ";hit_at:" + bits_text(core + 0x120, 3);
+    }
+}
+// (round TWIN15) The velocity as float bits at the points ours' vb= notes are taken (core_update.cpp, core_ground.cpp):
+// the speed cap 0x00560CF0 (fastcall (core), from the update 0x0056F931) in / out; the ground step 0x0056DF80's align
+// of the velocity to the floor (0x00405B50, thiscall (vector, normal), RET 4, at 0x0056E09F) in / out and its flatten
+// of gravity onto the floor (0x00405AD0, the same convention, at 0x0056E118: " gg=" the gravity after and the
+// normal); the friction 0x00563B80's entry and the side feelers 0x00563BF0's exit (fastcall (core), the ground step's
+// 0x0056E2BF / 0x0056E2C6 only).
+constexpr uintptr_t kSpeedCap = 0x00560CF0;
+constexpr uintptr_t kAlignToPlane = 0x00405B50;
+constexpr uintptr_t kAlignVelocityCall = 0x0056E09F;
+constexpr uintptr_t kFlattenOntoPlane = 0x00405AD0;
+constexpr uintptr_t kFlattenGravityCall = 0x0056E118;
+constexpr uintptr_t kGroundFriction = 0x00563B80;
+constexpr uintptr_t kSideFeelers = 0x00563BF0;
+void note_velocity(uintptr_t core, const char* label)
+{
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    if (core == g_traced_core && object != 0) {
+        g_wall_ahead += std::string(" vb=") + label + ":" + bits_text(object + kObjectVelocity, 3);
+    }
+}
+void __fastcall t1_speed_cap(uintptr_t core)
+{
+    note_velocity(core, "cap_in");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kSpeedCap)(core);
+    note_velocity(core, "cap_out");
+}
+bool traced_velocity(uintptr_t vector)
+{
+    const uintptr_t object = g_traced_core != 0 ? read<uintptr_t>(g_traced_core + 0xC) : 0;
+    return object != 0 && vector == object + kObjectVelocity;
+}
+void __fastcall t1_align_velocity(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    const bool traced = traced_velocity(vector);
+    if (traced) {
+        note_velocity(g_traced_core, "align_in");
+    }
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kAlignToPlane)(vector, normal);
+    if (traced) {
+        note_velocity(g_traced_core, "aligned");
+    }
+}
+void __fastcall t1_flatten_gravity(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kFlattenOntoPlane)(vector, normal);
+    if (g_traced_core != 0 && reinterpret_cast<uintptr_t>(normal) == g_traced_core + 0x68) {
+        g_wall_ahead += " gg=g:" + bits_text(vector, 3) + ";n:" + bits_text(reinterpret_cast<uintptr_t>(normal), 3);
+    }
+}
+void __fastcall t1_ground_friction(uintptr_t core)
+{
+    note_velocity(core, "gravity");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kGroundFriction)(core);
+}
+void __fastcall t1_side_feelers(uintptr_t core)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kSideFeelers)(core);
+    note_velocity(core, "fsf");
+}
+int restore_wrapped_calls();
+void __fastcall t1_ground_check(uintptr_t core)
+{
+    // (PartyMod wraps its calls after the recorder is installed - checked again at the first ground check.)
+    static const int restored_late = restore_wrapped_calls();
+    (void)restored_late;
+    // (round TWIN14) the game thread's x87 precision at its ground check, once (_PC_24 0x20000, _PC_53 0x10000, _PC_64
+    // 0) - THUG.exe makes its Direct3D 9 device with 0x44 / 0x24 (0x004B79C5...), no FPU-preserve
+    static const bool word_logged = [] {
+        unsigned int x87 = 0;
+        unsigned int sse = 0;
+        __control87_2(0, 0, &x87, &sse);
+        TLOG("twin: THUG1's x87 precision at the ground check: 0x%05X", x87 & _MCW_PC);
+        return true;
+    }();
+    (void)word_logged;
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    const bool traced = core == g_traced_core && object != 0;
+    std::string entry;
+    if (traced) {
+        entry = " gc=facing:" + bits_text(object + 0x80, 3) + ";up:" + bits_text(object + 0x70, 3) +
+                ";ground_n:" + bits_text(core + 0x68, 3) + ";pos:" + bits_text(object + 0x40, 3) +
+                ";old:" + bits_text(object + 0x50, 3);
+    }
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kGroundCheck)(core);
+    if (traced) {
+        const uintptr_t state = read<uintptr_t>(core + 0x4D0);
+        char text[96];
+        std::snprintf(text, sizeof(text), ";skatable:%u;state:%d", read<uint8_t>(core + 0x228),
+                      state != 0 ? read<int32_t>(state + 0x18) : -1);
+        g_wall_ahead += entry + ";hit_n:" + bits_text(core + 0x130, 3) + ";hit_at:" + bits_text(core + 0x120, 3) +
+                          ";flags:" + bits_text(core + 0xF8, 1) + text + ";now:" + bits_text(object + 0x40, 3) +
+                          ";start:" + bits_text(core + 0x208, 3) + ";end:" + bits_text(core + 0x218, 3) + ";facing_now:" + bits_text(object + 0x80, 3); // (TWIN14)
+    }
+}
+
+// (round TWIN12) The twin's THUG1 runs THUG.exe's own calls where a DLL wrapped them. PartyMod (partymod.dll, loaded by
+// THUGPM.exe) points some CALL rel32 of the exe at code of its own that ends by calling the call's original target
+// (`push <target>` in its first bytes - its acos clamp, partymod.dll +0x11F0, for the ground check's acos at
+// 0x00569081 and the net skater's at 0x005746FB). That clamp's jumps read the CPU's flags of its own SUB ESP, 8, not
+// the FPU's compare, so it always hands acos 1: the reach became Physics_Ground_Snap_Down alone, which THUG.exe never
+// did (its acos of a turn past 1 is NaN - kGroundSnapAcosUnclamped). The rule: every CALL in the code whose bytes on
+// disk called X, now calling into another module (not this recorder) whose first 64 bytes push X, is given its disk
+// bytes back. Calls a DLL replaced outright (no push of the original) are left alone - PartyMod's window / input work.
+int restore_wrapped_calls()
+{
+    char exe_path[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, exe_path, MAX_PATH);
+    FILE* file = std::fopen(exe_path, "rb");
+    if (file == nullptr) {
+        TLOG("twin: wrapped calls not checked - the exe can't be read");
+        return -1;
+    }
+    const Image img = image();
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(img.base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(img.base + static_cast<uintptr_t>(dos->e_lfanew));
+    const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+    long raw = -1;
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+        if (img.base + section->VirtualAddress == img.code) {
+            raw = static_cast<long>(section->PointerToRawData);
+        }
+    }
+    std::vector<uint8_t> disk(img.code_end - img.code);
+    size_t got = 0;
+    if (raw >= 0 && std::fseek(file, raw, SEEK_SET) == 0) {
+        got = std::fread(disk.data(), 1, disk.size(), file);
+    }
+    std::fclose(file);
+    HMODULE self = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCSTR>(&restore_wrapped_calls), &self);
+    int restored = 0;
+    for (size_t i = 0; i + 5 <= got; ++i) {
+        const uintptr_t at = img.code + i;
+        if (disk[i] != 0xE8 || *reinterpret_cast<const uint8_t*>(at) != 0xE8 ||
+            std::memcmp(reinterpret_cast<const void*>(at + 1), &disk[i + 1], 4) == 0) {
+            continue;
+        }
+        int32_t was_rel = 0;
+        int32_t now_rel = 0;
+        std::memcpy(&was_rel, &disk[i + 1], 4);
+        std::memcpy(&now_rel, reinterpret_cast<const void*>(at + 1), 4);
+        const uintptr_t was = at + 5 + static_cast<uintptr_t>(was_rel);
+        const uintptr_t now = at + 5 + static_cast<uintptr_t>(now_rel);
+        HMODULE owner = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(now), &owner) == 0 ||
+            owner == self || owner == GetModuleHandleA(nullptr)) {
+            continue;
+        }
+        std::array<uint8_t, 64> head{};
+        if (!read_bytes(now, head.data(), head.size())) {
+            continue;
+        }
+        bool pushes = false;
+        for (size_t k = 0; k + 5 <= head.size() && !pushes; ++k) {
+            uint32_t value = 0;
+            std::memcpy(&value, &head[k + 1], 4);
+            pushes = head[k] == 0x68 && value == was;
+        }
+        if (!pushes) {
+            continue;
+        }
+        char name[MAX_PATH] = "?";
+        GetModuleFileNameA(owner, name, MAX_PATH);
+        const char* base_name = std::strrchr(name, '\\');
+        write_code(at + 1, &disk[i + 1], 4);
+        TLOG("twin: the call at 0x%08X to 0x%08X given back (%s +0x%X wrapped it)", static_cast<unsigned>(at),
+             static_cast<unsigned>(was), base_name != nullptr ? base_name + 1 : name,
+             static_cast<unsigned>(now - reinterpret_cast<uintptr_t>(owner)));
+        ++restored;
+        i += 4;
+    }
+    TLOG("twin: %d wrapped calls given back to THUG.exe's own targets", restored);
+    return restored;
+}
+
+// (round TWIN13) The vert air's wall feeler (the air step 0x0056BAD0 follows the vert wall with probe_touches_zone
+// 0x005602F0, thiscall (core, ignore, require), RET 8): its three calls there - the try a step up (0x0056C1E3), at the
+// takeoff's height (0x0056C22C) and each try lower down (0x0056C266) - wrapped, so the K line's vw= fields say what
+// each found: the try, whether it hit, the face and the dot of its normal with the wall's (x, z), which 0x0056C2DC
+// takes the root of with no fabs (a face turned away from the wall: no root, the wall lost). As ours'
+// (collision_events::note_vert_wall), the wall normal read before the hit replaces it.
+constexpr uintptr_t kProbeTouchesZone = 0x005602F0;
+constexpr uintptr_t kVertWallStepped = 0x0056C1E3;
+constexpr uintptr_t kVertWallLevel = 0x0056C22C;
+constexpr uintptr_t kVertWallLowered = 0x0056C266;
+std::string g_vert_wall;
+bool vert_wall_probe(uintptr_t core, uint32_t ignore, uint32_t require, const char* stage)
+{
+    const float wall_x = read<float>(core + 0x278);
+    const float wall_z = read<float>(core + 0x280);
+    const bool hit =
+        reinterpret_cast<bool(__thiscall*)(uintptr_t, uint32_t, uint32_t)>(kProbeTouchesZone)(core, ignore, require);
+    if (core == g_traced_core) {
+        const double dot = (static_cast<double>(wall_z) * read<float>(core + 0x138)) +
+                           (static_cast<double>(wall_x) * read<float>(core + 0x130));
+        char text[96];
+        std::snprintf(text, sizeof(text), "%s%s;hit:%d;dot:%.6f;", g_vert_wall.empty() ? "" : " ", stage, hit ? 1 : 0, dot);
+        g_vert_wall += text;
+        g_vert_wall += feeler_text(core);
+    }
+    return hit;
+}
+bool __fastcall t1_vert_wall_stepped(uintptr_t core, void* /*edx*/, uint32_t ignore, uint32_t require)
+{
+    return vert_wall_probe(core, ignore, require, "stepped");
+}
+bool __fastcall t1_vert_wall_level(uintptr_t core, void* /*edx*/, uint32_t ignore, uint32_t require)
+{
+    return vert_wall_probe(core, ignore, require, "level");
+}
+bool __fastcall t1_vert_wall_lowered(uintptr_t core, void* /*edx*/, uint32_t ignore, uint32_t require)
+{
+    return vert_wall_probe(core, ignore, require, "lowered");
+}
+// One CALL rel32 at `at`, if it calls `target`, made a call of `to`.
+bool redirect_call_at(uintptr_t at, uintptr_t target, const void* to, const char* what)
+{
+    uint8_t opcode = 0;
+    int32_t rel = 0;
+    if (!read_bytes(at, &opcode, 1) || !read_bytes(at + 1, &rel, 4) || opcode != 0xE8 ||
+        at + 5 + static_cast<uintptr_t>(rel) != target) {
+        TLOG("twin: patch refused - %s at 0x%08X is not a call of 0x%08X", what, static_cast<unsigned>(at),
+             static_cast<unsigned>(target));
+        return false;
+    }
+    const auto new_rel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(to) - (at + 5));
+    return write_code(at + 1, &new_rel, 4);
 }
 
 bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
@@ -1198,6 +1471,34 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = redirect_calls(kWallAhead, reinterpret_cast<const void*>(&t1_wall_ahead), "the wall-ahead check") > 0 && ok;
     ok = redirect_calls(kBounceOffWallAhead, reinterpret_cast<const void*>(&t1_bounce_off_wall_ahead),
                         "the wall-ahead bounce") > 0 &&
+         ok;
+    // (round TWIN12) the ground check, for the K line's gc= fields; THUG.exe's own calls where a DLL wrapped them
+    ok = redirect_calls(kGroundCheck, reinterpret_cast<const void*>(&t1_ground_check), "the ground check") > 0 && ok;
+    restore_wrapped_calls();
+    // (round TWIN14) the end-of-frame ground feeler, for the K line's fe= fields
+    ok = redirect_call_at(kFrameEndFeelerCall, kFrameEndFeeler, reinterpret_cast<const void*>(&t1_frame_end_feeler),
+                          "the end-of-frame ground feeler") &&
+         ok;
+    // (round TWIN15) the velocity's bits at the speed cap, the floor align, gravity, friction and side feelers (vb=, gg=)
+    ok = redirect_calls(kSpeedCap, reinterpret_cast<const void*>(&t1_speed_cap), "the speed cap") > 0 && ok;
+    ok = redirect_call_at(kAlignVelocityCall, kAlignToPlane, reinterpret_cast<const void*>(&t1_align_velocity),
+                          "the ground step's velocity align") &&
+         ok;
+    ok = redirect_call_at(kFlattenGravityCall, kFlattenOntoPlane, reinterpret_cast<const void*>(&t1_flatten_gravity),
+                          "the ground step's gravity flatten") &&
+         ok;
+    ok = redirect_calls(kGroundFriction, reinterpret_cast<const void*>(&t1_ground_friction), "the ground friction") > 0 &&
+         ok;
+    ok = redirect_calls(kSideFeelers, reinterpret_cast<const void*>(&t1_side_feelers), "the side feelers") > 0 && ok;
+    // (round TWIN13) the vert wall feeler's three tries, for the K line's vw= fields
+    ok = redirect_call_at(kVertWallStepped, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_stepped),
+                          "the vert wall feeler a step up") &&
+         ok;
+    ok = redirect_call_at(kVertWallLevel, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_level),
+                          "the vert wall feeler") &&
+         ok;
+    ok = redirect_call_at(kVertWallLowered, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_lowered),
+                          "the vert wall feeler lower down") &&
          ok;
     if (!o.calls.empty()) {
         wrap_commands();
@@ -1395,8 +1696,23 @@ void trace_physics_line(uintptr_t skater)
             ridden += where;
         }
     }
-    trace_line(stamp('K') + text + ridden + g_wall_ahead);
+    // (round TWIN13) the vert air: its flags (vert air +0x30, on the wall +0x38, left the vert +0x48 of the state), the
+    // record (takeoff +0x268, wall normal +0x278, the feeler's step +0x298) and what the wall feeler found (vw=)
+    char vert[192];
+    std::snprintf(vert, sizeof(vert), " vert=%u%u%u to=%.4f,%.4f,%.4f wn=%.5f,%.5f,%.5f step=%.4g",
+                  read<uint8_t>(state + 0x30), read<uint8_t>(state + 0x38), read<uint8_t>(state + 0x48),
+                  static_cast<double>(read<float>(core + 0x268)), static_cast<double>(read<float>(core + 0x26C)),
+                  static_cast<double>(read<float>(core + 0x270)), static_cast<double>(read<float>(core + 0x278)),
+                  static_cast<double>(read<float>(core + 0x27C)), static_cast<double>(read<float>(core + 0x280)),
+                  static_cast<double>(read<float>(core + 0x298)));
+    std::string wall = g_vert_wall.empty() ? std::string() : " vw=" + g_vert_wall;
+    g_vert_wall.clear();
+    // (round TWIN14) the position, up and facing rows as float bits - ours' K line pb= / ub= / fb=
+    const std::string rows = " pb=" + bits_text(skater + 0x40, 3) + " ub=" + bits_text(skater + 0x70, 3) +
+                             " fb=" + bits_text(skater + 0x80, 3);
+    trace_line(stamp('K') + text + ridden + vert + wall + rows + g_wall_ahead + g_ground_check);
     g_wall_ahead.clear();
+    g_ground_check.clear();
 }
 
 bool pad_decided(uint8_t* data)

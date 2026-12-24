@@ -738,6 +738,21 @@ std::string speed_hold_text(const skater::SkaterPhysicsModule* core)
                                  static_cast<double>(at.y), static_cast<double>(at.z));
         }
     }
+    // (round TWIN13) the vert air: its flags (vert air, on the wall, left the vert), the record (takeoff, wall normal,
+    // the feeler's step) and, with [debug] collision_events=1, what the wall feeler found this frame (vw=)
+    if (const objects::RiderPoseState* flags = core->state(); flags != nullptr) {
+        const maths::Vec4& to = core->vert_takeoff();
+        const maths::Vec4& wn = core->vert_wall_normal();
+        text += text::format(" vert=%u%u%u to=%.4f,%.4f,%.4f wn=%.5f,%.5f,%.5f step=%.4g",
+                             static_cast<unsigned>(flags->is_on(objects::PoseFlag::kVertAir)),
+                             static_cast<unsigned>(flags->is_on(objects::PoseFlag::kVertWall)),
+                             static_cast<unsigned>(flags->is_on(objects::PoseFlag::kLeftVert)), static_cast<double>(to.x),
+                             static_cast<double>(to.y), static_cast<double>(to.z), static_cast<double>(wn.x),
+                             static_cast<double>(wn.y), static_cast<double>(wn.z), static_cast<double>(core->vert_step()));
+    }
+    if (const std::string wall = skater::collision_events::take_vert_wall_notes(); !wall.empty()) {
+        text += " vw=" + wall;
+    }
     if (const std::string marks = skater::collision_events::frame_marks_text(); !marks.empty()) {
         text += " ck=" + marks;
     }
@@ -771,7 +786,12 @@ std::string physics_line()
                         core->balance() != nullptr ? core->balance()->trick() : 0U,
                         // (round T1TWININPUT) the trigger tests' rules: "both" (L2 + R2) or "either" (PartyMod's PS2)
                         skater::triggers_either() ? "either" : "both") +
-           speed_hold_text(core);
+           speed_hold_text(core) +
+           // (round TWIN14) the position, up and facing rows as float bits (THUG1's K line: object +0x40 / +0x70 /
+           // +0x80), the drift the %.6g of the F line hides
+           " pb=" + skater::collision_events::bits_text(rider->at_point()) +
+           " ub=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 1)) +
+           " fb=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 2));
 }
 
 // The start gate (GameEntity::set_skater_gate): the skater's tick runs only in a pass that pace() let through as a sim

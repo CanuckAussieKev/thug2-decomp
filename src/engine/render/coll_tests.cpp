@@ -138,6 +138,54 @@ bool renderware_ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& d
     return true;
 }
 
+// NOT ORIGINAL (round TWIN14) - CollisionMaths::kThug1's line-triangle test, as THUG.exe 0x00415C70 works it: THUG2's
+// test (the same bounds, 0.03 and 1.00001 x det - a double there, 0x0062E2F8 -, the same NaN passes), in THUG1's own
+// order of operations: p, e1, e2, the offset and q stored as floats, each dot product summed x, y, then z (det, u and
+// v - THUG2 sums det z, x, y, u z, y, x, v z, x, y) and the distance's dot by THUG.exe 0x00402110, y, x, then z
+// (THUG2: z, y, x), times 1 / det stored as a float. At the 24-bit precision both games' x87 ran at
+// (base/maths/fpu_precision.h) a sum's order decides its last bit: the hit point along a long feeler comes out a float
+// step or so apart.
+constexpr double kThug1BoundSlack = 1.0000099999997474; // 0x0062E2F8 (a double)
+
+bool thug1_ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& direction, const maths::Vec4& v0,
+                             const maths::Vec4& v1, const maths::Vec4& v2, float* hit_distance)
+{
+    using maths::X87;
+    const float e1x = get_difference(v1.x, v0.x);
+    const float e1y = get_difference(v1.y, v0.y);
+    const float e1z = get_difference(v1.z, v0.z);
+    const float e2x = get_difference(v2.x, v0.x);
+    const float e2y = get_difference(v2.y, v0.y);
+    const float e2z = get_difference(v2.z, v0.z);
+    // p = direction x e2 (0x00415CD0-0x00415D0A)
+    const auto px = static_cast<float>((X87(e2z) * direction.y) - (X87(e2y) * direction.z));
+    const auto py = static_cast<float>((X87(e2x) * direction.z) - (X87(e2z) * direction.x));
+    const auto pz = static_cast<float>((X87(e2y) * direction.x) - (X87(e2x) * direction.y));
+    const auto det = static_cast<float>(((X87(px) * e1x) + (X87(py) * e1y)) + (X87(pz) * e1z));
+    if (det < kMinDeterminant) { // (NaN passes)
+        return false;
+    }
+    const auto bound = static_cast<float>(X87(det) * kThug1BoundSlack);
+    const float sx = get_difference(start.x, v0.x);
+    const float sy = get_difference(start.y, v0.y);
+    const float sz = get_difference(start.z, v0.z);
+    const auto u = static_cast<float>(((X87(px) * sx) + (X87(py) * sy)) + (X87(pz) * sz));
+    if (u < 0.0F || bound < u) {
+        return false;
+    }
+    // q = offset x e1 (0x004038A0)
+    const maths::Vec4 q = maths::cross_vec({.x = sx, .y = sy, .z = sz, .w = 0.0F}, {.x = e1x, .y = e1y, .z = e1z, .w = 0.0F});
+    const auto v = static_cast<float>(((X87(direction.x) * q.x) + (X87(direction.y) * q.y)) + (X87(q.z) * direction.z));
+    if (v < 0.0F || X87(bound) < (X87(v) + u)) {
+        return false;
+    }
+    const auto along_dot = static_cast<float>(((X87(e2y) * q.y) + (X87(e2x) * q.x)) + (X87(e2z) * q.z));
+    const auto inverse = static_cast<float>(1.0 / X87(det));
+    const auto along = static_cast<float>(X87(along_dot) * inverse);
+    *hit_distance = along;
+    return along <= 1.0F && !(along < 0.0F);
+}
+
 } // namespace
 
 // 0x0040B420 (NaN in the determinant or the first barycentric coordinate doesn't rule a hit out by itself)
@@ -146,6 +194,9 @@ bool ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& direction, c
 {
     if (collision_maths() == CollisionMaths::kRenderWare) { // (not original: round PHYS7)
         return renderware_ray_hits_triangle(start, direction, v0, v1, v2, hit_distance);
+    }
+    if (collision_maths() == CollisionMaths::kThug1) { // (not original: round TWIN14)
+        return thug1_ray_hits_triangle(start, direction, v0, v1, v2, hit_distance);
     }
     const maths::Vec4 leg_alpha{.x = get_difference(v1.x, v0.x), .y = get_difference(v1.y, v0.y), .z = get_difference(v1.z, v0.z),
                                 .w = get_difference(v1.w, v0.w)};

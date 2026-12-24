@@ -3,9 +3,29 @@
 #include "base/maths/x87.h"
 #include "base/core/api.h"
 
+#include <cstdint>
+
 namespace maths {
 
 class Mat4;
+
+// NOT ORIGINAL (round TWIN15) - the order the vector library sums its dot products and squared lengths in. THUG2's
+// (kThug2): flatten_onto_plane x, z, y (0x00406080), project_onto x, z, y (0x00406200), change_heading's length
+// z, y, x (0x004061A0), read_turn_angle's lengths z, x, y / z, y, x and its dot z, x, y (0x00406460). THUG.exe's
+// counterparts (kXyz) sum every one x, y, z - 0x00405AD0, 0x00405CA0, 0x00405C10, 0x00405F50 (whose unit vectors are
+// 0x00403820's and whose degrees are the double 57.29577791868205, 0x0062D630). At the 24-bit precision both games ran
+// at, the sums' last bits differ on a sloped normal: the ground's gravity flattened onto the floor (and the velocity
+// aligned to it) a float step apart (the twin's 20261224-170303 from frame 206). A ported THUG1 career sets it
+// (game/rider/career_physics.h kVectorSumsXyz); else THUG2's. set_length (THUG2's 0x0042BBF0, worked here at 53
+// bits) follows THUG.exe's 0x00434480 under kXyz too: the squared length summed x, y, z, its root and the scale each
+// stored as a float. The rest of the library sums alike in both games (len_of / magnitude_squared / make_unit x, y,
+// z; dot_vec; cross_vec).
+enum class VectorSums : uint8_t {
+    kThug2,
+    kXyz,
+};
+void set_vector_sums(VectorSums order);
+[[nodiscard]] VectorSums vector_sums();
 
 // The engine's general-purpose vector: x, y, z plus a w component. Most operations work on all four
 // components; Length, Normalize, dot_vec and cross_vec use only x, y, z.
@@ -103,6 +123,12 @@ maths::X87 get_distance_squared(const Vec4& a, const Vec4& b);
 
 // The angle between a and b in degrees (0 to 180; a zero vector counts as itself).
 maths::X87 read_turn_angle(const Vec4& a, const Vec4& b);
+// NOT ORIGINAL (round TWIN15) - x and z turned by `angle` about the y axis: x' = cos x + sin z, z' = cos z - sin x, as
+// THUG2's inline x87 code (the skater's ground turn 0x00503560, 0x005039F0, the wall bounce 0x005059D0...) and its
+// rotate_about_y 0x00420A90 work it - the sine and cosine left unrounded. Under VectorSums::kXyz as THUG.exe's vector
+// yaw 0x0042F6D0, which all those places call in THUG1: the angle a float argument, its cosine and sine (the C
+// runtime's, 0x005F8670 / 0x005F87A0) each stored as a float.
+void turn_about_y(Vec4& v, maths::X87 angle);
 // The angle in radians (-pi to pi) from a to b seen along `axis`: both projected onto the plane across it,
 // negative when b is clockwise of a.
 maths::X87 get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis);

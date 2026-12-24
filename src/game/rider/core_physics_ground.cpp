@@ -56,6 +56,65 @@ constexpr float kFlat = 0.001F;                  // 0x006461D8
 
 maths::X87 speed_of(const maths::Vec4& v) { return length_unrounded(v); }
 
+// (round TWIN15) A squared length summed x, y, z and stored as a float, as THUG.exe's friction works it.
+float squared_xyz(const maths::Vec4& v)
+{
+    return static_cast<float>(((maths::X87(v.x) * v.x) + (maths::X87(v.y) * v.y)) + (maths::X87(v.z) * v.z));
+}
+
+// NOT ORIGINAL (round TWIN15) - apply_friction as THUG.exe 0x0055D100 works it (career_physics.h kFrictionRateFirst):
+// the squared length stored; nothing below 0.00001; the slowing (the friction x 60.0, x the frame, x the squared length)
+// stored; a copy of the velocity set to that length (Vec4::set_length - THUG.exe 0x00434480 under VectorSums::kXyz);
+// its squared length stored; to rest (w 1) when it is longer than the velocity's, else the velocity less it.
+void apply_friction_rate_first(maths::Vec4& velocity, float frame_length, float friction)
+{
+    const float length_squared = squared_xyz(velocity);
+    if (length_squared < kBarelyMovingSquared) {
+        return;
+    }
+    const auto slowing = static_cast<float>(
+        maths::X87(length_squared) * (maths::X87(frame_length) * (maths::X87(friction) * kFramesPerSecond)));
+    maths::Vec4 change = velocity;
+    change.set_length(slowing);
+    if (squared_xyz(change) > length_squared) {
+        velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 1.0F);
+        return;
+    }
+    velocity.x = static_cast<float>(maths::X87(velocity.x) - change.x);
+    velocity.y = static_cast<float>(maths::X87(velocity.y) - change.y);
+    velocity.z = static_cast<float>(maths::X87(velocity.z) - change.z);
+    velocity.w = static_cast<float>(maths::X87(velocity.w) - change.w);
+}
+
+// NOT ORIGINAL (round TWIN15) - apply_wheel_drag as THUG.exe 0x0055D860 works it (kFrictionRateFirst): the length (its
+// square summed x, y, z) stored; slower than 0.0001 to rest (w 1); the scale (the rolling friction x 60.0, x the frame,
+// over the length) stored; the change (x, y, z, w each times it) stored, its squared length stored; to rest when that
+// is longer than the length squared, else the velocity less the change.
+void apply_wheel_drag_rate_first(maths::Vec4& velocity, float frame_length, float rolling)
+{
+    const auto speed = static_cast<float>(maths::x87fn::sqrt(maths::X87(squared_xyz(velocity))));
+    if (speed < kStill) {
+        velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 1.0F);
+        return;
+    }
+    const auto scale =
+        static_cast<float>((maths::X87(rolling) * kFramesPerSecond * frame_length) / maths::X87(speed));
+    const maths::Vec4 change = {.x = static_cast<float>(maths::X87(scale) * velocity.x),
+                                .y = static_cast<float>(maths::X87(velocity.y) * scale),
+                                .z = static_cast<float>(maths::X87(scale) * velocity.z),
+                                .w = static_cast<float>(maths::X87(scale) * velocity.w)};
+    const maths::X87 change_squared = squared_xyz(change);
+    const maths::X87 speed_squared = maths::X87(speed) * speed;
+    if (change_squared > speed_squared) { // (a NaN takes the change off, as 0x0055D950-0x0055D959's test)
+        velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 1.0F);
+        return;
+    }
+    velocity.x = static_cast<float>(maths::X87(velocity.x) - change.x);
+    velocity.y = static_cast<float>(maths::X87(velocity.y) - change.y);
+    velocity.z = static_cast<float>(maths::X87(velocity.z) - change.z);
+    velocity.w = static_cast<float>(maths::X87(velocity.w) - change.w);
+}
+
 } // namespace
 
 // 0x004FE1F0
@@ -64,6 +123,11 @@ void SkaterPhysicsModule::apply_friction(float friction)
     // (NOT ORIGINAL, round PHYS27: a career whose game worked it in doubles - career_physics.h kFrictionInDoubles)
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionInDoubles)) {
         apply_friction_in_doubles(friction);
+        return;
+    }
+    // (NOT ORIGINAL, round TWIN15: a career whose game multiplied the friction's rate first - kFrictionRateFirst)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionRateFirst)) {
+        apply_friction_rate_first(entity()->vel(), frame_.length, friction);
         return;
     }
     maths::Vec4& velocity = entity()->vel();
@@ -263,6 +327,11 @@ void SkaterPhysicsModule::apply_wheel_drag()
     // (NOT ORIGINAL, round PHYS27: kFrictionInDoubles)
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionInDoubles)) {
         apply_wheel_drag_in_doubles();
+        return;
+    }
+    // (NOT ORIGINAL, round TWIN15: kFrictionRateFirst)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionRateFirst)) {
+        apply_wheel_drag_rate_first(entity()->vel(), frame_.length, friction_.rolling);
         return;
     }
     maths::Vec4& velocity = entity()->vel();
