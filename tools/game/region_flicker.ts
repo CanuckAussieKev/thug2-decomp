@@ -73,6 +73,8 @@ export interface Reduced {
     frame: { mean: number; band: number; swing: number; hz: number; means?: number[] };
     shared: number;
     sizes: SizeStats[];
+    // (the fine noise: a pixel's change from one frame to the next less its 16-pixel block's, mean absolute, in levels)
+    grain?: number;
 }
 
 function runningMean(values: Float32Array, window: number): Float32Array {
@@ -272,6 +274,9 @@ function reduce(
     let bw = 0;
     let bh = 0;
     const base: Float32Array[] = [];
+    let before: Float32Array | undefined;
+    let grainSum = 0;
+    let grainCount = 0;
     for (const file of files) {
         const image = decodePng(fs.readFileSync(file));
         if (width === 0) {
@@ -280,10 +285,18 @@ function reduce(
             bw = Math.floor(width / kBase);
             bh = Math.floor(height / kBase);
         }
-        base.push(lumaBlocks(image.rgb, width, bw, bh));
+        const blocks = lumaBlocks(image.rgb, width, bw, bh);
+        const luma = lumaOf(image.rgb, width * height);
+        if (before) {
+            grainSum += grainOf(before, luma, base[base.length - 1]!, blocks, width, bw, bh);
+            grainCount++;
+        }
+        before = luma;
+        base.push(blocks);
     }
     const { sizes, frame, shared } = reduceBlocks(base, bw, bh, fps);
-    const reduced: Reduced = { series: folder, frames: files.length, width, height, fps, frame, shared, sizes };
+    const grain = grainCount > 0 ? grainSum / grainCount : 0;
+    const reduced: Reduced = { series: folder, frames: files.length, width, height, fps, frame, shared, sizes, grain };
     fs.writeFileSync(out, JSON.stringify(reduced, null, 1));
     if (heatmap) {
         // (the 16-pixel blocks' band-limited swing over the first frame at a third of its light: white at 12 levels)
@@ -359,6 +372,30 @@ function lumaOf(rgb: Uint8Array, count: number): Float32Array {
     for (let i = 0, at = 0; i < count; i++, at += 3)
         out[i] = 0.2126 * rgb[at]! + 0.7152 * rgb[at + 1]! + 0.0722 * rgb[at + 2]!;
     return out;
+}
+
+// The fine noise between two frames: each pixel's change less its block's change, mean absolute (levels) - what is
+// left of the flicker when the regions' own pulse is taken out.
+export function grainOf(
+    a: Float32Array,
+    b: Float32Array,
+    blocksA: Float32Array,
+    blocksB: Float32Array,
+    width: number,
+    bw: number,
+    bh: number,
+): number {
+    let sum = 0;
+    for (let by = 0; by < bh; by++) {
+        for (let bx = 0; bx < bw; bx++) {
+            const shift = blocksB[by * bw + bx]! - blocksA[by * bw + bx]!;
+            for (let y = by * kBase; y < (by + 1) * kBase; y++) {
+                const row = y * width;
+                for (let x = bx * kBase; x < (bx + 1) * kBase; x++) sum += Math.abs(b[row + x]! - a[row + x]! - shift);
+            }
+        }
+    }
+    return sum / (bw * bh * kBase * kBase);
 }
 
 // The summed-area table of a frame's luma ((w + 1) x (h + 1)).
@@ -743,6 +780,7 @@ function main(): number {
         );
         print(kHeader);
         for (const size of kSizes) print(`${line(r, size)}  [${size} px]`);
+        print(`grain ${(r.grain ?? 0).toFixed(3)} levels (a pixel's change a frame less its 16-pixel block's)`);
         return 0;
     }
     if (command === "pan" && positionals.length === 3 && Number(values.turn) !== 0) {

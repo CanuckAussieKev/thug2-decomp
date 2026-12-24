@@ -1,7 +1,7 @@
 // region_flicker.ts: what counts as a pulsing region, and the two measures of the denoiser's input.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { kBase, memoryOf, pulses, reduceBlocks, seriesStat, tailOf } from "./region_flicker.ts";
+import { grainOf, kBase, memoryOf, pulses, reduceBlocks, seriesStat, tailOf } from "./region_flicker.ts";
 
 // A deterministic noise in [-1, 1).
 function noise(seed: number): () => number {
@@ -89,4 +89,20 @@ test("tail: the share of the light in rare bright samples", () => {
     const t = tailOf(rare, pixels);
     assert.ok(Math.abs(t.over100 - 0.5) < 0.01, `over 100 x: ${t.over100}`);
     assert.ok(Math.abs(t.quantiles[0]! - 0.5) < 0.01);
+});
+
+test("grain: a block that brightens as a whole has none, pixels that change apart have theirs", () => {
+    const width = kBase * 2;
+    const a = new Float32Array(width * kBase).fill(100);
+    const whole = new Float32Array(width * kBase).fill(100);
+    const apart = new Float32Array(width * kBase).fill(100);
+    for (let y = 0; y < kBase; y++) {
+        for (let x = 0; x < kBase; x++) {
+            whole[y * width + x] = 130; // (the left block, all of it)
+            apart[y * width + x] = (x + y) % 2 === 0 ? 104 : 96;
+        }
+    }
+    const still = new Float32Array([100, 100]);
+    assert.equal(grainOf(a, whole, still, new Float32Array([130, 100]), width, 2, 1), 0);
+    assert.equal(grainOf(a, apart, still, still, width, 2, 1), 2); // (4 levels in half of the pixels)
 });
