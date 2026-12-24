@@ -295,21 +295,31 @@ bool read_news(util::ByteReader& reader, News* news);
 //   70 level switch + edited copy (56): THUG2's 8 bytes (LevelSwitch), then char[8] kMagic, u32 the copy's key on the
 //     host, u32 its play hash (editor/level_editor_make_rules.h play_hash: the same copy whatever each machine calls
 //     it), char[32] its name (NUL-ended, cut to 31 characters).
+//   33 session brief + edited copy (128, round EDMAKE4): THUG2's 0x50 bytes (SessionBrief - a player joining is told
+//     the level by it, not by a level switch), then the same 48-byte trailer.
 namespace edited {
 constexpr size_t kMagicSize = 8;
 constexpr std::array<char, kMagicSize> kMagic = {{'T', 'H', 'U', 'G', '2', 'E', 'D', 'C'}};
 constexpr size_t kNameSize = 32;
 constexpr size_t kTrailerSize = kMagicSize + 4 + 4 + kNameSize;
-constexpr size_t kLevelSwitchSize = online::kLevelSwitchSize + kTrailerSize; // 56
+constexpr size_t kLevelSwitchSize = online::kLevelSwitchSize + kTrailerSize;   // 56
+constexpr size_t kSessionBriefSize = online::kSessionBriefSize + kTrailerSize; // 128
 struct LevelCopy {
     uint32_t key = 0;
     uint32_t hash = 0;
     std::array<char, kNameSize> name = {}; // (ended inside its field)
 };
+// The trailer alone (after a message's own bytes).
+bool write_copy_trailer(util::ByteWriter& writer, const LevelCopy& copy);
 bool write_level_switch(util::ByteWriter& writer, const LevelSwitch& level, const LevelCopy& copy);
+// The copy the trailer at byte `at` of `body` names: false when there is none there (no magic, too short); the name
+// ended inside its field whatever was sent.
+bool read_copy_at(std::span<const uint8_t> body, size_t at, LevelCopy* copy);
 // The copy a level switch's `body` names: false for THUG2's 8 bytes, THUGPRO's 40 or anything else (no magic, too
-// short); the name ended inside its field whatever was sent.
+// short).
 bool read_level_copy(std::span<const uint8_t> body, LevelCopy* copy);
+// (round EDMAKE4) The copy a session brief's `body` names: false for THUG2's 0x50 bytes.
+bool read_brief_copy(std::span<const uint8_t> body, LevelCopy* copy);
 } // namespace edited
 
 namespace thugpro {

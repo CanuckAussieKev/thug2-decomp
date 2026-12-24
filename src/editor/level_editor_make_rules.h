@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <array>
 #include <functional>
@@ -238,6 +239,7 @@ const char* editor_players_refusal(int players);
 struct TwoPlayerNow {
     bool level_up = false;   // a level and its skater up
     bool split = false;      // the game mode's two players (and a level up)
+    bool loaded = false;     // (round EDMAKE4) a level loaded since the two players were asked for
     bool menu_up = false;    // the front end's menu up, no level
     bool seen_split = false; // the two-player level came up since it was asked for
     bool back_asked = false; // Stop Playing, the play key
@@ -252,6 +254,12 @@ enum class TwoPlayerStep : uint8_t {
 };
 constexpr int kTwoPlayerMostFrames = 60 * 120; // (as the shell's level opening: two minutes)
 TwoPlayerStep two_player_step(const TwoPlayerNow& now);
+// (round EDMAKE4) An automation command's name argument: `words` from `first` on, one space between (the channel's
+// timeout taken off already) - "fe editor newlevel My Lot 900" makes "My Lot".
+std::string words_from(const std::vector<std::string>& words, std::size_t first);
+// (round EDMAKE4) Whether the two-player level is up now: two players in the mode, a level up and loaded since they
+// were asked for - the mode turns two-player before its level loads, the editor's level still up then.
+bool two_players_seen(const TwoPlayerNow& now);
 
 // The skaters Play > Skater offers: master_skater_list's entries the select-skater menu shows - not not_in_frontend, a
 // secret one (is_secret) only once its unlock_flag is set (select_skater_menu_add_hmenu_items).

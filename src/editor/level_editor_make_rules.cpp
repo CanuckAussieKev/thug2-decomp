@@ -673,9 +673,20 @@ PlayOptions confined(const PlayOptions& options)
 
 const char* editor_players_refusal(int players) { return players > 1 ? "Not with two players" : nullptr; }
 
+std::string words_from(const std::vector<std::string>& words, std::size_t first)
+{
+    std::string joined;
+    for (std::size_t word = first; word < words.size(); ++word) {
+        joined += (joined.empty() ? "" : " ") + core::at(words, word);
+    }
+    return joined;
+}
+
+bool two_players_seen(const TwoPlayerNow& now) { return now.split && now.level_up && now.loaded; }
+
 TwoPlayerStep two_player_step(const TwoPlayerNow& now)
 {
-    const bool seen = now.seen_split || (now.split && now.level_up);
+    const bool seen = now.seen_split || two_players_seen(now);
     if (!seen) {
         return now.frames > kTwoPlayerMostFrames ? TwoPlayerStep::kGiveUp : TwoPlayerStep::kWait;
     }

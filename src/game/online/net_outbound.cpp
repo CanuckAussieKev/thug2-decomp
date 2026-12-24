@@ -269,17 +269,29 @@ bool prepare(MessageId id, std::span<const uint8_t> body, const Receiver& to, Pe
     // (round EDMAKE3) The level editor's copy the session loads, to our own players (a LAN session's edited level:
     // they load the same copy or refuse it - net_guards.cpp; THUG2's and THUGPRO's read the first 8 bytes only and
     // never get it).
-    if (host && id == MessageId::kLevelSwitch && peer == Peer::kOurs && body.size() == kLevelSwitchSize) {
+    // (round EDMAKE4) Both messages that tell a client the level carry it: the level switch (the players there when the
+    // level changes) and the session brief (a player joining - SkateNet::on_run_start_msg loads its level).
+    if (host && peer == Peer::kOurs &&
+        ((id == MessageId::kLevelSwitch && body.size() == kLevelSwitchSize) ||
+         (id == MessageId::kSessionBrief && body.size() == kSessionBriefSize))) {
         util::ByteReader reader(body.data(), body.size());
-        LevelSwitch change;
+        uint32_t level = 0;
+        if (id == MessageId::kLevelSwitch) {
+            LevelSwitch change;
+            level = read_level_switch(reader, &change) ? change.level : 0U;
+        } else {
+            SessionBrief brief;
+            level = read_session_brief(reader, &brief) ? brief.level : 0U;
+        }
         ext::SessionCopy session;
-        if (read_level_switch(reader, &change) && ext::session_copy(change.level, &session)) {
+        if (level != 0U && ext::session_copy(level, &session)) {
             edited::LevelCopy copy{.key = session.key, .hash = session.hash};
             std::memcpy(copy.name.data(), session.name.c_str(), std::min(session.name.size(), copy.name.size() - 1));
-            std::array<uint8_t, edited::kLevelSwitchSize> extended{};
-            util::ByteWriter writer(extended.data(), extended.size());
-            if (edited::write_level_switch(writer, change, copy)) {
-                out->bytes.assign(extended.begin(), extended.end());
+            std::array<uint8_t, edited::kTrailerSize> trailer{};
+            util::ByteWriter writer(trailer.data(), trailer.size());
+            if (edited::write_copy_trailer(writer, copy)) {
+                out->bytes.assign(body.begin(), body.end());
+                out->bytes.insert(out->bytes.end(), trailer.begin(), trailer.end());
             }
         }
     }

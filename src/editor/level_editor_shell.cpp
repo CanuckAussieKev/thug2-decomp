@@ -959,15 +959,20 @@ void two_players_frame(modules::FrontEnd* front_end)
     ShellState& state = shell_state();
     const bool level_up = render::current_level() != 0 && game_has_skater();
     const bool split = level_up && layout::current_mode().players > 1;
-    state.seen_split = state.seen_split || split;
     const bool menu_up = render::current_level() == 0 && game_ready(front_end);
-    const make_rules::TwoPlayerStep step = make_rules::two_player_step({.level_up = level_up,
-                                                                        .split = split,
-                                                                        .menu_up = menu_up,
-                                                                        .seen_split = state.seen_split,
-                                                                        .back_asked = state.back_asked,
-                                                                        .quit_sent = state.quit_sent,
-                                                                        .frames = state.phase_frames});
+    // (round EDMAKE4: `loaded` - the mode turns two-player before its level loads: on the editor's level, still up,
+    // Two Players was taken as up before its level had loaded - make_rules::two_players_seen)
+    make_rules::TwoPlayerNow now{.level_up = level_up,
+                                 .split = split,
+                                 .loaded = layout::level_loads() != state.loads_before,
+                                 .menu_up = menu_up,
+                                 .seen_split = state.seen_split,
+                                 .back_asked = state.back_asked,
+                                 .quit_sent = state.quit_sent,
+                                 .frames = state.phase_frames};
+    state.seen_split = state.seen_split || make_rules::two_players_seen(now);
+    now.seen_split = state.seen_split;
+    const make_rules::TwoPlayerStep step = make_rules::two_player_step(now);
     switch (step) {
     case make_rules::TwoPlayerStep::kWait:
         return;
@@ -1529,11 +1534,8 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         state.waiting = Waiting::kImport;
     } else if (verb == "newlevel" && words.size() > 2) {
         // (round EDMAKE3: File > New Level - the name the rest of the line)
-        std::string title;
-        for (std::size_t word = 2; word < words.size() - (timeout_given ? 1 : 0); ++word) {
-            title += (title.empty() ? "" : " ") + core::at(words, word);
-        }
-        import::automation_new_level(title);
+        // (round EDMAKE4: the timeout's number is off `words` already - taking one more word away cut the name's last)
+        import::automation_new_level(make_rules::words_from(words, 2));
         state.waiting = Waiting::kImport;
     } else if (verb == "importrun" && words.size() > 2) {
         import::automation_import(std::vector<std::string>(words.begin() + 2, words.end()));

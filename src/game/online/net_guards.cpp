@@ -230,22 +230,35 @@ constexpr int kDropped = 1; // (as a handler that took the message: the dispatch
 // trailer, wire/gamenet_messages.h online::edited) or none (the level as shipped). Played only when this machine has
 // that copy (its play hash the host's): told to the editor before any handler starts the load. Refused - a copy it
 // hasn't, or another version of it -, the session is left before the level changes (a clear refusal, never a desync).
+// (round EDMAKE4) The session brief too: a player joining is told the level by it (SkateNet::on_run_start_msg), not by
+// a level switch - unchecked, a client joining a host already on an edited copy loaded the level as shipped.
 int check_level_copy(net::InboundMsgCtx* context)
 {
     const std::span<const uint8_t> body(context->body(), context->body_size());
     util::ByteReader reader(body);
-    LevelSwitch change;
-    if (!read_level_switch(reader, &change)) {
-        return kDispatch;
+    const bool brief = context->type_code() == MessageId::kSessionBrief;
+    uint32_t level = 0;
+    if (brief) {
+        SessionBrief message;
+        if (!read_session_brief(reader, &message)) {
+            return kDispatch;
+        }
+        level = message.level;
+    } else {
+        LevelSwitch change;
+        if (!read_level_switch(reader, &change)) {
+            return kDispatch;
+        }
+        level = change.level;
     }
     edited::LevelCopy wire;
     ext::SessionCopy copy;
-    const bool named = edited::read_level_copy(body, &wire);
+    const bool named = brief ? edited::read_brief_copy(body, &wire) : edited::read_level_copy(body, &wire);
     if (named) {
         copy = {.key = wire.key, .hash = wire.hash, .name = wire.name.data()};
     }
     std::string why;
-    if (ext::copy_offered(change.level, named ? &copy : nullptr, &why)) {
+    if (ext::copy_offered(level, named ? &copy : nullptr, &why)) {
         return kDispatch;
     }
     get_log("network guard: the host's level is an edited level this game can't play (%s) - the session left",
@@ -302,7 +315,8 @@ int check_received_message(net::InboundMsgCtx* context)
     }
     switch (verdict.action) {
     case inbound::Action::kPass:
-        if (context->type_code() == MessageId::kLevelSwitch && !to_server) {
+        if ((context->type_code() == MessageId::kLevelSwitch || context->type_code() == MessageId::kSessionBrief) &&
+            !to_server) {
             return check_level_copy(context);
         }
         return kDispatch;

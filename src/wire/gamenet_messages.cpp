@@ -529,9 +529,8 @@ bool write_server_info(util::ByteWriter& writer, const ServerInfo& message)
 
 namespace edited {
 
-bool write_level_switch(util::ByteWriter& writer, const LevelSwitch& level, const LevelCopy& copy)
+bool write_copy_trailer(util::ByteWriter& writer, const LevelCopy& copy)
 {
-    online::write_level_switch(writer, level);
     writer.bytes(kMagic.data(), kMagic.size());
     writer.u32(copy.key);
     writer.u32(copy.hash);
@@ -541,12 +540,28 @@ bool write_level_switch(util::ByteWriter& writer, const LevelSwitch& level, cons
     return writer.ok();
 }
 
+bool write_level_switch(util::ByteWriter& writer, const LevelSwitch& level, const LevelCopy& copy)
+{
+    online::write_level_switch(writer, level);
+    return write_copy_trailer(writer, copy);
+}
+
 bool read_level_copy(std::span<const uint8_t> body, LevelCopy* copy)
 {
-    if (body.size() < kLevelSwitchSize) {
+    return read_copy_at(body, online::kLevelSwitchSize, copy);
+}
+
+bool read_brief_copy(std::span<const uint8_t> body, LevelCopy* copy)
+{
+    return read_copy_at(body, online::kSessionBriefSize, copy);
+}
+
+bool read_copy_at(std::span<const uint8_t> body, size_t at, LevelCopy* copy)
+{
+    if (body.size() < at + kTrailerSize) {
         return false;
     }
-    util::ByteReader reader(body.subspan(online::kLevelSwitchSize));
+    util::ByteReader reader(body.subspan(at));
     std::array<char, kMagicSize> magic = {};
     reader.bytes(magic.data(), magic.size());
     if (magic != kMagic) {

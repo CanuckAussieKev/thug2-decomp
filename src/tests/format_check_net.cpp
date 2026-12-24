@@ -896,7 +896,32 @@ void check_chat_messages()
         online::thugpro::write_change_level(writer, level, "Custom Park\n");
         check(writer.ok() && writer.position() == sizeof(ref) && std::memcmp(bytes.data(), &ref, sizeof(ref)) == 0,
               "THUGPRO change level 70 (TP-R5): as THUGPRO's");
-    }    {
+    }
+    {
+        // (round EDMAKE4) our host's session brief naming the copy: a player joining is told the level by it
+        online::SessionBrief brief;
+        brief.level = kLevelChecksumSample;
+        online::edited::LevelCopy copy{.key = 0x0000ABCDU, .hash = 0x12345678U};
+        text::copy_into(copy.name, "My Park");
+        std::array<uint8_t, online::edited::kSessionBriefSize> bytes{};
+        util::ByteWriter writer(bytes.data(), sizeof(bytes));
+        const bool written = online::write_session_brief(writer, brief) && writer.position() == online::kSessionBriefSize &&
+                             online::edited::write_copy_trailer(writer, copy) && writer.position() == bytes.size();
+        util::ByteReader reader(bytes.data(), bytes.size());
+        online::SessionBrief plain;
+        const bool thug2_reads = online::read_session_brief(reader, &plain) && plain.level == kLevelChecksumSample;
+        online::edited::LevelCopy back;
+        const bool ours_reads = online::edited::read_brief_copy(bytes, &back) && back.key == copy.key &&
+                                back.hash == copy.hash && std::strcmp(back.name.data(), "My Park") == 0;
+        check(written && thug2_reads && ours_reads,
+              "our session brief with an edited copy (128): THUG2's 0x50 bytes, then the copy - written and read back");
+        online::edited::LevelCopy none;
+        check(!online::edited::read_brief_copy(std::span<const uint8_t>(bytes).first(online::kSessionBriefSize), &none),
+              "THUG2's 0x50-byte session brief names no copy");
+        check(!online::edited::read_level_copy(std::span<const uint8_t>(bytes).first(online::edited::kLevelSwitchSize), &none),
+              "a session brief's own bytes aren't read as a level switch's copy");
+    }
+    {
         // (round EDMAKE3) our host's level switch naming the level editor's copy: THUG2's 8 bytes first, then ours
         online::LevelSwitch level;
         level.level = kLevelChecksumSample;

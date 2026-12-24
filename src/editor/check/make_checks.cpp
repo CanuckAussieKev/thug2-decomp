@@ -518,7 +518,13 @@ void check_two_players()
     expect(mr::two_player_step({.menu_up = true, .frames = 5}) == Step::kWait,
            "not seen yet: a menu on the way is no end of the two players");
     expect(mr::two_player_step({.frames = mr::kTwoPlayerMostFrames + 1}) == Step::kGiveUp, "never came up: given up");
-    expect(mr::two_player_step({.level_up = true, .split = true}) == Step::kWait, "two players up: played");
+    expect(mr::two_player_step({.level_up = true, .split = true, .loaded = true}) == Step::kWait, "two players up: played");
+    // (round EDMAKE4: the mode turns two-player before its level loads - in the game, Two Players was reported up on
+    // the editor's own level, and a Stop then would have sent the quit before the two-player level came)
+    expect(!mr::two_players_seen({.level_up = true, .split = true}), "two players in the mode, its level not loaded yet: not up");
+    expect(mr::two_players_seen({.level_up = true, .split = true, .loaded = true}), "loaded since: up");
+    expect(mr::two_player_step({.level_up = true, .split = true, .back_asked = true}) == Step::kWait,
+           "a Stop before the two-player level has loaded: no quit yet");
     expect(mr::two_player_step({.level_up = true, .seen_split = true, .back_asked = true}) == Step::kSendQuit,
            "Stop Playing: the game's quit asked");
     expect(mr::two_player_step({.level_up = true, .seen_split = true, .back_asked = true, .quit_sent = true}) ==
@@ -528,6 +534,10 @@ void check_two_players()
            "back at the main menu: the editor opens the level again");
     expect(mr::two_player_step({.menu_up = true, .seen_split = true}) == Step::kOpenEditor,
            "the two players' own QUIT: the editor opens again too");
+
+    // (round EDMAKE4: "fe editor newlevel My Lot 900" made a level "My" - the name's last word taken with the timeout)
+    expect(mr::words_from({"editor", "newlevel", "My", "Lot"}, 2) == "My Lot", "a name of two words: both");
+    expect(mr::words_from({"editor", "newlevel"}, 2).empty(), "no name: none");
 
     expect(mr::skater_offered({}), "a pro skater is offered");
     expect(!mr::skater_offered({.not_in_frontend = true}), "a not_in_frontend skater isn't");

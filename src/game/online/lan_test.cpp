@@ -416,7 +416,7 @@ bool chat(const std::string& text, std::string* why)
     return true;
 }
 
-bool change_level(const std::string& level, std::string* why)
+bool change_level(const std::string& level, const std::string& copy, std::string* why)
 {
     auto fail = [&](const std::string& text) {
         if (why != nullptr) {
@@ -434,6 +434,24 @@ bool change_level(const std::string& level, std::string* why)
     }
     script::StructPtr params = script::make_struct();
     params->add_component_of_type(name_hash("level"), script::QbValueKind::kName, name_hash(load.c_str()));
+    if (!copy.empty()) {
+        // (round EDMAKE4: an edited copy - the level select's EDITED LEVELS entry, level_select_change_level with
+        // edited_layout: its first line, LevelEditor_PickLevel, makes the copy the session's level, then the change)
+        if (copy == "edited") {
+            params->put_name_key(checksums::Name{0U}, name_hash("edited_layout")); // (the bare flag)
+        } else {
+            char* end = nullptr;
+            const unsigned long key = std::strtoul(copy.c_str(), &end, 16);
+            if (end == copy.c_str() || *end != '\0' || key == 0UL) {
+                return fail("lan_level <level> [edited | <copy key, hex>]");
+            }
+            params->put_name_key(checksums::Name{name_hash("edited_layout")}, static_cast<uint32_t>(key));
+        }
+        get_log("lan test: asking for the level %s, its edited copy %s", load.c_str(), copy.c_str());
+        script::launch_script(name_hash("level_select_change_level"), params.get(), nullptr, false,
+                              "level_select_change_level");
+        return true;
+    }
     // (the level select's own path, really_change_level: the server changes the level itself - change_level -, a
     // first-come-first-served host asks the server - FCFSRequestChangeLevel, which the server takes only from that
     // player; round LANFIX: the request alone did nothing on the server)

@@ -540,7 +540,7 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
         } else if (command.target == "lan_chat") {
             done = online::lan_test::chat(arg(0), &failed);
         } else {
-            done = online::lan_test::change_level(arg(0), &failed);
+            done = online::lan_test::change_level(arg(0), arg(1), &failed);
         }
         if (done) {
             get_finish(runner, "ok");

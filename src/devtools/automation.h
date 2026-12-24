@@ -126,7 +126,8 @@ class Struct;
 //   join_lan [<address[:port]>]           join the LAN game at that address (default 127.0.0.1:5153; only a loopback,
 //                                         private or link-local one - anything else is refused)
 //   lan_chat <text>                       a chat line to the other players (in a LAN game only)
-//   lan_level <level>                     the level change the host options ask for (in a LAN game only)
+//   lan_level <level> [edited | <key>]    the level change the host options ask for (in a LAN game only); edited / a
+//                                         copy key in hex: the level editor's copy, as the level select picks it
 //   waitfor lan [seconds]                 until the LAN game is up (the host serving / the client joined, the skater there)
 //   waitfor lanplayers <n> [seconds]      until the LAN game has at least n players
 //   (the LAN commands are the only ones that run in a network game besides wait / waitfor / echo / quit - and only in
