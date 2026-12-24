@@ -3096,12 +3096,31 @@ bool cfunc_set_score_goal(script::Struct* params, script::Context /*context*/)
 {
     static const uint32_t kScore = name_hash("score");
     static const uint32_t kGoalScript = name_hash("GoalScript");
+    static const uint32_t kGoal = name_hash("goal");
     ScoreGoal goal;
     params->fetch_int_value(kScore, &goal.score, 0);
     params->read_hash_value(kGoalScript, &goal.script, 0);
     goal.goal = named_goal(params);
     GoalLayer& layer = goal_layer();
-    if (state().career == 0U || goal.goal == 0U) {
+    if (state().career == 0U) {
+        // (round T3INTRO2) Outside a career - a THPS3 level's free skate, its StartRunScript (the THPS3 converter's
+        // freeSkateCareerStateRewrites): THPS3's slot of the goal number (`goal=`) written, as its SetScoreGoal does in
+        // every mode. Its score test (0x0049A420) returns at once outside the career mode, so it is never tested
+        // (tick_score_goals: no career) - THPS3's state, nothing shown.
+        int number = 0;
+        params->fetch_int_value(kGoal, &number, 0);
+        goal.goal = static_cast<uint32_t>(number);
+        auto slot = std::find_if(layer.score_goals.begin(), layer.score_goals.end(),
+                                 [&](const ScoreGoal& g) { return g.goal == goal.goal; });
+        if (slot != layer.score_goals.end()) {
+            *slot = goal;
+        } else if (static_cast<int>(layer.score_goals.size()) < kScoreGoalSlots) {
+            layer.score_goals.push_back(goal);
+        }
+        get_log("score goal: goal %d at %d set (free skate - THPS3 tests it only in its career)", number, goal.score);
+        return true;
+    }
+    if (goal.goal == 0U) {
         return false;
     }
     auto same = std::find_if(layer.score_goals.begin(), layer.score_goals.end(),
@@ -4863,6 +4882,7 @@ void register_script_functions()
         {.name = "PortedCareer_AllSkatersUnlocked", .function = &career_cas_file::cfunc_all_skaters_unlocked},
         {.name = "PortedCareer_TryCheatString", .function = &career_cheats::cfunc_try_cheat_string}, // (round T3CHEATS)
         {.name = "PortedCareer_CareerStartLevel", .function = &career_cheats::cfunc_career_start_level},
+        {.name = "PortedCareer_CareerLevelIs", .function = &career_cheats::cfunc_career_level_is}, // (round T3INTRO2)
         {.name = "PortedCareer_SetGoalBit", .function = &career_cheats::cfunc_set_goal_bit},
         {.name = "PortedCareer_SetLevelFlagBit", .function = &career_cheats::cfunc_set_level_flag_bit},
         {.name = "PortedCareer_GetLevelFlagBit", .function = &career_cheats::cfunc_get_level_flag_bit},

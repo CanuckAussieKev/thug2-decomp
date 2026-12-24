@@ -23,6 +23,7 @@
 #include "engine/net/net_conn.h"
 #include "engine/net/net_lists.h"
 #include "game/skate/career.h"
+#include "game/skate/career_cheats.h"
 #include "base/core/dbg.h"
 #include "engine/memory/manager.h"
 #include "base/core/stubs.h"
@@ -651,6 +652,9 @@ bool cfunc_set_level_structure_name(script::Struct* params, script::Context /*co
         game = "";
     }
     render::set_particle_texture_game(game);
+    // NOT ORIGINAL (round T3INTRO2) - a THPS3 level's load script's CareerStartLevel, which the structure carries
+    // (source_career_level): THPS3's career module's level, which its CareerLevelIs reads (career_cheats.h).
+    career_cheats::level_structure_named(structure);
     return true;
 }
 

@@ -4,14 +4,18 @@
 #include <cstdint>
 
 #include "base/core/checksums.h"
+#include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
 #include "engine/script/context.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
+#include "engine/objects/entity.h"
+#include "engine/objects/movie_manager.h"
 #include "game/front_end/front_end.h"
 #include "game/rider/rider.h"
+#include "game/rider/skater_camera_component.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/skate_module.h"
 #include "platform/run_log.h"
@@ -44,6 +48,29 @@ void drop_script()
         script::host().destroy(s.script);
         s.script = nullptr;
         s.script_name = 0;
+    }
+}
+
+// THPS3's skater camera updated once after the intro script's first step (SpawnLevelScript: skater +0x883C ->
+// 0x004B8840(0), one ordinary frame of it), so a camera the step started is in place in this frame. THPS3's skater camera
+// is THUG2's two: its chase camera (the camera object's SkaterCamera component, RiderChaseView - one frame of it) and,
+// for its camera animations (its mode 0xE, PlaySkaterCamAnim 0x0041CBC0 -> 0x004BA6D0), the skate module's camera movies
+// (THUG2's PlaySkaterCamAnim) - ticked and their camera chosen as the skate module's frame does (tick_movie_camera).
+// THUG2's frame had already run both before the scripts (its task order: the skate module's logic 0, the objects -900,
+// the front end's scripts -2000 - the highest first), so without this a camera the step started showed a frame late.
+void update_skater_camera(modules::Skate* skate)
+{
+    constexpr uint32_t kSkaterCameraModule = 0x5E43A604; // SkaterCamera (the camera object's component)
+    objects::Rider* skater = skate->get_home_rider();
+    objects::Entity* camera = skater != nullptr ? skater->get_skater_camera() : nullptr;
+    auto* view = camera != nullptr ? core::down_cast<objects::RiderChaseView>(
+                                         core::down_cast<objects::GameEntity>(camera)->fetch_module(kSkaterCameraModule))
+                                   : nullptr;
+    if (view != nullptr && (view->flag_bits() & objects::kComponentFlagSuspended) == 0U) {
+        view->tick_frame();
+    }
+    if (!objects::simulation_halted() && objects::view_mode() == 0) {
+        skate->tick_movie_camera();
     }
 }
 
@@ -100,8 +127,7 @@ bool cfunc_spawn_level_script(script::Struct* params, script::Context /*context*
     get_log("intro script:  %s)", script::find_checksum_name_or_unknown(target));
     script::host().bind_script(intro, name, nullptr, skate->get_home_rider());
     script::host().tick_frame(intro);
-    // (THPS3 then updates the skater's camera once, 0x004B8840(0), so a camera the script started is in place at once;
-    // THUG2's skater camera takes its update in the same frame's object walk)
+    update_skater_camera(skate);
     get_log("intro script: %s launched", script::find_checksum_name_or_unknown(name));
     return true;
 }

@@ -19,13 +19,17 @@ class Context;
 //   set      by a level's load when its load script isn't the level loaded before (0x00438BA0, called by
 //            LoadRequestedLevel 0x0043A4C0: a retry, which reloads nothing, and the same level chosen again don't set
 //            it), and by ReinsertSkaters (0x00422880 - THPS3's network level change; THUG2's loads the level: the load's
-//            rule). Here: Skate::enter_stage's level (THUG2's level is its load script) - level_loading.
+//            rule). Here: Skate::enter_stage's level (THUG2's level is its load script) - level_loading. (THPS3 sets 0
+//            for its custom park, the park editor's level, whatever came before. Not mapped, as it can't arise: the
+//            layer that asks - THPS3's game flow - is placed only for a converted THPS3 level, and THPS3's custom park
+//            is not converted; THUG2's park levels run THUG2's game flow, which never asks.)
 //   cleared  by ShouldRunIntroScript (0x00422AD0), which answers it once: also cleared when the game mode lacks
 //            should_run_intro_camera (0x00433FC0 - THUG2's game modes have the same flag), when the game is paused (the
 //            pause manager's +0x49, set by PauseGame 0x0041E910 -> 0x00449EB0 - THUG2's front end paused, frozen or
 //            live) and while a replay plays back (DAT_00850BC0 & 6 - THUG2 plays no replays: never).
 // The intro script is THPS3's spawned by SpawnLevelScript (0x00422620): the level's <target> script made on the local
-// skater (0x004384D0), given its first Update at once (0x00427940); stepped once per call by IntroScriptFinished
+// skater (0x004384D0), given its first Update at once (0x00427940), then the skater's camera updated once (0x004B8840(0):
+// THUG2's chase camera and camera movies - level_intro_script.cpp update_skater_camera); stepped once per call by IntroScriptFinished
 // (0x00422BA0 -> 0x00437C10: "No intro script" true without one; true when its Update finds it ended - "Finished intro
 // script", deleted -; else false); deleted by the level's cleanup (0x00438880) - level_tidied (Skate::tidy_up).
 namespace ported_career::level_intro {

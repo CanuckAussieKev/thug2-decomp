@@ -985,6 +985,24 @@ void Skate::update_suspend_visibility(objects::Entity* object, void* /*unused*/)
     }
 }
 
+// (0x00567710's camera movies - run_frame_logic, under its test that the game runs and no viewer mode is on)
+void Skate::tick_movie_camera()
+{
+    if (movies_->total_of() != 0) {
+        if (movies_->obtain_active_lens()) {
+            render::choose_camera(0, static_cast<gfx::ViewCam*>(movies_->obtain_active_lens()));
+        }
+        if (movie_camera_) {
+            script::launch_script(kHideLoadingScreen, nullptr, nullptr, false, nullptr);
+        }
+        movies_->tick_frame();
+        movie_camera_ = true;
+    } else if (movie_camera_) {
+        script::launch_script(kRestoreSkaterCamera, nullptr, nullptr, false, nullptr);
+        movie_camera_ = false;
+    }
+}
+
 // 0x00567710
 void Skate::run_frame_logic()
 {
@@ -992,19 +1010,7 @@ void Skate::run_frame_logic()
     objects::next_suspend_frame();
     if (!objects::simulation_halted() && (objects::view_mode() == 0)) {
         stubs::do_nothing();
-        if (movies_->total_of() != 0) {
-            if (movies_->obtain_active_lens()) {
-                render::choose_camera(0, static_cast<gfx::ViewCam*>(movies_->obtain_active_lens()));
-            }
-            if (movie_camera_) {
-                script::launch_script(kHideLoadingScreen, nullptr, nullptr, false, nullptr);
-            }
-            movies_->tick_frame();
-            movie_camera_ = true;
-        } else if (movie_camera_) {
-            script::launch_script(kRestoreSkaterCamera, nullptr, nullptr, false, nullptr);
-            movie_camera_ = false;
-        }
+        tick_movie_camera();
         if (object_movies_->total_of() != 0) {
             object_movies_->tick_frame();
         }

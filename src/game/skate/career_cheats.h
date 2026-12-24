@@ -57,6 +57,18 @@ struct CodeNumbers {
 // THUG2's number of one of the career's cheat names (its global's value). False: not one of them, or no such career.
 [[nodiscard]] bool career_decides_flag(int flag, bool* on);
 
+// (round T3INTRO2) THPS3's career module's level (+0x138): one state, set by CareerStartLevel (0x004205E0 - every load
+// script runs it, levels.qb Load_<x> `CareerStartLevel level=LevelNum_<x>`, in every mode; the cheat scripts too) and read
+// by CareerLevelIs (0x00420720) and the career writes above (SetGoal / SetFlag / GetFlag of "that level"):
+//   level_structure_named - a level structure named as its level loads (SetLevelStructureName, which load_level runs):
+//     its source_career_level, which the content pipeline writes for a THPS3 level (core level_port/ported_levels.ts:
+//     its load script's CareerStartLevel), is THPS3's CareerStartLevel of the load. A structure without one (THUG2's
+//     levels, the other games') leaves it, as a THPS3 load script without the statement did.
+//   PortedCareer_CareerLevelIs <n> - THPS3's CareerLevelIs: whether that level is n. The THPS3 converter's free-skate
+//     scripts and the THPS3 source layer call it for THPS3's CareerLevelIs (THUG2's answers by its story mode).
+void level_structure_named(script::Struct* structure);
+bool cfunc_career_level_is(script::Struct* params, script::Context context);
+
 bool cfunc_try_cheat_string(script::Struct* params, script::Context context);
 bool cfunc_career_start_level(script::Struct* params, script::Context context);
 bool cfunc_set_goal_bit(script::Struct* params, script::Context context);
