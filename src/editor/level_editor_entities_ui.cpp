@@ -11,6 +11,7 @@
 #include <array>
 
 #include "editor/level_editor_ui.h"
+#include "editor/level_editor_rules.h"
 #include "editor/level_editor_counted.h"
 #include "base/core/checksums.h"
 #include "editor/level_editor_entities.h"
@@ -92,7 +93,7 @@ void model_section(uint32_t id, script::Struct* structure, std::vector<ui::Reque
     if (ImGui::BeginCombo("##modelswap", short_name(now))) {
         for (size_t i = 0; i < models.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
-            const bool same = _stricmp(core::at(models, i).c_str(), now.c_str()) == 0;
+            const bool same = rules::same_name(core::at(models, i), now);
             if (ImGui::Selectable(short_name(core::at(models, i)), same) && !same) {
                 const std::string& chosen = core::at(models, i);
                 get_queue([id, now] { detail::watch_model(id, now); });

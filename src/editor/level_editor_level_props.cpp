@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's level properties (ours). See level_editor_level_props.h.
 
 #include "editor/level_editor_level_props.h"
+#include "editor/level_editor_rules.h"
 
 #include <algorithm>
 #include <cctype>
@@ -74,7 +75,7 @@ const char* tod_name(int tod) { return tod >= 0 && tod < kStates ? core::at(kTim
 bool tod_from_name(const std::string& name, int* tod)
 {
     for (int i = 0; i < kStates; ++i) {
-        if (_stricmp(name.c_str(), core::at(kTimeOfDayLabels, i)) == 0) {
+        if (rules::same_name(name, core::at(kTimeOfDayLabels, i))) {
             *tod = i;
             return true;
         }
@@ -88,7 +89,7 @@ bool get_same(const Props& a, const Props& b)
            a.has_ambient_ == b.has_ambient_ &&
            (!a.has_ambient_ || std::memcmp(a.ambient.data(), b.ambient.data(), sizeof(a.ambient)) == 0) && a.has_fog_ == b.has_fog_ &&
            (!a.has_fog_ || std::memcmp(a.fog.data(), b.fog.data(), sizeof(a.fog)) == 0) &&
-           _stricmp(a.sky.c_str(), b.sky.c_str()) == 0 && a.fall_depth == b.fall_depth && a.has_sun_ == b.has_sun_ &&
+           rules::same_name(a.sky, b.sky) && a.fall_depth == b.fall_depth && a.has_sun_ == b.has_sun_ &&
            (!a.has_sun_ || a.sun == b.sun);
 }
 
@@ -554,14 +555,14 @@ const std::vector<std::string>& skies()
         }
         bool there = false;
         for (const std::string& known_sky : level_editor_level_props_state().skies_) {
-            there = there || _stricmp(known_sky.c_str(), sky) == 0;
+            there = there || rules::same_name(known_sky, sky);
         }
         if (!there) {
             level_editor_level_props_state().skies_.emplace_back(sky);
         }
     }
     std::ranges::sort(level_editor_level_props_state().skies_,
-                      [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+                      [](const std::string& a, const std::string& b) { return rules::compare_names(a, b) < 0; });
     return level_editor_level_props_state().skies_;
 }
 

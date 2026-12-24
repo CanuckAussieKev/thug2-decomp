@@ -11,7 +11,6 @@
 #include "editor/level_editor_content.h"
 #include "editor/level_editor_counted.h"
 
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -44,6 +43,8 @@
 #include "editor/level_editor_internal.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_prefabs.h"
+#include "editor/level_editor_rules.h"
+#include "editor/level_editor_layout.h"
 #include "editor/level_editor_props.h"
 #include "editor/level_editor_scenery.h"
 #include "editor/level_editor_ui.h"
@@ -75,7 +76,6 @@ constexpr float kTileMax = 192.0F;
 constexpr float kTileDefault = 96.0F;
 constexpr float kTreeWidth = 210.0F;
 constexpr size_t kSearchSize = 128;
-constexpr size_t kIniValueSize = 4096;
 constexpr float kBadgeAlpha = 0.85F;
 constexpr float kSelectedAlpha = 0.35F;
 constexpr float kHoverAlpha = 0.15F;
@@ -105,10 +105,12 @@ struct Job {
     std::string piece; // (extract: the piece's key - piece_key)
 };
 
-// A drop waiting for its pack to be cut out.
+// A drop waiting for its pack to be cut out: the piece, where it goes, and its ticket (the piece's key and the level
+// it was dropped into - level_editor_rules.h's drop_fate).
 struct Drop {
     Piece piece;
     V3 at{};
+    rules::DropTicket ticket;
 };
 
 struct Thumb {
@@ -141,7 +143,7 @@ struct ContentState {
     Piece drag;
     std::string preview_tried; // (the pack the drag's preview tried to load / asked to have cut out: not asked again)
     std::string cut_asked;
-    std::optional<Drop> waiting;
+    std::vector<Drop> waiting; // (each placed when its own piece is cut out, in the level it was dropped into)
     std::optional<Drop> place_asked; // (Place at Cursor: the editor's cursor point, in its Update)
     int type = 0;         // 0 all, 1 scenery, 2 with rails
     int level_filter = 0; // 0 all, else levels[n - 1]
@@ -192,19 +194,10 @@ std::string lowered(std::string text)
 
 // --- the ini ---
 
-std::string ini_path() { return game_folder_path("thug2-decomp.ini"); }
+// (any length: a long favourites list was cut at 4096 characters, and saved cut)
+std::string ini_get(const char* key) { return config_long_text(kIniSection, key); }
 
-std::string ini_get(const char* key)
-{
-    std::array<char, kIniValueSize> value{};
-    GetPrivateProfileStringA(kIniSection, key, "", value.data(), static_cast<DWORD>(value.size()), ini_path().c_str());
-    return value.data();
-}
-
-void ini_set(const char* key, const std::string& value)
-{
-    WritePrivateProfileStringA(kIniSection, key, value.c_str(), ini_path().c_str());
-}
+void ini_set(const char* key, const std::string& value) { config_set_text(kIniSection, key, value.c_str()); }
 
 std::vector<std::string> split(const std::string& text, char by)
 {
@@ -444,6 +437,31 @@ void line_out(const std::string& line)
     }
 }
 
+// A cut-out ended (`worked` or not): the drops waiting for that piece placed in the level they were dropped into, or
+// let go (said) - any other drop waits on; a drop from a level no longer up is let go.
+void settle_drops(const std::string& piece, bool worked)
+{
+    ContentState& content = state();
+    std::vector<Drop> waiting;
+    waiting.swap(content.waiting);
+    for (const Drop& drop : waiting) {
+        switch (rules::drop_fate(drop.ticket, piece, worked, layout::level_loads())) {
+        case rules::DropFate::kPlace:
+            place_now(drop.piece, drop.at);
+            break;
+        case rules::DropFate::kLost:
+            show_message("Couldn't cut out " + drop.piece.name);
+            break;
+        case rules::DropFate::kStale:
+            get_log("level editor: content browser: %s not placed - another level is up", drop.ticket.piece.c_str());
+            break;
+        case rules::DropFate::kWait:
+            content.waiting.push_back(drop);
+            break;
+        }
+    }
+}
+
 void run_finished(int exit_code)
 {
     ContentState& content = state();
@@ -453,7 +471,7 @@ void run_finished(int exit_code)
         content.status = "The content tools stopped (" + job.kind + ", exit " + std::to_string(exit_code) + ")";
         get_log("level editor: content browser: %s", content.status.c_str());
         if (job.kind == "extract") {
-            content.waiting.reset();
+            settle_drops(job.piece, false);
         }
         return;
     }
@@ -464,11 +482,7 @@ void run_finished(int exit_code)
         content.missing.clear(); // (asked again)
     } else if (job.kind == "extract") {
         list_packs();
-        if (content.waiting) {
-            const Drop drop = *content.waiting;
-            content.waiting.reset();
-            place_now(drop.piece, drop.at);
-        }
+        settle_drops(job.piece, true);
     }
 }
 
@@ -509,7 +523,8 @@ void ask_place(const Piece& piece, V3 at)
         show_message("The content tools aren't installed (editor-tools)");
         return;
     }
-    content.waiting = Drop{.piece = piece, .at = at};
+    content.waiting.push_back(
+        Drop{.piece = piece, .at = at, .ticket = {.piece = piece_key(piece), .level_loads_ = layout::level_loads()}});
     if (!cut_pending(piece)) { // (a drag's preview may have asked for it already)
         queue("extract", {"--level", piece.level, "--piece", piece.name}, piece.name, piece_key(piece));
     }

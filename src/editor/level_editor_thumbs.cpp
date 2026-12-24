@@ -2,9 +2,9 @@
 // Direct3D here: the atlas is the UI backend's, the drawing the preview's (the game's renderer).
 
 #include "editor/level_editor_thumbs.h"
+#include "editor/level_editor_rules.h"
 
 #include <cstddef>
-#include <windows.h>
 
 #include <algorithm>
 #include <cctype>
@@ -39,7 +39,6 @@ namespace {
 
 constexpr std::size_t kEntryNameSize = 16; // "<s|o>:<8 hex digits>"
 constexpr std::size_t kEntryNameLength = 10; // that text's length
-constexpr std::size_t kIniValueSize = 4096; // one ini value read back
 constexpr int kRetryDelayFrames = 300; // frames before a thumbnail that failed is tried again
 constexpr int kStarPoints = 10; // the favourite star's outline: five tips and five notches
 constexpr int kStarArms = 5; // its tips
@@ -268,18 +267,12 @@ std::unordered_map<uint64_t, uint64_t>& failed_state()
     return value;
 }
 
-std::string get_ini() { return game_folder_path("thug2-decomp.ini"); }
-
-std::string read_string(const char* section, const std::string& key)
-{
-    std::array<char, kIniValueSize> value = {};
-    GetPrivateProfileStringA(section, key.c_str(), "", value.data(), sizeof(value), get_ini().c_str());
-    return value.data();
-}
+// (any length: the recent and favourite lists were cut at 4096 characters)
+std::string read_string(const char* section, const std::string& key) { return config_long_text(section, key.c_str()); }
 
 void write_string(const char* section, const std::string& key, const std::string& value)
 {
-    WritePrivateProfileStringA(section, key.c_str(), value.c_str(), get_ini().c_str());
+    config_set_text(section, key.c_str(), value.c_str());
 }
 
 void load_lists(const std::string& level)
@@ -326,11 +319,16 @@ void tick_cycle(const ui::ShapeMesh& model)
             break;
         }
         const int cell = cells_state().get_find(key);
-        if (cell < 0 || (core::at(cells_state().drawn(), cell) != 0U)) {
+        if (cell < 0) {
             continue;
         }
-        auto failed = failed_state().find(key);
-        if (failed != failed_state().end() && level_editor_thumbs_state().frame_ - failed->second < kRetryDelayFrames) {
+        // (a cell that failed to draw is tried again after a while; one drawn isn't drawn again)
+        rules::ThumbCell state;
+        state.drawn = core::at(cells_state().drawn(), cell) != 0U;
+        const auto failed = failed_state().find(key);
+        state.failed = failed != failed_state().end();
+        state.failed_at_ = state.failed ? failed->second : 0;
+        if (!rules::thumb_due(state, level_editor_thumbs_state().frame_, static_cast<uint64_t>(kRetryDelayFrames))) {
             continue;
         }
         int x = 0;
@@ -344,9 +342,12 @@ void tick_cycle(const ui::ShapeMesh& model)
         const bool drew =
             preview::draw_view(tab == 0 ? preview::Kind::kSector : preview::Kind::kObject, id, preview::Orbit{});
         ui_backend::end_atlas_cell();
-        core::at(cells_state().drawn(), cell) = 1;
-        if (!drew) {
-            failed_state()[key] = level_editor_thumbs_state().frame_;
+        rules::note_thumb(&state, drew, level_editor_thumbs_state().frame_);
+        core::at(cells_state().drawn(), cell) = state.drawn ? 1 : 0;
+        if (state.failed) {
+            failed_state()[key] = state.failed_at_;
+        } else {
+            failed_state().erase(key);
         }
         ++drawn_now;
     }

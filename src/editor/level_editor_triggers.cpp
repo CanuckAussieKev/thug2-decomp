@@ -835,9 +835,9 @@ void make_editable(uint32_t sector)
 void select_partner(const std::string& name)
 {
     const int index = spec_index(name);
-    const int other = partner(editor_trigger_set().specs_, index);
+    const int other = live_partner(editor_trigger_set().added_, index);
     if (other >= 0) {
-        trigger_edit().select_ = nodes::get_find(hash_of_name(core::at(editor_trigger_set().specs_, other).name));
+        trigger_edit().select_ = nodes::get_find(hash_of_name(core::at(editor_trigger_set().added_, other).spec.name));
     }
 }
 

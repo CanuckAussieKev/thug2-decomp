@@ -15,6 +15,7 @@
 #include <span>
 #include <utility>
 #include <array>
+#include <set>
 #include <vector>
 
 #include "editor/level_editor.h"
@@ -495,8 +496,15 @@ bool belongs_here(const FaceCopy& face, render::Geom* geom, V3 min, V3 max, cons
 }
 
 // The faces that belong to piece `checksum` (see the header) and, when `taken` is given, where they came from.
+std::set<uint32_t>& cut_pieces()
+{
+    static std::set<uint32_t> pieces;
+    return pieces;
+}
+
 std::vector<FaceCopy> gather(uint32_t checksum, std::vector<Taken>* taken)
 {
+    cut_pieces().erase(checksum);
     std::vector<FaceCopy> faces;
     render::WorldCell* sector = scenery::sector_of(checksum);
     render::Geom* geom = sector ? geom_of(sector) : nullptr;
@@ -552,8 +560,7 @@ std::vector<FaceCopy> gather(uint32_t checksum, std::vector<Taken>* taken)
         }
         const V3 named_min = min - V3{.x = 100.0F, .y = 100.0F, .z = 100.0F};
         const V3 named_max = max + V3{.x = 100.0F, .y = 100.0F, .z = 100.0F};
-        for (int face_index = 0;
-             std::cmp_less(face_index, geometry->tri_count()) && faces.size() < static_cast<size_t>(kMostFaces);
+        for (int face_index = 0; std::cmp_less(face_index, geometry->tri_count()) && !cut_pieces().contains(checksum);
              ++face_index) {
             const FaceCopy face = read_face(geometry, face_index);
             if (!takeable(face.flags)) {
@@ -567,6 +574,14 @@ std::vector<FaceCopy> gather(uint32_t checksum, std::vector<Taken>* taken)
                 if (!belongs_here(face, geom, min, max, context.others)) {
                     continue;
                 }
+            }
+            if (faces.size() >= static_cast<size_t>(kMostFaces)) {
+                // (one more that would go with it: the piece has more than the companion can hold)
+                if (cut_pieces().insert(checksum).second) {
+                    get_log("level editor: shared collision of %08X: more than %d faces - the rest stays where it was",
+                            checksum, kMostFaces);
+                }
+                break;
             }
             faces.push_back(face);
             if (taken) {
@@ -854,6 +869,8 @@ bool origin_of(checksums::Name piece_name, int index, render::TriMeshSource** ge
     *face = core::at(entry->taken, index).face;
     return true;
 }
+
+bool cut_short(uint32_t piece) { return cut_pieces().contains(piece); }
 
 const Companion* companion_of(uint32_t piece)
 {

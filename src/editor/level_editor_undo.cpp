@@ -29,7 +29,7 @@
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_picking.h"
 #include "editor/level_editor_prefs.h"
-#include "editor/level_editor_rules.h"
+#include "editor/level_editor_work_rules.h"
 #include "editor/level_editor_transform.h"
 #include "editor/level_editor_scale.h"
 #include "editor/level_editor_scenery.h"
@@ -166,7 +166,7 @@ void push_undo(UndoStep step, const char* label)
     step.serial = ++undo_steps().undo_serial_;
     step.history_id = ++undo_steps().history_serial_;
     undo_steps().undo_.push_back(std::move(step));
-    // (the history's depth: [editor] undo_depth - level_editor_rules.h; a step dropped at or before the saved point
+    // (the history's depth: [editor] undo_depth - level_editor_work_rules.h; a step dropped at or before the saved point
     // loses it: undone back to the bottom, the level still has the dropped steps' changes - not "saved")
     const auto depth = static_cast<size_t>(rules::undo_depth(prefs::get_pull().undo_depth_));
     while (undo_steps().undo_.size() > depth) {

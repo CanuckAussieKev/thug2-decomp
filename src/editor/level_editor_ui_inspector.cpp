@@ -397,14 +397,14 @@ void lock_list(const ShapeMesh& model)
     ImGui::Spacing();
     ImGui::Separator();
     std::array<char, kLockTitleSize> title{};
-    text::format_to(title, "Locked (%d)###locks", static_cast<int>(model.locks.size()));
+    text::format_to(title, "Unselectable (%d)###locks", static_cast<int>(model.locks.size()));
     if (!ImGui::CollapsingHeader(title.data(), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     for (size_t i = 0; i < model.locks.size(); ++i) {
         const ShapeMesh::LockView& lock = core::at(model.locks, i);
         ImGui::PushID(static_cast<int>(i));
-        if (ImGui::SmallButton("Unlock")) {
+        if (ImGui::SmallButton("Selectable")) {
             get_ask(Request::Kind::kUnlock, static_cast<int>(lock.kind), lock.id);
         }
         ImGui::SameLine();
@@ -642,11 +642,11 @@ void selection_buttons(const ShapeMesh& model)
     }
     if (model.selection_lockable_) {
         ImGui::SameLine();
-        if (ImGui::Button(model.selection_locked_ ? "Unlock" : "Lock")) {
+        if (ImGui::Button(model.selection_locked_ ? "Selectable" : "Unselectable")) {
             get_ask(Request::Kind::kToggleLock);
         }
         if (ImGui::IsItemHovered()) {
-            gui::tooltip("Prevent selection in the view  (L)");
+            gui::tooltip("Clicks in the view pass through it  (L)");
         }
     }
 }

@@ -1,5 +1,5 @@
-// NOT ORIGINAL - thug2_editor_checks.exe: the level editor's rules that need no game (editor/level_editor_rules.h),
-// offline:
+// NOT ORIGINAL - part of thug2_editor_check.exe (src/editor/check): the level editor's rules that keep the user's work
+// (editor/level_editor_work_rules.h), offline:
 //   - the undo history: its depth from [editor] undo_depth (default and limits); the saved point lost when a step at
 //     or before it is dropped off the bottom - a history of more steps than its depth, saved with an empty history,
 //     undone back to the bottom, is not "saved" (the saved point was the empty history, whose steps' changes are still
@@ -7,8 +7,7 @@
 //   - Undo History's names for a drag: Move, Rotate, Scale by the tool;
 //   - the view's hidden state for the next session: written and read back, a later version's lines skipped, not a
 //     view file refused.
-//   thug2_editor_checks
-// Exit code: 0 when every check passed, 1 when one failed.
+// Run from editor_check.cpp's main (work_checks()).
 
 #include <cstdint>
 #include <cstdio>
@@ -16,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "editor/level_editor_rules.h"
+#include "editor/level_editor_work_rules.h"
 
 namespace {
 
@@ -170,11 +169,12 @@ void check_view()
 
 } // namespace
 
-int main()
+// Every check above; the number that failed.
+int work_checks()
 {
     check_history();
     check_labels();
     check_view();
-    std::printf("%d checks, %d failed\n", g_checked, g_failed);
-    return g_failed == 0 ? 0 : 1;
+    std::printf("work rules: %d checks, %d failed\n", g_checked, g_failed);
+    return g_failed;
 }

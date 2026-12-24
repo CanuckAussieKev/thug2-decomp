@@ -34,6 +34,8 @@
 #include "base/core/checksums.h"
 #include "editor/level_editor_budget.h"
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_goals.h"
+#include "editor/level_editor_rules.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_modules.h"
@@ -132,6 +134,16 @@ const char* rule_name(Rule rule)
         return "Multiplayer";
     case Rule::kLayoutRecord:
         return "Layout record";
+    case Rule::kGoal:
+        return "Goal won't play";
+    case Rule::kDanglingLink:
+        return "Link to nothing";
+    case Rule::kShortChain:
+        return "Path too short";
+    case Rule::kGapName:
+        return "Gap name twice";
+    case Rule::kHiddenTarget:
+        return "Target hidden";
     }
     return "?";
 }
@@ -582,7 +594,20 @@ void check_placement(std::vector<Issue>* out, uint32_t world)
     }
 }
 
-void check_rails(std::vector<Issue>* out)
+// A rail point's "no surface near" probes, kept while the point and the world are as they were (as placed_at: a
+// recheck casts again only for what moved - each point was a ring of casts on every recheck).
+struct RailProbe {
+    uint32_t world = 0;
+    V3 point{};
+    bool floating = false;
+};
+std::unordered_map<uint32_t, RailProbe>& rail_probes()
+{
+    static std::unordered_map<uint32_t, RailProbe> value;
+    return value;
+}
+
+void check_rails(std::vector<Issue>* out, uint32_t world)
 {
     const std::vector<nodes::Elem>& nodes = nodes::get_all();
     std::vector<int> rails;
@@ -621,9 +646,13 @@ void check_rails(std::vector<Issue>* out)
         }
         V3 pos = elem.pos;
         scenery::get_rail_point(elem.name, &pos);
-        std::array<Probe, kProbeCount> probes;
-        probe_around(pos, kRailNear, probes);
-        if (!floating(probes, kRailNear)) {
+        RailProbe& probe = rail_probes()[elem.name];
+        if (probe.world != world || probe.point.x != pos.x || probe.point.y != pos.y || probe.point.z != pos.z) {
+            std::array<Probe, kProbeCount> probes;
+            probe_around(pos, kRailNear, probes);
+            probe = {.world = world, .point = pos, .floating = floating(probes, kRailNear)};
+        }
+        if (!probe.floating) {
             continue;
         }
         Issue issue;
@@ -655,6 +684,14 @@ void check_collision(std::vector<Issue>* out)
             bounds_of(box, &min, &max);
             issue.has_pos_ = true;
             issue.pos = (min + max) * kHalf;
+        }
+        if (shared_collision::cut_short(sector_state.checksum)) {
+            Issue cut = issue;
+            cut.rule = Rule::kCollisionLeft;
+            cut.severity = Severity::kWarning;
+            cut.text = get_name(sector_state.checksum) + ": collision too big to move whole - " +
+                       std::to_string(shared_collision::kMostFaces) + " faces moved, the rest left behind";
+            append_one(out, cut, "cut");
         }
         if (sector_state.hidden) {
             if (companion && companion->live_now()) {
@@ -714,12 +751,6 @@ void check_added_triggers(std::vector<Issue>* out, uint32_t world)
 {
     // The editor's trigger volumes.
     const std::vector<triggers::Added>& added = triggers::added_triggers();
-    std::vector<triggers::Spec> specs;
-    specs.reserve(added.size());
-    for (const triggers::Added& added_trigger : added) {
-        specs.push_back(added_trigger.spec);
-    }
-    const std::vector<triggers::LevelTrigger>& level = triggers::level_triggers();
     for (size_t i = 0; i < added.size(); ++i) {
         const triggers::Added& added_trigger = core::at(added, i);
         Issue issue;
@@ -745,22 +776,14 @@ void check_added_triggers(std::vector<Issue>* out, uint32_t world)
             }
         }
         // Gaps: an end for each start, a start for each end (the editor's or a level trigger's with the GapID).
-        bool start = added_trigger.spec.kind == triggers::Kind::kGapStart;
+        const bool start = added_trigger.spec.kind == triggers::Kind::kGapStart;
         bool const end = added_trigger.spec.kind == triggers::Kind::kGapEnd;
-        if ((start || end) && triggers::partner(specs, static_cast<int>(i)) < 0) {
-            uint32_t gap = triggers::checksum_of(added_trigger.spec.gap);
-            const bool found = std::ranges::any_of(level, [&](const triggers::LevelTrigger& level_trigger) {
-                return level_trigger.calls.gap_id_ == gap &&
-                       (start ? level_trigger.calls.end_gap_ : level_trigger.calls.start_gap_);
-            });
-            if (!found) {
-                issue.rule = Rule::kGapUnpaired;
-                issue.severity = Severity::kWarning;
-                issue.text = start
-                                 ? "Gap start " + added_trigger.spec.name + " (" + added_trigger.spec.gap + "): no end"
-                                 : "Gap end " + added_trigger.spec.name + " (" + added_trigger.spec.gap + "): no start";
-                append_one(out, issue);
-            }
+        if ((start || end) && added_trigger.alive && !triggers::gap_paired(static_cast<int>(i))) {
+            issue.rule = Rule::kGapUnpaired;
+            issue.severity = Severity::kWarning;
+            issue.text = start ? "Gap start " + added_trigger.spec.name + " (" + added_trigger.spec.gap + "): no end"
+                               : "Gap end " + added_trigger.spec.name + " (" + added_trigger.spec.gap + "): no start";
+            append_one(out, issue);
         }
     }
 }
@@ -862,6 +885,136 @@ void check_triggers(std::vector<Issue>* out, uint32_t world)
     check_proxims(out);
 }
 
+// What the editor lets a level be made into that won't work: a goal that won't play, a link naming no node, a path
+// or ladder of one point, a loop of two, a gap name given twice, a kill / teleport aimed at a hidden node.
+void check_goals(std::vector<Issue>* out)
+{
+    for (const goal_edit::Goal& goal : goal_edit::get_all()) {
+        std::string why;
+        if (goal_edit::get_complete(goal, &why)) {
+            continue;
+        }
+        Issue issue;
+        issue.rule = Rule::kGoal;
+        issue.severity = Severity::kWarning;
+        issue.text = "Goal " + (goal.name.empty() ? goal.id : goal.name) + " won't play: " + why;
+        append_one(out, issue, goal.id);
+    }
+}
+
+void check_links(std::vector<Issue>* out)
+{
+    const std::vector<nodes::Elem>& all = nodes::get_all();
+    for (const nodes::Elem& elem : all) {
+        if (elem.hidden || elem.missing_links_.empty()) {
+            continue;
+        }
+        Issue issue;
+        issue.rule = Rule::kDanglingLink;
+        issue.node = elem.name;
+        issue.has_pos_ = elem.has_pos_;
+        issue.pos = elem.pos;
+        issue.level_own_ = !elem.added && !get_marked(checksums::Name{elem.name}, ui::kMarkMoved | ui::kMarkAdded);
+        issue.severity = issue.level_own_ ? Severity::kDetailsOf : Severity::kWarning;
+        for (const uint32_t missing : elem.missing_links_) {
+            issue.text = get_name(elem.name) + " links to " + get_name(missing) + ", which isn't there";
+            append_one(out, issue, get_name(missing));
+        }
+    }
+    // Paths and ladders of one point (rails have their own rule), loops of two points (rails and paths).
+    for (const nodes::Family family : {nodes::Family::kRail, nodes::Family::kRouteWay, nodes::Family::kLadder}) {
+        chains::Graph graph;
+        for (const nodes::Elem& elem : all) {
+            if (elem.family != family || elem.hidden || elem.name == 0U) {
+                continue;
+            }
+            std::vector<uint32_t>& links = graph[elem.name];
+            for (const int link : elem.links) {
+                if (link >= 0 && std::cmp_less(link, all.size()) && core::at(all, link).family == family &&
+                    !core::at(all, link).hidden) {
+                    links.push_back(core::at(all, link).name);
+                }
+            }
+        }
+        auto issue_at = [&](uint32_t name) {
+            Issue issue;
+            issue.rule = Rule::kShortChain;
+            issue.node = name;
+            const int index = nodes::get_find(name);
+            const nodes::Elem* elem = index >= 0 ? &core::at(all, index) : nullptr;
+            issue.has_pos_ = elem && elem->has_pos_;
+            issue.pos = elem ? elem->pos : V3{};
+            issue.level_own_ = elem && !elem->added && !get_marked(checksums::Name{name}, ui::kMarkMoved | ui::kMarkAdded);
+            issue.severity = issue.level_own_ ? Severity::kDetailsOf : Severity::kWarning;
+            return issue;
+        };
+        // (ladders only: a rail of one point has its own rule, and a waypoint on its own is a spot scripts use - a
+        // car's exit, a restart, a chopper's target)
+        if (family == nodes::Family::kLadder) {
+            for (const uint32_t name : chains::lone_points(graph)) {
+                Issue issue = issue_at(name);
+                issue.text = "Ladder point " + get_name(name) + " is on its own";
+                append_one(out, issue);
+            }
+        }
+        // (rails only: a rail linked both ways between two points is one segment drawn twice; peds' and cars' waypoints
+        // link both ways on purpose - a two-way path - and a ladder is one way up)
+        if (family == nodes::Family::kRail) {
+            for (const auto& [a, b] : chains::two_point_loops(graph)) {
+                Issue issue = issue_at(a);
+                issue.text = get_name(a) + " and " + get_name(b) + " link to each other: a loop of two points";
+                append_one(out, issue);
+            }
+        }
+    }
+}
+
+void check_gap_names_and_targets(std::vector<Issue>* out)
+{
+    const std::vector<triggers::Added>& added = triggers::added_triggers();
+    std::vector<std::string> names;
+    std::vector<std::string> editor_names;
+    for (const triggers::Added& one : added) {
+        if (one.alive && one.spec.kind == triggers::Kind::kGapEnd && !one.spec.text.empty()) {
+            names.push_back(one.spec.text);
+            editor_names.push_back(one.spec.text);
+        }
+    }
+    for (const triggers::LevelTrigger& level_trigger : triggers::level_triggers()) {
+        if (level_trigger.calls.end_gap_ && !level_trigger.calls.gap_text_.empty() && !level_trigger.off) {
+            names.push_back(level_trigger.calls.gap_text_);
+        }
+    }
+    for (const std::string& twice : rules::duplicate_names(names)) {
+        if (rules::missing_names({twice}, editor_names).empty()) { // (one of them the editor's)
+            Issue issue;
+            issue.rule = Rule::kGapName;
+            issue.severity = Severity::kWarning;
+            issue.text = "Gap name \"" + twice + "\" is used twice - the gap list shows one";
+            append_one(out, issue, twice);
+        }
+    }
+    for (const triggers::Added& one : added) {
+        if (!one.alive || (one.spec.kind != triggers::Kind::kKill && one.spec.kind != triggers::Kind::kJumpTo) ||
+            one.spec.target.empty()) {
+            continue;
+        }
+        const int index = nodes::get_find(triggers::checksum_of(one.spec.target));
+        if (index < 0 || !core::at(nodes::get_all(), index).hidden) {
+            continue;
+        }
+        Issue issue;
+        issue.rule = Rule::kHiddenTarget;
+        issue.severity = Severity::kWarning;
+        issue.node = triggers::checksum_of(one.spec.name);
+        issue.has_pos_ = true;
+        issue.pos = one.pos;
+        issue.text = std::string(triggers::kind_name(one.spec.kind)) + " " + one.spec.name + " sends the skater to " +
+                     one.spec.target + ", which is hidden";
+        append_one(out, issue);
+    }
+}
+
 void check_online(std::vector<Issue>* out)
 {
     const char* game = "";
@@ -961,10 +1114,13 @@ void get_run()
     if (!nodes::get_all().empty()) {
         const uint32_t world = world_signature();
         check_placement(&issues, world);
-        check_rails(&issues);
+        check_rails(&issues, world);
         check_collision(&issues);
         check_limits(&issues);
         check_triggers(&issues, world);
+        check_goals(&issues);
+        check_links(&issues);
+        check_gap_names_and_targets(&issues);
         check_online(&issues);
         check_multiplayer(&issues);
         for (const Issue& u : level_editor_checks_state().layout_issues_) {
@@ -1349,6 +1505,7 @@ void tick_frame()
 void forget_level()
 {
     placed_state().clear();
+    rail_probes().clear();
     level_editor_checks_state().issues_.clear();
     level_editor_checks_state().layout_issues_.clear();
     ignored_state().clear();
@@ -1596,5 +1753,28 @@ void pane(PaneArea area, float scale, ImFont* mono)
     ImGui::End();
     level_editor_checks_state().open_ = open;
 }
+
+std::string automation(const std::vector<std::string>& words)
+{
+    const std::string verb = words.size() > 1 ? words.at(1) : std::string();
+    if (verb == "problems") {
+        get_run();
+        for (const Issue& issue : level_editor_checks_state().issues_) {
+            get_log("level editor: problem: %s - %s - %s", severity_name(issue.severity), rule_name(issue.rule),
+                    issue.text.c_str());
+        }
+        return "ok " + std::to_string(level_editor_checks_state().issues_.size()) + " issues";
+    }
+    if (verb == "node" && words.size() > 2) {
+        const uint32_t name = checksums::hash_from_text(words.at(2).c_str());
+        if (nodes::get_find(name) < 0) {
+            return "error: no node " + words.at(2);
+        }
+        edit::choose_one({.kind = edit::Kind::kElem, .ids = {name}});
+        return "ok";
+    }
+    return "error: check problems | node <name>";
+}
+
 
 } // namespace frontend::level_editor::checks

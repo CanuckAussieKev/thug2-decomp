@@ -118,6 +118,9 @@ struct Selected {
     std::vector<uint32_t> ids; // objects' ids, sectors' checksums, the node's name, the wall's checksum
 };
 Selected get_selection();
+// Whether the selection may not be changed now (locked in the Outliner - said on the message line): asked by every
+// change an arrange tool makes.
+bool refuses_change();
 // Exactly that selected again (objects by id - those still there -, sectors, a node by name).
 void choose_one(const Selected& selected);
 // The selection's place (as the drags go by: the first object's position, a node's place, the scenery's pivot), its
@@ -134,6 +137,9 @@ void get_end();
 // step; false when nothing changed).
 void place_at(V3 pos);
 void turn_by(float radians);
+// Turned by `radians` about the unit `axis` through the selection's middle (objects and scenery - any axis; nodes and
+// walls about up only, as turn_by).
+void turn_about(V3 axis, float radians);
 bool scale_by(V3 factor, bool uniform);
 // Ctrl+D (`repeat`: Ctrl+Shift+D's step; null: beside it) - its undo step; the copies selected. The sources and copies
 // it made, in pairs (objects' ids, sectors' checksums) - empty when nothing was copied.

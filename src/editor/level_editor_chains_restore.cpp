@@ -145,9 +145,16 @@ void rebuild_rails()
         }
     }
     if (!old.empty()) {
-        rebuilt_rails().retired_.push_back(old.data()); // (a skater's grind may point into it: freed with the level)
+        if (old.data() == rebuilt_rails().built_ && !rebuilt_rails().game_ran_) {
+            // (built here and the game hasn't run since: nothing can point into it - each edit of a rail would
+            // otherwise keep a whole node array until the level goes)
+            memory::free_malloc(old.data());
+        } else {
+            rebuilt_rails().retired_.push_back(old.data()); // (a skater's grind may point into it: freed with the level)
+        }
     }
     rebuilt_rails().built_ = nodes_block;
+    rebuilt_rails().game_ran_ = false;
     register_trick_objects();
     ++flat_chains().flat_generation_;
     scenery::rails_rebuilt();
@@ -196,6 +203,7 @@ namespace {
 // (the points not wanted, or wanted different - other than place and links - removed)
 void remove_changed_points(const std::vector<Point>& points, const State& target)
 {
+    std::vector<uint32_t> going; // (removed together: one re-registration, not one a point)
     for (const Point& chain_point : points) { // (change_phase's own copy of the points before)
         const Point* want = nullptr;
         for (const Point& target_point : target.points) {
@@ -204,11 +212,10 @@ void remove_changed_points(const std::vector<Point>& points, const State& target
         if (!want || want->cls != chain_point.cls || want->like != chain_point.like ||
             want->terrain != chain_point.terrain || !same_text(want->type, chain_point.type.c_str()) ||
             want->hang != chain_point.hang) {
-            node_create::Spec removed;
-            int at = 0;
-            node_create::drop_out(name_hash(chain_point.name), &removed, &at);
+            going.push_back(name_hash(chain_point.name));
         }
     }
+    node_create::drop_out_all(going);
 }
 
 // (the missing points made: one re-registration)

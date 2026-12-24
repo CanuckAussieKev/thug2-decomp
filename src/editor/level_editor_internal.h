@@ -286,6 +286,7 @@ struct TransformSession {
     int quarters_applied_{};
     float scale_s0_{};
     V3 scale_start_ = {.x = 1.0F, .y = 1.0F, .z = 1.0F};
+    std::vector<V3> scale_start_pos_; // (Scale about the Centre: each selected object's place when the drag started)
     float cursor_x_{};
     float cursor_y_{};
     bool vertex_have_{};
@@ -396,6 +397,8 @@ void select_node_only(int index);
 bool is_picked(objects::GameEntity* object);
 
 void select_objects(const std::vector<objects::GameEntity*>& objects);
+// Scenery selected by itself (objects, a node, a wall, faces let go).
+void select_scenery(const std::vector<uint32_t>& sectors);
 
 void unpick();
 
@@ -406,6 +409,10 @@ float get_selection_base();
 V3 target_of();
 
 void place_selection(V3 pos);
+// Whether the selection may not be changed now: it holds something locked in the Outliner (said on the message line).
+// Every change of the selection asks it - place, turn, scale, drop, delete, the Inspector's fields, the arrange tools
+// - so no tool has to (level_editor_organize.h's lock).
+bool refuse_locked();
 
 V3 selection_centre();
 

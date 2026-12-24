@@ -20,6 +20,7 @@
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_checks.h"
 #include "editor/level_editor_actions.h"
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_content.h"
@@ -1188,6 +1189,8 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = action_command(words.at(2));
     } else if (verb == "state") {
         *result = state_command();
+    } else if (verb == "check") {
+        *result = checks::automation(rest); // (the Problems checker, a node selected - level_editor_checks.h)
     } else if (verb == "camera") {
         *result = camera_command(words);
     } else {

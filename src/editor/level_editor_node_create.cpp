@@ -1025,7 +1025,11 @@ int create_all(const LinkChain& specs, std::string* message)
     return static_cast<int>(made.size());
 }
 
-bool drop_out(uint32_t name, Spec* spec, int* index)
+namespace {
+
+// An added node taken out of the overlay's lists (`*node`: its structure, freed by the caller once the overlay is
+// registered again without it). False: not there.
+bool take_out(uint32_t name, Spec* spec, int* index, script::Struct** node)
 {
     for (size_t i = 0; i < level_editor_node_create_state().list_.size(); ++i) {
         if (name_hash(core::at(level_editor_node_create_state().list_, i).name) != name) {
@@ -1033,17 +1037,56 @@ bool drop_out(uint32_t name, Spec* spec, int* index)
         }
         *spec = with_place(core::at(level_editor_node_create_state().list_, i), core::at(level_editor_node_create_state().structs_, i));
         *index = static_cast<int>(i);
-        script::Struct* node = core::at(level_editor_node_create_state().structs_, i);
+        *node = core::at(level_editor_node_create_state().structs_, i);
         kill_live(*spec); // (the light lists by name - before the node goes)
         level_editor_node_create_state().list_.erase(level_editor_node_create_state().list_.begin() + static_cast<std::ptrdiff_t>(i));
         level_editor_node_create_state().structs_.erase(level_editor_node_create_state().structs_.begin() + static_cast<std::ptrdiff_t>(i));
-        get_sync();
-        node_edit::get_forget(name);
-        dealloc(node);
-        get_log("level editor: removed the added node %s", spec->name.c_str());
         return true;
     }
     return false;
+}
+
+void let_go(uint32_t name, script::Struct* node, const Spec& spec)
+{
+    node_edit::get_forget(name);
+    dealloc(node);
+    get_log("level editor: removed the added node %s", spec.name.c_str());
+}
+
+} // namespace
+
+bool drop_out(uint32_t name, Spec* spec, int* index)
+{
+    script::Struct* node = nullptr;
+    if (!take_out(name, spec, index, &node)) {
+        return false;
+    }
+    get_sync();
+    let_go(name, node, *spec);
+    return true;
+}
+
+int drop_out_all(const std::vector<uint32_t>& names)
+{
+    std::vector<std::pair<uint32_t, script::Struct*>> gone;
+    std::vector<Spec> specs;
+    for (const uint32_t name : names) {
+        Spec spec;
+        int index = 0;
+        script::Struct* node = nullptr;
+        if (take_out(name, &spec, &index, &node)) {
+            gone.emplace_back(name, node);
+            specs.push_back(spec);
+        }
+    }
+    if (gone.empty()) {
+        return 0;
+    }
+    get_sync(); // (one re-registration for them all)
+    for (size_t i = 0; i < gone.size(); ++i) {
+        let_go(core::at(gone, i).first, core::at(gone, i).second, core::at(specs, i));
+    }
+    return static_cast<int>(gone.size());
 }
 
 bool set_links(uint32_t name, const std::vector<uint32_t>& links)

@@ -78,6 +78,7 @@ bool take_leave_request();
 //   fe editor action <id>         runs an action as its menu item does ("refused" when it can't run now)
 //   fe editor state               the selection, undo / redo steps, unsaved changes and the camera on one line
 //   fe editor camera <x> <y> <z> <yaw> <pitch>   the editor's camera put there (radians, as `state` gives them)
+//   fe editor check problems | node <name>      the Problems checker run / a node selected (level_editor_checks.h)
 // (with the UI probe's `console ui ...` - engine/ui/ui_probe.h - the editor's windows can be clicked by label)
 // False: not an editor command.
 bool screen_command(const std::string& line, bool* done, std::string* result);

@@ -161,6 +161,10 @@ void field_request(const ui::Request& request)
     if ((node == 0U) || nodes::get_find(node) < 0) {
         return;
     }
+    if (organize::latched(node)) {
+        hud::get_message("Locked: unlock in the Outliner to edit");
+        return;
+    }
     if (request.id == fields::key_links() && request.kind != ui::Request::Kind::kFieldRemove) {
         set_links_from_inspector(node, request.text, request.kind == ui::Request::Kind::kFieldHome);
         return;
@@ -323,7 +327,7 @@ void unlock_request(const ui::Request& request, bool no_change)
     if (!no_change && picking::latched(static_cast<uint32_t>(request.value), request.id)) {
         push_locks_undo(); // (one undo step - unsaved with it)
         picking::set_locked(static_cast<uint32_t>(request.value), request.id, false);
-        hud::get_message("Unlocked");
+        hud::get_message("Selectable");
     }
 }
 
@@ -387,7 +391,7 @@ void scale_done_request()
 void position_set_request(const ui::Request& request)
 {
     if (!(get_primary() || scenery::has_selection()) || picked_node_index() >= 0 || drag_session().dragging_ ||
-        fly_camera().key_moving_ || organize::selection_locked(true)) {
+        fly_camera().key_moving_ || refuse_locked()) {
         return;
     }
     if (!picked_set().field_editing_) {

@@ -18,7 +18,7 @@
 #include <array>
 #include "editor/level_editor_fields.h"
 #include "editor/level_editor_organize.h"
-#include "editor/level_editor_rules.h"
+#include "editor/level_editor_work_rules.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
 #include "editor/level_editor_level_props.h"
@@ -197,7 +197,7 @@ int unsaved_steps()
 namespace {
 
 // (EDSAFE) What was hidden while editing - pieces, objects, nodes' gizmos - kept for the next session of the same
-// level (<scene>.view.txt beside its layout - level_editor_rules.h), and put back as the editor starts: hidden state no
+// level (<scene>.view.txt beside its layout - level_editor_work_rules.h), and put back as the editor starts: hidden state no
 // longer goes when the editor closes. Not the layout's: the level plays the same either way.
 std::string view_path(uint32_t scene)
 {

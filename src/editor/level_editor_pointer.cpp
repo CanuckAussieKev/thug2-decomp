@@ -360,9 +360,10 @@ void click_to_select(const EditorFrame& editor_frame)
     } else if (drag_session().hover_axis_ >= 0 && (input.left_presses_ != 0)) {
         drag_session().axis_ = drag_session().hover_axis_;
         drag = true;
-        // Alt+drag on a Move arrow: a copy made where the selection is and dragged, the original left (Unreal / Maya);
-        // the copy and the move one undo step (folded when the drag ends - level_editor_rotate.h).
-        if (alt && gizmo_now().mode == xform::Mode::kShiftBy) {
+        // Shift+drag on a Move arrow: a copy made where the selection is and dragged, the original left (Unreal's
+        // Alt is the camera's orbit here, and Alt elsewhere means "this alone": one piece, the carry left, no rail
+        // join); the copy and the move one undo step (folded when the drag ends - level_editor_rotate.h).
+        if (shift && !alt && !ctrl && gizmo_now().mode == xform::Mode::kShiftBy) {
             const size_t depth = edit::deepness();
             const xform::RepeatStep in_place{};
             level_editor::get_duplicate(fly_camera().frame(), &in_place);
