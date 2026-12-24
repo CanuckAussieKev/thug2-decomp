@@ -108,6 +108,7 @@ struct Thing {
     std::string model;   // objects: the model file
     uint32_t source = 0; // scenery: what it's a copy of (itself if not a copy)
     V3 size = {};        // scenery: its box's size
+    uint32_t mesh = 0;   // scenery: its mesh's signature (level_editor_rules.h; 0: not read - the box's size is used)
 };
 bool alike(const Thing& a, const Thing& b, Similar by);
 

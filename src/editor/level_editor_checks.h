@@ -77,8 +77,13 @@ enum class Rule : uint8_t {
     kOnlineParity,
     kMultiplayer,
     kLayoutRecord,
+    kGoal,         // a goal that won't play (incomplete, a gap gone)
+    kDanglingLink, // a link naming no node
+    kShortChain,   // a path or ladder of one point, a loop of two
+    kGapName,      // a gap name given twice
+    kHiddenTarget, // a kill / teleport aimed at a hidden node
 };
-constexpr int kRules = 14;
+constexpr int kRules = 19;
 const char* rule_name(Rule rule); // "Inside solid"...
 
 struct Issue {
@@ -168,6 +173,10 @@ void forget_level();
 // The issues of the last check, and how many of each severity are shown (not ignored, not the level's own unless
 // shown) - the toolbar's button.
 const std::vector<Issue>& get_issues();
+// The automation channel's `fe editor check ...` (level_editor_shell.h; `words` from "check"):
+//   check problems        the checker run now: "ok <n> issues", each in the log (rule - text)
+//   check node <name>     that node selected (an added one or the level's)
+std::string automation(const std::vector<std::string>& words);
 void shown_counts(int* errors, int* warnings, int* infos);
 // The Problems window: open on a tab (0 problems, 1 budget), toggled (Alt+P; the tool strip's Problems button), the window.
 constexpr int kProblemsTab = 0, kBudgetTab = 1;

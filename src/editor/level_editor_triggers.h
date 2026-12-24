@@ -227,8 +227,7 @@ struct Placed {
 std::string link_record(const Placed& placed);
 bool read_record(const std::string& line, Placed* placed);
 
-// The other end of a gap: the index in `specs` of a trigger with the same GapID and the other end's kind (-1: none).
-int partner(const std::vector<Spec>& specs, int index);
+
 
 // --- proximity nodes (the feature map) ---
 //
@@ -306,6 +305,12 @@ struct Added {
     bool broken = false; // (a breakable whose piece is gone - broken in play, hidden: no box until it's back)
 };
 const std::vector<Added>& added_triggers();
+// The other end of a gap: the index in `added` of a live trigger (its node there - a deleted one's spec stays for its
+// undo, and is no end) with the same GapID and the other end's kind (-1: none).
+int live_partner(const std::vector<Added>& added, int index);
+// Whether added_triggers()[index], a gap end, has its other end: a live one of the editor's, or a level trigger whose
+// script calls the other end with the same GapID. A gap goes into the level's gap list only so.
+bool gap_paired(int index);
 // Whether `name` is one of the editor's trigger nodes.
 bool is_trigger(uint32_t name);
 

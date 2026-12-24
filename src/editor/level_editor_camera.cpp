@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <ios>
 #include <span>
-#include <windows.h>
 #include <sstream>
 #include <array>
 #include <string>

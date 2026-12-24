@@ -310,7 +310,8 @@ park editor or network games).
   scenery is a slope to skate on, its rails turned with it; Z / X turn about up by the toolbar's rotation snap (1 to 90
   degrees), Shift+Z / Shift+X by one degree. While dragging, Ctrl snaps (or stops snapping when the toolbar's Snap is on), V holds a vertex
   snap and the angle so far shows by the pivot; Alt+R rotates without holding the mouse (X / Y / Z picks the axis, type
-  the degrees, Enter applies, Escape cancels); Alt+drag on a Move arrow moves a copy. Home frames the whole level; Edit >
+  the degrees, Enter applies, Escape cancels); Shift+drag on a Move arrow moves a copy (Alt
+  always means "this alone": a click takes one piece, Alt while moving leaves the carried objects, no rail join). Home frames the whole level; Edit >
   Revert to Original puts the selection back as the level has it (asked first).
 - **Baking a layout into a level's files:** `node tools/game/apply_layout.ts --level <name> [--dry-run]` writes a
   copy of the level's files with the layout built in, to `out\baked\<name>`; `--install --game <folder>` puts it in

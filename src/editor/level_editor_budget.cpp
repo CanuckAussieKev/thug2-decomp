@@ -417,7 +417,8 @@ void tooltip()
         gui::text_colored(ImGui::ColorConvertU32ToFloat4(get_colour(level_colour(stage_map))), "%s", "\xE2\x97\x8F");
         ImGui::SameLine();
         const std::string added = added_text(meter);
-        gui::text("%s: %s%s%s", meter.name, used_text(meter).c_str(), added.empty() ? "" : "  (edits ",
+        // (since the level loaded: peds, scripts and play tests move the pools and heaps too - not only edits)
+        gui::text("%s: %s%s%s", meter.name, used_text(meter).c_str(), added.empty() ? "" : "  (since load ",
                   added.empty() ? "" : (added + ")").c_str());
     }
     ImGui::EndTooltip();
@@ -436,7 +437,7 @@ void get_table()
     ImGui::TableSetupColumn("What");
     ImGui::TableSetupColumn("Used / limit");
     ImGui::TableSetupColumn("Fill", ImGuiTableColumnFlags_WidthFixed, kFillColumnWidth);
-    ImGui::TableSetupColumn("Edits");
+    ImGui::TableSetupColumn("Since load");
     ImGui::TableHeadersRow();
     for (const Meter& meter : meters) {
         ImGui::TableNextRow();

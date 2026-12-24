@@ -223,6 +223,7 @@ void goal_gap_fields(GoalEdit& edit)
     if (edited.type == KindTag::kGap) {
         ImGui::TextUnformatted("Gaps");
         std::vector<std::string> gaps = get_level_gaps();
+        const std::vector<std::string> level_gaps = gaps;
         for (const std::string& name : edited.gaps) {
             if (std::ranges::find(gaps, name) == gaps.end()) {
                 gaps.push_back(name); // (one the list hasn't now: shown so it can be taken off)
@@ -238,13 +239,20 @@ void goal_gap_fields(GoalEdit& edit)
         for (const std::string& name : gaps) {
             auto it = std::ranges::find(edited.gaps, name);
             bool on = it != edited.gaps.end();
-            if (ImGui::Checkbox(name.c_str(), &on)) {
-                if (on && edited.gaps.size() < kMaxGaps) {
-                    edited.gaps.push_back(name);
-                } else if (!on) {
-                    edited.gaps.erase(it);
+            // (a gap the level hasn't now - deleted or renamed: marked, to be taken off)
+            const bool gone = std::ranges::find(level_gaps, name) == level_gaps.end();
+            const std::string label = gone ? name + " (gone)##" + name : name;
+            if (ImGui::Checkbox(label.c_str(), &on)) {
+                if (on && edited.gaps.size() >= kMaxGaps) {
+                    hud::get_message("10 gaps at most"); // (nothing changed: no undo step)
+                } else {
+                    if (on) {
+                        edited.gaps.push_back(name);
+                    } else {
+                        edited.gaps.erase(it);
+                    }
+                    changed = done = true;
                 }
-                changed = done = true;
             }
         }
         ImGui::EndChild();

@@ -24,6 +24,7 @@ struct ActStep {
     Kind kind = Kind::kNone;
     V3 offset = {};        // Move: from where it was; Duplicate: each copy from the one before (before its turn)
     float degrees = 0.0F;  // Turn; Duplicate: each copy turned; Place: turned since it was placed
+    V3 turn_axis = {.x = 0.0F, .y = 1.0F, .z = 0.0F}; // Turn: the unit axis it turned about (a ring's: a tilt too)
     bool quarters = false; // (scenery: turns are whole quarter turns)
     V3 factor = {.x = 1.0F, .y = 1.0F, .z = 1.0F}; // Scale (along the world's axes)
     bool uniform = true;

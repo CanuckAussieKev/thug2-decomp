@@ -64,3 +64,7 @@ THUG2_API int config_int(const char* section, const char* key, int fallback);
 std::string config_text(const char* section, const char* key, const char* fallback);
 // Write an integer setting into thug2-decomp.ini (WritePrivateProfileString). Whether it was written.
 THUG2_API bool config_set_int(const char* section, const char* key, int value);
+// NOT ORIGINAL - a text setting of any length (a list: the level editor's favourites, recent pieces, keys) - "" if
+// absent; and one written (`value` null: the key taken out). The next reads see it.
+THUG2_API std::string config_long_text(const char* section, const char* key);
+THUG2_API bool config_set_text(const char* section, const char* key, const char* value);

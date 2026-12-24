@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's arrange tools (ours; see level_editor_arrange.h).
 
 #include "editor/level_editor_arrange.h"
+#include "editor/level_editor_rules.h"
 #include "editor/level_editor_counted.h"
 #include "engine/pad_input/input_source.h"
 
@@ -676,6 +677,9 @@ const char* get_axis_name(int axis)
 
 bool justify(int axis, Edge edge, Reference reference, bool local)
 {
+    if (edit::refuses_change()) {
+        return false;
+    }
     const edit::Selected selection = edit::get_selection();
     const std::vector<Unit> units = units_of(selection);
     if (units.size() < 2) {
@@ -709,6 +713,9 @@ bool justify(int axis, Edge edge, Reference reference, bool local)
 
 bool distribute(int axis, bool gaps, bool local)
 {
+    if (edit::refuses_change()) {
+        return false;
+    }
     const edit::Selected selection = edit::get_selection();
     const std::vector<Unit> units = units_of(selection);
     if (units.size() < 3) {
@@ -790,13 +797,22 @@ bool replace_scenery(const edit::Selected& selection, uint32_t source)
     }
     Placement source_at = {.quarters = 0, .offset = {.x = 0.0F, .y = 0.0F, .z = 0.0F}};
     scenery::placement_now(source, &source_at);
+    // (each piece's whole turn - quarter turns, twist and tilt -, which its replacement takes)
+    std::vector<Orientation> turns;
+    turns.reserve(units.size());
+    for (const Unit& unit : units) {
+        scenery::set_selection({unit.sectors.front()});
+        turns.push_back(scenery::selection_orientation());
+    }
+    scenery::set_selection(selection.ids);
     const size_t depth = edit::deepness();
     // (the pieces hidden first: undone last, they come back selected)
     edit::push_snapshot();
     carry::disarm(); // (nothing follows: what stood on the pieces stays where it is)
     scenery::hide_selection();
     std::vector<uint32_t> made;
-    for (const Unit& unit : units) {
+    for (size_t unit_index = 0; unit_index < units.size(); ++unit_index) {
+        const Unit& unit = core::at(units, unit_index);
         Aabb was;
         if (!sectors_bounds(unit.sectors, &was)) {
             continue;
@@ -818,6 +834,14 @@ bool replace_scenery(const edit::Selected& selection, uint32_t source)
         if (std::fabs(ratio.x - 1.0F) > kRatioEpsilon || std::fabs(ratio.y - 1.0F) > kRatioEpsilon ||
             std::fabs(ratio.z - 1.0F) > kRatioEpsilon) {
             scenery::scale_selection(turned_scale(ratio, placement.quarters), is_uniform_scale(ratio));
+        }
+        // (what the quarter turns left of the piece's turn - a twist, a tilt: one turn about one axis)
+        const Orientation rest =
+            get_product(core::at(turns, unit_index), get_transposed(scenery::selection_orientation()));
+        V3 axis{};
+        float radians = 0.0F;
+        if (rules::axis_angle_of(rest, &axis, &radians)) {
+            scenery::turn_about_axis(axis, radians);
         }
         Aabb now;
         if (sectors_bounds({copy}, &now)) {
@@ -888,7 +912,7 @@ bool replace_objects(const edit::Selected& selection, uint32_t source)
     int swaps = 0;
     for (const uint32_t id : model.empty() ? std::vector<uint32_t>{} : swapped) {
         const std::string now = model_of(id);
-        if (now.empty() || _stricmp(now.c_str(), model.c_str()) == 0) {
+        if (now.empty() || rules::same_name(now, model)) {
             continue;
         }
         entities::get_queue([id, now] { entities::detail::watch_model(id, now); });
@@ -916,6 +940,9 @@ bool get_replace()
     uint32_t source = 0;
     if (!edit::browser_item(&tab, &source)) {
         hud::get_message("Replace: highlight an item in Add Piece (B)", hud::kMessageSeconds);
+        return false;
+    }
+    if (edit::refuses_change()) {
         return false;
     }
     const edit::Selected selection = edit::get_selection();

@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's camera nodes (ours). See level_editor_cameras.h.
 
 #include "editor/level_editor_cameras.h"
+#include "editor/level_editor_rules.h"
 
 #include <algorithm>
 #include <chrono>
@@ -249,7 +250,7 @@ LevelEditorCamerasState& level_editor_cameras_state()
     return state.get();
 }
 
-bool same_text(const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) == 0; }
+bool same_text(const std::string& a, const std::string& b) { return rules::same_name(a, b); }
 
 float distance_of(const std::string& name)
 {

@@ -6,7 +6,6 @@
 #include "base/core/span_copy.h"
 
 #include <SDL3/SDL.h>
-#include <windows.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -104,7 +103,6 @@ PieMenu& pie_menu()
     return state.get();
 }
 
-std::string ini_path() { return game_folder_path("thug2-decomp.ini"); }
 
 void get_say(const std::string& text, double seconds = kDefaultSaySeconds) { show_message(text, seconds); }
 
@@ -267,7 +265,7 @@ void prepare_all()
         return;
     }
     done = true;
-    level_editor_ux8_state().pad_mode_ = GetPrivateProfileIntA("editor", "pad", 0, ini_path().c_str()) != 0;
+    level_editor_ux8_state().pad_mode_ = config_int("editor", "pad", 0) != 0;
     register_actions();
 }
 
@@ -291,7 +289,7 @@ bool pad_mode() { return level_editor_ux8_state().pad_mode_; }
 void set_pad_mode(bool on)
 {
     level_editor_ux8_state().pad_mode_ = on;
-    WritePrivateProfileStringA("editor", "pad", on ? "1" : "0", ini_path().c_str());
+    config_set_int("editor", "pad", on ? 1 : 0);
     get_say(on ? "Controller mode on" : "Controller mode off");
 }
 

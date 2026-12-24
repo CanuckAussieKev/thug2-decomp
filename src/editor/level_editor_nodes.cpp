@@ -459,6 +459,8 @@ void resolve_node_links(const level_nodes::NodeManager* manager)
             auto it = by_name().find(links->fetch_part(link_index));
             if (it != by_name().end()) {
                 node.links.push_back(it->second);
+            } else {
+                node.missing_links_.push_back(links->fetch_part(link_index));
             }
         }
     }

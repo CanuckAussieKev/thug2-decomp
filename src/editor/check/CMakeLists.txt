@@ -1,0 +1,14 @@
+# NOT ORIGINAL - thug2_editor_check.exe (src/editor/check): the level editor's rules that need no game
+# (editor/level_editor_rules.h, the chains' graph rules) checked on their own - scale about the centre, chain loops
+# and links, fresh names, thumbnails, Content Browser drops, mesh signatures, names, the clipboard's anchor, turns as
+# axis and angle, gap ends. A program of its own (tools/layers.json editor_check): it compiles the editor's pure
+# sources and the few base ones they use, and links nothing of the game.
+add_executable(thug2_editor_check
+    editor_check.cpp
+    "${PROJECT_SOURCE_DIR}/src/editor/level_editor_rules.cpp"
+    "${PROJECT_SOURCE_DIR}/src/editor/level_editor_chain_graph.cpp"
+    "${PROJECT_SOURCE_DIR}/src/editor/level_editor_geometry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/base/core/checked_index.cpp"
+    "${PROJECT_SOURCE_DIR}/src/base/core/format.cpp"
+)
+target_link_libraries(thug2_editor_check PRIVATE thug2_options) # (C++20, GSL, the warnings; src on the include path)

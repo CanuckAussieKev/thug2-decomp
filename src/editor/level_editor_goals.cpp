@@ -3,6 +3,7 @@
 
 #include "editor/level_editor_goals.h"
 #include "editor/level_editor_counted.h"
+#include "editor/level_editor_rules.h"
 
 #include <algorithm>
 #include <cmath>
@@ -215,7 +216,7 @@ uint32_t get_kind_hash(KindTag type) { return core::at(kTypeInfo, get_index(type
 bool type_of(const std::string& name, KindTag* type)
 {
     for (int i = 0; i < kTypes; ++i) {
-        if (_stricmp(core::at(kTypeInfo, i).name, name.c_str()) == 0) {
+        if (rules::same_name(core::at(kTypeInfo, i).name, name)) {
             *type = static_cast<KindTag>(i);
             return true;
         }
@@ -399,6 +400,13 @@ bool get_complete(const Goal& goal, std::string* why)
     }
     if (goal.type == KindTag::kGap && goal.gaps.empty()) {
         return fail("Pick at least one gap");
+    }
+    if (goal.type == KindTag::kGap) {
+        // (a gap deleted or renamed since it was picked: the goal would play without it)
+        const std::vector<std::string> gone = gaps_gone(goal);
+        if (!gone.empty()) {
+            return fail("Gap \"" + gone.front() + "\" is gone");
+        }
     }
     if (get_trick_type(goal.type) && goal.sets == 0) {
         return fail("Choose at least one key combo set");
@@ -852,7 +860,7 @@ LevelEditorGoalsState& level_editor_goals_state()
 constexpr const char* kStem = "ed_goal";
 constexpr const char* kGoalMarkerType = "ed_goal";
 
-bool same_text(const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) == 0; }
+bool same_text(const std::string& a, const std::string& b) { return rules::same_name(a, b); }
 uint32_t get_checksums(const std::string& text) { return checksums::hash_from_text(text.c_str()); }
 
 std::string point_node(const Goal& goal, int index) { return goal.id + "_" + point_suffix(goal.type, index); }
@@ -1194,12 +1202,14 @@ void put_in_play()
     const uint32_t level = current_level();
     node_create::LinkChain nodes;
     std::vector<std::pair<int, const Goal*>> play;
+    std::vector<std::string> left_out; // (said when play starts: a goal that isn't there in play is no surprise)
     for (size_t i = 0; i < level_editor_goals_state().goals_.size() && static_cast<int>(i) < kMaxGoals; ++i) {
         const Goal& goal = core::at(level_editor_goals_state().goals_, i);
         std::string incomplete;
         if (!get_complete(goal, &incomplete)) {
             get_log("level editor: goal %s (%s) not played - %s", goal.id.c_str(), goal.name.c_str(),
                     incomplete.c_str());
+            left_out.push_back((goal.name.empty() ? goal.id : goal.name) + ": " + incomplete);
             continue;
         }
         const int index = play_index(static_cast<int>(i));
@@ -1216,6 +1226,11 @@ void put_in_play()
         node_create::LinkChain made = play_nodes(goal, index);
         nodes.insert(nodes.end(), made.begin(), made.end());
         play.emplace_back(index, &goal);
+    }
+    if (!left_out.empty()) {
+        hud::get_message(level_editor::counted(left_out.size(), "goal", "goals") + " not in play - " + left_out.front() +
+                             (left_out.size() > 1 ? " (and " + std::to_string(left_out.size() - 1) + " more)" : ""),
+                         hud::kLongMessageSeconds);
     }
     if (play.empty()) {
         return;
@@ -1621,6 +1636,14 @@ void choose_one(const std::string& id, int point)
 bool in_play() { return !level_editor_goals_state().in_play_.empty(); }
 
 // The level's gap list's names (the Gap goal's choices).
+std::vector<std::string> gaps_gone(const Goal& goal)
+{
+    if (goal.gaps.empty() || modules::Skate::sole() == nullptr || modules::Skate::sole()->fetch_gap_list() == nullptr) {
+        return {}; // (no level's list to hold them against)
+    }
+    return rules::missing_names(goal.gaps, get_level_gaps());
+}
+
 std::vector<std::string> get_level_gaps()
 {
     std::vector<std::string> out;

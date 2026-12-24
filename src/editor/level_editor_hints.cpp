@@ -54,7 +54,7 @@ std::vector<std::pair<std::string, std::string>> modifier_hints(const std::vecto
         }
         for (const actions::Chord& key : action.keys) {
             if ((key.scancode != 0) && key.mods == mods) {
-                const std::string text = actions::format_chord(key);
+                const std::string text = actions::chord_label(key);
                 if (!text.empty()) {
                     out.emplace_back(text, action.name);
                 }

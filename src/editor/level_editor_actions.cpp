@@ -4,8 +4,8 @@
 #include "engine/pad_input/input_source.h"
 #include "base/core/span_copy.h"
 
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
-#include <windows.h>
 
 #include <algorithm>
 #include <cctype>
@@ -34,7 +34,6 @@ constexpr int kPrefixBonus = 20;      // search score: the text starts with the 
 constexpr int kSubstringBonus = 10;   // search score: the text contains the query
 constexpr int kBookmarkCount = 9;     // bookmarks 1..9
 constexpr std::size_t kBookmarkWordLength = 9; // "bookmark " (the tip's placeholder n follows)
-constexpr std::size_t kIniValueSize = 160; // a key binding's text read from the ini
 
 } // namespace
 
@@ -212,6 +211,24 @@ std::string format_chord(Chord chord)
         text += "Alt+";
     }
     return text + key;
+}
+
+std::string chord_label(Chord chord)
+{
+    const std::string stored = format_chord(chord);
+    const bool printed = (chord.scancode >= SDL_SCANCODE_A && chord.scancode <= SDL_SCANCODE_0) ||
+                         (chord.scancode >= SDL_SCANCODE_MINUS && chord.scancode <= SDL_SCANCODE_SLASH) ||
+                         chord.scancode == SDL_SCANCODE_NONUSBACKSLASH;
+    if (stored.empty() || !printed) {
+        return stored;
+    }
+    const SDL_Keycode keycode = SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(chord.scancode), SDL_KMOD_NONE, false);
+    const char* name = SDL_GetKeyName(keycode);
+    if (name == nullptr || *name == '\0') {
+        return stored;
+    }
+    const std::string us = get_key_name(chord.scancode);
+    return stored.substr(0, stored.size() - us.size()) + name; // (the modifiers as they were, the key as printed)
 }
 
 bool parse_chord(const std::string& text, Chord* chord)
@@ -450,8 +467,8 @@ std::vector<ActStep> builtins()
                  "Revert all changes and delete the saved layout"),
         get_make("deselect", "Deselect", "Select", Kind::kPress, {get_k(SDL_SCANCODE_BACKSPACE)},
                  "Clear the selection"),
-        get_make("lock", "Lock / Unlock", "Select", Kind::kPress, {get_l('L')},
-                 "Make the selection unselectable in the view"),
+        get_make("lock", "Unselectable / Selectable", "Select", Kind::kPress, {get_l('L')},
+                 "Clicks in the view pass through the selection"),
         get_make("copy", "Copy", "Edit", Kind::kPress, {get_l('C', kCtrl)}, "Copy the selection to the clipboard"),
         get_make("paste", "Paste", "Edit", Kind::kPress, {get_l('V', kCtrl)},
                  "Paste from the clipboard at the original position"),
@@ -696,7 +713,6 @@ LevelEditorActionsState& level_editor_actions_state()
     return state.get();
 }
 
-std::string ini_path() { return game_folder_path("thug2-decomp.ini"); }
 
 uint8_t held_mods(input::KeyState keys)
 {
@@ -723,8 +739,8 @@ bool is_modifier(int scancode)
 void save_keys(const ActStep& a)
 {
     const bool as_default = a.keys == a.defaults;
-    WritePrivateProfileStringA("editor_keys", a.id.c_str(), as_default ? nullptr : format_keys(a.keys).c_str(),
-                               ini_path().c_str());
+    const std::string keys = format_keys(a.keys);
+    config_set_text("editor_keys", a.id.c_str(), as_default ? nullptr : keys.c_str());
 }
 
 } // namespace
@@ -785,10 +801,9 @@ int enrol(const ActStep& action)
     registry.push_back(action);
     apply_requirement(static_cast<int>(registry.size()) - 1);
     // (its keys from the ini, as the built-ins')
-    std::array<char, kIniValueSize> text = {""};
-    GetPrivateProfileStringA("editor_keys", action.id.c_str(), "", text.data(), sizeof(text), ini_path().c_str());
+    const std::string text = config_long_text("editor_keys", action.id.c_str());
     std::vector<Chord> keys;
-    if ((core::at(text, 0) != '\0') && parse_keys(text.data(), &keys)) {
+    if (!text.empty() && parse_keys(text.c_str(), &keys)) {
         registry.back().keys = keys;
     }
     return static_cast<int>(registry.size()) - 1;
@@ -844,7 +859,7 @@ std::string get_keys_text(int index)
     }
     std::string text;
     for (const Chord& chord : act_step->keys) {
-        const std::string one = format_chord(chord);
+        const std::string one = chord_label(chord);
         if (one.empty()) {
             continue;
         }
@@ -1029,18 +1044,16 @@ void reset_keys(int index)
 void load_keys()
 {
     std::vector<ActStep>& registry = get_registry();
-    const std::string path = ini_path();
     for (ActStep& act_step : registry) {
         if (!act_step.rebindable) {
             continue;
         }
-        std::array<char, kIniValueSize> text = {""};
-        GetPrivateProfileStringA("editor_keys", act_step.id.c_str(), "", text.data(), sizeof(text), path.c_str());
-        if (core::at(text, 0) == '\0') {
+        const std::string text = config_long_text("editor_keys", act_step.id.c_str());
+        if (text.empty()) {
             continue;
         }
         std::vector<Chord> keys;
-        if (parse_keys(text.data(), &keys)) {
+        if (parse_keys(text.c_str(), &keys)) {
             act_step.keys = keys;
         } else {
             get_log("level editor: [editor_keys] %s=%s isn't a key list - the default kept", act_step.id.c_str(),

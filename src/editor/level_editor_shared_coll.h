@@ -172,5 +172,8 @@ struct FaceFlags {
 bool set_taken_flags(const render::TriMeshSource* geometry, FaceFlags face_flags);
 // The piece's companion (null: none, or its level gone).
 const Companion* companion_of(uint32_t piece);
+// Whether a piece's collision was more than kMostFaces faces when it was last gathered: the rest stays behind, where
+// it was (said in the log and by the Problems checker - not cut without a word).
+bool cut_short(uint32_t piece);
 
 } // namespace frontend::level_editor::shared_collision

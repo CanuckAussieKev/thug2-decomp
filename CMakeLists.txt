@@ -353,6 +353,8 @@ endforeach()
 add_subdirectory(src/tests)
 # The level editor's launcher, thug2-editor.exe (no layer of the game: src/editor/launcher/CMakeLists.txt).
 add_subdirectory(src/editor/launcher)
+# The level editor's rules checked on their own, thug2_editor_check.exe (src/editor/check/CMakeLists.txt).
+add_subdirectory(src/editor/check)
 # The retail-limits DLL for the original game (32-bit only: src/retail_limits/CMakeLists.txt).
 if(THUG2_ARCH STREQUAL "x86")
     add_subdirectory(src/retail_limits)

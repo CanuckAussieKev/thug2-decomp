@@ -78,7 +78,9 @@ void tick_level_systems()
         const objects::GameEntity* primary = editor_session().active_ ? get_primary() : nullptr;
         entities::tick(editor_session().active_, primary ? primary->ident() : 0, drag_session().dragging_);
     }
-    chains::tick(); // (peds / cars made again after their path changed; old rail node arrays freed)
+    // (peds / cars made again after their path changed; old rail node arrays freed - at once while the game hasn't
+    // run since they were built)
+    chains::tick(!editor_session().active_ || play_test::get_simulating());
     lighting::tick(); // (edited pieces' light groups and shadow flags on their sectors - level_editor_lighting.h)
 }
 
@@ -203,10 +205,10 @@ bool global_keys_and_walk(EditorFrame& editor_frame)
                             .rel_x_ = &input.rel_x_,
                             .rel_y_ = &input.rel_y_,
                             .wheel = &input.wheel},
-                           // (not over a gizmo's handle: Alt+drag there moves a copy - level_editor_rotate.h)
-                           ((core::at(input::keys(), SDL_SCANCODE_LALT) != 0U) ||
-                            (core::at(input::keys(), SDL_SCANCODE_RALT) != 0U)) &&
-                               drag_session().hover_axis_ < 0,
+                           // (Alt+drag orbits everywhere - over a gizmo's handle too: Shift+drag there moves a
+                           // copy, level_editor_rotate.h)
+                           (core::at(input::keys(), SDL_SCANCODE_LALT) != 0U) ||
+                               (core::at(input::keys(), SDL_SCANCODE_RALT) != 0U),
                            drawn_view().last_have_ray_, drawn_view().last_ray_);
     // The keys from the keymap (level_editor_actions.h: rebindable, [editor_keys] in the ini; the command search runs
     // them the same way).
@@ -273,7 +275,7 @@ void handle_escape()
             hold_frame_on_selection();
             hud::get_message("Cancelled");
             size_t copy_depth = 0;
-            (void)rotate_tool::take_copy_drag(&copy_depth); // (an Alt+drag's copy stays: its own undo step)
+            (void)rotate_tool::take_copy_drag(&copy_depth); // (a Shift+drag's copy stays: its own undo step)
         } else if (confirmations().confirm_reset_) {
             confirmations().confirm_reset_ = false;
         } else if (confirmations().confirm_hide_ != 0U) {

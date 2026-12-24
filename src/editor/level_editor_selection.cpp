@@ -31,6 +31,7 @@
 #include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include "base/maths/trig.h"
+#include "editor/level_editor_organize.h"
 #include "editor/level_editor_internal.h"
 
 namespace frontend::level_editor {
@@ -148,12 +149,14 @@ void note_online_edit(int index)
     note_online_change(core::at(nodes, index).family, nodes::caption(core::at(nodes, index).name).c_str(), "moved");
 }
 
+bool refuse_locked() { return organize::selection_locked(true); }
+
 // The selected node put at `values` (an edit of the editor's: the online warning first time). A rail point takes the
 // rest of its rail with it, by as much, while Whole rail is on (L).
 void set_selected_node(const node_edit::Values& values)
 {
     const int index = picked_node_index();
-    if (index < 0) {
+    if (index < 0 || refuse_locked()) {
         return;
     }
     note_online_edit(index);
@@ -185,6 +188,8 @@ bool is_picked(objects::GameEntity* object)
 {
     return std::ranges::any_of(picked_set().objects_, [&](const Picked& picked) { return picked.object == object; });
 }
+// (the selection setters: each takes one kind and lets the others go - the gizmo, Z / X and Delete act on what
+// is shown selected)
 void select_objects(const std::vector<objects::GameEntity*>& objects)
 {
     picked_set().objects_.clear();
@@ -193,7 +198,18 @@ void select_objects(const std::vector<objects::GameEntity*>& objects)
     }
     if (!objects.empty()) {
         scenery::clear_selection();
+        picked_set().node_selected_ = false;
+        view::clear_wall();
+        faces::clear_selection();
     }
+}
+void select_scenery(const std::vector<uint32_t>& sectors)
+{
+    picked_set().objects_.clear();
+    picked_set().node_selected_ = false;
+    view::clear_wall();
+    faces::clear_selection();
+    scenery::set_selection(sectors);
 }
 void unpick()
 {
@@ -254,6 +270,9 @@ V3 target_of()
 // The selection moved so that selection_pos is `pos` (the other objects by as much).
 void place_selection(V3 pos)
 {
+    if (refuse_locked()) {
+        return;
+    }
     node_edit::Values node;
     if (node_values(&node)) {
         node.pos = pos;
@@ -363,6 +382,9 @@ namespace internal {
 
 void turn_selection(int notches)
 {
+    if (refuse_locked()) {
+        return;
+    }
     node_edit::Values node;
     if (node_values(&node)) {
         node.angles = node_edit::with_heading(node.angles, node_edit::get_heading_degrees(node.angles) +
@@ -387,6 +409,9 @@ void turn_selection(int notches)
 
 bool turn_selection_by(float degrees)
 {
+    if (refuse_locked()) {
+        return false;
+    }
     const float radians = degrees * maths::kPi / kDegreesPerHalfTurn;
     node_edit::Values node;
     if (node_values(&node)) {

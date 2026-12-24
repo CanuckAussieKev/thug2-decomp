@@ -6,7 +6,6 @@
 
 #include <SDL3/SDL.h>
 #include <cstddef>
-#include <windows.h>
 
 #include <algorithm>
 #include <optional>
@@ -854,7 +853,7 @@ void chord_buttons(const actions::ActStep& act_step, int index)
     for (int k = 0; std::cmp_less(k, act_step.keys.size()); ++k) {
         ImGui::PushID(k);
         const bool capturing = actions::get_capturing() && actions::capturing_index() == index;
-        const std::string text = capturing ? "..." : actions::format_chord(core::at(act_step.keys, k));
+        const std::string text = capturing ? "..." : actions::chord_label(core::at(act_step.keys, k));
         if (ImGui::SmallButton(text.c_str())) {
             actions::begin_capture({.index = index, .slot = k});
         }
@@ -1374,13 +1373,11 @@ void remember_sections()
     if (!window) {
         return;
     }
-    const std::string ini = game_folder_path("thug2-decomp.ini");
     if (!sections().sections_loaded_ || sections().sections_window_ != window->ID) {
         sections().sections_loaded_ = true;
         sections().sections_window_ = window->ID;
         for (int i = 0; i < kSectionCount; ++i) {
-            const int value =
-                static_cast<int>(GetPrivateProfileIntA("editor_sections", std::next(core::at(kSections, i), 3), -1, ini.c_str()));
+            const int value = config_int("editor_sections", std::next(core::at(kSections, i), 3), -1);
             core::at(sections().section_state_, i) = value;
             if (value == 0 || value == 1) {
                 window->StateStorage.SetInt(window->GetID(core::at(kSections, i)), value);
@@ -1394,8 +1391,7 @@ void remember_sections()
             continue;
         }
         core::at(sections().section_state_, i) = value;
-        WritePrivateProfileStringA("editor_sections", std::next(core::at(kSections, i), 3), (value != 0) ? "1" : "0",
-                                   ini.c_str());
+        config_set_int("editor_sections", std::next(core::at(kSections, i), 3), (value != 0) ? 1 : 0);
     }
 }
 

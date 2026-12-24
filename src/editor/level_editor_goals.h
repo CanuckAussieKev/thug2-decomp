@@ -286,5 +286,7 @@ bool point_of_node(uint32_t node, std::string* id, int* point);
 void choose_one(const std::string& id, int point);
 bool in_play();
 std::vector<std::string> get_level_gaps();
+// A gap goal's gaps the level's gap list hasn't now (deleted or renamed since they were picked; none outside a level).
+std::vector<std::string> gaps_gone(const Goal& goal);
 
 } // namespace frontend::level_editor::goal_edit

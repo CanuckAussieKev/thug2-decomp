@@ -1,0 +1,347 @@
+// NOT ORIGINAL - thug2_editor_check.exe (src/editor/check): the level editor's rules that need no game (editor/level_editor_rules.h,
+// the chains' graph rules in editor/level_editor_chains.h) checked on their own:
+//   - Scale about the Centre: the places spread from where the drag started, so a scale held at its limit leaves them
+//     where they are (the old way - from the last update's places - pushed them on each update);
+//   - a move kept on an axis (surface and vertex snapping along a typed axis or an arrow);
+//   - chains: no loop of fewer than three points (Link to Point, drawing onto a point), links made only at the ends,
+//     every link to a deleted point sent on or dropped, the ends found in one pass, the Problems checker's lone points,
+//     two-point loops and links naming no node;
+//   - fresh names made one after another try each number once;
+//   - a thumbnail that failed to draw is tried again; one drawn is not;
+//   - a Content Browser drop waits for its own piece, in its own level;
+//   - Select Similar's mesh signature: the same mesh moved and turned matches, another doesn't;
+//   - duplicate / missing names, letter case aside;
+//   - a CTF flag set's two halves found from either;
+//   - the clipboard's anchor (Paste at the cursor), names compared letter case aside;
+//   - a turn as one axis and angle (Replace Selection's free turn), against Rodrigues' formula;
+//   - a gap's other end: a deleted one is none.
+#include <array>
+#include <cstdlib>
+#include <initializer_list>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+#ifdef _MSC_VER
+#include <crtdbg.h>
+#endif
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "base/core/checked_index.h"
+#include "editor/level_editor.h"
+#include "editor/level_editor_chains.h"
+#include "editor/level_editor_rules.h"
+#include "editor/level_editor_triggers.h"
+
+namespace {
+
+namespace le = frontend::level_editor;
+namespace rules = le::rules;
+namespace chains = le::chains;
+using le::V3;
+
+// (a failed check or a crash ends the run with its exit code - never a dialog that waits for someone: the same as
+// src/tests/no_error_dialogs.h, which this program of the editor's layer can't include)
+void no_error_dialogs()
+{
+#ifdef _WIN32
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#endif
+#ifdef _MSC_VER
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    for (const int kind : {_CRT_WARN, _CRT_ERROR, _CRT_ASSERT}) {
+        _CrtSetReportMode(kind, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(kind, _CRTDBG_FILE_STDERR);
+    }
+#endif
+}
+
+int g_failures = 0;
+int g_passes = 0;
+
+void expect(bool ok, const std::string& what)
+{
+    if (ok) {
+        ++g_passes;
+    } else {
+        ++g_failures;
+    }
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+}
+
+bool close_to(float a, float b, float within = 1e-4F) { return std::fabs(a - b) <= within; }
+bool close_to(V3 a, V3 b, float within = 1e-4F) { return close_to(a.x, b.x, within) && close_to(a.y, b.y, within) && close_to(a.z, b.z, within); }
+
+constexpr std::array<V3, 3> kWorld = {{{.x = 1.0F, .y = 0.0F, .z = 0.0F}, {.x = 0.0F, .y = 1.0F, .z = 0.0F}, {.x = 0.0F, .y = 0.0F, .z = 1.0F}}};
+
+void check_scale_spread()
+{
+    const V3 pivot = {.x = 0.0F, .y = 0.0F, .z = 0.0F};
+    const V3 start = {.x = 10.0F, .y = 0.0F, .z = 0.0F};
+    // The drag asks for 3x, but the objects stop at 2x (their limit): each update asks again.
+    const float limit = 2.0F;
+    V3 old_way = start;
+    float applied = 1.0F;
+    V3 new_way = start;
+    for (int update = 0; update < 5; ++update) {
+        const float wanted = 3.0F;
+        const float ratio = wanted / applied;          // (what the update asks of the scale now)
+        const float reached = std::fmin(limit, applied * ratio);
+        old_way = old_way * (wanted / applied);        // (the old way: the places by the asked ratio, from where they are)
+        applied = reached;
+        new_way = rules::spread_from_pivot(start, pivot, kWorld, {.x = reached, .y = reached, .z = reached});
+    }
+    expect(close_to(new_way, {.x = 20.0F, .y = 0.0F, .z = 0.0F}), "scale held at its limit: the place stays at 2x");
+    expect(!close_to(old_way, {.x = 20.0F, .y = 0.0F, .z = 0.0F}), "the old way drifts past the limit (the bug)");
+    // Per axis, along turned axes.
+    const float c = std::sqrt(0.5F);
+    const std::array<V3, 3> turned = {{{.x = c, .y = 0.0F, .z = c}, {.x = 0.0F, .y = 1.0F, .z = 0.0F}, {.x = -c, .y = 0.0F, .z = c}}};
+    const V3 placed = rules::spread_from_pivot({.x = c, .y = 1.0F, .z = c}, pivot, turned, {.x = 2.0F, .y = 3.0F, .z = 1.0F});
+    expect(close_to(placed, {.x = 2.0F * c, .y = 3.0F, .z = 2.0F * c}), "scale about the centre along the selection's axes");
+}
+
+void check_along_axis()
+{
+    const V3 got = rules::along_axis({.x = 1.0F, .y = 2.0F, .z = 3.0F}, {.x = 0.0F, .y = 1.0F, .z = 0.0F}, {.x = 9.0F, .y = 7.0F, .z = -4.0F});
+    expect(close_to(got, {.x = 1.0F, .y = 7.0F, .z = 3.0F}), "a snap kept on the Y axis moves only along Y");
+}
+
+void check_chains()
+{
+    constexpr uint32_t kA = 1;
+    constexpr uint32_t kB = 2;
+    constexpr uint32_t kC = 3;
+    constexpr uint32_t kD = 4;
+    {
+        chains::Graph graph = {{kA, {kB}}, {kB, {}}};
+        expect(!chains::get_link(&graph, kB, kA), "Link to Point: a two-point loop is refused");
+        expect(!chains::join_link(&graph, kB, kA), "drawing onto a point: a two-point loop is refused");
+        expect(graph.at(kB).empty(), "the refused link left the chain as it was");
+        expect(!chains::get_link(&graph, kA, kA), "a point isn't linked to itself");
+    }
+    {
+        chains::Graph graph = {{kA, {kB}}, {kB, {kC}}, {kC, {}}};
+        expect(chains::get_link(&graph, kC, kA), "three points: the chain may close into a loop");
+    }
+    {
+        // A middle point isn't linked onwards (that would fork the chain).
+        chains::Graph graph = {{kA, {kB}}, {kB, {kC}}, {kC, {}}, {kD, {}}};
+        expect(!chains::get_link(&graph, kB, kD), "Link to Point: a middle point is refused");
+        expect(chains::get_link(&graph, kC, kD), "Link to Point: the last point links on");
+    }
+    {
+        chains::Graph graph = {{kA, {kB}}, {kB, {kC}}, {kC, {}}, {kD, {}}};
+        const std::vector<uint32_t> ends = chains::chain_ends(graph);
+        const std::set<uint32_t> got(ends.begin(), ends.end());
+        expect(got == std::set<uint32_t>{kA, kC, kD}, "the ends in one pass: first, last and a lone point");
+        expect(chains::lone_points(graph) == std::vector<uint32_t>{kD}, "a lone point found");
+    }
+    {
+        chains::Graph graph = {{kA, {kB}}, {kB, {kA}}, {kC, {kD}}, {kD, {}}};
+        const auto loops = chains::two_point_loops(graph);
+        expect(loops.size() == 1 && loops.front() == std::pair<uint32_t, uint32_t>{kA, kB}, "a two-point loop found once");
+    }
+    {
+        // A ped's path names the deleted point: sent on to the point after it, or dropped when there's none.
+        std::vector<uint32_t> links = {kB, kD};
+        expect(chains::redirect_links(&links, kB, kC) && links == std::vector<uint32_t>{kC, kD},
+               "a link to a deleted point goes on to the next one");
+        links = {kB, kC};
+        expect(chains::redirect_links(&links, kB, kC) && links == std::vector<uint32_t>{kC}, "no link named twice");
+        links = {kB, kB};
+        expect(chains::redirect_links(&links, kB, 0) && links.empty(), "the last point deleted: the link dropped");
+        links = {kD};
+        expect(!chains::redirect_links(&links, kB, kC), "a list that doesn't name it is left alone");
+    }
+    {
+        const chains::Graph links = {{kA, {kB, 99}}, {kB, {}}};
+        const auto dangling = chains::dangling_links(links, {kA, kB});
+        expect(dangling.size() == 1 && dangling.front() == std::pair<uint32_t, uint32_t>{kA, 99}, "a link to no node found");
+    }
+}
+
+void check_fresh_names()
+{
+    std::set<std::string> taken = {"ed_rail01", "ed_rail02", "ed_rail04"};
+    int asked = 0;
+    auto is_taken = [&](const std::string& name) {
+        ++asked;
+        return taken.contains(name);
+    };
+    int next = 1;
+    std::vector<std::string> made;
+    for (int i = 0; i < 3; ++i) {
+        const std::string name = rules::fresh_name_from("ed_rail", is_taken, &next);
+        taken.insert(name);
+        made.push_back(name);
+    }
+    expect(made == std::vector<std::string>{"ed_rail03", "ed_rail05", "ed_rail06"}, "fresh names fill the gaps in order");
+    expect(asked == 6, "each number tried once (" + std::to_string(asked) + " asks)");
+    asked = 0;
+    next = 1;
+    for (int i = 0; i < 500; ++i) {
+        taken.insert(rules::fresh_name_from("ed_point", is_taken, &next));
+    }
+    expect(asked == 500, "500 names in a row: 500 asks, not 125,000");
+    expect(taken.contains("ed_point500") && taken.contains("ed_point01"), "past 99: three digits");
+}
+
+void check_thumbs()
+{
+    rules::ThumbCell cell;
+    expect(rules::thumb_due(cell, 10, 300), "a new cell is drawn");
+    rules::note_thumb(&cell, false, 10);
+    expect(!cell.drawn && !rules::thumb_due(cell, 100, 300), "a failed cell waits");
+    expect(rules::thumb_due(cell, 310, 300), "a failed cell is tried again (it was marked drawn before)");
+    rules::note_thumb(&cell, true, 310);
+    expect(cell.drawn && !rules::thumb_due(cell, 10000, 300), "a drawn cell isn't drawn again");
+}
+
+void check_drops()
+{
+    const rules::DropTicket ticket = {.piece = "rail_a", .level_loads_ = 3};
+    expect(rules::drop_fate(ticket, "rail_a", true, 3) == rules::DropFate::kPlace, "its piece cut out: placed");
+    expect(rules::drop_fate(ticket, "bench_b", true, 3) == rules::DropFate::kWait,
+           "another piece cut out: the drop waits (it was placed with the other's)");
+    expect(rules::drop_fate(ticket, "rail_a", false, 3) == rules::DropFate::kLost, "its cut-out failed: let go, said");
+    expect(rules::drop_fate(ticket, "rail_a", true, 4) == rules::DropFate::kStale, "another level up: not placed there");
+}
+
+V3 turned_by(V3 axis, float radians, V3 v)
+{
+    // Rodrigues: v cos + (k x v) sin + k (k.v)(1 - cos)
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
+    const V3 cross = {.x = axis.y * v.z - axis.z * v.y, .y = axis.z * v.x - axis.x * v.z, .z = axis.x * v.y - axis.y * v.x};
+    return v * c + cross * s + axis * (le::get_dot(axis, v) * (1.0F - c));
+}
+
+le::Orientation turn_of(V3 axis, float radians)
+{
+    le::Orientation turn;
+    for (int i = 0; i < 3; ++i) {
+        core::at(turn.axes, i) = turned_by(axis, radians, core::at(kWorld, i));
+    }
+    return turn;
+}
+
+void check_mesh_signature()
+{
+    const std::vector<V3> box = {{.x = 0, .y = 0, .z = 0}, {.x = 2, .y = 0, .z = 0}, {.x = 2, .y = 1, .z = 0}, {.x = 0, .y = 1, .z = 0},
+                                 {.x = 0, .y = 0, .z = 3}, {.x = 2, .y = 0, .z = 3}, {.x = 2, .y = 1, .z = 3}, {.x = 0, .y = 1, .z = 3}};
+    std::vector<V3> moved;
+    const V3 axis = le::make_unit({.x = 1.0F, .y = 2.0F, .z = 0.5F});
+    for (const V3 v : box) {
+        moved.push_back(turned_by(axis, 0.7F, v) + V3{.x = 100.0F, .y = -5.0F, .z = 40.0F});
+    }
+    expect(rules::mesh_signature(box) == rules::mesh_signature(moved), "the same mesh moved and turned matches");
+    // Another mesh with the same box (the old test: the bounds' size) - a wedge.
+    std::vector<V3> wedge = box;
+    core::at(wedge, 6) = {.x = 2, .y = 0.5F, .z = 3};
+    expect(rules::mesh_signature(box) != rules::mesh_signature(wedge), "a different mesh doesn't");
+    expect(rules::mesh_signature({}) == 0U, "no vertices: 0");
+}
+
+void check_names()
+{
+    expect(rules::duplicate_names({"Gap A", "gap a", "B", "GAP A", "B"}) == std::vector<std::string>{"gap a", "B"},
+           "duplicates, letter case aside, each once");
+    expect(rules::missing_names({"Kicker", "Roof gap"}, {"roof GAP"}) == std::vector<std::string>{"Kicker"}, "missing gaps found");
+    const std::vector<std::string> names = {"TRG_CTF_Red", "TRG_CTF_Red_Base", "TRG_CTF_Blue", "ed_crown01"};
+    auto is_flag = [](const std::string& name) { return name.starts_with("TRG_CTF_") && !name.ends_with("_Base"); };
+    expect(rules::flag_set_partner(names, "TRG_CTF_Red", is_flag) == "TRG_CTF_Red_Base", "a flag's base");
+    expect(rules::flag_set_partner(names, "TRG_CTF_Red_Base", is_flag) == "TRG_CTF_Red", "a base's flag");
+    expect(rules::flag_set_partner(names, "TRG_CTF_Blue", is_flag).empty(), "a flag without a base: none");
+    expect(rules::flag_set_partner(names, "ed_crown01", is_flag).empty(), "not a flag set: none");
+}
+
+void check_clip_anchor()
+{
+    const V3 at = {.x = 12.5F, .y = -3.25F, .z = 1000.0F};
+    V3 back{};
+    const std::string line = "# thug2-decomp clipboard - 3 things from nj" + rules::clip_anchor_text(at);
+    expect(rules::read_clip_anchor(line, &back) && close_to(back, at, 1e-3F), "a clip says where it stood");
+    expect(!rules::read_clip_anchor("# thug2-decomp clipboard - 3 things from nj", &back), "an old clip: pasted in place");
+    expect(!rules::read_clip_anchor("# thug2-decomp clipboard - 1 things from x @ 1 two 3", &back), "a bad anchor is none");
+    expect(rules::compare_names("rail_B", "RAIL_a") > 0 && rules::compare_names("Abc", "abcd") < 0 &&
+               rules::compare_names("SKY", "sky") == 0,
+           "names in order, letter case aside");
+}
+
+void check_axis_angle()
+{
+    const std::vector<std::pair<V3, float>> cases = {
+        {{.x = 0.0F, .y = 1.0F, .z = 0.0F}, 0.3F},
+        {le::make_unit({.x = 1.0F, .y = 1.0F, .z = 0.0F}), 1.2F},
+        {le::make_unit({.x = -0.2F, .y = 0.4F, .z = 0.9F}), 2.9F},
+        {{.x = 1.0F, .y = 0.0F, .z = 0.0F}, 3.14159265F},
+        {le::make_unit({.x = 0.0F, .y = 1.0F, .z = 1.0F}), 3.14159265F},
+    };
+    for (const auto& [axis, radians] : cases) {
+        V3 got_axis{};
+        float got = 0.0F;
+        const bool turned = rules::axis_angle_of(turn_of(axis, radians), &got_axis, &got);
+        // (half a turn about k is half a turn about -k)
+        const bool same = turned && close_to(got, radians, 1e-3F) &&
+                          (close_to(got_axis, axis, 1e-3F) || (radians > 3.14F && close_to(got_axis * -1.0F, axis, 1e-3F)));
+        // The turn rebuilt from what came out matches the one given.
+        bool rebuilt = turned;
+        for (int i = 0; turned && i < 3; ++i) {
+            rebuilt = rebuilt && close_to(turned_by(got_axis, got, core::at(kWorld, i)), turned_by(axis, radians, core::at(kWorld, i)), 1e-3F);
+        }
+        expect(same && rebuilt, "axis and angle of a turn of " + std::to_string(radians));
+    }
+    V3 axis{};
+    float radians = 0.0F;
+    expect(!rules::axis_angle_of(le::Orientation{}, &axis, &radians), "no turn: none");
+}
+
+void check_gap_partner()
+{
+    namespace tr = le::triggers;
+    std::vector<tr::Added> added(3);
+    core::at(added, 0).spec.kind = tr::Kind::kGapStart;
+    core::at(added, 0).spec.gap = "Roof";
+    core::at(added, 0).alive = true;
+    core::at(added, 1).spec.kind = tr::Kind::kGapEnd;
+    core::at(added, 1).spec.gap = "roof";
+    core::at(added, 1).alive = false; // (deleted: its spec stays for undo)
+    core::at(added, 2).spec.kind = tr::Kind::kKill;
+    core::at(added, 2).alive = true;
+    expect(tr::live_partner(added, 0) < 0, "a gap whose end was deleted has no end");
+    core::at(added, 1).alive = true;
+    expect(tr::live_partner(added, 0) == 1 && tr::live_partner(added, 1) == 0, "both ends live: paired, letter case aside");
+    expect(tr::live_partner(added, 2) < 0, "a kill box has no partner");
+}
+
+} // namespace
+
+int main()
+{
+    no_error_dialogs();
+    check_scale_spread();
+    check_along_axis();
+    check_chains();
+    check_fresh_names();
+    check_thumbs();
+    check_drops();
+    check_mesh_signature();
+    check_names();
+    check_clip_anchor();
+    check_axis_angle();
+    check_gap_partner();
+    std::printf("%d passed, %d failed\n", g_passes, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}
