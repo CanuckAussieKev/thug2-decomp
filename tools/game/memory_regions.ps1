@@ -120,6 +120,16 @@ public static class MemoryRegions {
         var kinds = new List<KeyValuePair<string, ulong[]>>(byKind);
         kinds.Sort((x, y) => y.Value[0].CompareTo(x.Value[0]));
         foreach (var k in kinds) sb.AppendLine("  " + k.Key + ": " + mb(k.Value[0]) + " committed in " + k.Value[1] + " allocations (" + mb(k.Value[2]) + " reserved)");
+        // By protection: write-combined (0x400 with read-write, 0x404) is what a graphics driver maps for the CPU to
+        // write and the GPU to read - host-visible device memory, not the game's own heap.
+        var byProtect = new SortedDictionary<uint, ulong[]>();
+        foreach (var a in allocations.Values) {
+            if (a.Committed == 0) continue;
+            ulong[] v; if (!byProtect.TryGetValue(a.Protect, out v)) { v = new ulong[2]; byProtect[a.Protect] = v; }
+            v[0] += a.Committed; v[1] += 1;
+        }
+        sb.AppendLine("private by protection (0x404: write-combined - a graphics driver's host-visible memory):");
+        foreach (var b in byProtect) sb.AppendLine("  0x" + b.Key.ToString("X") + ": " + b.Value[1] + " allocations, " + mb(b.Value[0]));
         var bySize = new SortedDictionary<ulong, ulong[]>();
         foreach (var a in allocations.Values) {
             if (a.Committed == 0) continue;
