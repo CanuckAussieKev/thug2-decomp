@@ -1269,6 +1269,56 @@ bool pad_polled(uint8_t* data)
     return last_replaced;
 }
 
+// (round TWIN9) The K line: the skater's core physics as the host's K line has it (devtools/twin.cpp physics_line,
+// speed_hold_text) - what decides its pushing and what can hold its speed. The component: the object's list at +0xF0
+// (each +0x4 its type, +0x10 the next - GetComponent 0x0041BDC0), type 0x5BD63B29. Its fields, as THUG.exe's ground
+// step 0x0056DF80, the push test 0x0055D410, the push 0x0055D4F0 and the speed cap 0x00560CF0 read them: +0x8C the
+// frame's length; +0x2D0 auto kick, +0x2D8 kicking off (no kick), +0x2DC the rolling friction, +0x2EC braking;
+// +0x314..+0x324 OverrideLimits' limits (time, max, max max, friction, gravity); +0x34C the velocity lock; +0x36C the
+// speed override's factor (0x0055E3B0); +0x4B4 the input (+0x40 down, +0x180 the push button held); +0x4CC the balance
+// trick (+0x18 its kind); +0x4D0 the state (+0x18 the physics state, +0x20 crouched); +0x4D4 the movable contact (+0x18
+// the ride, null when not riding).
+constexpr uint32_t kComponentList = 0xF0;
+constexpr uint32_t kComponentType = 0x4;
+constexpr uint32_t kComponentNext = 0x10;
+constexpr uint32_t kCorePhysicsType = 0x5BD63B29;
+uintptr_t component_of(uintptr_t object, uint32_t type)
+{
+    uintptr_t component = read<uintptr_t>(object + kComponentList);
+    for (int guard = 0; component != 0 && guard < 256; ++guard) {
+        if (read<uint32_t>(component + kComponentType) == type) {
+            return component;
+        }
+        component = read<uintptr_t>(component + kComponentNext);
+    }
+    return 0;
+}
+void trace_physics_line(uintptr_t skater)
+{
+    const uintptr_t core = component_of(skater, kCorePhysicsType);
+    if (core == 0) {
+        return;
+    }
+    const uintptr_t input = read<uintptr_t>(core + 0x4B4);
+    const uintptr_t balance = read<uintptr_t>(core + 0x4CC);
+    const uintptr_t state = read<uintptr_t>(core + 0x4D0);
+    const uintptr_t contact = read<uintptr_t>(core + 0x4D4);
+    char text[512];
+    std::snprintf(text, sizeof(text),
+                  " auto_kick=%u no_kick=%u crouched=%u state=%d rolling=%.3g down=%u box=%u braking=%u balance=%08x"
+                  " limits=%.4g,%.6g,%.6g,%.4g,%.4g override=%.4g lock=%u ride=%d dt=%.6g",
+                  read<uint8_t>(core + 0x2D0), read<uint8_t>(core + 0x2D8), read<uint8_t>(state + 0x20),
+                  read<int32_t>(state + 0x18), static_cast<double>(read<float>(core + 0x2DC)),
+                  read<uint8_t>(input + 0x40), read<uint8_t>(input + 0x180), read<uint8_t>(core + 0x2EC),
+                  balance != 0 ? read<uint32_t>(balance + 0x18) : 0U, static_cast<double>(read<float>(core + 0x314)),
+                  static_cast<double>(read<float>(core + 0x318)), static_cast<double>(read<float>(core + 0x31C)),
+                  static_cast<double>(read<float>(core + 0x320)), static_cast<double>(read<float>(core + 0x324)),
+                  static_cast<double>(read<float>(core + 0x36C)), read<uint8_t>(core + 0x34C),
+                  contact != 0 && read<uintptr_t>(contact + 0x18) != 0 ? 1 : 0,
+                  static_cast<double>(read<float>(core + 0x8C)));
+    trace_line(stamp('K') + text);
+}
+
 bool pad_decided(uint8_t* data)
 {
     g_pass_open = false;
@@ -1430,6 +1480,7 @@ bool pad_decided(uint8_t* data)
         line += text;
         g_draws = {};
         trace_line(line);
+        trace_physics_line(skater);
         // (round TWIN6) the score when it changed: `T <epoch> <frame> <total> <pot> <last landed>` (the host's too)
         static int last_epoch = -1;
         static std::array<int32_t, 3> last{};
