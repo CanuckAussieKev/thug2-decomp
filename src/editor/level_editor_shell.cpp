@@ -1129,8 +1129,11 @@ std::string state_command()
                   camera.pos_.z, camera.yaw_, camera.pitch_);
     static constexpr auto kKinds = std::to_array<const char*>({"none", "objects", "scenery", "node", "wall"});
     const edit::Selected selected = edit::get_selection();
+    const SelectionIds all = current_selection(); // (F4: every kind selected together)
     return "ok selection: " + std::string(core::at(kKinds, static_cast<std::size_t>(selected.kind))) + " " +
-           std::to_string(selected.ids.size()) + " (" + internal::describe_selection() + "); undo " + std::to_string(steps.undo_.size()) + " redo " + std::to_string(steps.redo_.size()) +
+           std::to_string(selected.ids.size()) + " [objects " + std::to_string(all.objects.size()) + " scenery " +
+           std::to_string(all.sectors.size()) + " nodes " + std::to_string(all.nodes.size()) + "] (" +
+           internal::describe_selection() + "); undo " + std::to_string(steps.undo_.size()) + " redo " + std::to_string(steps.redo_.size()) +
            "; unsaved " + (internal::unsaved_changes().unsaved_ ? "yes" : "no") + "; changes " +
            std::to_string(internal::unsaved_steps()) + " moved " + std::to_string(scenery::get_moved_count()) +
            " (as the status bar); " + where.data();

@@ -161,6 +161,23 @@ struct Writer {
         core::at(out, else_offset + 1) = static_cast<uint8_t>(to_end >> kBitsPerByte);
         line();
     }
+    // SpawnScript <script>, then (in the spawned script) Wait 1 gameframe - a goal's win is recorded only after its
+    // deactivate hook has run (Objective::win: disengage, then mark_won - the original's order), so a keep goal's end
+    // hook looks a frame later.
+    void spawn(const std::string& script)
+    {
+        name("SpawnScript");
+        name(script);
+        line();
+    }
+    void wait_a_frame()
+    {
+        name("Wait");
+        byte(script::QbToken::kInteger);
+        put4(1);
+        name("gameframe");
+        line();
+    }
     // GoalManager_EditGoal name=<goal> params={goal_start_script=<start> goal_deactivate_script=<end>}: the goal's own
     // start / deactivate hooks (goal_utilities.qb's goal_start / goal_deactivate call them) - Create-a-Goal's goals have
     // none of their own.
@@ -219,13 +236,19 @@ void write_scripts()
         writer.begin(end_hook(goal.index));
         const std::vector<set_rules::SetOp> back = set_rules::end_ops(goal.sets, starts_on);
         if (goal.sets.keep) {
-            writer.unless_won(goal.goal_id, back);
+            writer.spawn(end_hook(goal.index) + "_won");
         } else {
             for (const set_rules::SetOp& set_op : back) {
                 writer.op(set_op);
             }
         }
         writer.end();
+        if (goal.sets.keep) {
+            writer.begin(end_hook(goal.index) + "_won");
+            writer.wait_a_frame();
+            writer.unless_won(goal.goal_id, back);
+            writer.end();
+        }
     }
     writer.begin(kInstallScript);
     for (const GoalHooks& goal : state().hooks) {

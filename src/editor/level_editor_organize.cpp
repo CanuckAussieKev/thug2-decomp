@@ -985,8 +985,8 @@ bool gizmo_pickable(uint32_t name) { return level_editor_organize_state().state_
 
 bool selection_locked(bool say)
 {
-    if (level_editor_organize_state().state_.locked.empty()) {
-        return false;
+    if (level_editor_organize_state().state_.locked.empty() && level_editor_organize_state().layer_locked_.empty()) {
+        return false; // (nothing locked: neither by hand nor by a locked layer - EDSETS2)
     }
     const SelectionIds selection_ids = current_selection();
     bool locked = false;

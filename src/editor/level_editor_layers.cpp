@@ -438,7 +438,7 @@ std::string automation(const std::vector<std::string>& words)
         return "ok " + describe(current_selection());
     }
     if (verb == "layer") {
-        // layer list | new <name> | show <name> 0|1 | lock <name> 0|1 | move <name> | delete <name>
+        // layer list | new <name> | show <name> on|off | lock <name> on|off | move <name> | delete <name>
         if (what == "list") {
             std::string out = "ok";
             for (const Layer& layer : at_hand().layers) {
@@ -448,7 +448,7 @@ std::string automation(const std::vector<std::string>& words)
             return out;
         }
         if (words.size() < 3) {
-            return "error: layer list | new <name> | show <name> 0|1 | lock <name> 0|1 | move <name> | delete <name>";
+            return "error: layer list | new <name> | show <name> on|off | lock <name> on|off | move <name> | delete <name>";
         }
         const std::string& name = words.at(2);
         if (what == "new") {
@@ -459,7 +459,7 @@ std::string automation(const std::vector<std::string>& words)
             return "error: no layer " + name;
         }
         const Layer& layer = core::at(at_hand().layers, index);
-        const bool on = words.size() > 3 && words.at(3) == "1";
+        const bool on = words.size() > 3 && words.at(3) == "on"; // (on / off: a last number is the channel's timeout)
         if (what == "show") {
             return "ok " + layer_flag(index, on, layer.locked);
         }

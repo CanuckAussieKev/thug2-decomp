@@ -784,7 +784,6 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     carry::disarm();
     triggers::halt();
     sets::halt();      // (EDSETS: each set as the level starts it - level_editor_sets.h)
-    goal_edit::halt(); // (the goals put in play again, with their changes)
     entities::halt();  // (the previewed object put back)
     render::occlusion_off() = occlusion_switch().occlusion_in_play_;
     view_cam::halt();
@@ -800,6 +799,8 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
         input::show_cursor(editor_session().saved_cursor_);
     }
     editor_session().active_ = false;
+    // (the goals put in play again, with their changes - once the editor is off: put_in_play refuses while it's live)
+    goal_edit::halt();
     fly_camera().camera_ = nullptr;
     picked_set().hover_ = {};
     picked_set().objects_.clear();
