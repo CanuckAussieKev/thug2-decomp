@@ -8,6 +8,8 @@
 #include <utility>
 #include <array>
 
+#include "editor/level_editor_make_rules.h"
+#include "platform/run_log.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
@@ -137,6 +139,12 @@ void runs_table(const LevelTrails* trails)
         ImGui::TableNextColumn();
         gui::text("%d", top_combo_value(run));
         ImGui::SameLine();
+        // (round EDMAKE: the run played back along its trail)
+        if (ImGui::SmallButton(replaying() == run.number ? lang::tr("Stop") : lang::tr("Replay"))) {
+            replay_run(replaying() == run.number ? 0 : run.number);
+        }
+        get_tip("Play this run back along its trail");
+        ImGui::SameLine();
         if (ImGui::SmallButton(lang::tr("x"))) {
             remove = run.number;
         }
@@ -199,6 +207,28 @@ void pane(float scale, PaneFonts fonts)
     get_tip("Record a trail of each test run");
     ImGui::SameLine();
     ImGui::Checkbox(lang::tr("Show"), &show_trails());
+    // (round EDMAKE: Play from Here's stats)
+    {
+        int stats = play_stats();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0F);
+        const std::string shown = stats > 0 ? std::to_string(stats) : std::string(lang::tr("Skater's own"));
+        if (ImGui::BeginCombo(lang::tr("Play Stats"), shown.c_str())) {
+            if (ImGui::Selectable(lang::tr("Skater's own"), stats < 1)) {
+                stats = -1;
+            }
+            for (int value = 1; value <= make_rules::kMostStat; ++value) {
+                if (ImGui::Selectable(std::to_string(value).c_str(), stats == value)) {
+                    stats = value;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (stats != play_stats()) {
+            play_stats() = stats;
+            config_set_int("editor", "play_stats", stats);
+        }
+        get_tip("Every stat while playing from here");
+    }
     // The legend.
     for (int motion = 0; motion < kMotions; ++motion) {
         if ((motion % kSeparatorEvery) != 0) {

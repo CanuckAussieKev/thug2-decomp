@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <functional>
 #include <span>
 #include <vector>
@@ -17,6 +18,10 @@
 //     scenery keeps its quarter turns, nodes their angles.
 //   - Ctrl+Alt: a vertex - the selection's box corner nearest the cursor (chosen when snapping starts) goes onto the
 //     nearest vertex of the piece under the cursor (its drawn meshes', or an object's box corner).
+//   - (round EDMAKE, the toolbar's Snap to only - no held keys) Edge: that corner onto the nearest point of an edge of the
+//     collision face under the cursor (a box along a ledge's lip, a piece's corner into a corner); Face: the selection
+//     put flush against the face under the cursor - its box's side toward the face on it, over the cursor's point (a
+//     piece against a wall, under a ceiling, on a slope's surface) - make_rules::nearest_on_edges / flush_on_face.
 // Alt alone still leaves what scenery carries (level_editor_carry.h); Shift alone still drags up / down.
 namespace frontend::level_editor::snap {
 
@@ -41,6 +46,9 @@ inline V3 on_surface(V3 pos, float base, V3 point) { return {.x = point.x, .y = 
 struct SurfaceHit {
     V3 point = {}, normal = {.x = 0.0F, .y = 1.0F, .z = 0.0F};
     uint32_t checksum = 0;
+    // (round EDMAKE) the face hit: its three corners in the world (false: not known)
+    bool have_corners = false;
+    std::array<V3, 3> corners{};
 };
 bool get_surface(V3 origin, V3 dir, float max_t, const std::vector<uint32_t>& skip, SurfaceHit* hit);
 // The vertices of a sector's drawn meshes where it is now (at most `limit`; none for an unknown sector).

@@ -55,8 +55,8 @@ struct TodParams;
 //
 // Layout record (version 2 still; an older reader skips the kind):
 //   level [name=<text>] [start=<node>] [tod=<state>] [time=0|1] [ambient=r,g,b] [fog=r,g,b,alpha,distance]
-//         [sky=<scene>] [fall=<feet>] [sun=m,a,e,n]
-// <text> and <scene> %-escaped (level_editor_fields.h); <node> 8 hex digits.
+//         [sky=<scene>] [fall=<feet>] [sun=m,a,e,n] [author=<text>] [desc=<text>] [loading=<picture>] [music=<sound>]
+// <text>, <scene>, <picture> and <sound> %-escaped (level_editor_fields.h); <node> 8 hex digits.
 namespace frontend::level_editor::level_props {
 
 constexpr std::size_t kFogValues = 5; // fog: red, green, blue, alpha, distance
@@ -91,6 +91,14 @@ struct Props {
     int fall_depth = -1;
     bool has_sun_ = false;
     std::array<int, kStates> sun = {};
+    // (round EDMAKE - the level card) who made it and what it is (the Start page's and a shared level's); its loading
+    // picture (another level's loading_screen=, "loadscrn_sel_..." - what the level shows while it loads) and its
+    // background sound (another level's ambient_track=, "music\\vag\\backgrounds\\bo_bg" - load_level plays it):
+    // "" the level's own.
+    std::string author;
+    std::string description;
+    std::string loading;
+    std::string music;
 };
 // Fall depths kept within these (feet), sun angles within 0..360; load_level's fall depth when the level has none
 // (physics.qb's uber_frig_default_height).
@@ -143,5 +151,14 @@ void on_edited_copy_up(const Props& props);
 // The skies there are: every level structure's sky= (the game's Levels.qb and the overlay's ported levels), each once
 // (case doesn't matter), sorted - made once a level.
 const std::vector<std::string>& skies();
+// (round EDMAKE) The same for the loading pictures (every level structure's loading_screen=) and the background
+// sounds (ambient_track=).
+const std::vector<std::string>& loading_pictures();
+const std::vector<std::string>& background_sounds();
+// Whether a loading picture's / background sound's name may be kept (1-96 characters: letters, digits, '_', '-', '.',
+// '\\', '/').
+bool valid_asset(const std::string& name);
+constexpr std::size_t kMaxAuthorLength = 40;
+constexpr std::size_t kMaxDescriptionLength = 240;
 
 } // namespace frontend::level_editor::level_props

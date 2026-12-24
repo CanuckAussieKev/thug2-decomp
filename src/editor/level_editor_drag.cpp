@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's transform gizmo and drags: moving, turning and scaling the selection with the
 // mouse (ours). See level_editor.h.
 
+#include "editor/level_editor_make_rules.h"
 #include "editor/level_editor_modules.h"
 #include "base/maths/vec2.h"
 #include "editor/level_editor.h"
@@ -994,6 +995,46 @@ void vertex_drag(Ray ray, const TickCycle& frame)
     }
 }
 
+// (round EDMAKE) Edge snapping: the selection's corner nearest the cursor (chosen when it starts, as vertex snapping's)
+// onto the nearest point of an edge of the collision face under the cursor. Face snapping: the selection flush against
+// that face - its box's side toward it on it, over the cursor's point (level_editor_snap.h).
+void face_drag(Ray ray, const TickCycle& frame, bool edge)
+{
+    std::vector<uint32_t> skip;
+    if (!get_primary() && picked_node_index() < 0) {
+        skip = scenery::get_selection();
+    }
+    snap::SurfaceHit hit;
+    if (!snap::get_surface(ray.origin, make_unit(ray.dir), kMaxPickDistance, skip, &hit)) {
+        return;
+    }
+    const V3 pos = selection_pos();
+    const std::vector<V3> corners = selection_corners();
+    V3 wanted = pos;
+    if (edge) {
+        if (!hit.have_corners) {
+            return;
+        }
+        if (!transform_session().vertex_have_) {
+            const int nearest = snap::nearest_on_screen(
+                corners, [&](V3 point, float* x, float* y) { return get_to_pixel(frame, point, x, y); },
+                transform_session().cursor_x_, transform_session().cursor_y_);
+            if (nearest < 0) {
+                return;
+            }
+            transform_session().vertex_corner_ = core::at(corners, nearest) - pos;
+            transform_session().vertex_have_ = true;
+        }
+        wanted = make_rules::nearest_on_edges(hit.corners, hit.point) - transform_session().vertex_corner_;
+    } else {
+        wanted = make_rules::flush_on_face(pos, corners, hit.point, make_unit(hit.normal));
+    }
+    wanted = kept_on_axis(wanted);
+    if (wanted.x != pos.x || wanted.y != pos.y || wanted.z != pos.z) {
+        place_selection(wanted);
+    }
+}
+
 // A typed amount: that far along the typed axis - else the arrow's, else X - from where the drag started.
 void typed_drag(V3 pos, float typed)
 {
@@ -1045,8 +1086,12 @@ void get_drag(V3 origin, V3 dir, const TickCycle& frame, float mouse_x, float mo
         typed_drag(pos, typed);
         return;
     }
-    if (!snap.on || snap.target != xform::SnapTarget::kVertex) {
+    if (!snap.on || (snap.target != xform::SnapTarget::kVertex && snap.target != xform::SnapTarget::kEdge)) {
         transform_session().vertex_have_ = false;
+    }
+    if (snap.on && (snap.target == xform::SnapTarget::kEdge || snap.target == xform::SnapTarget::kFace)) {
+        face_drag({.origin = origin, .dir = dir}, frame, snap.target == xform::SnapTarget::kEdge);
+        return;
     }
     if (snap.on && snap.target == xform::SnapTarget::kSurface) {
         surface_drag(origin, dir);

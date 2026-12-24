@@ -11,6 +11,8 @@
 
 #include "editor/level_editor.h"
 #include "editor/level_editor_carry.h"
+#include "editor/level_editor_make_rules.h"
+#include "editor/level_editor_transform.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
@@ -66,6 +68,12 @@ std::vector<GridLine> grid_lines(V3 centre, float y, float radius, float spacing
     return lines;
 }
 
+GridPlane& grid_plane()
+{
+    static core::NoDestroy<GridPlane> plane;
+    return plane.get();
+}
+
 uint32_t parse_bits(int value, bool present)
 {
     if (!present || value < 0) {
@@ -83,7 +91,7 @@ const std::vector<BitInfo>& get_bits()
         {.bit = kJumpArcs, .label = "Jump Arcs", .key = "Y", .tip = "Launch arcs from the selected ramp"},
         {.bit = kRuler, .label = "Ruler", .key = "M", .tip = "The ruler's measurement"},
         {.bit = kSkateability, .label = "Skateability", .key = "Alt+K", .tip = "Surfaces coloured by skateability"},
-        {.bit = kGrid, .label = "Grid", .key = "", .tip = "100-unit ground grid"},
+        {.bit = kGrid, .label = "Grid", .key = "", .tip = "Ground grid at the Grid Size"},
         {.bit = kCarryHints, .label = "Carried Objects", .key = "", .tip = "Outline objects carried by moving scenery"},
         {.bit = kLegend, .label = "Collision Legend", .key = "", .tip = "Collision colour key"},
         {.bit = kOutlinerMarks, .label = "Outliner Markers", .key = "", .tip = "Change letters on Outliner rows"},
@@ -302,10 +310,13 @@ void add_overlay(const Painter& painter, bool moving, V3 selection_base, bool ha
             g_last_from = from;
             g_have_ground = get_ground_y(from, &g_ground_y);
         }
-        if (g_have_ground) {
-            const V3 centre = {
-                .x = std::round(from.x / 100.0F) * 100.0F, .y = g_ground_y, .z = std::round(from.z / 100.0F) * 100.0F};
-            for (const GridLine& line : grid_lines(centre, g_ground_y + 0.5F, 1500.0F, 100.0F)) {
+        // (round EDMAKE: every Grid Size units, on the ground or at the grid's own height)
+        const make_rules::GridView view = make_rules::grid_view(xform::get_grid());
+        const float major = view.spacing * static_cast<float>(kMajorLineEvery);
+        if (g_have_ground || grid_plane().fixed) {
+            const float y = grid_plane().fixed ? grid_plane().y : g_ground_y;
+            const V3 centre = {.x = std::round(from.x / major) * major, .y = y, .z = std::round(from.z / major) * major};
+            for (const GridLine& line : grid_lines(centre, y + 0.5F, view.radius, view.spacing)) {
                 (void)painter.get_seg(line.a, line.b, line.major ? kGridMajorColour : kGridMinorColour,
                                       line.major ? kGridMajorThickness : 1.0F);
             }

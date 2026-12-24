@@ -50,6 +50,7 @@
 
 int work_checks(); // work_checks.cpp
 int ui_checks();   // ui_checks.cpp
+int make_checks(); // make_checks.cpp
 
 namespace {
 
@@ -433,6 +434,7 @@ int main()
     check_sets();
     const int work_failures = work_checks();
     const int ui_failures = ui_checks();
+    const int make_failures = make_checks();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);
-    return g_failures == 0 && work_failures == 0 && ui_failures == 0 ? 0 : 1;
+    return g_failures == 0 && work_failures == 0 && ui_failures == 0 && make_failures == 0 ? 0 : 1;
 }

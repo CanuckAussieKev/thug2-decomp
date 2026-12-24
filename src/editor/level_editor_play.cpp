@@ -1,5 +1,6 @@
 // NOT ORIGINAL - play from here (ours). See level_editor_play.h.
 
+#include "editor/level_editor_playtest.h"
 #include "editor/level_editor_play.h"
 #include "engine/pad_input/input_source.h"
 
@@ -99,6 +100,7 @@ bool enter_script_loaded()
 // menu's own Start - left the player in play with only a log line.)
 void go_back(modules::FrontEnd* front_end, const char* how)
 {
+    play_test::put_play_stats(false); // (round EDMAKE: the skater's own stats again in the editor)
     get_log("level editor: back to the editor (%s)", how);
     front_end->get_pause_game(true);
     script::launch_script("level_editor_enter", nullptr, nullptr, false);
@@ -168,6 +170,9 @@ bool takes_pause_key(int scancode)
 
 void tick_frame(modules::FrontEnd* front_end)
 {
+    if (!playing(layout::level_loads())) {
+        play_test::put_play_stats(false); // (round EDMAKE: off once not playing from here - any way out)
+    }
     if (!level_editor::is_switched_on() || frame_loop::frames_run() == 0) {
         return;
     }
@@ -200,6 +205,7 @@ void tick_frame(modules::FrontEnd* front_end)
         if (paused && in_level) {
             get_log("level editor: play from here - the pause menu closed");
             script::launch_script("exit_pause_menu", nullptr, nullptr, false);
+            play_test::put_play_stats(true); // (round EDMAKE)
         }
         return;
     }

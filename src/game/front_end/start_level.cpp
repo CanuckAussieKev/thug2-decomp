@@ -136,7 +136,8 @@ bool requested_is_front_end()
 }
 
 // What read_in and read_in_load run once the level is known: the level select's SKATE NOW with that level chosen
-// (`edited_copy`: with its edited_layout flag - the level editor's copy of the level, editor/level_editor_layout.h).
+// (`edited_copy`: with edited_layout=<it> - the level editor's copy of the level by its key, 0 none -
+// editor/level_editor_layout.h).
 using LoadListener = void (*)(uint32_t);
 LoadListener& load_listener()
 {
@@ -144,7 +145,7 @@ LoadListener& load_listener()
     return listener;
 }
 
-void start_free_skate(uint32_t load, bool edited_copy)
+void start_free_skate(uint32_t load, uint32_t edited_copy)
 {
     if (load_listener() != nullptr) {
         load_listener()(load);
@@ -156,8 +157,8 @@ void start_free_skate(uint32_t load, bool edited_copy)
     params->get_clear();
     script::launch_script(name_hash("SetCurrentGameType"), nullptr, nullptr, false, "SetCurrentGameType");
     params->put_name_key(checksums::Name{name_hash("level")}, load);
-    if (edited_copy) {
-        params->put_name_key(checksums::Name{0U}, name_hash("edited_layout"));
+    if (edited_copy != 0U) {
+        params->put_name_key(checksums::Name{name_hash("edited_layout")}, edited_copy);
     }
     script::spawn_script(name_hash("level_select_change_level"), params);
     params->get_clear();
@@ -439,7 +440,7 @@ bool read_in(const char* name, std::string* why)
         return false;
     }
     get_log("start level: %s (free skate)", level.c_str());
-    start_free_skate(load, false);
+    start_free_skate(load, 0U);
     return true;
 }
 
@@ -464,7 +465,7 @@ bool level_loadable(const std::string& name, std::string* why)
     return true;
 }
 
-bool read_in_load(uint32_t load, bool edited_copy, std::string* why)
+bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why)
 {
     const char* name = script::look_up_hash_name(load);
     const std::string level = name != nullptr ? std::string(name) : text::format("%08X", load);
@@ -482,7 +483,7 @@ bool read_in_load(uint32_t load, bool edited_copy, std::string* why)
         }
         return false;
     }
-    get_log("start level: %s (free skate%s)", level.c_str(), edited_copy ? ", its edited copy" : "");
+    get_log("start level: %s (free skate%s)", level.c_str(), edited_copy != 0U ? ", its edited copy" : "");
     start_free_skate(load, edited_copy);
     return true;
 }

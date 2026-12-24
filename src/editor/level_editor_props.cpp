@@ -320,7 +320,7 @@ bool load(const std::string& id, std::string* message)
     return true;
 }
 
-bool place(const std::string& id, V3 at, std::string* message)
+bool place(const std::string& id, V3 at, std::string* message, int quarters)
 {
     if (!load(id, message)) {
         return false;
@@ -333,7 +333,11 @@ bool place(const std::string& id, V3 at, std::string* message)
     // The pack as loaded has the middle of its bottom at the origin: placed at `at`, it is moved by `at`. The sectors are
     // put there by their states (not moved as a selection: a move carries the level's rails lying in their boxes - here
     // the level's own rails near the origin, where the pack loads).
-    const Placement target{.quarters = 0, .offset = at};
+    Placement target{.quarters = 0, .offset = at};
+    if (quarters % 4 != 0) {
+        constexpr float kQuarterTurn = 1.5707963F;
+        set_orientation(&target, turn_about_line({.x = 0.0F, .y = 1.0F, .z = 0.0F}, static_cast<float>(quarters) * kQuarterTurn));
+    }
     // The first time its own sectors (hidden since it loaded); after that copies of them.
     const bool first = std::ranges::all_of(manifest.sectors, [](uint32_t sector) { return scenery::get_hidden(sector); });
     std::vector<uint32_t> placed;

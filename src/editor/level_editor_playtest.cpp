@@ -61,6 +61,8 @@
 #include "base/core/format.h"
 #include "base/core/field_reader.h"
 #include "base/core/no_destroy.h"
+#include "editor/level_editor_make_rules.h"
+#include "game/skate/skate_module.h"
 #include "base/maths/trig.h"
 
 namespace frontend::level_editor::play_test {
@@ -541,6 +543,13 @@ struct LevelEditorPlaytestState {
     uint32_t restart_{};
     uint32_t restart_asked_{};
     int restart_frames_{};
+    // (round EDMAKE) A run played back.
+    int replay_{};
+    uint32_t replay_started_{};
+    // Play from Here's stats.
+    int play_stats_ = -2; // (-2: not read from the ini yet)
+    bool stats_put_{};
+    float stats_before_{};
 };
 
 LevelEditorPlaytestState& level_editor_playtest_state()
@@ -599,7 +608,7 @@ uint32_t scene_now() { return scenery::world_scene_key(scenery::main_scene()); }
 
 std::string trails_path(uint32_t scene)
 {
-    return game_folder_path("thug2-decomp-layouts") + "\\" + get_file_name(scene);
+    return game_folder_path("thug2-decomp-layouts") + "\\" + get_file_name(layout::file_key(scene)); // (its copy's)
 }
 
 bool ingest_file(uint32_t scene, bool quiet)
@@ -615,7 +624,7 @@ bool ingest_file(uint32_t scene, bool quiet)
     }
     levels()[scene] = std::move(read);
     if (!quiet) {
-        hud::get_message("Trails read from " + get_file_name(scene));
+        hud::get_message("Trails read from " + get_file_name(layout::file_key(scene)));
     }
     get_log("level editor: trails read: %u runs, %u gaps landed (%s)",
             static_cast<unsigned>(levels()[scene].runs().size()), static_cast<unsigned>(levels()[scene].landed().size()),
@@ -1026,7 +1035,7 @@ void tick(bool dragging)
     case Ask::kStoreAway: {
         const bool ok = (level_editor_playtest_state().editor_scene_ != 0U) &&
                         save_file(level_editor_playtest_state().editor_scene_);
-        hud::get_message(ok ? "Trails saved: " + get_file_name(level_editor_playtest_state().editor_scene_)
+        hud::get_message(ok ? "Trails saved: " + get_file_name(layout::file_key(level_editor_playtest_state().editor_scene_))
                             : std::string("Trails couldn't be saved"));
         get_log("level editor: trails %s %s", ok ? "saved to" : "not saved to", trails_path(level_editor_playtest_state().editor_scene_).c_str());
         break;
@@ -1127,6 +1136,31 @@ void add_overlay(V3 camera, const TickCycle& frame, const Lens& lens, std::span<
         ndc_to_pixel(viewport, nx, ny, x, y);
         return true;
     };
+    // (round EDMAKE: the run played back - a marker along its trail at the run's own pace, by distance)
+    if (level_editor_playtest_state().replay_ != 0) {
+        const auto played = std::ranges::find_if(
+            runs, [](const Run& run) { return run.number == level_editor_playtest_state().replay_; });
+        constexpr float kMsPerSecond = 1000.0F;
+        const float seconds =
+            static_cast<float>(platform::ticks_ms() - level_editor_playtest_state().replay_started_) / kMsPerSecond;
+        if (played == runs.end() || played->samples_.empty() || seconds > std::max(played->seconds, 1.0F)) {
+            level_editor_playtest_state().replay_ = 0;
+        } else {
+            std::vector<make_rules::PathPoint> path;
+            path.reserve(played->samples_.size());
+            for (const Sample& sample : played->samples_) {
+                path.push_back({.pos = sample.pos, .jump = sample.jump});
+            }
+            const V3 at = make_rules::along_path(path, seconds / std::max(played->seconds, 1.0F));
+            float x = 0.0F;
+            float y = 0.0F;
+            if (to_screen(at, &x, &y)) {
+                constexpr float kReplayRadius = 7.0F;
+                constexpr uint32_t kReplayColour = 0xFFFFFFFFU;
+                circles->push_back({.x = x, .y = y, .radius = kReplayRadius, .argb = kReplayColour, .filled = true, .thickness = 1.0F});
+            }
+        }
+    }
     auto line = [&](V3 a, V3 b, uint32_t argb, float thickness) {
         if (!clip_to_near(camera, frame, near_z + kNearPlaneMargin, &a, &b)) {
             return;
@@ -1225,6 +1259,41 @@ void delete_run(int number)
     }
     std::vector<Run>& runs = it->second.runs();
     std::erase_if(runs, [number](const Run& run) { return run.number == number; });
+}
+
+void replay_run(int number)
+{
+    level_editor_playtest_state().replay_ = number;
+    level_editor_playtest_state().replay_started_ = platform::ticks_ms();
+}
+
+int replaying() { return level_editor_playtest_state().replay_; }
+
+int& play_stats()
+{
+    int& stats = level_editor_playtest_state().play_stats_;
+    if (stats == -2) {
+        stats = make_rules::confined({.stats = config_int("editor", "play_stats", -1)}).stats;
+    }
+    return stats;
+}
+
+void put_play_stats(bool playing)
+{
+    LevelEditorPlaytestState& state = level_editor_playtest_state();
+    modules::Skate* skate = modules::Skate::sole();
+    if (skate == nullptr) {
+        return;
+    }
+    if (playing && !state.stats_put_ && play_stats() > 0) {
+        state.stats_before_ = skate->forced_stat();
+        skate->set_forced_stat(static_cast<float>(play_stats()));
+        state.stats_put_ = true;
+        get_log("level editor: play from here with every stat at %d", play_stats());
+    } else if (!playing && state.stats_put_) {
+        skate->set_forced_stat(state.stats_before_);
+        state.stats_put_ = false;
+    }
 }
 
 void set_run_visible(int number, bool visible)

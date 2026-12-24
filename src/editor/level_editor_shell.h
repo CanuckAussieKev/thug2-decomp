@@ -58,6 +58,8 @@ void play_menu_top();
 void levels_changed();
 // Opens a level by its load script's name (Load_<name>: an imported level), the unsaved-changes question first.
 void open_imported(const std::string& load);
+// (round EDMAKE) Opens an edited copy of a level (its key; 0 the level as shipped) - a copy just made or imported.
+void open_copy(uint32_t load, uint32_t copy);
 
 // Whether the game's keys and controller rest now (the editor's pages up, or the editor running).
 bool blocks_game_input();

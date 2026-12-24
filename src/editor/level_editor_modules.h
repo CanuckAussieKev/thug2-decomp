@@ -212,6 +212,8 @@ V3 cursor_point();
 // The same for a point of the view other than the editor's cursor (back buffer pixels: the Content Browser's drag,
 // whose mouse the UI holds). False: not in the view.
 bool cursor_point_at(float back_x, float back_y, V3* point);
+// (round EDMAKE) The view's ray through that point (false: not in the view).
+bool ray_at(float back_x, float back_y, Ray* ray);
 
 } // namespace edit
 
