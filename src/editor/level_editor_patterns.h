@@ -19,10 +19,13 @@ struct Fonts;
 //   - Mirror (Edit > Mirror X / Mirror Z): the selection's copy mirrored across the vertical plane through its middle
 //     (Mirror X: the plane facing X, so X turns over) - each piece's place reflected and its heading turned to its
 //     mirror image (a piece facing 30 degrees left of the plane faces 30 degrees right), as a symmetric park's other half
-//     is laid out. The pieces themselves aren't turned inside out: THUG2's meshes and collision are one-sided, wound
-//     for their own side - a reflected mesh draws its back faces and its collision faces the wrong way (a true mirror
-//     image needs each mesh's strips and collision faces wound the other way). Pieces that are their own mirror image (ramps, rails, boxes - most of a park)
-//     come out exact.
+//     is laid out. (Round EDMAKE2: a true mirror image.) Scenery copies are reflected themselves: each a negative
+//     scale along its own X with the turn mirrored (make_rules::mirror_turn - a proper turn, so the copy's matrix is
+//     a reflection), its mesh's strips and lists wound the other way (make_rules::rewound_strip / rewind_list - the
+//     index buffer grown when a strip needs an index more) and its collision reflected with every face's corners
+//     swapped (level_editor_scale.h), so it draws its front faces and its collision faces out. A piece that can't be
+//     (a mesh shared with other copies, not 16-bit strips or lists, collision without faces) and the objects (one
+//     model shared by every instance) are laid out mirrored as before: place reflected, heading turned.
 // Done in the editor's next Update (the window and menu ask; tick runs it).
 namespace frontend::level_editor::patterns {
 

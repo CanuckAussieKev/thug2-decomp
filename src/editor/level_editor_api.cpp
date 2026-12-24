@@ -413,6 +413,14 @@ void turn_about(V3 axis, float radians)
 
 bool scale_by(V3 factor, bool uniform) { return scale_selection_by(factor, uniform); }
 
+int mirror_scenery(V3 middle, int axis)
+{
+    if (refuse_locked() || !scenery::has_selection()) {
+        return 0;
+    }
+    return scenery::mirror_selection(middle, axis);
+}
+
 std::vector<std::pair<uint32_t, uint32_t>> get_duplicate(const void* repeat)
 {
     duplicate_pairs().clear();

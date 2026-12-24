@@ -47,6 +47,40 @@ std::string tidy_name(const std::string& typed);
 // A name not among `taken` (letter case aside): `name`, else "<name> 2", "<name> 3"... (kept within kNameMost).
 std::string free_name(const std::string& name, const std::vector<std::string>& taken);
 
+// The level structure of a load asked for (`asked_load`: its load script's checksum) holds the edited copy's level
+// properties when that load brings the copy up: the copy picked (`request`: its load script, kept while it is the
+// level loaded) and no network session or career-type mode (`refused`). Decided when the load is asked for, never at
+// the pick: the same level picked again may load again (outside CD builds, in a custom park, through a
+// chose_same_level_script) or not (then switched in place).
+bool props_for_load(uint32_t request, uint32_t asked_load, bool refused);
+
+// (round EDMAKE2) The level card picture's steps, a frame each (level_editor_levels.h take_card_picture): the camera
+// put at the bookmark and every overlay hidden (the editor's UI, its lines, the game's HUD - so the game's frame goes
+// to the window, not the Scene panel's picture), kCardSettleFrames frames for the picture to settle (the renderer's
+// accumulation), the screenshot asked for, kCardHoldFrames more frames kept clean (the shot reads the frame it was
+// asked in), the camera put back and the UI shown, then the file waited for (the screenshot's worker writes it) - up to
+// kCardWaitFrames frames, then given up.
+enum class CardStage : uint8_t { kIdle, kJump, kSettle, kHold, kWaiting };
+struct CardShot {
+    CardStage stage = CardStage::kIdle;
+    int frames = 0;
+};
+constexpr int kCardSettleFrames = 8;
+constexpr int kCardHoldFrames = 3;
+constexpr int kCardWaitFrames = 600;
+// What this frame does, and the state after it when it goes as asked (a shot that couldn't be asked - the screenshot
+// busy - keeps `shot`'s stage: asked again next frame; a file not there yet keeps waiting).
+struct CardStep {
+    CardShot next;
+    bool jump = false;    // (the camera to the bookmark; the selection dropped)
+    bool clean = false;   // (overlays hidden this frame)
+    bool shoot = false;   // (the screenshot asked for)
+    bool restore = false; // (the camera put back)
+    bool poll = false;    // (the file looked for)
+    bool give_up = false; // (waited too long: no picture)
+};
+CardStep card_step(CardShot shot);
+
 // --- the share file ------------------------------------------------------------------------------------------------
 //
 // Text, a line each:
@@ -132,6 +166,17 @@ V3 mirrored(V3 scale, int axis);
 std::vector<uint16_t> flipped_strip(std::span<const uint16_t> strip);
 // A collision face's corners in the other order (its normal then points the other way): corners 1 and 2 swapped.
 void flip_face_corners(std::span<uint32_t, 3> corners);
+// (round EDMAKE2 - the true mirror) The shortest strip that draws `strip`'s triangles the other way round, so that it
+// fits the mesh's own index buffer where it can: an odd strip reversed (as long); an even one that starts or ends with
+// a degenerate triangle losing it (one index fewer); else flipped_strip (one more). Rewound again it draws as `strip`.
+std::vector<uint16_t> rewound_strip(std::span<const uint16_t> strip);
+// A triangle list wound the other way: each triangle's second and third index swapped (a trailing part left).
+void rewind_list(std::span<uint16_t> list);
+// A turn mirrored: the reflection F across the plane facing the world's `axis` (0 x, 1 y, 2 z) after `turn`, with the
+// piece's own x axis turned over to keep it a turn - F R = R' D, D = diag(-1, 1, 1): R' = F R D (each column's `axis`
+// component negated, then the first column). A piece mirrored is then turned by R', its scale's x negated
+// (mirrored(scale, 0)) and its place reflected (mirror_place): exactly the reflection of the piece, any turn or tilt.
+Orientation mirror_turn(const Orientation& turn, int axis);
 
 // --- placing and snapping ---------------------------------------------------------------------------------------
 

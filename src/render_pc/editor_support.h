@@ -36,6 +36,8 @@ void upload_vertex_buffer(VertexBufferData* buffer);
 void upload_index_buffer(IndexBufferData* buffer);
 void release_vertex_buffer(gsl::owner<VertexBufferData*> buffer);
 void release_index_buffer(gsl::owner<IndexBufferData*> buffer);
+// (round EDMAKE2) render::Device::grow_index_buffer.
+IndexBufferData* grow_index_buffer(MeshData* mesh, uint32_t slot, uint32_t bytes);
 
 // The preview (render::Device::begin_preview_view, draw_preview_geom, end_preview_view).
 void begin_preview_view(const maths::Mat4* orientation, const maths::Vec4* position, CameraLens lens);

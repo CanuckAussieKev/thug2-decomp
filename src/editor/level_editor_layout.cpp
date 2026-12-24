@@ -3,6 +3,7 @@
 // a layout is written and read back) is level_editor_layout_text.cpp.
 
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_make_rules.h"
 #include "editor/level_editor_rules.h"
 #include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_counted.h"
@@ -1543,6 +1544,30 @@ bool put_back(const std::string& before, std::string* message)
     return true;
 }
 
+void on_level_load_asked(uint32_t load)
+{
+    level_props::restore_structure();
+    // (a load comes: Tick puts the copy in place once the level is up - never also a switch in place)
+    layout_save().switch_ = 0;
+    std::string why;
+    const bool refused = get_refused(&why);
+    if (!make_rules::props_for_load(layout_save().request_, load, refused)) {
+        if (layout_save().request_ != 0U && refused) {
+            get_log("level editor: a load of the edited copy asked - its level properties left out (%s)", why.c_str());
+        }
+        return;
+    }
+    std::unordered_map<uint32_t, LevelInfo> levels = levels_by_load();
+    auto level = levels.find(load);
+    level_props::Props props;
+    const bool found = level != levels.end() && saved_props(level->second.scene, &props);
+    get_log("level editor: a load of the edited copy asked - %s", found ? "its level properties go into the level's structure"
+                                                                        : "it has no level properties saved");
+    if (found) {
+        level_props::export_to_struct(level->second.structure, props);
+    }
+}
+
 bool cfunc_pick_level(script::Struct* params, script::Context /*context*/)
 {
     static const uint32_t kLevel = checksums::hash_from_text("level");
@@ -1570,17 +1595,12 @@ bool cfunc_pick_level(script::Struct* params, script::Context /*context*/)
     // (phase 6) the edited copy's field edits go into its node array as it loads; its level properties into its level
     // structure now, before load_level reads it (put back once the level is up - Tick - or another level is picked)
     level_nodes::set_node_array_added_hook(&on_node_array_added);
+    // (round EDMAKE2: its level properties go into its level structure when its load is asked for -
+    // on_level_load_asked -, not here: whether this pick loads the level again isn't known yet)
     level_props::restore_structure();
     const bool loaded_already = (load != 0U) && load == current_load() && render::current_level() != 0;
-    if ((layout_save().request_ != 0U) && !loaded_already) {
-        std::unordered_map<uint32_t, LevelInfo> levels = levels_by_load();
-        auto level = levels.find(layout_save().request_);
-        level_props::Props props;
-        if (level != levels.end() && saved_props(level->second.scene, &props)) {
-            level_props::export_to_struct(level->second.structure, props);
-        }
-    }
-    // (the level already loaded: the level select won't load it again - switched in place once its menus are gone)
+    // (the level already loaded: the level select may not load it again - then switched in place once its menus are
+    // gone; a load asked for meanwhile cancels the switch - on_level_load_asked)
     const bool other_copy = layout_save().edited_copy_ && layout_save().request_ != 0U &&
                             layout_save().live_key_ != key_of(layout_save().copy_scene_);
     if (loaded_already && !network && ((layout_save().request_ != 0) != layout_save().edited_copy_ || other_copy)) {
@@ -1727,7 +1747,8 @@ std::vector<CatalogLevel> level_catalog()
                                            .title = edited_title(item.title.c_str(), saved_copy.name),
                                            .author = saved_copy.card.author,
                                            .description = saved_copy.card.description,
-                                           .picture = saved_copy.card.loading});
+                                           .picture = has_card_picture(saved_copy.key) ? card_picture_path(saved_copy.key)
+                                                                                       : saved_copy.card.loading});
                 }
             }
             item.edited = !item.copies.empty();
@@ -1755,6 +1776,10 @@ uint32_t copy_key()
 std::vector<SavedCopy> saved_copies() { return read_saved_copies(); }
 
 std::string layouts_folder() { return get_folder(); }
+
+std::string card_picture_path(uint32_t key) { return get_folder() + "\\" + make_rules::key_text(key) + ".card.png"; }
+
+bool has_card_picture(uint32_t key) { return fs::disk().kind(card_picture_path(key).c_str()) == fs::PathKind::kFile; }
 
 bool adopt_copy_key(uint32_t key)
 {

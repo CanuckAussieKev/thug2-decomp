@@ -276,6 +276,11 @@ bool read_in(std::string* message);
 // A scene loaded (render::cfunc_load_scene): once the level is up, its layout is put back if it was picked as the edited
 // copy (Tick).
 void on_scene_loaded(const char* name, bool is_net);
+// (round EDMAKE2) A level's load asked for (ext::level_load_asked - every change of level, the level loaded again too):
+// the edited copy's level properties written into the level's structure when this load brings the copy up
+// (props_for_load), before load_level reads them; put back once the level is up (Tick). A switch in place still
+// waiting is cancelled (the load puts the copy in place).
+void on_level_load_asked(uint32_t load);
 // Once a frame (the editor's Update, on or off).
 void tick();
 // (phase 6) The node manager added a node array (level_nodes::set_node_array_added_hook): the edited copy's level array
@@ -392,7 +397,8 @@ struct CatalogLevel {
         std::string title;
         std::string author;      // (its level card's - level_props::Props)
         std::string description;
-        std::string picture;     // (its loading picture, "" the level's own)
+        std::string picture;     // (its card picture's file when it has one - a path ending .png -, else its loading
+                                 // picture, "" the level's own)
     };
     std::vector<Copy> copies;
 };
@@ -423,6 +429,11 @@ struct SavedCopy {
 std::vector<SavedCopy> saved_copies();
 // The layouts' folder (thug2-decomp-layouts in the game folder).
 std::string layouts_folder();
+// (round EDMAKE2) The copy `key`'s level card picture: "<layouts>\<key>.card.png" (taken from a camera bookmark -
+// level_editor_levels.h; a file of the copy, so it goes along with Save As, Duplicate and Export), and whether it is
+// there.
+std::string card_picture_path(uint32_t key);
+bool has_card_picture(uint32_t key);
 // The current level's edited copy goes under `key` from now on (Save As: its files copied there first; false - not
 // in a level, or a network session / career mode).
 bool adopt_copy_key(uint32_t key);

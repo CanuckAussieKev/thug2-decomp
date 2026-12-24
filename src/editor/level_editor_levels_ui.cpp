@@ -12,6 +12,7 @@
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_camera.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_level_props.h"
 #include "editor/level_editor_make_rules.h"
@@ -37,6 +38,7 @@ constexpr std::size_t kDescriptionBuffer = 256;
 constexpr float kCardWidth = 380.0F;
 constexpr float kPreviewWidth = 240.0F;
 constexpr float kPreviewAspect = 0.5625F;
+constexpr int kPreviewPixels = 480; // (a card picture shrunk to about as wide)
 constexpr float kDescriptionLines = 4.0F;
 
 struct LevelsUi {
@@ -47,6 +49,7 @@ struct LevelsUi {
     bool card_typing = false; // (a field active: its buffer not refreshed from the level's)
     std::string preview_name;
     ui_backend::Picture preview{};
+    int card_camera = 1; // (round EDMAKE2: the bookmark Take Picture uses)
     bool ask_save_as = false;
     bool ask_rename = false;
     bool share_open = false;
@@ -246,13 +249,43 @@ void card_window(const ux3::Fonts& fonts)
     if (name_combo(lang::tr("Background Sound"), level_props::background_sounds(), &props.music)) {
         send_card(props);
     }
-    // (the picture chosen, as the Start page shows it)
-    if (ui.preview_name != props.loading) {
+    // (round EDMAKE2: the card's own picture, from a camera bookmark - take_card_picture)
+    {
+        const std::string label = std::string(lang::tr("Camera")) + " " + std::to_string(ui.card_camera);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0F);
+        if (ImGui::BeginCombo(lang::tr("Card Picture"), label.c_str())) {
+            for (int i = 1; i <= view_cam::kBookmarks; ++i) {
+                view_cam::Pose pose{};
+                const bool set = view_cam::bookmark_pose(i - 1, &pose);
+                const std::string item = std::string(lang::tr("Camera")) + " " + std::to_string(i);
+                if (ImGui::Selectable(item.c_str(), i == ui.card_camera, set ? 0 : ImGuiSelectableFlags_Disabled)) {
+                    ui.card_camera = i;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        const bool busy = card_picture_busy();
+        ImGui::BeginDisabled(busy);
+        if (ImGui::Button(lang::tr("Take Picture"))) {
+            std::string message;
+            say(take_card_picture(ui.card_camera, &message), "Couldn't take the picture", message);
+        }
+        ImGui::EndDisabled();
+    }
+    // (the picture chosen, as the Start page shows it: the card's own when it has one)
+    const uint32_t key = layout::copy_key();
+    const bool own = layout::has_card_picture(key);
+    const std::string preview_name =
+        own ? layout::card_picture_path(key) + "#" + std::to_string(card_picture_generation()) : props.loading;
+    if (ui.preview_name != preview_name) {
         if (ui.preview.texture != 0U) {
             ui_backend::release_texture(ui.preview.texture);
         }
-        ui.preview_name = props.loading;
-        ui.preview = props.loading.empty() ? ui_backend::Picture{} : ui_backend::load_picture(props.loading, 2);
+        ui.preview_name = preview_name;
+        ui.preview = own                     ? ui_backend::load_png(layout::card_picture_path(key), kPreviewPixels)
+                     : props.loading.empty() ? ui_backend::Picture{}
+                                             : ui_backend::load_picture(props.loading, 2);
     }
     if (ui.preview.texture != 0U) {
         const float width = kPreviewWidth * fonts.scale;

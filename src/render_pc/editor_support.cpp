@@ -25,6 +25,9 @@
 #include "engine/gfx/gpu_handles.h"
 #include "render_pc/draw_frame.h"
 #include "render_pc/geom.h"
+#include "render_pc/mesh_smoothing.h"
+#include "render_pc/water_bodies.h"
+#include "render_pc/water_geometry.h"
 #include "render_pc/pc_billboards.h"
 #include "render_pc/pc_instance.h"
 #include "render_pc/render_state.h"
@@ -145,6 +148,35 @@ void upload_index_buffer(IndexBufferData* buffer)
 void release_vertex_buffer(gsl::owner<VertexBufferData*> buffer) { static_cast<VertexBuffer*>(buffer)->teardown(); }
 
 void release_index_buffer(gsl::owner<IndexBufferData*> buffer) { static_cast<IdxStore*>(buffer)->teardown(); }
+
+IndexBufferData* grow_index_buffer(MeshData* mesh, uint32_t slot, uint32_t bytes)
+{
+    if (mesh == nullptr || slot >= kIndexBufferSlots) {
+        return nullptr;
+    }
+    IndexBufferData*& held = core::at(mesh->index_buffers(), slot);
+    IndexBufferData* const old = held;
+    if (old == nullptr || old->indices() == nullptr || bytes <= old->size()) {
+        return old;
+    }
+    gsl::owner<IndexBufferData*> made = create_index_buffer(bytes);
+    if (made == nullptr || made->indices() == nullptr) {
+        if (made != nullptr) {
+            release_index_buffer(made);
+        }
+        return nullptr;
+    }
+    std::memcpy(made->indices(), old->indices(), old->size());
+    if (slot == 0) { // (the records go by the first level of detail's buffer - sub_mesh.cpp MeshRef::replicate)
+        mesh_smoothing::copy_original(old, made);
+        water_geometry::copy(old, made);
+        water_bodies::copy(old, made);
+    }
+    upload_index_buffer(made);
+    held = made;
+    release_index_buffer(old); // (its records forgotten with it - IdxStore::teardown)
+    return made;
+}
 
 // --- the preview --------------------------------------------------------------------------------------------------
 
