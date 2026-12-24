@@ -25,6 +25,7 @@
 #include "game/skate/skate_module.h"
 #include "engine/gfx/screen.h"
 #include "engine/objects/entity.h"
+#include "engine/pad_input/input_hub.h"
 #include "engine/script/cscript.h"
 #include "engine/script/qb.h"
 #include "engine/script/param_struct.h"
@@ -50,6 +51,31 @@ constexpr int kSettleFrames = 60;              // the menu runs this long before
 constexpr int kWaitReportFrames = 1800;        // (30 s of the front end's frames without the menu: logged why)
 
 uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
+
+// (round EDMAKE3) Two players without the front end's two-player skater select: what its choice runs for the second
+// player (skateshop.qb select_skater_hmenu_choose - BindControllerToSkater skater_heap_index=1, BindFrontEndToController
+// front_end_pad=1) with the controller player 1 doesn't have. Unbound, player 2's skater links to no controller the
+// input manager has (its second slot as the front end left it) and the game ends at the skater's spawn.
+void bind_second_player()
+{
+    pad_input::Hub* input = pad_input::get_input_manager();
+    if (input == nullptr) {
+        return;
+    }
+    const int first = input->get_player_controller(0);
+    const int second = input->get_player_controller(1);
+    const int wanted = first == 0 ? 1 : 0;
+    get_log("start level: two players - player 1 on controller %d, player 2 on %d (was %d)", first, wanted, second);
+    gsl::owner<script::Struct*> params = script::new_struct();
+    params->put_int(checksums::Name{name_hash("skater_heap_index")}, 1);
+    params->put_int(checksums::Name{name_hash("controller")}, wanted);
+    script::launch_script(name_hash("BindControllerToSkater"), params, nullptr, false, "BindControllerToSkater");
+    params->get_clear();
+    params->put_int(checksums::Name{name_hash("front_end_pad")}, 1);
+    params->put_int(checksums::Name{name_hash("controller")}, wanted);
+    script::launch_script(name_hash("BindFrontEndToController"), params, nullptr, false, "BindFrontEndToController");
+    script::delete_struct(params);
+}
 
 bool is_script(uint32_t name)
 {
@@ -152,7 +178,9 @@ void start_free_skate(uint32_t load, uint32_t edited_copy, int players = 1)
     }
     gsl::owner<script::Struct*> params = script::new_struct();
     if (players == 2) {
-        // (round EDMAKE3: the game's own two-player mode - DisableSun, SetGameType freeskate2p, SetCurrentGameType)
+        // (round EDMAKE3: the game's own two-player mode - DisableSun, SetGameType freeskate2p, SetCurrentGameType; the
+        // second player's controller bound first, as the two-player skater select does - bind_second_player)
+        bind_second_player();
         script::launch_script(name_hash("change_gamemode_freeskate_2p"), nullptr, nullptr, false,
                               "change_gamemode_freeskate_2p");
     } else {
