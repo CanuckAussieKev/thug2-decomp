@@ -3,9 +3,13 @@
 // small layouts covering every record kind. No game data.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
 import { checksum, Name, QbFile, type QbValue, Struct, Vector } from "thug2-level-converter-core/level_port/qb.ts";
 import { encodeValue, replaceGlobalArray } from "thug2-level-converter-core/level_port/qb_write.ts";
+import { translateQb } from "thug2-level-converter-core/level_port/qbts/qb_to_ts.ts";
 import {
     buildTree,
     type ColFile,
@@ -22,6 +26,10 @@ import {
     applyCrownOrder,
     applyPlacement,
     bake,
+    findLevelDir,
+    findLevelsQb,
+    findScriptsQb,
+    gameText,
     installRefusal,
     type LevelFiles,
     levelStructureValues,
@@ -29,6 +37,7 @@ import {
     objectScaleValue,
     placeSector,
     quarterTurn,
+    readScriptFile,
     scaledNormal,
 } from "./apply_layout.ts";
 import { decodeValue, LayoutError, parseName, readLayout, readScaleToken } from "./layout_file.ts";
@@ -1632,4 +1641,44 @@ test("layout_file: (EDSETS) malformed set records refused", () => {
         "setpiece a b",
     ])
         assert.throws(() => readLayout(["thug2-decomp layout 2", bad].join("\n")), LayoutError, bad);
+});
+
+test("files: (EDSETS2) an unpacked game's level scripts read from their .ts / .json, a .qb first when there is one", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "apply-layout-ts-"));
+    try {
+        const levelDir = path.join(root, "Data", "levels", LEVEL);
+        const levelsDir = path.join(root, "thug2-decomp-data", "scripts", "game");
+        fs.mkdirSync(path.join(root, "Data", "scripts"), { recursive: true });
+        fs.mkdirSync(levelDir, { recursive: true });
+        fs.mkdirSync(levelsDir, { recursive: true });
+        // (as tools/qbjs/unpack_game.ts leaves a game: each .qb as its .ts and .json, no .qb)
+        const unpack = (folder: string, stem: string, bytes: Buffer): void => {
+            const made = translateQb(bytes, `${stem}.qb`);
+            assert.ok(made.identical, `${stem}: ${made.fault}`);
+            fs.writeFileSync(path.join(folder, `${stem}.ts`), made.ts);
+            if (made.json) fs.writeFileSync(path.join(folder, `${stem}.json`), made.json);
+        };
+        fs.writeFileSync(path.join(levelDir, `${LEVEL}.scn.xbx`), Buffer.alloc(0));
+        unpack(levelDir, LEVEL, levelQb());
+        unpack(levelDir, `${LEVEL}_scripts`, scriptsQb());
+        unpack(levelsDir, "Levels", levelsQb());
+        const text = gameText(root);
+        const found = findLevelDir(root, LEVEL, 0);
+        assert.deepEqual(found, { dir: levelDir, level: LEVEL }); // (before: null - "no level tst")
+        assert.deepEqual(findLevelDir(root, null, checksum(LEVEL)), found);
+        const nodes = readScriptFile(levelDir, LEVEL, text)!;
+        assert.ok(nodes.bytes.equals(levelQb()));
+        assert.equal(nodes.path, path.join(levelDir, `${LEVEL}.qb`));
+        assert.ok(findScriptsQb(root, levelDir, LEVEL, text)!.bytes.equals(scriptsQb()));
+        const levels = findLevelsQb(root, text)!;
+        assert.ok(levels.bytes.equals(levelsQb()));
+        assert.equal(levels.path, path.join(levelsDir, "Levels.qb"));
+        // (a .qb there is read as it is)
+        fs.writeFileSync(path.join(levelDir, `${LEVEL}.qb`), scriptsQb());
+        assert.ok(readScriptFile(levelDir, LEVEL, text)!.bytes.equals(scriptsQb()));
+        assert.equal(readScriptFile(levelDir, "none", text), null);
+        assert.equal(findLevelDir(root, "none", 0), null);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });

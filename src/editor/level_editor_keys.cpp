@@ -693,16 +693,17 @@ void turn_selection_keys(bool fine)
     // Pivot, scenery about its centre (any angle - level_editor_scenery.h's turn_by), an invisible wall a quarter turn;
     // Shift+Z / Shift+X by one degree.
     const int turn = (actions::squeezed(actions::kTurnRight) ? 1 : 0) - (actions::squeezed(actions::kTurnLeft) ? 1 : 0);
-    if ((turn != 0) && !drag_session().dragging_ && picked_node_index() >= 0 &&
+    const bool group = group_selection(); // (a group turns whole, its chain points' places with it - F4)
+    if ((turn != 0) && !drag_session().dragging_ && !group && picked_node_index() >= 0 &&
         chains::is_ladder(picked_set().node_name_)) {
         run_chain_op(chains::ChainOp::kTurn, static_cast<uint32_t>(turn)); // (a ladder: its facing, whole)
     } else if ((turn != 0) && !drag_session().dragging_ &&
-               !(picked_node_index() >= 0 &&
-                 node_edit::is_chain(picked_set().node_name_))) { // (chain points don't turn)
+               (group || !(picked_node_index() >= 0 &&
+                           node_edit::is_chain(picked_set().node_name_)))) { // (chain points don't turn)
         // (the undo step only for a turn made: a refused one - locked, or a piece that can't take the angle - leaves
         // the history and the unsaved mark as they were)
         const UndoStep before = get_snapshot();
-        const bool wall = (get_primary() == nullptr) && picked_node_index() < 0 && (wall_only() != 0U);
+        const bool wall = !group && (get_primary() == nullptr) && picked_node_index() < 0 && (wall_only() != 0U);
         float step = fine ? 1.0F : xform::angle_step();
         if (wall) {
             step = kQuarterTurnDegrees;
@@ -849,8 +850,10 @@ void follow_selection()
     static uint32_t g_follow_key;
     SelectionIds ids = current_selection();
     const uint32_t key = (ids.objects.empty() ? 0U : ids.objects.front()) ^
-                         (ids.sectors.empty() ? 0U : ids.sectors.front() * 31U) ^ (ids.node * 131U) ^
-                         static_cast<uint32_t>((ids.objects.size() * 7U) + (ids.sectors.size() * 13U));
+                         (ids.sectors.empty() ? 0U : ids.sectors.front() * 31U) ^
+                         ((ids.nodes.empty() ? 0U : ids.nodes.front()) * 131U) ^
+                         static_cast<uint32_t>((ids.objects.size() * 7U) + (ids.sectors.size() * 13U) +
+                                               (ids.nodes.size() * 17U));
     const bool active = ux8::get_following() && have_selection() && !drag_session().dragging_ && !triggers::resizing() &&
                         key == g_follow_key;
     g_follow_key = key;

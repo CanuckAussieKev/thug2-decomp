@@ -2,6 +2,7 @@
 // (level_editor_shell.h).
 
 #include "editor/level_editor_names.h"
+#include "editor/level_editor_organize.h"
 #include "editor/level_editor_sets.h"
 #include "editor/level_editor_shell.h"
 #include "editor/level_editor_lang.h"
@@ -1201,6 +1202,8 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = sets::automation(rest); // (EDSETS: sets and the goals that own them - level_editor_sets.h)
     } else if (verb == "node") {
         *result = names::automation(rest); // (EDSETS: a node renamed - level_editor_names.h)
+    } else if (verb == "select" || verb == "layer" || verb == "parent") {
+        *result = organize::automation(rest); // (EDSETS2: mixed selections, layers, parents - level_editor_organize.h)
     } else if (verb == "camera") {
         *result = camera_command(words);
     } else {

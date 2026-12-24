@@ -860,7 +860,9 @@ Members selection_members()
     Members members;
     members.sectors = selection.sectors;
     members.objects = selection.objects;
-    add_once(&members.nodes, selection.node);
+    for (const uint32_t name : selection.nodes) {
+        add_once(&members.nodes, name);
+    }
     return members;
 }
 

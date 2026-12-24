@@ -159,8 +159,8 @@ std::vector<organize::Member> selection_members()
     for (const uint32_t id : selection_ids.sectors) {
         members.push_back({.kind = 's', .id = id});
     }
-    if (selection_ids.node != 0U) {
-        members.push_back({.kind = 'n', .id = selection_ids.node});
+    for (const uint32_t name : selection_ids.nodes) {
+        members.push_back({.kind = 'n', .id = name});
     }
     return members;
 }

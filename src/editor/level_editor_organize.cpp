@@ -31,6 +31,7 @@
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_nav.h"
+#include "editor/level_editor_node_edit.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_picking.h"
@@ -54,11 +55,9 @@ namespace {
 constexpr std::size_t kHexTextSize = 16; // an 8-digit hex id
 constexpr std::size_t kHexDigits = 8;
 constexpr std::size_t kMemberTextLength = 10; // "<o|s|n>:<8 hex digits>"
-constexpr std::size_t kMaxGroupNameLength = 40; // the longest group name accepted
 constexpr float kSizeTolerance = 0.5F;          // two boxes this close in every axis count as the same size
 constexpr std::size_t kMeshVertices = 65536;     // Select Similar "mesh": the vertices read of a piece at most
 constexpr std::size_t kMaxSetNameLength = 32; // the longest saved selection name
-constexpr std::size_t kBoxStatusSize = 160; // the box select's status line
 constexpr float kFarthest = 1e30F;          // the nearest-node search starts from this distance
 constexpr float kBoxDragThreshold = 6.0F;   // pixels the mouse moves before a click becomes a box drag
 
@@ -109,7 +108,8 @@ bool same_groups(const std::vector<GroupSet>& a, const std::vector<GroupSet>& b)
 bool same_state(const State& a, const State& b)
 {
     return same_groups(a.groups, b.groups) && a.labels == b.labels && a.locked == b.locked &&
-           a.unpickable == b.unpickable && a.snapshot == b.snapshot;
+           a.unpickable == b.unpickable && a.snapshot == b.snapshot && a.layers == b.layers &&
+           a.parents == b.parents;
 }
 
 std::string write_records(const State& state)
@@ -139,13 +139,19 @@ std::string write_records(const State& state)
     if (!state.snapshot.empty()) {
         out += "snapshot " + state.snapshot + "\n";
     }
+    for (const Layer& layer : state.layers) {
+        out += "layer " + layer_record(layer, fields::escape(layer.name)) + "\n";
+    }
+    for (const Parent& parent : state.parents) {
+        out += "parent " + member_text(parent.child) + " " + member_text(parent.parent) + "\n";
+    }
     return out;
 }
 
 bool is_record(const std::string& keyword)
 {
     return keyword == "group" || keyword == "label" || keyword == "edlock" || keyword == "nopick" ||
-           keyword == "snapshot";
+           keyword == "snapshot" || keyword == "layer" || keyword == "parent";
 }
 
 bool read_record(const std::string& line, State* state)
@@ -188,6 +194,24 @@ bool read_record(const std::string& line, State* state)
         state->groups.push_back(group_set);
         return true;
     }
+    if (keyword == "layer") {
+        std::string name;
+        std::string list;
+        Layer layer;
+        if (!(in >> second >> list) || !fields::unescape(first, &name) ||
+            !read_layer_record(name, second, list, state->layers, &layer)) {
+            return false;
+        }
+        state->layers.push_back(layer);
+        return true;
+    }
+    if (keyword == "parent") {
+        Parent parent;
+        std::string why;
+        return (in >> second) && member_of_text(first, &parent.child) && member_of_text(second, &parent.parent) &&
+               parent_of(state->parents, parent.child) == nullptr &&
+               set_parent(&state->parents, parent.child, parent.parent, &why);
+    }
     if (keyword == "snapshot") {
         if (!valid_snapshot_name(first)) {
             return false;
@@ -209,26 +233,6 @@ bool read_record(const std::string& line, State* state)
         return true;
     }
     set_flag(keyword == "edlock" ? &state->locked : &state->unpickable, id, true);
-    return true;
-}
-
-bool clean_name(const std::string& text, std::string* out)
-{
-    const size_t first = text.find_first_not_of(" \t");
-    const size_t last = text.find_last_not_of(" \t");
-    if (first == std::string::npos) {
-        return false;
-    }
-    const std::string name = text.substr(first, last - first + 1);
-    if (name.size() > kMaxGroupNameLength) {
-        return false;
-    }
-    for (const char character : name) {
-        if (static_cast<unsigned char>(character) < kFirstPrintableChar || character == kDeleteChar) {
-            return false;
-        }
-    }
-    *out = name;
     return true;
 }
 
@@ -508,6 +512,9 @@ struct LevelEditorOrganizeState {
     State state_{};
     std::vector<uint32_t> hidden_gizmos_; // (the eye on a node: its gizmo hidden while editing - kept for the next
                                           // session in <scene>.view.txt, not in the layout: level_editor.cpp)
+    // (EDSETS2) what the hidden layers hide now (shown again when the layer is), and what the locked layers lock
+    std::vector<uint32_t> layer_hidden_sectors_, layer_hidden_objects_, layer_hidden_nodes_;
+    std::vector<uint32_t> layer_locked_;
 };
 
 LevelEditorOrganizeState& level_editor_organize_state()
@@ -534,7 +541,11 @@ private:
 
 public:
     explicit OrganizeStep(State saved_state) : state(std::move(saved_state)) {}
-    void get_restore() override { level_editor_organize_state().state_ = state; }
+    void get_restore() override
+    {
+        level_editor_organize_state().state_ = state;
+        apply_layers();
+    }
     [[nodiscard]] std::shared_ptr<ModuleStep> get_now() const override
     {
         return std::make_shared<OrganizeStep>(level_editor_organize_state().state_);
@@ -595,6 +606,38 @@ std::vector<uint32_t> selectable_sectors()
         add(clone.checksum);
     }
     return ids;
+}
+
+// Every point node the editor selects and moves by its gizmo (not an object's or a scenery piece's node - those select
+// their thing), shown and pickable.
+std::vector<uint32_t> selectable_nodes()
+{
+    std::vector<uint32_t> ids;
+    for (const nodes::Elem& elem : nodes::get_all()) {
+        if (!elem.has_pos_ || (elem.name == 0U) || elem.hidden || elem.family == nodes::Family::kObject ||
+            elem.family == nodes::Family::kScenery || nodes::shape_of(elem.family) == nodes::Shape::kNone ||
+            !node_edit::get_movable(elem) || gizmo_hidden(elem.name) || !gizmo_pickable(elem.name) ||
+            get_has(ids, elem.name)) {
+            continue;
+        }
+        ids.push_back(elem.name);
+    }
+    return ids;
+}
+
+// What a selection's counts read as: "2 objects, 1 scenery piece, 3 nodes" (none: "nothing").
+std::string counted_kinds(size_t objects, size_t sectors, size_t node_count)
+{
+    std::string out;
+    auto part = [&](size_t count, const char* one, const char* many) {
+        if (count != 0) {
+            out += (out.empty() ? "" : ", ") + level_editor::counted(count, one, many);
+        }
+    };
+    part(objects, "object", "objects");
+    part(sectors, "scenery piece", "scenery pieces");
+    part(node_count, "node", "nodes");
+    return out.empty() ? std::string("nothing") : out;
 }
 
 // A thing's screen box from a placed box's corners (false: a corner behind the camera when `whole`, none in front).
@@ -672,6 +715,21 @@ Thing thing_of(uint32_t id, bool sector, bool mesh = false)
     return thing;
 }
 
+// A node as Select Similar compares it: its family, class and type.
+Thing node_thing(uint32_t name)
+{
+    Thing thing;
+    thing.id = name;
+    const int index = nodes::get_find(name);
+    if (index >= 0) {
+        const nodes::Elem& elem = core::at(nodes::get_all(), index);
+        thing.family = elem.family;
+        thing.cls = elem.cls;
+        thing.type = elem.type;
+    }
+    return thing;
+}
+
 const char* similar_name(Similar by)
 {
     switch (by) {
@@ -725,6 +783,23 @@ std::vector<uint32_t> clone_order()
 void from_clone_indexes(State* state)
 {
     const std::vector<uint32_t> order = clone_order();
+    auto as_copy = [&](Member* member) {
+        if (member->kind == 'c') {
+            *member = member->id < order.size() ? Member{.kind = 's', .id = core::at(order, static_cast<int>(member->id))}
+                                                 : Member{.kind = 'c', .id = 0};
+        }
+    };
+    for (Layer& layer : state->layers) {
+        for (Member& member : layer.members) {
+            as_copy(&member);
+        }
+        std::erase_if(layer.members, [](const Member& member) { return member.kind == 'c'; });
+    }
+    for (Parent& parent : state->parents) {
+        as_copy(&parent.child);
+        as_copy(&parent.parent);
+    }
+    std::erase_if(state->parents, [](const Parent& parent) { return parent.child.kind == 'c' || parent.parent.kind == 'c'; });
     for (GroupSet& group : state->groups) {
         std::erase_if(group.members,
                       [&](const Member& member) { return member.kind == 'c' && member.id >= order.size(); });
@@ -746,7 +821,7 @@ void prepare_all()
     }
     done = true;
     layout::Extension extension;
-    extension.keywords = {"group", "label", "edlock", "nopick", "snapshot"};
+    extension.keywords = {"group", "label", "edlock", "nopick", "snapshot", "layer", "parent"};
     extension.capture = []() {
         std::vector<std::string> lines;
         const State& written = level_editor_organize_state().state_;
@@ -765,10 +840,12 @@ void prepare_all()
         }
         from_clone_indexes(&next);
         level_editor_organize_state().state_ = next;
+        apply_layers();
     };
     extension.reset = []() {
         level_editor_organize_state().state_ = State{};
         level_editor_organize_state().hidden_gizmos_.clear();
+        apply_layers();
     };
     layout::add_extension(extension);
 }
@@ -782,6 +859,49 @@ void get_change(const State& next, const char* label)
     }
     push_module_undo_labelled(std::make_shared<OrganizeStep>(level_editor_organize_state().state_), label);
     level_editor_organize_state().state_ = next;
+    apply_layers();
+}
+
+void apply_layers()
+{
+    LevelEditorOrganizeState& own = level_editor_organize_state();
+    std::vector<uint32_t> sectors;
+    std::vector<uint32_t> objects;
+    std::vector<uint32_t> node_names;
+    own.layer_locked_.clear();
+    for (const Layer& layer : own.state_.layers) {
+        for (const Member& member : layer.members) {
+            if (layer.locked) {
+                own.layer_locked_.push_back(member.id);
+            }
+            if (layer.shown) {
+                continue;
+            }
+            (member.kind == 's' ? sectors : member.kind == 'o' ? objects : node_names).push_back(member.id);
+        }
+    }
+    // (shown again: what a layer hid that no hidden layer holds now; then what the hidden ones hold, hidden)
+    std::vector<uint32_t> show_sectors;
+    std::vector<uint32_t> show_objects;
+    for (const uint32_t id : own.layer_hidden_sectors_) {
+        if (!get_has(sectors, id)) {
+            show_sectors.push_back(id);
+        }
+    }
+    for (const uint32_t id : own.layer_hidden_objects_) {
+        if (!get_has(objects, id)) {
+            show_objects.push_back(id);
+        }
+    }
+    if (!show_sectors.empty() || !show_objects.empty()) {
+        view::get_show(show_sectors, show_objects);
+    }
+    if (!sectors.empty() || !objects.empty()) {
+        view::conceal(sectors, objects);
+    }
+    own.layer_hidden_sectors_ = sectors;
+    own.layer_hidden_objects_ = objects;
+    own.layer_hidden_nodes_ = node_names;
 }
 
 bool hidden_in_editor(const nodes::Elem& node)
@@ -811,7 +931,11 @@ void set_hidden_in_editor(const nodes::Elem& node, bool hidden)
     set_flag(&level_editor_organize_state().hidden_gizmos_, node.name, hidden);
 }
 
-bool latched(uint32_t id) { return get_has(level_editor_organize_state().state_.locked, id); }
+bool latched(uint32_t id)
+{
+    return get_has(level_editor_organize_state().state_.locked, id) ||
+           get_has(level_editor_organize_state().layer_locked_, id); // (a locked layer's member: EDSETS2)
+}
 
 void set_locked(uint32_t id, bool locked)
 {
@@ -851,7 +975,12 @@ std::vector<uint32_t> hidden_gizmos() { return level_editor_organize_state().hid
 
 void set_hidden_gizmos(const std::vector<uint32_t>& names) { level_editor_organize_state().hidden_gizmos_ = names; }
 
-bool gizmo_hidden(uint32_t name) { return !level_editor_organize_state().hidden_gizmos_.empty() && get_has(level_editor_organize_state().hidden_gizmos_, name); }
+bool gizmo_hidden(uint32_t name)
+{
+    const LevelEditorOrganizeState& own = level_editor_organize_state();
+    return (!own.hidden_gizmos_.empty() && get_has(own.hidden_gizmos_, name)) ||
+           (!own.layer_hidden_nodes_.empty() && get_has(own.layer_hidden_nodes_, name)); // (a hidden layer's: EDSETS2)
+}
 bool gizmo_pickable(uint32_t name) { return level_editor_organize_state().state_.unpickable.empty() || !get_has(level_editor_organize_state().state_.unpickable, name); }
 
 bool selection_locked(bool say)
@@ -860,7 +989,10 @@ bool selection_locked(bool say)
         return false;
     }
     const SelectionIds selection_ids = current_selection();
-    bool locked = ((selection_ids.node != 0U) && latched(selection_ids.node));
+    bool locked = false;
+    for (const uint32_t id : selection_ids.nodes) {
+        locked = locked || latched(id);
+    }
     for (const uint32_t id : selection_ids.objects) {
         locked = locked || latched(id);
     }
@@ -885,8 +1017,8 @@ void make_group(const std::string& wanted)
     for (const uint32_t id : selection_ids.sectors) {
         group_set.members.push_back({.kind = 's', .id = id});
     }
-    if (selection_ids.node != 0U) {
-        group_set.members.push_back({.kind = 'n', .id = selection_ids.node});
+    for (const uint32_t id : selection_ids.nodes) {
+        group_set.members.push_back({.kind = 'n', .id = id});
     }
     if (group_set.members.empty()) {
         show_message("Nothing selected");
@@ -920,7 +1052,6 @@ void select_group(int index)
         return;
     }
     SelectionIds ids;
-    uint32_t node = 0;
     int missing = 0;
     for (const Member& member : core::at(level_editor_organize_state().state_.groups, index).members) {
         if (member.kind == 'o') {
@@ -936,25 +1067,15 @@ void select_group(int index)
             } else {
                 ++missing;
             }
-        } else if (node == 0U) {
-            node = member.id;
+        } else if (nodes::get_find(member.id) >= 0) {
+            ids.nodes.push_back(member.id);
+        } else {
+            ++missing;
         }
     }
-    std::string note;
-    if (!ids.objects.empty()) {
-        if (!ids.sectors.empty() || (node != 0U)) {
-            note = " (objects only)";
-        }
-        ids.sectors.clear();
-    } else if (!ids.sectors.empty()) {
-        if (node != 0U) {
-            note = " (scenery only)";
-        }
-    } else {
-        ids.node = node;
-    }
+    // (every member together - objects, scenery and nodes select as one: F4)
     set_selection(ids);
-    show_message("Group \"" + core::at(level_editor_organize_state().state_.groups, index).name + "\" selected" + note +
+    show_message("Group \"" + core::at(level_editor_organize_state().state_.groups, index).name + "\" selected" +
                  ((missing != 0) ? " - " + std::to_string(missing) + " missing" : ""));
 }
 
@@ -1006,8 +1127,8 @@ void add_to_group(int index)
     for (const uint32_t id : selection_ids.sectors) {
         add('s', id);
     }
-    if (selection_ids.node != 0U) {
-        add('n', selection_ids.node);
+    for (const uint32_t id : selection_ids.nodes) {
+        add('n', id);
     }
     get_change(next, "Add to group");
 }
@@ -1022,7 +1143,7 @@ void ungroup_selection()
         if (member.kind == 's') {
             return get_has(selection_ids.sectors, member.id);
         }
-        return member.kind == 'n' && member.id == selection_ids.node && member.id != 0U;
+        return member.kind == 'n' && get_has(selection_ids.nodes, member.id);
     };
     State next = level_editor_organize_state().state_;
     std::vector<std::string> names;
@@ -1093,6 +1214,7 @@ void apply_box()
     const uint32_t filter = pick_filter_now();
     std::vector<uint32_t> objects;
     std::vector<uint32_t> sectors;
+    std::vector<uint32_t> node_names;
     if ((filter & picking::kObjects) != 0U) {
         for (const uint32_t id : selectable_objects()) {
             OrientedBox ob{};
@@ -1115,62 +1237,37 @@ void apply_box()
     if (!sectors.empty()) {
         sectors = scenery::box_units(sectors, crossing); // (as a click takes them: the units, or the pieces)
     }
-    const SelectionIds now = current_selection();
-    SelectionIds next;
-    const char* how = crossing ? "crossing" : "inside";
-    std::array<char, kBoxStatusSize> text{};
-    if (!objects.empty() || (op == 2 && !now.objects.empty())) {
-        next.objects = combine(now.objects, objects, op);
-        // (objects and scenery select apart: the scenery the box held too is said, not dropped without a word)
-        const std::string left_out =
-            sectors.empty() ? std::string()
-                            : " (" + level_editor::counted(sectors.size(), "scenery piece", "scenery pieces") + " left out)";
-        text::format_to(text, "Box (%s): %s - %d selected%s", how,
-                        level_editor::counted(objects.size(), "object", "objects").c_str(),
-                        static_cast<int>(next.objects.size()), left_out.c_str());
-    } else if (!sectors.empty() || (op == 2 && !now.sectors.empty())) {
-        next.sectors = combine(now.sectors, sectors, op);
-        text::format_to(text, "Box (%s): %s - %d selected", how,
-                        level_editor::counted(sectors.size(), "scenery piece", "scenery pieces").c_str(),
-                        static_cast<int>(next.sectors.size()));
-    } else {
-        // (no objects or scenery: the point node nearest the box's middle - nodes select one at a time)
-        uint32_t best = 0;
-        float best_d = kFarthest;
-        int in_box = 0;
-        if ((filter & picking::kNodes) != 0U) {
-            const float cx = (box.x0 + box.x1) * 0.5F;
-            const float cy = (box.y0 + box.y1) * 0.5F;
-            for (const nodes::Elem& elem : nodes::get_all()) {
-                if (!elem.has_pos_ || (elem.name == 0U) || elem.family == nodes::Family::kObject ||
-                    elem.family == nodes::Family::kScenery || nodes::shape_of(elem.family) == nodes::Shape::kNone ||
-                    gizmo_hidden(elem.name) || !gizmo_pickable(elem.name)) {
-                    continue;
-                }
-                float x = 0.0F;
-                float y = 0.0F;
-                if (!project_to_back(elem.pos, &x, &y) || x < box.x0 || x > box.x1 || y < box.y0 || y > box.y1) {
-                    continue;
-                }
-                ++in_box;
-                const float distance = ((x - cx) * (x - cx)) + ((y - cy) * (y - cy));
-                if (distance < best_d) {
-                    best_d = distance;
-                    best = elem.name;
-                }
+    if ((filter & picking::kNodes) != 0U) {
+        // (a node is a point: in the box or not, either way the box is dragged)
+        for (const uint32_t name : selectable_nodes()) {
+            const int index = nodes::get_find(name);
+            float x = 0.0F;
+            float y = 0.0F;
+            if (index >= 0 && project_to_back(core::at(nodes::get_all(), index).pos, &x, &y) && x >= box.x0 &&
+                x <= box.x1 && y >= box.y0 && y <= box.y1) {
+                node_names.push_back(name);
             }
         }
-        if ((best != 0U) && op != 2) {
-            next.node = best;
-            text::format_to(text, "Box: %s, nearest selected", level_editor::counted(static_cast<std::size_t>(in_box), "node", "nodes").c_str());
-        } else if (op == 0) {
-            text::format_to(text, "Box (%s): nothing there", how);
-        } else {
-            return; // (adding / removing nothing: the selection stays)
-        }
     }
+    const char* how = crossing ? "crossing" : "inside";
+    if (objects.empty() && sectors.empty() && node_names.empty()) {
+        if (op == 0) {
+            set_selection(SelectionIds{});
+            show_message(text::format("Box (%s): nothing there", how));
+        }
+        return; // (adding / removing nothing: the selection stays)
+    }
+    // (every kind together - F4: objects, scenery and nodes in one selection)
+    const SelectionIds now = current_selection();
+    SelectionIds next;
+    next.objects = combine(now.objects, objects, op);
+    next.sectors = combine(now.sectors, sectors, op);
+    next.nodes = combine(now.nodes, node_names, op);
     set_selection(next);
-    show_message(text.data());
+    const SelectionIds made = current_selection();
+    show_message(text::format("Box (%s): %s - %d selected", how,
+                              counted_kinds(objects.size(), sectors.size(), node_names.size()).c_str(),
+                              static_cast<int>(made.objects.size() + made.sectors.size() + made.nodes.size())));
 }
 
 } // namespace
@@ -1212,88 +1309,85 @@ bool box_outline(Rect2* rect, bool* crossing)
 void select_similar(Similar by)
 {
     const SelectionIds selection_ids = current_selection();
-    if (!selection_ids.objects.empty() || !selection_ids.sectors.empty()) {
-        const bool sectors = selection_ids.objects.empty();
+    if (selection_ids.objects.empty() && selection_ids.sectors.empty() && selection_ids.nodes.empty()) {
+        show_message("Nothing selected");
+        return;
+    }
+    // (each kind's own likeness, all kinds together - F4; a node has no mesh: its family stands for it)
+    const Similar node_by = by == Similar::kMesh ? Similar::kFamily : by;
+    auto similar = [&](const std::vector<uint32_t>& chosen_ids, const std::vector<uint32_t>& candidates, bool sectors,
+                       bool node_kind) {
         std::vector<Thing> chosen;
-        for (const uint32_t id : sectors ? selection_ids.sectors : selection_ids.objects) {
-            chosen.push_back(thing_of(id, sectors, by == Similar::kMesh));
+        for (const uint32_t id : chosen_ids) {
+            chosen.push_back(node_kind ? node_thing(id) : thing_of(id, sectors, by == Similar::kMesh));
         }
-        SelectionIds next;
-        std::vector<uint32_t>& out = sectors ? next.sectors : next.objects;
-        for (const uint32_t id : sectors ? selectable_sectors() : selectable_objects()) {
-            Thing thing = thing_of(id, sectors, by == Similar::kMesh);
-            if (std::ranges::any_of(chosen,
-                                    [&](const Thing& chosen_thing) { return alike(chosen_thing, thing, by); })) {
+        std::vector<uint32_t> out;
+        if (chosen.empty()) {
+            return out;
+        }
+        for (const uint32_t id : candidates) {
+            const Thing thing = node_kind ? node_thing(id) : thing_of(id, sectors, by == Similar::kMesh);
+            if (std::ranges::any_of(chosen, [&](const Thing& chosen_thing) {
+                    return alike(chosen_thing, thing, node_kind ? node_by : by);
+                })) {
                 out.push_back(id);
             }
         }
         // (the selection's own first: the primary stays)
-        out = combine(sectors ? selection_ids.sectors : selection_ids.objects, out, 1);
-        set_selection(next);
-        show_message("Selected " + (sectors ? level_editor::counted(out.size(), "scenery piece", "scenery pieces")
-                                            : level_editor::counted(out.size(), "object", "objects")) +
-                     " of the same " + similar_name(by));
-        return;
-    }
-    if (selection_ids.node != 0U) {
-        // (nodes select one at a time: the Outliner shows the similar ones - its search set to the family)
-        const int index = nodes::get_find(selection_ids.node);
-        if (index < 0) {
-            return;
-        }
-        // (the count is what the Outliner then lists - the family -, whichever likeness was asked for)
-        const nodes::Elem& elem = core::at(nodes::get_all(), index);
-        const auto count = std::ranges::count_if(nodes::get_all(), [&](const nodes::Elem& other_elem) {
-            return other_elem.family == elem.family && !other_elem.hidden;
-        });
-        const std::string family = nodes::family_name(elem.family);
-        outliner_search() = get_lower(family) + ":";
-        show_message(std::to_string(count) + " " + family + " listed in the Outliner");
-        return;
-    }
-    show_message("Nothing selected");
+        return combine(chosen_ids, out, 1);
+    };
+    SelectionIds next;
+    next.objects = similar(selection_ids.objects, selectable_objects(), false, false);
+    next.sectors = similar(selection_ids.sectors, selectable_sectors(), true, false);
+    next.nodes = similar(selection_ids.nodes, selectable_nodes(), false, true);
+    set_selection(next);
+    show_message("Selected " + counted_kinds(next.objects.size(), next.sectors.size(), next.nodes.size()) +
+                 " of the same " + similar_name(by));
 }
 
 void select_family() { select_similar(Similar::kFamily); }
 
 void select_all()
 {
+    // (everything the pick filter takes: objects, scenery and nodes together - F4)
     const SelectionIds selection_ids = current_selection();
-    if (selection_ids.node != 0U && selection_ids.sectors.empty() && selection_ids.objects.empty()) {
-        select_similar(Similar::kFamily); // (a node: all of its kind, listed in the Outliner - as Select Similar)
-        return;
-    }
+    const uint32_t filter = pick_filter_now();
     SelectionIds next;
-    if (!selection_ids.sectors.empty() || ((pick_filter_now() & picking::kObjects) == 0U)) {
-        next.sectors = combine(selection_ids.sectors, selectable_sectors(), 1);
-    } else {
-        next.objects = combine(selection_ids.objects, selectable_objects(), 1);
-    }
+    next.objects = (filter & picking::kObjects) != 0U ? combine(selection_ids.objects, selectable_objects(), 1)
+                                                      : selection_ids.objects;
+    next.sectors = (filter & picking::kScenery) != 0U ? combine(selection_ids.sectors, selectable_sectors(), 1)
+                                                      : selection_ids.sectors;
+    next.nodes = (filter & picking::kNodes) != 0U ? combine(selection_ids.nodes, selectable_nodes(), 1)
+                                                  : selection_ids.nodes;
     set_selection(next);
-    show_message("Selected " + (next.objects.empty() ? level_editor::counted(next.sectors.size(), "scenery piece", "scenery pieces")
-                                                     : level_editor::counted(next.objects.size(), "object", "objects")));
+    show_message("Selected " + counted_kinds(next.objects.size(), next.sectors.size(), next.nodes.size()));
 }
 
 void invert_selection()
 {
     const SelectionIds selection_ids = current_selection();
+    const uint32_t filter = pick_filter_now();
     SelectionIds next;
-    if (!selection_ids.sectors.empty()) {
-        for (const uint32_t id : selectable_sectors()) {
-            if (!get_has(selection_ids.sectors, id)) {
-                next.sectors.push_back(id);
+    auto inverted = [](const std::vector<uint32_t>& now, const std::vector<uint32_t>& all) {
+        std::vector<uint32_t> out;
+        for (const uint32_t id : all) {
+            if (!get_has(now, id)) {
+                out.push_back(id);
             }
         }
-    } else {
-        for (const uint32_t id : selectable_objects()) {
-            if (!get_has(selection_ids.objects, id)) {
-                next.objects.push_back(id);
-            }
-        }
+        return out;
+    };
+    if ((filter & picking::kObjects) != 0U) {
+        next.objects = inverted(selection_ids.objects, selectable_objects());
+    }
+    if ((filter & picking::kScenery) != 0U) {
+        next.sectors = inverted(selection_ids.sectors, selectable_sectors());
+    }
+    if ((filter & picking::kNodes) != 0U) {
+        next.nodes = inverted(selection_ids.nodes, selectable_nodes());
     }
     set_selection(next);
-    show_message("Inverted: " + std::to_string(next.objects.empty() ? next.sectors.size() : next.objects.size()) +
-                 (next.objects.empty() && !selection_ids.sectors.empty() ? " scenery pieces" : " objects"));
+    show_message("Inverted: " + counted_kinds(next.objects.size(), next.sectors.size(), next.nodes.size()));
 }
 
 // --- snapshots ---

@@ -66,9 +66,9 @@ void push_locks_undo_labelled(const char* label);
 bool apply_layout_step(const std::string& text, const char* label, std::string* message);
 
 // The selection by ids: the objects (the first is the primary), else the scenery pieces, else a node by itself.
+// (F4) Objects, scenery and nodes select together: a mixed selection holds any of each; nodes' first is the primary.
 struct SelectionIds {
-    std::vector<uint32_t> objects, sectors;
-    uint32_t node = 0;
+    std::vector<uint32_t> objects, sectors, nodes;
 };
 SelectionIds current_selection();
 void set_selection(const SelectionIds& ids);

@@ -45,6 +45,7 @@
 #include "editor/level_editor.h"
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_rules.h"
+#include "editor/level_editor_layer_rules.h"
 #include "editor/level_editor_set_rules.h"
 #include "editor/level_editor_triggers.h"
 
@@ -346,6 +347,65 @@ void check_gap_partner()
 }
 
 
+// (EDSETS2) layers and parenting: members' text, one layer per thing, the records, no loops, the children taken along.
+void check_layers()
+{
+    namespace og = frontend::level_editor::organize;
+    using og::Member;
+    const Member rail{.kind = 'n', .id = 0x1234ABCDU};
+    const Member box{.kind = 'o', .id = 0x00000010U};
+    const Member piece{.kind = 's', .id = 0xDEADBEEFU};
+    Member read{};
+    expect(og::member_text(piece) == "s:DEADBEEF" && og::member_of_text("s:DEADBEEF", &read) && read == piece,
+           "a member's text round-trips");
+    expect(!og::member_of_text("x:DEADBEEF", &read) && !og::member_of_text("s:DEADBEE", &read),
+           "a bad member's text is refused");
+    std::vector<og::Layer> layers;
+    std::string why;
+    expect(og::make_layer(&layers, " Props ", &why) && layers.size() == 1 && layers.front().name == "Props",
+           "a layer made, its name trimmed");
+    expect(!og::make_layer(&layers, "Props", &why) && !why.empty(), "a second layer of the same name is refused");
+    expect(!og::make_layer(&layers, "  ", &why), "a layer needs a name");
+    expect(og::make_layer(&layers, "Rails", &why), "a second layer made");
+    og::put_in_layer(&layers, 0, {box, piece});
+    og::put_in_layer(&layers, 1, {rail, piece});
+    expect(og::layer_of(layers, piece) == 1 && og::layer_of(layers, box) == 0 && layers.front().members.size() == 1,
+           "a thing is in one layer at most: moving it takes it out of the other");
+    og::put_in_layer(&layers, 9, {rail});
+    expect(og::layer_of(layers, rail) < 0, "an index past the layers takes a thing out of every layer");
+    layers.at(1).shown = false;
+    layers.at(1).locked = true;
+    const std::string record = og::layer_record(layers.at(1), "Rails");
+    expect(record == "Rails hl s:DEADBEEF", "a hidden, locked layer's record");
+    expect(og::layer_record(layers.front(), "Props") == "Props - o:00000010", "a plain layer's record");
+    og::Layer back;
+    std::vector<og::Layer> none;
+    expect(og::read_layer_record("Rails", "hl", "s:DEADBEEF", none, &back) && back == layers.at(1),
+           "a layer's record read back as written");
+    expect(og::read_layer_record("Empty", "-", "-", none, &back) && back.members.empty() && back.shown && !back.locked,
+           "an empty layer read back");
+    expect(!og::read_layer_record("Rails", "hl", "s:DEADBEEF", layers, &back),
+           "a second layer of a name already read is refused");
+    expect(!og::read_layer_record("More", "-", "s:DEADBEEF", layers, &back),
+           "a layer naming a thing already in another is refused");
+    expect(!og::read_layer_record("More", "x", "-", none, &back), "unknown layer flags are refused");
+
+    std::vector<og::Parent> parents;
+    expect(!og::set_parent(&parents, box, box, &why), "a thing can't be its own parent");
+    expect(og::set_parent(&parents, piece, box, &why) && og::set_parent(&parents, rail, piece, &why),
+           "a chain of parents: rail -> piece -> box");
+    expect(!og::set_parent(&parents, box, rail, &why) && !why.empty(), "a parent that would make a loop is refused");
+    expect(og::descendants(parents, {box}) == std::vector<Member>{piece, rail}, "a parent's children and theirs");
+    expect(og::descendants(parents, {box, piece}) == std::vector<Member>{rail},
+           "children already in the selection aren't taken twice");
+    expect(og::descendants(parents, {rail}).empty(), "a thing with no children takes none");
+    expect(og::set_parent(&parents, rail, box, &why) && *og::parent_of(parents, rail) == box && parents.size() == 2,
+           "a new parent replaces the old one");
+    og::clear_parent(&parents, rail);
+    expect(og::parent_of(parents, rail) == nullptr && og::descendants(parents, {box}) == std::vector<Member>{piece},
+           "a cleared parent lets the child go");
+}
+
 // (EDSETS) sets: names, membership by the engine's prefix rule, renames in a layout's text, a goal's start / end ops
 // and the records.
 void check_sets()
@@ -431,6 +491,7 @@ int main()
     check_axis_angle();
     check_gap_partner();
     check_sets();
+    check_layers();
     const int work_failures = work_checks();
     const int ui_failures = ui_checks();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);

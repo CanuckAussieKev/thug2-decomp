@@ -138,6 +138,8 @@ void get_edited_copy(bool on)
     level_editor_career_state().baseline_ = {};
 }
 
+bool edited_copy_on() { return level_editor_career_state().on_; }
+
 void career_replaced()
 {
     if (level_editor_career_state().on_) {

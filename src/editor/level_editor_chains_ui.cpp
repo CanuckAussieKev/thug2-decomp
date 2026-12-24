@@ -11,6 +11,7 @@
 #include "base/core/checksums.h"
 #include "base/core/enum_ops.h"
 #include "editor/level_editor_chains.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_ui.h"
 #include "imgui.h"
 #include "base/core/checked_index.h"
@@ -51,7 +52,7 @@ void op_button(const char* label, bool can, const char* what, const char* why_no
                chains::ChainOp op)
 {
     ImGui::BeginDisabled(!can);
-    if (ImGui::Button(label)) {
+    if (ImGui::Button(lang::tr(label))) {
         get_ask(requests, {.op = op});
     }
     ImGui::EndDisabled();

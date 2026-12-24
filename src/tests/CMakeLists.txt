@@ -204,6 +204,14 @@ if(TARGET thug2_base)
     target_link_libraries(thug2_career_rewards_check PRIVATE thug2_base)
 endif()
 
+# NOT ORIGINAL (round EDSETS2) - thug2_goal_mode_check.exe: which goals the goal manager takes in each game mode - none
+# in free skate of a level as shipped, the level editor's in free skate of its edited copy (src/tests/goal_mode_check.cpp;
+# game/goals/goal_mode_rules.h is pure).
+if(TARGET thug2_base)
+    add_executable(thug2_goal_mode_check goal_mode_check.cpp)
+    target_link_libraries(thug2_goal_mode_check PRIVATE thug2_base)
+endif()
+
 # NOT ORIGINAL - thug2_frame_pacing_check.exe: [Graphics] max_fps's maths without the game - transforms blended between
 # two ticks as rotations, the ends exact, jumps (teleports, camera cuts) found; the render-only frames' schedule
 # (src/tests/frame_pacing_check.cpp; base/maths/transform_blend.cpp, engine/sys/frame_pacing.cpp are pure).

@@ -305,6 +305,8 @@ void tick_panels(EditorFrame& editor_frame)
     ux3::tick_frame();
     // (Select Touching / Select Cluster, Ungroup, the pick mode - level_editor_scenery.h's units)
     scenery::tick_units();
+    // (EDSETS2: the Layers panel's clicks, Parent to Active / Clear Parent)
+    organize::tick_layers();
     // (UX8: quick selection sets, the follow camera's key, the pie menus - a pie up takes the clicks)
     {
         ux8::TickCycle ux8;

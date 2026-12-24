@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's sets (level_editor_sets.h).
 
 #include "editor/level_editor_sets.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <array>
@@ -459,8 +460,6 @@ void scenery_into(Edit* edit, const std::string& set, const std::vector<uint32_t
         pieces->push_back(piece);
     }
 }
-
-const char* kSetsTitle = "Sets";
 
 void queue_with_message(std::function<bool(std::string*)> action);
 
@@ -974,7 +973,7 @@ void goal_section(const goal_edit::Goal& goal)
     if (state().sets.empty()) {
         return;
     }
-    if (!ImGui::TreeNodeEx("Sets###goalSets", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+    if (!ImGui::TreeNodeEx(lang::tr("Sets###goalSets"), ImGuiTreeNodeFlags_SpanAvailWidth)) {
         return;
     }
     const std::string id = goal.id;
@@ -984,14 +983,14 @@ void goal_section(const goal_edit::Goal& goal)
         int link = static_cast<int>(link_of(goal, name));
         ImGui::TextUnformatted(name.c_str());
         ImGui::SameLine();
-        bool changed = ImGui::RadioButton("Off", &link, static_cast<int>(Link::kNone));
+        bool changed = ImGui::RadioButton(lang::tr("Off"), &link, static_cast<int>(Link::kNone));
         ImGui::SameLine();
-        changed |= ImGui::RadioButton("Appears", &link, static_cast<int>(Link::kAppear));
+        changed |= ImGui::RadioButton(lang::tr("Appears"), &link, static_cast<int>(Link::kAppear));
         if (ImGui::IsItemHovered()) {
             gui::tooltip("There only while the goal runs");
         }
         ImGui::SameLine();
-        changed |= ImGui::RadioButton("Hidden", &link, static_cast<int>(Link::kHidden));
+        changed |= ImGui::RadioButton(lang::tr("Hidden"), &link, static_cast<int>(Link::kHidden));
         if (ImGui::IsItemHovered()) {
             gui::tooltip("Gone while the goal runs");
         }
@@ -1002,7 +1001,7 @@ void goal_section(const goal_edit::Goal& goal)
         ImGui::PopID();
     }
     bool keep = goal.owned.keep;
-    if (ImGui::Checkbox("Keep After Beating", &keep)) {
+    if (ImGui::Checkbox(lang::tr("Keep After Beating"), &keep)) {
         queue_with_message([id, keep](std::string* message) { return set_keep(id, keep, message); });
     }
     ImGui::TreePop();
@@ -1039,7 +1038,7 @@ void outliner_section(ImFont* small_font)
 {
     ImGui::Spacing();
     std::array<char, kNameBoxSize + 16> header{};
-    text::format_to(header, "%s (%d)###setsSection", kSetsTitle, static_cast<int>(state().sets.size()));
+    text::format_to(header, "%s (%d)###setsSection", lang::tr("Sets"), static_cast<int>(state().sets.size()));
     const bool open = ImGui::TreeNodeEx(header.data(), ImGuiTreeNodeFlags_SpanAvailWidth);
     if (!open) {
         return;
@@ -1048,9 +1047,9 @@ void outliner_section(ImFont* small_font)
         ImGui::PushFont(small_font);
     }
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5F);
-    ImGui::InputTextWithHint("##newset", "Set name", state().new_name.data(), state().new_name.size());
+    ImGui::InputTextWithHint("##newset", lang::tr("Set name"), state().new_name.data(), state().new_name.size());
     ImGui::SameLine();
-    if (ImGui::SmallButton("New Set")) {
+    if (ImGui::SmallButton(lang::tr("New Set"))) {
         const std::string name = state().new_name.data();
         queue_with_message([name](std::string* message) { return make_set(name, false, message); });
     }
@@ -1068,27 +1067,27 @@ void outliner_section(ImFont* small_font)
                                                 "%s (%d)", name.c_str(), static_cast<int>(list.size()));
         ImGui::SameLine();
         bool on = set.starts_on;
-        if (ImGui::Checkbox("On at Start", &on)) {
+        if (ImGui::Checkbox(lang::tr("On at Start"), &on)) {
             queue_with_message([name, on](std::string* message) { return set_starts_on(name, on, message); });
         }
         ImGui::SameLine();
         bool shown = !previewed_off(name);
-        if (ImGui::Checkbox("Show", &shown)) {
+        if (ImGui::Checkbox(lang::tr("Show"), &shown)) {
             queue_with_message([name, shown](std::string* message) { return preview(name, shown, message); });
         }
         if (ImGui::IsItemHovered()) {
             gui::tooltip("Off: see the level as its goal leaves it");
         }
         if (set_open) {
-            if (ImGui::SmallButton("Add Selection")) {
+            if (ImGui::SmallButton(lang::tr("Add Selection"))) {
                 queue_with_message([name](std::string* message) { return add_selection(name, message); });
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Remove Selection")) {
+            if (ImGui::SmallButton(lang::tr("Remove Selection"))) {
                 queue_with_message([](std::string* message) { return remove_selection(message); });
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Rename")) {
+            if (ImGui::SmallButton(lang::tr("Rename"))) {
                 const std::string to = state().new_name.data();
                 queue_with_message([name, to](std::string* message) { return rename_set(name, to, message); });
             }
@@ -1096,7 +1095,7 @@ void outliner_section(ImFont* small_font)
                 gui::tooltip("To the name typed above");
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Delete")) {
+            if (ImGui::SmallButton(lang::tr("Delete"))) {
                 queue_with_message([name](std::string* message) { return delete_set(name, message); });
             }
             for (const std::string& member : list) {

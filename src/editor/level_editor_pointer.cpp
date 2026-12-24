@@ -265,16 +265,14 @@ namespace {
 bool click_scenery(bool one, bool shift)
 {
     bool drag = false;
-    if (shift && !picked_set().objects_.empty()) {
-        show_message("Scenery only - objects let go"); // (one kind at a time)
-    }
-    picked_set().objects_.clear();
+    // (Shift and Alt add to / take from the selection whatever else it holds - objects and nodes stay: F4)
     if (one) {
         scenery::flip_over(picked_set().hover_sector_);
     } else if (shift) {
         scenery::get_selected(picked_set().hover_sector_) ? scenery::flip_over(picked_set().hover_sector_)
                                                           : scenery::add_group(picked_set().hover_sector_);
     } else if (!scenery::get_selected(picked_set().hover_sector_)) {
+        unpick();
         scenery::select_group(picked_set().hover_sector_);
     } else {
         // (a selected group clicked again: kept for a drag; let go without moving, the piece under the cursor - Unity's
@@ -290,11 +288,7 @@ bool click_scenery(bool one, bool shift)
 bool click_object(objects::GameEntity* hover, bool shift)
 {
     bool drag = false;
-    if (shift && scenery::has_selection()) {
-        show_message("Scenery and objects are selected apart: the scenery let go"); // (one kind at a time)
-    }
-    scenery::clear_selection();
-    picked_set().node_selected_ = false;
+    // (Shift adds / drops it whatever else the selection holds - scenery and nodes stay: F4)
     if (shift) {
         if (is_picked(hover)) {
             std::erase_if(picked_set().objects_, [&](const Picked& picked) { return picked.object == hover; });
@@ -371,7 +365,15 @@ void click_to_select(const EditorFrame& editor_frame)
             }
         }
     } else if (picked_set().hover_node_ >= 0 && (input.left_presses_ != 0)) {
-        select_node(picked_set().hover_node_);
+        const int index = picked_set().hover_node_;
+        const std::vector<uint32_t> held = selected_node_names();
+        const uint32_t name = core::at(nodes::get_all(), index).name;
+        if (shift) {
+            toggle_node(index); // (added to / taken from the selection: F4)
+        } else if (std::ranges::find(held, name) == held.end() || !group_selection()) {
+            select_node(index);
+        }
+        // (a node of a group clicked: the group kept, dragged whole)
         drag = have_selection() && !shift; // (an object, or a point node: dragged as objects are)
     } else if (trigger) {
         if (trigger_node >= 0) {
@@ -393,9 +395,6 @@ void click_to_select(const EditorFrame& editor_frame)
     } else if ((input.left_presses_ != 0) && !shift && !ctrl) {
         unpick();
     }
-    if (get_primary() || scenery::has_selection()) {
-        picked_set().node_selected_ = false;
-    }
     note_action("click - selected: %s", describe_selection().c_str());
     if (debug_enabled()) {
         get_log("level editor: click - selected: %s", describe_selection().c_str());
@@ -404,6 +403,7 @@ void click_to_select(const EditorFrame& editor_frame)
         drag = false; // (the Outliner's lock: selected, not moved)
     }
     if (drag) {
+        take_children(); // (a parent dragged takes its children along - EDSETS2)
         // (on a Rotate / Scale handle: that tool - level_editor_transform.h; else it moves)
         transform_session().drag_mode_ = drag_session().axis_ >= 0 ? gizmo_mode() : xform::Mode::kShiftBy;
         transform_session().modal_ = false;

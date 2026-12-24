@@ -627,17 +627,29 @@ bool edges_click(V3 origin, V3 unit_dir)
     return true;
 }
 
-// Join Rails: the selected rail's free end nearest another free end within reach, joined to it.
+// Join Rails: the selected rail's free end nearest another free end within reach, joined to it - with two rails
+// selected (a point of each: F4), the nearest pair of their free ends.
 void join_selected()
 {
-    const edit::Selected selection = edit::get_selection();
-    if (selection.kind != edit::Kind::kElem || selection.ids.empty() ||
-        nodes::get_find(selection.ids.front()) < 0 ||
-        core::at(nodes::get_all(), nodes::get_find(selection.ids.front())).family != nodes::Family::kRail) {
+    // (the selected rail points - a mixed selection's too -, each rail once, in the order selected)
+    std::vector<std::vector<uint32_t>> rails;
+    for (const uint32_t name : current_selection().nodes) {
+        const int index = nodes::get_find(name);
+        if (index < 0 || core::at(nodes::get_all(), index).family != nodes::Family::kRail) {
+            continue;
+        }
+        if (std::ranges::none_of(rails, [&](const std::vector<uint32_t>& rail) {
+                return std::ranges::find(rail, name) != rail.end();
+            })) {
+            rails.push_back(chains::chain_of(name));
+        }
+    }
+    if (rails.empty()) {
         show_message("Join Rails: select a rail point");
         return;
     }
-    const std::vector<uint32_t> own = chains::chain_of(selection.ids.front());
+    const std::vector<uint32_t>& own = rails.front();
+    const std::vector<uint32_t>* other_rail = rails.size() > 1 ? &core::at(rails, 1) : nullptr;
     const std::vector<chains::FreeEnd> ends = chains::free_ends();
     float best = kJoinRailsReach * kJoinRailsReach;
     uint32_t moved = 0;
@@ -650,6 +662,9 @@ void join_selected()
             const bool same_rail = std::ranges::find(own, other.name) != own.end();
             if (other.name == mine.name || (same_rail && own.size() < 3)) {
                 continue;
+            }
+            if (other_rail && std::ranges::find(*other_rail, other.name) == other_rail->end()) {
+                continue; // (two rails selected: only the other one's ends)
             }
             const V3 delta = other.pos - mine.pos;
             const float distance = get_dot(delta, delta);

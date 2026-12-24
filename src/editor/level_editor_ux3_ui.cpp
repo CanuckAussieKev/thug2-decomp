@@ -1326,7 +1326,7 @@ void inspector_section(const ui::ShapeMesh& model)
 {
     (void)model;
     const SelectionIds selection_ids = current_selection();
-    const bool any = !selection_ids.objects.empty() || !selection_ids.sectors.empty() || (selection_ids.node != 0U);
+    const bool any = !selection_ids.objects.empty() || !selection_ids.sectors.empty() || !selection_ids.nodes.empty();
     ImGui::Spacing();
     // The clipboard (Ctrl+Shift+C / Ctrl+Shift+V).
     if (ImGui::CollapsingHeader(lang::tr("Copy / paste###ux3clip"))) {

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "editor/level_editor_sets.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_goals.h"
 #include "editor/level_editor_hud.h"
 #include "imgui.h"
@@ -386,7 +387,7 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
             if (delta == 1) {
                 ImGui::SameLine();
             }
-            if (ImGui::SmallButton(delta < 0 ? "Earlier##goalpoint" : "Later##goalpoint")) {
+            if (ImGui::SmallButton(delta < 0 ? lang::tr("Earlier##goalpoint") : lang::tr("Later##goalpoint"))) {
                 get_queue([goal_id, point, delta] {
                     std::string message;
                     if (move_point(goal_id, point, delta, &message)) {

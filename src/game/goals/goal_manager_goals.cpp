@@ -8,6 +8,7 @@
 #include "engine/memory/mem.h"
 #include "game/goals/objective.h"
 #include "game/goals/goal_manager.h"
+#include "game/goals/goal_mode_rules.h"
 #include "game/goals/goal_skate_line.h"
 #include "game/goals/goal_net_types.h"
 #include "game/goals/goal_names.h"
@@ -20,6 +21,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/edited_copy_career.h"
 #include "game/skate/trick_goals.h"
 #include "game/online/net_game_state.h"
 #include "base/core/checksums.h"
@@ -127,11 +129,13 @@ gsl::owner<Objective*> make_goal(script::Struct* params)
 // 0x0055BA10
 bool GoalManager::enrol_objective(uint32_t id, script::Struct* params)
 {
-    const bool free_skate = game_mode()->is_true(kIsFreeskate);
-    if (!in_multiplayer_game() && free_skate) {
-        return false;
-    }
-    if (game_mode()->is_true(kIsCreateGoals) && !params->has_bare_flag(kEditedGoal)) {
+    // (the mode's rule: goal_mode_rules.h - NOT ORIGINAL there: free skate of a level's edited copy takes the level
+    // editor's goals)
+    if (!mode_takes_goal({.net_game = in_multiplayer_game(),
+                          .free_skate = game_mode()->is_true(kIsFreeskate),
+                          .create_goals = game_mode()->is_true(kIsCreateGoals),
+                          .edited_goal = params->has_bare_flag(kEditedGoal),
+                          .edited_copy = frontend::level_editor::career::edited_copy_on()})) {
         return false;
     }
     params->put_name_key(checksums::Name{kGoalIdChecksum}, id);
