@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cfloat>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -1088,13 +1089,21 @@ std::string feeler_text(uintptr_t core)
     }
     return out;
 }
+std::string bits_text(uintptr_t at, int count);
 void __fastcall t1_wall_ahead(uintptr_t core)
 {
     const uintptr_t object = read<uintptr_t>(core + 0xC);
     const std::string before = object != 0 ? vec_text(object + kObjectVelocity) : std::string("-");
+    // (round TWIN14) the position before and after as float bits, the feeler's line (+0x208 / +0x218), its hit point
+    // (+0x120), normal (+0x130) and skatable byte (+0x228) - ours' wa= note (core_ground.cpp) has the same fields
+    const std::string position = object != 0 ? bits_text(object + kObjectPosition, 3) : std::string("-");
     reinterpret_cast<void(__fastcall*)(uintptr_t)>(kWallAhead)(core);
     if (core == g_traced_core && object != 0) {
-        g_wall_ahead += " wa=vel:" + before + ">" + vec_text(object + kObjectVelocity);
+        g_wall_ahead += " wa=vel:" + before + ">" + vec_text(object + kObjectVelocity) + ";pos:" + position + ">" +
+                        bits_text(object + kObjectPosition, 3) + ";start:" + bits_text(core + 0x208, 3) +
+                        ";end:" + bits_text(core + 0x218, 3) + ";hit_at:" + bits_text(core + 0x120, 3) +
+                        ";hit_n:" + bits_text(core + 0x130, 3) +
+                        ";skatable:" + std::to_string(static_cast<unsigned>(read<uint8_t>(core + 0x228)));
     }
 }
 void __fastcall t1_bounce_off_wall_ahead(uintptr_t core, void* /*edx*/, const float* normal)
@@ -1110,7 +1119,7 @@ void __fastcall t1_bounce_off_wall_ahead(uintptr_t core, void* /*edx*/, const fl
 // the ground normal (core +0x68), the position (+0x40) and last position (+0x50) at entry; the feeler's hit (normal
 // +0x130, point +0x120, flags +0xF8, skatable +0x228) and the physics state (state +0x18) after.
 constexpr uintptr_t kGroundCheck = 0x00568C80;
-std::string g_ground_check;
+std::string g_ground_check; // (round TWIN14: unused - the gc= fields go into g_wall_ahead, in order with wa=)
 std::string bits_text(uintptr_t at, int count)
 {
     std::string out;
@@ -1121,12 +1130,39 @@ std::string bits_text(uintptr_t at, int count)
     }
     return out;
 }
+// (round TWIN14) The end-of-frame ground feeler (THUG.exe 0x0055B530, thiscall (the adjust-physics component), called
+// only from 0x0055BC52): " fe=" with the position before and after as float bits, its line (+0x208 / +0x218 of the
+// core, +0x20 of the component) and its hit (+0x120) - ours' keep_above_ground notes the same fields.
+constexpr uintptr_t kFrameEndFeeler = 0x0055B530;
+constexpr uintptr_t kFrameEndFeelerCall = 0x0055BC52;
+void __fastcall t1_frame_end_feeler(uintptr_t adjust)
+{
+    const uintptr_t object = read<uintptr_t>(adjust + 0xC);
+    const uintptr_t core = read<uintptr_t>(adjust + 0x20);
+    const bool traced = core == g_traced_core && object != 0;
+    const std::string before = traced ? bits_text(object + 0x40, 3) : std::string();
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kFrameEndFeeler)(adjust);
+    if (traced) {
+        g_wall_ahead += " fe=pos:" + before + ">" + bits_text(object + 0x40, 3) + ";start:" + bits_text(core + 0x208, 3) +
+                        ";end:" + bits_text(core + 0x218, 3) + ";hit_at:" + bits_text(core + 0x120, 3);
+    }
+}
 int restore_wrapped_calls();
 void __fastcall t1_ground_check(uintptr_t core)
 {
     // (PartyMod wraps its calls after the recorder is installed - checked again at the first ground check.)
     static const int restored_late = restore_wrapped_calls();
     (void)restored_late;
+    // (round TWIN14) the game thread's x87 precision at its ground check, once (_PC_24 0x20000, _PC_53 0x10000, _PC_64
+    // 0) - THUG.exe makes its Direct3D 9 device with 0x44 / 0x24 (0x004B79C5...), no FPU-preserve
+    static const bool word_logged = [] {
+        unsigned int x87 = 0;
+        unsigned int sse = 0;
+        __control87_2(0, 0, &x87, &sse);
+        TLOG("twin: THUG1's x87 precision at the ground check: 0x%05X", x87 & _MCW_PC);
+        return true;
+    }();
+    (void)word_logged;
     const uintptr_t object = read<uintptr_t>(core + 0xC);
     const bool traced = core == g_traced_core && object != 0;
     std::string entry;
@@ -1141,8 +1177,9 @@ void __fastcall t1_ground_check(uintptr_t core)
         char text[96];
         std::snprintf(text, sizeof(text), ";skatable:%u;state:%d", read<uint8_t>(core + 0x228),
                       state != 0 ? read<int32_t>(state + 0x18) : -1);
-        g_ground_check += entry + ";hit_n:" + bits_text(core + 0x130, 3) + ";hit_at:" + bits_text(core + 0x120, 3) +
-                          ";flags:" + bits_text(core + 0xF8, 1) + text;
+        g_wall_ahead += entry + ";hit_n:" + bits_text(core + 0x130, 3) + ";hit_at:" + bits_text(core + 0x120, 3) +
+                          ";flags:" + bits_text(core + 0xF8, 1) + text + ";now:" + bits_text(object + 0x40, 3) +
+                          ";start:" + bits_text(core + 0x208, 3) + ";end:" + bits_text(core + 0x218, 3) + ";facing_now:" + bits_text(object + 0x80, 3); // (TWIN14)
     }
 }
 
@@ -1379,6 +1416,10 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     // (round TWIN12) the ground check, for the K line's gc= fields; THUG.exe's own calls where a DLL wrapped them
     ok = redirect_calls(kGroundCheck, reinterpret_cast<const void*>(&t1_ground_check), "the ground check") > 0 && ok;
     restore_wrapped_calls();
+    // (round TWIN14) the end-of-frame ground feeler, for the K line's fe= fields
+    ok = redirect_call_at(kFrameEndFeelerCall, kFrameEndFeeler, reinterpret_cast<const void*>(&t1_frame_end_feeler),
+                          "the end-of-frame ground feeler") &&
+         ok;
     // (round TWIN13) the vert wall feeler's three tries, for the K line's vw= fields
     ok = redirect_call_at(kVertWallStepped, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_stepped),
                           "the vert wall feeler a step up") &&
@@ -1596,7 +1637,10 @@ void trace_physics_line(uintptr_t skater)
                   static_cast<double>(read<float>(core + 0x298)));
     std::string wall = g_vert_wall.empty() ? std::string() : " vw=" + g_vert_wall;
     g_vert_wall.clear();
-    trace_line(stamp('K') + text + ridden + vert + wall + g_wall_ahead + g_ground_check);
+    // (round TWIN14) the position, up and facing rows as float bits - ours' K line pb= / ub= / fb=
+    const std::string rows = " pb=" + bits_text(skater + 0x40, 3) + " ub=" + bits_text(skater + 0x70, 3) +
+                             " fb=" + bits_text(skater + 0x80, 3);
+    trace_line(stamp('K') + text + ridden + vert + wall + rows + g_wall_ahead + g_ground_check);
     g_wall_ahead.clear();
     g_ground_check.clear();
 }

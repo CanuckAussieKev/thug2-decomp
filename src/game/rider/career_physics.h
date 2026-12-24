@@ -729,6 +729,14 @@ enum class EngineDifference : uint8_t {
     // root of the dot's absolute value: a face turned away from the wall (the far side of a thin wall, a back face)
     // is the new wall, the skater put on it and pushed off along its normal.
     kVertWallTurnedFaceLost,
+    // (round TWIN14) The collision's line-triangle test THUG2's in all but its order of operations (THUG.exe 0x00415C70,
+    // which THUG1's world, object and instance line tests call): p, the offset and q stored as floats, the
+    // determinant and the barycentric coordinates each summed x, y, then z, the distance's dot y, x, then z (0x00402110),
+    // 1.00001 a double (0x0062E2F8). THUG2's 0x0040B420 sums the determinant z, x, y, u z, y, x, v z, x, y and the
+    // distance's dot z, y, x. At the 24-bit precision both ran at the sums' last bits differ: a ground feeler's hit
+    // (and the skater snapped onto it) a float step apart, drifting frame by frame (the twin's 20261224-122207 from
+    // frame 12). render::CollisionMaths::kThug1 (engine/render/collision_state.h).
+    kLineTriangleSumsInAxisOrder,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

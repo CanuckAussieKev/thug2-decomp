@@ -328,7 +328,9 @@ void SkaterPhysicsModule::check_for_ground()
         note.text += ";hit_n:" + bits_text(feelers_.feeler.surface_dir()) +
                      ";hit_at:" + bits_text(feelers_.feeler.contact_pos()) +
                      text::format(";skatable:%u;state:%d", static_cast<unsigned>(feelers_.hit_skatable), state_->cur_phase()) +
-                     ";now:" + bits_text(object->at_point()) + note.turn;
+                     ";now:" + bits_text(object->at_point()) + ";start:" + bits_text(feelers_.probe_start) +
+                     ";end:" + bits_text(feelers_.probe_end) +
+                     ";facing_now:" + bits_text(core::at(object->basis_frame().row, 2)) + note.turn; // (TWIN14: start..)
         collision_events::note_ground_check(this, note.text);
         note.on = false;
     };
@@ -483,10 +485,7 @@ bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
     // (NOT ORIGINAL, round PHYS3: a career whose game took acos unclamped - past [-1, 1] its reach was NaN and the
     // skater kept to the ground; career_physics.h kGroundSnapAcosUnclamped.)
     using skater::career_physics::EngineDifference;
-    // (NOT ORIGINAL, round TWIN12: a career whose game's acos here always saw 1 - the reach is the
-    // Physics_Ground_Snap_Down minimum alone, and no NaN; career_physics.h kGroundSnapReachLeastOnly.)
-    const bool least_only = skater::career_physics::differs(EngineDifference::kGroundSnapReachLeastOnly);
-    const bool unclamped_nan = !least_only && (turn > 1.0F || turn < -1.0F) &&
+    const bool unclamped_nan = (turn > 1.0F || turn < -1.0F) &&
                                skater::career_physics::differs(EngineDifference::kGroundSnapAcosUnclamped);
     if (ground_check_note().on) { // (not original: round TWIN12)
         ground_check_note().turn = ";turn:" + collision_events::bits_text(turn) +
@@ -506,7 +505,7 @@ bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
         const maths::X87 moved =
             maths::x87fn::sqrt((maths::X87(mx) * mx) + (maths::X87(mz) * mz) + (maths::X87(my) * my));
         auto reach = static_cast<float>(
-            maths::x87fn::tan(maths::x87fn::acos(maths::X87(least_only ? 1.0F : cosine))) * moved);
+            maths::x87fn::tan(maths::x87fn::acos(maths::X87(cosine))) * moved);
         // (NOT ORIGINAL, round T4DIFFS1: Physics_Ground_Snap_Down_Skitching skitching - THPS4.exe 0x004BC35B)
         const float least = skitch_keeps_to_ground() ? skater::career_physics::fetch_float(kGroundSnapDownSkitching)
                                                      : tuning_float_lookup(0x899BA3D0, object);

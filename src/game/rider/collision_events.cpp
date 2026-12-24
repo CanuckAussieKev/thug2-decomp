@@ -151,6 +151,8 @@ struct Mark {
     const char* label;
     std::array<float, 3> vel;
     Ray ray; // (the core's feeler's line there)
+    std::array<float, 3> pos;    // (round TWIN14) the skater's position and facing row there
+    std::array<float, 3> facing;
 };
 // NOT ORIGINAL - the marks' ring: the marks, how many were made and the slot for the next. Made on first use, never
 // destroyed (mark_ring()).
@@ -904,6 +906,8 @@ void checkpoint(SkaterPhysicsModule* component, const char* label)
     mark.label = label;
     copy3(mark.vel, component->entity()->vel());
     mark.ray = line_of(component->feeler());
+    copy3(mark.pos, component->entity()->at_point());
+    copy3(mark.facing, core::at(component->entity()->basis_frame().row, 2));
 }
 
 // (round TWIN12) The frame's ground-check notes.
@@ -931,6 +935,11 @@ std::string bits_text(const maths::Vec4& v)
 
 void note_ground_check(SkaterPhysicsModule* component, const std::string& text)
 {
+    note_step_field(component, "gc", text);
+}
+
+void note_step_field(SkaterPhysicsModule* component, const char* key, const std::string& text)
+{
     if (component != collision_events_state().component_ || !get_on()) {
         return;
     }
@@ -940,7 +949,7 @@ void note_ground_check(SkaterPhysicsModule* component, const std::string& text)
         notes.frame = frame;
         notes.text.clear();
     }
-    notes.text += " gc=" + text;
+    notes.text += std::string(" ") + key + "=" + text;
 }
 
 namespace {
@@ -1007,6 +1016,18 @@ std::string frame_marks_text()
             out += ' ';
         }
         out += text::format("%s:%.4f", mark.label, std::sqrt((x * x) + (z * z)));
+        // (round TWIN14) the position (#) and facing (@) as float bits where they changed since the frame's last mark
+        // (at its first mark always) - which step moved or turned the skater, to the bit
+        const auto bits3 = [](const std::array<float, 3>& v) {
+            return bits_text(v[0]) + "," + bits_text(v[1]) + "," + bits_text(v[2]);
+        };
+        const Mark* last = index == first ? nullptr : &core::at(ring.marks_, (index + kMarks - 1) % kMarks);
+        if (last == nullptr || std::memcmp(last->pos.data(), mark.pos.data(), sizeof(mark.pos)) != 0) {
+            out += "#" + bits3(mark.pos);
+        }
+        if (last == nullptr || std::memcmp(last->facing.data(), mark.facing.data(), sizeof(mark.facing)) != 0) {
+            out += "@" + bits3(mark.facing);
+        }
         if (index == newest) {
             break;
         }

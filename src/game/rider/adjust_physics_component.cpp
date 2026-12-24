@@ -5,6 +5,7 @@
 #include "game/rider/adjust_physics.h"
 
 #include <cstdint>
+#include <string>
 #include <gsl/pointers>
 
 #include "engine/render/coll_obj.h"
@@ -81,7 +82,20 @@ void RiderPhysicsTweaks::tick_frame()
     if (core_ptr_->state()->flag(PoseFlag::kSkitching).on == 0U) {
         check_inside_moving_object();
     }
-    keep_above_ground();
+    {
+        // (not original: round TWIN14 - the twin's fe= note, the position before and after as float bits, the feeler's
+        // line and hit; THUG1's wrapper of 0x0055B530 writes the same fields)
+        const maths::Vec4 entry = entity()->at_point();
+        keep_above_ground();
+        if (skater::collision_events::get_on()) {
+            using skater::collision_events::bits_text;
+            skater::collision_events::note_step_field(
+                core_ptr_, "fe",
+                "pos:" + bits_text(entry) + ">" + bits_text(entity()->at_point()) +
+                    ";start:" + bits_text(core_ptr_->probe_start()) + ";end:" + bits_text(core_ptr_->probe_end()) +
+                    ";hit_at:" + bits_text(core_ptr_->feeler().contact_pos()));
+        }
+    }
     skater::collision_events::checkpoint(core_ptr_, "adjusted"); // (not original: round TWIN9)
     entity()->old_pos() = entity()->at_point();
     // NOT ORIGINAL (round T3CHEATS2): the skater drawn at its game's size cheats' scale (career_physics.h - THPS3.exe

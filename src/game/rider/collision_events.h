@@ -98,6 +98,9 @@ std::string frame_marks_text();
 // (round TWIN12) A note of this frame's ground check (text: ";key:value" fields, floats as their bits), carried on
 // frame_marks_text's " gc=" fields - the twin compares them with THUG1's ground check 0x00568C80.
 void note_ground_check(SkaterPhysicsModule* component, const std::string& text);
+// (round TWIN14) Any of the ground step's notes in the frame's order: " <key>=<text>" (wa= the wall-ahead check's
+// position before and after, its feeler and hit - THUG1's wrapper of 0x005640D0 writes the same fields).
+void note_step_field(SkaterPhysicsModule* component, const char* key, const std::string& text);
 // The bits of x, y and z, comma-joined (for note_ground_check).
 std::string bits_text(const maths::Vec4& v);
 std::string bits_text(float value);

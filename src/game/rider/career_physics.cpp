@@ -172,6 +172,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "rail_jump_triggers_once",
     "wait_anim_time_divides",
     "vert_wall_turned_face_lost",
+    "line_triangle_sums_in_axis_order",
 }};
 
 struct Profile {
@@ -371,9 +372,11 @@ void use(script::Struct* profile, uint32_t career)
     // (round PHYS21: a skippable camera animation skipped through the skater's pad, as its game did)
     objects::set_cam_anim_skip_gate(differs(EngineDifference::kCamAnimSkipBySkaterInput) ? &skater_input_on : nullptr);
     // (round PHYS7: its collision's line-triangle maths as its game's)
-    render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
-                                     ? render::CollisionMaths::kRenderWare
-                                     : render::CollisionMaths::kThug2);
+    // (round TWIN14: or THUG2's test in its game's order of operations)
+    render::set_collision_maths(differs(EngineDifference::kRenderWareCollision) ? render::CollisionMaths::kRenderWare
+                                : differs(EngineDifference::kLineTriangleSumsInAxisOrder)
+                                    ? render::CollisionMaths::kThug1
+                                    : render::CollisionMaths::kThug2);
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)
