@@ -180,6 +180,13 @@ file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/stb_image_write_impl.cpp
 add_library(stb_image_write STATIC ${CMAKE_BINARY_DIR}/stb_image_write_impl.cpp)
 target_include_directories(stb_image_write PUBLIC ${stb_SOURCE_DIR})
 target_compile_options(stb_image_write PRIVATE /W0)
+# stb_image 2.27 from the same checkout, PNG only: the level editor's level card picture read back
+# (src/engine/ui/ui_backend.cpp load_png).
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/stb_image_impl.cpp
+    CONTENT "#define STB_IMAGE_IMPLEMENTATION\n#define STBI_ONLY_PNG\n#define STBI_NO_STDIO\n#include \"stb_image.h\"\n")
+add_library(stb_image STATIC ${CMAKE_BINARY_DIR}/stb_image_impl.cpp)
+target_include_directories(stb_image PUBLIC ${stb_SOURCE_DIR})
+target_compile_options(stb_image PRIVATE /W0)
 
 # --- LZHAM 1.0 (Rich Geldreich; public domain, earlier releases MIT - see THIRD_PARTY_NOTICES.md) -----------------
 # THUGPRO's compression method 3 on the wire (src/engine/net/net_lzham.cpp: the THUGPRO peer mode, register TP-R11):
@@ -362,7 +369,7 @@ endif()
 
 # On x64 the fetched libraries the build compiles itself are built only when an x64-ready library links them.
 if(THUG2_ARCH STREQUAL "x64")
-    set_target_properties(imgui imgui_backends stb_image_write lzham imgui_binary_to_compressed
+    set_target_properties(imgui imgui_backends stb_image_write stb_image lzham imgui_binary_to_compressed
         PROPERTIES EXCLUDE_FROM_ALL TRUE)
     if(THUG2_VULKAN)
         set_target_properties(volk vulkan_memory_allocator PROPERTIES EXCLUDE_FROM_ALL TRUE)

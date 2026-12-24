@@ -286,6 +286,10 @@ public:
     {
         editor_support::release_index_buffer(buffer);
     }
+    IndexBufferData* grow_index_buffer(MeshData* mesh, uint32_t slot, uint32_t bytes) override
+    {
+        return editor_support::grow_index_buffer(mesh, slot, bytes);
+    }
     void begin_preview_view(const maths::Mat4* orientation, const maths::Vec4* position, CameraLens lens) override
     {
         editor_support::begin_preview_view(orientation, position, lens);

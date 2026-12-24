@@ -13,6 +13,7 @@
 #include <new>
 #include <array>
 
+#include "engine/ext/extension.h"
 #include "engine/memory/arena_alloc.h"
 #include "base/core/dbg.h"
 #include "engine/memory/manager.h"
@@ -621,6 +622,7 @@ void Skate::change_level(uint32_t level)
     script::launch_script(kRequestLevel, params, nullptr, false, nullptr);
     script::free_struct(params);
     ported_career::resident_front_end::level_changing(level_, level); // (NOT ORIGINAL, round RESIDENTFE)
+    ext::level_load_asked(level); // (NOT ORIGINAL, round EDMAKE2: before the load script reads the level's structure)
     previous_level_ = level_;
     level_ = level;
     params = script::new_struct();

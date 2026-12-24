@@ -74,6 +74,7 @@ constexpr int kNeverLoadedFrames = 60 * 5;  // (-edit's level not asked for this
 constexpr int kPicturesPerFrame = 2;        // (level pictures read a frame, as the cards come into view)
 constexpr std::size_t kMostPictures = 48;   // (kept; the least lately drawn freed past this)
 constexpr int kPictureShrink = 2;           // (the level select pictures - 640x360 - at half size)
+constexpr int kCardPictureWidth = 320;      // (a card picture taken in the editor: shrunk to about as wide)
 constexpr float kCardWidth = 208.0F;        // a level's card, at scale 1
 constexpr float kPictureAspect = 9.0F / 16.0F;
 constexpr float kHalf = 0.5F; // (centred)
@@ -353,7 +354,10 @@ const ui_backend::Picture* picture_for(const std::string& name)
             ui_backend::release_texture(oldest->second.picture.texture);
             state.pictures.erase(oldest);
         }
-        it = state.pictures.emplace(name, Thumb{.picture = ui_backend::load_picture(name, kPictureShrink)}).first;
+        // (round EDMAKE2: a copy's card picture is a PNG file - level_editor_layout.h card_picture_path)
+        const ui_backend::Picture picture = name.ends_with(".png") ? ui_backend::load_png(name, kCardPictureWidth)
+                                                                   : ui_backend::load_picture(name, kPictureShrink);
+        it = state.pictures.emplace(name, Thumb{.picture = picture}).first;
     }
     it->second.used = state.frame;
     return it->second.picture.texture != 0U ? &it->second.picture : nullptr;
@@ -1096,7 +1100,20 @@ bool take_leave_request()
     return asked;
 }
 
-void levels_changed() { shell_state().catalog_made = false; }
+void levels_changed()
+{
+    shell_state().catalog_made = false;
+    // (a card picture taken again keeps its file's name: the PNG pictures read again)
+    std::erase_if(shell_state().pictures, [](const auto& entry) {
+        if (!entry.first.ends_with(".png")) {
+            return false;
+        }
+        if (entry.second.picture.texture != 0U) {
+            ui_backend::release_texture(entry.second.picture.texture);
+        }
+        return true;
+    });
+}
 
 void open_imported(const std::string& load)
 {

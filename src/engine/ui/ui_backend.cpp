@@ -5,17 +5,23 @@
 
 #include "engine/ui/ui_backend.h"
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
+#include "base/core/checked_index.h"
 #include "base/core/packed_colour.h"
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/ui_backend.h"
 #include "engine/ui/ui_probe.h"
 #include "engine/ui/ui_viewports.h"
+#include "engine/file/disk_files.h"
 #include "imgui.h"
+#include "stb_image.h"
 #include "platform/run_log.h"
 #include "platform/sdl_window.h"
 
@@ -169,6 +175,58 @@ uint64_t create_texture(int width, int height, PixelLayout format, const void* d
 }
 
 void release_texture(uint64_t id) { render::ui_backend().release_texture(id); }
+
+Picture load_png(const std::string& path, int widest)
+{
+    std::string bytes;
+    if (!fs::read_text(path, &bytes) || bytes.empty() || bytes.size() > static_cast<size_t>(INT32_MAX)) {
+        return {};
+    }
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    stbi_uc* const decoded = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
+                                                   static_cast<int>(bytes.size()), &width, &height, &channels, 4);
+    if (decoded == nullptr) {
+        return {};
+    }
+    const std::span<const uint8_t> rgba(decoded, static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+    int shrink = 1;
+    while (widest > 0 && width / shrink > widest && width / (shrink * 2) > 0 && height / (shrink * 2) > 0) {
+        shrink *= 2;
+    }
+    const int out_width = width / shrink;
+    const int out_height = height / shrink;
+    std::vector<uint8_t> bgra(static_cast<size_t>(out_width) * static_cast<size_t>(out_height) * 4);
+    for (int y = 0; y < out_height; ++y) {
+        for (int x = 0; x < out_width; ++x) {
+            std::array<uint32_t, 4> sum{};
+            for (int dy = 0; dy < shrink; ++dy) {
+                for (int dx = 0; dx < shrink; ++dx) {
+                    const size_t at = ((static_cast<size_t>((y * shrink) + dy) * static_cast<size_t>(width)) +
+                                       static_cast<size_t>((x * shrink) + dx)) * 4;
+                    for (size_t c = 0; c < 4; ++c) {
+                        core::at(sum, c) += core::at(rgba, at + c);
+                    }
+                }
+            }
+            const auto count = static_cast<uint32_t>(shrink * shrink);
+            const size_t out = ((static_cast<size_t>(y) * static_cast<size_t>(out_width)) + static_cast<size_t>(x)) * 4;
+            core::at(bgra, out + 0) = static_cast<uint8_t>(core::at(sum, 2) / count); // (B G R A)
+            core::at(bgra, out + 1) = static_cast<uint8_t>(core::at(sum, 1) / count);
+            core::at(bgra, out + 2) = static_cast<uint8_t>(core::at(sum, 0) / count);
+            core::at(bgra, out + 3) = static_cast<uint8_t>(core::at(sum, 3) / count);
+        }
+    }
+    stbi_image_free(decoded);
+    Picture picture;
+    picture.texture = create_texture(out_width, out_height, PixelLayout::kBgra32, bgra.data(),
+                                     {.row_bytes_ = out_width * 4, .rows = out_height});
+    picture.width = static_cast<float>(out_width);
+    picture.height = static_cast<float>(out_height);
+    picture.bottom_up = false;
+    return picture;
+}
 
 void window_size(int* width, int* height)
 {

@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/core/api.h"
+
 namespace gfx {
 class ViewCam;
 }
@@ -161,6 +163,10 @@ public:
     virtual bool skips_intro_movies() { return false; }
     // A level's scene file loaded (render::load_scene, once the scene is up).
     virtual void scene_loaded(const char* /*name*/, bool /*is_net*/) {}
+    // A level's load asked for (Skate::change_level - every change of level, the same level loaded again too), before
+    // its load script runs: `load` is that script's checksum. What the level's structure is to hold for this load goes
+    // in now (load_level reads it).
+    virtual void level_load_asked(uint32_t /*load*/) {}
     // The level played is an edited copy: its records and high scores are kept apart from the level's.
     virtual bool plays_edited_copy() { return false; }
     // The career save: the names of the gaps the extension put in `checklist` and the level's own gap names (false,
@@ -209,7 +215,9 @@ public:
 
     // --- what a dev tool offers the game's own debugging aids, and what it asks of the others ---
     // A picture of the frame being drawn, `note` in its sidecar (false: dropped - none taken).
-    virtual bool request_event_shot(const std::string& /*note*/) { return false; }
+    // `path` (round EDMAKE2 - the level editor's level card): the PNG written there, without a sidecar ("": the screenshot
+    // folder's next name, with one).
+    virtual bool request_event_shot(const std::string& /*note*/, const std::string& /*path*/) { return false; }
     // A notice on screen for a moment.
     virtual void show_notice(const std::string& /*text*/) {}
     // The last camera noted (false: none lately).
@@ -277,6 +285,7 @@ void before_screen_layout();
 bool uses_front_end_overlay();
 bool skips_intro_movies();
 void scene_loaded(const char* name, bool is_net);
+void level_load_asked(uint32_t load);
 bool plays_edited_copy();
 bool added_gaps(const goals::GapTally* checklist, std::vector<std::string>* names,
                 std::vector<std::string>* level_names);
@@ -296,7 +305,7 @@ void screen_cancel();
 bool screen_up(const std::string& name);
 std::string screen_status();
 // (the first extension that takes it)
-bool request_event_shot(const std::string& note);
+THUG2_API bool request_event_shot(const std::string& note, const std::string& path = {});
 void show_notice(const std::string& text);
 bool last_view(std::span<float, 3> position, std::span<float, 3> forward);
 // Every extension's section that has one, in order.

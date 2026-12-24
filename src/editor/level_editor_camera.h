@@ -152,6 +152,12 @@ bool get_orbiting();
 void apply_orbit(const Rig& rig);
 // The keys: F, 1..9 / Ctrl+1..9, the numpad's 7 1 3 5 (`keys`: SDL's keyboard state; zeroed while the UI types).
 void get_keys(const Rig& rig, input::KeyState keys, bool ctrl, bool browser_open);
+// (round EDMAKE2 - the level card's picture) Camera bookmark `index` (0..8) as a perspective camera's place (an ortho
+// bookmark: the place it stands for); false when it isn't set. The camera put at `pose` at once (no flight; the
+// selection dropped, an ortho view left), and the camera's place now.
+bool bookmark_pose(int index, Pose* pose);
+void jump_to(const Rig& rig, const Pose& pose);
+Pose pose_now(const Rig& rig);
 // Home: the whole level framed - the selection dropped, the camera flown back from `centre` far enough to see a sphere of
 // `radius` (60000 units at most), looking down on it.
 void frame_level(const Rig& rig, V3 centre, float radius);

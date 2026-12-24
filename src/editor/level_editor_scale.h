@@ -85,7 +85,8 @@ V3 allowed_factor(V3 factor, const std::vector<V3>& scales, const std::vector<V3
 // The largest scale a compressed collision geometry of `extent` (its side along that axis, unscaled) allows (at most
 // kMax).
 float compressed_limit(float extent);
-// The value the Inspector's field asks for, limited to kMin..kMax (not a number: 1).
+// The value the Inspector's field asks for, its size limited to kMin..kMax and its sign kept - a negative scale mirrors
+// the piece (scenery; an object's scale stays positive: set_object_scale) (not a number: 1).
 float confine(float scale);
 inline V3 confine(V3 scale) { return {.x = confine(scale.x), .y = confine(scale.y), .z = confine(scale.z)}; }
 // The world axis a direction is most along (0 x, 1 y, 2 z): Alt+[ / ] stretch along the axis the camera faces most.
@@ -161,6 +162,7 @@ struct CollisionCopy {
     uint16_t* tree_faces_ = nullptr;
     std::vector<uint16_t> tree_face_copy_;
     std::vector<uint16_t> listed_; // (the faces the tree lists, each once)
+    std::vector<uint8_t> faces;    // (round EDMAKE2: the face records as copied - a mirror winds them the other way)
     // (a tree not laid out as one block: only its split nodes kept - their splits and links - as before free turns;
     // such a piece takes quarter turns and scales, not other angles)
     struct SplitNode {
@@ -180,6 +182,10 @@ bool same_collision(const CollisionCopy& copy);
 // (get_triangle_normal), so a tilted face is a slope to the skater. False when a spin couldn't be written (the tree
 // left as copied: compressed vertices out of range).
 bool rebuild_collision(const CollisionCopy& copy, int quarters, V3 from, V3 to, V3 scale, const Spin& spin = {});
+// (round EDMAKE2) Whether a sector can be mirrored (a negative scale on one axis - level_editor_patterns.h): each mesh's
+// indices of its own (not sharing another mesh's buffers), 16-bit, a strip or a list; its collision's faces there and
+// its tree one that can be made again in place (mirror_collision). A mirror doesn't change the box's size.
+bool mirror_fits(render::WorldCell* sector, render::Geom* geom);
 // The largest scale on each of its axes a geometry allows (kMax unless compressed), its scale along them now being
 // `scale`.
 V3 collision_limit(const render::TriMeshSource* data, V3 scale);

@@ -7,6 +7,9 @@
 namespace frontend::level_editor::ux3 {
 struct Fonts;
 }
+namespace frontend::level_editor::view_cam {
+struct Rig;
+}
 
 // NOT ORIGINAL - making and sharing levels in the level editor (ours, round EDMAKE - the audit's F7 and F11):
 //   - Save As (File > Save As...): the level being edited saved as a new edited copy of the same level, with a name of
@@ -45,6 +48,23 @@ bool export_copy(uint32_t key, std::string* path, std::string* message);
 bool import_file(const std::string& path, uint32_t* made, uint32_t* load, std::string* message);
 // The shared folder's files (names, sorted).
 std::vector<std::string> shared_files();
+
+// (round EDMAKE2) The level card's picture (the Level Card window's Take Picture; `fe editor level card shot <n>`): one
+// frame of the game seen from camera bookmark `bookmark` (1..9 - level_editor_camera.h), drawn with no overlay - the
+// editor's UI and lines and the game's HUD hidden (the editor's extension's hides_overlays: the frame goes to the
+// window, not the Scene panel) - and read back by the screenshot key's own path (ext::request_event_shot with a fixed
+// file: devtools/screenshot.h) into the copy's card picture, layout::card_picture_path (the Start page's card and the
+// Level Card window show it; it goes with the copy's other files). The steps: make_rules::card_step, a frame each;
+// the camera put back after. False (`message` why): no edited copy open, no such bookmark, a shot under way.
+bool take_card_picture(int bookmark, std::string* message);
+// Every editor frame (level_editor_frame.cpp, with the editor's camera): the shot's step.
+void tick_card_picture(const view_cam::Rig& rig);
+// True while the shot's frames are drawn clean.
+bool card_picture_frame();
+// A shot under way (the camera keys left alone meanwhile).
+bool card_picture_busy();
+// Bumped each time a card picture is written (the Level Card window reads its preview again).
+uint32_t card_picture_generation();
 
 // The UI (level_editor_levels_ui.cpp, ImGui): the File menu's items; the dialogs (Save As, Rename, Share) from the
 // shell's dialogs (every frame of the editor mode and of the editor); a card's menu on the Start page.

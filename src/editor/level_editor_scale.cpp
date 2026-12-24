@@ -42,6 +42,7 @@
 #include "base/core/no_destroy.h"
 #include "base/maths/vec4.h"
 #include "editor/level_editor_coll_tree.h"
+#include "editor/level_editor_make_rules.h"
 
 namespace frontend::level_editor::scale_tool {
 
@@ -58,6 +59,8 @@ constexpr uint32_t kCompressedVertexBytes = 6U; // a compressed vertex's bytes
 constexpr float kSixteenths = 16.0F;
 constexpr int kMaxTreeDepth = 256; // a guard against a broken hit tree              // a packed vertex coordinate: sixteenths of a unit
 constexpr uint32_t kPlainVertexBytes = 12U;
+constexpr uint32_t kPrimitiveList = 4;  // a mesh's primitive type: a triangle list
+constexpr uint32_t kPrimitiveStrip = 5; // ... a strip
 constexpr uint32_t kMeshCountLimit = 4096; // meshes accepted per original
 
 } // namespace
@@ -100,8 +103,9 @@ V3 allowed_factor(V3 factor, const std::vector<V3>& scales, const std::vector<V3
         double low = 0.0;
         double high = kNoUpperBound;
         for (size_t i = 0; i < scales.size(); ++i) {
-            const double scale =
-                axis_value(core::at(scales, i), axis) > 0.0F ? axis_value(core::at(scales, i), axis) : 1.0;
+            // (a mirrored axis counts by its size: the factor scales its size, its sign kept)
+            const double size = std::fabs(axis_value(core::at(scales, i), axis));
+            const double scale = size > 0.0 ? size : 1.0;
             const double limit =
                 i < limits.size() ? std::min<double>(axis_value(core::at(limits, i), axis), kMax) : kMax;
             low = std::max(low, kMin / scale);
@@ -135,7 +139,9 @@ float confine(float scale)
     if (!(scale == scale)) {
         return 1.0F;
     }
-    return std::max(kMin, std::min(kMax, scale));
+    // (round EDMAKE2: a negative scale is a mirror - its size limited, its sign kept)
+    const float size = std::max(kMin, std::min(kMax, std::fabs(scale)));
+    return scale < 0.0F ? -size : size;
 }
 
 int main_axis(V3 delta)
@@ -272,7 +278,7 @@ bool read_token(const std::string& field, V3* scale)
     for (int count = 0;;) {
         char* end = nullptr;
         const float value = std::strtof(at, &end);
-        if (end == at || !(value > 0.0F) || !std::isfinite(value)) {
+        if (end == at || !(std::fabs(value) > 0.0F) || !std::isfinite(value)) { // (negative: mirrored)
             return false;
         }
         core::at(values, count++) = value;
@@ -330,6 +336,10 @@ CollisionCopy copy_collision(render::TriMeshSource* data)
     copy.min = data->bounds().min;
     copy.max = data->bounds().max;
     copy.rejection = data->unknown3c();
+    if (data->faces() != nullptr) {
+        const std::span<const uint8_t> faces = data->face_table().bytes();
+        copy.faces.assign(faces.begin(), faces.end());
+    }
     copy.tree = data->bsp();
     const coll_tree::Storage storage = coll_tree::storage_of(copy.tree);
     if (!storage.nodes.empty()) {
@@ -379,6 +389,54 @@ void write_vertices(render::TriMeshSource* data, const std::vector<maths::Vec4>&
     }
 }
 
+// (round EDMAKE2 - the true mirror) The geometry, put back as copied, written mirrored: every vertex placed from the
+// copy as the meshes' are (get_rebuilt - the scale's negative axis reflecting it), the box made from them, a new tree in
+// the old one's place (coll_tree.h) and every face's corners in the other order (flip_face_corners), so that its normal
+// points out of the mirrored surface again. The game's own scale and turns aren't used: they take no negative scale
+// (TriMeshSource::scale_tool's packed vertices are offsets from the box's minimum). False when it can't be written
+// (packed vertices out of range, a tree that can't be rewritten): the geometry left as copied.
+bool mirror_collision(const CollisionCopy& copy, const RebuildFrame& frame)
+{
+    render::TriMeshSource* data = copy.data;
+    std::vector<maths::Vec4> positions(data->num_vertices());
+    maths::Vec4 low = {.x = INFINITY, .y = INFINITY, .z = INFINITY, .w = 0.0F};
+    maths::Vec4 high = {.x = -INFINITY, .y = -INFINITY, .z = -INFINITY, .w = 0.0F};
+    for (size_t i = 0; i < positions.size(); ++i) {
+        maths::Vec4 stored{};
+        data->read_stored_vertex(static_cast<int>(i), &stored);
+        const V3 placed = get_rebuilt({.x = stored.x, .y = stored.y, .z = stored.z}, frame.from, frame.to, frame.turns,
+                                      frame.copy_scale_, frame.spin);
+        core::at(positions, i) = {.x = placed.x, .y = placed.y, .z = placed.z, .w = 0.0F};
+        low = {.x = std::min(low.x, placed.x), .y = std::min(low.y, placed.y), .z = std::min(low.z, placed.z), .w = 0.0F};
+        high = {.x = std::max(high.x, placed.x), .y = std::max(high.y, placed.y), .z = std::max(high.z, placed.z), .w = 0.0F};
+    }
+    const bool packed_too_big = data->compressed() && (high.x - low.x > kCompressedExtent || high.y - low.y > kCompressedExtent ||
+                                                         high.z - low.z > kCompressedExtent);
+    if (packed_too_big || (data->bsp() != nullptr && copy.tree_nodes_.empty()) || data->faces() == nullptr ||
+        copy.faces.empty()) {
+        return false;
+    }
+    write_vertices(data, positions, low, high);
+    if (data->bsp() != nullptr) {
+        const coll_tree::Storage storage = {
+            .nodes = std::span<render::HitTreeNode>(copy.tree, copy.tree_nodes_.size()),
+            .faces = std::span<uint16_t>(copy.tree_faces_, copy.tree_face_copy_.size())};
+        if (!coll_tree::rebuild(*data, copy.listed_, storage)) {
+            return false;
+        }
+    }
+    collision_format::FaceTable faces = data->face_table();
+    for (int face = 0; face < data->tri_count(); ++face) {
+        std::array<uint32_t, 3> corners = {faces.vertex(face, 0), faces.vertex(face, 1), faces.vertex(face, 2)};
+        make_rules::flip_face_corners(corners);
+        for (int k = 0; k < 3; ++k) {
+            faces.set_vertex(face, k, core::at(corners, k));
+        }
+    }
+    data->set_unknown3c(0); // (as the engine's own turns: line tests then reject nothing by distance)
+    return true;
+}
+
 } // namespace
 
 bool rebuild_collision(const CollisionCopy& copy, int quarters, V3 from, V3 to, V3 scale, const Spin& spin)
@@ -391,6 +449,9 @@ bool rebuild_collision(const CollisionCopy& copy, int quarters, V3 from, V3 to, 
     data->bounds().min = copy.min;
     data->bounds().max = copy.max;
     data->set_unknown3c(copy.rejection);
+    if (!copy.faces.empty() && data->faces() != nullptr && data->face_table().bytes().size() == copy.faces.size()) {
+        std::ranges::copy(copy.faces, data->face_table().bytes().begin()); // (wound as copied)
+    }
     if (!copy.tree_nodes_.empty()) {
         std::ranges::copy(copy.tree_nodes_, copy.tree);
         std::ranges::copy(copy.tree_face_copy_, copy.tree_faces_);
@@ -398,6 +459,9 @@ bool rebuild_collision(const CollisionCopy& copy, int quarters, V3 from, V3 to, 
     for (const CollisionCopy::SplitNode& node : copy.split_nodes_) {
         node.node->set_axis_tag(node.split);
         node.node->set_chain_link(node.link);
+    }
+    if (make_rules::turns_inside_out(scale)) {
+        return mirror_collision(copy, {.from = from, .to = to, .turns = quarters, .copy_scale_ = scale, .normal_turns_ = 0, .spin = spin});
     }
     const maths::Vec4 centre = {.x = from.x, .y = from.y, .z = from.z, .w = 0.0F};
     if (!is_unit_scale(scale)) {
@@ -455,14 +519,14 @@ V3 collision_limit(const render::TriMeshSource* data, V3 scale)
     if (!data || !data->compressed()) {
         return limit;
     }
-    if (scale.x > 0.0F) {
-        limit.x = compressed_limit((data->bounds().max.x - data->bounds().min.x) / scale.x);
+    if (scale.x != 0.0F) {
+        limit.x = compressed_limit((data->bounds().max.x - data->bounds().min.x) / std::fabs(scale.x));
     }
-    if (scale.y > 0.0F) {
-        limit.y = compressed_limit((data->bounds().max.y - data->bounds().min.y) / scale.y);
+    if (scale.y != 0.0F) {
+        limit.y = compressed_limit((data->bounds().max.y - data->bounds().min.y) / std::fabs(scale.y));
     }
-    if (scale.z > 0.0F) {
-        limit.z = compressed_limit((data->bounds().max.z - data->bounds().min.z) / scale.z);
+    if (scale.z != 0.0F) {
+        limit.z = compressed_limit((data->bounds().max.z - data->bounds().min.z) / std::fabs(scale.z));
     }
     return limit;
 }
@@ -488,6 +552,16 @@ struct MeshCopy {
     uint32_t list_count_;
     float* list;
     std::vector<float> list_copy_;
+    // (round EDMAKE2 - the true mirror) Each level of detail's indices as copied, by slot, and how they are wound now
+    // (mutable: the mesh's buffers are the engine's; reassemble rewinds them when the scale turns the piece inside out).
+    struct Indices {
+        size_t slot;
+        mutable render::IndexBufferData* buffer;
+        std::vector<uint16_t> copy;
+    };
+    std::vector<Indices> indices;
+    bool strip = false;
+    mutable bool rewound = false;
 };
 
 gsl::owner<render::HitMesh*> coll_of(render::WorldCell* sector) { return sector->hit_body(); }
@@ -504,7 +578,7 @@ uint32_t vertex_format(const render::MeshData* mesh) { return mesh->fvf(); }
 void upload(render::VertexBufferData* buffer) { render::device().upload_vertex_buffer(buffer); }
 
 // The largest of a per-axis scale (a sphere's radius grows by it).
-float get_largest(V3 scale) { return std::max({scale.x, scale.y, scale.z}); }
+float get_largest(V3 scale) { return std::max({std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)}); }
 
 } // namespace
 
@@ -575,6 +649,16 @@ std::shared_ptr<Original> get_capture(render::WorldCell* sector, render::Geom* g
             const std::span<const float> position_list(mesh->positions(), 3U * size_t{mesh->position_count()});
             copy.list_copy_.assign(position_list.begin(), position_list.end());
         }
+        copy.strip = mesh->primitive_type() == kPrimitiveStrip;
+        for (size_t slot = 0; slot < render::kIndexBufferSlots; ++slot) {
+            render::IndexBufferData* buffer = core::at(mesh->index_buffers(), slot);
+            const size_t count = core::at(mesh->index_counts(), slot);
+            if (count == 0 || buffer == nullptr || buffer->indices() == nullptr || buffer->size() < 2 * count) {
+                continue;
+            }
+            const std::span<const uint16_t> run = buffer->index_run().first(count);
+            copy.indices.push_back({.slot = slot, .buffer = buffer, .copy = {run.begin(), run.end()}});
+        }
         original->meshes.push_back(std::move(copy));
     }
     render::TriMeshSource* data = collision_data(sector);
@@ -584,6 +668,52 @@ std::shared_ptr<Original> get_capture(render::WorldCell* sector, render::Geom* g
     }
     return original;
 }
+
+namespace {
+
+// (round EDMAKE2 - the true mirror) The mesh's indices wound as copied, or the other way round when the piece is turned
+// inside out (make_rules::rewound_strip / rewind_list) - written into its buffers (a strip one index longer: the slot's
+// buffer made longer, render::Device::grow_index_buffer) and to the card; its index counts set. Nothing done when it
+// is already so. False (nothing written) when a buffer isn't the one copied any more, or one couldn't be made longer.
+bool wind_mesh(const MeshCopy& copy, bool inside_out)
+{
+    if (copy.rewound == inside_out) {
+        return true;
+    }
+    render::MeshData* mesh = copy.mesh;
+    std::vector<std::vector<uint16_t>> wanted;
+    for (const MeshCopy::Indices& run : copy.indices) {
+        if (core::at(mesh->index_buffers(), run.slot) != run.buffer) {
+            return false;
+        }
+        std::vector<uint16_t> want = run.copy;
+        if (inside_out && copy.strip) {
+            want = make_rules::rewound_strip(run.copy);
+        } else if (inside_out) {
+            make_rules::rewind_list(want);
+        }
+        wanted.push_back(std::move(want));
+    }
+    for (size_t i = 0; i < copy.indices.size(); ++i) {
+        const MeshCopy::Indices& run = core::at(copy.indices, i);
+        const std::vector<uint16_t>& want = core::at(wanted, i);
+        const auto bytes = static_cast<uint32_t>(2 * want.size());
+        if (bytes > run.buffer->size()) {
+            render::IndexBufferData* longer = render::device().grow_index_buffer(mesh, static_cast<uint32_t>(run.slot), bytes);
+            if (longer == nullptr) {
+                return false;
+            }
+            run.buffer = longer;
+        }
+        std::ranges::copy(want, run.buffer->index_run().begin());
+        core::at(mesh->index_counts(), run.slot) = static_cast<uint16_t>(want.size());
+        render::device().upload_index_buffer(run.buffer);
+    }
+    copy.rewound = inside_out;
+    return true;
+}
+
+} // namespace
 
 bool reassemble(const Original& original, render::WorldCell* sector, render::Geom* geom, const Pose& pose)
 {
@@ -613,6 +743,7 @@ bool reassemble(const Original& original, render::WorldCell* sector, render::Geo
     }
 
     const V3 scale = pose.scale;
+    const bool inside_out = make_rules::turns_inside_out(scale);
     const RebuildFrame frame =
         frame_for(original.quarters, original.position, pose.quarters0, pose.quarters, pose.position, scale, pose.spin);
     for (const MeshCopy& copy : original.meshes) {
@@ -629,6 +760,10 @@ bool reassemble(const Original& original, render::WorldCell* sector, render::Geo
                                 {.quarters = frame.normal_turns_, .spin = frame.spin});
             }
             upload(core::at(copy.buffers, buffer));
+        }
+        if (!wind_mesh(copy, inside_out)) {
+            get_log("level editor: sector %p's mesh %p couldn't be wound %s", static_cast<void*>(sector),
+                    static_cast<void*>(mesh), inside_out ? "the other way (mirrored)" : "back");
         }
         const V3 centre =
             get_rebuilt(copy.centre, frame.from, frame.to, frame.turns, frame.copy_scale_, frame.spin);
@@ -673,6 +808,35 @@ bool twist_fits(render::WorldCell* sector, bool tilted)
     const float y = data->bounds().max.y - data->bounds().min.y;
     const float z = data->bounds().max.z - data->bounds().min.z;
     return (tilted ? std::hypot(x, y, z) : std::hypot(x, z)) <= kCompressedExtent;
+}
+
+bool mirror_fits(render::WorldCell* sector, render::Geom* geom)
+{
+    constexpr uint32_t kSharesBuffers = 1;    // MeshData flag 1: another mesh's buffers
+    constexpr uint32_t kIndex32Format = 102; // an index buffer's format: 32-bit indices
+    const uint32_t count = geom != nullptr ? render::device().geom_mesh_count(geom) : 0U;
+    for (uint32_t i = 0; i < count && i < kMeshCountLimit; ++i) {
+        const render::MeshData* mesh = render::device().geom_mesh(geom, i);
+        if (mesh == nullptr) {
+            continue;
+        }
+        const bool wound = mesh->primitive_type() == kPrimitiveStrip || mesh->primitive_type() == kPrimitiveList;
+        if ((mesh->flags() & kSharesBuffers) != 0U || !wound) {
+            return false;
+        }
+        for (size_t slot = 0; slot < render::kIndexBufferSlots; ++slot) {
+            const render::IndexBufferData* buffer = core::at(mesh->index_buffers(), slot);
+            if (core::at(mesh->index_counts(), slot) != 0U &&
+                (buffer == nullptr || buffer->indices() == nullptr || buffer->format() == kIndex32Format)) {
+                return false;
+            }
+        }
+    }
+    const render::TriMeshSource* data = sector ? collision_data(sector) : nullptr;
+    if (!data || !data->vertices()) {
+        return true;
+    }
+    return data->faces() != nullptr && (data->bsp() == nullptr || !coll_tree::storage_of(data->bsp()).nodes.empty());
 }
 
 V3 get_limit(render::WorldCell* sector, V3 world_scale)
@@ -902,8 +1066,10 @@ bool set_object_scale(objects::GameEntity* object, V3 scale)
         entry = &stored_objects().back();
     }
     const V3 limit = object_limit(object);
-    scale = {.x = std::max(kMin, std::min(limit.x, confine(scale.x))), .y = std::max(kMin, std::min(limit.y, confine(scale.y))),
-             .z = std::max(kMin, std::min(limit.z, confine(scale.z)))};
+    // (an object's model is shared by every object of it: a mirror can't wind its strips for one - its scale stays positive)
+    scale = {.x = std::max(kMin, std::min(limit.x, std::fabs(confine(scale.x)))),
+             .y = std::max(kMin, std::min(limit.y, std::fabs(confine(scale.y)))),
+             .z = std::max(kMin, std::min(limit.z, std::fabs(confine(scale.z))))};
     entry->scale = scale;
     // The model drawn scaled (RenderModel::change_scale: the scale at +0x1C, flag 8 of +0x44 unless 1, 1, 1).
     const maths::Vec4 factor = {.x = scale.x, .y = scale.y, .z = scale.z, .w = 1.0F};

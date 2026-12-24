@@ -276,6 +276,54 @@ bool read_share(const std::string& text, Share* share, int* line, std::string* w
     return true;
 }
 
+bool props_for_load(uint32_t request, uint32_t asked_load, bool refused)
+{
+    return !refused && request != 0U && request == asked_load;
+}
+
+CardStep card_step(CardShot shot)
+{
+    CardStep step;
+    step.next = shot;
+    switch (shot.stage) {
+    case CardStage::kIdle:
+        break;
+    case CardStage::kJump:
+        step.jump = true;
+        step.clean = true;
+        step.next = {.stage = CardStage::kSettle, .frames = 0};
+        break;
+    case CardStage::kSettle:
+        step.clean = true;
+        if (shot.frames + 1 >= kCardSettleFrames) {
+            step.shoot = true;
+            step.next = {.stage = CardStage::kHold, .frames = 0};
+        } else {
+            step.next.frames = shot.frames + 1;
+        }
+        break;
+    case CardStage::kHold:
+        step.clean = true;
+        if (shot.frames + 1 >= kCardHoldFrames) {
+            step.restore = true;
+            step.next = {.stage = CardStage::kWaiting, .frames = 0};
+        } else {
+            step.next.frames = shot.frames + 1;
+        }
+        break;
+    case CardStage::kWaiting:
+        step.poll = true;
+        if (shot.frames + 1 >= kCardWaitFrames) {
+            step.give_up = true;
+            step.next = {};
+        } else {
+            step.next.frames = shot.frames + 1;
+        }
+        break;
+    }
+    return step;
+}
+
 std::string share_file_name(const std::string& name)
 {
     std::string stem;
@@ -435,6 +483,45 @@ std::vector<uint16_t> flipped_strip(std::span<const uint16_t> strip)
 }
 
 void flip_face_corners(std::span<uint32_t, 3> corners) { std::swap(core::at(corners, 1), core::at(corners, 2)); }
+
+std::vector<uint16_t> rewound_strip(std::span<const uint16_t> strip)
+{
+    const size_t n = strip.size();
+    if (n < 3) {
+        return {strip.begin(), strip.end()};
+    }
+    // (a strip's triangles alternate in winding: shifting every one by an odd place, or reversing an odd strip, turns
+    // all of them over)
+    if (n % 2 == 1) {
+        return {strip.rbegin(), strip.rend()};
+    }
+    if (core::at(strip, 0) == core::at(strip, 1)) {
+        return {std::next(strip.begin()), strip.end()};
+    }
+    if (core::at(strip, n - 1) == core::at(strip, n - 2)) {
+        return {std::next(strip.rbegin()), strip.rend()};
+    }
+    return flipped_strip(strip);
+}
+
+void rewind_list(std::span<uint16_t> list)
+{
+    for (size_t i = 0; i + 2 < list.size(); i += 3) {
+        std::swap(core::at(list, i + 1), core::at(list, i + 2));
+    }
+}
+
+Orientation mirror_turn(const Orientation& turn, int axis)
+{
+    Orientation out = turn;
+    const int across = std::clamp(axis, 0, 2);
+    for (V3& column : out.axes) {
+        float& component = axis_ref(column, across);
+        component = -component;
+    }
+    core::at(out.axes, 0) = core::at(out.axes, 0) * -1.0F;
+    return out;
+}
 
 // --- placing and snapping ---------------------------------------------------------------------------------------
 

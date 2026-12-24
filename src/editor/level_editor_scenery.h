@@ -217,6 +217,11 @@ Orientation selection_orientation();
 V3 selection_scale();
 int selection_quarters();
 V3 scale_selection(V3 factor, bool uniform);
+// (round EDMAKE2 - the true mirror) The selection reflected across the plane through `middle` facing the world's `axis`
+// (mirror_placement: each piece's meshes and collision wound the other way - level_editor_scale.h), its rails with it.
+// The number of pieces mirrored; -1 (nothing changed) when a piece can't be (scale_tool::mirror_fits, or its meshes
+// can't be copied).
+int mirror_selection(V3 middle, int axis);
 void finalise();
 // A sector's collision moved by something else (level_editor_walls.h: an invisible wall): flagged for the super sectors'
 // update as moves are, its scene updated at the next Commit.

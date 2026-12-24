@@ -124,6 +124,7 @@ private:
     std::span<float> vertices_;
     std::span<uint8_t> faces_; // 10 bytes each: flags, terrain, three u16 indices
     std::vector<uint8_t> rejection_; // one per face (all 0: the rejection scale is 0)
+    bool wound_other_way_ = false;   // (round EDMAKE2: the faces' corners swapped - the placement mirrors the piece)
     render::StaticCollider entity_;
 };
 

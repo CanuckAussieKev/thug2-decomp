@@ -684,6 +684,35 @@ void use_bookmark(const Rig& rig, int index, bool store)
 
 } // namespace
 
+bool bookmark_pose(int index, Pose* pose)
+{
+    if (index < 0 || index >= kBookmarks || !core::at(level_editor_camera_state().marks_, index).set) {
+        return false;
+    }
+    const Bookmark& bookmark = core::at(level_editor_camera_state().marks_, index);
+    *pose = bookmark.pose;
+    if (bookmark.view != View::kNone) {
+        pose->pos = bookmark.pose.pos - get_forward(bookmark.pose.yaw, bookmark.pose.pitch) * bookmark.equivalent;
+    }
+    return true;
+}
+
+void jump_to(const Rig& rig, const Pose& pose)
+{
+    if (rig.deselect) {
+        rig.deselect();
+    }
+    Rig free = rig;
+    free.have_selection_ = false;
+    exit_ortho(free);
+    stored_flight().on = false;
+    *rig.pos = pose.pos;
+    *rig.yaw = pose.yaw;
+    *rig.pitch = pose.pitch;
+}
+
+Pose pose_now(const Rig& rig) { return {.pos = *rig.pos, .yaw = *rig.yaw, .pitch = *rig.pitch}; }
+
 void frame_level(const Rig& rig, V3 centre, float radius)
 {
     if (rig.deselect) {
