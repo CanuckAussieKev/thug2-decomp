@@ -87,13 +87,7 @@ void tick_level_systems()
 // The HUD and the autosave.
 void tick_hud_and_autosave()
 {
-    // (the UI runs: the HUD's elements - made by level_editor_enter after LevelEditor_Start - taken down, the first
-    // few frames)
-    if (ui::underway() && editor_session().hud_taken_down_ < 4) {
-        ++editor_session().hud_taken_down_;
-        script::launch_script("level_editor_hud_destroy", nullptr, nullptr, false);
-    }
-    update_hud();
+    hud::tick();
     // The autosave: the snapshot made again after each change (the frame after: the change is complete), written once a
     // minute while there are unsaved changes; an older autosave offered once the HUD is up.
     if (unsaved_changes().unsaved_ && unsaved_changes().changes_ != unsaved_changes().snapshot_changes_ &&
@@ -224,7 +218,7 @@ bool global_keys_and_walk(EditorFrame& editor_frame)
     if (actions::squeezed(actions::kPlay) && !drag_session().dragging_) {
         perform::get_request();
     }
-    if (actions::squeezed(actions::kPreferences) && ui::underway()) {
+    if (actions::squeezed(actions::kPreferences)) {
         prefs::unseal() = !prefs::unseal();
     }
     // Simulate (F6) and the Trail window (F7) - level_editor_playtest.h.
@@ -288,10 +282,8 @@ void handle_escape()
             place_palette().place_open_ = false;
         } else if (browser_has_keys()) {
             stored_browser().open = false;
-            hud::hide_panel();
         } else if (tool_options().help_) {
             tool_options().help_ = false;
-            hud::hide_panel();
         } else if (have_selection() || picked_set().node_selected_) {
             unpick();
         } else if (faces::has_selection()) {
@@ -334,24 +326,16 @@ void tick_panels(EditorFrame& editor_frame)
     if (actions::squeezed(actions::kHelp)) {
         toggle_help();
     }
-    // (B: the Content Browser on This Level with the UI - level_editor_content.h; the old palette without it)
+    // (B: the Content Browser on This Level - level_editor_content.h)
     if (actions::squeezed(actions::kBrowser) && !drag_session().dragging_) {
-        if (ui::underway()) {
-            content::show_this_level();
-        } else {
-            toggle_browser();
-        }
+        content::show_this_level();
     }
     content::tick_frame();
     if (actions::squeezed(actions::kPlace) && !drag_session().dragging_) {
-        if (ui::underway()) {
-            place_palette().place_open_ = !place_palette().place_open_;
-            place_palette().place_armed_ = -1;
-            if (place_palette().place_open_) {
-                entities::refresh_palette(); // (objects made since show up)
-            }
-        } else {
-            hud::get_message("Requires the editor UI (editor_ui=1)");
+        place_palette().place_open_ = !place_palette().place_open_;
+        place_palette().place_armed_ = -1;
+        if (place_palette().place_open_) {
+            entities::refresh_palette(); // (objects made since show up)
         }
     }
 }

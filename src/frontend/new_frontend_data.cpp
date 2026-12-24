@@ -33,6 +33,7 @@
 #include <gsl/pointers>
 #include "base/core/format.h"
 #include "frontend/new_frontend_internal.h"
+#include "platform/utf8_text.h"
 
 namespace frontend::new_frontend {
 // What the source file's anonymous namespace held that its pieces share (new_frontend_internal.h): visible as it was.
@@ -56,9 +57,7 @@ std::string ini_path() { return game_folder_path(build_info::kFileName); }
 
 std::string ini_string(const char* key, const char* fallback)
 {
-    std::array<char, kIniValueSize> value = {};
-    GetPrivateProfileStringA("frontend", key, fallback, value.data(), sizeof(value), ini_path().c_str());
-    return value.data();
+    return platform::ini_text(ini_path().c_str(), "frontend", key, fallback, kIniValueSize - 1);
 }
 
 } // namespace internal
@@ -207,7 +206,7 @@ namespace {
 
 // [frontend] respect_locks (0, the default: every level open in Free Skate - the user's wish; 1: the game's level
 // select's rules).
-bool respect_locks() { return GetPrivateProfileIntA("frontend", "respect_locks", 0, ini_path().c_str()) != 0; }
+bool respect_locks() { return platform::ini_int(ini_path().c_str(), "frontend", "respect_locks", 0) != 0; }
 
 // Whether a level is unlocked, as the game's level select decides it outside a career (level_select_menu_add_item,
 // gamemenu_levelselect.qb): every level when all_levels_unlocked is 1 (the cheat); else its seen_flag when it has one

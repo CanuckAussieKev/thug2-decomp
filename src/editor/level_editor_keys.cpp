@@ -397,12 +397,8 @@ void view_keys()
     // T: the trigger volumes shown (and the Triggers window) - level_editor_triggers.h; their changes, undo steps and
     // selections.
     if (scene_key(actions::kTriggers)) {
-        if (ui::underway()) {
-            triggers::set_shown(!triggers::get_shown());
-            hud::get_message(triggers::get_shown() ? "Trigger volumes shown" : "Trigger volumes hidden");
-        } else {
-            hud::get_message("Requires the editor UI (editor_ui=1)");
-        }
+        triggers::set_shown(!triggers::get_shown());
+        hud::get_message(triggers::get_shown() ? "Trigger volumes shown" : "Trigger volumes hidden");
     }
 }
 
@@ -443,12 +439,8 @@ void tick_triggers_and_tools(const EditorFrame& editor_frame)
     // (map3) K: Faces mode - clicks take collision faces (level_editor_faces.h); V: a camera node made from the view
     // (level_editor_cameras.h).
     if (scene_key(actions::kFaces) && !no_change) {
-        if (ui::underway()) {
-            faces::set_picking(!faces::get_picking());
-            hud::get_message(faces::get_picking() ? "Face Select on" : "Face Select off");
-        } else {
-            hud::get_message("Requires the editor UI (editor_ui=1)");
-        }
+        faces::set_picking(!faces::get_picking());
+        hud::get_message(faces::get_picking() ? "Face Select on" : "Face Select off");
     }
     if (scene_key(actions::kCameraNode) && !no_change) {
         cameras::create_from_view();
@@ -571,9 +563,6 @@ void browser_keys(const EditorFrame& editor_frame)
         }
         if (squeezed(keys, SDL_SCANCODE_RETURN, &g_enter_key) || squeezed(keys, SDL_SCANCODE_KP_ENTER, &g_enter_key)) {
             place_from_browser(cursor_point(dir, have_ray, frame));
-        }
-        if (stored_browser().open) {
-            show_browser();
         }
     }
 }
@@ -722,7 +711,9 @@ void turn_selection_keys(bool fine)
             turn_selection(turn);
         } else if (!turn_selection_by(degrees)) {
             if (!organize::selection_locked(false)) {
-                hud::get_message("Can't turn this piece to that angle");
+                // (round EDUI: why - a piece's packed collision turns by quarter turns only; the selection turns
+                // together or not at all, so its pieces stay where they are to each other)
+                hud::get_message("Quarter turns only - a piece is too big to turn freely");
             }
             return;
         }

@@ -90,9 +90,10 @@ class Struct;
 //   level_editor_ux9.cpp      (UX9) the gap wizard (Alt+J, level_editor_gap_wizard.h: two clicks and a form make a
 //                             gap's trigger volumes), the skateability overlay (Alt+K, level_editor_skate_view.h), raised /
 //                             lowered ground with ramps (Alt+U, level_editor_ground.h: generated pieces, `ground` records)
-//   level_editor_hud.cpp      the old HUD ([features] editor_ui=0, or when the UI can't start): a status panel top
-//                             left, the keys at the bottom, a message line, and a panel for the help (F1) and the
-//                             browser (B), made of the game's screen elements
+//   level_editor_hud.cpp      the editor's messages (the status bar's and the toast's line, each in the log too)
+//   level_editor_log_panel.cpp the Log window (Window > Log: every line logged, searchable) and the error dialogs
+//                             (a save, a layout, an import that failed: the reason, in a window that waits for OK)
+//   level_editor_lang.cpp     the editor's string table (editor_text_<language>.txt: the game's language picks it)
 //   level_editor_camera.cpp   the camera tools: F frames the selection, Alt+drag orbits, the right button + wheel sets
 //                             the speed, Ctrl+1..9 / 1..9 camera bookmarks, the numpad's ortho views
 //   level_editor_play.cpp     play from here (F5 / Ctrl+P) and back to the editor with the same camera and selection
@@ -106,8 +107,8 @@ class Struct;
 //     Scale - their gizmos' arrows, ring and cubes; ` World / Local; the toolbar's pivot, grid (1 - 100) and rotation
 //     snap; while dragging X / Y / Z and digits type exact amounts, Ctrl / Ctrl+Shift / Alt+Shift / Ctrl+Alt snap to the
 //     grid / the world's grid / a surface / a vertex (V held: a vertex; plain Ctrl turns snapping off while the
-//     toolbar's Snap is on); Alt+G a modal transform, Alt+R a modal rotate (X / Y / Z its axis); Alt+drag a Move arrow
-//     moves a copy; the Rotate gizmo's rings turn objects about X / Y / Z, the view or freely (level_editor_rotate.h);
+//     toolbar's Snap is on); Alt+G a modal transform, Alt+R a modal rotate (X / Y / Z its axis); Shift+drag a Move
+//     arrow moves a copy; the Rotate gizmo's rings turn objects about X / Y / Z, the view or freely (level_editor_rotate.h);
 //     Ctrl+Shift+D repeats the last duplicate.
 //   - Seeing (the UI): the Outliner lists the level's nodes by family (search; the chips show / hide a family, in
 //     the view too - kept in the ini as [editor] families=<bits>); a click on a row or a gizmo selects it (an
@@ -141,9 +142,9 @@ class Struct;
 //     hides a level's own spawn / crown / flag / light / sound / proximity node (asking first: it isn't removed - the
 //     crowns after a hidden crown each move up a number); Edit > Revert to Original (asked first) puts it back where the
 //     level had it (Home frames the whole level) (a hidden node:
-//     shows it again); Ctrl+Z / Ctrl+Y undo / redo (64 steps, this session). Ctrl+Shift+Delete (the toolbar's Reset
-//     level; the old HUD: twice) puts everything back as the level has it and deletes its saved layout and autosave,
-//     after asking - one undo step brings it back (the steps before it are dropped; the files only with Ctrl+S). An added crown moves up / down among the
+//     shows it again); Ctrl+Z / Ctrl+Y undo / redo (Preferences > Editing > Undo Steps, 200 by default; this session).
+//     Ctrl+Shift+Delete (the toolbar's Reset level) puts everything back as the level has it, after asking - the saved
+//     layout is kept as <scene>.txt.bak - and one undo step brings it back (the steps before it are dropped). An added crown moves up / down among the
 //     added crowns (the Inspector); the level's own crowns keep the level's order.
 //   - Adding: B lists the level's scenery and objects; Enter places a copy where the cursor points. N (Place) lists new
 //     nodes - a multiplayer spawn, a team spawn and a CTF flag set per colour (the exact names the game looks for), a
@@ -154,10 +155,10 @@ class Struct;
 //     `node <name> <Class> ...`, the added crowns' `order crown ...`, hidden ones as `hide <node>`; phase 2 and version 1
 //     files still load). Unsaved changes are autosaved (every minute, on leaving, and from the crash logger -
 //     level_editor_layout.h); an autosave newer than the saved layout is offered on entering: Ctrl+R restores it,
-//     Ctrl+Shift+R discards it. A crash logs the editor's last action. Leaving (the pause menu's way, outside the editor mode): the Pause key
-//     (Enter) or a controller's Start (level_editor_exit); Escape cancels a drag, closes a panel or drops the selection,
-//     never leaves. Play from Here (F5 / Ctrl+P, rebindable) leaves into play; Esc or the same key comes back
-//     (level_editor_play.h).
+//     Ctrl+Shift+R discards it. A crash logs the editor's last action. Leaving: File > Exit, File > Open Level or the
+//     window's X (unsaved changes asked about first - level_editor_shell.h); Escape cancels a drag, closes a panel or
+//     drops the selection, never leaves. Play from Here (F5 / Ctrl+P, rebindable) leaves into play; Esc or the same
+//     key comes back (level_editor_play.h).
 //
 //   - Keys are the action registry's (level_editor_actions.h: rebindable, [editor_keys]); the command search
 //     (Ctrl+Space / F3), the undo history (Ctrl+H), the Changes panel (Ctrl+Shift+H), box select, select similar
@@ -169,8 +170,7 @@ class Struct;
 // The editor runs only in the editor mode (engine/sys/editor_mode.h: thug2-editor.exe, -editor; outside it
 // LevelEditor_Available is false and LevelEditor_Start refuses - the game has no LEVEL EDITOR any more; edited levels
 // still play there). `-edit <level>` (or edit_level=) starts the editor mode in that level (game/front_end/start_level.h;
-// tools/game/edit_level.ts). thug2-decomp.ini [features] debug_editor=1 logs picks, moves and the view; editor_ui=0
-// (default 1) brings back the old HUD in place of the Dear ImGui panels.
+// tools/game/edit_level.ts). thug2-decomp.ini [features] debug_editor=1 logs picks, moves and the view.
 namespace frontend::level_editor {
 
 constexpr std::size_t kBoxCornerCount = 8; // a box's corners

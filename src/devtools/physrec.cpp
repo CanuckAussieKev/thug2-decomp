@@ -59,6 +59,7 @@
 #include "game/skate/skate_module.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
+#include "platform/utf8_text.h"
 
 namespace devtools::physrec {
 
@@ -185,10 +186,7 @@ State& state()
 
 std::string from_ini(const char* key)
 {
-    std::array<char, kValueSize> value = {};
-    GetPrivateProfileStringA("debug", key, "", value.data(), static_cast<DWORD>(value.size()),
-                             game_folder_path("thug2-decomp.ini").c_str());
-    return value.data();
+    return platform::ini_text(game_folder_path("thug2-decomp.ini").c_str(), "debug", key, "", kValueSize - 1);
 }
 
 std::string option(const char* command_line_option, const char* ini_key)

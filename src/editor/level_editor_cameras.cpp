@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's camera nodes (ours). See level_editor_cameras.h.
 
 #include "editor/level_editor_cameras.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_rules.h"
 
 #include <algorithm>
@@ -743,7 +744,7 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
     }
     ImGui::Spacing();
     ImGui::Separator();
-    if (!ImGui::CollapsingHeader("Camera###camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!ImGui::CollapsingHeader(lang::tr("Camera###camera"), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     float yaw = 0.0F;
@@ -780,11 +781,11 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Computed from position and heading");
     }
-    if (ImGui::Button("Look through##camera")) {
+    if (ImGui::Button(lang::tr("Look through##camera"))) {
         level_editor_cameras_state().queue_.emplace_back([node] { get_preview(node); });
     }
     ImGui::SameLine();
-    if (ImGui::Button("Put at the view##camera")) {
+    if (ImGui::Button(lang::tr("Put at the view##camera"))) {
         level_editor_cameras_state().queue_.emplace_back([node] { aim_from_view(node); });
     }
     if (ImGui::IsItemHovered()) {
@@ -792,7 +793,7 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
     }
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, ui_theme::kDangerButtonColour);
-    if (ImGui::Button("Delete##camera")) {
+    if (ImGui::Button(lang::tr("Delete##camera"))) {
         level_editor_cameras_state().queue_.emplace_back([node] { drop_out(node); });
     }
     ImGui::PopStyleColor();
@@ -802,13 +803,13 @@ void list_section(ImFont* mono, ImFont* small_font)
 {
     ImGui::Spacing();
     ImGui::Separator();
-    if (!ImGui::CollapsingHeader("Cameras###cameras")) {
+    if (!ImGui::CollapsingHeader(lang::tr("Cameras###cameras"))) {
         return;
     }
     ImGui::PushFont(small_font);
     gui::text_disabled("Camera nodes, saved with the layout");
     ImGui::PopFont();
-    if (ImGui::Button("New Camera from View")) {
+    if (ImGui::Button(lang::tr("New Camera from View"))) {
         level_editor_cameras_state().queue_.emplace_back([] { create_from_view(); });
     }
     const std::vector<ViewCam> all = get_all();
@@ -821,7 +822,7 @@ void list_section(ImFont* mono, ImFont* small_font)
         ImGui::PushID(static_cast<int>(name));
         ImGui::TextUnformatted(view_cam.name.c_str());
         ImGui::SameLine();
-        if (ImGui::SmallButton("View Through")) {
+        if (ImGui::SmallButton(lang::tr("View Through"))) {
             level_editor_cameras_state().queue_.emplace_back([name] { get_preview(name); });
         }
         ImGui::PopID();

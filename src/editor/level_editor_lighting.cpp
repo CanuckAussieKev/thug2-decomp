@@ -2,6 +2,7 @@
 // level_editor_lighting.h.
 
 #include "editor/level_editor_lighting.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <array>
@@ -271,7 +272,7 @@ void inspector_section(uint32_t sector, std::vector<ui::Request>* requests)
                      "No Level Lights: tinted, no level lights. Full effect on reload");
     }
     bool no_shadow = node_no_shadow(sector);
-    if (ImGui::Checkbox("No Skater Shadow", &no_shadow)) {
+    if (ImGui::Checkbox(lang::tr("No Skater Shadow"), &no_shadow)) {
         ui::Request request = {.kind = no_shadow ? ui::Request::Kind::kFieldSet : ui::Request::Kind::kFieldRemove};
         request.node = sector;
         request.id = key_no_shadow();

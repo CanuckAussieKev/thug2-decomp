@@ -10,6 +10,7 @@
 #include <array>
 
 #include "editor/level_editor_adjust.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_arrange.h"
 #include "editor/level_editor_links.h"
 #include "editor/level_editor_modules.h"
@@ -101,12 +102,12 @@ void pane(float ui_scale)
         ImGui::RadioButton(core::at(kAxes, axis), &settings.axis, axis);
     }
     ImGui::SameLine(0.0F, kGroupSpacing * ui_scale);
-    ImGui::Checkbox("Local", &settings.local);
+    ImGui::Checkbox(lang::tr("Local"), &settings.local);
     get_tip("Use the first item's axes");
     int reference = static_cast<int>(settings.reference);
-    ImGui::RadioButton("Selection Bounds", &reference, 0);
+    ImGui::RadioButton(lang::tr("Selection Bounds"), &reference, 0);
     ImGui::SameLine();
-    ImGui::RadioButton("First Selected", &reference, 1);
+    ImGui::RadioButton(lang::tr("First Selected"), &reference, 1);
     settings.reference = static_cast<Reference>(reference);
     static const auto kEdges = std::to_array<const char*>({"Min", "Centre", "Max"});
     for (int edge = 0; edge < 3; ++edge) {
@@ -120,27 +121,27 @@ void pane(float ui_scale)
             get_later([axis, edge] { justify(axis, static_cast<Edge>(edge), at_hand().reference, at_hand().local); });
         }
     }
-    if (ImGui::Button("Distribute")) {
+    if (ImGui::Button(lang::tr("Distribute"))) {
         const int axis = settings.axis;
         get_later([axis] { distribute(axis, at_hand().gaps, at_hand().local); });
     }
     get_tip("Space 3 or more evenly; ends stay");
     ImGui::SameLine();
-    ImGui::Checkbox("Equal gaps", &settings.gaps);
+    ImGui::Checkbox(lang::tr("Equal gaps"), &settings.gaps);
     get_tip("Equal gaps instead of equal centre spacing");
 
     ImGui::SeparatorText("Replace");
-    if (ImGui::Button("Replace Selection")) {
+    if (ImGui::Button(lang::tr("Replace Selection"))) {
         get_later([] { get_replace(); });
     }
     get_tip("Replace with the item highlighted in Add Piece (B)");
 
     ImGui::SeparatorText("Linked Copies");
-    if (ImGui::Button("Duplicate Linked")) {
+    if (ImGui::Button(lang::tr("Duplicate Linked"))) {
         get_later([] { links::linked_duplicate(); });
     }
     ImGui::SameLine();
-    if (ImGui::Button("Unlink")) {
+    if (ImGui::Button(lang::tr("Unlink"))) {
         get_later([] { links::unlink_selection(); });
     }
     const std::string linked = links::describe();
@@ -148,25 +149,25 @@ void pane(float ui_scale)
 
     ImGui::SeparatorText("Rail on Selected Piece");
     bool picking = edge_picking();
-    if (ImGui::Checkbox("Pick Edge", &picking)) {
+    if (ImGui::Checkbox(lang::tr("Pick Edge"), &picking)) {
         get_later([picking] { set_edge_picking(picking); });
     }
     get_tip("Click a top edge of the selected scenery to add a rail  (Alt+T)");
 
     ImGui::SeparatorText("Options");
-    ImGui::Checkbox("Edge Snapping", &settings.edge_snap_);
+    ImGui::Checkbox(lang::tr("Edge Snapping"), &settings.edge_snap_);
     get_tip("Snap scenery flush to neighbours");
-    ImGui::Checkbox("Drag Measurements", &settings.measure);
-    ImGui::Checkbox("Placement Preview", &settings.ghost);
-    ImGui::Checkbox("Click to Place", &settings.click_places_);
-    ImGui::Checkbox("Align to Slope", &settings.ghost_slope_);
+    ImGui::Checkbox(lang::tr("Drag Measurements"), &settings.measure);
+    ImGui::Checkbox(lang::tr("Placement Preview"), &settings.ghost);
+    ImGui::Checkbox(lang::tr("Click to Place"), &settings.click_places_);
+    ImGui::Checkbox(lang::tr("Align to Slope"), &settings.ghost_slope_);
     ImGui::End();
 }
 
 void browser_extras(float ui_scale)
 {
     (void)ui_scale;
-    if (ImGui::Button("Replace Selection")) {
+    if (ImGui::Button(lang::tr("Replace Selection"))) {
         get_later([] { get_replace(); });
     }
     get_tip("Replace the selection with this item");
@@ -174,7 +175,7 @@ void browser_extras(float ui_scale)
     // select - a piece is dragged in, or Enter places it at the cursor - edit::browser_click_places)
     if (edit::browser_click_places()) {
         ImGui::SameLine();
-        ImGui::Checkbox("Click to Place", &at_hand().click_places_);
+        ImGui::Checkbox(lang::tr("Click to Place"), &at_hand().click_places_);
         get_tip("Click in the view to place (Shift: more)");
     }
 }
@@ -221,7 +222,7 @@ void get_panel(float x, float y, float ui_scale)
     switch (edit.kind) {
     case Kind::kShiftBy:
         track(ImGui::DragFloat3("Offset", &edit.offset.x, speed, -kOffsetLimit, kOffsetLimit, "%.1f"));
-        track(ImGui::Checkbox("On the grid", &edit.grid));
+        track(ImGui::Checkbox(lang::tr("On the grid"), &edit.grid));
         break;
     case Kind::kTurn:
         track(ImGui::DragFloat("Angle", &edit.degrees, edit.quarters ? kQuarterDragSpeed : kFreeDragSpeed, -kSpinLimit, kSpinLimit,
@@ -243,7 +244,7 @@ void get_panel(float x, float y, float ui_scale)
         ImGui::DragFloat("Turn", &edit.degrees, edit.quarters ? kQuarterDragSpeed : kFreeDragSpeed, -kTurnLimit, kTurnLimit,
                          edit.quarters ? "%.0f (quarters)" : "%.1f");
         done = done || ImGui::IsItemDeactivatedAfterEdit();
-        if (ImGui::Checkbox("On the grid", &edit.grid)) {
+        if (ImGui::Checkbox(lang::tr("On the grid"), &edit.grid)) {
             done = true;
         }
         break;
@@ -264,13 +265,13 @@ void get_panel(float x, float y, float ui_scale)
                 }
                 track(ImGui::RadioButton(core::at(kEdges, axis), &edit.edge, axis));
             }
-            track(ImGui::RadioButton("Bounds", &edit.reference, 0));
+            track(ImGui::RadioButton(lang::tr("Bounds"), &edit.reference, 0));
             ImGui::SameLine();
-            track(ImGui::RadioButton("First", &edit.reference, 1));
+            track(ImGui::RadioButton(lang::tr("First"), &edit.reference, 1));
         } else {
-            track(ImGui::Checkbox("Equal gaps", &edit.gaps));
+            track(ImGui::Checkbox(lang::tr("Equal gaps"), &edit.gaps));
         }
-        track(ImGui::Checkbox("Local", &edit.local));
+        track(ImGui::Checkbox(lang::tr("Local"), &edit.local));
         break;
     }
     case Kind::kPlace:

@@ -2,6 +2,7 @@
 // Direct3D here: the atlas is the UI backend's, the drawing the preview's (the game's renderer).
 
 #include "editor/level_editor_thumbs.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_rules.h"
 
 #include <cstddef>
@@ -518,7 +519,7 @@ bool mode_chips(float scale)
     if (grid) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(kGridActiveRed, kGridActiveGreen, kGridActiveBlue, kModeButtonAlpha));
     }
-    if (ImGui::SmallButton("Grid")) {
+    if (ImGui::SmallButton(lang::tr("Grid"))) {
         set_grid_mode(true);
     }
     if (grid) {
@@ -528,7 +529,7 @@ bool mode_chips(float scale)
     if (!grid) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(kGridActiveRed, kGridActiveGreen, kGridActiveBlue, kModeButtonAlpha));
     }
-    if (ImGui::SmallButton("List")) {
+    if (ImGui::SmallButton(lang::tr("List"))) {
         set_grid_mode(false);
     }
     if (!grid) {

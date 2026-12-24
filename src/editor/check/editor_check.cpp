@@ -15,7 +15,8 @@
 //   - the clipboard's anchor (Paste at the cursor), names compared letter case aside;
 //   - a turn as one axis and angle (Replace Selection's free turn), against Rodrigues' formula;
 //   - a gap's other end: a deleted one is none;
-//   - the rules that keep the user's work (work_checks.cpp).
+//   - the rules that keep the user's work (work_checks.cpp);
+//   - the shell's: the Log's lines, a long list's "more" line, the string table, the import's figure (ui_checks.cpp).
 #include <array>
 #include <cstdlib>
 #include <initializer_list>
@@ -47,6 +48,7 @@
 #include "editor/level_editor_triggers.h"
 
 int work_checks(); // work_checks.cpp
+int ui_checks();   // ui_checks.cpp
 
 namespace {
 
@@ -348,6 +350,7 @@ int main()
     check_axis_angle();
     check_gap_partner();
     const int work_failures = work_checks();
+    const int ui_failures = ui_checks();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);
-    return g_failures == 0 && work_failures == 0 ? 0 : 1;
+    return g_failures == 0 && work_failures == 0 && ui_failures == 0 ? 0 : 1;
 }

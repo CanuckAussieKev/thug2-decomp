@@ -14,6 +14,7 @@
 #include <vector>
 #include <utility>
 #include <array>
+#include <string_view>
 
 #include "editor/level_editor_cameras.h"
 #include "editor/level_editor_counted.h"
@@ -31,6 +32,8 @@
 #include "base/core/no_destroy.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_ui_app.h"
+#include "editor/level_editor_lang.h"
+#include "editor/level_editor_ui_rules.h"
 
 namespace frontend::level_editor::triggers {
 
@@ -51,7 +54,7 @@ constexpr float kPaneTop = 40.0F;
 constexpr float kPaneWidth = 380.0F;
 constexpr int kSeparatorEvery = 5; // a separator after every fifth list row
 constexpr float kListHeight = 180.0F;
-constexpr int kMaxListed = 400;
+constexpr std::size_t kMaxListed = 400;
 constexpr int kScoreStep = 50;
 constexpr int kScoreStepFast = 500;
 constexpr int kMaxScore = 1000000;
@@ -159,7 +162,7 @@ bool sound_combo(std::string* sound)
 {
     bool changed = false;
     if (ImGui::BeginCombo("Sound", sound->empty() ? "(none)" : sound->c_str())) {
-        if (ImGui::Selectable("(none)", sound->empty()) && !sound->empty()) {
+        if (ImGui::Selectable(lang::tr("(none)"), sound->empty()) && !sound->empty()) {
             sound->clear();
             changed = true;
         }
@@ -206,13 +209,13 @@ void proxim_section(uint32_t node)
     if (proxim_edit.shape) {
         shape = proxim_edit.box ? 2 : 1;
     }
-    ImGui::TextUnformatted("Shape");
+    ImGui::TextUnformatted(lang::tr("Shape"));
     ImGui::SameLine();
-    bool shape_changed = ImGui::RadioButton("Original", &shape, 0);
+    bool shape_changed = ImGui::RadioButton(lang::tr("Original"), &shape, 0);
     ImGui::SameLine();
-    shape_changed |= ImGui::RadioButton("sphere", &shape, 1);
+    shape_changed |= ImGui::RadioButton(lang::tr("sphere"), &shape, 1);
     ImGui::SameLine();
-    shape_changed |= ImGui::RadioButton("box", &shape, 2);
+    shape_changed |= ImGui::RadioButton(lang::tr("box"), &shape, 2);
     if (shape_changed) {
         proxim_edit.shape = shape != 0;
         proxim_edit.box = shape == 2;
@@ -249,7 +252,7 @@ void proxim_section(uint32_t node)
             gui::tooltip("World-aligned box");
         }
     }
-    if ((now != nullptr) && ImGui::Button("Revert")) {
+    if ((now != nullptr) && ImGui::Button(lang::tr("Revert"))) {
         get_queue([node] { set_proxim(ProximEdit{.node = node}, true); });
     }
     gui::text_disabled("Drag the handles to resize");
@@ -292,7 +295,7 @@ void level_trigger_details(const LevelTrigger& level_trigger)
                       describe_level_trigger(level_trigger).c_str());
     gui::text_disabled("Level trigger %s: %s%s", nodes::caption(level_trigger.sector).c_str(),
                        level_editor::counted(static_cast<std::size_t>(level_trigger.face_count_), "trigger face", "trigger faces").c_str(), level_trigger.has_node_ ? "" : " (no node)");
-    gui::text_disabled("TriggerScript: %s",
+    gui::text_disabled("Trigger script: %s",
                        (level_trigger.script != 0U) ? nodes::caption(level_trigger.script).c_str() : "(none)");
     gui::text_disabled("Box (%.0f, %.0f, %.0f) .. (%.0f, %.0f, %.0f)", level_trigger.min.x, level_trigger.min.y,
                        level_trigger.min.z, level_trigger.max.x, level_trigger.max.y, level_trigger.max.z);
@@ -311,7 +314,7 @@ void level_trigger_details(const LevelTrigger& level_trigger)
     }
     if (level_trigger.wall) {
         ImGui::SameLine();
-        if (ImGui::Button("Move it")) {
+        if (ImGui::Button(lang::tr("Move it"))) {
             get_queue([sector] { select_wall(sector); });
         }
         if (ImGui::IsItemHovered()) {
@@ -319,7 +322,7 @@ void level_trigger_details(const LevelTrigger& level_trigger)
         }
     }
     ImGui::BeginDisabled(!switchable || (level_trigger.script == 0U));
-    if (ImGui::Button("Make Editable Copy")) {
+    if (ImGui::Button(lang::tr("Make Editable Copy"))) {
         get_queue([sector] { make_editable(sector); });
     }
     ImGui::EndDisabled();
@@ -361,49 +364,49 @@ void add_buttons()
 {
     preset_buttons();
     gui::text_disabled("Add at view center:");
-    if (ImGui::Button("Kill zone")) {
+    if (ImGui::Button(lang::tr("Kill zone"))) {
         get_queue([] { add_kill(false); });
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Bail and respawn at a restart");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Water")) {
+    if (ImGui::Button(lang::tr("Water"))) {
         get_queue([] { add_kill(true); });
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Splash and respawn at a restart");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Teleport")) {
+    if (ImGui::Button(lang::tr("Teleport"))) {
         get_queue([] { add_teleport(); });
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Teleport the skater to a node");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Script")) {
+    if (ImGui::Button(lang::tr("Script"))) {
         get_queue([] { append_script(); });
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Run a level script");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Gap")) {
+    if (ImGui::Button(lang::tr("Gap"))) {
         get_queue([] { register_gap_entry(); });
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Gap start and end");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Jump boost")) {
+    if (ImGui::Button(lang::tr("Jump boost"))) {
         get_queue([] { add_boost(); });
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Launch the skater upward");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Camera")) {
+    if (ImGui::Button(lang::tr("Camera"))) {
         get_queue([] { add_camera(); });
     }
     if (ImGui::IsItemHovered()) {
@@ -411,9 +414,18 @@ void add_buttons()
     }
 }
 
-// The nearest triggers (the editor's, then the level's); a click selects / inspects one.
+// The search over the list (round EDUI: the level's triggers past the first 400 were out of reach).
+std::array<char, kTextBufferSize>& list_search()
+{
+    static std::array<char, kTextBufferSize> text{};
+    return text;
+}
+
+// The nearest triggers (the editor's, then the level's) that hold the search; a click selects / inspects one. At most
+// kMaxListed of the level's; a line says how many more there are.
 void trigger_list()
 {
+    const std::string_view search = list_search().data();
     for (const Added& added_trigger : added_triggers()) {
         if (!added_trigger.alive) {
             continue;
@@ -424,6 +436,9 @@ void trigger_list()
             text += std::string("  - ") +
                     play_test::gap_note(clean_text(added_trigger.spec.text)); // (landed in a test run?)
         }
+        if (!ui_rules::holds(text, search)) {
+            continue;
+        }
         ImGui::PushStyleColor(
             ImGuiCol_Text, get_colour(added_trigger.problem ? kDisabledColour : kind_colour(added_trigger.spec.kind)));
         const uint32_t name = node_create::name_hash(added_trigger.spec.name);
@@ -432,13 +447,13 @@ void trigger_list()
         }
         ImGui::PopStyleColor();
     }
-    int shown = 0;
+    std::size_t matching = 0;
     for (const LevelTrigger& level_trigger : level_triggers()) {
-        if (++shown > kMaxListed) {
-            break;
-        }
         const std::string text = nodes::caption(level_trigger.sector) + "  " + describe_level_trigger(level_trigger) +
                                  (level_trigger.off ? "  (off)" : "");
+        if (!ui_rules::holds(text, search) || ++matching > kMaxListed) {
+            continue; // (counted for the "more" line, not drawn)
+        }
         ImGui::PushStyleColor(ImGuiCol_Text,
                               get_colour(level_trigger.off ? kDisabledColour : kind_colour(level_trigger.kind)));
         const uint32_t sector = level_trigger.sector;
@@ -453,6 +468,9 @@ void trigger_list()
             });
         }
         ImGui::PopStyleColor();
+    }
+    if (const std::string more = ui_rules::more_line(ui_rules::cut_list(matching, kMaxListed).more); !more.empty()) {
+        gui::put_disabled(lang::tr(more));
     }
 }
 
@@ -479,7 +497,7 @@ bool kind_combo(Spec& spec, std::span<const Kind> kinds)
 bool gap_fields(Spec& spec, const std::string& key, std::array<char, kTextBufferSize>& text, bool* text_editing)
 {
     bool changed = false;
-    gui::text_disabled("Gap %s (%s)", spec.gap.c_str(), spec.kind == Kind::kGapStart ? "StartGap here" : "EndGap here");
+    gui::put_disabled(lang::tr(std::string("Gap ") + spec.gap + (spec.kind == Kind::kGapStart ? " starts here" : " ends here")));
     if (!spec.text.empty()) {
         // (validated by skating - level_editor_playtest.h)
         const bool landed = play_test::gap_landed(clean_text(spec.text));
@@ -495,7 +513,7 @@ bool gap_fields(Spec& spec, const std::string& key, std::array<char, kTextBuffer
         spec.score = std::max(0, std::min(kMaxScore, score));
         changed = true;
     }
-    if (ImGui::TreeNode("Flags")) {
+    if (ImGui::TreeNode(lang::tr("Flags"))) {
         for (const char* flag : gap_option_labels()) {
             bool on = std::ranges::find(spec.flags, flag) != spec.flags.end();
             if (ImGui::Checkbox(flag, &on)) {
@@ -509,7 +527,7 @@ bool gap_fields(Spec& spec, const std::string& key, std::array<char, kTextBuffer
         }
         ImGui::TreePop();
     }
-    if (ImGui::Button("Select Other End")) {
+    if (ImGui::Button(lang::tr("Select Other End"))) {
         get_queue([key] { select_partner(key); });
     }
     return changed;
@@ -535,8 +553,11 @@ bool camera_fields(Spec& spec, const std::string& key, std::array<char, kTextBuf
     if (ImGui::IsItemActivated()) {
         get_queue([] { begin_edit(); });
     }
-    gui::text_disabled("LevelEditor_PlayCamera camera=%s time=%.1f",
-                       spec.target.empty() ? "<camera>" : spec.target.c_str(), spec.seconds);
+    if (spec.target.empty()) {
+        gui::put_disabled(lang::tr("Pick a camera"));
+    } else {
+        gui::text_disabled("%s - %.1f s", spec.target.c_str(), spec.seconds);
+    }
     return changed;
 }
 
@@ -556,11 +577,11 @@ void exit_section(const Spec& spec)
 // (presets) A teleport's Keep Heading and Add Exit; whether they changed it.
 bool teleport_fields(Spec& spec)
 {
-    const bool changed = ImGui::Checkbox("Keep Heading", &spec.keep);
+    const bool changed = ImGui::Checkbox(lang::tr("Keep Heading"), &spec.keep);
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Keep the skater's heading and speed (off: face the way the exit faces)");
     }
-    if (!is_exit(spec.target) && ImGui::Button("Add Exit")) {
+    if (!is_exit(spec.target) && ImGui::Button(lang::tr("Add Exit"))) {
         get_queue([key = spec.name] { add_exit_for(key); });
     }
     if (ImGui::IsItemHovered()) {
@@ -585,7 +606,7 @@ bool booster_fields(Spec& spec)
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Skater speed after the boost (1000 fast, 2500 launch)");
     }
-    const bool changed = ImGui::Checkbox("Keep Direction", &spec.along);
+    const bool changed = ImGui::Checkbox(lang::tr("Keep Direction"), &spec.along);
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Boost the way the skater is going (off: push the way the arrow points)");
     }
@@ -632,6 +653,8 @@ void pane(PaneArea area, PaneState pane_state){
     }
     ImGui::Separator();
     // The nearest (the editor's, then the level's), a click selects / inspects.
+    ImGui::SetNextItemWidth(-1.0F);
+    ImGui::InputTextWithHint("##triggerSearch", lang::tr("Search triggers"), list_search().data(), list_search().size());
     if (ImGui::BeginChild("##triggerlist", ImVec2(0.0F, kListHeight * scale), ImGuiChildFlags_Borders)) {
         trigger_list();
     }
@@ -712,7 +735,7 @@ void inspector_section(int index)
     switch (spec.kind) {
     case Kind::kKill:
         changed |= name_combo("Restart", &spec.target, level_editor_triggers_ui_state().restarts_);
-        changed |= ImGui::Checkbox("Water", &spec.water);
+        changed |= ImGui::Checkbox(lang::tr("Water"), &spec.water);
         break;
     case Kind::kJumpTo:
         changed |= name_combo("To", &spec.target, level_editor_triggers_ui_state().restarts_);
@@ -761,7 +784,7 @@ void inspector_section(int index)
     case Kind::kExit:
         break;
     }
-    changed |= ImGui::Checkbox("Also on Exit", &spec.exit);
+    changed |= ImGui::Checkbox(lang::tr("Also on Exit"), &spec.exit);
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Run the script when leaving too");
     }
@@ -788,7 +811,7 @@ void scenery_section(uint32_t sector)
     const Added* added = breakable_of(sector);
     bool on = added != nullptr;
     ImGui::Spacing();
-    if (ImGui::Checkbox("Breaks When Hit", &on)) {
+    if (ImGui::Checkbox(lang::tr("Breaks When Hit"), &on)) {
         get_queue([sector, on] { set_breakable(sector, on); });
     }
     if (ImGui::IsItemHovered()) {

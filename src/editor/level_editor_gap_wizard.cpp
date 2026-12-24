@@ -1,8 +1,10 @@
 // NOT ORIGINAL - the level editor's two-pick gap wizard (ours). See level_editor_gap_wizard.h.
 
 #include "editor/level_editor_gap_wizard.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -126,6 +128,27 @@ std::vector<std::string> flags_for(KindTag type)
     default:
         return {"CANCEL_GROUND"};
     }
+}
+
+// A StartGap flag as the player reads it.
+const char* flag_words(const std::string& flag)
+{
+    if (flag == "REQUIRE_RAIL") {
+        return "on a rail";
+    }
+    if (flag == "REQUIRE_LIP") {
+        return "on a lip";
+    }
+    if (flag == "PURE_MANUAL") {
+        return "in a manual";
+    }
+    if (flag == "REQUIRE_WALLRIDE") {
+        return "on a wall";
+    }
+    if (flag == "CANCEL_GROUND") {
+        return "no touching the ground";
+    }
+    return "";
 }
 
 KindTag suggest(const Spot& start, const Spot& end)
@@ -488,22 +511,21 @@ void pane(PaneArea area, float scale)
         ImGui::RadioButton(current_type_name(static_cast<KindTag>(type_index)), &level_editor_gap_wizard_state().type_,
                            type_index);
     }
-    std::string flags;
+    // (round EDUI: the gap's StartGap flags in words - the flags themselves are in the Inspector; THUG2 has no skitch
+    // gaps, so there's no Skitch choice)
+    std::string rules;
     for (const std::string& flag : flags_for(static_cast<KindTag>(level_editor_gap_wizard_state().type_))) {
-        flags += (flags.empty() ? "" : ", ") + flag;
+        rules += (rules.empty() ? "" : ", ") + std::string(flag_words(flag));
     }
-    gui::text_disabled("StartGap flags: %s", flags.c_str());
-    ImGui::BeginDisabled();
-    ImGui::RadioButton("Skitch", false);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        gui::tooltip("Not supported in THUG2");
+    if (!rules.empty()) {
+        rules.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(rules.front())));
     }
+    gui::put_disabled(rules);
     ImGui::Separator();
     const bool named = std::ranges::any_of(std::string_view(level_editor_gap_wizard_state().name_.data()),
                                            [](char character) { return character != ' '; });
     ImGui::BeginDisabled(!named);
-    if (ImGui::Button("Create Gap")) {
+    if (ImGui::Button(lang::tr("Create Gap"))) {
         level_editor_gap_wizard_state().queue_.emplace_back([] {
             get_make();
             level_editor_gap_wizard_state().form_open_ = false;
@@ -512,11 +534,11 @@ void pane(PaneArea area, float scale)
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Pick again")) {
+    if (ImGui::Button(lang::tr("Pick again"))) {
         level_editor_gap_wizard_state().queue_.emplace_back([] { set_armed(true); });
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel")) {
+    if (ImGui::Button(lang::tr("Cancel"))) {
         level_editor_gap_wizard_state().queue_.emplace_back([] { set_armed(false); });
     }
     ImGui::End();

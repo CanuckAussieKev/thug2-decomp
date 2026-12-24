@@ -2,6 +2,7 @@
 // Only ImGui's own API here (and imgui_internal.h for the Inspector's folding state).
 
 #include "editor/level_editor_ux3.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
 #include <SDL3/SDL.h>
@@ -233,7 +234,7 @@ void get_palette()
     }
     ImGui::SetNextItemWidth(-1.0F);
     const bool enter =
-        ImGui::InputTextWithHint("##query", "Search commands\xE2\x80\xA6", level_editor_ux3_ui_state().query_.data(),
+        ImGui::InputTextWithHint("##query", lang::tr("Search commands\xE2\x80\xA6"), level_editor_ux3_ui_state().query_.data(),
                                  sizeof(level_editor_ux3_ui_state().query_), ImGuiInputTextFlags_EnterReturnsTrue);
     palette_keys(enter, open);
     const std::vector<actions::ActStep>& all = actions::get_all();
@@ -342,7 +343,7 @@ void history_window()
     ImGui::BeginChild("##steps");
     int jump = 0;
     bool any = false;
-    if (ImGui::Selectable("(start)", undo.empty())) {
+    if (ImGui::Selectable(lang::tr("(start)"), undo.empty())) {
         jump = -static_cast<int>(undo.size()), any = true;
     }
     for (int i = 0; std::cmp_less(i, undo.size()); ++i) {
@@ -408,7 +409,7 @@ void changes_window()
     const std::vector<ChangeRow>& rows = change_list();
     gui::text_disabled("%s", level_editor::counted(static_cast<std::size_t>(rows.size()), "change", "changes").c_str());
     ImGui::SetNextItemWidth(-1.0F);
-    ImGui::InputTextWithHint("##filter", "Filter\xE2\x80\xA6", changes_filter().data(), sizeof(changes_filter()));
+    ImGui::InputTextWithHint("##filter", lang::tr("Filter\xE2\x80\xA6"), changes_filter().data(), sizeof(changes_filter()));
     ImGui::Separator();
     ImGui::BeginChild("##changes");
     if (rows.empty()) {
@@ -442,12 +443,12 @@ void changes_window()
             }
             ImGui::SameLine(get_right_edge() - buttons + (kApplyGap * ui_scale()));
             ImGui::BeginDisabled(row->entry.id == 0);
-            if (ImGui::SmallButton("Go to")) {
+            if (ImGui::SmallButton(lang::tr("Go to"))) {
                 go_to(*row);
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
-            if (ImGui::SmallButton("Revert")) {
+            if (ImGui::SmallButton(lang::tr("Revert"))) {
                 revert(*row);
             }
             if (ImGui::IsItemHovered()) {
@@ -530,10 +531,10 @@ void snapshots_window()
     gui::text("Active: %s", active.empty() ? "(none)" : active.c_str());
     ImGui::Separator();
     ImGui::SetNextItemWidth(kSnapshotNameWidth * ui_scale());
-    const bool enter = ImGui::InputTextWithHint("##name", "Name", snapshots().snapshot_name_.data(), sizeof(snapshots().snapshot_name_),
+    const bool enter = ImGui::InputTextWithHint("##name", lang::tr("Name"), snapshots().snapshot_name_.data(), sizeof(snapshots().snapshot_name_),
                                                 ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SameLine();
-    if ((ImGui::Button("Save Snapshot") || enter) && (core::at(snapshots().snapshot_name_, 0) != '\0')) {
+    if ((ImGui::Button(lang::tr("Save Snapshot")) || enter) && (core::at(snapshots().snapshot_name_, 0) != '\0')) {
         const std::string name = snapshots().snapshot_name_.data();
         get_queue([name] {
             std::string message;
@@ -569,7 +570,7 @@ void snapshots_window()
             gui::tooltip("Load this snapshot");
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Delete")) {
+        if (ImGui::SmallButton(lang::tr("Delete"))) {
             if (ImGui::GetIO().KeyShift) {
                 get_queue([name] {
                     std::string message;
@@ -636,13 +637,13 @@ void similar_menu()
         }
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Same Family (All)")) {
+    if (ImGui::MenuItem(lang::tr("Same Family (All)"))) {
         get_queue([] { organize::select_family(); });
     }
-    if (ImGui::MenuItem("Invert Selection", actions::get_keys_text(actions::kInvertSelection).c_str())) {
+    if (ImGui::MenuItem(lang::tr("Invert Selection"), actions::get_keys_text(actions::kInvertSelection).c_str())) {
         get_queue([] { organize::invert_selection(); });
     }
-    if (ImGui::MenuItem("Select all", actions::get_keys_text(actions::kSelectAll).c_str())) {
+    if (ImGui::MenuItem(lang::tr("Select all"), actions::get_keys_text(actions::kSelectAll).c_str())) {
         get_queue([] { organize::select_all(); });
     }
     ImGui::EndPopup();
@@ -662,19 +663,19 @@ void get_menus()
         ImGui::OpenPopup("Group the selection###ux3group");
     }
     if (ImGui::BeginPopupModal("Group the selection###ux3group", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Group name:");
+        ImGui::TextUnformatted(lang::tr("Group name:"));
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
         const bool enter =
             ImGui::InputText("##group", labels().group_name_.data(), sizeof(labels().group_name_), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ImGui::Button("Make group") || enter) {
+        if (ImGui::Button(lang::tr("Make group")) || enter) {
             const std::string name = labels().group_name_.data();
             get_queue([name] { organize::make_group(name); });
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button(lang::tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -684,13 +685,13 @@ void get_menus()
         ImGui::OpenPopup("Label###ux3label");
     }
     if (ImGui::BeginPopupModal("Label###ux3label", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Label (empty clears):");
+        ImGui::TextUnformatted(lang::tr("Label (empty clears):"));
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
         const bool enter =
             ImGui::InputText("##label", labels().label_text_.data(), sizeof(labels().label_text_), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ImGui::Button("Set") || enter) {
+        if (ImGui::Button(lang::tr("Set")) || enter) {
             const std::string text = labels().label_text_.data();
             const uint32_t id = labels().label_for_;
             get_queue([id, text] {
@@ -702,7 +703,7 @@ void get_menus()
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button(lang::tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -717,14 +718,14 @@ void get_menus()
         }
         const bool enter =
             ImGui::InputText("##rename", labels().rename_text_.data(), sizeof(labels().rename_text_), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ImGui::Button("Rename") || enter) {
+        if (ImGui::Button(lang::tr("Rename")) || enter) {
             const std::string text = labels().rename_text_.data();
             const int index = labels().rename_group_;
             get_queue([index, text] { organize::rename_group(index, text); });
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button(lang::tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -798,7 +799,7 @@ void help_from_registry()
         }
     }
     gui::text_disabled("All commands and their keys");
-    if (ImGui::SmallButton("Keys...")) {
+    if (ImGui::SmallButton(lang::tr("Keys..."))) {
         unseal(kKeysWindow) = true;
     }
     if (!ImGui::BeginTable("##registry", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
@@ -882,9 +883,9 @@ void keys_section()
     const std::vector<actions::ActStep>& all = actions::get_all();
     gui::text_disabled("Click a key to rebind, + to add, right-click to remove");
     ImGui::SetNextItemWidth(kRebindFieldWidth * ui_scale());
-    ImGui::InputTextWithHint("##keysfilter", "Filter\xE2\x80\xA6", keys_filter().data(), sizeof(keys_filter()));
+    ImGui::InputTextWithHint("##keysfilter", lang::tr("Filter\xE2\x80\xA6"), keys_filter().data(), sizeof(keys_filter()));
     ImGui::SameLine();
-    if (ImGui::SmallButton("Reset all") && ImGui::GetIO().KeyShift) {
+    if (ImGui::SmallButton(lang::tr("Reset all")) && ImGui::GetIO().KeyShift) {
         for (int i = 0; std::cmp_less(i, all.size()); ++i) {
             actions::reset_keys(i);
         }
@@ -933,7 +934,7 @@ void keys_section()
             ImGui::TableNextColumn();
             const bool as_default = act_step.keys == act_step.defaults;
             ImGui::BeginDisabled(as_default);
-            if (ImGui::SmallButton("Reset")) {
+            if (ImGui::SmallButton(lang::tr("Reset"))) {
                 actions::reset_keys(i);
             }
             ImGui::EndDisabled();
@@ -999,7 +1000,7 @@ void auto_bunches(const std::vector<scenery::AutoGroup>& autos, const organize::
             gui::tooltip("Grouped automatically. Click to select; right-click to make it a group of your own");
         }
         if (ImGui::BeginPopupContextItem("##autogroupmenu")) {
-            if (ImGui::MenuItem("Make Group")) {
+            if (ImGui::MenuItem(lang::tr("Make Group"))) {
                 const std::string name = group.name;
                 get_queue([sectors, name] {
                     SelectionIds ids;
@@ -1060,18 +1061,18 @@ void bunches(const char* search)
             gui::tooltip("Click to select; right-click for options");
         }
         if (ImGui::BeginPopupContextItem("##groupmenu")) {
-            if (ImGui::MenuItem("Add Selection")) {
+            if (ImGui::MenuItem(lang::tr("Add Selection"))) {
                 get_queue([i] { organize::add_to_group(i); });
             }
-            if (ImGui::MenuItem("Rename...")) {
+            if (ImGui::MenuItem(lang::tr("Rename..."))) {
                 labels().rename_group_ = i;
                 text::format_to(labels().rename_text_, "%s", group_set.name.c_str());
                 labels().rename_asked_ = true;
             }
-            if (ImGui::MenuItem("Create Prefab from Group...")) {
+            if (ImGui::MenuItem(lang::tr("Create Prefab from Group..."))) {
                 prefabs::ask_create(i);
             }
-            if (ImGui::MenuItem("Ungroup")) {
+            if (ImGui::MenuItem(lang::tr("Ungroup"))) {
                 get_queue([i] { organize::delete_group(i); });
             }
             ImGui::EndPopup();
@@ -1145,7 +1146,7 @@ void row_menu(const nodes::Elem& node)
     }
     current_heading(nodes::caption(node.name).c_str());
     ImGui::Separator();
-    if (ImGui::MenuItem("Label...")) {
+    if (ImGui::MenuItem(lang::tr("Label..."))) {
         labels().label_for_ = node.name;
         text::format_to(labels().label_text_, "%s", row_label(node.name).c_str());
         labels().label_asked_ = true;
@@ -1154,21 +1155,21 @@ void row_menu(const nodes::Elem& node)
     const bool hidden = organize::hidden_in_editor(node);
     const bool locked = organize::latched(node.name);
     const bool selectable = organize::get_selectable(node);
-    if (ImGui::MenuItem("Hidden in Editor", nullptr, hidden)) {
+    if (ImGui::MenuItem(lang::tr("Hidden in Editor"), nullptr, hidden)) {
         get_queue([copy, hidden] { organize::set_hidden_in_editor(copy, !hidden); });
     }
-    if (ImGui::MenuItem("Locked", nullptr, locked)) {
+    if (ImGui::MenuItem(lang::tr("Locked"), nullptr, locked)) {
         get_queue([copy, locked] { organize::set_locked(copy.name, !locked); });
     }
-    if (ImGui::MenuItem("Selectable", nullptr, selectable)) {
+    if (ImGui::MenuItem(lang::tr("Selectable"), nullptr, selectable)) {
         get_queue([copy, selectable] { organize::set_selectable(copy, !selectable); });
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Group Selection...", actions::get_keys_text(actions::kMakeGroup).c_str())) {
+    if (ImGui::MenuItem(lang::tr("Group Selection..."), actions::get_keys_text(actions::kMakeGroup).c_str())) {
         labels().group_asked_ = true;
     }
     const organize::State& state = organize::at_hand();
-    if (!state.groups.empty() && ImGui::BeginMenu("Add Selection to")) {
+    if (!state.groups.empty() && ImGui::BeginMenu(lang::tr("Add Selection to"))) {
         for (int i = 0; std::cmp_less(i, state.groups.size()); ++i) {
             if (ImGui::MenuItem(core::at(state.groups, i).name.c_str())) {
                 get_queue([i] { organize::add_to_group(i); });
@@ -1176,10 +1177,10 @@ void row_menu(const nodes::Elem& node)
         }
         ImGui::EndMenu();
     }
-    if (ImGui::MenuItem("Create Prefab from Selection...")) {
+    if (ImGui::MenuItem(lang::tr("Create Prefab from Selection..."))) {
         prefabs::ask_create(-1);
     }
-    if (ImGui::MenuItem("Select Similar...", actions::get_keys_text(actions::kSelectSimilar).c_str())) {
+    if (ImGui::MenuItem(lang::tr("Select Similar..."), actions::get_keys_text(actions::kSelectSimilar).c_str())) {
         get_queue([] { actions::fire_off(actions::kSelectSimilar); });
     }
     ImGui::EndPopup();
@@ -1193,7 +1194,7 @@ namespace {
 void clipboard_section(bool any)
 {
     ImGui::BeginDisabled(!any);
-    if (ImGui::SmallButton("Copy Transform and Fields")) {
+    if (ImGui::SmallButton(lang::tr("Copy Transform and Fields"))) {
         get_queue([] {
             std::string message;
             clip::copy_props(&message);
@@ -1206,7 +1207,7 @@ void clipboard_section(bool any)
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!any || !clip::have_transform());
-    if (ImGui::SmallButton("Paste Transform")) {
+    if (ImGui::SmallButton(lang::tr("Paste Transform"))) {
         get_queue([] {
             std::string message;
             clip::paste_transform(&message);
@@ -1219,7 +1220,7 @@ void clipboard_section(bool any)
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!any || clip::field_count() == 0);
-    if (ImGui::SmallButton("Paste fields")) {
+    if (ImGui::SmallButton(lang::tr("Paste fields"))) {
         get_queue([] {
             std::string message;
             clip::paste_fields(&message);
@@ -1328,7 +1329,7 @@ void inspector_section(const ui::ShapeMesh& model)
     const bool any = !selection_ids.objects.empty() || !selection_ids.sectors.empty() || (selection_ids.node != 0U);
     ImGui::Spacing();
     // The clipboard (Ctrl+Shift+C / Ctrl+Shift+V).
-    if (ImGui::CollapsingHeader("Copy / paste###ux3clip")) {
+    if (ImGui::CollapsingHeader(lang::tr("Copy / paste###ux3clip"))) {
         clipboard_section(any);
     }
     // Several selected: their shared fields.

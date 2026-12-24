@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's actions and keymap (ours). See level_editor_actions.h.
 
 #include "editor/level_editor_actions.h"
+#include "editor/level_editor_lang.h"
 #include "engine/pad_input/input_source.h"
 #include "base/core/span_copy.h"
 
@@ -431,6 +432,18 @@ ActStep get_make(const char* id, const char* name, const char* category, Kind ki
     return act_step;
 }
 
+// (round EDUI) an action's name, category, tip and keys' words in the player's language (level_editor_lang.h): the
+// menus, the command search, the Keymap, the pies and the hints all show these. Its id stays as it is (the ini's).
+void in_language(ActStep* act_step)
+{
+    act_step->name = lang::tr(act_step->name);
+    act_step->category = lang::tr(act_step->category);
+    act_step->tip = lang::tr(act_step->tip);
+    if (!act_step->keys_text_.empty()) {
+        act_step->keys_text_ = lang::tr(act_step->keys_text_);
+    }
+}
+
 // The built-ins, in Id order.
 std::vector<ActStep> builtins()
 {
@@ -471,7 +484,7 @@ std::vector<ActStep> builtins()
                  "Clicks in the view pass through the selection"),
         get_make("copy", "Copy", "Edit", Kind::kPress, {get_l('C', kCtrl)}, "Copy the selection to the clipboard"),
         get_make("paste", "Paste", "Edit", Kind::kPress, {get_l('V', kCtrl)},
-                 "Paste from the clipboard at the original position"),
+                 "Paste at the cursor"),
         get_make("copy_props", "Copy Transform and Fields", "Inspector", Kind::kPress, {get_l('C', kCtrl | kShift)},
                  "Copy position, heading, scale and node fields"),
         get_make("paste_transform", "Paste Transform", "Inspector", Kind::kPress, {get_l('V', kCtrl | kShift)},
@@ -675,6 +688,9 @@ std::vector<ActStep> builtins()
         act_step.rebindable = false;
         steps.push_back(act_step);
     }
+    for (ActStep& act_step : steps) {
+        in_language(&act_step);
+    }
     return steps;
 }
 
@@ -787,8 +803,10 @@ void apply_requirement(int index)
 
 } // namespace
 
-int enrol(const ActStep& action)
+int enrol(const ActStep& given)
 {
+    ActStep action = given;
+    in_language(&action);
     std::vector<ActStep>& registry = get_registry();
     const int at = get_find(action.id);
     if (at >= 0) {

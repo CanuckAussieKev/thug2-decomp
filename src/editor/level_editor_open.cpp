@@ -42,6 +42,7 @@ struct EditStart {
     int edit_frames_{};
     int presses_{};
     std::string level_; // (for the log)
+    std::string failure_; // (why it didn't open - note_failure)
 };
 
 EditStart& edit_start()
@@ -62,6 +63,7 @@ void edit_update(modules::FrontEnd* front_end)
         if (!is_switched_on()) {
             get_log("edit level: the level editor runs only in the editor mode - free skate in %s, as -level",
                     edit_start().level_.c_str());
+            note_failure("The level editor isn't installed in this game");
             edit_start().edit_ = Edit::kDone;
             return;
         }
@@ -69,6 +71,7 @@ void edit_update(modules::FrontEnd* front_end)
             get_log("edit level: no level_editor_enter script (the data overlay isn't installed - "
                     "tools/pipeline/menu_level/make_menu_level.ts) - free skate in %s, as -level",
                     edit_start().level_.c_str());
+            note_failure("The game's editor data is missing - reinstall the editor");
             edit_start().edit_ = Edit::kDone;
             return;
         }
@@ -78,6 +81,7 @@ void edit_update(modules::FrontEnd* front_end)
         if (layout::get_refused(&why)) {
             get_log("edit level: the level editor isn't offered here (%s) - %s as it is", why.c_str(), edit_start().level_.c_str());
             layout::panel_message(("The level editor isn't offered here - " + why).c_str());
+            note_failure("Not here - " + why);
             edit_start().edit_ = Edit::kDone;
             return;
         }
@@ -105,6 +109,7 @@ void edit_update(modules::FrontEnd* front_end)
             get_log("edit level: the game didn't pause after %d presses of Start - free skate in %s (the pause menu's "
                     "LEVEL EDITOR opens the editor)",
                     edit_start().presses_, edit_start().level_.c_str());
+            note_failure("The game didn't pause");
             edit_start().edit_ = Edit::kDone;
             return;
         }
@@ -129,6 +134,7 @@ void begin(const std::string& level)
     edit_start().edit_frames_ = 0;
     edit_start().presses_ = 0;
     edit_start().level_ = level;
+    edit_start().failure_.clear();
     get_log("edit level: the level editor opens once %s is up", edit_start().level_.c_str());
 }
 
@@ -140,5 +146,9 @@ void tick_frame(modules::FrontEnd* front_end)
         edit_update(front_end);
     }
 }
+
+void note_failure(const std::string& why) { edit_start().failure_ = why; }
+
+const std::string& failure() { return edit_start().failure_; }
 
 } // namespace frontend::level_editor::open_in_level

@@ -1006,11 +1006,7 @@ void tick(bool dragging)
         level_editor_playtest_state().ask_ = Ask::kToggleSimulate;
     }
     if (actions::squeezed(actions::kTrailWindow)) {
-        if (ui::underway()) {
-            level_editor_playtest_state().window_open_ = !level_editor_playtest_state().window_open_;
-        } else {
-            hud::get_message("Requires the editor UI (editor_ui=1)");
-        }
+        level_editor_playtest_state().window_open_ = !level_editor_playtest_state().window_open_;
     }
     const Ask ask = level_editor_playtest_state().ask_;
     level_editor_playtest_state().ask_ = Ask::kNone;

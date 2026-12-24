@@ -37,9 +37,20 @@ bool& failed_logged()
 
 } // namespace
 
+namespace {
+
+std::string& failure()
+{
+    static std::string text;
+    return text;
+}
+
+} // namespace
+
 bool prepare_all()
 {
     if (context_ready()) {
+        failure().clear();
         return true;
     }
     SDL_Window* window = sys::sdl_window();
@@ -49,19 +60,25 @@ bool prepare_all()
             get_log("level editor UI: no %s yet", window ? "device" : "window");
         }
         failed_logged() = true;
+        failure() = window ? "The graphics device isn't ready" : "The game window isn't open";
         return false;
     }
     if (started == render::UiStart::kWindowRefused) {
         get_log("level editor UI: ImGui's SDL3 backend refused the window");
+        failure() = "The game window refused the panels";
         return false;
     }
     if (started == render::UiStart::kDeviceRefused) {
         get_log("level editor UI: ImGui's renderer backend (%s) refused the device", render::ui_backend().describe());
+        failure() = std::string("The renderer (") + render::ui_backend().describe() + ") refused the panels";
         return false;
     }
     get_log("level editor UI: Dear ImGui %s on %s", ImGui::GetVersion(), render::ui_backend().describe());
+    failure().clear();
     return true;
 }
+
+const std::string& start_failure() { return failure(); }
 
 bool get_ready() { return context_ready(); }
 

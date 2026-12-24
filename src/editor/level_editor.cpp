@@ -37,6 +37,9 @@
 #include "editor/level_editor_grind_preview.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_open.h"
+#include "editor/level_editor_lang.h"
+#include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_notes.h"
 #include "editor/level_editor_objects.h"
@@ -508,12 +511,23 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     if (modules::FrontEnd* front_end = modules::front_end_instance().get(); front_end && front_end->is_live_paused()) {
         front_end->get_pause_game(true);
     }
+    // The UI (Dear ImGui): the editor's only face - when it can't start on the game's window or device, the editor
+    // doesn't (the reason on screen and in the log; nothing of the level changed yet).
+    std::string edited;
+    if (!ui::kickoff(&edited)) {
+        get_log("level editor: ERROR - not started - the panels: %s", edited.c_str());
+        edited = "The editor can't start: " + edited;
+        layout::panel_message(edited.c_str());
+        open_in_level::note_failure(edited);
+        return false;
+    }
     // The level becomes its edited copy (its saved layout put in place if it wasn't) - never in a network session or a
     // career-type mode (the player told why on screen: the pause menu stays).
-    std::string edited;
     if (!layout::enter_edited_copy(&edited)) {
+        ui::halt();
         get_log("level editor: not started - %s", edited.c_str());
         layout::panel_message(edited.c_str());
+        open_in_level::note_failure(edited);
         return false;
     }
     editor_session().active_ = true;
@@ -541,8 +555,6 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     unsaved_changes().moves_ = 0;
     tool_options().help_ = false;
     stored_browser() = Browser{};
-    // The UI (Dear ImGui) - else the HUD of screen elements.
-    const bool ui = ui::kickoff();
     view::kickoff();
     bring_back_view(); // (what was hidden last time, hidden again)
     overlays::kickoff();  // (the view menus: Lit to start with - level_editor_overlays.h)
@@ -580,7 +592,6 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
         }
     }
     render::occlusion_off() = occlusion_switch().occlusion_off_;
-    editor_session().hud_taken_down_ = 0;
     tool_options().families_ = static_cast<uint32_t>(config_int("editor", "families", static_cast<int>(nodes::kAllFamilies))) &
                  nodes::kAllFamilies;
     tool_options().pick_filter_ =
@@ -592,7 +603,7 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     picked_set().field_editing_ = false;
     picked_set().hover_node_ = -1;
     drawn_view().pickables_.clear();
-    hud::get_reset(!ui);
+    hud::get_reset();
     stored_mouse() = Mouse{};
     editor_session().saved_cursor_ = input::show_cursor(input::kCursorQuery);
     input::set_cursor_follows_device(false); // (its cursor stays shown, whatever device was used last)
@@ -757,7 +768,6 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     }
     note_action("left the editor");
     scenery::end_tints(object_edit::resolve_tint, true);
-    hud::hide_panel();
     preview::conceal();
     split_view::halt(); // (the views' settings kept; before the camera's and the view mode's are dropped)
     keep_view();      // (what is hidden kept for the next session - before it's shown again)
@@ -821,6 +831,8 @@ void register_script_functions()
 
 void prepare_all()
 {
+    lang::load();         // (the editor's text in the player's language, before the actions are made - level_editor_lang.h)
+    log_panel::prepare(); // (the Log window's lines kept from now on - level_editor_log_panel.h)
     input::add_event_handler(handle_event);
     set_crash_hook(on_crash);
     // (node names for the HUD: Fire_Tender rather than 61EF3AD4 - kept in the game too, as when it offered the editor:
@@ -1059,8 +1071,7 @@ std::vector<std::pair<std::string, std::string>> describe_for_screenshot()
     }
     const ui::ShapeMesh model = assemble_model();
     std::array<char, kStatusTextSize> text{};
-    out.emplace_back("mode", std::string(model.mode ? model.mode : "") +
-                                 (ui::underway() ? " (Dear ImGui panels)" : " (old HUD)"));
+    out.emplace_back("mode", model.mode ? model.mode : "");
     out.emplace_back("level", model.level);
     text::format_to(text, "(%.1f, %.1f, %.1f)", fly_camera().pos_.x, fly_camera().pos_.y, fly_camera().pos_.z);
     out.emplace_back("camera", text.data());

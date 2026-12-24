@@ -12,6 +12,53 @@
 #include "base/core/language.h"
 
 namespace text {
+
+bool is_utf8(std::string_view text)
+{
+    constexpr unsigned kLeadTwoMin = 0xC2;    // (0xC0 / 0xC1 would be overlong)
+    constexpr unsigned kLeadFour = 0xF0;
+    constexpr unsigned kLeadFourMax = 0xF4;   // (past it: beyond U+10FFFF)
+    constexpr unsigned kSurrogateLead = 0xED; // (ED A0..BF: the surrogates)
+    constexpr unsigned kSurrogateSecond = 0xA0;
+    constexpr unsigned kOverlongThree = 0xA0; // (E0 80..9F: overlong)
+    constexpr unsigned kOverlongFour = 0x90;  // (F0 80..8F: overlong)
+    constexpr unsigned kPastLastFour = 0x90;  // (F4 90..: past U+10FFFF)
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const auto lead = static_cast<unsigned char>(core::at(text, at));
+        if (lead < kUtf8OneByteLimit) {
+            ++at;
+            continue;
+        }
+        std::size_t extra = 0;
+        if (lead >= kLeadTwoMin && lead < static_cast<unsigned>(kUtf8LeadThree)) {
+            extra = 1;
+        } else if (lead >= static_cast<unsigned>(kUtf8LeadThree) && lead < kLeadFour) {
+            extra = 2;
+        } else if (lead >= kLeadFour && lead <= kLeadFourMax) {
+            extra = 3;
+        } else {
+            return false;
+        }
+        if (extra >= text.size() - at) {
+            return false; // (cut short)
+        }
+        for (std::size_t i = 1; i <= extra; ++i) {
+            if ((static_cast<unsigned char>(core::at(text, at + i)) & static_cast<unsigned>(kUtf8ContinuationMask)) !=
+                static_cast<unsigned>(kUtf8Continuation)) {
+                return false;
+            }
+        }
+        const auto second = static_cast<unsigned char>(core::at(text, at + 1));
+        if ((lead == static_cast<unsigned>(kUtf8LeadThree) && second < kOverlongThree) ||
+            (lead == kSurrogateLead && second >= kSurrogateSecond) || (lead == kLeadFour && second < kOverlongFour) ||
+            (lead == kLeadFourMax && second >= kPastLastFour)) {
+            return false;
+        }
+        at += extra + 1;
+    }
+    return true;
+}
 namespace {
 constexpr size_t kSeparatedNumberSize = 16;
 constexpr size_t kDigitsSize = 32;

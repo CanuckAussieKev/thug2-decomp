@@ -5,6 +5,7 @@
 #include <cstddef>
 
 #include "editor/level_editor_transform.h"
+#include "editor/level_editor_lang.h"
 #include "imgui.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
@@ -21,7 +22,7 @@ constexpr std::size_t kAxisLabelSize = 16; // a field's label text
 void options_menu_items()
 {
     Settings& settings = at_hand();
-    if (ImGui::BeginMenu("Pivot")) {
+    if (ImGui::BeginMenu(lang::tr("Pivot"))) {
         static const std::array<const char*, 3> kTips = {{"Objects: first object; scenery: its pivot; nodes: their position",
                                              "Centre of the selection's bounds", "Each object about its own position"}};
         int index = 0;
@@ -36,7 +37,7 @@ void options_menu_items()
         }
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Rotation Snap")) {
+    if (ImGui::BeginMenu(lang::tr("Rotation Snap"))) {
         for (const float step : angle_steps()) {
             std::array<char, kAxisLabelSize> label{};
             text::format_to(label, "%g\xC2\xB0", step);
@@ -46,7 +47,7 @@ void options_menu_items()
         }
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Snap To")) {
+    if (ImGui::BeginMenu(lang::tr("Snap To"))) {
         static const std::array<const char*, 4> kKeys = {{"Ctrl", "Ctrl+Shift", "Alt+Shift", "Ctrl+Alt"}};
         int index = 0;
         for (const SnapTarget target :
@@ -58,12 +59,12 @@ void options_menu_items()
         }
         ImGui::EndMenu();
     }
-    ImGui::MenuItem("Align to Slope", nullptr, &settings.align_to_slope_);
+    ImGui::MenuItem(lang::tr("Align to Slope"), nullptr, &settings.align_to_slope_);
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Tilt objects to the surface when surface snapping");
     }
     const bool always = fly_always();
-    if (ImGui::MenuItem("WASD Always Flies", nullptr, always)) {
+    if (ImGui::MenuItem(lang::tr("WASD Always Flies"), nullptr, always)) {
         set_fly_always(!always);
     }
     if (ImGui::IsItemHovered()) {

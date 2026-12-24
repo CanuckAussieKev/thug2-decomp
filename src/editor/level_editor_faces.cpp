@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's collision face flags (ours). See level_editor_faces.h.
 
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
 #include <algorithm>
@@ -696,14 +697,14 @@ void inspector_section(ImFont* mono, ImFont* small_font)
     }
     ImGui::Spacing();
     ImGui::Separator();
-    if (!ImGui::CollapsingHeader("Collision faces###faceflags", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!ImGui::CollapsingHeader(lang::tr("Collision faces###faceflags"), ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     ImGui::PushFont(small_font);
     gui::text_disabled("%s", level_editor_faces_state().picking_ ? "Click a face to select, Shift+click to add" : "Face Select is off");
     ImGui::PopFont();
     bool picking = level_editor_faces_state().picking_;
-    if (ImGui::Checkbox("Face Select Mode", &picking)) {
+    if (ImGui::Checkbox(lang::tr("Face Select Mode"), &picking)) {
         level_editor_faces_state().queue_.emplace_back([picking] { set_picking(picking); });
     }
     if (level_editor_faces_state().selection_.empty()) {
@@ -723,8 +724,9 @@ void inspector_section(ImFont* mono, ImFont* small_font)
     }
     ImGui::PushFont(mono);
     if (level_editor_faces_state().selection_.size() == 1 && !flags.empty()) {
-        gui::text("face %u of %s: 0x%04X", static_cast<unsigned>(core::at(level_editor_faces_state().selection_, 0).face),
-                    piece_label(core::at(level_editor_faces_state().selection_, 0).checksum).c_str(), core::to_underlying(core::at(flags, 0)));
+        // (round EDUI: the flags as the boxes below show them - no raw value)
+        gui::text("Face %u of %s", static_cast<unsigned>(core::at(level_editor_faces_state().selection_, 0).face),
+                  piece_label(core::at(level_editor_faces_state().selection_, 0).checksum).c_str());
     } else {
         gui::text("%s in %s", level_editor::counted(static_cast<std::size_t>(level_editor_faces_state().selection_.size()), "face", "faces").c_str(),
                     level_editor::counted(static_cast<std::size_t>(pieces.size()), "piece", "pieces").c_str());
@@ -745,11 +747,11 @@ void inspector_section(ImFont* mono, ImFont* small_font)
             gui::tooltip("%s", info.what);
         }
     }
-    if (ImGui::Button("Home (the level's flags)##faces")) {
+    if (ImGui::Button(lang::tr("Home (the level's flags)##faces"))) {
         level_editor_faces_state().queue_.emplace_back([] { home_selection(); });
     }
     ImGui::SameLine();
-    if (ImGui::Button("Drop selection##faces")) {
+    if (ImGui::Button(lang::tr("Drop selection##faces"))) {
         level_editor_faces_state().queue_.emplace_back([] { clear_selection(); });
     }
     const uint32_t piece = level_editor_faces_state().selection_.back().checksum;
@@ -766,7 +768,7 @@ void inspector_section(ImFont* mono, ImFont* small_font)
     }
     if (scenery::has_selection()) {
         ImGui::SameLine();
-        if (ImGui::Button("Select All Faces")) {
+        if (ImGui::Button(lang::tr("Select All Faces"))) {
             level_editor_faces_state().queue_.emplace_back([] {
                 // (a copy: selecting changes the selection)
                 const auto sectors = std::vector<uint32_t>(scenery::get_selection());

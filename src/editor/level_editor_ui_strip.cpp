@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's tool strip and status bar (ours). See level_editor_ui_strip.h. Only ImGui's own API.
 
 #include "editor/level_editor_ui_strip.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
 #include <cstddef>
@@ -521,7 +522,7 @@ void draw_item(ItemId id, const State& state, float scale, Output* out)
         break;
     case kStopItem:
         ImGui::PushStyleColor(ImGuiCol_Button, kStopButtonColour);
-        if (ImGui::Button("Stop Simulation")) {
+        if (ImGui::Button(lang::tr("Stop Simulation"))) {
             out->events.push_back({.kind = Occurrence::Kind::kSimulate});
         }
         ImGui::PopStyleColor();

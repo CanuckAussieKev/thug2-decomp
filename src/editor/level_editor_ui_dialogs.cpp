@@ -2,6 +2,7 @@
 // level_editor_ui.h.
 
 #include "editor/level_editor_arrange.h"
+#include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 #include "editor/level_editor_ui.h"
 #include <algorithm>
@@ -114,16 +115,16 @@ void get_help(const ShapeMesh& model)
                  ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoDocking);
     // (the first-run tips again, the preferences - level_editor_prefs.h)
-    if (ImGui::SmallButton("Show Tips")) {
+    if (ImGui::SmallButton(lang::tr("Show Tips"))) {
         prefs::show_tips();
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Preferences")) {
+    if (ImGui::SmallButton(lang::tr("Preferences"))) {
         prefs::unseal() = true;
     }
     // (every action from the registry, with its keys as bound now - level_editor_actions.h; the details below)
     ux3::help_from_registry();
-    if (ImGui::CollapsingHeader("Reference###helpdetails")) {
+    if (ImGui::CollapsingHeader(lang::tr("Reference###helpdetails"))) {
         struct Row {
             const char* section;
             const char* keys;
@@ -314,7 +315,7 @@ void browser_body(const ShapeMesh& model, bool hosted)
         }
     }
     ImGui::SetNextItemWidth(-1.0F);
-    ImGui::InputTextWithHint("##filter", "Filter\xE2\x80\xA6", panel_state().browser_search_.data(), sizeof(panel_state().browser_search_));
+    ImGui::InputTextWithHint("##filter", lang::tr("Filter\xE2\x80\xA6"), panel_state().browser_search_.data(), sizeof(panel_state().browser_search_));
     // (the buttons and the hint below the entries: one row - three left the docked browser's grid shorter than a
     // thumbnail with its name)
     const float buttons = ImGui::GetFrameHeightWithSpacing();
@@ -340,11 +341,11 @@ void browser_body(const ShapeMesh& model, bool hosted)
         get_ask(Request::Kind::kBrowserPreview, preview);
     }
     ImGui::BeginDisabled(items.empty());
-    if (ImGui::Button("Place")) {
+    if (ImGui::Button(lang::tr("Place"))) {
         get_ask(Request::Kind::kBrowserPlace);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Focus")) {
+    if (ImGui::Button(lang::tr("Focus"))) {
         get_ask(Request::Kind::kBrowserFocus);
     }
     ImGui::SameLine();
@@ -369,19 +370,19 @@ void autosave_offer(const ShapeMesh& model)
     ImGui::Begin("Recover Autosave", nullptr,
                  ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
-    ImGui::TextUnformatted("An autosave is newer than the saved layout.");
-    if (ImGui::Button("Restore")) {
+    ImGui::TextUnformatted(lang::tr("An autosave is newer than the saved layout."));
+    if (ImGui::Button(lang::tr("Restore"))) {
         get_ask(Request::Kind::kRestoreAutosave);
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Restore Autosave  (Ctrl+R)");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Discard")) {
+    if (ImGui::Button(lang::tr("Discard"))) {
         get_ask(Request::Kind::kDiscardAutosave);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Later")) {
+    if (ImGui::Button(lang::tr("Later"))) {
         panel_state().offer_closed_ = true;
         get_ask(Request::Kind::kLaterAutosave); // (moved aside: autosaving goes on - Ctrl+R still restores it)
     }
@@ -409,7 +410,7 @@ void online_warning(const ShapeMesh& model)
                        "it differ from other players' copies. Layouts are not used online.",
                        model.nodes.shared_game_);
     ImGui::Spacing();
-    if (ImGui::Button("OK")) {
+    if (ImGui::Button(lang::tr("OK"))) {
         get_ask(Request::Kind::kOnlineWarningSeen);
     }
     ImGui::End();
@@ -444,7 +445,7 @@ void get_place(const ShapeMesh& model)
                  ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoDocking);
     ImGui::SetNextItemWidth(-1.0F);
-    ImGui::InputTextWithHint("##placesearch", "Search\xE2\x80\xA6", place_search().data(), sizeof(place_search()));
+    ImGui::InputTextWithHint("##placesearch", lang::tr("Search\xE2\x80\xA6"), place_search().data(), sizeof(place_search()));
     const std::vector<ShapeMesh::PlaceView::TableRow>& entries = model.place.entries;
     // (a list that scrolls: the level's peds, cars, sets, particles and sounds make it long - level_editor_entities.h)
     const float list_height = std::min(
@@ -513,12 +514,12 @@ void confirm_reset(const ShapeMesh& model)
                        model.level_title_.c_str());
     gui::text_disabled("Undo restores the changes until you leave the level.");
     ImGui::Spacing();
-    if (ImGui::Button("Cancel")) {
+    if (ImGui::Button(lang::tr("Cancel"))) {
         get_ask(Request::Kind::kResetCancelled);
     }
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, kDangerButtonColour);
-    if (ImGui::Button("Reset level")) {
+    if (ImGui::Button(lang::tr("Reset level"))) {
         get_ask(Request::Kind::kResetConfirmed);
     }
     ImGui::PopStyleColor();
@@ -547,7 +548,7 @@ void confirm_hide(const ShapeMesh& model)
     gui::text_wrapped("%s", model.confirm.crown ? "Original nodes are hidden, not deleted. Later crowns move up one."
                                                  : "Original nodes are hidden, not deleted. Revert shows it again.");
     ImGui::Spacing();
-    if (ImGui::Button("Cancel")) {
+    if (ImGui::Button(lang::tr("Cancel"))) {
         get_ask(Request::Kind::kHideCancelled);
     }
     ImGui::SameLine();

@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "platform/run_log.h"
+#include "platform/utf8_text.h"
 #include <deque>
 #include <mutex>
 #include <string>
@@ -87,13 +88,12 @@ Answer read_now(const ReadJob& job)
     Answer answer;
     answer.stamped = GetTickCount();
     if (job.text) {
-        std::string buffer(job.size, '\0');
-        answer.result = static_cast<int>(GetPrivateProfileStringA(job.section.c_str(), job.name.c_str(), job.fallback.c_str(),
-                                                                  buffer.data(), static_cast<DWORD>(job.size), job.path.c_str()));
-        answer.text = buffer.c_str();
+        // (UTF-8 through the wide calls - round EDUI: platform/utf8_text.h; the answer's length in bytes)
+        answer.text = platform::ini_text(job.path.c_str(), job.section.c_str(), job.name.c_str(), job.fallback.c_str(),
+                                         job.size == 0 ? 0 : job.size - 1);
+        answer.result = static_cast<int>(answer.text.size());
     } else {
-        answer.result = static_cast<int>(
-            GetPrivateProfileIntA(job.section.c_str(), job.name.c_str(), job.fallback_int, job.path.c_str()));
+        answer.result = platform::ini_int(job.path.c_str(), job.section.c_str(), job.name.c_str(), job.fallback_int);
     }
     return answer;
 }
@@ -213,7 +213,7 @@ int cached_profile_text(const char* path, const char* section, const char* key, 
 
 void prepare_all()
 {
-    GetModuleFileNameA(nullptr, platform_config_state().executable_directory_.data(), kPathLength);
+    text::format_to(platform_config_state().executable_directory_, "%s", platform::module_file(nullptr).c_str());
     // up to the last backslash
     if (const size_t slash = std::string_view(platform_config_state().executable_directory_.data()).rfind('\\');
         slash != std::string_view::npos) {
@@ -243,7 +243,7 @@ std::string file_text()
 {
     std::string text;
     std::FILE* file = nullptr;
-    if (fopen_s(&file, platform_config_state().file_.data(), "rb") != 0 || file == nullptr) {
+    if ((file = platform::open_file(platform_config_state().file_.data(), "rb")) == nullptr) {
         return text;
     }
     constexpr size_t kChunk = 4096;
