@@ -737,6 +737,11 @@ enum class EngineDifference : uint8_t {
     // (and the skater snapped onto it) a float step apart, drifting frame by frame (the twin's 20261224-122207 from
     // frame 12). render::CollisionMaths::kThug1 (engine/render/collision_state.h).
     kLineTriangleSumsInAxisOrder,
+    // (round TWIN14) The matrix square-up (THUG.exe 0x00404C60, every caller's - the skater's finish of each frame
+    // 0x00511080's counterpart among them) sums its two dot products y, x, then z, each stored as a float; THUG2's
+    // 0x00405170 z, y, x. They choose which row is rebuilt first: near-equal, the other row, and the facing a float
+    // step apart (the twin's 20261224-170303 from frame 21). maths::SquareUpSums::kYxz (base/maths/mat4.h).
+    kSquareUpDotsSumYXZ,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

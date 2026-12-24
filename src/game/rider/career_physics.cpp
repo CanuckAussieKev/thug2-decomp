@@ -11,6 +11,7 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
+#include "base/maths/mat4.h"
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
@@ -173,6 +174,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "wait_anim_time_divides",
     "vert_wall_turned_face_lost",
     "line_triangle_sums_in_axis_order",
+    "square_up_dots_sum_y_x_z",
 }};
 
 struct Profile {
@@ -294,6 +296,7 @@ void use(script::Struct* profile, uint32_t career)
     script::set_wait_frames_rule(script::WaitFramesRule::kOriginal); // (round T1BAIL: the profile's below)
     script::set_wait_frame_sync(false);                              // (round T1DIFFS1: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
+    maths::set_square_up_sums(maths::SquareUpSums::kZyx);           // (round TWIN14: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     gfx::set_anim_wait_keeps_other_waits(false);                   // (round T4DIFFS1: it outlived the career)
     gfx::set_anim_wait_unclamped(nullptr);                         // (round T4DIFFS1: the profile's below)
@@ -377,6 +380,9 @@ void use(script::Struct* profile, uint32_t career)
                                 : differs(EngineDifference::kLineTriangleSumsInAxisOrder)
                                     ? render::CollisionMaths::kThug1
                                     : render::CollisionMaths::kThug2);
+    // (round TWIN14: its matrix square-up's dot products in its game's order)
+    maths::set_square_up_sums(differs(EngineDifference::kSquareUpDotsSumYXZ) ? maths::SquareUpSums::kYxz
+                                                                             : maths::SquareUpSums::kZyx);
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)
