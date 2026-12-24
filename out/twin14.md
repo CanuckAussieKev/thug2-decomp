@@ -61,8 +61,19 @@ Mat4::square_up_axes (the skater, peds, cars, cameras), as THUG1's callers all u
 - A candidate, not yet seen in a split: THUG1's dot function 0x00402110 sums y, x, z, and our dot_vec sums x, y, z.
   Whether THUG1 calls it wherever THUG2 calls dot_vec is unverified, so it is left until a replay shows it.
 
+## Replays with both fixes (b33d8f521, 2026-12-25)
+- Fix 2 holds. Replay A (20261224-170303) is bit-identical in pb/ub/fb and every wa/gc/fe field through frame 205;
+  before fix 2 it split at frame 21, before fix 1 at frame 11.
+- Replay B (20261224-122207) is bit-identical through frame 146; before the fixes it split at frame 12.
+- The next split looks the same in both, A at K206 and B at K147. The previous frame ends bit-equal, but the position
+  the wall-ahead check starts from has x one float step apart (A 450f7b61 / ours 450f7b60; B 44f3a182 / ours
+  44f3a181). Everything after follows from that. So it is the frame's move, `pos += frame_length * vel`
+  (core_ground.cpp, 0x00501DB0's step), which is a plain float multiply-add in ours. That points at the velocity's last
+  bit: the speed and velocity the traces print agree to 5 decimals, so ground gravity / apply_ground_friction / the
+  speed cap are the candidates. The traces have no velocity bits, so this isn't pinned down yet. Next round: a `vb=`
+  (velocity bits) at each mark in both games, then compare the step that changes it with THUG1's code.
+- Traces: out/r14c/ (a_*.trace, b_*.trace). B's game was closed at frame ~9870 when it passed 6 GB.
+
 ## Still to do
-- Replay A and B with b33d8f521, then cmpbits.py from frame 21 (A) and frame 12 (B). B wasn't replayed in this round:
-  the machine was on hold.
 - THUG2-4's overlay was rebuilt from this branch with make_menu_level (it carries both new flags). The lock has
   been released.
