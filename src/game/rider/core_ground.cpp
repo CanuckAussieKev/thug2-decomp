@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <string>
 
 #include "base/maths/maths.h"
 #include "base/maths/mat4.h"
@@ -93,7 +94,9 @@ void SkaterPhysicsModule::do_ground_physics()
     }
     // Moving: the velocity turned into the ground's plane.
     if (length_of(object->vel()) > kMoving) {
+        collision_events::note_velocity(this, "align_in"); // (not original: round TWIN15)
         object->vel().align_to_plane(ground_.floor_normal);
+        collision_events::note_velocity(this, "aligned"); // (not original: round TWIN15)
     }
     // Gravity along the ground (+0x360's instead going up while +0x350 is set).
     maths::Vec4 gravity = {.x = 0.0F, .y = tuning_float_lookup(kGroundGravity, object_of(this)), .z = 0.0F, .w = 1.0F};
@@ -101,6 +104,11 @@ void SkaterPhysicsModule::do_ground_physics()
         gravity = {.x = 0.0F, .y = limits_.gravity, .z = 0.0F, .w = 1.0F};
     }
     gravity.flatten_onto_plane(ground_.floor_normal);
+    if (collision_events::get_on()) { // (not original: round TWIN15 - the twin's gg= note)
+        collision_events::note_step_field(this, "gg",
+                                          "g:" + collision_events::bits_text(gravity) +
+                                              ";n:" + collision_events::bits_text(ground_.floor_normal));
+    }
     const bool bike = thaw_bmx::live_now(this); // (not original: THAW's bike branches, thaw_bmx_physics.cpp)
     if (bike) {
         thaw_bmx::get_on_ground(this);
@@ -121,8 +129,10 @@ void SkaterPhysicsModule::do_ground_physics()
     // The balance trick.
     tick_balance_trick(bike);
     collision_events::checkpoint(this, "gravity"); // (not original: after the balance trick - the push or brake)
+    collision_events::note_velocity(this, "gravity"); // (not original: round TWIN15)
     apply_ground_friction();
     check_side_feelers();
+    collision_events::note_velocity(this, "fsf"); // (not original: round TWIN15)
     collision_events::checkpoint(this, "friction-side-feelers"); // (not original)
 
     // The move this frame - skitching, none of its own: the skitched object's velocity (scaled), 0x00501DB0.
@@ -278,7 +288,20 @@ void SkaterPhysicsModule::move_on_ground(maths::Vec4 step)
         skater_position.z = step.z + skater_position.z;
         skater_position.w = step.w + skater_position.w;
         if (bit_mark(this, PoseFlag::kSkitching) == 0U) {
+            // (not original: round TWIN14 - the twin's wa= note, the position before and after as float bits)
+            const bool noting = collision_events::get_on();
+            const maths::Vec4 entry = skater_position;
             check_wall_ahead();
+            if (noting) {
+                using collision_events::bits_text;
+                collision_events::note_step_field(
+                    this, "wa",
+                    "pos:" + bits_text(entry) + ">" + bits_text(entity()->at_point()) +
+                        ";start:" + bits_text(feelers_.probe_start) + ";end:" + bits_text(feelers_.probe_end) +
+                        ";hit_at:" + bits_text(feelers_.feeler.contact_pos()) +
+                        ";hit_n:" + bits_text(feelers_.feeler.surface_dir()) +
+                        ";skatable:" + std::to_string(static_cast<unsigned>(feelers_.hit_skatable)));
+            }
         }
         collision_events::checkpoint(this, "wall-ahead-check"); // (not original)
         // (NOT ORIGINAL, round T4DIFFS1: a career whose game kept the skitching skater to the ground - the ground check

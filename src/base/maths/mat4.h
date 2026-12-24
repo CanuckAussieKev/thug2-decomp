@@ -4,9 +4,22 @@
 #include "base/core/api.h"
 #include "base/maths/vec4.h"
 #include <array>
+#include <cstdint>
 #include <span>
 
 namespace maths {
+
+// NOT ORIGINAL (round TWIN14) - the order Mat4::square_up_axes sums its two dot products in: z, y, x (THUG2's
+// 0x00405170) or y, x, z (THUG.exe 0x00404C60, its THUG1 counterpart - the rest the same). Which row is rebuilt first
+// is chosen by them: two near-equal dots chose the other row under the other order, and the facing a float step apart
+// (the twin's 20261224-170303 from frame 21). A ported THUG1 career sets it (game/rider/career_physics.h
+// kSquareUpDotsSumYXZ); else THUG2's.
+enum class SquareUpSums : uint8_t {
+    kZyx,
+    kYxz,
+};
+void set_square_up_sums(SquareUpSums order);
+[[nodiscard]] SquareUpSums square_up_sums();
 
 // A 4 x 4 matrix as 16 floats in a row (row * 4 + column; the rows X, Y and Z are the axes, T the translation): the
 // float count and the element indices the flat matrices of the renderer, the objects and the cutscenes are read by.

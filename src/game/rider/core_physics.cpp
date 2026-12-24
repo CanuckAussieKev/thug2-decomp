@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <array>
+#include <string>
 
 #include "base/core/checksums.h"
 #include "base/maths/mat4.h"
@@ -41,6 +42,8 @@
 #include "base/core/ints.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
+#include "base/core/no_destroy.h"
+#include "base/core/format.h"
 #include "engine/render/coll_obj.h"
 #include "engine/render/collision_state.h"
 #include "game/skate/career_moves.h"
@@ -72,6 +75,33 @@ constexpr uint32_t kPhysicsAcidDropMinLandSpeed = 0x59484878; // Physics_Acid_Dr
 constexpr uint32_t kLandedName = 0x532B16EF; // Landed
 constexpr uint32_t kGroundSnapUpSkitching = 0x5C0D9610;   // Physics_Ground_Snap_Up_SKITCHING
 constexpr uint32_t kGroundSnapDownSkitching = 0x20DF7E33; // Physics_Ground_Snap_Down_Skitching
+
+// NOT ORIGINAL (round TWIN12) - [debug] collision_events: the ground check's inputs at its start and, when it leaves,
+// what its feeler hit, the turn keep_to_ground measured and the state - noted for the twin's K line (gc=, float bits,
+// as THUG1's tracer writes them for THUG.exe 0x00568C80).
+struct GroundCheckNote {
+    bool on = false;
+    std::string text; // (the inputs)
+    std::string turn; // (keep_to_ground's, when it measured one)
+};
+GroundCheckNote& ground_check_note()
+{
+    static core::NoDestroy<GroundCheckNote> note;
+    return note.get();
+}
+void begin_ground_note(const objects::GameEntity* object, const maths::Vec4& ground_normal)
+{
+    GroundCheckNote& note = ground_check_note();
+    note.on = collision_events::get_on();
+    note.turn.clear();
+    if (!note.on) {
+        return;
+    }
+    using collision_events::bits_text;
+    note.text = "facing:" + bits_text(core::at(object->basis_frame().row, 2)) +
+                ";up:" + bits_text(core::at(object->basis_frame().row, 1)) + ";ground_n:" + bits_text(ground_normal) +
+                ";pos:" + bits_text(object->at_point()) + ";old:" + bits_text(object->old_pos());
+}
 
 // The input's buttons (offsets into the pad).
 
@@ -288,6 +318,22 @@ void SkaterPhysicsModule::check_for_ground()
 {
     objects::GameEntity* object = entity();
     objects::PadInputModule* input = input_;
+    begin_ground_note(object, ground_.floor_normal); // (not original: round TWIN12)
+    const auto end_ground_note = [this, object] { // (not original: round TWIN12 - the note's outcome, then noted)
+        GroundCheckNote& note = ground_check_note();
+        if (!note.on) {
+            return;
+        }
+        using collision_events::bits_text;
+        note.text += ";hit_n:" + bits_text(feelers_.feeler.surface_dir()) +
+                     ";hit_at:" + bits_text(feelers_.feeler.contact_pos()) +
+                     text::format(";skatable:%u;state:%d", static_cast<unsigned>(feelers_.hit_skatable), state_->cur_phase()) +
+                     ";now:" + bits_text(object->at_point()) + ";start:" + bits_text(feelers_.probe_start) +
+                     ";end:" + bits_text(feelers_.probe_end) +
+                     ";facing_now:" + bits_text(core::at(object->basis_frame().row, 2)) + note.turn; // (TWIN14: start..)
+        collision_events::note_ground_check(this, note.text);
+        note.on = false;
+    };
     // Not original: THAW 0x005DF050 - on the bike (out of a manual) the two wheels instead (thaw_bmx_physics.cpp).
     const bool bike = thaw_bmx::live_now(this);
     const thaw_bmx::WheelGround wheels =
@@ -347,6 +393,7 @@ void SkaterPhysicsModule::check_for_ground()
                 // an angle to the current ground (cos of a physics angle - one value with button +0x20 held,
                 // another without), or too far away for how fast the skater moves, isn't kept to.
                 if (keep_to_ground({.distance = distance, .along = along}, bike)) {
+                    end_ground_note(); // (not original)
                     return;
                 }
             }
@@ -395,6 +442,7 @@ void SkaterPhysicsModule::check_for_ground()
     }
     static_cast<objects::ActivationZoneModule*>(trigger_)->probe_touches_zone(kOtherFeelerLeaveEvents,
                                                                               &feelers_.floor_feeler);
+    end_ground_note(); // (not original)
 }
 
 // NOT ORIGINAL (round T4DIFFS1) - the ground check made while skitching in a career whose game kept the skitching
@@ -439,6 +487,13 @@ bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
     using skater::career_physics::EngineDifference;
     const bool unclamped_nan = (turn > 1.0F || turn < -1.0F) &&
                                skater::career_physics::differs(EngineDifference::kGroundSnapAcosUnclamped);
+    if (ground_check_note().on) { // (not original: round TWIN12)
+        ground_check_note().turn = ";turn:" + collision_events::bits_text(turn) +
+                                   text::format("(%.9g);into:", static_cast<double>(turn)) +
+                                   collision_events::bits_text(facing_into_hit) +
+                                   ";dist:" + collision_events::bits_text(distance) +
+                                   ";along:" + collision_events::bits_text(along);
+    }
     if (keep && along > 0.0F && !unclamped_nan) {
         // How far the skater could have dropped this frame at that angle (at least a physics value).
         const float cosine = turn > 1.0F ? 1.0F : std::max(turn, -1.0F);
@@ -449,7 +504,8 @@ bool SkaterPhysicsModule::keep_to_ground(GroundReach hit, bool bike)
         const float mz = skater_position.z - old.z;
         const maths::X87 moved =
             maths::x87fn::sqrt((maths::X87(mx) * mx) + (maths::X87(mz) * mz) + (maths::X87(my) * my));
-        auto reach = static_cast<float>(maths::x87fn::tan(maths::x87fn::acos(maths::X87(cosine))) * moved);
+        auto reach = static_cast<float>(
+            maths::x87fn::tan(maths::x87fn::acos(maths::X87(cosine))) * moved);
         // (NOT ORIGINAL, round T4DIFFS1: Physics_Ground_Snap_Down_Skitching skitching - THPS4.exe 0x004BC35B)
         const float least = skitch_keeps_to_ground() ? skater::career_physics::fetch_float(kGroundSnapDownSkitching)
                                                      : tuning_float_lookup(0x899BA3D0, object);
@@ -588,11 +644,13 @@ void SkaterPhysicsModule::follow_vert_wall()
     end.w -= ww;
     float& step = vert_.step;
     bool found = false;
+    const char* stage = "none"; // (round TWIN13: the try that found the wall, for collision_events::note_vert_wall)
     if (step > kStepMin) {
         start.y = step + start.y;
         end.y = end.y + step;
         if (feelers_.probe_touches_zone(render::kNoFaceFlags, render::FaceFlag::kVert)) {
             found = true;
+            stage = "stepped";
         } else {
             start.y -= step;
             end.y -= step;
@@ -601,6 +659,7 @@ void SkaterPhysicsModule::follow_vert_wall()
     }
     if (!found && feelers_.probe_touches_zone(render::kNoFaceFlags, render::FaceFlag::kVert)) {
         found = true;
+        stage = "level";
     }
     // (NOT ORIGINAL, round PHYSDIFF: career_physics.h kVertWallNoLowering / kVertWallAnyNormal.)
     using skater::career_physics::EngineDifference;
@@ -611,13 +670,26 @@ void SkaterPhysicsModule::follow_vert_wall()
         if (feelers_.probe_touches_zone(render::kNoFaceFlags, render::FaceFlag::kVert)) {
             vert_.takeoff.y = feelers_.feeler.contact_pos().y;
             found = true;
+            stage = "lowered";
         }
     }
     const maths::Vec4& point = feelers_.feeler.contact_pos();
     const maths::Vec4& normal = feelers_.feeler.surface_dir();
-    if (found && (skater::career_physics::differs(EngineDifference::kVertWallAnyNormal) ||
-                  maths::x87fn::sqrt(maths::x87fn::fabs((maths::X87(wall.z) * normal.z) +
-                                      (maths::X87(wall.x) * normal.x))) > kNormalTolerance)) {
+    const maths::X87 along_wall = (maths::X87(wall.z) * normal.z) + (maths::X87(wall.x) * normal.x);
+    // (NOT ORIGINAL, round TWIN13: a face turned away from the wall loses it in a career whose game took the root of
+    // the dot as it was, stored as floats - career_physics.h kVertWallTurnedFaceLost. A negative dot has no root:
+    // the comparison fails as the original's NaN did.)
+    auto along_enough = [&] {
+        if (skater::career_physics::differs(EngineDifference::kVertWallTurnedFaceLost)) {
+            const auto dot = static_cast<float>(along_wall);
+            return dot >= 0.0F && static_cast<float>(maths::x87fn::sqrt(maths::X87(dot))) > kNormalTolerance;
+        }
+        return maths::x87fn::sqrt(maths::x87fn::fabs(along_wall)) > kNormalTolerance;
+    };
+    const bool kept =
+        found && (skater::career_physics::differs(EngineDifference::kVertWallAnyNormal) || along_enough());
+    collision_events::note_vert_wall(this, stage, static_cast<double>(along_wall), kept);
+    if (kept) {
         // Still along the wall: stay on it (not below the height so far); its normal is the new wall normal,
         // and the skater is pushed off it by a script value.
         const float height = (point.y < vert_.takeoff.y && !no_lowering) ? vert_.takeoff.y : point.y;

@@ -95,6 +95,25 @@ void checkpoint(SkaterPhysicsModule* component, const char* label);
 // The twin's K line carries it (devtools/twin.cpp) to find which step of a frame changed (or kept) the speed.
 std::string frame_marks_text();
 
+// (round TWIN12) A note of this frame's ground check (text: ";key:value" fields, floats as their bits), carried on
+// frame_marks_text's " gc=" fields - the twin compares them with THUG1's ground check 0x00568C80.
+void note_ground_check(SkaterPhysicsModule* component, const std::string& text);
+// (round TWIN14) Any of the ground step's notes in the frame's order: " <key>=<text>" (wa= the wall-ahead check's
+// position before and after, its feeler and hit - THUG1's wrapper of 0x005640D0 writes the same fields).
+void note_step_field(SkaterPhysicsModule* component, const char* key, const std::string& text);
+// (round TWIN15) A step note of the velocity's bits: " vb=<label>:<x>,<y>,<z>" (THUG1's recorder writes the same at the
+// same points - tools/physrec/recorder/twin_thug1.cpp note_velocity).
+void note_velocity(SkaterPhysicsModule* component, const char* label);
+// The bits of x, y and z, comma-joined (for note_ground_check).
+std::string bits_text(const maths::Vec4& v);
+std::string bits_text(float value);
+// (round TWIN13) A note of what follow_vert_wall's feeler found (kept only while the switch is on): the try that
+// found it (`stage`), the face (its sector / object, index, flags, normal, hit point), the feeler's line, the dot of
+// its normal with the wall's (x, z) and whether the skater stayed on it; and the notes since the last take,
+// space-joined (the twin's K line, vw=).
+void note_vert_wall(const SkaterPhysicsModule* component, const char* stage, double dot, bool kept);
+std::string take_vert_wall_notes();
+
 // --- the decisions (pure) ----------------
 
 // A frame as the detector sees it.
