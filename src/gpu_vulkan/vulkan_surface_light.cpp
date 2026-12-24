@@ -17,6 +17,7 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_light_census.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_scene.h"
@@ -261,6 +262,8 @@ struct LightState {
     // shaded - after its ReSTIR DI made this frame's picks -, read through its device address by the see-through fragments
     // without light inputs (ff_shaders.cpp kSurfaceLampsGlsl)
     DeviceBuffer forward_lights;
+    // (round RR5) a view's second emissions - its blended depth-writing draws' parts a half or under - until they are drawn
+    std::vector<DrawEmission> under_emissions;
 };
 
 LightState& light_state()
@@ -1312,10 +1315,33 @@ void draw_kept(Backend& state)
     };
     const auto shade = [&](bool over_laid) {
         std::size_t index = 0;
+        // (round RR5) The blended depth-writing draws' parts a half or under (round RR2's second emissions) are drawn
+        // together: held back until the next draw that writes no depth - a blended draw the game laid over what it
+        // had drawn so far, so over them too - or the view's last draw. Each is blended over the surface behind it
+        // without writing depth, so nothing that writes depth depends on when it is drawn, and a kept surface drawn
+        // later behind one is now under it, as the game had it (in its place, that surface's EQUAL-tested fragments
+        // overwrote the part). Drawn in place, each second emission stood between draws whose fragments trace: two
+        // pipelines alternating some 500 times a view at Slam City Jam's hall, and the device paid by the switch -
+        // 2.2 of the pass's 3.3 ms there at 1280x720, the same at every pixel count (measured: the same draws
+        // together 0.04 ms without their rays, 0.4 with; neither the depth test nor the pixels covered twice cost it).
+        std::vector<DrawEmission>& later = own.under_emissions;
+        later.clear();
+        const auto emit_under = [&own, &run, &later] {
+            if (!later.empty()) {
+                ++own.stats.under_groups;
+                run.insert(run.end(), later.begin(), later.end());
+                later.clear();
+            }
+        };
+        const uint32_t order = rt::dev::count(rt::dev::Key::kCoverageUnderOrder, 2);
         for (const KeptDraw& draw : kept) {
             const bool before_unlaid = index++ < laid_until;
             if (layered && in_transparency_layer(draw)) {
                 continue;
+            }
+            if (order == 2 && (draw.block.render_state(GpuRenderState::kZEnable) == 0 ||
+                               draw.block.render_state(GpuRenderState::kZWriteEnable) == 0)) {
+                emit_under();
             }
             ++own.stats.shaded;
             if (prepared_now(state, draw)) {
@@ -1329,13 +1355,16 @@ void draw_kept(Backend& state)
                 run.push_back({.draw = &draw.prepared,
                                .how = {.pipeline = early ? draw.laid : VK_NULL_HANDLE, .depth_laid = at_laid}});
                 // (round RR2 - engine/gfx/rt_coverage.h) an alpha-blended draw that writes depth: the pixels it keeps
-                // above; its part a half or under now, over what was shaded behind it so far (the game's own order -
-                // it drew such a surface blended over what it had drawn)
+                // above; its part a half or under over what is shaded behind it (the game drew such a surface blended
+                // over what it had drawn) - (round RR5) with the view's other such parts, above
                 if ((draw.prepared.key.shaders.fragment.light & kLightDepthHalf) != 0U) {
                     ++own.stats.covering;
                     if (draw.under != VK_NULL_HANDLE) {
                         ++own.stats.under;
-                        run.push_back({.draw = &draw.prepared, .how = {.pipeline = draw.under, .depth_kept = true}});
+                        later.push_back({.draw = &draw.prepared, .how = {.pipeline = draw.under, .depth_kept = true}});
+                        if (order == 0) {
+                            emit_under();
+                        }
                     }
                 }
                 continue;
@@ -1343,6 +1372,7 @@ void draw_kept(Backend& state)
             emit_run();
             record_again(draw);
         }
+        emit_under();
         emit_run();
     };
     shade(laid);
@@ -1806,7 +1836,7 @@ public:
                     "them recorded again, %llu laid into their surfaces); %llu world draws into other targets, %llu "
                     "buffers kept before a write so far; views shaded over the laid depth %llu, over the cleared depth "
                     "%llu (%llu fallen back; %llu of %llu draws laid); blended surfaces that write depth %llu, their "
-                    "parts under half drawn %llu",
+                    "parts under half drawn %llu in %llu runs",
                     static_cast<unsigned long long>(own.stats.views), kept,
                     static_cast<unsigned long long>(own.stats.prepassed),
                     static_cast<unsigned long long>(own.stats.shaded - before.shaded),
@@ -1820,7 +1850,8 @@ public:
                     static_cast<unsigned long long>(own.laid_stats.laid_draws),
                     static_cast<unsigned long long>(own.laid_stats.kept_draws),
                     static_cast<unsigned long long>(own.stats.covering - before.covering),
-                    static_cast<unsigned long long>(own.stats.under - before.under));
+                    static_cast<unsigned long long>(own.stats.under - before.under),
+                    static_cast<unsigned long long>(own.stats.under_groups - before.under_groups));
         }
         own.inputs = {};
         own.decided = false;

@@ -42,6 +42,10 @@ enum class Key : uint8_t {
     kCoverageBehind,   // (round RR2) 0: such a surface's fragments trace nothing behind them (it covers its pixel wholly)
     kCoverageBeside,   // (round RR2) 0: its fragments a half or under never take the light of its kept part beside them
     kCoverageRoulette, // (round RR2) 1: a small share of a pixel traces its light by Russian roulette (an experiment: off)
+    // (round RR5 - vulkan_surface_light.cpp draw_kept) a blended surface's parts a half or under: 2 (the rule) drawn
+    // together before the next draw that writes no depth, 1 all at the view's last draw, 0 each in its place (the
+    // round's comparison: the same picture but where a later surface overwrote one, at the price of the switches)
+    kCoverageUnderOrder,
     kRestart,    // any new number: the light passes' sequence starts again at the next frame (histories dropped, the
                  // passes' frame numbers from 0, the cache cleared) - the frames after it the same on every run
     kCount,
