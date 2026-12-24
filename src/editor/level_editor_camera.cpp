@@ -341,8 +341,8 @@ void load_bookmarks()
 bool save_bookmarks()
 {
     fs::disk().make_folder(game_folder_path("thug2-decomp-layouts").c_str());
-    // (whether it was written: as the stream's state before its close)
-    return fs::write_text(bookmarks_path(), format_bookmarks(level_editor_camera_state().marks_)).written;
+    // (whole or not at all: fs::write_whole)
+    return fs::write_whole(bookmarks_path(), format_bookmarks(level_editor_camera_state().marks_), {}, nullptr);
 }
 
 V3 get_forward(float yaw, float pitch) { return frame_from_yaw_pitch(yaw, pitch).back * -1.0F; }

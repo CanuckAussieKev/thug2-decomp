@@ -868,15 +868,25 @@ void drop_selection()
 }
 
 // Ctrl+S: the layout saved.
-void save_layout()
+bool save_layout(std::string* said)
 {
     std::string message;
-    if (layout::store_away(&message)) {
+    const bool saved = layout::store_away(&message);
+    if (saved) {
         mark_saved();
         unsaved_changes().offer_pending_ = false; // (the autosave is gone with the save)
     }
-    hud::get_message(message, hud::kShortMessageSeconds);
-    note_action("saved (Ctrl+S)");
+    // (a failed save stays up longer: the reason matters)
+    hud::get_message(message, saved ? hud::kShortMessageSeconds : hud::kLongMessageSeconds);
+    if (saved) {
+        note_action("saved (Ctrl+S)");
+    } else {
+        note_action("save failed (Ctrl+S)");
+    }
+    if (said != nullptr) {
+        *said = message;
+    }
+    return saved;
 }
 
 // Ctrl+R: an autosave restored in place of the current layout; Ctrl+Shift+R (`discard`): it's discarded.

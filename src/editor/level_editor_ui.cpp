@@ -717,6 +717,8 @@ bool mouse_to_editor()
 
 bool keys_to_editor() { return !imgui_setup().running_ || !input_routing().want_keys_; }
 
+bool text_typing() { return imgui_setup().running_ && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput; }
+
 void push_request(const Request& request) { input_routing().requests_.push_back(request); }
 
 std::vector<Request> take_requests()
@@ -838,7 +840,7 @@ void play_frame(bool playing)
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Play")) {
-            if (ImGui::MenuItem("Stop Playing", "F5")) {
+            if (ImGui::MenuItem("Stop Playing", actions::get_keys_text(actions::kPlay).c_str())) {
                 perform::ask_return();
             }
             ImGui::Separator();
@@ -857,7 +859,7 @@ void play_frame(bool playing)
         ImGui::PushFont(imgui_setup().small_);
         ImGui::TextUnformatted("Playing");
         ImGui::SameLine();
-        get_muted("F5  Back to the editor");
+        get_muted((perform::stop_keys_text() + "  Back to the editor").c_str());
         ImGui::PopFont();
     }
     ImGui::End();
@@ -872,7 +874,7 @@ void play_frame(bool playing)
                 continue;
             }
             if (ImGui::Begin(panel == app::Panel::kOutliner ? "Outliner" : "Inspector", open, ImGuiWindowFlags_NoCollapse)) {
-                get_muted("Playing - F5 to edit");
+                get_muted(("Playing - " + perform::stop_keys_text() + " to edit").c_str());
             }
             ImGui::End();
         }

@@ -135,6 +135,9 @@ void set_selectable(const nodes::Elem& node, bool selectable);
 // The editor's hooks: a node's gizmo not drawn (hidden in the editor) / not picked; the selection locked against changes
 // (said on the message line when `say`).
 bool gizmo_hidden(uint32_t name);
+// The nodes whose gizmos are hidden, and set so (the next session's view - level_editor.cpp).
+std::vector<uint32_t> hidden_gizmos();
+void set_hidden_gizmos(const std::vector<uint32_t>& names);
 bool gizmo_pickable(uint32_t name);
 bool selection_locked(bool say);
 

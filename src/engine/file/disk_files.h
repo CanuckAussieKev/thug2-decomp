@@ -80,6 +80,21 @@ struct Written {
 };
 THUG2_API Written write_text(const std::string& path, std::string_view text);
 
+// `text` written to `path` whole or not at all - what the level editor writes into its layouts folder (layouts,
+// snapshots, prefabs, bookmarks), where a cut-short file would lose a user's work:
+//   - written to `path`.tmp, flushed, closed and read back: every byte as given, or nothing more happens;
+//   - with `keep_previous`, the file `path` holds now kept first as `path`.bak (previous_of: one generation, itself
+//     written whole the same way);
+//   - then `path`.tmp moved over `path` (one rename: `path` is the old file or the new one, never a part of either).
+// False when a step failed - `path` is then as it was (and `path`.tmp gone) - with `why` (may be null) saying which,
+// short, as the editor shows it.
+struct WholeWrite {
+    bool keep_previous = false;
+};
+THUG2_API bool write_whole(const std::string& path, std::string_view text, WholeWrite how, std::string* why);
+// The previous generation of `path` write_whole keeps: `path`.bak.
+THUG2_API std::string previous_of(const std::string& path);
+
 // Whether `path` is a file - answered from the disk once, then remembered for the run (the loose data overlays
 // and THUGPRO's files are looked for by name each time the game opens a file, mid-play: a disk that is
 // busy must not hold a frame in these questions). Folders the game writes into while it runs aren't asked this way.

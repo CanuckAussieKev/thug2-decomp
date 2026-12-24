@@ -495,9 +495,10 @@ struct UndoStep {
     std::vector<uint32_t> hidden_names_;
     bool hidden = false;
     std::vector<std::string> order;
-    // kLevel (Reset level): put back, the level is reset again (`reset`) or the layout `layout` (Write's text) put in
-    // place again.
-    bool reset = false;
+    // kLevel (a whole-layout step: Reset level, Paste, Place prefab, Switch snapshot, Revert, Restore autosave): put
+    // back, the layout `layout` (Write's text) is put in place - the level as it was before the step, or on the other
+    // stack as it was after it. Each way is a layout of its own, read when the step is moved (at_hand): a redo puts
+    // back what the action made, never a reset.
     std::string layout;
     // kTriggers: the trigger volumes' state to put back (level_editor_triggers.h).
     triggers::State triggers;
@@ -514,6 +515,8 @@ struct UndoSteps {
     uint64_t history_serial_{};
     UndoStep pending_{};
     bool has_pending_{};
+    bool drawing_{};          // (a chain being drawn: its steps folded into one when it stops - edit::note_drawing)
+    size_t drawing_depth_{};  // (the history's depth when it began)
     int load_ = -1; // (the level load the steps were made in: a play test and back keeps them - layout::level_loads)
 };
 
@@ -711,7 +714,8 @@ void go_to_node(int index);
 
 void drop_selection();
 
-void save_layout();
+// Ctrl+S: whether it was saved; `message` (may be null): what was said.
+bool save_layout(std::string* message = nullptr);
 
 void answer_autosave(bool discard);
 

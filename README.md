@@ -269,12 +269,13 @@ park editor or network games).
   recent levels and every installed level with its picture, edited copies included - and **File > Open Level** /
   **File > Recent** switch levels (asking about unsaved changes first); while a level loads a **Loading** box shows
   what is being read. **Play** plays from
-  the level's start, **Play from Here** (F5) from the camera, both in the Scene panel; F5 stops. In play the pause
+  the level's start, **Play from Here** (F5, or Ctrl+P - as bound in Preferences > Keys) from the camera, both in the Scene panel; Esc,
+  the same key or **Play > Stop Playing** stops (paused in the pause menu, its LEVEL EDITOR does). In play the pause
   menu has no CHANGE LEVEL or QUIT (the data overlay from `make_menu_level.ts` leaves them out). Escape doesn't leave
   the editor; **File > Exit** or closing the window quits, asking about unsaved changes. The window is resizable, never
   full screen (the ini's resolution and full screen are for the game), and opens where it was left
   (`Game\thug2-decomp-editor-window.ini`, written as each move or resize ends). `-editor -edit <name>` opens that level straight away. Without the
-  plugin, `-editor` is logged and the game starts as usual.
+  plugin (or with one the game refuses - built for another version of it), `-editor` says why and closes.
 
 - **Other games' levels:** **File > Import Level...** (also on the Start page) imports levels from your own install
   of THPS2, THPS3, THPS4, THUG, THAW, Project 8 or Proving Ground: **Browse...** to the game's folder (the game is
@@ -296,7 +297,7 @@ park editor or network games).
   Scene panel stays in the main window). **Window > Reset Layout** puts them back. The layout, the panels' own windows
   with it, is kept in `Game\thug2-decomp-editor.ini`. The editor always runs on Vulkan (`[Graphics] renderer=d3d9`
   is the game's alone). Play from here (F5)
-  plays in the Scene panel (**Play > Maximise on Play** gives it the whole window); F5 goes back to editing. With the
+  plays in the Scene panel (**Play > Maximise on Play** gives it the whole window); Esc or F5 goes back to editing. With the
   editor closed the game fills the window as ever.
 - **Edited copies:** edits never change a shipped level. Saving (Ctrl+S) writes the level's layout,
   `Game\thug2-decomp-layouts\<scene>.txt` (plain text, one record per line), and the level select then has a separate

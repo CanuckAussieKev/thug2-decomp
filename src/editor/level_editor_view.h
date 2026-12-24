@@ -26,7 +26,8 @@
 //     Collision switched off (a wall, or a drawn piece's by the Inspector's Collision) stays drawn faded, a wall's edges
 //     dashed, so it can be found and switched on again.
 //   - Hide (H) / Isolate (I or /) / Show all (Alt+H): the selected scenery and objects hidden from the view and from
-//     clicks, or everything else hidden; while editing only. Scenery: the sector's visibility mask (WorldCell::
+//     clicks, or everything else hidden; while editing only (kept for the next session: level_editor.cpp
+//     keep_view). Scenery: the sector's visibility mask (WorldCell::
 //     toggle_shown 0x0049E680 / fetch_shown 0x0049E690 -> the geometry's +0x44 and each mesh's viewport bits +0x1B,
 //     which the scene render tests - what the LevelGeometry Visible / Invisible node commands set, 0x005A3B80) - not
 //     its active flag (WorldCell::change_live also turns its collision off, and is what the editor's Delete and the layouts
@@ -184,5 +185,8 @@ int get_show(const std::vector<uint32_t>& sectors, const std::vector<uint32_t>& 
 int hidden_count();
 // What is hidden while editing: the sectors' checksums and the objects' ids (the Outliner's markers).
 std::vector<uint32_t> hidden_ids();
+// The same, apart (the next session's view - level_editor.cpp keep_view / bring_back_view).
+std::vector<uint32_t> hidden_sector_ids();
+std::vector<uint32_t> hidden_object_ids();
 
 } // namespace frontend::level_editor::view

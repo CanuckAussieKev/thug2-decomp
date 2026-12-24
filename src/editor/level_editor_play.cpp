@@ -4,13 +4,17 @@
 #include "engine/pad_input/input_source.h"
 
 #include <cstdint>
+#include <string>
 #include <SDL3/SDL.h>
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_actions.h"
 #include "base/core/checked_index.h"
 #include "base/core/checksums.h"
 #include "game/front_end/front_end.h"
+#include "editor/level_editor_import.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_ui.h"
 #include "game/front_end/menu_pad_event.h"
 #include "engine/gfx/screen.h"
 #include "engine/objects/entity.h"
@@ -33,19 +37,20 @@ Step on_key(bool pressed, bool in_level, bool paused, bool offered)
 
 bool get_key_down(input::KeyState keys)
 {
-    if (keys.empty()) {
-        return false;
-    }
-    const bool ctrl = (core::at(keys, SDL_SCANCODE_LCTRL) != 0U) || (core::at(keys, SDL_SCANCODE_RCTRL) != 0U);
-    return (core::at(keys, SDL_SCANCODE_F5) != 0U) || (ctrl && (core::at(keys, SDL_SCANCODE_P) != 0U));
+    // (EDSAFE: the keymap's - Play from Here's keys, as rebound - not F5 / Ctrl+P written in)
+    return !keys.empty() && !ui::text_typing() && actions::get_held(keys, actions::kPlay);
+}
+
+std::string stop_keys_text()
+{
+    const std::string keys = actions::get_keys_text(actions::kPlay);
+    return keys.empty() ? std::string("Esc") : "Esc or " + keys;
 }
 
 namespace {
 
 constexpr uint32_t kSkater = 0x5B8AB877; // Skater (the local skater's alias)
 constexpr int kUnpauseFrames = 2;        // (after level_editor_exit's pause menu, before it's closed)
-constexpr int kPauseWaitFrames = 120;    // (for the game to pause after Start)
-constexpr int kPauseMenuFrames = 10;     // (the pause menu up this long before LEVEL EDITOR is chosen)
 
 // NOT ORIGINAL grouping - level_editor_play.cpp's state (were globals). Made on first use, never destroyed
 // (level_editor_play_state()).
@@ -63,9 +68,8 @@ LevelEditorPlayState& level_editor_play_state()
     return state.get();
 }
 
-// After leaving: the pause menu closed a couple of frames later. Back to the editor: waiting for the pause, then
-// for the pause menu.
-enum class Phase : uint8_t { kIdle, kUnpause, kWaitPause, kWaitMenu };
+// After leaving: the pause menu closed a couple of frames later.
+enum class Phase : uint8_t { kIdle, kUnpause };
 // NOT ORIGINAL grouping - the play start's phase, frames and key (were globals). Made on first use, never destroyed
 // (play_start()).
 struct PlayStart {
@@ -89,9 +93,35 @@ bool enter_script_loaded()
     return (symbol != nullptr) && symbol->type() == script::QbValueKind::kScriptBody;
 }
 
+// Back to the editor - the one way, for Esc, the play key and Stop Playing alike (EDSAFE): the game paused without
+// its menu (as Simulate's stop pauses it) and level_editor_enter run at once, as the pause menu's LEVEL EDITOR runs it.
+// (The play key once sent Start and waited for the pause menu: a game that didn't pause in time - a cutscene, a
+// menu's own Start - left the player in play with only a log line.)
+void go_back(modules::FrontEnd* front_end, const char* how)
+{
+    get_log("level editor: back to the editor (%s)", how);
+    front_end->get_pause_game(true);
+    script::launch_script("level_editor_enter", nullptr, nullptr, false);
+}
+
+// Why the way back can't be taken now, on screen and in the log - never nothing.
+void say_refused(const char* why)
+{
+    get_log("level editor: back to the editor refused - %s", why);
+    layout::panel_message(why);
+}
+
 } // namespace
 
-void get_request() { level_editor_play_state().requested_ = true; }
+void get_request()
+{
+    // (EDSAFE: not while an import runs - level_editor_import.h)
+    if (import::busy()) {
+        import::say_busy("Importing - cancel it to play");
+        return;
+    }
+    level_editor_play_state().requested_ = true;
+}
 
 bool take_request()
 {
@@ -158,13 +188,10 @@ void tick_frame(modules::FrontEnd* front_end)
     play_start().was_paused_ = paused;
     if (escape_pressed && play_start().phase_ == Phase::kIdle && in_level && !paused && front_end != nullptr &&
         playing(layout::level_loads()) && enter_script_loaded()) {
-        get_log("level editor: back to the editor (Esc while playing) - paused without the pause menu");
-        front_end->get_pause_game(true);
-        script::launch_script("level_editor_enter", nullptr, nullptr, false);
+        go_back(front_end, "Esc");
         return;
     }
-    switch (play_start().phase_) {
-    case Phase::kUnpause:
+    if (play_start().phase_ == Phase::kUnpause) {
         // (level_editor_exit brought the pause menu back: closed as its CONTINUE closes it)
         if (++play_start().frames_ < kUnpauseFrames) {
             return;
@@ -175,52 +202,19 @@ void tick_frame(modules::FrontEnd* front_end)
             script::launch_script("exit_pause_menu", nullptr, nullptr, false);
         }
         return;
-    case Phase::kWaitPause:
-        if (!in_level) {
-            play_start().phase_ = Phase::kIdle;
-            return;
-        }
-        if (!paused) {
-            if (++play_start().frames_ >= kPauseWaitFrames) {
-                get_log("level editor: back to the editor - the game didn't pause (the pause menu's LEVEL EDITOR opens "
-                        "it)");
-                play_start().phase_ = Phase::kIdle;
-            }
-            return;
-        }
-        play_start().phase_ = Phase::kWaitMenu;
-        play_start().frames_ = 0;
-        return;
-    case Phase::kWaitMenu:
-        if (!in_level || !paused) {
-            play_start().phase_ = Phase::kIdle;
-            return;
-        }
-        if (++play_start().frames_ < kPauseMenuFrames) {
-            return;
-        }
-        play_start().phase_ = Phase::kIdle;
-        get_log("level editor: back to the editor (the play key) - running level_editor_enter");
-        script::launch_script("level_editor_enter", nullptr, nullptr, false);
-        return;
-    case Phase::kIdle:
-        break;
     }
     if (!pressed || level_editor::live_now()) {
         return;
     }
     const bool offered = enter_script_loaded() && cfunc_available(nullptr, script::Context()) && !layout::get_refused();
-    if (on_key(pressed, in_level, paused, offered) != Step::kPauseThenEnter) {
-        if (in_level && !paused && !offered) {
-            get_log("level editor: the play key - the editor isn't offered here");
+    if (on_key(pressed, in_level, paused, offered) != Step::kPauseThenEnter || front_end == nullptr) {
+        if (!in_level) {
+            return; // (no level: nothing to edit - the key is nobody's here)
         }
+        say_refused(paused ? "Paused - choose LEVEL EDITOR" : "The editor isn't available here");
         return;
     }
-    // Start, as the player presses it: handle_start_pressed pauses and makes the pause menu.
-    get_log("level editor: back to the editor (the play key) - pausing");
-    modules::send_menu_pad_event(front_end, modules::FrontEnd::kPadStart);
-    play_start().phase_ = Phase::kWaitPause;
-    play_start().frames_ = 0;
+    go_back(front_end, "the play key");
 }
 
 } // namespace frontend::level_editor::perform

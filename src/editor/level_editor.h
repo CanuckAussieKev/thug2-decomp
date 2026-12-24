@@ -154,8 +154,10 @@ class Struct;
 //     `node <name> <Class> ...`, the added crowns' `order crown ...`, hidden ones as `hide <node>`; phase 2 and version 1
 //     files still load). Unsaved changes are autosaved (every minute, on leaving, and from the crash logger -
 //     level_editor_layout.h); an autosave newer than the saved layout is offered on entering: Ctrl+R restores it,
-//     Ctrl+Shift+R discards it. A crash logs the editor's last action. Leaving: Escape, Enter (the Pause key) or a controller's Start (level_editor_exit) - Escape
-//     first cancels a drag, closes a panel or drops the selection.
+//     Ctrl+Shift+R discards it. A crash logs the editor's last action. Leaving (the pause menu's way, outside the editor mode): the Pause key
+//     (Enter) or a controller's Start (level_editor_exit); Escape cancels a drag, closes a panel or drops the selection,
+//     never leaves. Play from Here (F5 / Ctrl+P, rebindable) leaves into play; Esc or the same key comes back
+//     (level_editor_play.h).
 //
 //   - Keys are the action registry's (level_editor_actions.h: rebindable, [editor_keys]); the command search
 //     (Ctrl+Space / F3), the undo history (Ctrl+H), the Changes panel (Ctrl+Shift+H), box select, select similar
@@ -496,6 +498,9 @@ void engine_state(int quarters0, V3 position0, const Placement& placement, int* 
 // `outer` after `inner`: Apply(compose(outer, inner), x) == Apply(outer, Apply(inner, x)) - a copy made of a moved
 // sector and moved since is placed by its own placement after its source's (relative to the source as loaded).
 Placement compose(const Placement& outer, const Placement& inner);
+// The `outer` with compose(outer, inner) == whole (a copy made of a moved sector placed again where its record says -
+// EDSAFE B9). False when there is none exactly (a tilt, or a stretch a twist turns off the axes).
+bool outer_of(const Placement& whole, const Placement& inner, Placement* outer);
 // The box (min / max as when first touched) where the placement has put it (its axes as long as the scale says).
 OrientedBox placed_box(V3 min, V3 max, const Placement& placement);
 // Whether a sector of that box can be moved: not huge (the ground, a whole street: an extent over `limit`) and a

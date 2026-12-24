@@ -1271,6 +1271,17 @@ void note_layout_applied(const layout::FileLoad& file)
         one.level = file.level;
         report(file.level.start, "The level's start, restart " + get_name(file.level.start), one);
     }
+    // (EDSAFE) the lines the reader couldn't read: kept and listed the same way (layout::FileLoad::Unread)
+    for (const layout::FileLoad::Unread& unread : file.unread) {
+        Issue issue;
+        issue.rule = Rule::kLayoutRecord;
+        issue.severity = Severity::kError;
+        issue.record = unread.text;
+        issue.fixable = true;
+        issue.text = "Line " + std::to_string(unread.line) + " of the layout can't be read: " + unread.text;
+        issue.key = issue_key(Rule::kLayoutRecord, static_cast<uint32_t>(unread.line), issue.record);
+        level_editor_checks_state().layout_issues_.push_back(issue);
+    }
     for (const Issue& issue : level_editor_checks_state().layout_issues_) {
         get_log("level editor: layout record not found in the level - kept for the next save (the Problems window, "
                 "Alt+P, drops it): %s",

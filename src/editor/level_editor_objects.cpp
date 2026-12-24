@@ -163,6 +163,7 @@ void forget_copy_nodes()
 struct ObjectCopies {
     std::vector<uint32_t> touched_;
     std::vector<State> origins_;
+    std::vector<State> kept_; // (the edits as the editor left them - keep_records)
     int copy_counter_{};
 };
 
@@ -662,8 +663,33 @@ const State* get_origin(uint32_t id)
     return nullptr;
 }
 
+void keep_records()
+{
+    std::vector<State>& kept = object_copies().kept_;
+    kept.clear();
+    auto keep = [&kept](uint32_t id) {
+        auto* object = core::down_cast<objects::GameEntity>(objects::find_object(id));
+        if (object && ((object->object_flags() & objects::kObjectFlagDead) == 0U)) {
+            kept.push_back(store_away(object));
+        }
+    };
+    for (const uint32_t id : object_copies().touched_) {
+        keep(id);
+    }
+    for (const DupFrom& copy : level_editor_objects_state().copies_) {
+        keep(copy.name);
+    }
+}
+
+const State* kept_record(uint32_t id)
+{
+    const auto found = std::ranges::find(object_copies().kept_, id, &State::id);
+    return found != object_copies().kept_.end() ? &*found : nullptr;
+}
+
 void forget_level()
 {
+    object_copies().kept_.clear();
     scale_tool::forget_objects();
     forget_copy_nodes();
     level_editor_objects_state().copies_.clear();

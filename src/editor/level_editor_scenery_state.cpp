@@ -315,8 +315,12 @@ Placement internal::from_level(uint32_t checksum, const Placement& own)
     return placement;
 }
 
-uint32_t get_duplicate(uint32_t source)
+uint32_t get_duplicate(uint32_t source, uint32_t wanted)
 {
+    if (wanted != 0U && find_sector(wanted, nullptr) != nullptr) {
+        get_log("level editor: copy of %s: %08X is taken - a new id", caption(source).c_str(), wanted);
+        wanted = 0;
+    }
     render::WorldScene* scene = nullptr;
     render::WorldCell* sector = find_sector(source, &scene);
     if (!sector || why_not_movable(source)) {
@@ -332,7 +336,7 @@ uint32_t get_duplicate(uint32_t source)
     const Placement source_placement = placement_of(source, geom_of(sector));
     // (the source's shared collision gathered before the copy is there to tie with it)
     auto shared_faces = shared_collision::prepare_copy(source);
-    const uint32_t made = scene->clone_sector_named(source, scene, 0, true, 0);
+    const uint32_t made = scene->clone_sector_named(source, scene, 0, true, wanted);
     render::WorldCell* copy = (made != 0U) ? lookup_sector(scene, made) : nullptr;
     render::Geom* geom = copy ? geom_of(copy) : nullptr;
     if (!render::is_pc_geom(geom) || render::device().geom_instance(geom)) {

@@ -144,6 +144,11 @@ std::vector<std::pair<uint32_t, uint32_t>> get_duplicate(const void* repeat);
 uint64_t top_serial();
 size_t deepness();
 void fold(size_t depth);
+// The same with the folded step's name (null: the last step's).
+void fold_labelled(size_t depth, const char* label);
+// Once a frame: whether a rail, ladder or path is being drawn. From the start of a drawing to its end, every step it
+// made (a point, a link, an end joined) is folded into one, "Draw" - one Ctrl+Z takes the drawn chain away.
+void note_drawing(bool drawing);
 bool take_back();
 // What an action made: objects and sectors (checksums).
 struct MadeThings {

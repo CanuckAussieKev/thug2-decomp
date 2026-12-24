@@ -582,6 +582,19 @@ Simulation& simulation()
     return state.get();
 }
 
+// NOT ORIGINAL grouping - the world as play from here found it (note_play_start), for the way back. Made on first use,
+// never destroyed (play_world()).
+struct PlayWorld {
+    std::vector<Snapshot> snapshots_;
+    int level_load_ = -1;
+};
+
+PlayWorld& play_world()
+{
+    static core::NoDestroy<PlayWorld> state;
+    return state.get();
+}
+
 uint32_t scene_now() { return scenery::world_scene_key(scenery::main_scene()); }
 
 std::string trails_path(uint32_t scene)
@@ -613,8 +626,8 @@ bool ingest_file(uint32_t scene, bool quiet)
 bool save_file(uint32_t scene)
 {
     fs::disk().make_folder(game_folder_path("thug2-decomp-layouts").c_str());
-    // (whether it was written: as the stream's state before its close)
-    return fs::write_text(trails_path(scene), get_format(levels()[scene])).written;
+    // (whole or not at all: fs::write_whole)
+    return fs::write_whole(trails_path(scene), get_format(levels()[scene]), {}, nullptr);
 }
 
 void close_run(const char* why)
@@ -772,7 +785,7 @@ void restart_step(modules::FrontEnd* front_end)
     script::delete_struct(params);
     const std::string label = restart == kLevelStart ? std::string("the level's start") : nodes::caption(restart);
     get_log("level editor: play from %s%s (ResetSkaters)", restart == kLevelStart ? "" : "the restart ", label.c_str());
-    layout::panel_message(("Playing from " + label + " (Esc or F5: back to the editor)").c_str());
+    layout::panel_message(("Playing from " + label + " (" + perform::stop_keys_text() + ": back to the editor)").c_str());
 }
 
 // --- simulate ---
@@ -934,6 +947,29 @@ void tick_frame(modules::FrontEnd* front_end)
 
 void on_editor_start()
 {
+    // (back from play in the same level load: the world as the editor left it - note_play_start)
+    PlayWorld& world = play_world();
+    if (!world.snapshots_.empty() && world.level_load_ == layout::level_loads()) {
+        int restored = 0;
+        int gone = 0;
+        for (const Snapshot& snapshot : world.snapshots_) {
+            if (!object_edit::get_restore(snapshot.state)) {
+                ++gone;
+                continue;
+            }
+            if (auto* object = core::down_cast<objects::GameEntity>(objects::find_object(snapshot.state.id))) {
+                object->vel() = snapshot.vel;
+            }
+            ++restored;
+        }
+        get_log("level editor: back from play - put back %d objects%s", restored,
+                gone != 0 ? (", " + std::to_string(gone) + " gone (broken or removed in play)").c_str() : "");
+        if (gone != 0) {
+            hud::get_message("Broken in play: back when the level loads again", kStoppedMessageSeconds);
+        }
+    }
+    world.snapshots_.clear();
+    world.level_load_ = -1;
     close_run("the editor opened");
     level_editor_playtest_state().editor_scene_ = scene_now();
     if ((level_editor_playtest_state().editor_scene_ != 0U) &&
@@ -946,6 +982,18 @@ void on_editor_start()
 }
 
 void on_editor_stop() { stop_simulation("the editor closed"); }
+
+void note_play_start()
+{
+    PlayWorld& world = play_world();
+    world.snapshots_.clear();
+    world.level_load_ = layout::level_loads();
+    if (objects::EntityHub* manager = objects::object_hub_slot().get()) {
+        SnapWalk walk = {&world.snapshots_};
+        manager->for_each(snap_one, &walk);
+    }
+    get_log("level editor: play - %u objects noted to put back", static_cast<unsigned>(world.snapshots_.size()));
+}
 
 void tick(bool dragging)
 {
@@ -1165,7 +1213,7 @@ void play_from_restart(uint32_t restart)
     level_editor_playtest_state().restart_frames_ = 0;
     get_log("level editor: play from %s - closing the editor",
             restart == kLevelStart ? "the level's start" : ("the restart " + nodes::caption(restart)).c_str());
-    perform::get_request(); // (closes into play as F5 does - back with F5 / Ctrl+P)
+    perform::get_request(); // (closes into play as the play key does - back with it or Esc)
 }
 
 void play_from_start() { play_from_restart(kLevelStart); }

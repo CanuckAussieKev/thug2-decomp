@@ -383,6 +383,7 @@ void autosave_offer(const ShapeMesh& model)
     ImGui::SameLine();
     if (ImGui::Button("Later")) {
         panel_state().offer_closed_ = true;
+        get_ask(Request::Kind::kLaterAutosave); // (moved aside: autosaving goes on - Ctrl+R still restores it)
     }
     ImGui::End();
 }

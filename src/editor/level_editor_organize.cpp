@@ -501,7 +501,8 @@ namespace {
 // (level_editor_organize_state()).
 struct LevelEditorOrganizeState {
     State state_{};
-    std::vector<uint32_t> hidden_gizmos_; // (the eye on a node: its gizmo hidden while editing - never saved)
+    std::vector<uint32_t> hidden_gizmos_; // (the eye on a node: its gizmo hidden while editing - kept for the next
+                                          // session in <scene>.view.txt, not in the layout: level_editor.cpp)
 };
 
 LevelEditorOrganizeState& level_editor_organize_state()
@@ -708,20 +709,9 @@ std::vector<uint32_t> clone_order()
     return order;
 }
 
-// A group's copies of scenery written as their clone records' places (`c:<n>`, the layout's records) and read back
-// as the copies made from them.
-void to_clone_indexes(State* state)
-{
-    const std::vector<uint32_t> order = clone_order();
-    for (GroupSet& group : state->groups) {
-        for (Member& member : group.members) {
-            const auto found = std::ranges::find(order, member.id);
-            if (member.kind == 's' && found != order.end()) {
-                member = {.kind = 'c', .id = static_cast<uint32_t>(found - order.begin())};
-            }
-        }
-    }
-}
+// A group's copies of scenery are written by their checksums, which their clone records keep from load to load
+// (EDSAFE B9); `c:<n>` - a clone record's place - is read from older layouts as the copy made from that record (a
+// reverted record once moved every later one: from_clone_indexes).
 
 void from_clone_indexes(State* state)
 {
@@ -750,8 +740,7 @@ void prepare_all()
     extension.keywords = {"group", "label", "edlock", "nopick", "snapshot"};
     extension.capture = []() {
         std::vector<std::string> lines;
-        State written = level_editor_organize_state().state_;
-        to_clone_indexes(&written);
+        const State& written = level_editor_organize_state().state_;
         std::istringstream in(write_records(written));
         for (std::string line; std::getline(in, line);) {
             lines.push_back(line);
@@ -848,6 +837,10 @@ void set_selectable(const nodes::Elem& node, bool selectable)
     set_flag(&next.unpickable, node.name, !selectable);
     get_change(next, selectable ? "Selectable" : "Not selectable");
 }
+
+std::vector<uint32_t> hidden_gizmos() { return level_editor_organize_state().hidden_gizmos_; }
+
+void set_hidden_gizmos(const std::vector<uint32_t>& names) { level_editor_organize_state().hidden_gizmos_ = names; }
 
 bool gizmo_hidden(uint32_t name) { return !level_editor_organize_state().hidden_gizmos_.empty() && get_has(level_editor_organize_state().hidden_gizmos_, name); }
 bool gizmo_pickable(uint32_t name) { return level_editor_organize_state().state_.unpickable.empty() || !get_has(level_editor_organize_state().state_.unpickable, name); }
@@ -1323,9 +1316,11 @@ bool write_snapshot_file(const std::string& name, std::string* message)
     }
     fs::disk().make_folder(layouts_folder().c_str());
     const std::string path = layouts_folder() + "\\" + snapshot_file_name(scene_now(), name);
-    const fs::Written written = fs::write_text(path, text);
-    if (!written.written || !written.closed) {
-        *message = "Couldn't write " + path;
+    // (whole or not at all; a snapshot saved again keeps the one it replaces as <file>.bak)
+    std::string why;
+    if (!fs::write_whole(path, text, {.keep_previous = true}, &why)) {
+        *message = why;
+        get_log("ERROR - level editor: layout snapshot %s not written - %s", name.c_str(), why.c_str());
         return false;
     }
     get_log("level editor: layout snapshot %s written - %s", name.c_str(), path.c_str());

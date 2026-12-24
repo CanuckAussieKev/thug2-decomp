@@ -508,7 +508,7 @@ std::vector<ActStep> builtins()
                  "Show trigger volumes and the Triggers window"),
         get_make("occlusion", "Occlusion Culling", "View", Kind::kPress, {get_l('O')},
                  "Cull hidden geometry as in play"),
-        get_make("hide", "Hide Selection", "View", Kind::kPress, {get_l('H')}, "Hide in the editor only; not saved"),
+        get_make("hide", "Hide Selection", "View", Kind::kPress, {get_l('H')}, "Hide while editing (never in play)"),
         get_make("isolate", "Isolate Selection", "View", Kind::kPress, {get_l('I'), get_k(SDL_SCANCODE_SLASH)},
                  "Hide everything else in the editor"),
         get_make("show_all", "Show All", "View", Kind::kPress, {get_l('H', kAlt)},

@@ -268,7 +268,9 @@ uint32_t world_scene_key(render::WorldScene* scene);
 
 // Copies of sectors (Ctrl+D, the browser): a full copy (WorldScene::duplicate_scene_sector 0x0049DF30, as the park editor makes its
 // pieces) of the source as it is now, in its scene, ready to move like any sector. Its checksum (0: not made).
-uint32_t get_duplicate(uint32_t source);
+// `name`: the checksum it is to have (a layout's copy made again with the id its record keeps - EDSAFE B9); 0, or a
+// checksum some sector already has: a new one.
+uint32_t get_duplicate(uint32_t source, uint32_t name = 0);
 // The copies made this level: the copy, its source, and where the source had been put when it was copied (a copy's
 // place relative to the source as loaded is its placement after that one - Compose).
 struct Replicate {

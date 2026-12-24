@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <span>
 #include "editor/level_editor.h"
+#include "editor/level_editor_rules.h"
 
 struct ImFont;
 
@@ -31,6 +32,7 @@ struct ImFont;
 //                          silent (level_editor_shell.cpp quiet_audio)
 //   pick_pieces=0          (kept by level_editor_scenery.h, the toolbar's Groups / Pieces) a click on scenery takes
 //                          the single piece, not its group
+//   undo_depth=200         the undo history's steps (16..2000; the oldest dropped past it - level_editor_rules.h)
 //   stay_above_ground=0    flying the camera stops above floors instead of going down through them (going up
 //                          through one from below still works: a way out); framing, teleports and orbits stay free
 //                          (level_editor.cpp get_fly_to)
@@ -63,11 +65,12 @@ struct Values {
     int rail_range_ = kDefaultRailRange;
     bool play_sound_ = false;
     bool stay_above_ground_ = false;
+    int undo_depth_ = rules::kDefaultUndoDepth;
 };
 
 // The limits (pure): every value brought within its range (fly speed 50..20000, accel 0..3000 ms, look 10..500%,
 // gizmo 25..400%, UI scale 0 or 75..400%, autosave 10..3600 s, snap move 1..1000, snap turn 1..90, accent
-// 0..kAccentCount-1, gizmos behind 0..2, rail range 500..30000).
+// 0..kAccentCount-1, gizmos behind 0..2, rail range 500..30000, undo depth 16..2000).
 Values get_clamped(Values v);
 constexpr int kAccentCount = 6;
 // An accent's colour (pure): r, g, b in 0..1; its name.

@@ -17,6 +17,10 @@
 #include <utility>
 #include <array>
 #include "editor/level_editor_fields.h"
+#include "editor/level_editor_organize.h"
+#include "editor/level_editor_rules.h"
+#include "engine/file/disk.h"
+#include "engine/file/disk_files.h"
 #include "editor/level_editor_level_props.h"
 #include "editor/level_editor_actions.h"
 #include "base/core/format.h"
@@ -191,6 +195,56 @@ int unsaved_steps()
 
 } // namespace internal
 namespace {
+
+// (EDSAFE) What was hidden while editing - pieces, objects, nodes' gizmos - kept for the next session of the same
+// level (<scene>.view.txt beside its layout - level_editor_rules.h), and put back as the editor starts: hidden state no
+// longer goes when the editor closes. Not the layout's: the level plays the same either way.
+std::string view_path(uint32_t scene)
+{
+    return game_folder_path("thug2-decomp-layouts") + "\\" + rules::view_file_name(scene);
+}
+
+void keep_view()
+{
+    const uint32_t scene = scenery::world_scene_key(scenery::main_scene());
+    if (scene == 0U) {
+        return;
+    }
+    rules::ViewState state;
+    state.sectors = view::hidden_sector_ids(); // (copies too: their checksums are kept from load to load - B9)
+    state.objects = view::hidden_object_ids();
+    state.gizmos = organize::hidden_gizmos();
+    const std::string path = view_path(scene);
+    if (rules::view_empty(state)) {
+        if (fs::disk().kind(path.c_str()) == fs::PathKind::kFile) {
+            fs::disk().remove(path.c_str());
+        }
+        return;
+    }
+    fs::disk().make_folder(game_folder_path("thug2-decomp-layouts").c_str());
+    std::string why;
+    if (!fs::write_whole(path, rules::view_text(state), {}, &why)) {
+        get_log("level editor: the hidden view not kept - %s", why.c_str());
+    }
+}
+
+void bring_back_view()
+{
+    const uint32_t scene = scenery::world_scene_key(scenery::main_scene());
+    std::string text;
+    if (scene == 0U || !fs::read_text(view_path(scene), &text)) {
+        return;
+    }
+    rules::ViewState state;
+    if (!rules::read_view(text, &state)) {
+        get_log("level editor: %s isn't a view file - not read", view_path(scene).c_str());
+        return;
+    }
+    const int hidden = view::conceal(state.sectors, state.objects);
+    organize::set_hidden_gizmos(state.gizmos);
+    get_log("level editor: the last session's hidden view back - %d hidden, %d gizmos", hidden,
+            static_cast<int>(state.gizmos.size()));
+}
 
 // The crash logger's hook (platform/run_log.h): what the editor was doing, and its unsaved changes autosaved.
 void on_crash()
@@ -483,12 +537,14 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
         undo_steps().load_ = layout::level_loads();
     }
     undo_steps().has_pending_ = false;
+    undo_steps().drawing_ = false; // (a drawing the last session left unfinished folds nothing of this one's)
     unsaved_changes().moves_ = 0;
     tool_options().help_ = false;
     stored_browser() = Browser{};
     // The UI (Dear ImGui) - else the HUD of screen elements.
     const bool ui = ui::kickoff();
     view::kickoff();
+    bring_back_view(); // (what was hidden last time, hidden again)
     overlays::kickoff();  // (the view menus: Lit to start with - level_editor_overlays.h)
     ux8::kickoff();       // (no pie, not walking, not following - level_editor_ux8.h)
     ux9::kickoff();       // (UX9: gap wizard, skateability, ground tool - level_editor_ux9.h)
@@ -694,6 +750,7 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     play_test::on_editor_stop(); // (a simulation stopped, the world put back - level_editor_playtest.h)
     end_drag();
     scenery::finalise(); // (the moved scenery's collision where it now is, before the skater is put down)
+    object_edit::keep_records(); // (the objects' edits as left: what a save outside the editor writes - EDSAFE B6)
     // (unsaved changes autosaved - unless an older autosave is still offered)
     if (unsaved_changes().unsaved_ && layout::get_snapshot()) {
         layout::write_autosave();
@@ -703,6 +760,7 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     hud::hide_panel();
     preview::conceal();
     split_view::halt(); // (the views' settings kept; before the camera's and the view mode's are dropped)
+    keep_view();      // (what is hidden kept for the next session - before it's shown again)
     view::halt();     // (everything hidden in the editor shown again)
     overlays::halt(); // (the view mode back to Lit)
     ux8::halt();
@@ -787,6 +845,7 @@ void input_logic()
     // left as Escape leaves it (Play closes the pause menu that brings back).
     if (perform::take_request()) {
         perform::get_keep(resume_now(), layout::level_loads());
+        play_test::note_play_start(); // (the world as the editor leaves it, put back on the way back - EDSAFE B6)
         editor_session().exit_requested_ = true;
         get_log("level editor: play from here");
     }
@@ -922,6 +981,7 @@ void tick_frame()
     update_hover(editor_frame);
     handle_clicks(editor_frame);
     finish_frame(editor_frame);
+    edit::note_drawing(chains::get_drawing() != chains::Blit::kNone); // (a drawn chain: one undo step - level_editor_modules.h)
 }
 
 void blit()

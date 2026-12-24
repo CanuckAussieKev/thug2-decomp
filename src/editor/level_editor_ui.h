@@ -61,6 +61,8 @@ bool route_event(const input::Event& event, bool editor_capture);
 // Whether the editor gets the mouse (not over a panel, ImGui not holding it) and the keys (ImGui not typing) now.
 bool mouse_to_editor();
 bool keys_to_editor();
+// Whether a text field of the UI is being typed in (in play too: the play key isn't the play key then).
+bool text_typing();
 
 // --- what the editor shows, a frame at a time --------------------------------------------------------------------
 
@@ -284,6 +286,7 @@ struct Request {
         kSave,
         kRestoreAutosave,
         kDiscardAutosave,
+        kLaterAutosave, // (the offer's Later: put off - layout::postpone_autosave)
         kToggleHelp,
         kToggleBrowser,
         kBrowserTab,   // value: 0 / 1

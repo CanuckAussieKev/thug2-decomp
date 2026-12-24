@@ -1088,6 +1088,24 @@ int get_show(const std::vector<uint32_t>& sectors, const std::vector<uint32_t>& 
 
 int hidden_count() { return static_cast<int>(hidden_sectors().hidden_sectors_.size() + hidden_sectors().concealed_records_.size()); }
 
+std::vector<uint32_t> hidden_sector_ids()
+{
+    std::vector<uint32_t> ids;
+    for (const HiddenSectorRec& rec : hidden_sectors().hidden_sectors_) {
+        ids.push_back(rec.checksum);
+    }
+    return ids;
+}
+
+std::vector<uint32_t> hidden_object_ids()
+{
+    std::vector<uint32_t> ids;
+    for (const HiddenObjectRec& rec : hidden_sectors().concealed_records_) {
+        ids.push_back(rec.id);
+    }
+    return ids;
+}
+
 std::vector<uint32_t> hidden_ids()
 {
     std::vector<uint32_t> ids;

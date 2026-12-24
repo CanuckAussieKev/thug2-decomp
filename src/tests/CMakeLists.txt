@@ -237,6 +237,14 @@ if(TARGET thug2_fs_win32)
     target_link_libraries(thug2_boot_files_check PRIVATE thug2_fs_win32)
 endif()
 
+# NOT ORIGINAL - thug2_whole_write_check.exe: fs::write_whole (engine/file/disk_files.h - the level editor's layouts,
+# snapshots, prefabs and bookmarks) against the Win32 disk with each of its steps made to fail in turn: the file is
+# always whole, the old one or the new one, and one previous generation is kept (src/tests/whole_write_check.cpp).
+if(TARGET thug2_fs_win32)
+    add_executable(thug2_whole_write_check whole_write_check.cpp)
+    target_link_libraries(thug2_whole_write_check PRIVATE thug2_fs_win32)
+endif()
+
 # NOT ORIGINAL - thug2_language_copy_check.exe: a data file's copy in the game's language (<name>.fr / .de beside it -
 # engine/file/language_copy.h) read in its place in French / German through the game's own file sources, never in
 # English, in a language without one or with the copies off (src/tests/language_copy_check.cpp).
