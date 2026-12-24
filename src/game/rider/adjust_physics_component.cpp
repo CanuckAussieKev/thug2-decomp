@@ -16,6 +16,7 @@
 #include "game/rider/walk_hang.h"
 #include "engine/sys/game_clock.h"
 #include "game/rider/career_physics.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/physics_observer.h"
 #include "engine/objects/control_pad.h"
@@ -81,6 +82,7 @@ void RiderPhysicsTweaks::tick_frame()
         check_inside_moving_object();
     }
     keep_above_ground();
+    skater::collision_events::checkpoint(core_ptr_, "adjusted"); // (not original: round TWIN9)
     entity()->old_pos() = entity()->at_point();
     // NOT ORIGINAL (round T3CHEATS2): the skater drawn at its game's size cheats' scale (career_physics.h - THPS3.exe
     // 0x004A7930, each frame)
