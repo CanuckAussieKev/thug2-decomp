@@ -17,8 +17,10 @@
 // file's name: a changed start-up corrects the list by itself, and with no list (the first start) all is as without.
 //
 // Only the game's data is kept this way (a folder called data, thug2-decomp-data or thug2-decomp-ts on the path): never
-// the settings, saves and logs, which are written by other means too. Over at the first menu (end): the memory is given
-// back and every call goes straight to the disk.
+// the settings, saves and logs, which are written by other means too. Over at the first menu (end) - in a start
+// straight into a level (-level / -edit) once that level is up (game/front_end/start_level.cpp, round EDMAKE4) -: the
+// memory is given back and every call goes straight to the disk. (It knows only the game's own writes: a file another program changes
+// while it is on is read as it was at the start.)
 namespace fs::boot_files {
 
 // `under` (the operating system's files) with the read-ahead in front of it: what app/ installs. The questions in

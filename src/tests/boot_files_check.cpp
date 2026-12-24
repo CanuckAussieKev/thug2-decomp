@@ -188,6 +188,21 @@ int main()
     same(fs::boot_files::begin(plain, folder, list_file), "begun again");
     over();
 
+    // (round EDMAKE4) A file another program writes while a start reads ahead (the level editor's New Level / Import:
+    // make_menu_level rewriting the overlay's level list): the read-ahead knows only the game's own writes - once it
+    // is over, the disk's bytes, through the same disk.
+    {
+        fs::Disk& ahead = start();
+        same(ahead, "a start reading ahead"); // (its answers there: a.txt's bytes kept)
+        write_plain(root / "Data" / "a.txt", "written by another program during the run");
+        fs::boot_files::end(false);
+        static_cast<void>(fs::wait_for_background_work(10000));
+        expect(by_handle(ahead, folder + "Data\\a.txt", 0) == by_handle(plain, folder + "Data\\a.txt", 0) &&
+                   by_handle(plain, folder + "Data\\a.txt", 0).find("another program") != std::string::npos,
+               "after the end: a file another program wrote is read as it is on the disk");
+        same(ahead, "after the end: every answer the disk's");
+    }
+
     std::filesystem::remove_all(root.parent_path().parent_path());
     std::printf("%d checks, %d failed\n", g_checked, g_failed);
     return g_failed == 0 ? 0 : 1;

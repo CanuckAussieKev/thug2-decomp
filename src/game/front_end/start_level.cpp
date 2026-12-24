@@ -16,6 +16,7 @@
 
 #include "base/core/checksums.h"
 #include "engine/memory/memory_report.h"
+#include "engine/file/boot_files.h"
 #include "engine/file/data_overlay.h"
 #include "engine/file/file_load.h"
 #include "game/front_end/front_end.h"
@@ -563,6 +564,16 @@ class StartLevelExtension final : public ext::Extension {
 public:
     void menu_frame(modules::FrontEnd* front_end, bool game_owned) override
     {
+        // NOT ORIGINAL - (round EDMAKE4) a level up that isn't the front end's (a career / free skate / net game
+        // level), whoever owns the game: the start-up is over, however it got there - the first menu, or none (-level /
+        // -edit / the editor's launcher, -host / -connect / -host-lan / -join-lan, a twin run). The start-up's
+        // read-ahead ends (engine/file/boot_files.h; once - after the first menu's end, nothing). Left on, a start that
+        // never showed the first menu read the start-up's copy of every data file for the whole run: a file another
+        // program wrote meanwhile - the level editor's New Level / Import rebuilding the overlay's level list - was
+        // read as it had been at the start.
+        if (render::current_level() != 0) {
+            fs::boot_files::end(false);
+        }
         if (!game_owned) {
             tick_frame(front_end);
         }
