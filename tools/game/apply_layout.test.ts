@@ -740,6 +740,18 @@ test("bake: triggers - node, trigger box, script in the scripts .qb; level prope
     assert.deepEqual(twice.levels, out.levels, "the same values: the same bytes");
 });
 
+test("layout_file: (EDSETS2) layer and parent records are the editor's own: read, not reported as unsupported", () => {
+    const l = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            "layer Props hl s:035DBFA2,n:953A6208",
+            "parent s:035C6739 n:0C3333B2",
+        ].join("\n"),
+    );
+    assert.deepEqual(l.unknown, []);
+});
+
 // --- (UX5) note pins: read, never baked ---------------------------------------------------------------------------------
 
 test("layout_file: (UX5) note records read as the game writes them; malformed refused; the bake says nothing of them", () => {

@@ -387,8 +387,15 @@ bool export_copy(uint32_t key, std::string* path, std::string* message)
     share.base_load = load_name != nullptr ? std::string(load_name) : mr::key_text(load);
     share.base_scene = copy.scene;
     share.name = copy.name;
-    const std::vector<std::string> layout_lines = lines_of(text);
-    share.parts.push_back({.kind = "layout", .name = "", .lines = layout_lines});
+    // (EDSETS2: the layers and parents as parts of their own - make_rules split_layout)
+    const mr::LayoutParts layout_parts = mr::split_layout(lines_of(text));
+    share.parts.push_back({.kind = "layout", .name = "", .lines = layout_parts.layout});
+    if (!layout_parts.layers.empty()) {
+        share.parts.push_back({.kind = "layers", .name = "", .lines = layout_parts.layers});
+    }
+    if (!layout_parts.parents.empty()) {
+        share.parts.push_back({.kind = "parents", .name = "", .lines = layout_parts.parents});
+    }
     for (const std::string& name : sidecars_of(key)) {
         std::string bytes;
         if (!fs::read_text(layout::layouts_folder() + "\\" + name, &bytes)) {
@@ -405,7 +412,7 @@ bool export_copy(uint32_t key, std::string* path, std::string* message)
     for (const PrefabFile& prefab : prefabs_of(copy.scene)) {
         share.parts.push_back({.kind = "prefab", .name = prefab.id, .lines = lines_of(prefab.text)});
     }
-    for (const std::string& id : packs_in(layout_lines)) {
+    for (const std::string& id : packs_in(layout_parts.layout)) {
         props::Manifest manifest;
         if (props::find_manifest(id, &manifest)) {
             share.parts.push_back({.kind = "pack", .name = id + " " + manifest.source_level + " " + manifest.source_piece, .lines = {}});
@@ -452,16 +459,22 @@ bool import_file(const std::string& path, uint32_t* made, uint32_t* load, std::s
         return false;
     }
     const mr::SharePart* layout_part = nullptr;
+    mr::LayoutParts layout_parts;
     for (const mr::SharePart& part : share.parts) {
         if (part.kind == "layout" && layout_part == nullptr) {
             layout_part = &part;
+            layout_parts.layout = part.lines;
+        } else if (part.kind == "layers") {
+            layout_parts.layers.insert(layout_parts.layers.end(), part.lines.begin(), part.lines.end());
+        } else if (part.kind == "parents") {
+            layout_parts.parents.insert(layout_parts.parents.end(), part.lines.begin(), part.lines.end());
         }
     }
     const std::string name = mr::free_name(mr::tidy_name(share.name.empty() ? std::string("Shared") : share.name),
                                            copy_names(share.base_scene, 0U));
     std::string layout_text;
     layout::FileLoad check;
-    if (layout_part == nullptr || !renamed_text(text_of(layout_part->lines), name, &layout_text, &why) ||
+    if (layout_part == nullptr || !renamed_text(text_of(mr::join_layout(layout_parts)), name, &layout_text, &why) ||
         !layout::get_take_in(layout_text, &check, &line) || check.scene != share.base_scene) {
         *message = "Not imported: " + (why.empty() ? std::string("its layout isn't this level's") : why);
         get_log("ERROR - level editor: import %s - %s", path.c_str(), message->c_str());
@@ -478,8 +491,8 @@ bool import_file(const std::string& path, uint32_t* made, uint32_t* load, std::s
     int unknown = 0;
     std::vector<std::string> missing_packs;
     for (const mr::SharePart& part : share.parts) {
-        if (part.kind == "layout") {
-            continue;
+        if (part.kind == "layout" || part.kind == "layers" || part.kind == "parents") {
+            continue; // (in the layout's text: put back above)
         }
         if (part.kind == "file" || part.kind == "file64") {
             // (a file's rest must stay a file of the copy: no folder, not one of the layout's own)

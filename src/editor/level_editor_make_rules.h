@@ -58,7 +58,7 @@ std::string free_name(const std::string& name, const std::vector<std::string>& t
 //   end                                      the part's end
 // '#' lines and blank lines between parts are skipped. Kinds this build writes: `layout` (the layout's text), `file
 // <rest>` (a file of the copy, "<key>.<rest>" - cameras, trails, view, snapshots, the card's picture as base64),
-// `prefab <id>` (a prefab made in that level), `pack <id> <level> <piece>` (a prop pack it uses: the receiver's content
+// `prefab <id>` (a prefab made in that level), `layers` / `parents` (its layers and parents - split_layout), `pack <id> <level> <piece>` (a prop pack it uses: the receiver's content
 // tools cut it from its own game - never shipped). A kind this build doesn't know is kept as read and reported
 // (a newer editor's): nothing of the format changes for it.
 constexpr const char* kShareHeader = "thug2-decomp shared level";
@@ -85,6 +85,17 @@ std::string share_file_name(const std::string& name);
 // Bytes as base64 (RFC 4648, no line breaks) and back (false: not base64).
 std::string to_base64(std::span<const uint8_t> bytes);
 bool from_base64(const std::string& text, std::vector<uint8_t>* bytes);
+// (EDSETS2) Layers and parenting travel as parts of their own - `layers` (the layout's `layer` lines) and `parents`
+// (its `parent` lines) - not inside the layout part: the layout's lines split into the three (the other lines in their
+// order), and put back together on import (the layout's lines, then the layers', then the parents' - as a save writes
+// them). A layers / parents part's line that isn't one of its kind is left out.
+struct LayoutParts {
+    std::vector<std::string> layout;
+    std::vector<std::string> layers;
+    std::vector<std::string> parents;
+};
+LayoutParts split_layout(const std::vector<std::string>& lines);
+std::vector<std::string> join_layout(const LayoutParts& parts);
 // A pack's id as the content tools name it ("pp_<level>_<piece>", level_editor_props.h) from its level and piece.
 std::string pack_id(const std::string& level, const std::string& piece);
 

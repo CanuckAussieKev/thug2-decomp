@@ -137,6 +137,20 @@ void check_share()
     expect(!mr::from_base64("TWF", &none) && !mr::from_base64("TW=u", &none) && !mr::from_base64("T*Fu", &none),
            "not base64: refused");
     expect(mr::pack_id("LA", "Fire_Tender") == "pp_la_fire_tender", "a pack's id from its level and piece");
+    // (EDSETS2) layers and parents as parts of their own
+    const std::vector<std::string> layout = {"thug2-decomp layout 2", "scene 34E098EC", "layer Props h s:035DBFA2",
+                                             "group G s:035DBFA2", "parent s:035C6739 n:0C3333B2", ""};
+    const mr::LayoutParts split = mr::split_layout(layout);
+    expect(split.layers == std::vector<std::string>{"layer Props h s:035DBFA2"} &&
+               split.parents == std::vector<std::string>{"parent s:035C6739 n:0C3333B2"} && split.layout.size() == 4,
+           "a layout's layer and parent lines split into their own parts");
+    const std::vector<std::string> joined = mr::join_layout(split);
+    expect(mr::split_layout(joined).layers == split.layers && mr::split_layout(joined).parents == split.parents &&
+               joined.size() == layout.size() && joined.back().empty(),
+           "the parts put back together: every line, the blank end last");
+    mr::LayoutParts stray = split;
+    stray.layers.emplace_back("group X s:035DBFA2");
+    expect(mr::join_layout(stray).size() == layout.size(), "a line of another kind in the layers part is left out");
 }
 
 void check_arrays()

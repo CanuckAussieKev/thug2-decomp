@@ -1042,6 +1042,11 @@ export function readLayout(text: string): Layout {
                 layout.notes.push(note);
                 break;
             }
+            case "layer":
+            case "parent":
+                // (EDSETS2: organize's layers and parents - level_editor_organize.h) editor only: nothing is baked of
+                // them and nothing is said
+                break;
             case "camera": {
                 // (map3: cameras::read_record) camera <name> pos=x,y,z [angles=x,y,z] [dist=d]
                 const name = words[1] ?? "";

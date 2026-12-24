@@ -351,6 +351,49 @@ bool from_base64(const std::string& text, std::vector<uint8_t>* bytes)
 
 std::string pack_id(const std::string& level, const std::string& piece) { return lowered("pp_" + level + "_" + piece); }
 
+namespace {
+
+bool record_of(const std::string& line, const char* keyword)
+{
+    const std::string word = std::string(keyword) + " ";
+    return line.compare(0, word.size(), word) == 0;
+}
+
+} // namespace
+
+LayoutParts split_layout(const std::vector<std::string>& lines)
+{
+    LayoutParts parts;
+    for (const std::string& line : lines) {
+        (record_of(line, "layer") ? parts.layers : record_of(line, "parent") ? parts.parents : parts.layout).push_back(line);
+    }
+    return parts;
+}
+
+std::vector<std::string> join_layout(const LayoutParts& parts)
+{
+    std::vector<std::string> lines = parts.layout;
+    // (a layout ending in its blank last line keeps it last)
+    const bool blank_end = !lines.empty() && lines.back().empty();
+    if (blank_end) {
+        lines.pop_back();
+    }
+    for (const std::string& line : parts.layers) {
+        if (record_of(line, "layer")) {
+            lines.push_back(line);
+        }
+    }
+    for (const std::string& line : parts.parents) {
+        if (record_of(line, "parent")) {
+            lines.push_back(line);
+        }
+    }
+    if (blank_end) {
+        lines.emplace_back();
+    }
+    return lines;
+}
+
 // --- array and radial duplicates ----------------------------------------------------------------------------------
 
 std::vector<CopyPlace> array_places(V3 pos, V3 offset, int count)
