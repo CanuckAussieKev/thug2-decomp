@@ -722,6 +722,13 @@ enum class EngineDifference : uint8_t {
     // 0x004800D3) multiplies by 1/60F, 0.001F, 0.01F: 13 frames come out a bit above thirteen 1/60 s steps of the
     // animation's clock, and the wait ends a frame later than THUG1's. gfx::set_anim_times_divide.
     kWaitAnimTimeDivides,
+    // (round TWIN13) Following a vert wall through the air, the face the feeler finds is the wall only when its normal
+    // turns towards the wall's: the square root of the dot of the two (x, z) taken as it is - a face turned away gives
+    // no root (NaN), not above the tolerance, and the wall is lost; the dot and the root stored as floats (THUG.exe
+    // 0x0056BAD0: 0x0056C2DC-0x0056C316, the root 0x005F8400 with no fabs) - THUG2 (0x0050D288-0x0050D2B1) takes the
+    // root of the dot's absolute value: a face turned away from the wall (the far side of a thin wall, a back face)
+    // is the new wall, the skater put on it and pushed off along its normal.
+    kVertWallTurnedFaceLost,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

@@ -976,6 +976,10 @@ public:
     // (round TWIN9: the twin's K line) OverrideLimits' limits and the speed override's factor.
     [[nodiscard]] const SpeedLimits& speed_limits() const { return limits_; }
     [[nodiscard]] float speed_override() const { return speed_override_; }
+    // (round TWIN13: the twin's K line) the vert air's record: takeoff, wall normal, the feeler's step.
+    [[nodiscard]] const maths::Vec4& vert_takeoff() const { return vert_.takeoff; }
+    [[nodiscard]] const maths::Vec4& vert_wall_normal() const { return vert_.wall_normal; }
+    [[nodiscard]] float vert_step() const { return vert_.step; }
     void set_last_spin_backside(uint8_t value) { last_spin_backside_ = value; }
     void set_rail_adjust(int value) { rail_adjust_ = value; }
     [[nodiscard]] const maths::Mat4& drop_matrix() const { return drop_.matrix; }
