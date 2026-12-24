@@ -1063,9 +1063,17 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
 // body's own triangles don't stop it, a hollow's and a flat surface's do.
 vec3 seen(Surface s, LightPoint lp)
 {
-    vec3 dir = lp.dir;
-    float reach = lp.reach;
-    vec3 from = brdf_ray_toward(s.at + s.ng * ray_offset(s.at), s.ng, s.lift, dir, reach);
+    // (round FLICK1) The ray ends at the light's point - `reach` along lp.dir from the surface's point, where the sample
+    // is measured from - wherever it starts: off the surface by the rays' offset, and on the smooth surface where that
+    // applies. Before, the offset start kept the point's direction and length: the ray ran parallel to the true one and
+    // ended the offset beyond the light's own plane wherever that plane was nearer than about 1000 offsets (20 units)
+    // - through the lamp's own triangle, the lamp hiding itself. A wall 5 units from a fitting had 1 - 37 % of its
+    // light, from the few points near the fitting's edge whose ray missed it (the check's near case).
+    vec3 start = s.at + s.ng * ray_offset(s.at);
+    vec3 to = s.at + lp.dir * lp.reach - start;
+    float reach = length(to);
+    vec3 dir = reach > 0.0 ? to / reach : lp.dir;
+    vec3 from = brdf_ray_toward(start, s.ng, s.lift, dir, reach);
     return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, from, s.ng, dir, reach);
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
