@@ -17,8 +17,10 @@
 
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
+#include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"
+#include "engine/gfx/rt_path.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
 #include "gpu_vulkan/glsl_compiler.h"
@@ -26,6 +28,7 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_cel_draw.h"
+#include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_objects.h"
 #include "gpu_vulkan/vulkan_restir_di.h"
@@ -33,6 +36,7 @@
 #include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_rt_sky_pass.h"
 #include "gpu_vulkan/vulkan_surface_light.h"
+#include "gpu_vulkan/vulkan_upscale.h"
 #include "platform/run_log.h"
 
 namespace render::vulkan {
@@ -48,6 +52,11 @@ constexpr uint64_t kReportFirstPass = 0x52340006U;
 constexpr uint64_t kReportAlphaPipeline = 0x52340007U;
 
 constexpr unsigned kMaxRays = 16;
+// (round RR4) the disc's samples a pixel a frame where Ray Reconstruction denoises the view: its pattern is new every
+// frame and Ray Reconstruction averages it, so one covers the disc
+constexpr uint32_t kSunSamplesDenoised = 1;
+// ... and the frames a pixel's pattern runs before it repeats (its index beside the mask's 8 bits: 24 bits)
+constexpr uint64_t kSunPatternFrames = 0xFFFFFEU;
 constexpr double kDegreesToRadians = 3.14159265358979323846 / 180.0;
 constexpr std::size_t kMatrixSide = 4;
 constexpr std::size_t kMatrixFloats = kMatrixSide * kMatrixSide;
@@ -81,8 +90,10 @@ layout(push_constant) uniform Pass {
     mat4 to_world;  // (pixel x, pixel y, depth, 1) -> world, homogeneous
     ivec4 rect;     // the viewport: x, y, width, height
     vec4 to_light;  // xyz: toward the light (normalised); w: the direct light's share on a pixel without a light store
-    vec4 shape;     // x: tan of the light's angular radius; y: rays; z, w: (SURFACE_INPUTS) the primary surfaces' address
-    vec4 camera;    // xyz: the camera's position; w: the instance mask's bits
+    vec4 shape;     // x: tan of the light's angular radius (0: its centre alone); y: samples a pixel; z, w:
+                    // (SURFACE_INPUTS) the primary surfaces' address
+    vec4 camera;    // xyz: the camera's position; w: the instance mask's bits (the low 8), above them the frame's
+                    // index for the pixel's pattern (0: the same every frame)
 } pc;
 layout(location = 0) out vec4 o_factor;
 #ifdef SURFACE_INPUTS
@@ -146,8 +157,6 @@ vec3 surface_step(ivec2 p, float d, vec3 here, ivec2 step)
     return here - world_at(behind, d_behind);
 }
 
-const float OFFSET_SCALE = 1.0; // the ray's start pushed off the surface by this much, growing with distance
-
 const uint OBJECTS_MASK = 0x02u; // (kMaskObjects: the skater, peds, vehicles)
 const float RAY_LENGTH = 1.0e6;  // (world units: further than any level's far plane)
 
@@ -170,6 +179,40 @@ float blocked_by(uint mask, vec3 origin, vec3 face, vec3 direction)
     }
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : 1.0;
 #endif
+}
+
+// (round RR4) The sun's visibility at a point the eye sees - the one estimate of it. Its directions are spread over the
+// light's disc by the light list's cone sampler (rt_path.h path_cone_direction, uniform over the disc: the one the lamps'
+// and the paths' disc samples use), stratified in radius and turned by the golden angle; each is ONE light ray against
+// everything that casts there (blocked_by: the world, the objects, the cut-outs by their texels, the seen-through by
+// their share). The pixel's pattern is its own (interleaved gradient noise, Jimenez 2014) and - pc.camera.w's upper
+// bits, the frame's index - new every frame where what follows integrates over time (Ray Reconstruction, a temporal
+// upscaler: the noise is theirs to average, so one sample a frame converges on the whole disc), the same every frame
+// where nothing does (index 0: a still dither of pc.shape.y samples). Before, a spiral fixed on the screen, never moved
+// in time - under Ray Reconstruction a pattern it could not average, hidden by four samples -, and every sample two
+// rays (the world's casters, the objects') with two walks of the seen-through surfaces each.
+float sun_seen(uint casters, vec3 origin, vec3 face, vec3 light, ivec2 p)
+{
+    if (pc.shape.x <= 0.0) {
+        return 1.0 - blocked_by(casters, origin, face, light); // (a point light: its centre)
+    }
+    uint samples = max(uint(pc.shape.y), 1u);
+    uint frame = floatBitsToUint(pc.camera.w) >> 8;
+    float cos_most = inversesqrt(1.0 + pc.shape.x * pc.shape.x);
+    vec2 moved = vec2(p) + 5.588238 * float(frame & 63u);
+    float turn = fract(52.9829189 * fract(dot(moved, vec2(0.06711056, 0.00583715))));
+    float lift = 0.5;
+    if (frame != 0u) {
+        uint rng = path_sequence_start(uint(p.x), uint(p.y), frame, 0x53554E31u);
+        lift = path_next(rng);
+    }
+    float sum = 0.0;
+    for (uint i = 0u; i < samples; ++i) {
+        vec3 toward = path_to_world(light, path_cone_direction(cos_most, (float(i) + lift) / float(samples),
+                                                               fract(turn + float(i) * 0.381966011)));
+        sum += 1.0 - blocked_by(casters, origin, face, toward);
+    }
+    return sum / float(samples);
 }
 
 #ifndef SURFACE_INPUTS
@@ -223,13 +266,6 @@ void main()
     vec3 to_camera = pc.camera.xyz - here;
     float distance = length(to_camera);
     uint mask = floatBitsToUint(pc.camera.w) & 0xFFu;
-    // (added for the skater's shadow) The world's casters and the objects' are traced apart: the objects' shadows
-    // (the skater's, the peds') are kept whole - not left out under roofs or where the bake disagrees, which are about
-    // the level's own shadows (the open ground has no baked shadow, so its agreement dropped the skater's too); and an
-    // object casts onto the world, not onto itself or another object (its low-poly body traced against itself drew
-    // blotches over the skater) - the objects receive the world's shadows only.
-    uint world_mask = mask & ~OBJECTS_MASK;
-    uint objects_mask = mask & OBJECTS_MASK;
 #ifdef SURFACE_INPUTS
     // (round RR4) a view lit per surface: the pixel's surface is the one the view's primary pass found (the camera ray's
     // drawn triangle at the depth's point, the depth's own surface where none is traced) - its face, and whether it is
@@ -245,7 +281,11 @@ void main()
     vec4 face = found.rows[row + 2u];
     vec3 normal = face.xyz;
     bool object_pixel = (floatBitsToUint(face.w) & 1u) != 0u;
+    vec3 point = found.rows[row].xyz;
+    bool point_traced = found.rows[row + 3u].w == 1.0; // (kSharedPrimaryTraced: on a triangle of the rays' scene)
 #else
+    vec3 point = here;
+    bool point_traced = false;
     // (round SHEETS - vulkan_rt_scene.h camera_face) the surface's own face: the triangle the camera ray meets at the
     // depth's point; the neighbouring depths' only where no traced triangle lies there (ReSTIR DI's primary's rule) - and
     // in the variant without the geometry table (the checks' own scenes)
@@ -267,53 +307,34 @@ void main()
     bool object_linear;
     bool object_pixel = on_object(here, to_camera, distance, normal, object_lit, object_all, object_key, object_linear);
 #endif
-    if (object_pixel) {
-        objects_mask = 0u;
-    }
+    // (added for the skater's shadow) An object casts onto the world, not onto itself or another object (its low-poly
+    // body traced against itself drew blotches over the skater): an object's pixel receives the world's shadows only.
+    uint casters = object_pixel ? mask & ~OBJECTS_MASK : mask;
     vec3 light = pc.to_light.xyz;
-    float occlusion = 1.0; // (facing away from the light: in its own shadow)
-    float cast_by_objects = 0.0;
+    float seen = 0.0; // (facing away from the light: in its own shadow)
     // (added for the skater's look) An object's pixel is never put in its own shadow by facing away from the light:
     // the depth's normal is its triangle's, flat, so the test shaded the skater's smooth body triangle by triangle
     // (dark facets over the shirt and arms); the game's own lighting already darkens its side away from the lights.
-    // It takes the world's shadows only, its ray started off the surface toward the light.
     if (object_pixel || dot(normal, light) > 0.0) {
-        // pushed off the surface by more as the depth's precision falls with distance
-        float offset = OFFSET_SCALE * (1.0 + distance * 0.0005 + distance * distance * 6e-8);
-        // (round REMASTER3) ... back along the camera's own ray until it stands that clear of the surface (at most four
-        // times as far along the ray): that segment is free and the depth's error lies along
-        // it (vulkan_light_list.cpp local_light_origin's rule). Before, along the normal: a face within the offset of a
-        // ceiling made of one sheet started its ray above the ceiling - in the sun, at an interior's exposure a white line.
-        float facing = dot(normal, to_camera) / max(distance, 1e-6);
-        vec3 origin = here + (facing > 0.0 ? to_camera / (max(distance, 1e-6) * max(facing, 0.25)) : normal) * offset;
-        uint rays = uint(pc.shape.y);
-        if (rays <= 1u || pc.shape.x <= 0.0) {
-            occlusion = blocked_by(world_mask, origin, normal, light);
-            cast_by_objects = blocked_by(objects_mask, origin, normal, light);
-        } else {
-            vec3 across = normalize(abs(light.y) < 0.99 ? cross(light, vec3(0.0, 1.0, 0.0))
-                                                         : cross(light, vec3(1.0, 0.0, 0.0)));
-            vec3 up = cross(light, across);
-            // (interleaved gradient noise turns each pixel's spiral of directions over the light's disc)
-            float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-            float sum = 0.0;
-            float objects_sum = 0.0;
-            for (uint i = 0u; i < rays; ++i) {
-                float radius = sqrt((float(i) + 0.5) / float(rays)) * pc.shape.x;
-                float angle = float(i) * 2.39996323 + turn;
-                vec3 toward = normalize(light + (across * cos(angle) + up * sin(angle)) * radius);
-                sum += blocked_by(world_mask, origin, normal, toward);
-                objects_sum += blocked_by(objects_mask, origin, normal, toward);
-            }
-            occlusion = sum / float(rays);
-            cast_by_objects = objects_sum / float(rays);
-        }
+        // (round RR4) the ray's start: the rule every light ray from a seen point takes (vulkan_light_list.h
+        // local_light_origin - back along the eye's ray, which is known free, until it stands clear of the surface), clear
+        // by the point's own error. In a view lit per surface the point is the primary surfaces': on a traced triangle it
+        // is exact in the rays' scene - the lamps' rays' offset (local_light_offset). The depth's point (a surface drawn
+        // without a traced copy; a view not lit per surface) carries the depth's precision, falling with distance, and
+        // the drawn surface's distance from the traced one: a unit and more, as before. Before, every pixel took the
+        // depth's point and its offset: a caster within a unit of the surface cast nothing, and a contact shadow began a
+        // unit from the contact.
+        vec3 to_eye = to_camera / max(distance, 1e-6);
+        float clear = point_traced ? local_light_offset(point) : 1.0 + distance * 0.0005 + distance * distance * 6e-8;
+        float facing = dot(normal, to_eye);
+        vec3 origin = point + (facing > 0.0 ? to_eye / max(facing, 0.25) : normal) * clear;
+        seen = sun_seen(casters, origin, normal, light, p);
     }
     // (lighting round A - one shadow model, docs/design/vulkan.md "Each light counted once") The sun's visibility at
-    // the pixel - its world casters', the objects' and the clouds' share - takes the place of what its light was made
+    // the pixel - its casters' and the clouds' share - takes the place of what its light was made
     // with. A relit world pixel's light's parts are known (the light store): its colour was written with the vertex's
     // own visibility (`seen`), which the pixel's own replaces - the lamps, the sky and the bounce untouched.
-    float visible = (1.0 - occlusion) * (1.0 - cast_by_objects) * clouds_through(here);
+    float visible = seen * clouds_through(here);
 #ifdef SURFACE_INPUTS
     // (round V - vulkan_surface_light.h) the pixel's surface lit with its visibility itself: the visibility, the direct
     // light's share (for a colour lit already), the indirect light's visibility left for the occlusion, made here
@@ -578,6 +599,9 @@ VkPipeline pass_pipeline(Backend& state, VkFormat format, VkSampleCountFlagBits 
                   "#extension GL_EXT_scalar_block_layout : require\n";
     }
     source += rt::kDisplayTransferGlsl; // (round F)
+    source += rt::brdf::brdf_glsl();     // (round RR4: the disc's sampler - rt_path.h path_cone_direction, after the
+    source += rt::path::kPathGlsl;       // BRDF's names it is written with)
+    source += local_light_offset_glsl(); // (... and the light rays' start: local_light_origin)
     source += kFragmentBody;
     const VkShaderModule fragment = make_module(device, RtShaderStage::kFragment, source, error);
     if (fragment == VK_NULL_HANDLE) {
@@ -1011,16 +1035,24 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
     // (round S - one sun and one moon: the cone is the light's own disc - rt_shadow_softness retired; rt_shadow_rays
     // only says how finely it is sampled, one ray its centre)
     const bool soft = own.settings.rays > 1;
+    // (round RR4 - the shader's sun_seen) who averages the disc's samples: Ray Reconstruction where it denoises the view -
+    // one sample a pixel, new every frame; else a temporal upscaler (the view it takes: ViewDrawn::scaled) - the
+    // setting's samples, new every frame; else nobody (no upscaler, a split view, a picture) - the setting's samples,
+    // the same every frame
+    const bool integrated = soft && view.scaled;
+    const uint32_t samples = !soft ? 1U : (ray_reconstruction_active() ? kSunSamplesDenoised : own.settings.rays);
+    const uint32_t pattern = integrated ? 1U + static_cast<uint32_t>(state.frames.serial() % kSunPatternFrames) : 0U;
     const float softness = day.on ? day.light_radius : rt::kSunRadiusDegrees;
     constants.shape = {
-        static_cast<float>(std::tan(static_cast<double>(softness) * kDegreesToRadians)),
-        static_cast<float>(soft ? own.settings.rays : 1U),
+        soft ? static_cast<float>(std::tan(static_cast<double>(softness) * kDegreesToRadians)) : 0.0F,
+        static_cast<float>(samples),
         // (round RR4) the primary surfaces' device address, its two words' bits (0 in a view without them)
         std::bit_cast<float>(static_cast<uint32_t>(primary.address & 0xFFFFFFFFULL)),
         std::bit_cast<float>(static_cast<uint32_t>(primary.address >> 32U))};
     // (round PG) and what is drawn apart - the clutter, the particles, the billboards (kMaskDrawnApart)
     const uint32_t mask =
-        kMaskWorld | (own.settings.objects ? kMaskObjects : 0U) | (alpha ? kMaskAlphaTested : 0U) | kMaskDrawnApart;
+        kMaskWorld | (own.settings.objects ? kMaskObjects : 0U) | (alpha ? kMaskAlphaTested : 0U) | kMaskDrawnApart |
+        (pattern << 8U);
     constants.camera = {core::at(view.camera.position, 0), core::at(view.camera.position, 1),
                         core::at(view.camera.position, 2),
                         std::bit_cast<float>(mask)};
@@ -1151,9 +1183,9 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
         if (colour->samples != VK_SAMPLE_COUNT_1_BIT) {
             traced = state.context.enabled_features().sampleRateShading == VK_TRUE ? "per sample" : "per pixel";
         }
-        get_log("vulkan: rt_shadows: the first shadow pass (%ux%u, %s, the light's disc %.3f deg x %u rays%s%s)",
-                width, height, traced, static_cast<double>(softness),
-                soft ? own.settings.rays : 1U, own.settings.objects ? ", objects cast" : "",
+        get_log("vulkan: rt_shadows: the first shadow pass (%ux%u, %s, the light's disc %.3f deg x %u samples%s%s%s)",
+                width, height, traced, static_cast<double>(softness), samples,
+                pattern != 0U ? " new every frame" : "", own.settings.objects ? ", objects cast" : "",
                 alpha ? ", alpha-tested casters by their alpha" : "");
     }
     return true;
