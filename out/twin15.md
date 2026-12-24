@@ -1,6 +1,6 @@
 # TWIN15 - the velocity's last bit: THUG1's vector library and ground friction in their own order
 
-NOT tested by hand in the game yet. Not replayed yet either: the run ended before the replay slot.
+NOT tested by hand in the game yet. Replayed in the twin (THUG2-4 + THUG1-twin8) only.
 
 Branch worktree-agent-a0a7cd6e7fa6555ad (on TWIN14 c1bb337cd, a fast-forward). Pipeline commits on branch twin15 in
 tools/pipeline (on twin14 83ce24c), not pushed.
@@ -79,10 +79,41 @@ difference defaults off, VectorSums::kThug2 is reset at every career change).
 - x64 RelWithDebInfo build (out/build/tw15-x64, THUG2_GAME_DIR=NONE, -j2): OK. Recorder (build_recorder.cmd): OK.
 - npm run typecheck: pass. npm run lint: pass (the old 2 warnings). npm test: pass (0 failures).
 
-## Replays
-Not run: the run had to end before the slot (queued about 08:15). Next session, under the THUG2-4 lock:
-deploy_build -NoEditorTools from out/build/tw15-x64; make_menu_level --game C:/Games/THUG2-4 (it needs the two new
-flags; 10 GB free commit); replay A (pads out/scratch-twin13/20261224-170303.pads) and B (out/scratch-twin9/
-20261224-122207.pads) with node tools/game/twin.ts --game C:/Games/THUG2-4 --thug1 C:/Games/THUG1-twin8 --replay <pads>
---no-shots --recorder <this worktree>/out/physrec/recorder; then node tools/physrec/twin_bits.ts <thug1> <ours> 2.
-Expected: A past 205, B past 146; a split that remains shows in vb= at the first label whose bits differ.
+## Cause 3 - the velocity's yaw (found in the first replay)
+With causes 1 and 2 fixed, the first replay of A still split the velocity (not yet the position) at K 130: frame 129's
+ck= marks show it changing at `turned` (turn_on_ground) - the velocity entered equal (fsf bits equal), the facing
+stayed equal, the turned velocity was a float step longer. THUG.exe's ground turn 0x0055E790 turns the velocity by
+calling its vector yaw 0x0042F6D0 (at 0x0055E8C8): the angle a float argument, cos and sin (the C runtime's 0x005F8670
+/ 0x005F87A0) each STORED AS A FLOAT (0x0042F6D8-0x0042F6FC), then x' = c x + s z, z' = c z - s x. THUG2 inlines the
+same turn with FSIN / FCOS left unrounded (0x00503560; ours turn_velocity). THUG1 calls 0x0042F6D0 at every place THUG2
+inlined it in the skater's physics: the ground turn, 0x0055ED10 (THUG2 0x005039F0) at 0x0055EDE3, the wall bounce
+0x00561530 (THUG2 0x005059D0) at 0x00561A79; and it is THUG2's rotate_about_y 0x00420A90's counterpart.
+Rule (part of kVectorSumsXyz - THUG1's vector library): every velocity yaw goes through one function,
+maths::turn_about_y (vec4.h); both turn_velocity helpers (core_physics_turning.cpp, core_physics_walls.cpp) and
+Vec4::rotate_about_y call it, and under VectorSums::kXyz it is 0x0042F6D0's form. THUG2's own form is unchanged (the
+same expression as before). THPS3/4's turn_velocity_float_sine (kGroundTurnFloatRate) is untouched.
+
+## Replays (2026-12-25, THUG2-4 under the lock, muted; both games closed after each; lock released)
+Traces in out/r15/. Compare: `node tools/physrec/twin_bits.ts <t1> <ours> 2`.
+
+| replay | before (TWIN14) | causes 1+2 (4c6eb076e) | + cause 3 |
+|---|---|---|---|
+| A 20261224-170303 | identical K 2-205 (position) | position K 2-205 still; velocity bits first differ K 130 (the yaw) | **K 2-340, no difference** - the run was stopped at frame 349, our game passing 6 GB (6156 MB) |
+| B 20261224-122207 | identical K 2-146 | velocity K 142 (side collisions in frame 141), position K 147 | **K 2-494**; first split K 495 |
+
+- The vb= notes showed the fixes are live: `career physics: its game's engine: vector_sums_x_y_z` /
+  `friction_rate_first` in ours' log, and with them A's flat-floor frames and B's slope frames go bit-equal through
+  the gravity, align, friction and side-feeler steps.
+- B's next split, K 495 (on the ground, state 0): the frame-end position y 1 ULP apart (c2339823 / c2339822), and with
+  it the frame-end feeler's start and hit. The frame's wall-ahead check hit a wall and bounced (ours' ck= shows the
+  position and velocity changing at wall-ahead-check: THUG.exe 0x00561530 / ours 0x005059D0, bounce_off_wall_ahead).
+  Not analysed further this round: next round, put vb= / a pos note at the bounce in both (THUG1 already wraps
+  0x00561530: add the velocity and position after it) and compare 0x00561530 with ours line by line.
+- A's next split is past frame 340: a longer run needs our game under 6 GB (it sits at 6.05-6.16 GB in the twin).
+  Replays A/B pads only cover frames 0-1413 / 0-1334; later frames replay a neutral pad.
+
+## Still to do
+- B K 495: the wall bounce (above).
+- A beyond 340 (memory).
+- Audit the rest of THUG1's 18 callers of 0x0042F6D0 (cameras, walking, objects) against ours: those whose THUG2
+  code inlines its yaw instead of calling rotate_about_y still use THUG2's form in a THUG1 career.

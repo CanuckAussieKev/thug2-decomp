@@ -88,6 +88,10 @@ Vec4& Vec4::rotate_about_x(float angle)
 // 0x00420A90
 Vec4& Vec4::rotate_about_y(float angle)
 {
+    if (vector_sums() == VectorSums::kXyz) { // (NOT ORIGINAL, round TWIN15: THUG.exe 0x0042F6D0's - turn_about_y)
+        turn_about_y(*this, angle);
+        return *this;
+    }
     const maths::X87 sine = maths::x87fn::sin(maths::X87(angle));
     const maths::X87 cosine = maths::x87fn::cos(maths::X87(angle));
     const maths::X87 old_x = x;

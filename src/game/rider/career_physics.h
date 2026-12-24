@@ -745,7 +745,8 @@ enum class EngineDifference : uint8_t {
     // (round TWIN15) The vector library's flatten onto a plane (THUG.exe 0x00405AD0 - the ground step's gravity and the
     // velocity aligned to the floor, 0x00405B50, among its callers), projection (0x00405CA0), change of heading
     // (0x00405C10) and angle between two vectors (0x00405F50) sum their dot products and squared lengths x, y, then
-    // z (and its set_length 0x00434480 stores its length and scale as floats); THUG2's (0x00406080, 0x00406200, 0x004061A0, 0x00406460) sum x, z, y or z, y, x. At the 24-bit precision both
+    // z (and its set_length 0x00434480 stores its length and scale as floats, its yaw 0x0042F6D0 - which THUG1's ground
+    // turn, 0x0055ED10's turn and the wall bounce call where THUG2 turns the velocity inline - its sine and cosine); THUG2's (0x00406080, 0x00406200, 0x004061A0, 0x00406460) sum x, z, y or z, y, x. At the 24-bit precision both
     // ran at, the last bits differ on a sloped normal: the velocity a float step apart, and the position after the
     // frame's move (the twin's 20261224-170303 from frame 206, 20261224-122207 from 147). maths::VectorSums::kXyz
     // (base/maths/vec4.h).

@@ -87,12 +87,7 @@ constexpr float kHalfPi = 1.57079637F;             // 0x00645484
 // The velocity turned by `angle` about the y axis, as the original's inline x87 code.
 void turn_velocity(maths::Vec4& velocity, maths::X87 angle)
 {
-    const maths::X87 sine = maths::x87fn::sin(angle);
-    const maths::X87 cosine = maths::x87fn::cos(angle);
-    const maths::X87 x = velocity.x;
-    const maths::X87 z = velocity.z;
-    velocity.x = static_cast<float>((cosine * x) + (sine * z));
-    velocity.z = static_cast<float>((cosine * z) + -(x * sine));
+    maths::turn_about_y(velocity, angle); // (round TWIN15: shared - a THUG1 career's is THUG.exe 0x0042F6D0's)
 }
 
 } // namespace

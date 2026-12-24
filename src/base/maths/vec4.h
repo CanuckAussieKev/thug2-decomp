@@ -123,6 +123,12 @@ maths::X87 get_distance_squared(const Vec4& a, const Vec4& b);
 
 // The angle between a and b in degrees (0 to 180; a zero vector counts as itself).
 maths::X87 read_turn_angle(const Vec4& a, const Vec4& b);
+// NOT ORIGINAL (round TWIN15) - x and z turned by `angle` about the y axis: x' = cos x + sin z, z' = cos z - sin x, as
+// THUG2's inline x87 code (the skater's ground turn 0x00503560, 0x005039F0, the wall bounce 0x005059D0...) and its
+// rotate_about_y 0x00420A90 work it - the sine and cosine left unrounded. Under VectorSums::kXyz as THUG.exe's vector
+// yaw 0x0042F6D0, which all those places call in THUG1: the angle a float argument, its cosine and sine (the C
+// runtime's, 0x005F8670 / 0x005F87A0) each stored as a float.
+void turn_about_y(Vec4& v, maths::X87 angle);
 // The angle in radians (-pi to pi) from a to b seen along `axis`: both projected onto the plane across it,
 // negative when b is clockwise of a.
 maths::X87 get_turn_around_axis(const Vec4& a, const Vec4& b, const Vec4& axis);

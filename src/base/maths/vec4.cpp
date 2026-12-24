@@ -379,6 +379,21 @@ maths::X87 clamped_cosine(maths::X87 dot)
 }
 } // namespace
 
+void turn_about_y(Vec4& v, maths::X87 angle)
+{
+    maths::X87 sine = maths::x87fn::sin(angle);
+    maths::X87 cosine = maths::x87fn::cos(angle);
+    if (g_vector_sums == VectorSums::kXyz) {
+        const maths::X87 argument = static_cast<float>(angle);
+        cosine = static_cast<float>(maths::x87fn::cos(argument));
+        sine = static_cast<float>(maths::x87fn::sin(argument));
+    }
+    const maths::X87 x = v.x;
+    const maths::X87 z = v.z;
+    v.x = static_cast<float>((cosine * x) + (sine * z));
+    v.z = static_cast<float>((cosine * z) + -(x * sine));
+}
+
 // 0x00406460 (x87 code: the lengths, the unit vectors and the dot product in double, the dot product rounded to a
 // float; the result is returned unrounded in ST0)
 maths::X87 read_turn_angle(const Vec4& a, const Vec4& b)
