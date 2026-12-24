@@ -43,6 +43,9 @@ add_library(thug2_editor SHARED
     level_editor_checks.cpp
     level_editor_budget.cpp
     level_editor_notes.cpp
+    level_editor_names.cpp
+    level_editor_sets.cpp
+    level_editor_set_rules.cpp
     level_editor_ground.cpp
     level_editor_ground_game.cpp
     level_editor_gap_wizard.cpp

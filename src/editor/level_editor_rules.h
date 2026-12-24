@@ -62,6 +62,8 @@ int compare_names(const std::string& a, const std::string& b);
 // the names of `wanted` not in `have` (letter case aside).
 std::vector<std::string> duplicate_names(const std::vector<std::string>& names);
 std::vector<std::string> missing_names(const std::vector<std::string>& wanted, const std::vector<std::string>& have);
+// (EDSETS, B18) Each of `names` that is `from` (letter case aside) made `to`: how many were.
+int renamed_in_list(std::vector<std::string>* names, const std::string& from, const std::string& to);
 
 // A CTF flag set is made as two nodes, the flag and `<flag>_Base` (level_editor_place.cpp), and goes as one: the other
 // half of `name` among `names` (letter case aside; "" when it has none there). `is_flag_set` says whether a name is a

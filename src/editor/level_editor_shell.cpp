@@ -1,6 +1,8 @@
 // NOT ORIGINAL - the level editor's own application: the editor mode's Start page, its levels, leaving and quitting
 // (level_editor_shell.h).
 
+#include "editor/level_editor_names.h"
+#include "editor/level_editor_sets.h"
 #include "editor/level_editor_shell.h"
 #include "editor/level_editor_lang.h"
 
@@ -1195,6 +1197,10 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = state_command();
     } else if (verb == "check") {
         *result = checks::automation(rest); // (the Problems checker, a node selected - level_editor_checks.h)
+    } else if (verb == "set") {
+        *result = sets::automation(rest); // (EDSETS: sets and the goals that own them - level_editor_sets.h)
+    } else if (verb == "node") {
+        *result = names::automation(rest); // (EDSETS: a node renamed - level_editor_names.h)
     } else if (verb == "camera") {
         *result = camera_command(words);
     } else {
@@ -1219,6 +1225,12 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
     }
     ShellState& state = shell_state();
     *done = true;
+    if (words.size() > 1 && words.at(1) == "set" && !level_editor::live_now()) {
+        // (EDSETS: a set's members as the game has them now in a level that plays an edited copy - in the editor mode
+        // or a game's own; only reading verbs and `run` there - level_editor_sets.h)
+        *result = sets::automation(std::vector<std::string>(words.begin() + 1, words.end()));
+        return true;
+    }
     if (!on()) {
         *result = "refused: not the editor mode";
         return true;

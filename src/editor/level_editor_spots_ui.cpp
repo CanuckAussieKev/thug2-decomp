@@ -1,9 +1,11 @@
-// NOT ORIGINAL - the level editor's Inspector row for HORSE spots (ours; the feature map - level_editor_ui.h): a restart
-// whose restart_types has Horse is one of the spots a HORSE game sends the skaters to (GameObjects::get_restart_nodes 0x0046B6C0
-// reads the node's restart_types each time it's asked - live). The checkbox adds / takes out Horse through the
-// Inspector's own field edit (a kFieldSet of restart_types: one undo step, the `set` record's f.restart_types=, put back
-// by Home / Reset level). The H badge on the gizmo is drawn with the spawns (level_editor.cpp). Only ImGui's API here.
+// NOT ORIGINAL - the level editor's Inspector rows for a restart's types (ours; the feature map - level_editor_ui.h; every
+// type since round EDSETS): a restart whose restart_types has Horse is one of the spots a HORSE game sends the skaters
+// to, Player1 / Player2 where one / two players start, KingOfTheHill, CTF, Team, MultiPlayer and Generic where those
+// games put them (GameObjects::get_restart_nodes 0x0046B6C0 reads the node's restart_types each time it's asked - live).
+// Each checkbox adds / takes out its type through the Inspector's own field edit (a kFieldSet of restart_types: one undo
+// step, the `set` record's f.restart_types=, put back by Home / Reset level - an added restart's in its `node` record). The H badge on the gizmo is drawn with the spawns (level_editor.cpp). Only ImGui's API here.
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -12,6 +14,7 @@
 #include "editor/level_editor_fields.h"
 #include "editor/level_editor_lang.h"
 #include "base/core/enum_ops.h"
+#include "editor/level_editor_names.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_ui.h"
 #include "engine/script/param_struct.h"
@@ -31,7 +34,6 @@ void spawn_section(int node_index, std::vector<Request>* requests)
     if (node.family != nodes::Family::kSpawn || node.hidden) {
         return;
     }
-    static const uint32_t kHorse = fields::hash_of_name("Horse");
     // (the restart_types as the node has them now, in order)
     std::vector<uint32_t> types;
     if (script::Struct* structure = nodes::struct_of(node)) {
@@ -42,30 +44,33 @@ void spawn_section(int node_index, std::vector<Request>* requests)
             }
         }
     }
-    bool horse = core::any(node.restart_types_ & nodes::SpawnPointKind::kHorse);
-    ImGui::BeginDisabled(node.added);
-    if (ImGui::Checkbox(lang::tr("HORSE Spot"), &horse)) {
-        std::string text;
-        for (const uint32_t type : types) {
-            if (type == kHorse) {
-                continue;
+    // (EDSETS, F5) every restart type the game reads, each a checkbox - the same field edit for the level's restarts
+    // and the editor's (whose `node` record holds them: level_editor_names.h)
+    if (!ImGui::TreeNodeEx(lang::tr("Restart Types###restartTypes"), ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    for (const std::string& name : names::restart_type_names()) {
+        const uint32_t type = fields::hash_of_name(name);
+        bool on = std::ranges::find(types, type) != types.end();
+        if (ImGui::Checkbox(name.c_str(), &on)) {
+            std::string text;
+            for (const uint32_t other : types) {
+                if (other != type) {
+                    text += (text.empty() ? "" : ", ") + fields::get_name_text(other, fields::get_name_of);
+                }
             }
-            text += (text.empty() ? "" : ", ") + fields::get_name_text(type, fields::get_name_of);
+            if (on) {
+                text += (text.empty() ? "" : ", ") + name;
+            }
+            Request request = {.kind = Request::Kind::kFieldSet};
+            request.node = node.name;
+            request.id = fields::key_restart_types();
+            request.value = static_cast<int>(fields::Kind::kNames);
+            request.text = text;
+            requests->push_back(request);
         }
-        if (horse) {
-            text += std::string(text.empty() ? "" : ", ") + "Horse";
-        }
-        Request request = {.kind = Request::Kind::kFieldSet};
-        request.node = node.name;
-        request.id = fields::key_restart_types();
-        request.value = static_cast<int>(fields::Kind::kNames);
-        request.text = text;
-        requests->push_back(request);
     }
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        gui::tooltip("%s", node.added ? "Set by the spawn type" : "Use as a HORSE spot");
-    }
+    ImGui::TreePop();
 }
 
 } // namespace frontend::level_editor::ui

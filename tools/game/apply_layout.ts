@@ -54,6 +54,11 @@
 //     fields ed_sound / ed_volume - fields only this project's DLL reads (warned); a team lobby flag (TRG_Flag_<Colour>)
 //     gets TRG_Flag_<Colour>Script;
 //   lock: ignored (an editor-only aid);
+//   (EDSETS, src/editor/level_editor_sets.h) nodeset / setpiece: a set's scenery piece is the copy whose id= is the
+//     piece's checksum, baked under that name, and a LevelGeometry node of that name appended; a set that starts off
+//     has its members' nodes (pieces, added nodes and points named <set>_...) without CreatedAtStart - the sector parsed
+//     inactive, the rail not made - so `create prefix="<set>"` brings them in, as a goal's extra pieces in the game's
+//     own levels; the goal scripts that do so are the editor's (its goals are played in the editor only);
 //   level (level_editor_level_props.h): the level's structure in Levels.qb (Level_<x>, else the one whose level= is
 //     the level's) gets the keys the game writes into it for the edited copy (level_props::structure_values): tod=
 //     tod_state, time= tod_manager_active, ambient= ambient_red / _green / _blue, fog= fog_red / _green / _blue /
@@ -137,6 +142,7 @@ import {
     type LevelProps,
     type Placement,
     readLayout,
+    setOfName,
     TOD_STATES,
     type V3,
     validSky,
@@ -1379,6 +1385,7 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         breaks(`scenery ${label(r.checksum)} moved / turned / scaled`);
     }
     let cloneCount = 0;
+    const piecesBaked = new Set<string>(); // (EDSETS: the set pieces whose copies were made)
     for (const c of layout.clones) {
         const source = loaded.get(c.source);
         const sourceCol = loadedCol.get(c.source);
@@ -1386,10 +1393,18 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
             warnings.push(`clone of ${label(c.source)}: no such sector - skipped`);
             continue;
         }
+        // (EDSETS) a set's piece: named as the set names it (its node finds the sector by that name)
+        const piece = layout.setPieces.find((x) => c.id !== 0 && checksum(x) === c.id);
         let n = cloneCount + 1;
-        let name = checksum(`ed_clone_${hex8(c.source)}_${n}`);
-        while (sectorAt.has(name) || colAt.has(name)) name = checksum(`ed_clone_${hex8(c.source)}_${++n}`);
-        cloneCount = n;
+        let name = piece !== undefined ? c.id : checksum(`ed_clone_${hex8(c.source)}_${n}`);
+        if (piece !== undefined && (sectorAt.has(name) || colAt.has(name))) {
+            warnings.push(`set piece ${piece}: the level has a sector of that name - baked as a plain copy`);
+            name = checksum(`ed_clone_${hex8(c.source)}_${n}`);
+        }
+        const plain = name !== c.id || piece === undefined;
+        while (plain && (sectorAt.has(name) || colAt.has(name))) name = checksum(`ed_clone_${hex8(c.source)}_${++n}`);
+        if (plain) cloneCount = n;
+        if (!plain) piecesBaked.add(piece!);
         if (source) {
             const copy = cloneSector(source, name);
             placeSector(copy, c.placement);
@@ -1402,8 +1417,8 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
             col.objects.push(copy);
             colAt.set(name, col.objects.length - 1);
         }
-        array.names.set(name, `ed_clone_${hex8(c.source)}_${n}`);
-        breaks(`a copy of scenery ${label(c.source)} added`);
+        array.names.set(name, plain ? `ed_clone_${hex8(c.source)}_${n}` : piece!);
+        breaks(`a copy of scenery ${label(c.source)} added${plain ? "" : ` (set piece ${piece!})`}`);
     }
     // (UX9) Raised / lowered ground pieces (tools/game/ground_pieces.ts): a new sector and collision object each, in
     // their material's piece's format; a pit's floor tiles left out.
@@ -1558,9 +1573,14 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         breaks(`a copy of ${kind ?? "object"} ${label(c.source)} added`);
     }
     let fields = 0;
-    for (const s of layout.sets) {
+    // (EDSETS, F5) an added node's field edits: after the added nodes are appended (below)
+    const addedNames = new Set([
+        ...layout.nodes.map((r) => checksum(r.name)),
+        ...layout.points.map((p) => checksum(p.name)),
+    ]);
+    const applySet = (s: Layout["sets"][number]): void => {
         const i = nodeAt(s.name, "set");
-        if (i < 0) continue;
+        if (i < 0) return;
         const node = array.edit(i);
         const kind = nodeKind(node);
         if (s.pos || s.angles) {
@@ -1587,7 +1607,8 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
                 );
             if (kind) breaks(`${kind} ${label(s.name)}: field ${f.keyText ?? hex8(f.key)} changed`);
         }
-    }
+    };
+    for (const s of layout.sets) if (!addedNames.has(s.name)) applySet(s);
     for (const t of layout.terrains) {
         const i = nodeAt(t.name, "terrain");
         if (i < 0) continue;
@@ -1676,6 +1697,48 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         if (p.cls === "RailNode") breaks(`rail point ${p.name} added`);
         if (p.cls === "ClimbingNode") breaks(`${p.type === "Ledge" ? "ledge" : "ladder"} point ${p.name} added`);
         if (p.cls === "RailNode" && p.grindFlat) flat++;
+    }
+    for (const s of layout.sets) if (addedNames.has(s.name)) applySet(s);
+    // (EDSETS) The sets: each piece's LevelGeometry node; the members of a set that starts off without CreatedAtStart.
+    for (const piece of layout.setPieces) {
+        if (!piecesBaked.has(piece)) {
+            warnings.push(`set piece ${piece}: no copy of that name in the layout - skipped`);
+            continue;
+        }
+        if (array.index(checksum(piece)) >= 0) {
+            warnings.push(`set piece ${piece}: the level has a node of that name already - not added`);
+            continue;
+        }
+        const node = new Struct([
+            [new Name(K.pos), v3({ x: 0, y: 0, z: 0 })],
+            [new Name(K.angles), v3({ x: 0, y: 0, z: 0 })],
+            [new Name(K.name), new Name(checksum(piece))],
+            [new Name(K.cls), new Name(checksum("LevelGeometry"))],
+            [null, new Name(K.createdAtStart)],
+        ]);
+        array.remember(piece);
+        array.remember("LevelGeometry");
+        array.append(node);
+    }
+    for (const set of layout.nodeSets) {
+        const members = [
+            ...layout.setPieces.filter((x) => piecesBaked.has(x)),
+            ...layout.nodes.map((r) => r.name),
+            ...layout.points.map((p) => p.name),
+        ].filter((x) => setOfName(x, layout.nodeSets) === set.name);
+        if (!set.startsOn) {
+            for (const member of members) {
+                const i = array.index(checksum(member));
+                if (i < array.original) continue; // (only the layout's own nodes)
+                const node = array.edit(i);
+                node.entries = node.entries.filter(
+                    ([k, v]) => !(k === null && v instanceof Name && v.value === K.createdAtStart),
+                );
+            }
+        }
+        breaks(
+            `set ${set.name} (${members.length} members) ${set.startsOn ? "there at the start" : "made by its goal's create"}`,
+        );
     }
     // (the feature map) Rail speed-ups: each point's TriggerScript the editor's script, which calls its own first.
     const mapScripts: [number, Buffer][] = [];

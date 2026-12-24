@@ -45,6 +45,7 @@
 #include "editor/level_editor.h"
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_rules.h"
+#include "editor/level_editor_set_rules.h"
 #include "editor/level_editor_triggers.h"
 
 int work_checks(); // work_checks.cpp
@@ -174,6 +175,17 @@ void check_chains()
         const chains::Graph links = {{kA, {kB, 99}}, {kB, {}}};
         const auto dangling = chains::dangling_links(links, {kA, kB});
         expect(dangling.size() == 1 && dangling.front() == std::pair<uint32_t, uint32_t>{kA, 99}, "a link to no node found");
+    }
+    {
+        // (EDSETS) Reverse: the whole chain turned round, from any of its points; another chain left alone
+        chains::Graph graph = {{kA, {kB}}, {kB, {kC}}, {kC, {}}, {kD, {}}};
+        chains::reverse_chain(&graph, kB);
+        expect(graph.at(kC) == std::vector<uint32_t>{kB} && graph.at(kB) == std::vector<uint32_t>{kA} &&
+                   graph.at(kA).empty() && graph.at(kD).empty() && chains::is_first(graph, kC) && chains::is_last(graph, kA),
+               "a reversed chain runs from its last point to its first");
+        chains::reverse_chain(&graph, kA);
+        expect(graph.at(kA) == std::vector<uint32_t>{kB} && graph.at(kB) == std::vector<uint32_t>{kC},
+               "reversed twice: as it was");
     }
 }
 
@@ -333,6 +345,75 @@ void check_gap_partner()
     expect(tr::live_partner(added, 2) < 0, "a kill box has no partner");
 }
 
+
+// (EDSETS) sets: names, membership by the engine's prefix rule, renames in a layout's text, a goal's start / end ops
+// and the records.
+void check_sets()
+{
+    namespace sr = frontend::level_editor::set_rules;
+    std::string why;
+    expect(sr::valid_set_name("Ramps2", &why) && why.empty(), "a set name of letters and digits is good");
+    expect(!sr::valid_set_name("", &why) && !why.empty(), "an empty set name is refused, with a reason");
+    expect(!sr::valid_set_name("2Ramps"), "a set name starting with a digit is refused");
+    expect(!sr::valid_set_name("My_Set"), "a set name with _ is refused (the prefix stops at the first _)");
+    expect(!sr::valid_set_name("TRG") && !sr::valid_set_name("ed") && !sr::valid_set_name("ED"),
+           "TRG and ed can't be set names");
+    expect(!sr::valid_set_name("ABCDEFGHIJKLMNOPQRSTU"), "21 letters is too long");
+    expect(sr::is_member("Ramps_rail01", "Ramps") && sr::is_member("ramps_piece01", "RAMPS"),
+           "<set>_<stem> is a member, letter case aside");
+    expect(!sr::is_member("Rampsrail01", "Ramps") && !sr::is_member("Ramps_", "Ramps") &&
+               !sr::is_member("Ramps2_rail01", "Ramps"),
+           "only <set>_ and something after it is a member");
+    const std::vector<std::string> sets = {"Ramps", "RampsBig"};
+    expect(sr::set_of("RampsBig_rail01", sets) == "RampsBig" && sr::set_of("Ramps_rail01", sets) == "Ramps" &&
+               sr::set_of("ed_rail01", sets).empty(),
+           "a node's set by its prefix");
+    expect(sr::stem_of("ed_rail01", sets) == "rail01" && sr::stem_of("Ramps_rail01", sets) == "rail01" &&
+               sr::stem_of("Other01", sets) == "Other01",
+           "a node's stem without ed_ or its set");
+    expect(sr::name_in_set("ed_proxim03", "Ramps", sets) == "Ramps_proxim03" &&
+               sr::name_out_of_set("Ramps_proxim03", sets) == "ed_proxim03" &&
+               sr::name_in_set("Ramps_rail02", "RampsBig", sets) == "RampsBig_rail02",
+           "a node's name into, out of and between sets");
+    int count = 0;
+    const std::string text = "point ed_rail01 1 2 3\nlinks ed_rail01 ed_rail010\nlabel 0x1A2B3C4D \"x\"\nlock 1a2b3c4d\n"
+                             "trigger ed_rail01Script ED_RAIL01\n";
+    const std::string renamed = sr::renamed_in_text(text, "ed_rail01", "Ramps_rail01", 0x1A2B3C4DU, 0x00000F0FU, &count);
+    expect(renamed == "point Ramps_rail01 1 2 3\nlinks Ramps_rail01 ed_rail010\nlabel 0x00000F0F \"x\"\nlock 00000F0F\n"
+                      "trigger ed_rail01Script Ramps_rail01\n" &&
+               count == 5,
+           "a rename changes the whole name and its checksum, not longer words");
+    sr::GoalSets owned{.appear = {"Ramps"}, .hidden = {"Wall"}, .keep = true};
+    expect(!sr::empty(owned) && sr::links_problem(owned).empty(), "a goal owning two sets is fine");
+    const std::vector<sr::SetOp> start = sr::start_ops(owned);
+    expect(start.size() == 2 && core::at(start, 0).create && core::at(start, 0).set == "Ramps" && !core::at(start, 1).create &&
+               core::at(start, 1).set == "Wall",
+           "a goal starting makes its Appears sets and takes away its Hidden ones");
+    const std::vector<sr::SetOp> end = sr::end_ops(owned, [](const std::string& set) { return set == "Wall"; });
+    expect(end.size() == 2 && !core::at(end, 0).create && core::at(end, 0).set == "Ramps" && core::at(end, 1).create && core::at(end, 1).set == "Wall",
+           "a goal ending puts each set back as the level starts it");
+    sr::GoalSets twice{.appear = {"Ramps"}, .hidden = {"ramps"}, .keep = false};
+    expect(!sr::links_problem(twice).empty(), "a set that both appears and hides is a problem");
+    sr::Set set;
+    expect(sr::set_record({.name = "Ramps", .starts_on = false}) == "nodeset Ramps off" &&
+               sr::read_set_record("nodeset Ramps off", &set) && set.name == "Ramps" && !set.starts_on,
+           "a set's record written and read back");
+    expect(sr::read_set_record("nodeset Wall on", &set) && set.starts_on, "on at the start read back");
+    expect(!sr::read_set_record("nodeset Wall maybe", &set) && !sr::read_set_record("nodeset 2x on", &set) &&
+               !sr::read_set_record("nodeset Wall on extra", &set),
+           "a malformed set record is refused");
+    std::string piece;
+    expect(sr::piece_record("Ramps_piece01") == "setpiece Ramps_piece01" &&
+               sr::read_piece_record("setpiece Ramps_piece01", &piece) && piece == "Ramps_piece01",
+           "a set piece's record written and read back");
+    // (B18) a gap renamed in a goal's list of gaps: every mention, letter case aside, nothing else
+    std::vector<std::string> gaps = {"Roof Gap", "Kicker", "roof gap"};
+    expect(frontend::level_editor::rules::renamed_in_list(&gaps, "ROOF GAP", "Big Roof") == 2 &&
+               gaps == std::vector<std::string>{"Big Roof", "Kicker", "Big Roof"},
+           "a gap renamed is renamed in the goal's gaps");
+    expect(!sr::read_piece_record("setpiece", &piece) && !sr::read_piece_record("setpiece a b", &piece),
+           "a malformed piece record is refused");
+}
 } // namespace
 
 int main()
@@ -349,6 +430,7 @@ int main()
     check_clip_anchor();
     check_axis_angle();
     check_gap_partner();
+    check_sets();
     const int work_failures = work_checks();
     const int ui_failures = ui_checks();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);
