@@ -426,14 +426,15 @@ struct Surface {
     bool valid;
     bool object;
     bool metal;
+    float lift; // (round RR4 - ReSTIR DI's Surface: the smooth surface's height over the triangle; 1 + it beside the point)
 };
 Surface no_surface()
 {
-    return Surface(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), 1.0, false, false, false);
+    return Surface(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), 1.0, false, false, false, 0.0);
 }
 void put_surface(uint i, Surface s)
 {
-    now_at[i] = vec4(s.at, s.valid ? 1.0 : 0.0);
+    now_at[i] = vec4(s.at, s.valid ? 1.0 + s.lift : 0.0);
     now_more[i] = uvec4(packSnorm2x16(oct_encode(s.n)), packSnorm2x16(oct_encode(s.ng)),
                         packUnorm4x8(vec4(sqrt(clamp(s.albedo, 0.0, 1.0)), clamp(s.rough, 0.0, 1.0))),
                         (s.object ? 1u : 0u) | (s.metal ? 2u : 0u) | (packUnorm4x8(vec4(sqrt(clamp(s.f0, 0.0, 1.0)), 0.0)) << 8));
@@ -443,6 +444,7 @@ Surface surface_of(vec4 at, uvec4 more)
     Surface s;
     s.at = at.xyz;
     s.valid = at.w > 0.5;
+    s.lift = max(at.w - 1.0, 0.0);
     s.n = oct_decode(unpackSnorm2x16(more.x));
     s.ng = oct_decode(unpackSnorm2x16(more.y));
     vec4 a = unpackUnorm4x8(more.z);
@@ -528,6 +530,7 @@ Surface shared_surface(ivec2 p)
     Surface s;
     s.at = r0.xyz;
     s.valid = r0.w > 0.5;
+    s.lift = max(r0.w - 1.0, 0.0);
     s.n = r1.xyz;
     s.ng = r2.xyz;
     s.object = (flags & 1u) != 0u;
@@ -568,10 +571,10 @@ uint rays_of(Surface s) { return s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS; }
 // sky, an emitting triangle, a lamp - picked by power), one ray to it - the reference's light sampling without its MIS
 // (no BSDF ray continues from here). (Round WF: the list's sampling shared - vulkan_light_list.h light_sample_glsl.)
 // (round BUDGET2) `white`: the same sample's light on a white diffuser there (E / pi - the radiance cache's direct part)
-vec3 next_event(vec3 p, vec3 n, vec3 ng, vec3 v, BrdfMaterial m, inout uint rng, out vec3 white)
+vec3 next_event(vec3 p, vec3 n, vec3 ng, float lift, vec3 v, BrdfMaterial m, inout uint rng, out vec3 white)
 {
     vec3 dir;
-    vec3 incident = light_sample(p, n, ng, LIGHT_RAYS, rng, dir);
+    vec3 incident = light_sample(p, n, ng, lift, LIGHT_RAYS, rng, dir);
     white = vec3(0.0);
     if (!(max(incident.r, max(incident.g, incident.b)) > 0.0)) {
         return vec3(0.0);
@@ -681,7 +684,7 @@ Secondary trace_secondary(uint mask, vec3 origin, vec3 dir, float spread, inout 
         out_s.bounce = out_s.reflectance * cached_direct;
         out_s.beyond = cached;
 #else
-        out_s.bounce = good3(next_event(h.position + ng * ray_offset(h.position), n, ng, v, m, rng, out_s.white));
+        out_s.bounce = good3(next_event(h.position + ng * ray_offset(h.position), n, ng, h.lift, v, m, rng, out_s.white));
 #endif
         break;
     }
@@ -740,7 +743,7 @@ vec3 continue_path(Secondary sec, inout uint rng)
             break;
         }
         vec3 white;
-        vec3 direct = good3(next_event(h.position + ng * ray_offset(h.position), n, ng, v, m, rng, white));
+        vec3 direct = good3(next_event(h.position + ng * ray_offset(h.position), n, ng, h.lift, v, m, rng, white));
         beyond += through * direct;
         through *= reflectance;
         ++vertices;
@@ -761,10 +764,11 @@ vec3 continue_path(Secondary sec, inout uint rng)
             through /= keep;
         }
         vec3 next = path_to_world(n, path_cosine_direction(path_next(rng), path_next(rng)));
-        if (dot(next, ng) <= 0.0) {
+        if (!(dot(next, n) > 0.0)) {
             break;
         }
-        origin = h.position + ng * ray_offset(h.position);
+        // (round RR4 - rt_brdf.h smooth_lift) a direction below the triangle's plane leaves from the smooth surface
+        origin = brdf_ray_start(h.position + ng * ray_offset(h.position), ng, h.lift, next);
         dir = next;
     }
     return good3(beyond);
@@ -910,7 +914,7 @@ bool sample_from(Surface s, Reservoir r, out vec3 dir, out float reach, out floa
 // ray, step 3 of the temporal pass).
 float target_of(Surface s, vec3 dir, vec3 bounce)
 {
-    if (dot(s.ng, dir) <= 0.0 || dot(s.n, dir) <= 0.0) {
+    if (dot(s.n, dir) <= 0.0) { // (round RR4: in front of the shading normal - the triangle's plane is the ray's, ray_leaving)
         return 0.0;
     }
     return good(path_luma(bounce) * white_lobe(s, dir));
@@ -933,11 +937,31 @@ vec3 ray_start(Surface s)
     float facing = away > 0.0 ? dot(s.ng, to_eye) / away : 0.0;
     return s.at + (facing > 0.0 ? to_eye / (away * max(facing, 0.25)) : s.ng) * ray_offset(s.at);
 }
-vec3 seen(Surface s, vec3 dir, float reach) { return ray_light_leaving(rays_of(s), ray_start(s), s.ng, dir, reach); }
+// (round RR4 - rt_brdf.h smooth_lift) ... and toward a direction below the surface's triangle's plane (above its shading
+// normal: a sample's target is 0 below that) from the smooth surface over the point: the sky's direction kept, a
+// surface sample's ray to the same point of it. Before, a sample below the triangle's plane was worth nothing: the
+// bounce on a smooth mesh was cut triangle by triangle as the lamps' light was.
+vec3 ray_leaving(Surface s, inout vec3 dir, inout float reach)
+{
+    vec3 start = ray_start(s);
+    if (reach >= GI_REACH) {
+        return brdf_ray_start(start, s.ng, s.lift, dir);
+    }
+    return brdf_ray_toward(start, s.ng, s.lift, dir, reach);
+}
+vec3 seen(Surface s, vec3 dir, float reach)
+{
+    vec3 from = ray_leaving(s, dir, reach);
+    return ray_light_leaving(rays_of(s), from, s.ng, dir, reach);
+}
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
 // (round GI) whether any of it gets there (a weight's visibility: seen_at_all(seen(...)) without the light's colour -
 // vulkan_rt_scene.h ray_seen_leaving)
-bool seen_any(Surface s, vec3 dir, float reach) { return ray_seen_leaving(rays_of(s), ray_start(s), s.ng, dir, reach); }
+bool seen_any(Surface s, vec3 dir, float reach)
+{
+    vec3 from = ray_leaving(s, dir, reach);
+    return ray_seen_leaving(rays_of(s), from, s.ng, dir, reach);
+}
 
 // (round WS) The specular reservoir - ReSTIR GI's reuse of the environment's specular (Ouyang et al. 2021 resample with
 // the surface's whole BSDF; RTXDI's GI does the same with a BRDF-aware target): a reservoir of its own beside the diffuse
@@ -963,7 +987,7 @@ const float GI_MOST_JACOBIAN = 10.0;
 bool jacobian_kept(float jacobian) { return jacobian <= GI_MOST_JACOBIAN && jacobian >= 1.0 / GI_MOST_JACOBIAN; }
 float specular_target_of(Surface s, vec3 v, vec3 dir, vec3 bounce)
 {
-    if (dot(s.ng, dir) <= 0.0 || dot(s.n, dir) <= 0.0 || !(max(s.f0.r, max(s.f0.g, s.f0.b)) > 0.0)) {
+    if (dot(s.n, dir) <= 0.0 || !(max(s.f0.r, max(s.f0.g, s.f0.b)) > 0.0)) {
         return 0.0;
     }
     return good(path_luma(specular_lobe(s, v, dir) * bounce));
@@ -992,7 +1016,11 @@ bool unblocked(Surface x, Reservoir r)
     vec3 dir;
     float reach;
     float g;
-    return sample_from(x, r, dir, reach, g) && !ray_blocked(rays_of(x) & ~RAY_SEEN_THROUGH, ray_start(x), dir, reach);
+    if (!sample_from(x, r, dir, reach, g)) {
+        return false;
+    }
+    vec3 from = ray_leaving(x, dir, reach);
+    return !ray_blocked(rays_of(x) & ~RAY_SEEN_THROUGH, from, dir, reach);
 }
 void store_specular(bool history, uint i, Reservoir r)
 {
@@ -1262,7 +1290,7 @@ void main()
     if (take_specular) {
         vec3 h = path_to_world(s.n, path_ggx_visible_normal(path_to_local(s.n, v), alpha, path_next(rng), path_next(rng)));
         dir = 2.0 * dot(v, h) * h - v;
-        if (dot(dir, s.ng) > 0.0 && dot(dir, s.n) > 0.0) {
+        if (dot(dir, s.n) > 0.0) {
             pdf = specular_chance * path_ggx_reflection_pdf(nv, clamp(dot(s.n, h), 0.0, 1.0), alpha);
         }
     } else {
@@ -1277,7 +1305,7 @@ void main()
         } else {
             dir = path_to_world(s.n, path_cosine_direction(u1, u2));
         }
-        if (dot(dir, s.ng) > 0.0 && dot(dir, s.n) > 0.0) {
+        if (dot(dir, s.n) > 0.0) {
             pdf = (1.0 - specular_chance) *
                   (sky_share * sky_density(dir) + (1.0 - sky_share) * dot(s.n, dir) / PATH_PI);
         }
@@ -1292,7 +1320,9 @@ void main()
     // (round BUDGET2) the footprint of the lobe's own sample (its pdf without the lobe's chance): where it covers a
     // trusted cell the path ends there (trace_secondary)
     float lobe_pdf = pdf / max(take_specular ? specular_chance : 1.0 - specular_chance, 1.0e-6);
-    Secondary sec = trace_secondary(mask, origin, dir, GI_CACHE_ENDS ? ray_spread(lobe_pdf) : FOOTPRINT_NONE, rng);
+    // (round RR4 - rt_brdf.h smooth_lift) a direction below the triangle's plane leaves from the smooth surface
+    Secondary sec = trace_secondary(mask, brdf_ray_start(origin, s.ng, s.lift, dir), dir,
+                                    GI_CACHE_ENDS ? ray_spread(lobe_pdf) : FOOTPRINT_NONE, rng);
     ll_cell_candidates = true;
     if (sec.hit && !sec.ended) {
         // (round BUDGET2) a vertex the path doesn't end at: its light sample - and past a cache miss the path - in the
@@ -1326,7 +1356,7 @@ void main()
     // (round BUDGET2) the first ray again (the same vertex the sample pass met), its light sample, then past a cache miss
     // the path
     ll_cell_candidates = !take_specular;
-    Secondary sec = trace_secondary(rays_of(s), ray_start(s), dir, FOOTPRINT_NONE, rng);
+    Secondary sec = trace_secondary(rays_of(s), brdf_ray_start(ray_start(s), s.ng, s.lift, dir), dir, FOOTPRINT_NONE, rng);
     if (sec.hit) {
         vec3 cached;
         // (round SQUARES) the first vertex's cell jittered, as the sample pass's (cache_jittered); the continued path's
@@ -1750,7 +1780,10 @@ vec3 specular_spatial(ivec2 local, uint i, Surface s, vec3 e, inout uint rng, ou
     Reservoir c = taken[chosen];
 #endif
     // what the seen-through surfaces let through (nothing solid stands in the way: its weight's ray, or its own)
-    vec3 through = seen_through(rays_of(s), ray_start(s), chosen_dir, chosen_reach);
+    vec3 through_dir = chosen_dir;
+    float through_reach = chosen_reach;
+    vec3 through_from = ray_leaving(s, through_dir, through_reach);
+    vec3 through = seen_through(rays_of(s), through_from, through_dir, through_reach);
     hit = c.kind == KIND_SURFACE ? length(c.y - s.at) : GI_MISS_DISTANCE;
     full = good3(specular_lobe(s, view_of(s, eye), chosen_dir) * c.bounce * through * w_chosen);
     return good3(full / max(e, vec3(1.0e-4)));

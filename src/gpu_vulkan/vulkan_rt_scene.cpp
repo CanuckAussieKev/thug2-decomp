@@ -247,19 +247,34 @@ vec2 hit_uv_set(uint instance, uint primitive, vec2 barycentrics, uint set)
     }
     return uv;
 }
-bool hit_normal(uint instance, uint primitive, vec2 barycentrics, out vec3 normal)
+// (round RR4) a triangle's corners' normals as the mesh has them (its own space) - false: the mesh has none
+bool hit_corner_normals(uint instance, uint primitive, out vec3 normals[3])
 {
     GeometryRecord g = geometry_record(instance);
-    normal = vec3(0.0);
+    normals[0] = vec3(0.0);
+    normals[1] = vec3(0.0);
+    normals[2] = vec3(0.0);
     uvec3 corners;
     if ((g.flags & GEOMETRY_NORMAL) == 0u || !geometry_triangle(g, primitive, corners)) {
         return false;
     }
-    float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
     for (uint k = 0u; k < 3u; ++k) {
         uint corner = corners[k];
-        normal += vec3(geometry_float(g, corner, g.normal_offset), geometry_float(g, corner, g.normal_offset + 4u),
-                       geometry_float(g, corner, g.normal_offset + 8u)) * weights[k];
+        normals[k] = vec3(geometry_float(g, corner, g.normal_offset), geometry_float(g, corner, g.normal_offset + 4u),
+                          geometry_float(g, corner, g.normal_offset + 8u));
+    }
+    return true;
+}
+bool hit_normal(uint instance, uint primitive, vec2 barycentrics, out vec3 normal)
+{
+    vec3 normals[3];
+    normal = vec3(0.0);
+    if (!hit_corner_normals(instance, primitive, normals)) {
+        return false;
+    }
+    float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+    for (uint k = 0u; k < 3u; ++k) {
+        normal += normals[k] * weights[k];
     }
     return true;
 }
@@ -3955,6 +3970,7 @@ struct HitSurface {
     uint origin;
     float area;
     bool hidden;
+    float lift; // (round RR4 - rt_brdf.h smooth_lift) the smooth surface's height over the triangle at the point
 };
 // (round PT4b) The light a surface's store sends at a point: its emission x (round SUBPIX - one emission map) the mesh's
 // emission map at `uv`, level `lod` (engine/gfx/rt_emission_map.h: the lamp texels' linear colour, each level the mean
@@ -4097,6 +4113,7 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
     s.origin = HIT_BAKED_WORLD;
     s.area = 0.0;
     s.hidden = false;
+    s.lift = 0.0;
     HitVertices v;
     if (!hit_vertices(instance, primitive, v)) {
         return false;
@@ -4115,14 +4132,20 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
     }
     s.normal = n;
     s.shading_normal = n;
-    vec3 vertex_normal;
-    if (hit_normal(instance, primitive, barycentrics, vertex_normal)) {
-        vec3 smooth_n = transpose(inverse(mat3(object_to_world))) * vertex_normal;
+    vec3 corner_normals[3];
+    if (hit_corner_normals(instance, primitive, corner_normals)) {
+        mat3 normal_to_world = transpose(inverse(mat3(object_to_world)));
+        vec3 smooth_n = normal_to_world *
+                        (corner_normals[0] * w0 + corner_normals[1] * barycentrics.x + corner_normals[2] * barycentrics.y);
         float smooth_length = length(smooth_n);
         if (smooth_length > 1e-12 && !any(isnan(smooth_n))) {
             smooth_n /= smooth_length;
             // (round POP - rt_brdf.h shading_normal: a vertex normal far from its face is no smoothing of it)
             s.shading_normal = brdf_shading_normal(dot(smooth_n, n) < 0.0 ? -smooth_n : smooth_n, n);
+            // (round RR4 - rt_brdf.h smooth_lift) where a light ray below the triangle's plane starts from here
+            s.lift = brdf_smooth_lift(s.position, n, a, b, c, vec3(w0, barycentrics.x, barycentrics.y),
+                                      normal_to_world * corner_normals[0], normal_to_world * corner_normals[1],
+                                      normal_to_world * corner_normals[2]);
         }
     }
     Material surface = material(id);

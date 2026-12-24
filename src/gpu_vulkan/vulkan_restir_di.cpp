@@ -523,7 +523,9 @@ vec3 oct_decode(vec2 e)
 }
 
 // A pixel's surface: where it is, its shading normal (toward the eye) and its triangle's, whether it is an object's,
-// its albedo (linear) - (round BR) and its material's F0 and roughness (its lights' specular is this pass's too).
+// its albedo (linear) - (round BR) and its material's F0 and roughness (its lights' specular is this pass's too);
+// (round RR4) its smooth surface's height over the triangle there (rt_brdf.h smooth_lift - where a light ray toward a
+// direction below the triangle's plane starts), kept with `valid` in one number: 1 + the height, 0 no surface.
 struct Surface {
     vec3 at;
     vec3 n;
@@ -533,14 +535,15 @@ struct Surface {
     float rough;
     bool valid;
     bool object;
+    float lift;
 };
 Surface no_surface()
 {
-    return Surface(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), 1.0, false, false);
+    return Surface(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), 1.0, false, false, 0.0);
 }
 void put_surface(uint i, Surface s)
 {
-    now_at[i] = vec4(s.at, s.valid ? 1.0 : 0.0);
+    now_at[i] = vec4(s.at, s.valid ? 1.0 + s.lift : 0.0);
     now_more[i] = uvec4(packSnorm2x16(oct_encode(s.n)), packSnorm2x16(oct_encode(s.ng)),
                         packUnorm4x8(vec4(sqrt(clamp(s.albedo, 0.0, 1.0)), clamp(s.rough, 0.0, 1.0))),
                         (s.object ? 1u : 0u) | (packUnorm4x8(vec4(sqrt(clamp(s.f0, 0.0, 1.0)), 0.0)) << 8));
@@ -550,6 +553,7 @@ Surface surface_of(vec4 at, uvec4 more)
     Surface s;
     s.at = at.xyz;
     s.valid = at.w > 0.5;
+    s.lift = max(at.w - 1.0, 0.0);
     s.n = oct_decode(unpackSnorm2x16(more.x));
     s.ng = oct_decode(unpackSnorm2x16(more.y));
     vec4 a = unpackUnorm4x8(more.z);
@@ -610,13 +614,14 @@ Surface depth_surface(ivec2 p, vec3 here, vec3 dir)
     }
     // (round BR) a diffuser alone - F0 0: no specular. Its material isn't known (the shading's own would be put back on the
     // specular over a guessed one's E: the skater pale, his outline white).
-    return Surface(here, n, n, vec3(0.0), vec3(0.0), 1.0, true, false);
+    return Surface(here, n, n, vec3(0.0), vec3(0.0), 1.0, true, false, 0.0);
 }
 #endif
 
 // (round OM - vulkan_restir_di.h SharedPrimary) The view's primary surface for ReSTIR GI: 5 x vec4 a pixel - at + valid,
 // shading normal + roughness, triangle normal + flags (1 object, 2 metal), albedo, F0 - the material as the hit surface
-// has it (not the check's). (Round NOBIAS3) The albedo row's w: which surface it is (kSharedPrimary*).
+// has it (not the check's). (Round NOBIAS3) The albedo row's w: which surface it is (kSharedPrimary*). (Round RR4) The
+// first row's w: 0 no surface, else 1 + the smooth surface's height over the triangle (Surface's lift).
 const float PRIMARY_NONE = 0.0;
 const float PRIMARY_TRACED = 1.0;
 const float PRIMARY_DEPTH = 2.0;
@@ -636,7 +641,7 @@ Surface shared_primary(ivec2 p, Surface s, bool metal, vec3 f0, float rough, flo
         uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS;
         SharedSurfaces rows = SharedSurfaces(pass.surfaces.xy);
         uint flags = (s.object ? 1u : 0u) | (metal ? 2u : 0u);
-        rows.rows[at] = vec4(s.at, s.valid ? 1.0 : 0.0);
+        rows.rows[at] = vec4(s.at, s.valid ? 1.0 + s.lift : 0.0);
         rows.rows[at + 1u] = vec4(s.n, rough);
         rows.rows[at + 2u] = vec4(s.ng, uintBitsToFloat(flags));
         rows.rows[at + 3u] = vec4(s.albedo, kind);
@@ -771,6 +776,7 @@ Surface primary(ivec2 p)
     Surface s;
     s.at = h.position;
     s.ng = h.normal;
+    s.lift = h.lift;
     s.n = dot(h.shading_normal, -dir) > 0.0 ? h.shading_normal : h.normal;
     // (round U2) where the surface carries a body's waves (water_surface_normal: its instance's water row), its shading
     // normal is their facet there - every ray's water (water_surface_facet): GI's specular sample follows the waves
@@ -804,6 +810,7 @@ Surface primary_found(ivec2 local)
     Surface s;
     s.at = a.xyz;
     s.valid = a.w > 0.5;
+    s.lift = max(a.w - 1.0, 0.0);
     s.n = n.xyz;
     s.rough = n.w;
     s.ng = ng.xyz;
@@ -959,7 +966,7 @@ bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
         vec3 dir = to / d;
         float cos_here = dot(s.n, dir);
         float cos_there = emitter_cos(emitter_faces(listed.x, listed.y), across, -dir); // (round EMIT; LD3: its light's)
-        if (!(cos_here > 0.0) || dot(s.ng, dir) <= 0.0 || !(cos_there > 0.0)) {
+        if (!(cos_here > 0.0) || !(cos_there > 0.0)) {
             return false;
         }
         float g = cos_here * cos_there / (PATH_PI * d2);
@@ -985,7 +992,7 @@ bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
         vec3 to = from - s.at;
         float d = length(to);
         vec3 dir = to / max(d, 1.0e-6);
-        if (dot(dir, s.ng) <= 0.0 || !(dot(s.n, dir) > 1.0e-4)) {
+        if (!(dot(s.n, dir) > 1.0e-4)) {
             return false;
         }
         lp.light = max(light.colour.rgb, vec3(0.0)) * g;
@@ -1033,7 +1040,7 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
     float cos_here = dot(s.n, dir);
     // (round EMIT: the triangle's faces - emitter_faces, round LD3: its light's - in its record's first word w)
     float cos_there = emitter_cos(bounds[record_at(e)].w, across, -dir);
-    if (!(cos_here > 0.0) || dot(s.ng, dir) <= 0.0 || !(cos_there > 0.0)) {
+    if (!(cos_here > 0.0) || !(cos_there > 0.0)) {
         return false;
     }
     lp.emitted = max(emitted, vec3(0.0));
@@ -1045,10 +1052,17 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
     return lp.target > 0.0;
 }
 
-// What of the light gets from it to the surface (the one light ray - vulkan_rt_scene.h ray_light).
+// What of the light gets from it to the surface (the one light ray - vulkan_rt_scene.h ray_light). (Round RR4) A light
+// counts where it is in front of the shading normal (light_point: before, in front of the triangle too - a lamp low
+// behind a smooth mesh's triangle lit it triangle by triangle); whether it gets there is this ray's, which toward a
+// light below the triangle's plane starts on the smooth surface (rt_brdf.h smooth_lift, brdf_ray_toward): a rounded
+// body's own triangles don't stop it, a hollow's and a flat surface's do.
 vec3 seen(Surface s, LightPoint lp)
 {
-    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, s.at + s.ng * ray_offset(s.at), s.ng, lp.dir, lp.reach);
+    vec3 dir = lp.dir;
+    float reach = lp.reach;
+    vec3 from = brdf_ray_toward(s.at + s.ng * ray_offset(s.at), s.ng, s.lift, dir, reach);
+    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, from, s.ng, dir, reach);
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
 

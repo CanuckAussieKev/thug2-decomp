@@ -837,14 +837,50 @@ std::vector<rt::Emitter> many_lamps(const Vec3& bright)
     return out;
 }
 
-// The exact direct light of `lamps` (nothing in their way) on the floor at the region's pixels from `eye`: the lamp model
-// (rt_lights.h lamp_geometry) on the light model (rt_brdf.h direct) - the mean luma.
-double exact_floor_light(const Vec3& eye, const std::vector<rt::Emitter>& lamps, const std::vector<uint8_t>& region)
+// The exact direct light of `lamps` (nothing in their way) at `p` of normal `n` seen from `eye`: the lamp model
+// (rt_lights.h lamp_geometry) on the light model (rt_brdf.h direct) - its luma.
+double exact_light(const Vec3& eye, const Vec3& p, const Vec3& n, const std::vector<rt::Emitter>& lamps)
 {
     brdf::Material m;
     m.albedo = {kAlbedo, kAlbedo, kAlbedo};
     m.f0 = {kF0, kF0, kF0};
     m.roughness = kRoughness;
+    const auto floats = [](const Vec3& v) {
+        return std::array<float, 3>{static_cast<float>(x_of(v)), static_cast<float>(y_of(v)), static_cast<float>(z_of(v))};
+    };
+    const auto vec = [](const Vec3& a) {
+        return brdf::Vec3{static_cast<float>(x_of(a)), static_cast<float>(y_of(a)), static_cast<float>(z_of(a))};
+    };
+    const Vec3 v = unit(sub(eye, p));
+    Rgb light{};
+    for (const rt::Emitter& lamp : lamps) {
+        const rt::LampShape shape{.position = lamp.position,
+                                  .shape = lamp.shape,
+                                  .axis = lamp.axis,
+                                  .half_length = lamp.half_length,
+                                  .core = lamp.core,
+                                  .reach = lamp.reach};
+        std::array<float, 3> toward{};
+        const float g = rt::lamp_geometry(shape, floats(p), floats(n), &toward);
+        const Vec3 to{core::at(toward, 0) - x_of(p), core::at(toward, 1) - y_of(p), core::at(toward, 2) - z_of(p)};
+        const Vec3 l = unit(to);
+        const double cosine = dot(n, l);
+        if (!(g > 0.0F) || !(cosine > 1.0e-4)) {
+            continue;
+        }
+        const float per = lamp.intensity * g / static_cast<float>(cosine);
+        const brdf::Rgb f = brdf::direct(m, vec(n), vec(v), vec(l),
+                                         {per * core::at(lamp.colour, 0), per * core::at(lamp.colour, 1), per * core::at(lamp.colour, 2)});
+        for (std::size_t ch = 0; ch < 3; ++ch) {
+            core::at(light, ch) += core::at(f, ch);
+        }
+    }
+    return luma(light);
+}
+
+// ... on the floor at the region's pixels from `eye`: the mean luma.
+double exact_floor_light(const Vec3& eye, const std::vector<rt::Emitter>& lamps, const std::vector<uint8_t>& region)
+{
     double sum = 0.0;
     std::size_t count = 0;
     for (uint32_t y = 0; y < kHeight; ++y) {
@@ -854,33 +890,7 @@ double exact_floor_light(const Vec3& eye, const std::vector<rt::Emitter>& lamps,
             }
             const Vec3 d = pixel_ray(eye, x + 0.5, y + 0.5);
             const Vec3 p = add(eye, mul(d, -y_of(eye) / y_of(d)));
-            const Vec3 v = unit(sub(eye, p));
-            const std::array<float, 3> at{static_cast<float>(x_of(p)), 0.0F, static_cast<float>(z_of(p))};
-            Rgb light{};
-            for (const rt::Emitter& lamp : lamps) {
-                const rt::LampShape shape{.position = lamp.position,
-                                          .shape = lamp.shape,
-                                          .axis = lamp.axis,
-                                          .half_length = lamp.half_length,
-                                          .core = lamp.core,
-                                          .reach = lamp.reach};
-                std::array<float, 3> toward{};
-                const float g = rt::lamp_geometry(shape, at, {0.0F, 1.0F, 0.0F}, &toward);
-                const Vec3 to{core::at(toward, 0) - x_of(p), core::at(toward, 1) - y_of(p), core::at(toward, 2) - z_of(p)};
-                const Vec3 l = unit(to);
-                if (!(g > 0.0F) || !(y_of(l) > 1.0e-4)) {
-                    continue;
-                }
-                const float per = lamp.intensity * g / static_cast<float>(y_of(l));
-                const brdf::Rgb f = brdf::direct(m, {0.0F, 1.0F, 0.0F},
-                                                 {static_cast<float>(x_of(v)), static_cast<float>(y_of(v)), static_cast<float>(z_of(v))},
-                                                 {static_cast<float>(x_of(l)), static_cast<float>(y_of(l)), static_cast<float>(z_of(l))},
-                                                 {per * core::at(lamp.colour, 0), per * core::at(lamp.colour, 1), per * core::at(lamp.colour, 2)});
-                for (std::size_t ch = 0; ch < 3; ++ch) {
-                    core::at(light, ch) += core::at(f, ch);
-                }
-            }
-            sum += luma(light);
+            sum += exact_light(eye, {x_of(p), 0.0, z_of(p)}, {0.0, 1.0, 0.0}, lamps);
             ++count;
         }
     }
@@ -1828,6 +1838,303 @@ Opened open_device(const Options& options, SDL_Window* window)
     return Opened::kYes;
 }
 
+// (round RR4 - rt_brdf.h smooth_lift) A smooth mesh's light near its terminator: a sphere of few triangles with its
+// vertices' own normals (the skater's body is such a mesh) beside a lamp that stands level with it, across the view -
+// the terminator runs down the middle of what the camera sees. Where a triangle's plane has the lamp behind it and the
+// shading normal has it in front (the wedge), the light was cut triangle by triangle - by ReSTIR DI and by the reference
+// alike, so the reference was no evidence. The truth here is exact: the lamp model on the light model at each pixel's
+// point with the normal the mesh gives there (the sphere's own - the corners' blended), nothing in the way: a convex
+// smooth body shadows no point of itself the lamp is in front of. A sphere of many triangles (48 x 32, its wedge a
+// quarter as wide) shows that this is what a fine mesh gets; the coarse one is held to the same, by the reference and
+// by ReSTIR DI, as a world mesh (its own triangles in its light rays' way - the ray starts on the smooth surface) and
+// as an object (an object's own rays leave the objects out). The same coarse sphere without normals is flat-shaded:
+// the measure sees its triangles.
+constexpr uint32_t kSmoothFvf = 0x152; // XYZ | NORMAL | DIFFUSE | TEX1
+constexpr uint32_t kSmoothStride = 36; // the position, the normal at 12, the colour at 24, the uv at 28
+constexpr uint32_t kSmoothNormalAt = 12;
+constexpr uint32_t kSmoothColourAt = 24;
+constexpr uint32_t kSmoothUvAt = 28;
+constexpr double kSmoothRadius = 140.0;
+const Vec3 kSmoothCentre{0.0, 150.0, 0.0};
+const Vec3 kSmoothLamp{0.0, 150.0, 900.0};
+
+std::vector<Triangle> sphere_triangles(int slices, int stacks)
+{
+    const auto corner = [slices, stacks](int i, int j) {
+        const double theta = kPi * j / stacks;
+        const double phi = 2.0 * kPi * i / slices;
+        return add(kSmoothCentre, mul({std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi)}, kSmoothRadius));
+    };
+    std::vector<Triangle> out;
+    for (int j = 0; j < stacks; ++j) {
+        for (int i = 0; i < slices; ++i) {
+            if (j > 0) {
+                out.push_back({.corners = {{corner(i, j), corner(i + 1, j), corner(i, j + 1)}}});
+            }
+            if (j + 1 < stacks) {
+                out.push_back({.corners = {{corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)}}});
+            }
+        }
+    }
+    return out;
+}
+
+// The sphere's mesh: each corner with the sphere's own normal there (`normals` false: none in the mesh - flat-shaded).
+bool make_sphere_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool normals, uint32_t flags, SceneMesh* mesh)
+{
+    const std::size_t vertices = triangles.size() * 3;
+    std::vector<uint8_t> bytes(vertices * kSmoothStride);
+    for (std::size_t t = 0; t < triangles.size(); ++t) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            const std::size_t base = ((t * 3) + k) * kSmoothStride;
+            const Vec3& corner = core::at(core::at(triangles, t).corners, k);
+            const Vec3 normal = unit(sub(corner, kSmoothCentre));
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                put_float(bytes, base + (axis * sizeof(float)), static_cast<float>(core::at(corner, axis)));
+                put_float(bytes, base + kSmoothNormalAt + (axis * sizeof(float)), static_cast<float>(core::at(normal, axis)));
+            }
+            put_word(bytes, base + kSmoothColourAt, kGrey);
+            put_float(bytes, base + kSmoothUvAt, 0.5F);
+            put_float(bytes, base + kSmoothUvAt + sizeof(float), 0.5F);
+        }
+    }
+    void* data = nullptr;
+    if (gpu.create_vertex_buffer(static_cast<uint32_t>(bytes.size()), 0, kSmoothFvf, value::kPoolDefault, &mesh->vertices) !=
+            value::kResultOk ||
+        gpu.lock_vertex_buffer(mesh->vertices, 0, 0, &data, 0) != value::kResultOk) {
+        return false;
+    }
+    std::memcpy(data, bytes.data(), bytes.size());
+    if (gpu.unlock_vertex_buffer(mesh->vertices) != value::kResultOk) {
+        return false;
+    }
+    const rt::Geometry geometry{.vertices = mesh->vertices,
+                                .vertex_offset = 0,
+                                .vertex_stride = kSmoothStride,
+                                .vertex_count = static_cast<uint32_t>(vertices),
+                                .position_offset = 0,
+                                .indices = nullptr,
+                                .index_offset = 0,
+                                .index_count = 0,
+                                .indices_32bit = false,
+                                .strip = false,
+                                .dynamic = false,
+                                .uv_offset = kSmoothUvAt,
+                                .uv_format = rt::kUvFloat2,
+                                .colour_offset = kSmoothColourAt,
+                                .colour_format = rt::kColourA8R8G8B8,
+                                .normal_offset = normals ? kSmoothNormalAt : 0U,
+                                .normal_format = normals ? rt::kNormalFloat3 : rt::kAttributeNone};
+    mesh->id = rt::next_mesh_id();
+    rt::ray_tracing()->add_mesh(mesh->id, geometry);
+    mesh->material = rt::next_material_id();
+    rt::Material surface;
+    surface.colour = {1.0F, 1.0F, 1.0F, 1.0F};
+    surface.flags = rt::kOpaque;
+    surface.filter = value::kFilterPoint;
+    rt::ray_tracing()->set_material(mesh->material, surface);
+    mesh->flags = flags;
+    return true;
+}
+
+// The pixels of the view from kEyeA that see a sphere's mesh well inside its outline and have the lamp in front of
+// their normal (lit), those of them near the terminator (band) and those in the wedge - the lamp behind their triangle's
+// own plane; and the exact light of each lit pixel.
+struct SmoothPixels {
+    std::vector<uint8_t> lit;
+    std::vector<uint8_t> wedge;
+    std::vector<uint8_t> band;
+    std::vector<double> exact;
+    int lit_count = 0;
+    int wedge_count = 0;
+    int band_count = 0;
+};
+SmoothPixels smooth_pixels(const std::vector<Triangle>& triangles, const std::vector<rt::Emitter>& lamps)
+{
+    SmoothPixels out;
+    const std::size_t pixels = static_cast<std::size_t>(kWidth) * kHeight;
+    out.lit.assign(pixels, 0);
+    out.wedge.assign(pixels, 0);
+    out.band.assign(pixels, 0);
+    out.exact.assign(pixels, 0.0);
+    for (uint32_t y = 0; y < kHeight; ++y) {
+        for (uint32_t x = 0; x < kWidth; ++x) {
+            const Vec3 d = pixel_ray(kEyeA, x + 0.5, y + 0.5);
+            double nearest = 1.0e30;
+            Vec3 face{};
+            for (const Triangle& t : triangles) {
+                const Vec3& a = core::at(t.corners, 0);
+                const Vec3 e1 = sub(core::at(t.corners, 1), a);
+                const Vec3 e2 = sub(core::at(t.corners, 2), a);
+                const Vec3 h = cross(d, e2);
+                const double det = dot(e1, h);
+                if (std::abs(det) < 1e-12) {
+                    continue;
+                }
+                const Vec3 s = sub(kEyeA, a);
+                const double u = dot(s, h) / det;
+                const Vec3 q = cross(s, e1);
+                const double v = dot(d, q) / det;
+                const double distance = dot(e2, q) / det;
+                if (u < 0.0 || v < 0.0 || u + v > 1.0 || distance <= 0.0 || distance >= nearest) {
+                    continue;
+                }
+                nearest = distance;
+                face = unit(cross(e1, e2));
+            }
+            if (nearest > 1.0e29) {
+                continue;
+            }
+            const Vec3 p = add(kEyeA, mul(d, nearest));
+            const Vec3 n = unit(sub(p, kSmoothCentre)); // (the corners' normals blended: the sphere's own toward the point)
+            if (dot(face, n) < 0.0) {
+                face = mul(face, -1.0);
+            }
+            const Vec3 l = unit(sub(kSmoothLamp, p));
+            constexpr double kInside = 0.35; // (the view's cosine with the normal: off the outline)
+            constexpr double kLit = 0.05;    // (the lamp's whole ball over the normal's horizon)
+            constexpr double kBand = 0.3;
+            if (dot(n, mul(d, -1.0)) < kInside || dot(n, l) < kLit) {
+                continue;
+            }
+            const std::size_t i = (static_cast<std::size_t>(y) * kWidth) + x;
+            core::at(out.lit, i) = 1;
+            core::at(out.exact, i) = exact_light(kEyeA, p, n, lamps);
+            ++out.lit_count;
+            if (dot(n, l) < kBand) {
+                core::at(out.band, i) = 1;
+                ++out.band_count;
+            }
+            if (dot(face, l) <= 0.0) {
+                core::at(out.wedge, i) = 1;
+                ++out.wedge_count;
+            }
+        }
+    }
+    return out;
+}
+
+void check_smooth_mesh(render::Gpu& gpu, Tally* tally)
+{
+    text::print("a smooth mesh's terminator (a 12 x 8 sphere with its normals, a lamp level with it across the view):\n");
+    const std::vector<Triangle> coarse = sphere_triangles(12, 8);
+    const std::vector<Triangle> fine = sphere_triangles(48, 32);
+    Targets targets;
+    SceneMesh floor;
+    SceneMesh world;    // the coarse sphere, a world mesh with its normals
+    SceneMesh object;   // ... an object
+    SceneMesh faceted;  // ... a world mesh without normals
+    SceneMesh many;     // the fine sphere
+    const bool made = make_targets(gpu, &targets) && make_mesh(gpu, floor_triangles(), false, &floor) &&
+                      make_sphere_mesh(gpu, coarse, true, kWorldOpaque, &world) &&
+                      make_sphere_mesh(gpu, coarse, true, rt::kObject | rt::kOpaque | rt::kCastsShadow, &object) &&
+                      make_sphere_mesh(gpu, coarse, false, kWorldOpaque, &faceted) &&
+                      make_sphere_mesh(gpu, fine, true, kWorldOpaque, &many);
+    tally->check(made, "the scene made (a floor; the sphere as a world mesh, as an object, without normals; a fine one)");
+    if (made) {
+        const std::vector<rt::Emitter> lamps{lamp_at(kSmoothLamp, 20.0F, 30.0F)};
+        const SmoothPixels where = smooth_pixels(coarse, lamps);
+        const SmoothPixels where_fine = smooth_pixels(fine, lamps);
+        tally->check(where.lit_count > 400 && where.wedge_count > 20 && where.band_count > 100,
+                     text::format("the sphere seen: %d lit pixels off its outline, %d near the terminator, %d in the wedge "
+                                  "(the lamp behind their triangle's plane, in front of their shading normal); the fine "
+                                  "one's wedge %d",
+                                  where.lit_count, where.band_count, where.wedge_count, where_fine.wedge_count));
+        bool read = true;
+        const auto with = [&floor](const SceneMesh& sphere) { return std::array<SceneMesh, 2>{floor, sphere}; };
+        const auto reference_of = [&](const SceneMesh& sphere) {
+            const std::array<SceneMesh, 2> meshes = with(sphere);
+            return reference(gpu, targets, meshes, kEyeA, lamps, &read);
+        };
+        const auto restir_of = [&](const SceneMesh& sphere) {
+            const std::array<SceneMesh, 2> meshes = with(sphere);
+            RunPlan plan;
+            plan.camera = [](int /*frame*/) { return kEyeA; };
+            plan.counted = [](int /*frame*/) { return true; };
+            plan.lamps_at = [&lamps](int /*frame*/) { return lamps; };
+            return restir(gpu, targets, meshes, plan, where.lit, &read);
+        };
+        const Answer ref_many = reference_of(many);
+        const Answer ref_world = reference_of(world);
+        const Answer ref_faceted = reference_of(faceted);
+        const Answer di_world = restir_of(world);
+        const Answer di_object = restir_of(object);
+        const auto pixel = [](const Answer& a, std::size_t i) {
+            const std::array<float, 3>& c = core::at(a.pixels, i);
+            return luma({core::at(c, 0), core::at(c, 1), core::at(c, 2)});
+        };
+        // an image's light over a region as a share of the exact light there, less one
+        const auto off = [&pixel](const Answer& a, const SmoothPixels& from, const std::vector<uint8_t>& region) {
+            double got = 0.0;
+            double want = 0.0;
+            for (std::size_t i = 0; i < region.size() && i < a.pixels.size(); ++i) {
+                if (core::at(region, i) != 0) {
+                    got += pixel(a, i);
+                    want += core::at(from.exact, i);
+                }
+            }
+            return want > 0.0 ? (got / want) - 1.0 : -1.0;
+        };
+        double lit_mean = 0.0;
+        for (std::size_t i = 0; i < where.exact.size(); ++i) {
+            lit_mean += core::at(where.exact, i) / std::max(where.lit_count, 1);
+        }
+        // the largest step between two lit pixels side by side that the exact light doesn't have, in the lit mean
+        const auto step = [&](const Answer& a) {
+            double worst = 0.0;
+            for (uint32_t y = 0; y < kHeight; ++y) {
+                for (uint32_t x = 0; x + 1 < kWidth; ++x) {
+                    const std::size_t i = (static_cast<std::size_t>(y) * kWidth) + x;
+                    if (core::at(where.lit, i) == 0 || core::at(where.lit, i + 1) == 0 || i + 1 >= a.pixels.size()) {
+                        continue;
+                    }
+                    const double got = pixel(a, i + 1) - pixel(a, i);
+                    const double want = core::at(where.exact, i + 1) - core::at(where.exact, i);
+                    worst = std::max(worst, std::abs(got - want));
+                }
+            }
+            return worst / std::max(lit_mean, 1e-12);
+        };
+        text::print("  against the exact light of the normals' surface   lit      terminator   wedge    largest step / the lit mean\n");
+        text::print("    %-46s %+7.2f %%  %+7.2f %%  %+7.2f %%\n", "the fine sphere, the reference",
+                    100.0 * off(ref_many, where_fine, where_fine.lit), 100.0 * off(ref_many, where_fine, where_fine.band),
+                    100.0 * off(ref_many, where_fine, where_fine.wedge));
+        const auto row = [&](const char* name, const Answer& a) {
+            text::print("    %-46s %+7.2f %%  %+7.2f %%  %+7.2f %%  %.4f\n", name, 100.0 * off(a, where, where.lit),
+                        100.0 * off(a, where, where.band), 100.0 * off(a, where, where.wedge), step(a));
+        };
+        row("the coarse sphere, the reference", ref_world);
+        row("... without normals, the reference", ref_faceted);
+        row("... ReSTIR DI, a world mesh", di_world);
+        row("... ReSTIR DI, an object", di_object);
+        const auto within = [&](const Answer& a, double lit, double band, double wedge) {
+            return std::abs(off(a, where, where.lit)) <= lit && std::abs(off(a, where, where.band)) <= band &&
+                   std::abs(off(a, where, where.wedge)) <= wedge;
+        };
+        tally->check(read && lit_mean > 0.0, "the runs read back");
+        tally->check(std::abs(off(ref_many, where_fine, where_fine.lit)) <= 0.02 &&
+                         std::abs(off(ref_many, where_fine, where_fine.band)) <= 0.03,
+                     "a sphere of many triangles gets the exact light of its normals' surface (the reference: lit within "
+                     "2 %, near the terminator 3 %)");
+        tally->check(within(ref_world, 0.02, 0.03, 0.05),
+                     "the reference: the coarse sphere gets it too (lit within 2 %, near the terminator 3 %, the wedge "
+                     "5 % - cut at the triangle's plane the wedge's pixels had none)");
+        tally->check(within(di_world, 0.03, 0.04, 0.08),
+                     "ReSTIR DI, the sphere a world mesh (its own triangles in its rays' way): the same (3 %, 4 %, 8 %)");
+        tally->check(within(di_object, 0.03, 0.04, 0.08), "ReSTIR DI, the sphere an object: the same");
+        tally->check(step(ref_world) < 0.25 * step(ref_faceted) && step(di_world) < 0.25 * step(ref_faceted),
+                     text::format("no step at a triangle's edge the exact light doesn't have: the largest %.4f of the lit "
+                                  "mean (ReSTIR DI %.4f), the flat-shaded sphere's %.4f (the measure sees triangles)",
+                                  step(ref_world), step(di_world), step(ref_faceted)));
+        tally->check(ref_many.not_finite + ref_world.not_finite + di_world.not_finite + di_object.not_finite == 0,
+                     "every pixel finite");
+    }
+    for (SceneMesh* mesh : {&floor, &world, &object, &faceted, &many}) {
+        release_mesh(gpu, mesh);
+    }
+    release_targets(gpu, targets);
+}
+
 int run(const Options& options, SDL_Window* window)
 {
     Tally tally;
@@ -1840,6 +2147,7 @@ int run(const Options& options, SDL_Window* window)
     }
     check_device(vk::gpu(), &tally);
     check_photometry(vk::gpu(), &tally);
+    check_smooth_mesh(vk::gpu(), &tally);
     vk::set_path_overrides({});
     vk::set_restir_overrides({});
     {

@@ -1155,7 +1155,7 @@ bool list_hit_light(uint id, uint instance, uint primitive, vec2 barycentrics, m
     // kickers and planter brightening and darkening from frame to frame (vulkan_light_list.h ll_cell_candidates); more
     // of them than GI's 8 (LIST_HIT_CANDIDATES - RIS, Talbot et al. 2005): its one sample is the picture's, no reuse
     ll_cell_candidates = false;
-    vec3 incident = light_sample(p, n, ng, LIST_RAYS, rng, toward);
+    vec3 incident = light_sample(p, n, ng, h.lift, LIST_RAYS, rng, toward);
     vec3 direct = max(incident.r, max(incident.g, incident.b)) > 0.0 ? path_bsdf_cosine(h.material, n, v, toward) * incident
                                                                      : vec3(0.0);
     lit = (max(h.emitted, vec3(0.0)) + direct + reflectance * cache_bounce(read_at, ng)) * list.eye.w;
