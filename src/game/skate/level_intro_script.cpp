@@ -89,14 +89,15 @@ bool cfunc_spawn_level_script(script::Struct* params, script::Context /*context*
     drop_script();
     script::Script* intro = script::host().create();
     if (intro == nullptr) {
-        get_log("intro script: ERROR - no script for %s's %s", script::find_checksum_name_or_unknown(skate->level_params()),
-                script::find_checksum_name_or_unknown(name));
+        get_log("intro script: ERROR - no script for %s", script::find_checksum_name_or_unknown(name));
         return true;
     }
     s.script = intro;
     s.script_name = name;
-    get_log("intro script: launching %s (%s's %s)", script::find_checksum_name_or_unknown(name),
-            script::find_checksum_name_or_unknown(skate->level_params()), script::find_checksum_name_or_unknown(target));
+    // (find_checksum_name_or_unknown answers in one shared buffer: one name a line)
+    get_log("intro script: launching %s", script::find_checksum_name_or_unknown(name));
+    get_log("intro script: (the level structure %s's", script::find_checksum_name_or_unknown(skate->level_params()));
+    get_log("intro script:  %s)", script::find_checksum_name_or_unknown(target));
     script::host().bind_script(intro, name, nullptr, skate->get_home_rider());
     script::host().tick_frame(intro);
     // (THPS3 then updates the skater's camera once, 0x004B8840(0), so a camera the script started is in place at once;
