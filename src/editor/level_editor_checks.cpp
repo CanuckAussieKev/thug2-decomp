@@ -948,15 +948,18 @@ void check_links(std::vector<Issue>* out)
             issue.severity = issue.level_own_ ? Severity::kDetailsOf : Severity::kWarning;
             return issue;
         };
-        if (family != nodes::Family::kRail) {
+        // (ladders only: a rail of one point has its own rule, and a waypoint on its own is a spot scripts use - a
+        // car's exit, a restart, a chopper's target)
+        if (family == nodes::Family::kLadder) {
             for (const uint32_t name : chains::lone_points(graph)) {
                 Issue issue = issue_at(name);
-                issue.text = std::string(family == nodes::Family::kLadder ? "Ladder" : "Path") + " point " +
-                             get_name(name) + " is on its own";
+                issue.text = "Ladder point " + get_name(name) + " is on its own";
                 append_one(out, issue);
             }
         }
-        if (family != nodes::Family::kLadder) {
+        // (rails only: a rail linked both ways between two points is one segment drawn twice; peds' and cars' waypoints
+        // link both ways on purpose - a two-way path - and a ladder is one way up)
+        if (family == nodes::Family::kRail) {
             for (const auto& [a, b] : chains::two_point_loops(graph)) {
                 Issue issue = issue_at(a);
                 issue.text = get_name(a) + " and " + get_name(b) + " link to each other: a loop of two points";

@@ -182,8 +182,13 @@ std::string clip_anchor_text(V3 at)
     return text.data();
 }
 
-bool read_clip_anchor(const std::string& first_line, V3* at)
+bool read_clip_anchor(const std::string& first_line_in, V3* at)
 {
+    // (the clipboard keeps a line's end as the system writes it: Windows' "\r\n" leaves a '\r' after the last number)
+    std::string first_line = first_line_in;
+    while (!first_line.empty() && (first_line.back() == '\r' || first_line.back() == ' ')) {
+        first_line.pop_back();
+    }
     const std::size_t mark = first_line.rfind(" @ ");
     if (mark == std::string::npos) {
         return false;

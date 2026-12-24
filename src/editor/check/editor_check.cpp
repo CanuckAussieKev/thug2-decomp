@@ -273,6 +273,8 @@ void check_clip_anchor()
     V3 back{};
     const std::string line = "# thug2-decomp clipboard - 3 things from nj" + rules::clip_anchor_text(at);
     expect(rules::read_clip_anchor(line, &back) && close_to(back, at, 1e-3F), "a clip says where it stood");
+    expect(rules::read_clip_anchor(line + "\r", &back) && close_to(back, at, 1e-3F),
+           "a clip read back from the Windows clipboard (its line ends in \\r)");
     expect(!rules::read_clip_anchor("# thug2-decomp clipboard - 3 things from nj", &back), "an old clip: pasted in place");
     expect(!rules::read_clip_anchor("# thug2-decomp clipboard - 1 things from x @ 1 two 3", &back), "a bad anchor is none");
     expect(rules::compare_names("rail_B", "RAIL_a") > 0 && rules::compare_names("Abc", "abcd") < 0 &&
