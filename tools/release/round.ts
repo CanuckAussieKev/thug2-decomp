@@ -391,6 +391,7 @@ function release(planFile: string, from: Phase | undefined): number {
                 `DIRTY-CHECKOUT - another session's changes in the shared checkout:\n${git(ROOT, ["status", "--short"])}`,
             );
         git(ROOT, ["pull", "-q", "--ff-only", "origin", "main"]);
+        const pipeBefore = git(ROOT, ["rev-parse", "HEAD:tools/pipeline"]);
         const pipeSha = state.repos[PIPELINE]?.sha;
         const pipe = path.join(ROOT, "tools", "pipeline");
         if (plan.rootBranch !== undefined) {
@@ -418,6 +419,16 @@ function release(planFile: string, from: Phase | undefined): number {
         fs.writeFileSync(pkg, repin(fs.readFileSync(pkg, "utf8"), shas()));
         npm(ROOT, "install --package-lock-only --no-audit --no-fund");
         git(ROOT, ["add", "tools/pipeline", "package.json", "package-lock.json"]);
+        // A merged branch's stale submodule checkout must not take the pipeline back.
+        const pipeAfter = git(ROOT, ["rev-parse", ":tools/pipeline"]);
+        git(pipe, ["fetch", "-q", `${cfg.github}/${PIPELINE}.git`, "main"]);
+        if (
+            run("git", ["merge-base", "--is-ancestor", pipeBefore, pipeAfter], { cwd: pipe, allowFail: true })
+                .status !== 0
+        )
+            throw new Error(
+                `PIPELINE-POINTER-BACKWARDS: tools/pipeline ${pipeBefore.slice(0, 8)} -> ${pipeAfter.slice(0, 8)} (a stale submodule in the merged branch?)`,
+            );
         if (!commit(ROOT, plan.summary, coauthor)) print("nothing new to commit at the root");
         guardNpmCi(ROOT);
         checks(ROOT, "main");
