@@ -595,13 +595,18 @@ function release(planFile: string, from: Phase | undefined): number {
         });
         print(res.status === 0 ? "resolution-ok" : "RESOLUTION-CHECK-FAILED");
         if (res.status !== 0) problems.push("career_resolution --check (resolution.log)");
-        waitForMemory("reach gates");
-        const gates = node(["tools/reach_gates.ts", "--game", gameRoot, "--thug2", cfg.origGame], {
-            log: path.join(dir, "gates.log"),
-            allowFail: true,
-        });
-        print(gates.status === 0 ? "gates-ok" : "GATES-FAILED");
-        if (gates.status !== 0) problems.push("reach gates (gates.log)");
+        // The gates hold the new converters' rules against the install's converted data: without a reconvert that data
+        // is the old converters' and a lowered allow-list fails on it - they run with the reconvert that brings it.
+        if (plan.reconvert === "none") print("reach gates: skipped - no reconvert, they run with the next one");
+        else {
+            waitForMemory("reach gates");
+            const gates = node(["tools/reach_gates.ts", "--game", gameRoot, "--thug2", cfg.origGame], {
+                log: path.join(dir, "gates.log"),
+                allowFail: true,
+            });
+            print(gates.status === 0 ? "gates-ok" : "GATES-FAILED");
+            if (gates.status !== 0) problems.push("reach gates (gates.log)");
+        }
         if (problems.length > 0) throw new Error(`CHECKS-FAILED:\n${problems.join("\n")}`);
     });
 
