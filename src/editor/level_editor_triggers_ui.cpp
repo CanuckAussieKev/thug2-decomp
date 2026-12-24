@@ -499,6 +499,9 @@ bool gap_fields(Spec& spec, const std::string& key, std::array<char, kTextBuffer
 {
     bool changed = false;
     gui::put_disabled(lang::tr(std::string("Gap ") + spec.gap + (spec.kind == Kind::kGapStart ? " starts here" : " ends here")));
+    if (!spec.on.empty()) {
+        gui::put_disabled(std::string(lang::tr("On")) + " " + spec.on); // (its rail point's or piece's TriggerScript)
+    }
     if (!spec.text.empty()) {
         // (validated by skating - level_editor_playtest.h)
         const bool landed = play_test::gap_landed(clean_text(spec.text));

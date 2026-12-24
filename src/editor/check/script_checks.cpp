@@ -8,16 +8,22 @@
 //   - the file: regions written into a new file under its header, written again as they are (no change), replaced
 //     when they change, dropped when the editor has them no more; a region edited by hand kept (and reported); the
 //     modder's text outside the regions kept; a file with a broken marker refused;
-//   - the scripts a file defines, and a compile error's line and message.
+//   - the scripts a file defines, and a compile error's line and message;
+//   - (round EDSCRIPT2) a node's one editor script (editor/level_editor_node_script_rules.h): its own script called
+//     first with its arguments, then the speed-up, then the gap ends; none of its own: the parts alone; the .qb image.
 // Run from editor_check.cpp's main (script_checks()). `--sample-ts` prints a sample file of every kind of
 // region (the tools' test compiles it with the content pipeline's compile_qb).
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "base/core/checksums.h"
+#include "editor/level_editor_node_script_rules.h"
 #include "editor/level_editor_script_rules.h"
 
 namespace {
@@ -385,6 +391,32 @@ void check_faults()
     expect(!sr::parse_fault("Error: Cannot find module 'x.ts'\n", &line, &message), "no line: none");
 }
 
+// A node's editor script (a rail point with a speed-up and a gap end: one script, its own called first).
+void check_node_scripts()
+{
+    namespace ns = frontend::level_editor::node_scripts;
+    expect(ns::script_name(0x00ABCDEFU) == "ed_node_00ABCDEF", "a node's script: ed_node_ and 8 digits");
+    ns::Parts parts;
+    parts.at(static_cast<std::size_t>(ns::Part::kTrigger)) = {0x16, 0x01, 0x02, 0x03, 0x04, 0x01}; // (a gap end)
+    parts.at(static_cast<std::size_t>(ns::Part::kSpeed)) = {0x16, 0x0A, 0x0B, 0x0C, 0x0D, 0x01};   // (a speed-up)
+    const std::vector<uint8_t> with_own = ns::body(0x11223344U, parts);
+    const std::vector<uint8_t> expected = {0x16, 0x44, 0x33, 0x22, 0x11, 0x2C, 0x01, 0x16, 0x0A, 0x0B, 0x0C, 0x0D,
+                                           0x01, 0x16, 0x01, 0x02, 0x03, 0x04, 0x01};
+    expect(with_own == expected, "its own script first (<...> passed on), then the speed-up, then the gap end");
+    const std::vector<uint8_t> alone = ns::body(0, parts);
+    expect(alone.size() == 12 && alone.front() == 0x16 && alone.at(1) == 0x0A, "no own script: the parts alone");
+    expect(!ns::any_part(ns::Parts{}) && ns::any_part(parts), "a node with nothing on it has no part");
+    const std::vector<uint8_t> file = ns::qb_file({{.node = 0x00ABCDEFU, .original = 0, .parts = parts}});
+    const uint32_t name = checksums::hash_from_text("ed_node_00ABCDEF");
+    uint32_t first = 0;
+    for (std::size_t i = 0; i < 4 && i + 2 < file.size(); ++i) {
+        first |= static_cast<uint32_t>(file.at(i + 2)) << (8U * i);
+    }
+    const bool framed = file.size() > 8 && file.at(0) == 0x23 && file.at(1) == 0x16 && first == name &&
+                        file.back() == 0x00;
+    expect(framed, "the .qb image: script <name> ... endscript, its name, the end");
+}
+
 } // namespace
 
 // Prints the sample file (every kind of region) for the tools' compile test.
@@ -406,6 +438,7 @@ int script_checks()
     check_typescript();
     check_merge();
     check_faults();
+    check_node_scripts();
     std::printf("script rules: %d checks, %d failed\n", g_checked, g_failed);
     return g_failed;
 }

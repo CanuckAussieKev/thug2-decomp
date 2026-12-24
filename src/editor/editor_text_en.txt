@@ -55,6 +55,7 @@ Add at view center:
 Add selection to set	
 Add spawns, crowns, flags, lights, sounds, rails and paths	
 Add the selection to the named cluster	
+Add to Goal Counter	
 Adjust Last Operation	
 Adjust: invalid values	
 Adjust: only the last operation can be adjusted	
@@ -111,6 +112,7 @@ Browse...
 Budget	
 Budget: %s %s (click for details)	
 By	
+COMBO letters	
 Camera	
 Camera Node from View	
 Camera node	
@@ -129,6 +131,7 @@ Chains
 Changed Only	
 Changes	
 Check now	
+Checkpoint / Race	
 Choose the retail THUG2 folder first	
 Clear	
 Clear Ruler	
@@ -159,10 +162,12 @@ Clicks in the view pass through the selection
 Clipboard has no editor data	
 Close	
 Cluster name	
+Collect	
 Collision	
 Collision Only	
 Collision faces	
 Colour	
+Combo Skate-Tricks	
 Command Search	
 Compiling...	
 Complete	
@@ -197,12 +202,14 @@ Couldn't restore the changes
 Couldn't save	
 Couldn't take the picture	
 Count	
+Counter	
 Create	
 Create Gap	
 Create Prefab from Group...	
 Create Prefab from Selection...	
 Create Rail	
 Create a named group in the Outliner	
+Create-a-Goal	
 Cull hidden geometry as in play	
 Cycle Move, Rotate and Scale	
 Decrease Fly Speed	
@@ -305,11 +312,16 @@ Gap Wizard: click a rail, lip, wall or ground
 Gap Wizard: click the gap start	
 Gap name	
 Gap start and end	
+Gaps	
+Gets an Event	
 Give each piece its own cluster	
 Gizmos	
 Gizmos Behind Geometry	
 Go to	
 Goal	
+Goal Lost	
+Goal Starts	
+Goal Won	
 Goal editor unavailable	
 Goal limit reached (10)	
 Goals	
@@ -345,8 +357,12 @@ Hide All
 Hide Collision  (C)	
 Hide Selection	
 Hide Selection  (H)	
+Hide Set	
 Hide everything else in the editor	
 Hide while editing (never in play)	
+High Combo	
+High Score	
+Hit	
 Hold with the right mouse button	
 Home	
 Home (the level's flags)	
@@ -449,6 +465,8 @@ Mirror Z
 Modal Transform	
 Models already loaded by this level	
 Modified	
+Move Along Path	
+Move By	
 Move Down	
 Move Selection Here	
 Move Tool	
@@ -564,6 +582,7 @@ Off
 Off: see the level as its goal leaves it	
 Off: visible but not solid	
 Offset	
+On	
 On (blank: this)	
 On at Start	
 On the Ground	
@@ -636,6 +655,8 @@ Placed - give it a path in the Inspector
 Placement Preview	
 Placing cancelled	
 Play	
+Play Animation	
+Play Sound	
 Play Stats	
 Play a camera shot	
 Play from Here	
@@ -654,6 +675,7 @@ Put at the view
 Put the selection back as the level has it?	
 Quarter turns only - a piece is too big to turn freely	
 Quick Sets	
+Race	
 Radial	
 Radial...	
 Radius (feet)	
@@ -731,6 +753,7 @@ Run a level script
 Run the script when leaving too	
 Run the world with the skater frozen; press again to stop	
 Runs %s on enter%s	
+SKATE letters	
 Same Family (All)	
 Same name	
 Save	
@@ -742,6 +765,7 @@ Save the edited level
 Save the level first	
 Saved in thug2-decomp.ini [editor]	
 Saved with the layout	
+Say	
 Scale Down	
 Scale Tool	
 Scale Up	
@@ -752,6 +776,7 @@ Scale up 10% (Shift: 1%)
 Scan	
 Scan to find rails	
 Scenery turns about Y only	
+Score	
 Script	
 Script goals stay in the level's script	
 Script open - save it to reload	
@@ -790,6 +815,7 @@ Selection Bounds
 Selection Sets	
 Selection is not linked	
 Selection: %s	
+Send Event	
 Separate Clusters	
 Set	
 Set Cluster	
@@ -811,6 +837,7 @@ Show
 Show All	
 Show Collision	
 Show Log	
+Show Set	
 Show Source Level	
 Show Tips	
 Show Trigger Volumes	
@@ -830,7 +857,11 @@ Simulate unavailable here
 Simulating (F6: stop)	
 Simulation stopped	
 Skate from the camera position; press again to return	
+Skate-Tricks	
 Skateability	
+Skater Comes Near	
+Skater Enters	
+Skater Touches It	
 Skater speed after the boost (1000 fast, 2500 launch)	
 Skater's own	
 Slope limit: normal y %.2f	
@@ -896,9 +927,12 @@ Trails cleared
 Transform	
 Transform pasted	
 Transform with the mouse released; X/Y/Z constrain, click or Enter applies	
+Trick Spot	
 Trick object	
 Trick object reverted	
+Trick to the Beat	
 Tricks count toward the cluster (graffiti, goals)	
+Tricktris	
 Trigger Volumes	
 Trigger script: %s	
 Triggers	
@@ -943,6 +977,7 @@ View mode: collision only
 View mode: edges only	
 View mode: textures without lighting	
 WASD Always Flies	
+Wait	
 Wall reverted	
 Water	
 Whole level	

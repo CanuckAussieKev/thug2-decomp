@@ -19,6 +19,7 @@
 #include "editor/level_editor.h"
 #include "engine/render/coll_static.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_node_scripts.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_scenery.h"
 #include "editor/level_editor_walls.h"
@@ -179,8 +180,13 @@ void read_level_gaps()
         }
         script::Struct* structure = nodes::struct_of(node);
         uint32_t script = 0;
-        if ((structure != nullptr) && structure->read_hash_value(kTriggerScript, &script, 0) && (script != 0U) &&
-            std::ranges::find(scripts, script) == scripts.end()) {
+        if ((structure != nullptr) && structure->read_hash_value(kTriggerScript, &script, 0)) {
+            uint32_t under = 0;
+            if (node_scripts::own_script(node.name, &under)) {
+                script = under; // (the node's own script, not the editor's on it - its gap ends are the editor's)
+            }
+        }
+        if ((script != 0U) && std::ranges::find(scripts, script) == scripts.end()) {
             scripts.push_back(script);
         }
     }
@@ -303,6 +309,9 @@ const char* game_problem(const Spec& spec)
     }
     if (spec.kind == Kind::kScripts && !is_script(checksum_of(spec.script))) {
         return "Script not found";
+    }
+    if (!spec.on.empty() && !level_nodes::fetch_vertex(checksum_of(spec.on), false)) {
+        return "Its rail or piece isn't in this level";
     }
     return nullptr;
 }
@@ -574,7 +583,7 @@ void sync_boxes()
                 at = static_cast<int>(k);
             }
         }
-        if (at < 0 || network) {
+        if (at < 0 || network || !core::at(editor_trigger_set().added_, at).spec.on.empty()) {
             free_box(core::at(trigger_edit().boxes_, i).coll);
             trigger_edit().boxes_.erase(trigger_edit().boxes_.begin() + static_cast<std::ptrdiff_t>(i));
         } else {
@@ -582,8 +591,8 @@ void sync_boxes()
         }
     }
     for (const Added& added : editor_trigger_set().added_) {
-        if (!added.alive || added.broken || network || added.spec.kind == Kind::kExit) {
-            continue; // (an Exit is a destination: no box)
+        if (!added.alive || added.broken || network || added.spec.kind == Kind::kExit || !added.spec.on.empty()) {
+            continue; // (an Exit is a destination, a gap end on a node is that node's: no box)
         }
         uint32_t name = hash_of_name(added.spec.name);
         auto it = std::ranges::find_if(trigger_edit().boxes_, [&](const Cuboid& b) { return b.name == name; });
@@ -665,6 +674,23 @@ void sync_gaps(bool redefined)
     }
 }
 
+// The gap ends on level nodes: each one's StartGap / EndGap (its body) its node's part of the node's editor script
+// (level_editor_node_scripts.h: after the node's own script; two ends on one node both).
+void sync_on_nodes()
+{
+    std::map<uint32_t, std::vector<uint8_t>> parts;
+    for (const Added& added : editor_trigger_set().added_) {
+        if (!added.alive || added.problem || added.spec.on.empty()) {
+            continue;
+        }
+        std::vector<uint8_t> body = get_body(added.spec);
+        std::vector<uint8_t>& part = parts[checksum_of(added.spec.on)];
+        part.insert(part.end(), body.begin(), body.end());
+    }
+    node_scripts::set_parts(node_scripts::Part::kTrigger, parts);
+    node_scripts::apply();
+}
+
 } // namespace
 namespace internal {
 
@@ -697,6 +723,7 @@ void get_sync()
             redefined = true;
         }
     }
+    sync_on_nodes();
     sync_boxes();
     sync_replaced();
     refresh_level();
@@ -748,6 +775,7 @@ namespace internal {
 void get_forget()
 {
     drop_boxes();
+    node_scripts::set_parts(node_scripts::Part::kTrigger, {});
     take_out_gaps(trigger_edit().checklist_, {});
     trigger_edit().gaps_added_.clear();
     trigger_edit().checklist_ = nullptr;

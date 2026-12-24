@@ -63,7 +63,8 @@ class GapTally;
 //     is there (its `replaces`).
 //   - Saved as layout records (still version 2; older readers skip them):
 //       trigger <name> <kind> pos=x,y,z yaw=r size=x,y,z [target=<node>] [water=1] [script=<script>] [gap=<GapID>]
-//               [flags=A,B] [score=n] [replaces=<checksum>] [seconds=s] [text="..."]
+//               [flags=A,B] [score=n] [replaces=<checksum>] [seconds=s] [on=<node>] [text="..."]
+//     (a gap end's on=: on that level node's TriggerScript, not a box - Spec::on)
 //     (map4: kind `camera` - target= an editor camera, seconds= the shot: LevelEditor_PlayCamera, level_editor_cameras.h)
 //     (presets: kind `booster` - strength= its speed, along=1 its direction kept; kind `exit` - a teleport's
 //     destination, no box; a teleport's keep=1 - the skater's heading kept)
@@ -154,7 +155,15 @@ struct Spec {
     bool keep = false;
     // (not saved) The node's heading while its script is made (Sync: a booster pushes along it).
     float facing = 0.0F;
+    // A gap end on a level node (the record's on=<node>; "": a box): the gap's StartGap / EndGap put on that node's
+    // TriggerScript - a rail point's (run when the skater lands on its segment) or a piece's (run when the skater lips
+    // on it), as THUG2's levels hang their rail and lip gaps (BO's TRG_Rail_Wire104Script, BO_BarrierQP85Script) -
+    // through the node's editor script (level_editor_node_scripts.h: the node's own script called first). Its node
+    // in the overlay marks the place (no box).
+    std::string on;
 };
+// Whether a spec's kind may hang on a level node (the gap ends).
+bool can_be_on_node(Kind kind);
 // Camera shots kept within these (seconds).
 constexpr float kCameraMinSeconds = 0.5F, kCameraMaxSeconds = 60.0F;
 float clamp_seconds(float seconds); // (not a number: 3)

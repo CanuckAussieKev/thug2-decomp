@@ -453,7 +453,7 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
         return;
     }
     gui::text_wrapped("%s - %s (%s)", goal.name.c_str(),
-                      goal.script != ScriptType::kNone ? lang::tr(script_type_title(goal.script)) : type_title(goal.type),
+                      goal.script != ScriptType::kNone ? lang::tr(script_type_title(goal.script)) : lang::tr(type_title(goal.type)),
                       point_label(goal.type, point).c_str());
     std::string why;
     if (get_complete(goal, &why)) {
@@ -568,9 +568,9 @@ void list_section(ImFont* mono, ImFont* small_font)
     gui::text_disabled("Goals for this level, saved with the layout");
     ImGui::PopFont();
     ImGui::SetNextItemWidth(kWideFieldWidth * ImGui::GetFontSize() / ui_layout::kReferenceFontSize);
-    if (ImGui::BeginCombo("##goaltype", type_title(static_cast<KindTag>(new_type())))) {
+    if (ImGui::BeginCombo("##goaltype", lang::tr(type_title(static_cast<KindTag>(new_type()))))) {
         for (int type_index = 0; type_index < kTypes; ++type_index) {
-            if (ImGui::Selectable(type_title(static_cast<KindTag>(type_index)), type_index == new_type())) {
+            if (ImGui::Selectable(lang::tr(type_title(static_cast<KindTag>(type_index))), type_index == new_type())) {
                 new_type() = type_index;
             }
         }

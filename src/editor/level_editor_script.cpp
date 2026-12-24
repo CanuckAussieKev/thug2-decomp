@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's script file, its blocks and the script goals (level_editor_script.h).
 
 #include "editor/level_editor_script.h"
+#include "editor/level_editor_gap_wizard.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -1156,6 +1157,10 @@ std::string automation(const std::vector<std::string>& words)
         }
         return out + " blocks=" + std::to_string(state().blocks.size()) + " scripts=" + std::to_string(s.scripts.size()) +
                " byhand=" + std::to_string(s.by_hand.size()) + " goals=" + std::to_string(state().goals_added.size());
+    }
+    if (verb == "gap") {
+        // (EDSCRIPT2: a gap between two nodes, its ends on rail points / pieces - level_editor_gap_wizard.h)
+        return gap_wizard::automation(std::vector<std::string>(words.begin() + 1, words.end()));
     }
     if (verb == "write" || verb == "reload") {
         reload_now();

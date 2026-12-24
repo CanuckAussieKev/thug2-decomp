@@ -96,7 +96,8 @@ void tick_frame();
 // `fe editor script ...` (automation): status | write | reload | edit | scripts | blocks | block add <owner> <when>
 // [event|goal|radius] | block step <id> <step text> | block clear <id> | block delete <id> | block show <id> |
 // takeback <kind> <key> | run <script> | goal add <type> (a script goal where the view looks) | goal set <id>
-// count|name|text <value>.
+// count|name|text <value> | gap <start node> <end node> <type> <score> <name> (a gap, its ends on rail points or
+// pieces: level_editor_gap_wizard.h's automation).
 std::string automation(const std::vector<std::string>& words);
 
 } // namespace frontend::level_editor::script_file

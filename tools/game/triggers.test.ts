@@ -57,6 +57,7 @@ function spec(over: Partial<TriggerSpec>): TriggerSpec {
         seconds: 3,
         along: false,
         keep: false,
+        on: "",
         ...over,
     };
 }

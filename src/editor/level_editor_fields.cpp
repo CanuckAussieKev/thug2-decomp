@@ -653,6 +653,11 @@ uint32_t key_no_skater_shadow()
     static const uint32_t kK = hash_of_name("ed_no_skater_shadow");
     return kK;
 }
+uint32_t key_trigger_script()
+{
+    static const uint32_t kK = hash_of_name("TriggerScript");
+    return kK;
+}
 uint32_t key_restart_types()
 {
     static const uint32_t kK = hash_of_name("restart_types");
@@ -680,6 +685,13 @@ When when_applied(nodes::Family family, uint32_t key, const char** note)
         return When::kElsewhere;
     }
     if (key == key_restart_types() && family == nodes::Family::kSpawn) {
+        *out = "Live";
+        return When::kLive;
+    }
+    // (a rail point's / a piece's TriggerScript: read each time it runs - ActivationZoneModule::get_trigger_node
+    // 0x00434A60 on landing on the segment, crossing the trigger, lipping the piece; under the editor's own script on
+    // the node, if any, it is the one called first - level_editor_node_scripts.h)
+    if (key == key_trigger_script() && (family == nodes::Family::kRail || family == nodes::Family::kScenery)) {
         *out = "Live";
         return When::kLive;
     }
