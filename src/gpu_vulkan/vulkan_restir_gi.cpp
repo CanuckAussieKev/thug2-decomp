@@ -876,6 +876,17 @@ const uint SEEN_HERE = 1u;  // (the kind byte's bit 3, >> 27)
 const uint SEEN_WHOLE = 2u; // (bit 4)
 uint seen_marks(uint i) { return (res_a[i * 2u + 1u].y >> 27) & 3u; }
 
+// What of the light gets from the sample to the surface (the one light ray - vulkan_rt_scene.h ray_light).
+// (round REMASTER3) Where a ray from a surface the camera sees starts: ray_offset clear of it back along the camera's own
+// ray (vulkan_light_list.cpp local_light_origin's rule - a start lifted along the normal lay past a sheet the surface
+// touches: above a ceiling made of one sheet, in the sky's light); a face turned from the camera: along its normal.
+vec3 ray_start(Surface s)
+{
+    vec3 to_eye = pass.eye.xyz - s.at;
+    float away = length(to_eye);
+    float facing = away > 0.0 ? dot(s.ng, to_eye) / away : 0.0;
+    return s.at + (facing > 0.0 ? to_eye / (away * max(facing, 0.25)) : s.ng) * ray_offset(s.at);
+}
 // A reservoir's sample seen from surface `s`: the way to it, how far to trace, and its surface element's solid angle
 // factor there (cos at the sample / d^2 - the reconnection's Jacobian is this over its value at the sample's own pixel;
 // 1 for the sky). False: `s` can't take it (behind the sample's surface - its stored light is its front's).
@@ -893,7 +904,14 @@ bool sample_from(Surface s, Reservoir r, out vec3 dir, out float reach, out floa
     if (r.kind != KIND_SURFACE) {
         return false;
     }
-    vec3 to = r.y - s.at;
+    // (round FLICK1) from where the surface's rays start (ray_start), not from the surface's point: a sample is a point
+    // one of those rays met, and its direction, distance and facing are that ray's. From the point itself a sample met
+    // just beside it - a hollow smooth mesh's ray below its own triangle's plane meets that triangle a few units on -
+    // lay IN the receiving triangle's plane: its facing 0 but for rounding, so whether it was kept and its g were
+    // rounding errors, and the reconnection's Jacobian toward a neighbour on the next triangle x 1000 and more (the
+    // quarter pipes' patches of light that came and went: x 1.2 - 1.8 the reference's there; the check's smooth pipe
+    // +18 % with the temporal reuse, +78 % with both).
+    vec3 to = r.y - ray_start(s);
     float d2 = dot(to, to);
     if (!(d2 > 0.0)) {
         return false;
@@ -925,17 +943,6 @@ float target_at(Surface s, vec3 eye, Reservoir r, out vec3 dir, out float reach,
         return 0.0;
     }
     return target_of(s, dir, r.bounce);
-}
-// What of the light gets from the sample to the surface (the one light ray - vulkan_rt_scene.h ray_light).
-// (round REMASTER3) Where a ray from a surface the camera sees starts: ray_offset clear of it back along the camera's own
-// ray (vulkan_light_list.cpp local_light_origin's rule - a start lifted along the normal lay past a sheet the surface
-// touches: above a ceiling made of one sheet, in the sky's light); a face turned from the camera: along its normal.
-vec3 ray_start(Surface s)
-{
-    vec3 to_eye = pass.eye.xyz - s.at;
-    float away = length(to_eye);
-    float facing = away > 0.0 ? dot(s.ng, to_eye) / away : 0.0;
-    return s.at + (facing > 0.0 ? to_eye / (away * max(facing, 0.25)) : s.ng) * ray_offset(s.at);
 }
 // (round RR4 - rt_brdf.h smooth_lift) ... and toward a direction below the surface's triangle's plane (above its shading
 // normal: a sample's target is 0 below that) from the smooth surface over the point: the sky's direction kept, a
