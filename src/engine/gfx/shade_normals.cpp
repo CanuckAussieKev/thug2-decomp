@@ -333,6 +333,14 @@ private:
     [[nodiscard]] bool hollow(const Candidate& candidate) const;
     void sum();
     void count(Audit* audit) const;
+    void count_edges(Audit* audit) const;
+    void count_turn(uint64_t key, const Edge& edge, float degrees, Audit* audit) const;
+    void count_faces(Audit* audit) const;
+    [[nodiscard]] bool takes(uint32_t face) const { return core::at(meshes_, core::at(face_of_, face).mesh).takes; }
+    [[nodiscard]] Vec3 shading(uint32_t face, std::size_t corner) const
+    {
+        return core::at(core::at(out_, core::at(face_of_, face).mesh), core::at(triangle(face).corner, corner));
+    }
     [[nodiscard]] const MeshShape::Triangle& triangle(uint32_t face) const
     {
         const FaceOf& of = core::at(face_of_, face);
@@ -727,22 +735,21 @@ float point_of(const std::array<rt::brdf::Vec3, 3>& corners, std::size_t axis)
 
 void Scene::count(Audit* audit) const
 {
-    constexpr float kBinDegrees = 5.0F;
-    constexpr std::array<float, Audit::kRatioBins - 1> kRatios{0.1F, 0.5F};
-    constexpr std::array<float, Audit::kTiltBins> kTilts{1.0F, 3.0F, 5.0F, 10.0F, 20.0F};
-    constexpr float kLiftSmall = 1.0F;
-    constexpr float kLiftLarge = 4.0F;
-    const auto takes = [&](uint32_t face) { return core::at(meshes_, core::at(face_of_, face).mesh).takes; };
-    const auto shading = [&](uint32_t face, std::size_t corner) {
-        const FaceOf& of = core::at(face_of_, face);
-        return core::at(core::at(out_, of.mesh), core::at(triangle(face).corner, corner));
-    };
     audit->meshes += static_cast<uint32_t>(meshes_.size());
     for (const MeshShape& shape : meshes_) {
         audit->taking += shape.takes ? 1U : 0U;
         audit->vertices += shape.takes ? static_cast<uint32_t>(shape.positions.size()) : 0U;
         audit->triangles += shape.takes ? static_cast<uint32_t>(shape.triangles.size()) : 0U;
     }
+    count_edges(audit);
+    count_faces(audit);
+}
+// The edges between two faces wound alike, one of them at least a mesh's that takes normals: by their turn and what
+// the rule made of them.
+void Scene::count_edges(Audit* audit) const
+{
+    constexpr float kBinDegrees = 5.0F;
+    constexpr std::array<float, Audit::kRatioBins - 1> kRatios{0.1F, 0.5F};
     for (const auto& [key, edge] : edges_) {
         if (edge.count != 2) {
             continue;
@@ -777,30 +784,7 @@ void Scene::count(Audit* audit) const
             ++core::at(core::at(*table, bin), class_of);
         }
         if (edge.is == EdgeIs::kCurved || edge.is == EdgeIs::kFaceted) {
-            // which way it faces and turns, by its curve's gap
-            const float up = (core::at(core::at(normal_, f1), 1) + core::at(core::at(normal_, f2), 1)) * kHalf;
-            constexpr float kUpward = 0.2F;
-            const Candidate probe{.edge = key, .f1 = f1, .f2 = f2, .s1 = static_cast<uint8_t>(s1),
-                                  .s2 = static_cast<uint8_t>(s2), .cosine = 0.0F};
-            std::size_t kind = Audit::kUpright;
-            if (up > kUpward) {
-                kind = hollow(probe) ? Audit::kHollowUp : Audit::kHumpedUp;
-            } else if (up < -kUpward) {
-                kind = Audit::kDown;
-            }
-            std::size_t step = 0;
-            while (step < Audit::kGapSteps.size() && edge.gap > core::at(Audit::kGapSteps, step)) {
-                ++step;
-            }
-            ++core::at(core::at(audit->gaps, kind), step);
-            if (kind == Audit::kHollowUp && edge.is == EdgeIs::kFaceted) {
-                // (the pipes and bowls left faceted, the nearest to the bound first)
-                const Vec3 middle = scaled(sum_of(position(f1, s1), position(f1, (s1 + 1) % 3)), kHalf);
-                keep_worst(&audit->faceted_hollows,
-                           {.tilt_degrees = degrees, .lift = edge.gap, .piece_area = 0.0F, .centre = middle,
-                            .facing = core::at(normal_, f1)},
-                           [](const Audit::Face& a) { return -a.lift; });
-            }
+            count_turn(key, edge, degrees, audit);
         }
         if (!joined || degrees <= options_.flat_degrees) {
             continue;
@@ -816,6 +800,44 @@ void Scene::count(Audit* audit) const
                            degrees_between(shading(f1, (s1 + 1) % 3), shading(f2, s2)) > kSameDegrees;
         audit->still_stepping += apart ? 1U : 0U;
     }
+}
+// A curve's edge, kept or left faceted: which way it faces and turns, by its curve's gap.
+void Scene::count_turn(uint64_t key, const Edge& edge, float degrees, Audit* audit) const
+{
+    const uint32_t f1 = core::at(edge.face, 0);
+    const uint32_t f2 = core::at(edge.face, 1);
+    const std::size_t s1 = core::at(edge.side, 0);
+    const std::size_t s2 = core::at(edge.side, 1);
+    const float up = (core::at(core::at(normal_, f1), 1) + core::at(core::at(normal_, f2), 1)) * kHalf;
+    constexpr float kUpward = 0.2F;
+    const Candidate probe{.edge = key, .f1 = f1, .f2 = f2, .s1 = static_cast<uint8_t>(s1),
+                          .s2 = static_cast<uint8_t>(s2), .cosine = 0.0F};
+    std::size_t kind = Audit::kUpright;
+    if (up > kUpward) {
+        kind = hollow(probe) ? Audit::kHollowUp : Audit::kHumpedUp;
+    } else if (up < -kUpward) {
+        kind = Audit::kDown;
+    }
+    std::size_t step = 0;
+    while (step < Audit::kGapSteps.size() && edge.gap > core::at(Audit::kGapSteps, step)) {
+        ++step;
+    }
+    ++core::at(core::at(audit->gaps, kind), step);
+    if (kind == Audit::kHollowUp && edge.is == EdgeIs::kFaceted) {
+        // (the pipes and bowls left faceted, the nearest to the bound first)
+        const Vec3 middle = scaled(sum_of(position(f1, s1), position(f1, (s1 + 1) % 3)), kHalf);
+        keep_worst(&audit->faceted_hollows,
+                   {.tilt_degrees = degrees, .lift = edge.gap, .piece_area = 0.0F, .centre = middle,
+                    .facing = core::at(normal_, f1)},
+                   [](const Audit::Face& a) { return -a.lift; });
+    }
+}
+// The faces given normals: how far a big flat one's corners were turned, and the height the normals describe over it.
+void Scene::count_faces(Audit* audit) const
+{
+    constexpr std::array<float, Audit::kTiltBins> kTilts{1.0F, 3.0F, 5.0F, 10.0F, 20.0F};
+    constexpr float kLiftSmall = 1.0F;
+    constexpr float kLiftLarge = 4.0F;
     for (uint32_t face = 0; face < face_of_.size(); ++face) {
         if (!takes(face)) {
             continue;
@@ -896,6 +918,108 @@ std::vector<std::vector<Vec3>> Scene::run(Audit* audit)
     return std::move(out_);
 }
 
+// A mesh by itself: its triangles with area, each corner a group of its own.
+MeshShape shape_alone(const tess::Grouping& grouping, const std::vector<uint32_t>& shape_triangle, uint32_t kept,
+                      std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t stride)
+{
+    MeshShape alone;
+    alone.positions.resize(vertex_count);
+    for (uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
+        core::at(alone.positions, vertex) = read_position(vertices, stride, vertex);
+    }
+    alone.triangles.reserve(kept);
+    for (const tess::Grouping::Triangle& triangle : grouping.triangles) {
+        if (triangle.degenerate) {
+            continue;
+        }
+        MeshShape::Triangle made;
+        const auto at = static_cast<uint32_t>(alone.triangles.size());
+        for (std::size_t k = 0; k < 3; ++k) {
+            core::at(made.corner, k) = core::at(triangle.corner, k);
+            core::at(made.group, k) = (at * 3) + static_cast<uint32_t>(k);
+            core::at(made.faces, k) = core::at(triangle.faces, k);
+            if (core::at(triangle.across, k) != tess::Grouping::kNone) {
+                core::at(made.across, k) = core::at(shape_triangle, core::at(triangle.across, k));
+            }
+        }
+        alone.triangles.push_back(made);
+    }
+    alone.groups = kept * 3;
+    return alone;
+}
+// A refused mesh's triangles: the file's own corners again.
+void keep_file_corners(const tess::Grouping& grouping, MeshShape* shape)
+{
+    for (std::size_t tri = 0, at = 0; tri < grouping.triangles.size(); ++tri) {
+        if (!core::at(grouping.triangles, tri).degenerate) {
+            core::at(shape->triangles, at++).corner = {core::at(core::at(grouping.triangles, tri).corner, 0),
+                                                        core::at(core::at(grouping.triangles, tri).corner, 1),
+                                                        core::at(core::at(grouping.triangles, tri).corner, 2)};
+        }
+    }
+}
+// The mesh with its repeated vertices: the file's vertices and the copies after them, the first level's strip as made
+// and each further level's renamed (rename_level).
+void write_split(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t stride,
+                 std::span<const std::span<const uint16_t>> strips, const std::vector<std::vector<Copy>>& copies,
+                 uint32_t total, std::vector<uint16_t>&& first_strip, const MeshShape& shape, Split* out)
+{
+    out->changed = true;
+    out->vertex_count = total;
+    out->vertices.assign(vertices.begin(), vertices.begin() + static_cast<std::ptrdiff_t>(std::size_t{stride} * vertex_count));
+    out->vertices.resize(std::size_t{stride} * total);
+    out->sources.resize(total - vertex_count);
+    for (uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
+        for (const Copy& copy : core::at(copies, vertex)) {
+            if (copy.index >= vertex_count) {
+                core::at(out->sources, copy.index - vertex_count) = static_cast<uint16_t>(vertex);
+                std::memcpy(std::span(out->vertices).subspan(std::size_t{stride} * copy.index, stride).data(),
+                            vertices.subspan(std::size_t{stride} * vertex, stride).data(), stride);
+            }
+        }
+    }
+    out->strips.resize(strips.size());
+    core::at(out->strips, 0) = std::move(first_strip);
+    if (strips.size() > 1) {
+        // the groups' own facing, for the further levels' corners to choose by
+        std::vector<Vec3> group_normal(shape.groups);
+        for (const MeshShape::Triangle& triangle : shape.triangles) {
+            const Vec3 doubled = area_normal(core::at(shape.positions, core::at(triangle.corner, 0)),
+                                             core::at(shape.positions, core::at(triangle.corner, 1)),
+                                             core::at(shape.positions, core::at(triangle.corner, 2)));
+            for (const uint32_t group : triangle.group) {
+                add_to(&core::at(group_normal, group), doubled);
+            }
+        }
+        for (Vec3& normal : group_normal) {
+            normal = unit(normal);
+        }
+        for (std::size_t level = 1; level < strips.size(); ++level) {
+            const std::span<const uint16_t> strip = core::at(strips, level);
+            const bool readable =
+                std::ranges::all_of(strip, [vertex_count](uint16_t index) { return index < vertex_count; });
+            std::vector<uint16_t> renamed =
+                readable ? rename_level(strip, shape.positions, copies, group_normal) : std::vector<uint16_t>{};
+            // (one that can't be read, or no longer fits: the file's - its corners the first group's vertices)
+            core::at(out->strips, level) = readable && renamed.size() <= kMostIndices
+                                              ? std::move(renamed)
+                                              : std::vector<uint16_t>(strip.begin(), strip.end());
+        }
+    }
+}
+
+// Each vertex's group, and the copies put where their vertex is.
+void place_copies(const std::vector<std::vector<Copy>>& copies, uint32_t vertex_count, MeshShape* shape)
+{
+    shape->vertex_group.assign(shape->positions.size(), kNone);
+    for (uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
+        for (const Copy& copy : core::at(copies, vertex)) {
+            core::at(shape->vertex_group, copy.index) = copy.group;
+            core::at(shape->positions, copy.index) = core::at(shape->positions, vertex);
+        }
+    }
+}
+
 } // namespace
 
 Split analyse(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t stride,
@@ -925,29 +1049,7 @@ Split analyse(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t
     }
     // the mesh by itself, each corner a group of its own: the corners the curves' rule joins are its groups (what the
     // scene's pass finds later can only join more: it has this mesh's evidence and its neighbours')
-    MeshShape alone;
-    alone.positions.resize(vertex_count);
-    for (uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
-        core::at(alone.positions, vertex) = read_position(vertices, stride, vertex);
-    }
-    alone.triangles.reserve(kept);
-    for (const tess::Grouping::Triangle& triangle : grouping.triangles) {
-        if (triangle.degenerate) {
-            continue;
-        }
-        MeshShape::Triangle made;
-        const auto at = static_cast<uint32_t>(alone.triangles.size());
-        for (std::size_t k = 0; k < 3; ++k) {
-            core::at(made.corner, k) = core::at(triangle.corner, k);
-            core::at(made.group, k) = (at * 3) + static_cast<uint32_t>(k);
-            core::at(made.faces, k) = core::at(triangle.faces, k);
-            if (core::at(triangle.across, k) != tess::Grouping::kNone) {
-                core::at(made.across, k) = core::at(shape_triangle, core::at(triangle.across, k));
-            }
-        }
-        alone.triangles.push_back(made);
-    }
-    alone.groups = kept * 3;
+    MeshShape alone = shape_alone(grouping, shape_triangle, kept, vertices, vertex_count, stride);
     const std::vector<uint32_t> corner_group = Scene(std::span<const MeshShape>(&alone, 1), options).corner_groups();
     // the groups numbered from 0
     std::unordered_map<uint32_t, uint32_t> group_number;
@@ -1018,13 +1120,7 @@ Split analyse(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t
     if (split && first_strip.size() > kMostIndices) {
         // (the strip cut at its hard edges no longer fits its 16-bit count: the mesh as it was, the file's indices)
         out.refused = true;
-        for (std::size_t tri = 0, at = 0; tri < grouping.triangles.size(); ++tri) {
-            if (!core::at(grouping.triangles, tri).degenerate) {
-                core::at(shape->triangles, at++).corner = {core::at(core::at(grouping.triangles, tri).corner, 0),
-                                                            core::at(core::at(grouping.triangles, tri).corner, 1),
-                                                            core::at(core::at(grouping.triangles, tri).corner, 2)};
-            }
-        }
+        keep_file_corners(grouping, shape);
         shape->positions.resize(vertex_count);
         return out;
     }
@@ -1032,58 +1128,11 @@ Split analyse(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t
     if (!shape->takes) {
         return out;
     }
-    shape->vertex_group.assign(shape->positions.size(), kNone);
-    for (uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
-        for (const Copy& copy : core::at(copies, vertex)) {
-            core::at(shape->vertex_group, copy.index) = copy.group;
-            core::at(shape->positions, copy.index) = core::at(shape->positions, vertex);
-        }
-    }
+    place_copies(copies, vertex_count, shape);
     if (!split) {
         return out;
     }
-    out.changed = true;
-    out.vertex_count = total;
-    out.vertices.assign(vertices.begin(), vertices.begin() + static_cast<std::ptrdiff_t>(std::size_t{stride} * vertex_count));
-    out.vertices.resize(std::size_t{stride} * total);
-    out.sources.resize(total - vertex_count);
-    for (uint32_t vertex = 0; vertex < vertex_count; ++vertex) {
-        for (const Copy& copy : core::at(copies, vertex)) {
-            if (copy.index >= vertex_count) {
-                core::at(out.sources, copy.index - vertex_count) = static_cast<uint16_t>(vertex);
-                std::memcpy(std::span(out.vertices).subspan(std::size_t{stride} * copy.index, stride).data(),
-                            vertices.subspan(std::size_t{stride} * vertex, stride).data(), stride);
-            }
-        }
-    }
-    out.strips.resize(strips.size());
-    core::at(out.strips, 0) = std::move(first_strip);
-    if (strips.size() > 1) {
-        // the groups' own facing, for the further levels' corners to choose by
-        std::vector<Vec3> group_normal(shape->groups);
-        for (const MeshShape::Triangle& triangle : shape->triangles) {
-            const Vec3 doubled = area_normal(core::at(shape->positions, core::at(triangle.corner, 0)),
-                                             core::at(shape->positions, core::at(triangle.corner, 1)),
-                                             core::at(shape->positions, core::at(triangle.corner, 2)));
-            for (const uint32_t group : triangle.group) {
-                add_to(&core::at(group_normal, group), doubled);
-            }
-        }
-        for (Vec3& normal : group_normal) {
-            normal = unit(normal);
-        }
-        for (std::size_t level = 1; level < strips.size(); ++level) {
-            const std::span<const uint16_t> strip = core::at(strips, level);
-            const bool readable =
-                std::ranges::all_of(strip, [vertex_count](uint16_t index) { return index < vertex_count; });
-            std::vector<uint16_t> renamed =
-                readable ? rename_level(strip, shape->positions, copies, group_normal) : std::vector<uint16_t>{};
-            // (one that can't be read, or no longer fits: the file's - its corners the first group's vertices)
-            core::at(out.strips, level) = readable && renamed.size() <= kMostIndices
-                                              ? std::move(renamed)
-                                              : std::vector<uint16_t>(strip.begin(), strip.end());
-        }
-    }
+    write_split(vertices, vertex_count, stride, strips, copies, total, std::move(first_strip), *shape, &out);
     return out;
 }
 

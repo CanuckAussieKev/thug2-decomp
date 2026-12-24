@@ -9004,6 +9004,14 @@ skate shop's 589. Now such a mesh gets the normals its shape describes, made onc
   starts (round RR4), was unbounded - normals from a file describe more than 6 units on 5 - 11% of THUG2's own levels'
   faces (Training 2,797 of 32,378, the largest 349 units; Barcelona 1,287), and a ray starting that far over a facet
   passes whatever stands on it. It is now taken that far and no further, for every mesh.
+  Cutting the lift was compared with turning the normal back until its height fits (brdf_check): turned back, two
+  triangles of one curve each lean toward their own face and the shading steps at their edge (19 degrees on a coarse
+  sphere of radius 150, 34 with a face's three normals turned together) - the bands again; cut, that sphere loses
+  0.08% of the rays behind its triangles' planes and its light is unchanged. The cut costs light only where a normal
+  leans far off a big flat face (a box with averaged corner normals: 28% of those rays come down on the face again,
+  99.9% before round RR4): the light such normals wrap round a box shrinks to a band at its edges. Of the faces over
+  the bound, 40% have a normal over 45 degrees off the face. One number for both languages (`lift_bound()`, written
+  into the GLSL); `[debug] rt_lift_bound` (0: none) is its before / after, read at start-up.
 - **Numbers** (thug2_tess_check `--normals <level folders> [--gap <units>]`, the audit kept as the tool): at a bound
   of 6, 2.27 M curved edges stepped before and none after except 1,748 beside meshes with their own normals; 1.44 M
   edges under the crease are two flats meeting, 176,000 a faceted shape's. Vertices repeated: +23.7%. Normals 12 bytes
