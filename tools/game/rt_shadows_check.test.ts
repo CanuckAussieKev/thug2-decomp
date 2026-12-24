@@ -591,11 +591,13 @@ test("upscale: --upscaler, its ini values and the pictures' likeness", () => {
     assert.deepEqual(configValues("on", "upscale"), {
         "Graphics.upscaler": "dlss",
         "Graphics.upscale_quality": "performance",
+        "Graphics.dlaa": "0",
     });
     assert.equal(setUpscalerOn("fsr"), true);
     assert.deepEqual(configValues("on", "upscale"), {
         "Graphics.upscaler": "fsr",
         "Graphics.upscale_quality": "quality",
+        "Graphics.dlaa": "0",
     });
     assert.deepEqual(configValues("off", "upscale"), { "Graphics.upscaler": "off" });
     assert.deepEqual(configValues("baseline", "upscale"), {});

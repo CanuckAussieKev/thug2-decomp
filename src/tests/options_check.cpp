@@ -256,7 +256,8 @@ bool exclusive(const config::Setting& setting)
     }
     constexpr std::array kStyleKnobs = {"rt_style_", "rt_fisheye_", "rt_cel_"};
     // (round SKATERLIGHT: msaa out under ray tracing - the upscaler anti-aliases at full size in its place)
-    constexpr std::array kOthers = {"AntiAliasing",      "msaa",        "upscale_quality",          "ray_reconstruction",
+    constexpr std::array kOthers = {"AntiAliasing",      "msaa",        "upscale_quality",          "dlaa",
+                                    "ray_reconstruction",
                                     "upscale_sharpness", "fsr_version", "frame_generation_provider"};
     return std::ranges::any_of(kStyleKnobs, [&key](const char* each) { return key.starts_with(each); }) ||
            std::ranges::any_of(kOthers, [&key](const char* each) { return key == each; });
