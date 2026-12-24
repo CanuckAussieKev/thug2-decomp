@@ -501,8 +501,11 @@ Vec3 pixel_ray(const Vec3& eye, double x, double y)
     const Vec3 up = cross(right, forward);
     const double tx = kHalfFovTan;
     const double ty = tx * static_cast<double>(kHeight) / static_cast<double>(kWidth);
-    const double u = ((x / kWidth) * 2.0) - 1.0;
-    const double v = 1.0 - ((y / kHeight) * 2.0);
+    // (round PIX) pixel p's centre - p + 0.5 here - is the film's coordinate p, as the game's pictures are: the Gpu
+    // moves every draw half a pixel (Direct3D 9's pixel centres), and the rays' passes follow the drawn pixel
+    // (vulkan_view_matrix.h pixel_to_world)
+    const double u = (((x - 0.5) / kWidth) * 2.0) - 1.0;
+    const double v = 1.0 - (((y - 0.5) / kHeight) * 2.0);
     return unit(add(add(forward, mul(right, u * tx)), mul(up, v * ty)));
 }
 

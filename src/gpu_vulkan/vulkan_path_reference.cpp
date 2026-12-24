@@ -1450,11 +1450,14 @@ bool rays_of(const rt::ViewDrawn& view, const std::array<uint32_t, 4>& rect, Ray
     for (std::size_t axis = 0; axis < 3; ++axis) {
         const double eye = core::at(view.camera.position, axis);
         core::at(out->eye, axis) = static_cast<float>(eye);
-        core::at(out->corner, axis) = static_cast<float>(core::at(top_left, axis) - eye);
-        core::at(out->across, axis) =
-            static_cast<float>((core::at(top_right, axis) - core::at(top_left, axis)) / width);
-        core::at(out->down, axis) =
-            static_cast<float>((core::at(bottom_left, axis) - core::at(top_left, axis)) / height);
+        const double across = (core::at(top_right, axis) - core::at(top_left, axis)) / width;
+        const double down = (core::at(bottom_left, axis) - core::at(top_left, axis)) / height;
+        // (round PIX - vulkan_view_matrix.h pixel_to_world) pixel p's film is the square round the point the game's draws
+        // show in it: Direct3D 9's point p (the Gpu moves every draw half a pixel), so the square is p - 0.5 ... p + 0.5.
+        // Before, p ... p + 1: the reference half a pixel right of and below the drawn picture.
+        core::at(out->corner, axis) = static_cast<float>(core::at(top_left, axis) - eye - (0.5 * (across + down)));
+        core::at(out->across, axis) = static_cast<float>(across);
+        core::at(out->down, axis) = static_cast<float>(down);
     }
     return true;
 }
