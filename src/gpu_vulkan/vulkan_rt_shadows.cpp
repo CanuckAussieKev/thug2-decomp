@@ -23,6 +23,7 @@
 #include "engine/gfx/rt_path.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
+#include "engine/sys/frame_blend.h"
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
 #include "gpu_vulkan/gpu_vulkan.h"
@@ -53,8 +54,12 @@ constexpr uint64_t kReportAlphaPipeline = 0x52340007U;
 
 constexpr unsigned kMaxRays = 16;
 // (round RR4) the disc's samples a pixel a frame where Ray Reconstruction denoises the view: its pattern is new every
-// frame and Ray Reconstruction averages it, so one covers the disc
+// frame and Ray Reconstruction averages it, so one covers the disc - once there are frames to average: for the first
+// kSunSettleFrames after a cut (frame_blend::cuts, the signal that throws the upscaler's history away) the setting's
+// samples (a wide penumbra showed one sample's grain for two frames after a camera jump, and matched four from the
+// fourth to the eighth)
 constexpr uint32_t kSunSamplesDenoised = 1;
+constexpr uint64_t kSunSettleFrames = 8;
 // ... and the frames a pixel's pattern runs before it repeats (its index beside the mask's 8 bits: 24 bits)
 constexpr uint64_t kSunPatternFrames = 0xFFFFFEU;
 constexpr double kDegreesToRadians = 3.14159265358979323846 / 180.0;
@@ -399,6 +404,11 @@ struct ShadowState {
     std::vector<PassPipeline> pipelines;
     bool failed = false; // the shaders or layouts couldn't be made (not tried again)
     uint64_t passes = 0;
+    // (round RR4) the last cut this pass saw (frame_blend::cuts) and the frame it saw it in: rt_sun_samples' "frames
+    // since the cut"; none seen yet counts as one (the first frames of a device have no history either)
+    bool cut_known = false;
+    uint64_t cuts_seen = 0;
+    uint64_t cut_serial = 0;
 };
 
 ShadowState& shadows()
@@ -1036,11 +1046,18 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
     // only says how finely it is sampled, one ray its centre)
     const bool soft = own.settings.rays > 1;
     // (round RR4 - the shader's sun_seen) who averages the disc's samples: Ray Reconstruction where it denoises the view -
-    // one sample a pixel, new every frame; else a temporal upscaler (the view it takes: ViewDrawn::scaled) - the
-    // setting's samples, new every frame; else nobody (no upscaler, a split view, a picture) - the setting's samples,
-    // the same every frame
+    // one sample a pixel, new every frame, once it has frames since the last cut to average (rt_sun_samples); else a
+    // temporal upscaler (the view it takes: ViewDrawn::scaled) - the setting's samples, new every frame; else nobody
+    // (no upscaler, a split view, a picture) - the setting's samples, the same every frame
     const bool integrated = soft && view.scaled;
-    const uint32_t samples = !soft ? 1U : (ray_reconstruction_active() ? kSunSamplesDenoised : own.settings.rays);
+    const uint64_t cuts = frame_blend::cuts();
+    if (!own.cut_known || cuts != own.cuts_seen) {
+        own.cut_known = true;
+        own.cuts_seen = cuts;
+        own.cut_serial = state.frames.serial();
+    }
+    const uint32_t samples =
+        rt_sun_samples(own.settings.rays, ray_reconstruction_active(), state.frames.serial() - own.cut_serial);
     const uint32_t pattern = integrated ? 1U + static_cast<uint32_t>(state.frames.serial() % kSunPatternFrames) : 0U;
     const float softness = day.on ? day.light_radius : rt::kSunRadiusDegrees;
     constants.shape = {
@@ -1193,6 +1210,14 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
 } // namespace
 
 uint64_t rt_shadow_passes() { return shadows().passes; }
+
+uint32_t rt_sun_samples(uint32_t setting, bool denoised, uint64_t frames_since_cut)
+{
+    if (setting <= 1) {
+        return 1; // the disc's centre alone
+    }
+    return denoised && frames_since_cut >= kSunSettleFrames ? kSunSamplesDenoised : setting;
+}
 
 bool rt_shadows_take_cloud_shadows(Backend& state)
 {

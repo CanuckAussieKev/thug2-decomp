@@ -1071,6 +1071,31 @@ bool picture_of(render::Gpu& gpu, const Case& test, std::vector<uint8_t>* texels
     return read;
 }
 
+// The disc's samples a frame: one where Ray Reconstruction has frames to average, the setting's count where it does
+// not denoise, for the first frames after a cut, and never a cone for the setting's one ray.
+void check_sun_samples(Tally* tally)
+{
+    using render::vulkan::rt_sun_samples;
+    constexpr uint64_t kLong = 100000;
+    uint64_t first_single = kLong;
+    for (uint64_t frames = 0; frames < 64 && first_single == kLong; ++frames) {
+        if (rt_sun_samples(4, true, frames) == 1) {
+            first_single = frames;
+        }
+    }
+    tally->check(rt_sun_samples(4, true, 0) == 4 && first_single > 1 && first_single < 64 &&
+                     rt_sun_samples(4, true, kLong) == 1,
+                 text::format("the disc's samples under Ray Reconstruction: the setting's 4 at a cut, 1 from frame %d "
+                              "after it",
+                              static_cast<int>(first_single)));
+    tally->check(rt_sun_samples(4, false, 0) == 4 && rt_sun_samples(4, false, kLong) == 4 &&
+                     rt_sun_samples(16, false, kLong) == 16,
+                 "the disc's samples where Ray Reconstruction does not denoise: the setting's, cut or not");
+    tally->check(rt_sun_samples(1, true, kLong) == 1 && rt_sun_samples(1, false, 0) == 1 &&
+                     rt_sun_samples(0, true, 0) == 1,
+                 "the disc's samples for the setting's one ray: one (the centre), whoever denoises");
+}
+
 // A view nothing integrates over time keeps one pattern (two frames the same picture: a still dither); the view an
 // upscaler takes gets a new one every frame - the penumbra's pixels change, the clear-cut ones do not -, and its frames'
 // mean is the many-sample answer (the same estimate of the disc's visible share: no light gained or lost by the count).
@@ -1329,6 +1354,7 @@ int run(const Options& options, SDL_Window* window)
             run_case(render::vulkan::gpu(), test, scene, &tally);
         }
         check_sun_pattern(render::vulkan::gpu(), scene, &tally);
+        check_sun_samples(&tally);
     }
     // (building relief: a relieved wall's sill and its shadow, as drawn and traced, against its reference's boxes)
     render::vulkan::rt_shadows_set_scene(VK_NULL_HANDLE);
