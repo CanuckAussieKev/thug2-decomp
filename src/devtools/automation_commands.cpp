@@ -14,8 +14,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -426,10 +424,9 @@ bool run_view_cam(Runner& runner, const OrderCode& command)
     if (command.target == "off") {
         frontend::test_view::unlock_camera();
     } else if (!command.target.empty()) {
-        std::ifstream file(command.target, std::ios::binary);
-        std::ostringstream text;
-        text << file.rdbuf();
-        std::vector<frontend::test_view::CameraPose> path = frontend::test_view::read_camera_path(text.str());
+        std::string text;
+        fs::read_text(command.target, &text); // (no such file: no path in it)
+        std::vector<frontend::test_view::CameraPose> path = frontend::test_view::read_camera_path(text);
         if (path.empty()) {
             get_fail(runner, "no [camera path] in " + command.target, false);
             return true;
