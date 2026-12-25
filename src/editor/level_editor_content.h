@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -98,6 +99,14 @@ void panel(const ui::ShapeMesh& model, float scale);
 inline constexpr int kCutAgainSeconds = 120;
 bool cut_again_now(const std::string& level, const std::string& piece, std::string* why);
 void run_tool(const std::string& kind, const std::vector<std::string>& arguments, const std::string& label);
+// (round EDCONTENT3) Another level's things the game draws with their scene sectors (LevelObjects - its bouncy sets):
+// their sectors cut out into an object pack (prop_packs.ts extract-objects: level_editor_props.h's Manifest::objects),
+// named for `name` (a set's stem, a thing's name) - its id object_pack_id(level, name) -, of the nodes `objects` (their
+// names, or 0x<hex>). `done(true)` when the pack is there - at once when it was cut already -, `done(false)` when it
+// couldn't be cut (no tools, the run failed).
+std::string object_pack_id(const std::string& level, const std::string& name);
+void ask_object_pack(const std::string& level, const std::string& name, const std::vector<std::string>& objects,
+                     std::function<void(bool)> done);
 const ui_backend::Picture* picture(const std::string& name);
 void forget_picture(const std::string& name);
 

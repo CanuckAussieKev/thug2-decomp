@@ -312,7 +312,7 @@ export interface SurfaceRecord {
     colour: number | null; // (0xRRGGBBAA)
     paint: boolean;
 }
-// (EDCONTENT) make <name> <level> <source> pos=x,y,z yaw=<radians> f.<field>=<value>...
+// (EDCONTENT) make <name> <level> <source> pos=x,y,z yaw=<radians> [pack=<id>] f.<field>=<value>...
 export interface MadeRecord {
     name: number;
     level: string;
@@ -320,6 +320,9 @@ export interface MadeRecord {
     pos: V3;
     yaw: number;
     fields: FieldEdit[];
+    // (EDCONTENT3) a thing drawn by its sector from another level: the object pack holding that sector (prop_packs
+    // pack.ts makeObjectPack); null: its sector, if it is drawn by one, is the level's own of the name `source`
+    pack: string | null;
 }
 
 // (UX7 - level_editor_links.h) a group of linked copies: `link sector|object <source> <member>[@q],...`. A sector is
@@ -1073,7 +1076,15 @@ export function readLayout(text: string): Layout {
                 const level = words[2] ?? "";
                 const source = hex(3);
                 if (name === 0 || !validWord(level)) fail("bad make record");
-                const record: MadeRecord = { name, level, source, pos: { x: 0, y: 0, z: 0 }, yaw: 0, fields: [] };
+                const record: MadeRecord = {
+                    name,
+                    level,
+                    source,
+                    pos: { x: 0, y: 0, z: 0 },
+                    yaw: 0,
+                    fields: [],
+                    pack: null,
+                };
                 let placed = false;
                 for (const word of words.slice(4)) {
                     const equals = word.indexOf("=");
@@ -1084,6 +1095,8 @@ export function readLayout(text: string): Layout {
                         placed = true;
                     } else if (key === "yaw") {
                         record.yaw = parseNumber(value) ?? fail("bad yaw=");
+                    } else if (key === "pack") {
+                        record.pack = /^pp_[a-z0-9_]+$/.test(value) ? value : fail("bad pack=");
                     } else if (key.startsWith("f.") && key.length > 2) {
                         const field = parseName(key.slice(2)) ?? fail(`bad field name ${key}`);
                         const keyText = /^0[xX]/.test(key.slice(2)) ? null : key.slice(2);

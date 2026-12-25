@@ -1306,6 +1306,21 @@ export interface PackFiles {
     scene: Scene;
     col: ColFile | null;
     tex: TexFile;
+    // (EDCONTENT3) an object pack's sectors by the source level's sector each was cut from (its manifest's `sector
+    // <hex> <name> <source>` lines: the source a name, or 0x<hex>)
+    sources?: Map<number, number>;
+}
+
+// (EDCONTENT3) A pack manifest's sectors by their sources (prop_packs pack.ts makeObjectPack).
+export function manifestSources(text: string): Map<number, number> {
+    const out = new Map<number, number>();
+    for (const line of text.split(/\r?\n/)) {
+        const w = line.trim().split(/\s+/);
+        if (w[0] !== "sector" || w.length < 4) continue;
+        const source = /^0x[0-9a-f]{1,8}$/i.test(w[3]!) ? Number.parseInt(w[3]!.slice(2), 16) >>> 0 : checksum(w[3]!);
+        out.set(source, Number.parseInt(w[1]!, 16) >>> 0);
+    }
+    return out;
 }
 export interface Baked {
     scene: Scene;
@@ -1538,6 +1553,65 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         array.names.set(name, plain ? `ed_clone_${hex8(c.source)}_${n}` : piece!);
         breaks(`a copy of scenery ${label(c.source)} added${plain ? "" : ` (set piece ${piece!})`}`);
     }
+    // (EDCONTENT3) Things the game draws with the sector of their name (LevelObjects - src/editor/level_editor_scenery.h
+    // sector_for_object): each new thing and each copy of one gets a copy of its source's sector and collision named as
+    // it - the level's own of the source's name, or for another level's thing its object pack's - left where the source
+    // has it (the object's own frame: the object's Pos and Angles place it).
+    const objectSector = (name: number, source: number, pack: string | null, what: string): void => {
+        if (sectorAt.has(name) || colAt.has(name)) {
+            warnings.push(`${what}: the level has a sector of that name already - kept`);
+            return;
+        }
+        let sector: Sector | undefined;
+        let collision: ColObject | undefined;
+        if (pack) {
+            const files = packFiles.get(pack);
+            const from = files?.sources?.get(source);
+            sector = from === undefined ? undefined : files!.scene.sectors.find((x) => x.checksum === from);
+            collision = from === undefined ? undefined : files!.col?.objects.find((o) => o.checksum === from);
+            if (sector) packsUsed.add(pack);
+        } else {
+            const s = sectorAt.get(source);
+            const o = colAt.get(source);
+            sector = s === undefined ? undefined : scene.sectors[s];
+            collision = o === undefined || !col ? undefined : col.objects[o];
+        }
+        if (!sector) {
+            warnings.push(
+                `${what}: no sector ${label(source)}${pack ? ` in ${pack}` : ""} to draw it with - not drawn`,
+            );
+            return;
+        }
+        scene.sectors.push(cloneSector(sector, name));
+        sectorAt.set(name, scene.sectors.length - 1);
+        if (collision && col) {
+            col.objects.push(cloneCollision(collision, name));
+            colAt.set(name, col.objects.length - 1);
+        }
+        objectSectors++;
+    };
+    let objectSectors = 0;
+    const packFiles = files.packs ?? new Map<string, PackFiles>();
+    const kLevelObject = checksum("LevelObject");
+    const madeLevelObject = (m: MadeRecord): boolean =>
+        m.fields.some((f) => f.key === K.cls && f.value?.checksum === kLevelObject);
+    for (const m of layout.made)
+        if (madeLevelObject(m)) objectSector(m.name, m.source, m.pack, `new thing ${label(m.name)}`);
+    // (a copy's source: a level object of the level, a new thing - its sector made just above - or a copy made before
+    // it, of either)
+    for (const c of layout.copies) {
+        let root = c.source;
+        for (let n = 0; n < layout.copies.length; n++) {
+            const up = layout.copies.find((x) => x.name === root);
+            if (!up) break;
+            root = up.source;
+        }
+        const i = array.index(root);
+        const made = layout.made.find((m) => m.name === root);
+        if ((i >= 0 && getName(array.nodes[i]!, K.cls) === kLevelObject) || (made && madeLevelObject(made)))
+            objectSector(c.name, c.source, null, `copy ${label(c.name)} of ${label(c.source)}`);
+    }
+    if (objectSectors) report.push(`things drawn by their sectors: ${objectSectors} sectors added for them`);
     // (UX9) Raised / lowered ground pieces (tools/game/ground_pieces.ts): a new sector and collision object each, in
     // their material's piece's format; a pit's floor tiles left out.
     for (const g of layout.grounds) {
@@ -2389,6 +2463,11 @@ export function findScriptsQb(
 
 // Levels.qb: the data overlay's (scripts\game\Levels.qb - what the game reads while the overlay is there), else the
 // game's loose Data\scripts\game\Levels.qb; null when neither is there.
+// (EDCONTENT3) The packs a layout needs: its `prop` records' and its new things' object packs (`make ... pack=`).
+export function layoutPacks(layout: Layout): string[] {
+    return [...new Set([...layout.props, ...layout.made.flatMap((m) => (m.pack ? [m.pack] : []))])];
+}
+
 // (prop packs) The packs a layout names: <game>\thug2-decomp-props\levels\<pack>, else the overlay's levels\<pack>.
 export function readPacks(game: string, ids: readonly string[]): Map<string, PackFiles> {
     const out = new Map<string, PackFiles>();
@@ -2402,6 +2481,9 @@ export function readPacks(game: string, ids: readonly string[]): Map<string, Pac
                     ? readCol(fs.readFileSync(file(".col.xbx")), file(".col.xbx"))
                     : null,
                 tex: readTex(fs.readFileSync(file(".tex.xbx")), file(".tex.xbx")),
+                sources: fs.existsSync(file(".txt"))
+                    ? manifestSources(fs.readFileSync(file(".txt"), "utf8"))
+                    : new Map(),
             });
             break;
         }
@@ -2530,8 +2612,8 @@ export function main(argv: string[] = process.argv.slice(2)): number {
         qb: nodeFile.bytes,
         scripts: scriptsFile?.bytes ?? null,
         levels: levelsFile?.bytes ?? null,
-        tex: layout.props.length && fs.existsSync(texPath) ? readTex(fs.readFileSync(texPath), texPath) : null,
-        packs: readPacks(game, layout.props),
+        tex: layoutPacks(layout).length && fs.existsSync(texPath) ? readTex(fs.readFileSync(texPath), texPath) : null,
+        packs: readPacks(game, layoutPacks(layout)),
     };
     const ported = registerLevels();
     const portedGame = ported.get(name.toLowerCase());

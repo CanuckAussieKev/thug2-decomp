@@ -29,6 +29,15 @@
 // tools/game/apply_layout.ts bakes it into the edited copy's node array as a node of its own, flagged ed_made: the
 // edited copy's load loads its assets before the node array's objects are made (on_node_array_added).
 //
+// Things drawn by their sectors (round EDCONTENT3): a LevelObject is drawn and collided by the scene sector of its name
+// (content_rules::NodeFacts::drawn_by_sector) - every bouncy thing of the game's levels is one, and has no model field.
+// Each new one gets a sector of its own name, a copy of its definition's (scenery::sector_for_object): in its own level
+// the level's sector, in another an object pack's - its level's sectors of the definition's members cut out by the
+// content pipeline (prop_packs.ts extract-objects, content::ask_object_pack) the first time, loaded beside the level
+// (props::load) - and its record says which pack (`pack=`): a reopen loads it again, the bake copies the pack's sector
+// into the level's scene and collision under the thing's name (tools/game/apply_layout.ts). Alike only with their own
+// sectors: one definition per level and node.
+//
 // Sets (round EDCONTENT2): a level's bouncy things are its sets - those whose names share a stem
 // (content_rules::set_stem, as the Place palette's "Bouncy set" entries) - and a set is one definition: placed whole,
 // its members as their level placed them about the cursor (content_rules::pin_anchor_point), each turned as there; one
@@ -57,15 +66,23 @@ struct Definition {
         V3 pos{};
         float yaw = 0.0F;
         std::vector<fields::Edit> fields;
+        std::string name; // (round EDCONTENT3: its node's name as its level's file has it - 0x<hex> without one)
     };
     std::vector<Member> members;
+    // (round EDCONTENT3) Drawn by their scene sectors (LevelObjects): placed in another level as copies of an object
+    // pack's sectors (content::ask_object_pack - its name `name`: the set's stem, the thing's name), in this level as
+    // copies of the level's own (scenery::sector_for_object).
+    bool drawn_by_sector = false;
+    std::string name;
 };
 // Every level's things, read the first time they're asked for (sorted by kind, then label).
 const std::vector<Definition>& definitions();
 
 // A new thing of definition `index` at `at`, turned `yaw` radians - one undo step, selected (a set: all its members,
 // about `at`, each turned as its level had it). Null (`message`): not made (the first member's object for a set).
-objects::GameEntity* place(int index, V3 at, float yaw, std::string* message);
+// (round EDCONTENT3) Another level's things drawn by their sectors whose object pack isn't cut out yet: null and
+// `*pending` - placed so once it is, if the level is still up.
+objects::GameEntity* place(int index, V3 at, float yaw, std::string* message, bool* pending = nullptr);
 
 // A sound the game's levels load.
 struct GameSound {
