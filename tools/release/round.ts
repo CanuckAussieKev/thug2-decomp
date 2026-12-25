@@ -334,7 +334,12 @@ function release(planFile: string, from: Phase | undefined): number {
     const save = () => fs.writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\n`);
     const game = cfg.mainGame;
     const gameRoot = fs.existsSync(path.join(game, "Game")) ? path.join(game, "Game") : game;
-    const env = { ...process.env, THUG2_CAREER_GAME: gameRoot, THUG2_CAREERS_GAME: gameRoot };
+    // The tests that read converted careers read the main install's - converted by the code being released only when this
+    // release reconverts it. Without a reconvert that data is the last release's (new career scripts missing - T3CEND's
+    // pipeline tests, 2026-12-25), so those tests are left out (they skip with no game), as the reach gates are.
+    const careerGame = plan.reconvert === "none" ? path.join(dir, "no-converted-careers") : gameRoot;
+    if (plan.reconvert === "none") print("tests on converted careers skipped: no reconvert in this release");
+    const env = { ...process.env, THUG2_CAREER_GAME: careerGame, THUG2_CAREERS_GAME: careerGame };
     const checks = (cwd: string, name: string) => {
         const log = path.join(dir, `${name}-checks.log`);
         fs.writeFileSync(log, "");
