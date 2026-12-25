@@ -46,6 +46,26 @@ enum class Key : uint8_t {
     // together before the next draw that writes no depth, 1 all at the view's last draw, 0 each in its place (the
     // round's comparison: the same picture but where a later surface overwrote one, at the price of the switches)
     kCoverageUnderOrder,
+    // (round FLICK1) one mechanism at a time, for the region-flicker attribution
+    kDiGrid,          // 0: ReSTIR DI's candidates from the whole list by power, not from the light grid's cells
+    kGiGrid,          // 0: the secondary vertices' / front layer's local-light candidates from the pool, not the cells' picks
+    kGiCacheFreeze,   // 1: the radiance cache read as it is - no update paths, no resolve
+    kExposureHold,    // 1: the meter not run - the camera's exposure and the frame's pre-exposure stay as they are
+    kRrInputMean,     // N > 0: the upscaler's colour replaced by its own mean over N frames of each jitter phase, then held (a still view: the upscaler's floor)
+    kDiHidden,        // a kept sample the shading's ray found hidden: 0 kept (shipped), 1 emptied with its M kept, 2 emptied and M reset (both biased: a diagnosis)
+    kDiUnshadowed,    // 1: ReSTIR DI's shading takes every light point as seen (no light ray): the picture without the held sample's visibility
+    kDiKeptEmission,  // 1: ReSTIR DI shades with the emission its reservoir kept (what the weight was resampled by), not the point's own now
+    kDiRayParallel,   // 1: the fault put back - ReSTIR DI's light ray parallel to its sample's direction from the offset start
+    kDiOwnPoints,     // 1: a candidate's point on its triangle the pixel's own, not one of the frame's shared presampled points
+    // (round FLICK1) the probe: any new number of gi_probe copies ReSTIR GI's kept reservoirs (layer 0, after the spatial
+    // pass) in the 48 x 48 pixels of the drawn size from (gi_probe_x, gi_probe_y) and logs them - where each sample's
+    // secondary point lies, its light, its weight
+    kDiProbeX,        // (round FLICK1) ReSTIR DI's reservoir probe: di_probe N copies layer 0's kept reservoirs in 8 x 8 drawn
+    kDiProbeY,        // pixels from (di_probe_x, di_probe_y) for N frames (512 at most) and logs how long lights and none are held
+    kDiProbe,
+    kGiProbeX,
+    kGiProbeY,
+    kGiProbe,
     kRestart,    // any new number: the light passes' sequence starts again at the next frame (histories dropped, the
                  // passes' frame numbers from 0, the cache cleared) - the frames after it the same on every run
     kCount,

@@ -24,8 +24,11 @@
 //   - disocclusion: the camera swapped between two views every frame (history across the other view): within 2 %;
 //   - (round U0 COLOUR) the grey card: the room, a neutral sun and sky, grey surfaces - the indirect light's channels within
 //     1 % of each other (ReSTIR GI with the radiance cache, and the reference);
+//   - (round FLICK1) a quarter pipe, flat-shaded and smooth-shaded: its indirect light with no reuse, with each reuse
+//     step and with both within 3 % of the reference's (the smooth one was +18 % / +78 %: a sample measured from the
+//     surface's point, its ray from the ray's start);
 //   - no estimate NaN or infinite; the validation layer silent; the passes' device time printed.
-//   thug2_vulkan_restir_gi_check [--device N] [--display N] [--no-validation]
+//   thug2_vulkan_restir_gi_check [--device N] [--display N] [--no-validation] [--case pipe]
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan ray queries for this process.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -131,6 +134,7 @@ struct Options {
     int display = 0;
     int device = -1;
     bool validation = true;
+    std::string only; // (--case <name>: that case alone - "pipe")
 };
 
 Options read_options(std::span<char*> arguments)
@@ -141,6 +145,8 @@ Options read_options(std::span<char*> arguments)
         const bool has_value = i + 1 < arguments.size();
         if (argument == "--no-validation") {
             options.validation = false;
+        } else if (argument == "--case" && has_value) {
+            options.only = core::at(arguments, ++i);
         } else if (argument == "--device" && has_value) {
             options.device = text::to_int(core::at(arguments, ++i));
         } else if (argument == "--display" && has_value) {
@@ -312,17 +318,26 @@ constexpr std::array<float, 4> kRed{1.0F, 0.15F, 0.1F, 1.0F};
 
 // A mesh of `triangles` (untextured, its material's colour `colour`) registered; `emitting`: with a light store whose every
 // vertex emits kDiscRadiance and has no tint.
+// (round FLICK1) `normals`: a normal a corner (the mesh smooth-shaded, as the game's curved meshes are) - after the uv.
+constexpr uint32_t kSmoothStride = kStride + 12;
+constexpr uint32_t kNormalAt = kStride;
+using CornerNormals = std::vector<std::array<Vec3, 3>>;
 bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool emitting, SceneMesh* mesh,
-               const std::array<float, 4>& colour = kWhite, bool blended = false)
+               const std::array<float, 4>& colour = kWhite, bool blended = false, const CornerNormals* normals = nullptr)
 {
     const std::size_t vertices = triangles.size() * 3;
-    std::vector<uint8_t> bytes(vertices * kStride);
+    const uint32_t stride = normals != nullptr ? kSmoothStride : kStride;
+    std::vector<uint8_t> bytes(vertices * stride);
     for (std::size_t t = 0; t < triangles.size(); ++t) {
         for (std::size_t k = 0; k < 3; ++k) {
-            const std::size_t base = ((t * 3) + k) * kStride;
+            const std::size_t base = ((t * 3) + k) * stride;
             const Vec3& corner = core::at(core::at(triangles, t).corners, k);
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 put_float(bytes, base + (axis * sizeof(float)), static_cast<float>(core::at(corner, axis)));
+                if (normals != nullptr) {
+                    put_float(bytes, base + kNormalAt + (axis * sizeof(float)),
+                              static_cast<float>(core::at(core::at(core::at(*normals, t), k), axis)));
+                }
             }
             put_word(bytes, base + kColourAt, kGrey);
             put_float(bytes, base + kUvAt, 0.5F);
@@ -341,7 +356,7 @@ bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool em
     }
     const rt::Geometry geometry{.vertices = mesh->vertices,
                                 .vertex_offset = 0,
-                                .vertex_stride = kStride,
+                                .vertex_stride = stride,
                                 .vertex_count = static_cast<uint32_t>(vertices),
                                 .position_offset = 0,
                                 .indices = nullptr,
@@ -353,7 +368,10 @@ bool make_mesh(render::Gpu& gpu, const std::vector<Triangle>& triangles, bool em
                                 .uv_offset = kUvAt,
                                 .uv_format = rt::kUvFloat2,
                                 .colour_offset = kColourAt,
-                                .colour_format = rt::kColourA8R8G8B8};
+                                .colour_format = rt::kColourA8R8G8B8,
+                                .uv_sets = 0,
+                                .normal_offset = normals != nullptr ? kNormalAt : 0U,
+                                .normal_format = normals != nullptr ? rt::kNormalFloat3 : rt::kAttributeNone};
     mesh->id = rt::next_mesh_id();
     rt::ray_tracing()->add_mesh(mesh->id, geometry);
     mesh->material = rt::next_material_id();
@@ -905,6 +923,119 @@ Flicker flicker_of(const std::vector<std::vector<float>>& series, const Region& 
     return out;
 }
 
+// (Round FLICK1) A quarter pipe on the floor, its hollow toward the camera, its facets flat-shaded and then smooth-shaded
+// (a normal a corner, toward the pipe's axis - as the game's ramps are). On the smooth one the cosine lobe about the
+// shading normal reaches below a facet's own plane, and such a ray meets its own facet a little way on: a sample in the
+// receiving triangle's plane when measured from the surface's point and not from the ray's start (sample_from). Measured
+// so, the reuse made light: +18 % with the temporal step, +78 % with both (the flat pipe: none), and at Slam City Jam's
+// quarter pipes patches x 1.2 - 1.8 the reference's that came and went. Each reuse step alone and both against the
+// reference, in both shadings.
+constexpr double kPipeRadius = 120.0;
+constexpr double kPipeAxisX = 60.0;
+constexpr double kPipeHalf = 220.0;
+constexpr int kPipeSides = 12;
+std::vector<Triangle> pipe_triangles()
+{
+    std::vector<Triangle> out;
+    const auto point = [](double a, double z) {
+        return Vec3{kPipeAxisX - (kPipeRadius * std::sin(a)), kPipeRadius - (kPipeRadius * std::cos(a)), z};
+    };
+    for (int i = 0; i < kPipeSides; ++i) {
+        const double a0 = 0.5 * kPi * i / kPipeSides;
+        const double a1 = 0.5 * kPi * (i + 1) / kPipeSides;
+        quad(&out, point(a0, -kPipeHalf), point(a0, kPipeHalf), point(a1, kPipeHalf), point(a1, -kPipeHalf));
+    }
+    return out;
+}
+// The pipe's corners' normals: toward its axis (the smooth surface the facets stand for).
+CornerNormals pipe_normals(const std::vector<Triangle>& pipe)
+{
+    CornerNormals out;
+    for (const Triangle& t : pipe) {
+        std::array<Vec3, 3> three{};
+        for (std::size_t k = 0; k < 3; ++k) {
+            const Vec3& c = core::at(t.corners, k);
+            core::at(three, k) = unit({kPipeAxisX - x_of(c), kPipeRadius - y_of(c), 0.0});
+        }
+        out.push_back(three);
+    }
+    return out;
+}
+// Whether a pixel's ray meets the pipe (nothing of the scene stands between it and the camera).
+bool sees_pipe(const std::vector<Triangle>& pipe, const Vec3& eye, uint32_t x, uint32_t y)
+{
+    const Vec3 d = pixel_ray(eye, x + 0.5, y + 0.5);
+    for (const Triangle& t : pipe) {
+        const Vec3 e1 = sub(core::at(t.corners, 1), core::at(t.corners, 0));
+        const Vec3 e2 = sub(core::at(t.corners, 2), core::at(t.corners, 0));
+        const Vec3 p = cross(d, e2);
+        const double det = dot(e1, p);
+        if (std::abs(det) < 1e-12) {
+            continue;
+        }
+        const Vec3 s = sub(eye, core::at(t.corners, 0));
+        const double u = dot(s, p) / det;
+        const Vec3 q = cross(s, e1);
+        const double v = dot(d, q) / det;
+        // (a little inside its edges: a pixel wholly on it)
+        if (u > 0.02 && v > 0.02 && u + v < 0.98 && dot(e2, q) / det > 0.0) {
+            return true;
+        }
+    }
+    return false;
+}
+void check_quarter_pipe(render::Gpu& gpu, const Targets& targets, const std::array<SceneMesh, 3>& meshes,
+                        const Lighting& lit, bool smooth, Tally* tally, bool* read, uint32_t* not_finite)
+{
+    text::print("a quarter pipe, its hollow toward the camera (the pipe's own near, grazing bounces), %s:\n",
+                smooth ? "smooth-shaded" : "its facets flat");
+    const std::vector<Triangle> pipe = pipe_triangles();
+    const CornerNormals normals = pipe_normals(pipe);
+    std::array<SceneMesh, 3> scene_meshes{meshes.at(0), meshes.at(1), {}};
+    const bool built = make_mesh(gpu, pipe, false, &scene_meshes.at(2), kWhite, false, smooth ? &normals : nullptr);
+    tally->check(built, "the pipe's scene made");
+    if (!built) {
+        return;
+    }
+    const std::span<const SceneMesh> scene(scene_meshes);
+    Region on_pipe(static_cast<std::size_t>(kWidth) * kHeight, 0);
+    std::size_t count = 0;
+    for (uint32_t y = 0; y < kHeight; ++y) {
+        for (uint32_t x = 0; x < kWidth; ++x) {
+            const bool in = sees_pipe(pipe, kEyeA, x, y) && !sees_disc(kEyeA, x, y);
+            core::at(on_pipe, (static_cast<std::size_t>(y) * kWidth) + x) = in ? 1 : 0;
+            count += in ? 1 : 0;
+        }
+    }
+    tally->check(count > 200, text::format("the pipe covers %zu pixels (over 200)", count));
+    const Answer reference = reference_gi(gpu, targets, scene, kEyeA, lit, on_pipe, 8, read);
+    *not_finite += reference.not_finite;
+    text::print("  the reference's indirect light on the pipe %.5f +- %.5f\n", reference.mean, reference.sigma);
+    struct Step {
+        const char* name;
+        bool temporal;
+        uint32_t spatial;
+    };
+    const std::array<Step, 4> steps{{{"no reuse", false, 0U}, {"temporal", true, 0U}, {"spatial", false, 0xFFU},
+                                     {"temporal and spatial", true, 0xFFU}}};
+    for (const Step& step : steps) {
+        RunPlan plan;
+        plan.batches = 8;
+        plan.frames = 128;
+        plan.camera = [](int /*frame*/) { return kEyeA; };
+        plan.counted = [](int /*frame*/) { return true; };
+        plan.boiling_filter = false; // (the estimate alone)
+        plan.temporal = step.temporal;
+        plan.spatial = step.spatial;
+        const Answer got = restir_gi(gpu, targets, scene, lit, plan, on_pipe, read);
+        *not_finite += got.not_finite;
+        tally->check(*read && agrees(got.mean, reference.mean, kLooseAgreement),
+                     text::format("%s: %.5f +- %.5f over the batches (%+.2f %% of the reference's; within 3 %%)", step.name,
+                                  got.mean, got.sigma, percent(got.mean, reference.mean)));
+    }
+    release_mesh(gpu, &scene_meshes.at(2));
+}
+
 // (round DD) A night lit by lamps of very different power - one far floodlight with nearly all of it, six small lamps in
 // front of the wall (each 1/200 of the flood's): the wall the floor's indirect rays meet is lit mostly by the small
 // ones. The secondary vertices' next-event estimation picked one local light by power: a small lamp in about one pick in
@@ -1276,7 +1407,7 @@ void check_specular_reuse(render::Gpu& gpu, const Targets& targets, std::span<co
     }
 }
 
-void check_device(render::Gpu& gpu, Tally* tally)
+void check_device(render::Gpu& gpu, Tally* tally, const std::string& only)
 {
     Targets targets;
     std::array<SceneMesh, 3> meshes{};
@@ -1299,6 +1430,16 @@ void check_device(render::Gpu& gpu, Tally* tally)
     plan.camera = [](int /*frame*/) { return kEyeA; };
     plan.counted = [](int /*frame*/) { return true; };
     constexpr int kReferenceBatches = 8;
+    if (only == "pipe") {
+        check_quarter_pipe(gpu, targets, meshes, lit, false, tally, &read, &not_finite);
+        check_quarter_pipe(gpu, targets, meshes, lit, true, tally, &read, &not_finite);
+        tally->check(read && not_finite == 0, "every image read, none NaN or infinite");
+        for (SceneMesh& mesh : meshes) {
+            release_mesh(gpu, &mesh);
+        }
+        release_targets(gpu, targets);
+        return;
+    }
 
     // 1. the still scene: glossy, then smooth
     text::print("still scene (a floor, the emitting disc, a wall, 5 lamps, a sun, an even sky), %ux%u:\n", kWidth, kHeight);
@@ -1399,6 +1540,8 @@ void check_device(render::Gpu& gpu, Tally* tally)
 
     // (round DD) many lights of very different power: the secondary vertices' local lights by RIS over the pool's picks
     check_local_candidates(gpu, targets, meshes, tally, &read, &not_finite);
+    check_quarter_pipe(gpu, targets, meshes, lit, false, tally, &read, &not_finite);
+    check_quarter_pipe(gpu, targets, meshes, lit, true, tally, &read, &not_finite);
     // (round DO) ... from ReSTIR DI's light grid inside it
     check_grid_candidates(gpu, targets, meshes, tally, &read, &not_finite);
     // (round WS) the specular reservoir's reuse
@@ -1762,7 +1905,7 @@ int run(const Options& options, SDL_Window* window)
     if (opened == Opened::kNoDevice) {
         return vk::loader_version() == 0 ? 2 : 1;
     }
-    check_device(vk::gpu(), &tally);
+    check_device(vk::gpu(), &tally, options.only);
     vk::set_path_overrides({});
     vk::set_restir_gi_overrides({});
     {

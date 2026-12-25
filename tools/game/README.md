@@ -102,6 +102,15 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   the baseline repeated), `[debug] frame_profile=1` logs the passes every 300 frames, and the table gives each
   segment's mean and its difference from the baseline. A watcher's gpu.csv (time, load, memory, temperature, clock,
   power, the marks so far, other programs on the GPU) leaves out the segments another program shared.
+- `node tools/game/region_flicker.ts reduce|table|compare|pan|memory|raw ...` (round FLICK1) - light that turns on and
+  off as a player sees it: regions of the DISPLAYED picture (16 - 128 px blocks, tone-mapped captures: `capture <n>
+  <folder>` with a still camera and the lights constant) whose mean pulses over tenths of a second to seconds. `reduce
+  <series> <out.json> [--heatmap png] [--strip png]` each block's mean, swing and pulses (a pulse: the smoothed mean
+  leaves its median by 3 levels and 3 % and comes back), a heat map and a strip of the worst block's frames; `table`
+  prints reduced series; `compare <base.json> <other.json>...` the others' swing over the base's pulsing blocks (one
+  switch at a time in the same launch); `pan <series> <out.json> --turn <degrees a frame>` the same along a slow pan;
+  `memory <series>...` how long a pixel's outlier lasts; `raw <pt frames ... inputs folder> --crop x,y,w,h` the tail
+  of the denoiser's input (the share of light in samples over 10 x / 100 x the mean).
 - `node tools/game/motion_error.ts plan|analyse|compare|motion ...` (round MV) - the picture's error while the camera
   moves, against the path-traced reference. `plan <p1|p2|p3> [--seeds N] --out <file>` writes a session's automation
   commands for one of the user's BO night spots: `console measure on` (the world frozen, every frame drawn once), per

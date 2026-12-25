@@ -240,6 +240,14 @@ constexpr uint32_t kFlagCount = 128U;
 constexpr uint32_t kFlagLayerDepth = 256U;
 // (round LD5) the visible lights guide the candidates and targets (kVisibleKeep; off only in the check's comparison)
 constexpr uint32_t kFlagGuide = 512U;
+// (round FLICK1 - rt_dev.h di_own_points) each candidate's point on its triangle the pixel's own, not one of the frame's
+// presampled points every pixel shares (its emission still a presampled point's)
+constexpr uint32_t kFlagOwnPoints = 1024U;
+constexpr uint32_t kFlagKeptEmission = 4096U; // (rt_dev.h di_kept_emission)
+constexpr uint32_t kFlagUnshadowed = 8192U; // (rt_dev.h di_unshadowed)
+constexpr uint32_t kFlagHiddenEmptied = 32768U; // (rt_dev.h di_hidden 1)
+constexpr uint32_t kFlagHiddenReset = 65536U;   // (di_hidden 2)
+constexpr uint32_t kFlagRayParallel = 2048U; // (rt_dev.h di_ray_parallel)
 struct CountName {
     const char* define; // DI_COUNT_<define> in the shaders
     const char* text;   // in the log
@@ -472,6 +480,12 @@ const uint FLAG_NO_SPECULAR = 64u;
 const uint FLAG_COUNT = 128u; // (round PERF6) the frame's counts kept (frame_profile - di_counts below)
 const uint FLAG_LAYER_DEPTH = 256u; // (round U2) layer 1: the triangle at the layer's depth (primary)
 const uint FLAG_GUIDE = 512u; // (round LD5) the visible lights guide the candidates and targets
+const uint FLAG_KEPT_EMISSION = 4096u; // (round FLICK1 - rt_dev.h di_kept_emission)
+const uint FLAG_RAY_PARALLEL = 2048u; // (round FLICK1 - rt_dev.h di_ray_parallel) the light ray as it was
+const uint FLAG_UNSHADOWED = 8192u; // (round FLICK1 - rt_dev.h di_unshadowed)
+const uint FLAG_HIDDEN_EMPTIED = 32768u; // (round FLICK1 - rt_dev.h di_hidden 1)
+const uint FLAG_HIDDEN_RESET = 65536u;   // (di_hidden 2)
+const uint FLAG_OWN_POINTS = 1024u; // (round FLICK1) a candidate's point the pixel's own
 const uint MOST_SPATIAL = 4u;
 // (round PERF6) What the passes did this frame, with frame_profile on (read with the pass's time - collect_timing): each
 // invocation's own counts summed over its subgroup, one atomic a subgroup. The counts take no random numbers and change
@@ -1057,12 +1071,30 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
 // behind a smooth mesh's triangle lit it triangle by triangle); whether it gets there is this ray's, which toward a
 // light below the triangle's plane starts on the smooth surface (rt_brdf.h smooth_lift, brdf_ray_toward): a rounded
 // body's own triangles don't stop it, a hollow's and a flat surface's do.
+vec3 seen_ray(Surface s, LightPoint lp)
+{
+    // (round FLICK1) The ray ends at the light's point - `reach` along lp.dir from the surface's point, where the sample
+    // is measured from - wherever it starts: off the surface by the rays' offset, and on the smooth surface where that
+    // applies. Before, the offset start kept the point's direction and length: the ray ran parallel to the true one and
+    // ended the offset beyond the light's own plane wherever that plane was nearer than about 1000 offsets (20 units)
+    // - through the lamp's own triangle, the lamp hiding itself. A wall 5 units from a fitting had 1 - 37 % of its
+    // light, from the few points near the fitting's edge whose ray missed it (the check's near case).
+    vec3 start = s.at + s.ng * ray_offset(s.at);
+    vec3 to = s.at + lp.dir * lp.reach - start;
+    float reach = length(to);
+    vec3 dir = reach > 0.0 ? to / reach : lp.dir;
+    if ((pass.counts.w & FLAG_RAY_PARALLEL) != 0u) {
+        dir = lp.dir;
+        reach = lp.reach;
+    }
+    vec3 from = brdf_ray_toward(start, s.ng, s.lift, dir, reach);
+    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, from, s.ng, dir, reach);
+}
+// (round FLICK1 - rt_dev.h di_unshadowed) the shading's answer: every light point seen when asked (the held sample's
+// visibility taken out, to tell it from its weight's walk)
 vec3 seen(Surface s, LightPoint lp)
 {
-    vec3 dir = lp.dir;
-    float reach = lp.reach;
-    vec3 from = brdf_ray_toward(s.at + s.ng * ray_offset(s.at), s.ng, s.lift, dir, reach);
-    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, from, s.ng, dir, reach);
+    return (pass.counts.w & FLAG_UNSHADOWED) != 0u ? vec3(1.0) : seen_ray(s, lp);
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
 
@@ -1299,7 +1331,9 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
         vec3 emitted = vec3(0.0);
         if (evaluate && e < count && light_kind(light_entries[e].payload) == LIGHT_TRIANGLE) {
             vec4 presampled = bounds[record_at(e) + 3u + min(uint(uv.x * float(PRESAMPLED)), PRESAMPLED - 1u)];
-            uv = unpackUnorm2x16(floatBitsToUint(presampled.x));
+            if ((pass.counts.w & FLAG_OWN_POINTS) == 0u) {
+                uv = unpackUnorm2x16(floatBitsToUint(presampled.x));
+            }
             emitted = presampled.yzw;
         }
         LightPoint lp;
@@ -1612,6 +1646,10 @@ void main()
         // instead it was ~1.5 x too bright (the history then holds only seen samples).
         LightPoint exact;
         bool shown = light_point(taken[chosen].entry - 1u, taken[chosen].uv, s, exact); // (its own light: the texel's)
+        if (shown && (pass.counts.w & FLAG_KEPT_EMISSION) != 0u) {
+            exact.light = chosen_point.light;
+            exact.emitted = chosen_point.emitted;
+        }
         vec3 through = shown ? seen(s, chosen_point) : vec3(0.0);
         tried = shown;
         reached = seen_at_all(through);
@@ -1676,8 +1714,19 @@ void main()
         full = vec3(0.0);
         r.W = 0.0;
     }
+    // (round FLICK1 - rt_dev.h di_hidden, a diagnosis: both forms are biased, as round NOISE found) what becomes of a kept
+    // sample the ray found hidden: 1 emptied with its M kept, 2 emptied and its M with it
+    if (tried && !reached && (pass.counts.w & FLAG_HIDDEN_EMPTIED) != 0u) {
+        r = no_reservoir(r.M);
+    }
+    if (tried && !reached && (pass.counts.w & FLAG_HIDDEN_RESET) != 0u) {
+        r = no_reservoir(0.0);
+    }
     res_b[2u * i] = words_of(r);
-    res_b[2u * i + 1u] = more_words_of(r);
+    // (round FLICK1 - di_probe reads it; nothing else does) the spare word: 2 the ray reached the kept sample, 1 it didn't
+    uvec4 more = more_words_of(r);
+    more.w = tried ? (reached ? 2u : 1u) : 0u;
+    res_b[2u * i + 1u] = more;
     if ((pass.counts.w & FLAG_COUNT) != 0u) { // (round PERF6)
         count_one(DI_COUNT_SPATIAL_RAYS, g_rays);
         count_one(DI_COUNT_LONG_RAYS, g_long_rays);
@@ -2353,7 +2402,7 @@ void main()
 #elif PROBE_MODE == 4
         stopped = ray_blocked(mask & ~RAY_SEEN_THROUGH, origin, lp.dir, lp.reach) ? 1u : 0u;
 #elif PROBE_MODE == 5
-        stopped = seen_at_all(seen(s, lp)) ? 0u : 1u;
+        stopped = seen_at_all(seen_ray(s, lp)) ? 0u : 1u;
 #else
         stopped = seen_at_all(seen_through(mask, origin, lp.dir, lp.reach)) ? 0u : 1u;
 #endif
@@ -2674,8 +2723,16 @@ struct RestirState {
     uint64_t list_structure = 0;
     uint64_t scan_structure = 0;
     uint64_t scan_serial = 0; // its submission (0: none in flight)
+    uint32_t list_drops = 0;  // (round FLICK1) the list's drops and scans logged so far (kListDropsLogged at most)
     int scan_buffer = 0;
     std::vector<float> triangle_powers;
+    // (round FLICK1 - rt_dev.h di_probe) the probe: a window of layer 0's kept reservoirs copied each frame, logged at the end
+    DeviceBuffer dev_probe;
+    float dev_probe_asked = 0.0F;
+    uint32_t dev_probe_frames = 0; // (the series' length; 0: none going on)
+    uint32_t dev_probe_taken = 0;
+    uint64_t dev_probe_serial = 0; // (the last copy's frame)
+    std::array<uint32_t, 2> dev_probe_at{};
     uint32_t candidates = 0;
     uint64_t lists = 0;
     // the alias table and the lamps (made again when their power changes)
@@ -3047,6 +3104,124 @@ bool record_scan(Backend& state, RestirState& own, VkCommandBuffer commands, con
     return true;
 }
 
+// (Round FLICK1 - rt_dev.h di_probe) The probe's series read: kProbeSide x kProbeSide pixels' kept reservoirs (after the
+// shading's ray dropped a hidden sample), a frame after another. What the log says of them: how often a pixel holds a
+// sample at all, how long it holds the same light and how long it holds none, and a few pixels' whole series ('.': none;
+// a letter a light, the next letter at each new one; a capital where the shading's ray found it hidden).
+constexpr uint32_t kProbeSide = 8;
+constexpr uint32_t kProbeMostFrames = 512;
+constexpr VkDeviceSize kProbeCellBytes = 32;
+void log_di_probe(const RestirState& own)
+{
+    const auto* words = static_cast<const uint32_t*>(own.dev_probe.mapped);
+    const uint32_t frames = own.dev_probe_taken;
+    if (words == nullptr || frames == 0) {
+        return;
+    }
+    constexpr std::size_t kCellWords = kProbeCellBytes / sizeof(uint32_t);
+    constexpr std::size_t kPixels = static_cast<std::size_t>(kProbeSide) * kProbeSide;
+    const std::span<const uint32_t> all(words, static_cast<std::size_t>(frames) * kPixels * kCellWords);
+    const auto word = [&](uint32_t frame, std::size_t pixel, std::size_t k) {
+        return core::at(all, (((static_cast<std::size_t>(frame) * kPixels) + pixel) * kCellWords) + k);
+    };
+    uint64_t holding = 0;
+    uint64_t held_runs = 0;
+    uint64_t empty_runs = 0;
+    uint64_t empty_frames = 0;
+    uint64_t long_held = 0; // (frames in runs of the same light of 8 frames and more)
+    uint64_t long_empty = 0;
+    uint64_t point_same = 0; // (frames holding the very point of the frame before)
+    uint64_t hidden = 0;     // (frames whose held sample the shading's ray found hidden)
+    uint64_t dark_runs = 0;  // (runs of frames with no seen sample: none held, or a hidden one)
+    uint64_t dark_frames = 0;
+    uint64_t long_dark = 0;
+    double weight_sum = 0.0;
+    double count_sum = 0.0;
+    for (std::size_t pixel = 0; pixel < kPixels; ++pixel) {
+        uint32_t run = 0;
+        uint32_t before = 0xFFFFFFFFU;
+        const auto close = [&] {
+            if (run == 0) {
+                return;
+            }
+            (before == 0 ? empty_runs : held_runs) += 1;
+            if (run >= 8) {
+                (before == 0 ? long_empty : long_held) += run;
+            }
+        };
+        uint32_t dark = 0;
+        const auto close_dark = [&] {
+            dark_runs += dark > 0 ? 1U : 0U;
+            long_dark += dark >= 8 ? dark : 0U;
+            dark = 0;
+        };
+        for (uint32_t frame = 0; frame < frames; ++frame) {
+            const uint32_t entry = word(frame, pixel, 0);
+            const bool lit = entry != 0 && word(frame, pixel, 7) == 2;
+            hidden += entry != 0 && word(frame, pixel, 7) == 1 ? 1U : 0U;
+            if (lit) {
+                close_dark();
+            } else {
+                ++dark;
+                ++dark_frames;
+            }
+            holding += entry != 0 ? 1U : 0U;
+            empty_frames += entry == 0 ? 1U : 0U;
+            if (entry != 0) {
+                weight_sum += static_cast<double>(std::bit_cast<float>(word(frame, pixel, 2)));
+                point_same += frame > 0 && entry == word(frame - 1, pixel, 0) && word(frame, pixel, 1) == word(frame - 1, pixel, 1) ? 1U : 0U;
+            }
+            count_sum += static_cast<double>(std::bit_cast<float>(word(frame, pixel, 3)));
+            if (entry != before) {
+                close();
+                run = 0;
+                before = entry;
+            }
+            ++run;
+        }
+        close();
+        close_dark();
+    }
+    const double total = static_cast<double>(frames) * static_cast<double>(kPixels);
+    get_log("restir di probe: %ux%u pixels from %u,%u over %u frames: a sample held in %.1f %% of the pixel-frames (the very point of the "
+            "frame before in %.1f %%), M %.1f on average; the same light held %.1f frames on average (%.0f %% of the held frames in "
+            "runs of 8+), none held %.1f frames on average (%.0f %% of the empty frames in runs of 8+)",
+            kProbeSide, kProbeSide, std::get<0>(own.dev_probe_at), std::get<1>(own.dev_probe_at), frames, 100.0 * static_cast<double>(holding) / total,
+            100.0 * static_cast<double>(point_same) / total, count_sum / total,
+            static_cast<double>(holding) / static_cast<double>(std::max<uint64_t>(held_runs, 1)),
+            100.0 * static_cast<double>(long_held) / static_cast<double>(std::max<uint64_t>(holding, 1)),
+            static_cast<double>(empty_frames) / static_cast<double>(std::max<uint64_t>(empty_runs, 1)),
+            100.0 * static_cast<double>(long_empty) / static_cast<double>(std::max<uint64_t>(empty_frames, 1)));
+    get_log("restir di probe: the held sample hidden in %.1f %% of the pixel-frames; no seen sample (none, or a hidden one) in %.1f %%, "
+            "in runs of %.1f frames on average, %.0f %% of those frames in runs of 8+",
+            100.0 * static_cast<double>(hidden) / total, 100.0 * static_cast<double>(dark_frames) / total,
+            static_cast<double>(dark_frames) / static_cast<double>(std::max<uint64_t>(dark_runs, 1)),
+            100.0 * static_cast<double>(long_dark) / static_cast<double>(std::max<uint64_t>(dark_frames, 1)));
+    for (const std::size_t pixel : {std::size_t{0}, std::size_t{27}, std::size_t{36}, std::size_t{63}}) {
+        std::string line;
+        std::string weights;
+        uint32_t letter = 0;
+        uint32_t before = 0;
+        const uint32_t shown = std::min(frames, 160U);
+        for (uint32_t frame = 0; frame < shown; ++frame) {
+            const uint32_t entry = word(frame, pixel, 0);
+            if (entry == 0) {
+                line += '.';
+            } else {
+                letter += entry != before && before != 0 ? 1U : 0U;
+                line += static_cast<char>((word(frame, pixel, 7) == 1 ? 'A' : 'a') + static_cast<char>(letter % 26U));
+                before = entry;
+            }
+            if (frame < 48) {
+                weights += text::format(" %.3g/%.0f", static_cast<double>(std::bit_cast<float>(word(frame, pixel, 2))),
+                                        static_cast<double>(std::bit_cast<float>(word(frame, pixel, 3))));
+            }
+        }
+        get_log("restir di probe: pixel %zu,%zu: %s", pixel % kProbeSide, pixel / kProbeSide, line.c_str());
+        get_log("restir di probe: pixel %zu,%zu W/M:%s", pixel % kProbeSide, pixel / kProbeSide, weights.c_str());
+    }
+}
+
 // A finished scan's list taken into use (its submission has run): the triangles' powers read.
 void adopt_scan(Backend& state, RestirState& own)
 {
@@ -3246,6 +3421,8 @@ bool wanted(Backend& state)
     return surface_inputs(state) != nullptr;
 }
 
+constexpr uint32_t kListDropsLogged = 400;
+
 // The local lights kept up for this frame (see restir_local_lights): a finished scan taken into use, a new one recorded when
 // the world or its lamps' own surfaces changed, the alias table and the lamps' records made again when their power
 // changed. False: the scan's pipeline or the table couldn't be made.
@@ -3276,14 +3453,30 @@ bool keep_local_lights(Backend& state, RestirState& own, VkCommandBuffer command
     // of the same triangles under an older emission is taken in (its powers a little old until the next scan's): the list
     // never empties while only the emission under its triangles changes - the relit store's first light is written over
     // seconds, and a gap of a scan's frames without a list took every emitting surface's light (BO's street lamps) away.
+    const uint64_t scanned_at = own.scan_serial;
     if (own.scan_serial != 0 && state.frames.completed() >= own.scan_serial) {
         if (own.scan_structure == structure) {
             adopt_scan(state, own);
+            if (own.list_drops < kListDropsLogged) {
+                ++own.list_drops;
+                get_log("restir: submission %llu: a scan taken into use (%zu emitting triangles, recorded at submission %llu)",
+                        static_cast<unsigned long long>(state.frames.serial()), own.triangle_powers.size(),
+                        static_cast<unsigned long long>(scanned_at));
+            }
         } else {
             own.scan_serial = 0; // (the world changed while it ran: scanned again)
         }
     }
     if (own.list_now >= 0 && own.list_structure != structure) {
+        // (round FLICK1) every drop of the list in the log (the first few hundred): until the next scan is in, no
+        // emitting triangle lights anything
+        if (own.list_drops < kListDropsLogged) {
+            ++own.list_drops;
+            get_log("restir: submission %llu: the emitters' list dropped - the world's instances changed (%zu in the record, "
+                    "%zu emitting triangles gone until the next scan)",
+                    static_cast<unsigned long long>(state.frames.serial()), record.instances.size(),
+                    own.triangle_powers.size());
+        }
         own.list_now = -1; // (its places name another world's triangles: none until the new scan is in)
         own.triangle_powers.clear();
         own.table_key = 0;
@@ -4145,7 +4338,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     block.list = {kListCapacity, 0U, 0U, 0U};
     // (round PT4c) the light grid round the camera, its corner on a cell's boundary (cells keep their place in the world
     // while the camera moves within one)
-    const bool grid = lights && (!check || own.overrides.grid) && own.entries > 0;
+    const bool grid = lights && (check ? own.overrides.grid : dev::on(dev::Key::kDiGrid)) && own.entries > 0;
     for (std::size_t axis = 0; axis < 3; ++axis) {
         const uint32_t across = axis == 1 ? kGridUp : kGridAcross;
         const float corner = std::floor(core::at(view.camera.position, axis) / kGridSide) - static_cast<float>(across / 2);
@@ -4373,7 +4566,13 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                ((check ? own.overrides.boiling_filter : dev::on(dev::Key::kDiBoiling)) ? kFlagBoiling : 0U) |
                                debug_flags(check) | terms | (counting && k == 0 ? kFlagCount : 0U) |
                                (k == 1 ? kFlagLayerDepth : 0U) |
-                               ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U);
+                               ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U) |
+                               (!check && dev::on(dev::Key::kDiOwnPoints) ? kFlagOwnPoints : 0U) |
+                               (!check && dev::on(dev::Key::kDiRayParallel) ? kFlagRayParallel : 0U) |
+                               (!check && dev::on(dev::Key::kDiKeptEmission) ? kFlagKeptEmission : 0U) |
+                               (!check && dev::on(dev::Key::kDiUnshadowed) ? kFlagUnshadowed : 0U) |
+                               (!check && dev::count(dev::Key::kDiHidden, 0) == 1 ? kFlagHiddenEmptied : 0U) |
+                               (!check && dev::count(dev::Key::kDiHidden, 0) == 2 ? kFlagHiddenReset : 0U);
         RestirBlock layer_block = block;
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)
@@ -4473,6 +4672,40 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     const uint64_t serial = state.frames.serial();
     for (Image* image : images_used) {
         image->used = serial;
+    }
+    // (round FLICK1 - rt_dev.h di_probe) the probe: layer 0's kept reservoirs in a window copied each frame of the series
+    if (!check && layer_zero && lights) {
+        constexpr uint64_t kProbeWait = 8;
+        const float asked = dev::value(dev::Key::kDiProbe);
+        if (own.dev_probe_frames != 0 && own.dev_probe_taken == own.dev_probe_frames) {
+            if (serial >= own.dev_probe_serial + kProbeWait) {
+                vmaInvalidateAllocation(state.memory.allocator(), own.dev_probe.allocation, 0, VK_WHOLE_SIZE);
+                log_di_probe(own);
+                own.dev_probe_frames = 0;
+            }
+        } else if (own.dev_probe_frames == 0 && asked != own.dev_probe_asked && width >= kProbeSide && height >= kProbeSide &&
+                   ensure_buffer(state, &own.dev_probe, VkDeviceSize{kProbeMostFrames} * kProbeSide * kProbeSide * kProbeCellBytes,
+                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferPlace::kReadBack)) {
+            own.dev_probe_asked = asked;
+            own.dev_probe_frames = std::clamp(static_cast<uint32_t>(std::max(asked, 0.0F)), 0U, kProbeMostFrames);
+            own.dev_probe_taken = 0;
+            own.dev_probe_at = {std::min(static_cast<uint32_t>(std::max(dev::value(dev::Key::kDiProbeX), 0.0F)), width - kProbeSide),
+                                std::min(static_cast<uint32_t>(std::max(dev::value(dev::Key::kDiProbeY), 0.0F)), height - kProbeSide)};
+        }
+        if (own.dev_probe_frames != 0 && own.dev_probe_taken < own.dev_probe_frames) {
+            std::array<VkBufferCopy, kProbeSide> rows{};
+            for (uint32_t row = 0; row < kProbeSide; ++row) {
+                core::at(rows, row) = VkBufferCopy{
+                    .srcOffset = ((VkDeviceSize{std::get<1>(own.dev_probe_at) + row} * width) + std::get<0>(own.dev_probe_at)) * kProbeCellBytes,
+                    .dstOffset = ((VkDeviceSize{own.dev_probe_taken} * kProbeSide * kProbeSide) + (VkDeviceSize{row} * kProbeSide)) * kProbeCellBytes,
+                    .size = VkDeviceSize{kProbeSide} * kProbeCellBytes};
+            }
+            vkCmdCopyBuffer(commands, core::at(own.layers, 0).reservoirs_b.buffer, own.dev_probe.buffer, kProbeSide, rows.data());
+            barrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                    VK_ACCESS_HOST_READ_BIT);
+            ++own.dev_probe_taken;
+            own.dev_probe_serial = serial;
+        }
     }
     ++own.passes;
     own.lit_view = !check && layer_zero;

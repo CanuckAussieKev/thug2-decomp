@@ -86,6 +86,8 @@ struct FileLight {
     uint32_t game_light = 0;
     float switch_sky = 0.0F;
     float on = 0.0F; // how much it is on now (steps of kLampSteps)
+    bool radiance_logged = false; // (round FLICK1) it has had a radiance: a later change is logged (sum_lights)
+    bool on_logged = false;       // (round FLICK1) its switch has been read once: a later move is logged
     // per surface of it: whether a mesh of its key was met, and per listed triangle whether it was found
     std::vector<uint8_t> surface_met;
     std::vector<std::vector<uint8_t>> triangle_found;
@@ -165,6 +167,7 @@ struct State {
     uint64_t hidden_generation = 1; // (moved on whenever what ray_hidden reads may have changed)
     std::vector<const VertexBufferData*> order;
     uint64_t listing = 0;
+    uint32_t radiance_changes = 0; // (round FLICK1) the lights' changes logged so far (kRadianceChangesLogged at most)
     uint32_t level = 0;
     Status status = Status::kOff;
     LevelLights lights;
@@ -516,6 +519,8 @@ void match_entry(State& st, LevelLights& lights, Entry& entry, rt::MeshId id)
     }
 }
 
+constexpr uint32_t kRadianceChangesLogged = 400;
+
 // (round PHOTOMETRY) Each light's matched area, centre and drawn area summed over the entries now, and its radiance: its
 // flux over pi x the area it is drawn over (light_file.h light_radiance) - the world sends the file's flux_lm. The hash
 // of the radiances (the stores are written again when one changes - a mesh that came or went).
@@ -546,8 +551,19 @@ uint64_t sum_lights(State& st, LevelLights& lights)
     uint64_t hash = kFnvBasis;
     for (std::size_t li = 0; li < lights.lights.size(); ++li) {
         FileLight& light = core::at(lights.lights, li);
+        const std::array<float, 3> before = light.radiance;
         light.radiance = rt::light_radiance(core::at(lights.file.lights, li), light.drawn_m2, unit_luminance);
         hash = fnv_value(hash, light.radiance);
+        // (round FLICK1) a light whose radiance moves after its first match - a surface of it came or went (its drawn
+        // area) - is a light that changes with no switch thrown: every such change in the log (the first few hundred)
+        if (before != light.radiance && light.radiance_logged && st.radiance_changes < kRadianceChangesLogged) {
+            ++st.radiance_changes;
+            get_log("lights: update %llu: light %s radiance %.6g -> %.6g (drawn over %.4g m^2, matched area %.4g)",
+                    static_cast<unsigned long long>(st.listing), core::at(lights.file.lights, li).id.c_str(),
+                    static_cast<double>(core::at(before, 1)), static_cast<double>(core::at(light.radiance, 1)),
+                    light.drawn_m2, light.area);
+        }
+        light.radiance_logged = light.radiance_logged || core::at(light.radiance, 1) > 0.0F;
     }
     return hash;
 }
@@ -618,7 +634,15 @@ uint64_t switch_lights(LevelLights& lights)
     const float sky_now = rt::lamp_sky_now(day);
     const float open = rt::open_sky_lamps(day);
     for (FileLight& light : lights.lights) {
+        const float before = light.on;
         light.on = std::round(rt::lamp_switch(light.game_light, light.switch_sky, sky_now, open) * kLampSteps) / kLampSteps;
+        if (light.on != before && light.on_logged && state().radiance_changes < kRadianceChangesLogged) {
+            ++state().radiance_changes;
+            get_log("lights: update %llu: a light's switch %.3f -> %.3f (the open sky now %.4g)",
+                    static_cast<unsigned long long>(state().listing), static_cast<double>(before),
+                    static_cast<double>(light.on), static_cast<double>(sky_now));
+        }
+        light.on_logged = true;
         hash = fnv_value(hash, light.on);
     }
     return hash == 0 ? 1 : hash;
@@ -1236,6 +1260,13 @@ void update(std::span<const WorldMesh> world, bool stable)
     }
     if (st.emission_changed) {
         st.emission_changed = false;
+        // (round FLICK1) every rewrite of emitting stores after the level's first in the log: the emitters are scanned
+        // again after it - light that changes with no switch thrown
+        if (st.radiance_changes < kRadianceChangesLogged) {
+            ++st.radiance_changes;
+            get_log("lights: update %llu: emitting stores written again (%zu meshes listed) - the emitters' scan follows",
+                    static_cast<unsigned long long>(st.listing), st.order.size());
+        }
         rt::note_store_emission_written(); // (round PX: the emitters' scan reads it)
     }
     const bool logged = lights.report_logged;

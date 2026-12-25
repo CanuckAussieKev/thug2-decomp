@@ -876,6 +876,17 @@ const uint SEEN_HERE = 1u;  // (the kind byte's bit 3, >> 27)
 const uint SEEN_WHOLE = 2u; // (bit 4)
 uint seen_marks(uint i) { return (res_a[i * 2u + 1u].y >> 27) & 3u; }
 
+// What of the light gets from the sample to the surface (the one light ray - vulkan_rt_scene.h ray_light).
+// (round REMASTER3) Where a ray from a surface the camera sees starts: ray_offset clear of it back along the camera's own
+// ray (vulkan_light_list.cpp local_light_origin's rule - a start lifted along the normal lay past a sheet the surface
+// touches: above a ceiling made of one sheet, in the sky's light); a face turned from the camera: along its normal.
+vec3 ray_start(Surface s)
+{
+    vec3 to_eye = pass.eye.xyz - s.at;
+    float away = length(to_eye);
+    float facing = away > 0.0 ? dot(s.ng, to_eye) / away : 0.0;
+    return s.at + (facing > 0.0 ? to_eye / (away * max(facing, 0.25)) : s.ng) * ray_offset(s.at);
+}
 // A reservoir's sample seen from surface `s`: the way to it, how far to trace, and its surface element's solid angle
 // factor there (cos at the sample / d^2 - the reconnection's Jacobian is this over its value at the sample's own pixel;
 // 1 for the sky). False: `s` can't take it (behind the sample's surface - its stored light is its front's).
@@ -893,7 +904,20 @@ bool sample_from(Surface s, Reservoir r, out vec3 dir, out float reach, out floa
     if (r.kind != KIND_SURFACE) {
         return false;
     }
-    vec3 to = r.y - s.at;
+    // (round FLICK1) from where the surface's rays start (ray_start), not from the surface's point: a sample is a point
+    // one of those rays met, and its direction, distance and facing are that ray's. From the point itself a sample met
+    // just beside it - a hollow smooth mesh's ray below its own triangle's plane meets that triangle a few units on -
+    // lay IN the receiving triangle's plane: its facing 0 but for rounding, so whether it was kept and its g were
+    // rounding errors, and the reconnection's Jacobian toward a neighbour on the next triangle x 1000 and more (the
+    // quarter pipes' patches of light that came and went: x 1.2 - 1.8 the reference's there; the check's smooth pipe
+    // +18 % with the temporal reuse, +78 % with both).
+    vec3 to = r.y - ray_start(s);
+    // (... and from the smooth surface over it where that ray starts there: toward a point below the triangle's plane -
+    // rt_brdf.h smooth_lift, ray_leaving. The lifted start is higher, so the way from it lies below the plane too: the
+    // ray's own test lifts it the same.)
+    if (s.lift > 0.0 && dot(s.ng, to) <= 0.0) {
+        to -= s.ng * s.lift;
+    }
     float d2 = dot(to, to);
     if (!(d2 > 0.0)) {
         return false;
@@ -926,32 +950,15 @@ float target_at(Surface s, vec3 eye, Reservoir r, out vec3 dir, out float reach,
     }
     return target_of(s, dir, r.bounce);
 }
-// What of the light gets from the sample to the surface (the one light ray - vulkan_rt_scene.h ray_light).
-// (round REMASTER3) Where a ray from a surface the camera sees starts: ray_offset clear of it back along the camera's own
-// ray (vulkan_light_list.cpp local_light_origin's rule - a start lifted along the normal lay past a sheet the surface
-// touches: above a ceiling made of one sheet, in the sky's light); a face turned from the camera: along its normal.
-vec3 ray_start(Surface s)
-{
-    vec3 to_eye = pass.eye.xyz - s.at;
-    float away = length(to_eye);
-    float facing = away > 0.0 ? dot(s.ng, to_eye) / away : 0.0;
-    return s.at + (facing > 0.0 ? to_eye / (away * max(facing, 0.25)) : s.ng) * ray_offset(s.at);
-}
 // (round RR4 - rt_brdf.h smooth_lift) ... and toward a direction below the surface's triangle's plane (above its shading
 // normal: a sample's target is 0 below that) from the smooth surface over the point: the sky's direction kept, a
 // surface sample's ray to the same point of it. Before, a sample below the triangle's plane was worth nothing: the
 // bounce on a smooth mesh was cut triangle by triangle as the lamps' light was.
-vec3 ray_leaving(Surface s, inout vec3 dir, inout float reach)
-{
-    vec3 start = ray_start(s);
-    if (reach >= GI_REACH) {
-        return brdf_ray_start(start, s.ng, s.lift, dir);
-    }
-    return brdf_ray_toward(start, s.ng, s.lift, dir, reach);
-}
+// (Round FLICK1) `dir` and `reach` are sample_from's: measured from this start already, the lifted one too.
+vec3 ray_leaving(Surface s, vec3 dir) { return brdf_ray_start(ray_start(s), s.ng, s.lift, dir); }
 vec3 seen(Surface s, vec3 dir, float reach)
 {
-    vec3 from = ray_leaving(s, dir, reach);
+    vec3 from = ray_leaving(s, dir);
     return ray_light_leaving(rays_of(s), from, s.ng, dir, reach);
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
@@ -959,7 +966,7 @@ bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)
 // vulkan_rt_scene.h ray_seen_leaving)
 bool seen_any(Surface s, vec3 dir, float reach)
 {
-    vec3 from = ray_leaving(s, dir, reach);
+    vec3 from = ray_leaving(s, dir);
     return ray_seen_leaving(rays_of(s), from, s.ng, dir, reach);
 }
 
@@ -1019,7 +1026,7 @@ bool unblocked(Surface x, Reservoir r)
     if (!sample_from(x, r, dir, reach, g)) {
         return false;
     }
-    vec3 from = ray_leaving(x, dir, reach);
+    vec3 from = ray_leaving(x, dir);
     return !ray_blocked(rays_of(x) & ~RAY_SEEN_THROUGH, from, dir, reach);
 }
 void store_specular(bool history, uint i, Reservoir r)
@@ -1782,7 +1789,7 @@ vec3 specular_spatial(ivec2 local, uint i, Surface s, vec3 e, inout uint rng, ou
     // what the seen-through surfaces let through (nothing solid stands in the way: its weight's ray, or its own)
     vec3 through_dir = chosen_dir;
     float through_reach = chosen_reach;
-    vec3 through_from = ray_leaving(s, through_dir, through_reach);
+    vec3 through_from = ray_leaving(s, through_dir);
     vec3 through = seen_through(rays_of(s), through_from, through_dir, through_reach);
     hit = c.kind == KIND_SURFACE ? length(c.y - s.at) : GI_MISS_DISTANCE;
     full = good3(specular_lobe(s, view_of(s, eye), chosen_dir) * c.bounce * through * w_chosen);
@@ -2290,6 +2297,11 @@ struct GiState {
     // sky's map, with it), the layers' counters read back, the cache's copy for its census
     std::array<VkPipeline, 2> continued_counting{};
     DeviceBuffer dev_counters;
+    // (round FLICK1 - rt_dev.h gi_probe) the probe's copy of a window of layer 0's reservoirs, the request it answers
+    DeviceBuffer dev_probe;
+    float dev_probe_asked = 0.0F;
+    uint64_t dev_probe_serial = 0; // (the frame whose passes copied the window; 0: none waits)
+    std::array<uint32_t, 2> dev_probe_at{};
     DeviceBuffer dev_cache;
     uint64_t dev_cache_serial = 0; // (the frame whose passes copied the cache; 0: none waits)
     uint32_t dev_cache_frame = 0;  // (the passes' frame number then: the entries' y)
@@ -2775,6 +2787,81 @@ std::string continue_source_counting(bool cloud_map, SkyGridSource sky)
 
 // The cache's census from its copy (128 bytes an entry: the key's words first - x the cell's check word, 0 free; y the
 // frame it was last updated; z its samples; w the frames it was resolved).
+// (Round FLICK1 - rt_dev.h gi_probe) The probe's window of kept reservoirs (store_reservoir_marked's words): how the
+// window's light is spread over its samples - each sample's share its light x its weight, the light on a white diffuser
+// facing it left out (the target's cosine and albedo are the pixel's: neighbours' alike) - and the heaviest ones'
+// secondary points, to be laid against the level's fittings.
+constexpr uint32_t kProbeSide = 48;
+void log_probe(const DeviceBuffer& copy, std::array<uint32_t, 2> at)
+{
+    if (copy.mapped == nullptr) {
+        return;
+    }
+    struct Kept {
+        std::array<float, 3> y{};
+        float light = 0.0F;
+        float weight = 0.0F;
+        float count = 0.0F;
+        uint32_t kind = 0;
+        uint32_t pixel = 0;
+    };
+    constexpr std::size_t kWords = 8;
+    constexpr uint32_t kCells = kProbeSide * kProbeSide;
+    const std::span<const uint8_t> all(static_cast<const uint8_t*>(copy.mapped), std::size_t{kCells} * kWords * sizeof(uint32_t));
+    std::vector<Kept> kept;
+    kept.reserve(kCells);
+    double total = 0.0;
+    for (uint32_t i = 0; i < kCells; ++i) {
+        std::array<uint32_t, kWords> words{};
+        std::memcpy(words.data(), all.subspan(std::size_t{i} * kWords * sizeof(uint32_t), sizeof(words)).data(), sizeof(words));
+        Kept k;
+        k.y = {std::bit_cast<float>(core::at(words, 0)), std::bit_cast<float>(core::at(words, 1)),
+               std::bit_cast<float>(core::at(words, 2))};
+        k.light = std::bit_cast<float>(core::at(words, 4));
+        k.kind = (core::at(words, 5) >> 24U) & 7U;
+        k.weight = std::bit_cast<float>(core::at(words, 6));
+        k.count = std::bit_cast<float>(core::at(words, 7));
+        k.pixel = i;
+        if (!std::isfinite(k.light) || !std::isfinite(k.weight)) {
+            k.light = 0.0F;
+            k.weight = 0.0F;
+        }
+        total += static_cast<double>(k.light) * static_cast<double>(k.weight);
+        kept.push_back(k);
+    }
+    std::ranges::sort(kept, [](const Kept& a, const Kept& b) { return a.light * a.weight > b.light * b.weight; });
+    const auto share_of = [&](std::size_t first) {
+        double sum = 0.0;
+        for (std::size_t n = 0; n < first && n < kept.size(); ++n) {
+            sum += static_cast<double>(core::at(kept, n).light) * static_cast<double>(core::at(kept, n).weight);
+        }
+        return total > 0.0 ? 100.0 * sum / total : 0.0;
+    };
+    get_log("restir gi probe: %ux%u pixels from %u,%u - of their kept samples' light x weight the heaviest 0.1 %% (%u) carry "
+        "%.1f %%, the heaviest 1 %% %.1f %%, 10 %% %.1f %%; the mean %.4g, the median sample %.4g",
+        kProbeSide, kProbeSide, core::at(at, 0), core::at(at, 1), kCells / 1000, share_of(kCells / 1000),
+        share_of(kCells / 100), share_of(kCells / 10), total / kCells,
+        static_cast<double>(core::at(kept, kCells / 2).light) * static_cast<double>(core::at(kept, kCells / 2).weight));
+    constexpr std::size_t kListed = 40;
+    for (std::size_t n = 0; n < kListed; ++n) {
+        const Kept& k = core::at(kept, n);
+        get_log("restir gi probe: %zu: pixel %u,%u kind %u%s at %.1f %.1f %.1f light %.5g W %.4g M %.0f (x %.0f the mean)", n + 1,
+            core::at(at, 0) + (k.pixel % kProbeSide), core::at(at, 1) + (k.pixel / kProbeSide), k.kind & 3U,
+            (k.kind & 4U) != 0U ? " ended" : "", static_cast<double>(core::at(k.y, 0)), static_cast<double>(core::at(k.y, 1)),
+            static_cast<double>(core::at(k.y, 2)), static_cast<double>(k.light), static_cast<double>(k.weight),
+            static_cast<double>(k.count),
+            total > 0.0 ? static_cast<double>(k.light) * static_cast<double>(k.weight) * kCells / total : 0.0);
+    }
+    // (every 97th of the rest: what an ordinary sample is)
+    for (std::size_t n = kListed; n < kept.size(); n += 97) {
+        const Kept& k = core::at(kept, n);
+        get_log("restir gi probe: rank %zu: kind %u%s at %.1f %.1f %.1f light %.5g W %.4g M %.0f", n + 1, k.kind & 3U,
+            (k.kind & 4U) != 0U ? " ended" : "", static_cast<double>(core::at(k.y, 0)), static_cast<double>(core::at(k.y, 1)),
+            static_cast<double>(core::at(k.y, 2)), static_cast<double>(k.light), static_cast<double>(k.weight),
+            static_cast<double>(k.count));
+    }
+}
+
 void log_cache_census(const DeviceBuffer& copy, uint32_t frame)
 {
     if (copy.mapped == nullptr) {
@@ -3332,7 +3419,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         block.pool = {static_cast<uint32_t>(pool & 0xFFFFFFFFULL), static_cast<uint32_t>(pool >> 32U), 1U,
                       std::bit_cast<uint32_t>(own.local_share)};
         // (round DO) ... and inside ReSTIR DI's light grid, from the cells' picks (when DI made them this frame)
-        if (!own.grid_off && local.grid_picks != VK_NULL_HANDLE) {
+        if (!own.grid_off && (check || dev::on(dev::Key::kGiGrid)) && local.grid_picks != VK_NULL_HANDLE) {
             const VkBufferDeviceAddressInfo grid_info{
                 .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .pNext = nullptr, .buffer = local.grid_picks};
             const VkDeviceAddress grid = vkGetBufferDeviceAddress(state.context.device(), &grid_info);
@@ -3540,7 +3627,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
                      : VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
     };
     bind(0);
-    if ((flags & kFlagCache) != 0U) {
+    if ((flags & kFlagCache) != 0U && (check || !dev::on(dev::Key::kGiCacheFreeze))) {
         // (round MB) the radiance cache: its update paths (one a block of pixels - layer 0's: the surfaces the paths start
         // from), then each entry's frame - before the temporal pass reads it at its secondary vertices
         const FrameStep step(state.frames, commands, gpu_markers::section::kGiCache); // (round PF)
@@ -3636,6 +3723,32 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     const uint64_t serial = state.frames.serial();
     for (Image* image : images_used) {
         image->used = serial;
+    }
+    // (round FLICK1 - rt_dev.h gi_probe) the probe: a window of layer 0's kept reservoirs copied, read a few frames on
+    if (!check && core::at(lit, 0)) {
+        constexpr uint64_t kProbeWait = 8;
+        constexpr VkDeviceSize kCellBytes = VkDeviceSize{16} * kReservoirWords;
+        const float asked = dev::value(dev::Key::kGiProbe);
+        if (own.dev_probe_serial != 0 && serial >= own.dev_probe_serial + kProbeWait) {
+            vmaInvalidateAllocation(state.memory.allocator(), own.dev_probe.allocation, 0, VK_WHOLE_SIZE);
+            log_probe(own.dev_probe, own.dev_probe_at);
+            own.dev_probe_serial = 0;
+        } else if (asked != own.dev_probe_asked && own.dev_probe_serial == 0 && cells_x >= kProbeSide && cells_y >= kProbeSide &&
+                   ensure_buffer(state, &own.dev_probe, VkDeviceSize{kProbeSide} * kProbeSide * kCellBytes,
+                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferPlace::kReadBack)) {
+            own.dev_probe_asked = asked;
+            const uint32_t x = std::min(static_cast<uint32_t>(std::max(dev::value(dev::Key::kGiProbeX), 0.0F)), cells_x - kProbeSide);
+            const uint32_t y = std::min(static_cast<uint32_t>(std::max(dev::value(dev::Key::kGiProbeY), 0.0F)), cells_y - kProbeSide);
+            std::array<VkBufferCopy, kProbeSide> rows{};
+            for (uint32_t row = 0; row < kProbeSide; ++row) {
+                core::at(rows, row) = VkBufferCopy{.srcOffset = (VkDeviceSize{y + row} * cells_x + x) * kCellBytes,
+                                                   .dstOffset = VkDeviceSize{row} * kProbeSide * kCellBytes,
+                                                   .size = VkDeviceSize{kProbeSide} * kCellBytes};
+            }
+            vkCmdCopyBuffer(commands, core::at(own.layers, 0).reservoirs_b.buffer, own.dev_probe.buffer, kProbeSide, rows.data());
+            own.dev_probe_at = {x, y};
+            own.dev_probe_serial = serial;
+        }
     }
     if (counts_wanted != 0) {
         // (round RETHINK0) the layers' counters read back (a report every kCountsReport frames: the queue's length now,
@@ -3756,7 +3869,7 @@ void release_restir_gi(Backend& state)
             pipeline = VK_NULL_HANDLE;
         }
     }
-    for (DeviceBuffer* buffer : {&own.dev_counters, &own.dev_cache}) {
+    for (DeviceBuffer* buffer : {&own.dev_counters, &own.dev_cache, &own.dev_probe}) {
         retire_buffer(state, buffer);
     }
     for (VkPipeline& pipeline : own.sky) {

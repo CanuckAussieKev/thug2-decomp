@@ -58,6 +58,22 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"coverage_under_order", 2.0F,
      "a blended surface's parts a half or under: 2 together before the next draw that writes no depth, 1 all at the "
      "view's end, 0 each in its place (2.4 ms more at the hall)"},
+    {"di_grid", 1.0F, "ReSTIR DI's candidates from the light grid's cells (0: the whole list by power)"},
+    {"gi_grid", 1.0F, "the secondary vertices' local-light candidates from the grid's picks (0: the pool)"},
+    {"gi_cache_freeze", 0.0F, "1: the radiance cache read as it is, not updated"},
+    {"exposure_hold", 0.0F, "1: the meter not run - exposure and pre-exposure stay as they are"},
+    {"rr_input_mean", 0.0F, "N > 0: the upscaler is given its colour's mean over N frames of each jitter phase, then that held (still view)"},
+    {"di_hidden", 0.0F, "ReSTIR DI's kept sample found hidden: 0 kept (shipped), 1 emptied with its M, 2 emptied and M reset (biased, a diagnosis)"},
+    {"di_unshadowed", 0.0F, "1: ReSTIR DI shades every light point as seen (no light ray)"},
+    {"di_kept_emission", 0.0F, "1: ReSTIR DI shades its sample with the emission the reservoir kept, not the point's own texel now"},
+    {"di_ray_parallel", 0.0F, "1: ReSTIR DI's light ray as before round FLICK1 (parallel from the offset start: a near lamp hides itself)"},
+    {"di_own_points", 0.0F, "1: ReSTIR DI's candidates take the pixel's own point on a triangle, not a shared presampled one"},
+    {"di_probe_x", 0.0F, "ReSTIR DI's reservoir probe's left pixel (the drawn size)"},
+    {"di_probe_y", 0.0F, "its top pixel"},
+    {"di_probe", 0.0F, "a new number N: ReSTIR DI's kept reservoirs in 8 x 8 pixels logged over N frames (512 at most)"},
+    {"gi_probe_x", 0.0F, "the reservoir probe's left pixel (the drawn size)"},
+    {"gi_probe_y", 0.0F, "the reservoir probe's top pixel"},
+    {"gi_probe", 0.0F, "any new number: ReSTIR GI's kept reservoirs in 48 x 48 pixels from (gi_probe_x, gi_probe_y) logged"},
     {"restart", 0.0F, "a new number starts the light passes' sequence again (histories, frame numbers, the cache)"},
 }};
 
