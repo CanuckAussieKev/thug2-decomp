@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameDifferences, readBitFrames } from "./twin_bits.ts";
+import { frameDifferences, originalLabel, readBitFrames } from "./twin_bits.ts";
 
 test("the K lines' rows and notes read by frame, the notes in the order written", () => {
     const frames = readBitFrames(
@@ -33,4 +33,13 @@ test("a frame's differences: a row, the n-th note of a kind item by item, a coun
         "vb[1].x: T1 0 / ours 1",
     ]);
     assert.deepEqual(frameDifferences(a, a), []);
+});
+
+test("the original's label: T1 for THUG1's trace (and an older header), else its game's name (round TWINTH4)", () => {
+    assert.equal(originalLabel("# twin-trace 1 game=THUG1 session=s\n"), "T1");
+    assert.equal(originalLabel("# twin-trace 1 session=s\n"), "T1");
+    assert.equal(originalLabel("# twin-trace 1 game=THPS4 session=s\n"), "THPS4");
+    const frames = readBitFrames("K 0 5 pb=1,2,3\n");
+    const other = readBitFrames("K 0 5 pb=1,2,4\n");
+    assert.deepEqual(frameDifferences(frames.get(5)!, other.get(5)!, "THPS3"), ["pb: THPS3 1,2,3 / ours 1,2,4"]);
 });

@@ -189,11 +189,35 @@ line ends with a NOTE - a level's scripts differ between the two (objects create
 part where the physics doesn't differ: replay a run in its own mode (leave `physrec_mode` empty).
 Exit code 0 when everything is within tolerance, 1 when not, 2 when the files can't be compared.
 
-## Twin sessions: the original THUG1 and our game side by side
+## Twin sessions: an original game (THUG1, THPS4, THPS3) and ours side by side
 
 The recorder has a THUG1 target too (THUG1's PartyMod build, `THUGPM.exe`, found by its code; addresses in
 recorder/physrec_hook.cpp and recorder/twin_thug1.cpp, the members it reads in recorder/thug1.fields). A twin session
 runs the original THUG1 and our game at the same time, in real time, from one pad:
+
+Since round TWINTH4 the twin's original side is one layer for every game - recorder/twin_side.cpp (the channel, the
+lockstep and its barrier, the start gate, the keyed random streams, the pads, the traces, the shots, the window) - and
+a *profile* per game (recorder/twin_profiles.h): THUG1's in recorder/twin_thug1.cpp (with its K line's step notes
+wa= gc= fe= vb= gg= vw= and its member function C lines), THPS4's and THPS3's in recorder/twin_thps.cpp (their random
+streams, Rnd / Rnd2 / THPS4's inlined spread, the script start, the running script, the level, the skater's rows).
+THPS3 / THPS4 take the pad at the device update's handler dispatch (physrec_hook.cpp twin_pad_thps - the payload turned
+into the PS2 control bytes and back) and gate the skater's update in its update hook. `--game-side thps4` / `thps3`:
+
+```
+node tools/game/twin.ts --game-side thps4 [--original C:\Games\THPS4-twin1] [--original-source C:\Games\THPS4\Game]
+     [--level sch] [--original-level load_sch] [--skater hawk] [--skater-career thps4] ...
+node tools/game/twin.ts --game-side thps3 [--original C:\Games\THPS3-twin1] [--original-source C:\Games\THPS3]
+     [--level foun] [--original-level load_foun] [--skater-career thps3] ...
+```
+
+The same options otherwise (`--original*` are the `--thug1*` ones' general names, which still work). Ours skates the
+career's skater layer (`-twin-career thps4`: THPS4's own physics and stats) and names the original in its notices
+(`-twin-original THPS4`). The original's trace is `<copy>\twin\twin-thps4.trace` (`game=THPS4` in its header -
+twin_compare.ts and twin_bits.ts label their output by it). What the THPS sides don't have yet: THUG1's step notes (their
+K line is the physics state and the pb= / ub= / fb= rows), script parameters (`{?}` - their structures' layout isn't
+read yet, so S / C lines compare by name), THUG1's profile flags and score (T lines), THPS3's vblank count (ours keeps
+its clock), THPS3's skater choice (its save's current skater must be `--skater`'s); THPS4 selects `--skater` with its
+own load_pro_skater.
 
 ```
 node tools/game/twin.ts [--game <our game folder>] [--thug1 <THUG1 copy>] [--thug1-source <THUG1 install>\Game]

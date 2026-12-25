@@ -36,7 +36,8 @@
 #include <vector>
 
 #include "physrec_fields.h"
-#include "twin_thug1.h"
+#include "twin_profiles.h"
+#include "twin_side.h"
 
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "shell32.lib")
@@ -276,6 +277,11 @@ constexpr uintptr_t kT4Checksum = 0x00413EB0;           // cdecl (const char*)
 constexpr uintptr_t kT4SetCurrentGameType = 0x004FA6F0; // thiscall (skate) - SetCurrentGameType 0x0050DB80
 constexpr uintptr_t kT4ChangeLevel = 0x004FA910;        // thiscall (skate, level) - "Skate::ChangeLevel(%d)"
 constexpr uint32_t kT4GameTypeOffset = 0x514;           // 0x004FB320 (SetGameType)
+// (round TWINTH4) RunScript (cdecl (name, params, object, bool) - as 0x0047F0B6 runs change_level), a structure's
+// AddChecksum by name (thiscall (structure, const char* name, value) - 0x0047F08D) and its clear (thiscall - 0x0047F0C8)
+constexpr uintptr_t kT4RunScript = 0x00413420;
+constexpr uintptr_t kT4AddChecksum = 0x00416BA0;
+constexpr uintptr_t kT4ClearStruct = 0x004159E0;
 // THUG2 (the reference build: the exe our decompilation is named after - started with physrec_inject --at-entry, as its
 // window and device are made before its main loop)
 constexpr uintptr_t kT2UpdateSlot = 0x0064B968, kT2Update = 0x004F8C40; // the adjust-physics component's vtable: its update
@@ -1269,17 +1275,98 @@ constexpr uintptr_t kT3Dispatch = 0x00410D40, kT3DispatchCall = 0x004C1140, kT3D
 constexpr uintptr_t kT3ListToData = 0x44 - 0x8;
 constexpr uintptr_t kT4Dispatch = 0x00406670, kT4DispatchCall = 0x00428E7F, kT4DispatchPlayCall = 0x00428BE2;
 constexpr uintptr_t kT4ListToData = 0x40 - 0x4;
+// (round TWINTH4) A twin session's pad for THPS3 / THPS4: port 0's payload as the device made it turned into the
+// port's control bytes (sio's PS2 format - twin_channel.h) for the shared layer (this side's own devices published, the
+// pass decided, the host's pad taken), and the bytes it hands back written as the device update would have made them:
+// the sticks, the pressures (payload +4.. = control byte +8..), the held buttons' word and its presses / releases from
+// the frame before's. Not replaced (a menu, this window focused): the device's own pad stays.
+void twin_pad_thps(uintptr_t payload)
+{
+    auto* p = reinterpret_cast<uint8_t*>(payload);
+    // (the frame before's buttons: a second dispatch in the same pass gets the same presses / releases)
+    static uint32_t previous = 0;
+    static uint32_t held = 0;
+    static int pass = -1;
+    if (pass != g_ticks) {
+        pass = g_ticks;
+        previous = held;
+    }
+    std::array<uint8_t, 0x15> data{};
+    const uint16_t own = wire_from_payload(p);
+    data[1] = 0x70;
+    data[2] = static_cast<uint8_t>(~(own & 0xFFU));
+    data[3] = static_cast<uint8_t>(~(own >> 8U));
+    data[4] = p[2];
+    data[5] = p[3];
+    data[6] = p[0];
+    data[7] = p[1];
+    for (int i = 0; i < 12; ++i) {
+        data[static_cast<size_t>(8 + i)] = p[4 + i];
+    }
+    if (!twin_side::pad_polled(data.data())) {
+        std::memcpy(&held, p + kPayloadButtons, 4);
+        return;
+    }
+    p[0] = data[6];
+    p[1] = data[7];
+    p[2] = data[4];
+    p[3] = data[5];
+    for (int i = 0; i < 12; ++i) {
+        p[4 + i] = data[static_cast<size_t>(8 + i)];
+    }
+    const auto wire = static_cast<uint16_t>(~(data[2] | (data[3] << 8U)) & 0xFFFFU);
+    const uint32_t buttons = payload_buttons_from_wire(wire);
+    const uint32_t changed = buttons ^ previous;
+    const uint32_t pressed = changed & buttons;
+    const uint32_t released = changed & ~buttons;
+    std::memcpy(p + kPayloadButtons, &buttons, 4);
+    std::memcpy(p + kPayloadPressed, &pressed, 4);
+    std::memcpy(p + kPayloadReleased, &released, 4);
+    std::memcpy(p + kPayloadChanged, &changed, 4);
+    std::memcpy(p + kPayloadCurrent, &buttons, 4);
+    std::memcpy(p + kPayloadPrevious, &previous, 4);
+    held = buttons;
+}
+// The pad for port 0's handlers: the twin's, or an input script's.
+void pad_for_handlers(uintptr_t payload)
+{
+    if (twin_side::on()) {
+        twin_pad_thps(payload);
+    } else {
+        inject_script(payload);
+    }
+}
+// (round TWINTH4) The skater's update in a twin session: counted (not while paused - its own flag, the update returns
+// at once then), and refused until the start gate lets the pass through. True: it may run.
+bool twin_skater_update(void* skater, uint32_t paused_offset)
+{
+    if (!twin_side::on()) {
+        return true;
+    }
+    const auto at = reinterpret_cast<uintptr_t>(skater);
+    if (read<uint8_t>(at + paused_offset) != 0) {
+        return true;
+    }
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        logf("twin: the skater 0x%08X - its word at +0x14 (the object id the profile reads) is %u",
+             static_cast<unsigned>(at), read<uint32_t>(at + 0x14));
+    }
+    twin_side::skater_updating(at);
+    return twin_side::skater_may_update();
+}
 void __fastcall t3_dispatch(void* list, void* edx, int arg)
 {
     if (g_payload_at != 0 && reinterpret_cast<uintptr_t>(list) + kT3ListToData == g_payload_at) {
-        inject_script(g_payload_at);
+        pad_for_handlers(g_payload_at);
     }
     reinterpret_cast<DispatchFn>(kT3Dispatch)(list, edx, arg);
 }
 void __fastcall t4_dispatch(void* list, void* edx, int arg)
 {
     if (g_payload_at != 0 && reinterpret_cast<uintptr_t>(list) + kT4ListToData == g_payload_at) {
-        inject_script(g_payload_at);
+        pad_for_handlers(g_payload_at);
     }
     reinterpret_cast<DispatchFn>(kT4Dispatch)(list, edx, arg);
 }
@@ -1288,7 +1375,7 @@ uint32_t __fastcall t3_input(void* skater, void* edx, int mode, void* handler)
 {
     if (g_payload_at == 0) {
         g_payload_at = read<uintptr_t>(reinterpret_cast<uintptr_t>(handler) + 0x18); // (the first: injected from now)
-        inject_script(g_payload_at);
+        pad_for_handlers(g_payload_at);
     }
     const uint32_t result = reinterpret_cast<T3InputFn>(kT3Input)(skater, edx, mode, handler);
     g_input_result = result & 0xFFFFU;
@@ -1302,7 +1389,7 @@ uint32_t __fastcall t4_input(void* skater, void* edx, void* handler)
 {
     if (g_payload_at == 0) {
         g_payload_at = read<uintptr_t>(reinterpret_cast<uintptr_t>(handler) + 0x18); // (the first: injected from now)
-        inject_script(g_payload_at);
+        pad_for_handlers(g_payload_at);
     }
     const uint32_t result = reinterpret_cast<T4InputFn>(kT4Input)(skater, edx, handler);
     g_input_result = result & 0xFFFFU;
@@ -1658,6 +1745,9 @@ bool watch_frame()
 
 void __fastcall t3_update(void* skater)
 {
+    if (!twin_skater_update(skater, 0xC0)) {
+        return; // (the twin's start gate: not before both games are there)
+    }
     if (g_t34_random_row != SIZE_MAX) {
         put_replay_random(g_t34_random_row); // (a scripted pad: only the streams the run's next update found)
         g_t34_random_row = SIZE_MAX;
@@ -1677,6 +1767,9 @@ void __fastcall t3_update(void* skater)
 }
 void __fastcall t4_update(void* skater)
 {
+    if (!twin_skater_update(skater, 0xDC)) {
+        return; // (the twin's start gate: not before both games are there)
+    }
     if (g_t34_random_row != SIZE_MAX) {
         put_replay_random(g_t34_random_row); // (a scripted pad: only the streams the run's next update found)
         g_t34_random_row = SIZE_MAX;
@@ -1748,9 +1841,9 @@ void pad_read_done(uintptr_t port)
         return;
     }
     auto* data = reinterpret_cast<uint8_t*>(port + kT2ControlData);
-    if (g_game == Game::kThug1 && twin_thug1::on()) {
-        // (a twin session: the host's pad - twin_thug1.cpp)
-        if (twin_thug1::pad_polled(data)) {
+    if (g_game == Game::kThug1 && twin_side::on()) {
+        // (a twin session: the host's pad - twin_side.cpp)
+        if (twin_side::pad_polled(data)) {
             *reinterpret_cast<uint8_t*>(port + kT2Usable) = 1;
             *reinterpret_cast<uint8_t*>(port + kT2Connected) = 1;
             *reinterpret_cast<uint8_t*>(port + kT2HeldDown) = (data[2] & data[3]) != 0xFF ? 1 : 0;
@@ -1801,8 +1894,8 @@ void __fastcall t2_pull(void* device, void* edx, int unused)
 }
 void __fastcall t1_pull(void* device, void* edx, int unused)
 {
-    if (g_game == Game::kThug1 && twin_thug1::on() && read<int>(reinterpret_cast<uintptr_t>(device) + kT2PortNumber) == 0) {
-        twin_thug1::neutralize(reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(device) + kT2ControlData));
+    if (g_game == Game::kThug1 && twin_side::on() && read<int>(reinterpret_cast<uintptr_t>(device) + kT2PortNumber) == 0) {
+        twin_side::neutralize(reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(device) + kT2ControlData));
     }
     reinterpret_cast<T2PullFn>(kT1Pull)(device, edx, unused);
     pad_read_done(reinterpret_cast<uintptr_t>(device));
@@ -1824,7 +1917,7 @@ std::vector<uintptr_t> g_t1_seen;   // (the status line: the first objects updat
 void __cdecl t1_pass_end()
 {
     reinterpret_cast<VoidFn>(kT1PassEnd)();
-    twin_thug1::pass_end();
+    twin_side::pass_end();
     frame_end();
 }
 // The loop's message pump (PartyMod's): then the window counted active - the game runs on behind other windows (the
@@ -1850,15 +1943,15 @@ void __fastcall t1_object_update(void* object, void* edx)
         g_t1_skater = o;
     }
     if (skater) {
-        twin_thug1::skater_updating(o);
-        if (!twin_thug1::skater_may_update()) {
+        twin_side::skater_updating(o);
+        if (!twin_side::skater_may_update()) {
             return; // (round T1TWIN3: the start gate - not before both games are there; the attempt is counted)
         }
         t2_frame_begins();
     }
-    twin_thug1::object_update(o, true);
+    twin_side::object_update(o, true);
     reinterpret_cast<ThisFn>(kT1ObjectUpdate)(object, edx);
-    twin_thug1::object_update(o, false);
+    twin_side::object_update(o, false);
     if (skater) {
         after_update(object);
     }
@@ -2016,7 +2109,7 @@ bool install_thug1()
     }
     ok = redirect(kT1PassEndCall, 0xE8, kT1PassEnd, reinterpret_cast<const void*>(&t1_pass_end), "the pass's end") && ok;
     ok = redirect(kT1PumpCall, 0xE8, kT1Pump, reinterpret_cast<const void*>(&t1_pump), "the message pump") && ok;
-    twin_thug1::set_pump(reinterpret_cast<twin_thug1::PumpFn>(kT1Pump));
+    twin_side::set_pump(reinterpret_cast<twin_side::PumpFn>(kT1Pump));
     // (every call of the object update: the object manager's pass and the few that update one object)
     const Image img = exe_image();
     int count = 0;
@@ -2202,6 +2295,17 @@ void start_level_now()
         const auto checksum = reinterpret_cast<ChecksumFn>(kT4Checksum);
         *reinterpret_cast<uint32_t*>(skate + kT4GameTypeOffset) = checksum(g_options.game_type.c_str());
         reinterpret_cast<ThisFn>(kT4SetCurrentGameType)(reinterpret_cast<void*>(skate), nullptr);
+        if (!g_options.skater.empty()) {
+            // (round TWINTH4: the twin's skater - THPS4's own load_pro_skater name=<skater>, as its skater select runs
+            // it - before the level; a script structure is {first, last} components, cleared by 0x004159E0)
+            std::array<uint32_t, 2> params{};
+            using AddFn = void(__fastcall*)(void* self, void* edx, const char* name, uint32_t value);
+            using RunFn = void(__cdecl*)(const char*, void*, void*, int);
+            reinterpret_cast<AddFn>(kT4AddChecksum)(params.data(), nullptr, "name", checksum(g_options.skater.c_str()));
+            reinterpret_cast<RunFn>(kT4RunScript)("load_pro_skater", params.data(), nullptr, 0);
+            reinterpret_cast<ThisFn>(kT4ClearStruct)(params.data(), nullptr);
+            logf("THPS4: load_pro_skater name=%s run", g_options.skater.c_str());
+        }
         reinterpret_cast<ThisArgFn>(kT4ChangeLevel)(reinterpret_cast<void*>(skate), nullptr,
                                                     checksum(g_options.level.c_str()));
         logf("THPS4: SetGameType %s, SetCurrentGameType, Skate::ChangeLevel %s", g_options.game_type.c_str(),
@@ -2321,6 +2425,7 @@ void frame_end()
 void __cdecl t3_frame_tail()
 {
     reinterpret_cast<VoidFn>(kT3Timer)();
+    twin_side::pass_end();
     frame_end();
 }
 // (round PHYS20) THPS4's vblank count one a frame under lock_60 (kT4VblankStepCall): the count the loop's catch-up
@@ -2349,6 +2454,7 @@ void __cdecl t4_vblank_step()
 void __cdecl t4_frame_length()
 {
     reinterpret_cast<VoidFn>(kT4FrameLength)();
+    twin_side::pass_end();
     frame_end();
 }
 
@@ -2433,6 +2539,40 @@ void skip_movies()
          static_cast<unsigned>(function));
 }
 
+// The ini the twin's [twin] section is read from: PHYSREC_INI's, else physrec.ini beside the DLL.
+std::string twin_ini()
+{
+    std::array<char, 1024> env{};
+    return GetEnvironmentVariableA("PHYSREC_INI", env.data(), static_cast<DWORD>(env.size())) > 0 ? std::string(env.data())
+                                                                                                  : g_dll_dir + "\\physrec.ini";
+}
+
+// (round TWINTH4) THPS3's script update 0x00427940 (fastcall (script)) wrapped: THPS3 keeps no running-script global,
+// so the twin's keyed random streams learn the running script here (twin_side::script_running).
+constexpr uintptr_t kT3ScriptUpdate = 0x00427940;
+constexpr uintptr_t kT3ScriptUpdateJump = 0x004ACFCD; // (its one tail jump - the rest are CALLs)
+uint32_t __fastcall t3_script_update(void* script)
+{
+    twin_side::script_running(reinterpret_cast<uintptr_t>(script), true);
+    const uint32_t result = reinterpret_cast<uint32_t(__fastcall*)(void*)>(kT3ScriptUpdate)(script);
+    twin_side::script_running(reinterpret_cast<uintptr_t>(script), false);
+    return result;
+}
+// (round TWINTH4) The twin's THPS side: the shared layer with the game's profile, then what it needs of the hooks here.
+void install_twin_thps()
+{
+    const bool t3 = g_game == Game::kThps3;
+    if (!twin_side::install(t3 ? twin_profiles::thps3() : twin_profiles::thps4(), twin_ini(), g_options.out_dir, &logf)) {
+        return;
+    }
+    if (t3) {
+        twin_side::redirect_calls(kT3ScriptUpdate, reinterpret_cast<const void*>(&t3_script_update), "THPS3's script update");
+        redirect(kT3ScriptUpdateJump, 0xE9, kT3ScriptUpdate, reinterpret_cast<const void*>(&t3_script_update),
+                 "THPS3's script update (its tail jump)");
+    }
+    // (the object id offset the profile takes - logged at the skater's first update: the skater's id is 0)
+}
+
 void install()
 {
     if (!g_options.watch.empty()) {
@@ -2487,11 +2627,7 @@ void install()
         ok = install_thug2();
     } else if (g_game == Game::kThug1) {
         ok = install_thug1();
-        std::array<char, 1024> env{};
-        const std::string ini = GetEnvironmentVariableA("PHYSREC_INI", env.data(), static_cast<DWORD>(env.size())) > 0
-                                    ? std::string(env.data())
-                                    : g_dll_dir + "\\physrec.ini";
-        twin_thug1::install(ini, g_options.out_dir, &logf);
+        twin_side::install(twin_profiles::thug1(), twin_ini(), g_options.out_dir, &logf);
     } else if (g_game == Game::kThps3) {
         ok = ok && redirect(kT3UpdateCall, 0xE8, kT3Update, reinterpret_cast<const void*>(&t3_update), "skater update");
         ok = ok && redirect(kT3InputCall, 0xE8, kT3Input, reinterpret_cast<const void*>(&t3_input), "skater input");
@@ -2513,6 +2649,9 @@ void install()
                             "frame length");
         ok = ok && redirect(kT4VblankStepCall, 0xE8, kT4VblankStep, reinterpret_cast<const void*>(&t4_vblank_step),
                             "vblank count");
+    }
+    if (g_game == Game::kThps3 || g_game == Game::kThps4) {
+        install_twin_thps();
     }
     logf(ok ? "hooks in place (record=%s, level=%s, lock_60=%d)"
             : "a hook failed - see above (record=%s level=%s lock=%d)",
@@ -2562,7 +2701,7 @@ LONG CALLBACK fault_logger(EXCEPTION_POINTERS* info)
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID /*reserved*/)
 {
     if (reason == DLL_PROCESS_DETACH) {
-        twin_thug1::process_ends();
+        twin_side::process_ends();
         logf("the process ends (tick %d)", g_ticks);
         return TRUE;
     }
