@@ -9,6 +9,7 @@ import {
     channelMismatch,
     channelVersionOf,
     flagNumbersText,
+    GAME_SIDES,
     type MonitorInfo,
     ourLevelArgs,
     padsPath,
@@ -208,4 +209,39 @@ test("the career's numbered flags for ours: each global of global_flags.qb as `<
         careerFlagsFile("C:/Games/THUG2-2", "thug1"),
         path.join("C:/Games/THUG2-2", "thug2-decomp-thug1", "careers", "thug1_scripts", "global_flags.qb"),
     );
+});
+
+test("each game side names its exe, its copy apart from its install and the career ours skates", () => {
+    for (const [id, side] of Object.entries(GAME_SIDES)) {
+        assert.equal(side.career, id);
+        assert.notEqual(side.copy.toLowerCase(), side.source.toLowerCase());
+        assert.match(side.exe, /\.exe$/);
+        assert.match(side.originalLevel, /^load_/);
+    }
+    // (only THUG1's recorder goes in at the entry point, and only THUG1 has profile flags to copy)
+    assert.deepEqual(
+        Object.values(GAME_SIDES)
+            .filter((s) => s.atEntry || s.profileFlags)
+            .map((s) => s.name),
+        ["THUG1"],
+    );
+});
+
+test("the recorder's ini names the original game and its front-end levels", () => {
+    const text = twinIni({
+        game: "THPS4",
+        frontEndLevels: "load_skateshop,load_mainmenu",
+        level: "load_sch",
+        gameType: "freeskate",
+        outDir: "o",
+        session: "s",
+        seed: 1,
+        rng: "keyed",
+        calls: "",
+        mute: true,
+        windowDisplay: 0,
+    });
+    assert.match(text, /the twin session's THPS4 side/);
+    assert.match(text, /^front_end_levels=load_skateshop,load_mainmenu\r$/m);
+    assert.match(text, /^level=load_sch\r$/m);
 });
