@@ -71,6 +71,10 @@ struct Profile {
     // registered) - for a game whose symbols don't keep the whole checksum beside the function (THPS3). Null: found by
     // the search of the process's memory (twin_side.cpp wrap_registered_commands).
     uintptr_t (*command_slot)(uint32_t name) = nullptr;
+    // (round TWINTH12) The game's objects for the O lines ([twin] objects=1: `O <epoch> <frame> <id> <x> <y> <z>`, the
+    // position's float bits, in the object list's order - ours' -twin-objects lines, written at the same point of the
+    // frame, after the K line): each object of the list with its id (object_id) and position. Null: no O lines.
+    void (*object_lines)() = nullptr;
 };
 
 // The [twin] section of the recorder's ini (on=1 to take part): the shared memory opened, the trace started, the hooks

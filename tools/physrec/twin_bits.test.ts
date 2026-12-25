@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameDifferences, originalLabel, readBitFrames, writtenKinds } from "./twin_bits.ts";
+import {
+    bitsToFloats,
+    frameDifferences,
+    objectSplits,
+    originalLabel,
+    readBitFrames,
+    readObjectFrames,
+    writtenKinds,
+} from "./twin_bits.ts";
 
 test("the K lines' rows and notes read by frame, the notes in the order written", () => {
     const frames = readBitFrames(
@@ -52,4 +60,43 @@ test("only the note kinds the original writes are compared (round TWINTH7)", () 
     assert.deepEqual(frameDifferences(original.get(5)!, ours.get(5)!, "THPS4", kinds), [
         "gc[0].hit_at: THPS4 1,2,3 / ours 1,2,4",
     ]);
+});
+
+test("the O lines by object and frame; where each object's position parts (round TWINTH12)", () => {
+    const original = readObjectFrames(
+        [
+            "O 0 3 0x00000001 3f800000 0 0",
+            "O 0 3 0x00000002 0 0 0",
+            "O 0 4 0x00000001 3f800000 0 0",
+            "O 0 5 0x00000001 40000000 0 0",
+            "O 1 5 0x00000001 0 0 0",
+        ].join("\n"),
+    );
+    assert.equal(original.get("0x00000001")?.get(5), "40000000,0,0");
+    const ours = readObjectFrames(
+        [
+            "O 0 4 0x00000001 3f800000 0 0",
+            "O 0 5 0x00000001 40400000 0 0",
+            "O 0 6 0x00000003 0 0 0",
+            "O 0 9 0x00000002 0 0 0",
+        ].join("\n"),
+    );
+    const splits = objectSplits(original, ours);
+    assert.deepEqual(
+        splits.map((s) => [s.id, s.first, s.before, s.original, s.ours]),
+        [
+            ["0x00000001", 5, 4, [3, 5], [4, 5]],
+            ["0x00000002", undefined, undefined, [3, 3], [9, 9]],
+        ],
+    );
+    assert.deepEqual(bitsToFloats("3f800000,c0000000"), [1, -2]);
+});
+
+test("the velocity row vl= compared only where the original writes it (round TWINTH12)", () => {
+    const [a, b, c] = ["K 0 1 pb=1,2,3 vl=4,5,6", "K 0 1 pb=1,2,3 vl=4,5,7", "K 0 1 pb=1,2,3"].map((t) =>
+        readBitFrames(t).get(1),
+    );
+    assert.ok(a && b && c);
+    assert.deepEqual(frameDifferences(a, b, "THPS4"), ["vl: THPS4 4,5,6 / ours 4,5,7"]);
+    assert.deepEqual(frameDifferences(c, b, "T1"), []);
 });

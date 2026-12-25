@@ -54,7 +54,40 @@ const render::HierarchyNode* bone_of(render::RenderModel* model) { return model-
 
 void d3dx_multiply(maths::Mat4* out, const maths::Mat4* a, const maths::Mat4* b) { maths::matrix_multiply(out, a, b); }
 
+// NOT ORIGINAL (round TWINTH12) - set_collision_two_updates_late's rule
+bool& collision_two_updates_late()
+{
+    static bool on = false;
+    return on;
+}
+
 } // namespace
+
+void set_collision_two_updates_late(bool on) { collision_two_updates_late() = on; }
+
+// NOT ORIGINAL (round TWINTH12): the collision object put where the update found the object or, with
+// set_collision_two_updates_late, where the update two before found it - THPS4.exe's collision follows its model's
+// frame, whose world transform the render makes from the local the object wrote from its old position (career_physics.h
+// kCollisionTwoUpdatesLate).
+void ContactShapeModule::place(const Place& at)
+{
+    const Place* to = &at;
+    Place older{};
+    if (collision_two_updates_late()) {
+        if (late_count_ == 0) {
+            late_ = {at, at};
+            late_count_ = 2;
+        }
+        older = late_[0];
+        late_[0] = late_[1];
+        late_[1] = at;
+        to = &older;
+    } else {
+        late_count_ = 0;
+    }
+    hit_shape_->place_at_absolute_point(&to->position);
+    hit_shape_->change_facing(&to->orientation);
+}
 
 // 0x0041C920
 gsl::owner<ObjectModule*> ContactShapeModule::fabricate() { return new ContactShapeModule; }
@@ -117,24 +150,20 @@ void ContactShapeModule::set_up_hit_shape(int type, render::TriMeshSource* geome
 // 0x0041C980
 void ContactShapeModule::tick_frame()
 {
-    render::HitMesh* collision = hit_shape_;
-    if (!collision) {
+    if (!hit_shape_) {
         return;
     }
     ObjectModule* model = entity()->fetch_module(kModelModuleName);
     const render::HierarchyNode* bone = model ? bone_of(model_of(model)) : nullptr;
     if (!bone) {
-        collision->place_at_absolute_point(&entity()->at_point());
-        collision->change_facing(&entity()->display_matrix());
+        place({.position = entity()->at_point(), .orientation = entity()->display_matrix()});
         return;
     }
     const maths::Vec4& translation = core::at(bone->matrix().row, 3);
     const maths::Vec4& pos = entity()->at_point();
-    const maths::Vec4 position = {.x = translation.x + pos.x, .y = translation.y + pos.y, .z = translation.z + pos.z, .w = pos.w};
-    collision->place_at_absolute_point(&position);
-    maths::Mat4 orientation{};
-    d3dx_multiply(&orientation, &bone->matrix(), &entity()->display_matrix());
-    collision->change_facing(&orientation);
+    Place at{.position = {.x = translation.x + pos.x, .y = translation.y + pos.y, .z = translation.z + pos.z, .w = pos.w}};
+    d3dx_multiply(&at.orientation, &bone->matrix(), &entity()->display_matrix());
+    place(at);
 }
 
 } // namespace objects

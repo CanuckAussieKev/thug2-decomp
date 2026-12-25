@@ -47,6 +47,7 @@ struct Options {
     std::array<int, 4> window_rect{};
     bool window_behind = false; // (a workspace's: placed behind the user's windows)
     bool end_with_host = true;
+    bool objects = false; // (round TWINTH12) an O line per object each sim frame (Profile::object_lines)
     // (round T1TWIN3) test only: publish a made-up pad of this side's own devices (the left stick up, X) on the sim
     // frames fake_from .. fake_to of each epoch - what the proof of "input in the original's window drives both" uses
     int load_delay_ms = 0; // (test only: this side's level load made slower - the first pass in a level sleeps this long)
@@ -1153,6 +1154,9 @@ void trace_frame(const uint8_t* data, bool have)
             trace_line(stamp('K') + physics);
         }
     }
+    if (g_options.objects && g_profile.object_lines != nullptr) {
+        g_profile.object_lines();
+    }
     // (round TWIN6) the score when it changed: `T <epoch> <frame> <total> <pot> <last landed>` (the host's too)
     static int last_epoch = -1;
     static std::array<int32_t, 3> last{};
@@ -1381,6 +1385,7 @@ bool install(const Profile& profile, const std::string& ini_path, const std::str
         CreateDirectoryA(o.shots.c_str(), nullptr);
     }
     o.end_with_host = number("end_with_host", 1) != 0;
+    o.objects = number("objects", 0) != 0;
     o.load_delay_ms = number("test_load_delay_ms", 0);
     o.fake_from = number("fake_input_from", -1);
     o.fake_to = number("fake_input_to", -1);

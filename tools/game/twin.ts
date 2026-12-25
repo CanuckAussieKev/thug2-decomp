@@ -10,6 +10,9 @@
 //        [--session <name>] [--seed <n>] [--rng keyed|frame|epoch|off] [--calls <list>] [--record <file> | --no-record] [--replay <file>]
 //        [--monitor N] [--size WxH] [--no-layout] [--shots <folder>] [--shot-seconds 5] [--shot-distance 100]
 //        [--no-shots] [--thug1-sound] [--recorder <folder>] [--skater hawk] [--skater-career thug1] [--thug2-skater]
+//        [--objects]
+// (round TWINTH12) --objects: both sides write O lines - each object's position bits per sim frame (ours'
+// -twin-objects, the original's [twin] objects=1) - for twin_bits.ts --objects.
 //
 // The windows (round T1TWIN2): side by side on one monitor (--monitor: 1, 2... in Windows' order; default the primary),
 // THUG1 on the left, ours on the right, each client area 16:9 - both games draw a level at their window's aspect
@@ -52,6 +55,7 @@ const USAGE = `usage: twin.ts [--game-side thug1|thps4|thps3] [--original COPY] 
   [--career] [--session NAME] [--seed N] [--rng keyed|frame|epoch|off] [--calls LIST] [--record FILE | --no-record] [--replay FILE]
   [--monitor N] [--size WxH] [--no-layout] [--shots FOLDER] [--shot-seconds S] [--shot-distance D] [--no-shots]
   [--thug1-sound] [--thug1-twin-ini k=v,k=v] [--recorder FOLDER] [--skater NAME] [--skater-career ID] [--thug2-skater]
+  [--objects]
 
 Start an original game (THUG1, THPS4 or THPS3) and ours side by side, one pad for both, each writing a trace.`;
 
@@ -532,6 +536,7 @@ function main(): number {
             "skater-career": { type: "string" },
             "thug2-skater": { type: "boolean" },
             "thug1-twin-ini": { type: "string" },
+            objects: { type: "boolean" },
         },
     });
     const side = GAME_SIDES[values["game-side"]];
@@ -643,7 +648,10 @@ function main(): number {
             windowBehind: workspace,
             shots,
             ...(values["thug2-skater"] ? {} : { skater }),
-            twinExtra: originalTwinIni ? originalTwinIni.split(",") : [],
+            twinExtra: [
+                ...(originalTwinIni ? originalTwinIni.split(",") : []),
+                ...(values.objects ? ["objects=1"] : []),
+            ],
         }),
     );
     if (workspace && ensureWorkspaceMuted(game))
@@ -653,6 +661,7 @@ function main(): number {
     if (name !== "THUG1") ourArgs.push("-twin-original", name);
     // (the game's command line is kept short: the traced commands' default list is both games' own - twin_channel.h)
     if (values.calls) ourArgs.push("-twin-calls", values.calls);
+    if (values.objects) ourArgs.push("-twin-objects");
     ourArgs.push(...ourLevelArgs(level, values["thug2-skater"] ? null : { career: skaterCareer, skater }));
     if (!values["thug2-skater"] && side.profileFlags) {
         const flags = careerFlagsFile(game, skaterCareer);

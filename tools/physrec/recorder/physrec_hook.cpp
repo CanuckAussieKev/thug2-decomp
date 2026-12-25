@@ -249,6 +249,10 @@ const char* game_name()
 constexpr uintptr_t kT3UpdateCall = 0x0049936A, kT3Update = 0x004A8620;
 constexpr uintptr_t kT3InputCall = 0x00498F38, kT3Input = 0x00498800;
 constexpr uintptr_t kT3TimerJump = 0x004F9462, kT3Timer = 0x00409970;
+// (round TWINTH12) The main loop's first task-list walk (0x004C0562: CALL 0x00410D40 on the loop's +0x7C list, every
+// iteration of the loop 0x004C04E3 - the logic and display lists after it run only while the window is active, the
+// display's render callback 0x004F9410 not at all in some passes): the pass's start, so the end of the one before.
+constexpr uintptr_t kT3FirstWalkCall = 0x004C0562, kT3ListWalk = 0x00410D40;
 constexpr uintptr_t kT3Clock = 0x00409830; // QueryPerformanceCounter's value (EDX:EAX)
 constexpr uintptr_t kT3FrameMs = 0x00850FD0;
 constexpr uintptr_t kT3SkateModule = 0x008E1E90;
@@ -2424,11 +2428,18 @@ void frame_end()
     }
 }
 
+// (round TWINTH12) The twin's pass count moved from the frame timer's tail to the loop's first walk: THPS3's render
+// callback isn't reached in every pass (a level's start ran several passes' script work - SkatersAreReady's waits,
+// RestartLevel, ResetSkaters - inside one counted pass).
 void __cdecl t3_frame_tail()
 {
     reinterpret_cast<VoidFn>(kT3Timer)();
-    twin_side::pass_end();
     frame_end();
+}
+void __fastcall t3_first_walk(void* loop, void* /*edx*/, int flag)
+{
+    twin_side::pass_end();
+    reinterpret_cast<void(__fastcall*)(void*, void*, int)>(kT3ListWalk)(loop, nullptr, flag);
 }
 // (round PHYS20) THPS4's vblank count one a frame under lock_60 (kT4VblankStepCall): the count the loop's catch-up
 // left replaced by a fixed count at the first pass the hook sees (kT4VblankBase - the recorder comes in a few dozen
@@ -2638,6 +2649,8 @@ void install()
         ok = ok && redirect(kT3DispatchPlayCall, 0xE8, kT3Dispatch, reinterpret_cast<const void*>(&t3_dispatch),
                             "pad handlers (playback)");
         ok = ok && redirect(kT3TimerJump, 0xE9, kT3Timer, reinterpret_cast<const void*>(&t3_frame_tail), "frame timer");
+        ok = ok && redirect(kT3FirstWalkCall, 0xE8, kT3ListWalk, reinterpret_cast<const void*>(&t3_first_walk),
+                            "the main loop's first walk");
         ok = ok && replace_function(kT3Clock, {0x83, 0xEC, 0x08, 0x8D, 0x44}, reinterpret_cast<const void*>(&t3_clock),
                                     "clock");
     } else {

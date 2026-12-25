@@ -803,6 +803,17 @@ enum class EngineDifference : uint8_t {
     // the next frame - a level's car generator one pick behind the source game's from the start
     // (objects::set_new_objects_update_same_frame, compositemgr.h).
     kNewObjectsUpdateSameFrame,
+    // (round TWINTH12) An object's own collision where its model's frame was drawn: two of the object's updates late.
+    // THPS4.exe's moving object writes its model frame's local transform from its old position (its position before
+    // the update's move, the object's +0x50; the model's frame: object +0x60C -> +0x50, its local +0x70..), and the
+    // frame's world transform (+0xF0.., what the collision reads) is made from the local only by the render's scene
+    // sync (0x005037D0 -> 0x00474A20 at 0x005039F7 -> 0x004729E0: world = local x the parent's world,
+    // 0x00472EBB-0x00472F51): the skater's checks in frame k meet a car where it was at the start of frame k - 2 (the
+    // twin's sch run: the wall-ahead check at K 1738 hit TRG_Car_Random_South05's front face at z -959.249 - its
+    // position of frame 1736 less the model's 136.94; ours met it at its position of frame 1737, a frame earlier).
+    // THUG2 places the collision after each update (0x0041C980). objects::set_collision_two_updates_late
+    // (collision_component.h) - every object's collision component.
+    kCollisionTwoUpdatesLate,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

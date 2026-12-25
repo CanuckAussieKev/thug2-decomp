@@ -918,7 +918,9 @@ std::string physics_line()
            // +0x80), the drift the %.6g of the F line hides
            " pb=" + skater::collision_events::bits_text(rider->at_point()) +
            " ub=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 1)) +
-           " fb=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 2));
+           " fb=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 2)) +
+           // (round TWINTH12) and the velocity's (the THPS sides' vl=: twin_bits compares it where the original writes it)
+           " vl=" + skater::collision_events::bits_text(rider->vel());
 }
 
 // (round TWINTH10) -twin-objects: `O <epoch> <frame> <id> <x> <y> <z>` (float bits) for each object with a motion or

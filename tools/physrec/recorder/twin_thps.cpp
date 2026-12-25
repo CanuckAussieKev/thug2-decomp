@@ -20,6 +20,32 @@ using twin_side::read;
 
 twin_side::Vec3 vec_at(uintptr_t at) { return {read<float>(at), read<float>(at + 4), read<float>(at + 8)}; }
 
+// (round TWINTH12) The O lines: the object manager's list as its for-each walks it (THPS4 0x004263B0, THPS3 0x004C2D20 -
+// read here, not called: the walk stamps each object and counts its passes), from the first node (a node: +0x04 the
+// object, 0xFFFFFFFF the list's end; +0x0C the next node); each object's id and position as float bits, ours'
+// -twin-objects format (src/devtools/twin.cpp object_line).
+void object_list_lines(uintptr_t first_node, uint32_t id_at, uint32_t position_at)
+{
+    uintptr_t node = first_node;
+    for (int count = 0; node != 0 && count < 4096; ++count) {
+        const uintptr_t object = read<uintptr_t>(node + 4);
+        if (object == 0xFFFFFFFFU || object == 0) {
+            break;
+        }
+        char text[80];
+        std::snprintf(text, sizeof(text), " 0x%08x %s", read<uint32_t>(object + id_at),
+                      bits_text(object + position_at, 3).c_str());
+        std::string line = twin_side::stamp('O') + text;
+        for (char& c : line) {
+            if (c == ',') {
+                c = ' ';
+            }
+        }
+        twin_side::trace_line(line);
+        node = read<uintptr_t>(node + 0xC);
+    }
+}
+
 // --- THPS4.exe ---
 // The random streams: Rnd 0x00402BF0 (add 0x005C6918, mul 0x005C691C, value 0x005C6920), Rnd2 0x00402C40
 // (0x005C690C / 0x005C6910 / 0x005C6914), seeded by 0x00402BB0 with THUG1's / THUG2's seed words; the spread 0x00402C90
@@ -226,7 +252,18 @@ std::string t4_physics_line(uintptr_t skater)
         stats += one;
     }
     return std::string(text) + stats + notes + " pb=" + bits_text(phys, 3) + " ub=" + bits_text(phys + 0x50, 3) +
-           " fb=" + bits_text(phys + 0x60, 3);
+           " fb=" + bits_text(phys + 0x60, 3) + " vl=" + bits_text(phys + 0x30, 3); // (round TWINTH12: vl= the velocity)
+}
+
+// (round TWINTH12) The object manager: the skate module's +0x3C (0x004FA400 - SendFlag 0x0050C908 walks it), its list
+// at +0x04 with the first node at the list's +0x0C (0x004263E7 / 0x00426428); an object's position +0x40 (the radius
+// check 0x004A4180 measures from it, 0x004A422B), its id +0x7C.
+void t4_object_lines()
+{
+    const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
+    if (skate != 0) {
+        object_list_lines(read<uintptr_t>(skate + 0x3C + 0x04 + 0x0C), 0x7C, 0x40);
+    }
 }
 
 // --- THPS3.exe ---
@@ -247,6 +284,15 @@ constexpr uint32_t kT3ScriptObject = 0x38C;
 constexpr uintptr_t kT3SetScript = 0x004274A0;
 // The skater (ECX of the update 0x004A8620): position +0x18, velocity +0x334, the matrix's rows +0x354 / +0x364 / +0x374
 // (right, up, at - thps3.fields), the physics state +0x8498.
+// (round TWINTH12) The object manager: the skate module's +0x78 (0x004387E0 - SendFlag 0x0041D73E walks it), its first
+// node at +0x0C (the walk 0x004C2D20 at 0x004C2D58); an object's position +0x18 (the skater's too), its id +0x58.
+void t3_object_lines()
+{
+    const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
+    if (skate != 0) {
+        object_list_lines(read<uintptr_t>(skate + 0x78 + 0x0C), 0x58, 0x18);
+    }
+}
 uint32_t t3_level()
 {
     const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
@@ -364,7 +410,8 @@ std::string t3_physics_line(uintptr_t skater)
         stats += one;
     }
     return std::string(text) + stats + notes + " pb=" + bits_text(skater + 0x18, 3) + " ub=" + bits_text(skater + 0x364, 3) +
-           " fb=" + bits_text(skater + 0x374, 3);
+           " fb=" + bits_text(skater + 0x374, 3) +
+           " vl=" + bits_text(skater + 0x334, 3); // (round TWINTH12: vl= the velocity, +0x334)
 }
 
 } // namespace
@@ -397,6 +444,7 @@ twin_side::Profile thps4()
     p.physics_line = &t4_physics_line;
     p.stats = &t4_stats;
     p.install_extras = &t4_install_extras;
+    p.object_lines = &t4_object_lines;
     return p;
 }
 
@@ -422,6 +470,7 @@ twin_side::Profile thps3()
     p.install_extras = &t3_install_extras;
     p.stats = &t3_stats;
     p.command_slot = &t3_command_slot;
+    p.object_lines = &t3_object_lines;
     return p;
 }
 

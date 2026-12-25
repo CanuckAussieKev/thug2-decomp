@@ -18,6 +18,7 @@
 #include "engine/gfx/anim_blend.h"
 #include "engine/objects/anim_movies.h"
 #include "engine/objects/camera_util.h"
+#include "engine/objects/collision_component.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
@@ -185,6 +186,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "axis_angle_from_stored_cosine",
     "acid_drop_ease_scale_first",
     "new_objects_update_same_frame",
+    "collision_two_updates_late",
 }};
 
 struct Profile {
@@ -388,6 +390,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_object_exists_reads_id_zero(differs(EngineDifference::kObjectExistsReadsIdZero));
     // (round TWINTH9: an object made after the frame's object walk updated in that frame, as its game updated it)
     objects::set_new_objects_update_same_frame(differs(EngineDifference::kNewObjectsUpdateSameFrame));
+    // (round TWINTH12: an object's collision where its model was drawn, two of its updates late, as its game placed it)
+    objects::set_collision_two_updates_late(differs(EngineDifference::kCollisionTwoUpdatesLate));
     // (round SOUNDDROP: an object's sound started from its wave's range, as its game's did)
     sound::AudioMixer::set_object_sound_range_from_wave(differs(EngineDifference::kObjectSoundRangeFromWave));
     // (round PHYS21: a skippable camera animation skipped through the skater's pad, as its game did)

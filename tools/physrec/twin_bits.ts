@@ -9,16 +9,22 @@
 // default 40), each item THUG1's / ours, and the first frame that differs. The twin's frames 0 and 1 differ in their
 // notes at the start: pass from 2.
 //
-//   node tools/physrec/twin_bits.ts <thug1.trace> <ours.trace> [from] [to] [--max N]
+//   node tools/physrec/twin_bits.ts <thug1.trace> <ours.trace> [from] [to] [--max N] [--objects]
+//
+// (round TWINTH12) --objects compares the O lines instead (both sides' `O <epoch> <frame> <id> <x> <y> <z>`, the
+// position's float bits - twin.ts --objects): per object both write, the frames each first and last wrote it and the
+// first frame its position differs (both positions there and the frame before), by that frame.
 //
 // Exit code: 0 no frame differs, 1 some do, 2 the traces can't be read.
 
 import * as fs from "node:fs";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 
-const USAGE = "usage: twin_bits.ts <thug1.trace> <ours.trace> [from] [to] [--max N]";
+const USAGE = "usage: twin_bits.ts <thug1.trace> <ours.trace> [from] [to] [--max N] [--objects]";
 
 export const ROW_KEYS = ["pb", "ub", "fb"] as const;
+// (round TWINTH12) rows compared only where the original's trace writes them (the THPS sides' velocity vl=)
+export const OPTIONAL_ROW_KEYS = ["vl"] as const;
 export const NOTE_KINDS = ["wa", "gc", "fe", "vb", "gg", "sk", "pf", "dw", "rt", "sq", "ar"] as const;
 
 export interface BitNote {
@@ -42,7 +48,7 @@ export function readBitFrames(text: string): Map<number, BitFrame> {
         if (frames.has(frame)) continue;
         const rest = head[3] ?? "";
         const rows = new Map<string, string>();
-        for (const key of ROW_KEYS) {
+        for (const key of [...ROW_KEYS, ...OPTIONAL_ROW_KEYS]) {
             const m = new RegExp(` ${key}=([0-9a-f,]+)`).exec(rest);
             if (m?.[1] !== undefined) rows.set(key, m[1]);
         }
@@ -89,6 +95,11 @@ export function frameDifferences(
         const b = ours.rows.get(key);
         if (a !== b) out.push(`${key}: ${label} ${a ?? "-"} / ours ${b ?? "-"}`);
     }
+    for (const key of OPTIONAL_ROW_KEYS) {
+        const a = thug1.rows.get(key);
+        const b = ours.rows.get(key);
+        if (a !== undefined && a !== b) out.push(`${key}: ${label} ${a} / ours ${b ?? "-"}`);
+    }
     for (const kind of kinds) {
         const a = thug1.notes.filter((n) => n.kind === kind);
         const b = ours.notes.filter((n) => n.kind === kind);
@@ -107,32 +118,151 @@ export function frameDifferences(
     return out;
 }
 
+// (round TWINTH12) The O lines: per object id, its position bits ("x,y,z" hex) by frame - the first line of a frame
+// wins, as readBitFrames' (a later epoch's repeat of a frame isn't read).
+export function readObjectFrames(text: string): Map<string, Map<number, string>> {
+    const objects = new Map<string, Map<number, string>>();
+    for (const line of text.split(/\r?\n/)) {
+        const m = /^O (-?\d+) (-?\d+) (0x[0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+)\s*$/.exec(line);
+        if (!m) continue;
+        const id = m[3] ?? "";
+        let frames = objects.get(id);
+        if (frames === undefined) {
+            frames = new Map<number, string>();
+            objects.set(id, frames);
+        }
+        const frame = Number(m[2]);
+        if (!frames.has(frame)) frames.set(frame, `${m[4]},${m[5]},${m[6]}`);
+    }
+    return objects;
+}
+
+// A position's bits as numbers ("x,y,z" hex -> floats).
+export function bitsToFloats(bits: string): number[] {
+    const view = new DataView(new ArrayBuffer(4));
+    return bits.split(",").map((h) => {
+        view.setUint32(0, Number.parseInt(h, 16));
+        return view.getFloat32(0);
+    });
+}
+
+export interface ObjectSplit {
+    id: string;
+    original: [number, number]; // (the first and last frame the original wrote it)
+    ours: [number, number];
+    first?: number; // (the first frame both wrote it at different positions)
+    before?: number; // (the last frame before `first` both wrote)
+    at?: [string, string]; // (both positions at `first`, the original's first)
+    was?: [string, string]; // (both at `before`)
+}
+
+// Per object both traces write, where its positions part (frames from..to).
+export function objectSplits(
+    original: Map<string, Map<number, string>>,
+    ours: Map<string, Map<number, string>>,
+    from = Number.NEGATIVE_INFINITY,
+    to = Number.POSITIVE_INFINITY,
+): ObjectSplit[] {
+    const out: ObjectSplit[] = [];
+    const span = (m: Map<number, string>): [number, number] => {
+        const keys = [...m.keys()];
+        return [Math.min(...keys), Math.max(...keys)];
+    };
+    for (const [id, a] of original) {
+        const b = ours.get(id);
+        if (b === undefined) continue;
+        const split: ObjectSplit = { id, original: span(a), ours: span(b) };
+        const frames = [...a.keys()].filter((f) => b.has(f) && f >= from && f <= to).sort((x, y) => x - y);
+        let before: number | undefined;
+        for (const f of frames) {
+            const x = a.get(f) ?? "";
+            const y = b.get(f) ?? "";
+            if (x !== y) {
+                split.first = f;
+                split.at = [x, y];
+                if (before !== undefined) {
+                    split.before = before;
+                    split.was = [a.get(before) ?? "", b.get(before) ?? ""];
+                }
+                break;
+            }
+            before = f;
+        }
+        out.push(split);
+    }
+    return out.sort(
+        (x, y) =>
+            (x.first ?? Number.POSITIVE_INFINITY) - (y.first ?? Number.POSITIVE_INFINITY) || (x.id < y.id ? -1 : 1),
+    );
+}
+
+function floatsText(bits: string): string {
+    return bitsToFloats(bits)
+        .map((v) => v.toPrecision(9))
+        .join(",");
+}
+
+function objectsMain(
+    originalText: string,
+    oursText: string,
+    label: string,
+    from: number,
+    to: number,
+    max: number,
+): number {
+    const original = readObjectFrames(originalText);
+    const ours = readObjectFrames(oursText);
+    const splits = objectSplits(original, ours, from, to);
+    let shown = 0;
+    for (const s of splits) {
+        if (s.first === undefined || shown >= max) continue;
+        ++shown;
+        const [a, b] = s.at ?? ["", ""];
+        const d = bitsToFloats(a).map((v, i) => (bitsToFloats(b)[i] ?? 0) - v);
+        print(
+            `${s.id}: parts at O ${s.first} (${label} frames ${s.original[0]}-${s.original[1]}, ours ${s.ours[0]}-${s.ours[1]})` +
+                ` ${label} ${floatsText(a)} / ours ${floatsText(b)} (ours - ${label} ${d.map((v) => v.toPrecision(4)).join(",")})`,
+        );
+        if (s.before !== undefined && s.was !== undefined)
+            print(`    O ${s.before}: ${label} ${floatsText(s.was[0])} / ours ${floatsText(s.was[1])}`);
+    }
+    const parted = splits.filter((s) => s.first !== undefined).length;
+    const only = (x: Map<string, unknown>, y: Map<string, unknown>) => [...x.keys()].filter((id) => !y.has(id)).length;
+    print(
+        `${splits.length} objects in both (${only(original, ours)} ${label} only, ${only(ours, original)} ours only); ` +
+            `${parted} part` +
+            (parted > 0 ? `; the first at O ${splits[0]?.first} (${splits[0]?.id})` : ""),
+    );
+    return parted === 0 ? 0 : 1;
+}
+
 export function main(argv: string[] = process.argv.slice(2)): number {
     const { positionals, values } = parseCli(USAGE, {
         args: argv,
         allowPositionals: true,
-        options: { max: { type: "string" } },
+        options: { max: { type: "string" }, objects: { type: "boolean" } },
     });
     const [thug1Path, oursPath, fromText, toText] = positionals;
     if (thug1Path === undefined || oursPath === undefined) {
         print(USAGE);
         return 2;
     }
-    let thug1: Map<number, BitFrame>;
-    let ours: Map<number, BitFrame>;
-    let label: string;
+    let text: string;
+    let oursText: string;
     try {
-        const text = fs.readFileSync(thug1Path, "utf8");
-        label = originalLabel(text);
-        thug1 = readBitFrames(text);
-        ours = readBitFrames(fs.readFileSync(oursPath, "utf8"));
+        text = fs.readFileSync(thug1Path, "utf8");
+        oursText = fs.readFileSync(oursPath, "utf8");
     } catch (error) {
         print(`twin_bits: ${error instanceof Error ? error.message : String(error)}`);
         return 2;
     }
+    const label = originalLabel(text);
     const from = fromText === undefined ? Number.NEGATIVE_INFINITY : Number(fromText);
     const to = toText === undefined ? Number.POSITIVE_INFINITY : Number(toText);
     const max = values.max === undefined ? 40 : Number(values.max);
+    if (values.objects) return objectsMain(text, oursText, label, from, to, max);
+    const thug1 = readBitFrames(text);
+    const ours = readBitFrames(oursText);
     const written = writtenKinds(thug1);
     const frames = [...thug1.keys()].filter((f) => ours.has(f) && f >= from && f <= to).sort((a, b) => a - b);
     let shown = 0;
