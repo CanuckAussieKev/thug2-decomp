@@ -609,14 +609,19 @@ function release(planFile: string, from: Phase | undefined): number {
                 .filter((l) => /^ERROR|ERROR -/i.test(l)).length;
             if (errors > 0) print(`${g}: ${errors} error line(s) in its convert`);
         }
-        waitForMemory("career_resolution");
-        const res = node(["tools/pipeline/menu_level/career_resolution.ts", "--game", gameRoot, "--check"], {
-            log: path.join(dir, "resolution.log"),
-            allowFail: true,
-            env,
-        });
-        print(res.status === 0 ? "resolution-ok" : "RESOLUTION-CHECK-FAILED");
-        if (res.status !== 0) problems.push("career_resolution --check (resolution.log)");
+        // career_resolution reads the install's converted careers too: like the gates, it runs with the reconvert that
+        // brings this release's data (T3CEND: the main install's old THPS3 data lacked its new end-of-run scripts).
+        if (plan.reconvert === "none") print("career_resolution: skipped - no reconvert, it runs with the next one");
+        else {
+            waitForMemory("career_resolution");
+            const res = node(["tools/pipeline/menu_level/career_resolution.ts", "--game", gameRoot, "--check"], {
+                log: path.join(dir, "resolution.log"),
+                allowFail: true,
+                env,
+            });
+            print(res.status === 0 ? "resolution-ok" : "RESOLUTION-CHECK-FAILED");
+            if (res.status !== 0) problems.push("career_resolution --check (resolution.log)");
+        }
         // The gates hold the new converters' rules against the install's converted data: without a reconvert that data
         // is the old converters' and a lowered allow-list fails on it - they run with the reconvert that brings it.
         if (plan.reconvert === "none") print("reach gates: skipped - no reconvert, they run with the next one");
