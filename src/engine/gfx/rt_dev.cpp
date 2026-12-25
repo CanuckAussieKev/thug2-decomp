@@ -37,6 +37,8 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"gi_boiling", 1.0F, "ReSTIR GI's boiling filter"},
     {"gi_permute", 1.0F, "ReSTIR GI's permutation sampling"},
     {"gi_cache", 1.0F, "the radiance cache (0: one bounce)"},
+    {"gi_cache_samples", -1.0F, "the samples a radiance cache entry's light averages at most (-1: the constant)"},
+    {"gi_cache_frames", -1.0F, "the frames a radiance cache entry's history fades over (-1: the constant)"},
     {"gi_cache_ends", 1.0F, "paths end at trusted cache cells"},
     {"denoise_firefly", 1.0F, "our denoiser's firefly pass"},
     {"denoise_under_rr", 0.0F, "denoiser=auto: ours in front of Ray Reconstruction too (the order before round RR1)"},

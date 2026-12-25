@@ -795,7 +795,7 @@ vec3 view_of(Surface s, vec3 eye) { return normalize(eye - s.at); }
 // (Round LW) Whether the sample's path ended at the radiance cache (Secondary::ended - its light the reflectance x the
 // cell's whole light, read when it was taken): its light is the cell's estimate of that frame - the cell's error, the
 // same for every pixel whose path ended there; kept in a reservoir it stayed on the screen as long as the sample lived
-// (each reservoir passing it on: 20 frames and more), the cache's own history (CACHE_FRAMES) long since past it:
+// (each reservoir passing it on: 20 frames and more), the cache's own history (kCacheFrames) long since past it:
 // Training's bounce light breathing by +-5 % over ~4 s with the world still (round NOISE; round LW: each 1/15-s cell's
 // light correlated 0.51 four frames apart, 0.23 eight). Read again at every load instead (the cell's light now), the
 // memory went but fireflies came: a sample taken while its cell was dim keeps the W of that target. The temporal reuse
@@ -1058,7 +1058,7 @@ Reservoir load_specular(bool history, uint i)
 void main()
 {
     // (round NOISE) The update paths' light samples from candidates of their own (the frame's pool, each its own point),
-    // not the light grid cell's picks: an entry averages its samples over CACHE_FRAMES, and the cell's picks - the same
+    // not the light grid cell's picks: an entry averages its samples over kCacheFrames, and the cell's picks - the same
     // few points for every vertex in 128 units all frame - gave every entry there the same error each frame, which that
     // history turns into a slow wave of the region's bounce - and the paths that end at the cache carry it to every pixel.
     // The cache's own average is the reuse these samples have, so they must be independent (the reflections' hits
@@ -1129,7 +1129,7 @@ void main()
 #ifdef PASS_RESOLVE
 // (round MB) Each entry's frame: its samples' mean folded into its light, the sums cleared; an entry not updated for
 // CACHE_STALE frames freed. The history is a number of frames, not of samples (SHaRC's accumulated frames): the weight
-// the light kept has (its samples, CACHE_SAMPLES at most) fades by 1 - 1 / CACHE_FRAMES every frame - an entry few paths
+// the light kept has (its samples, kCacheSamples at most) fades by 1 - 1 / kCacheFrames every frame - an entry few paths
 // reach still takes its new samples within that many frames, and the bounces the cache feeds back into itself (the
 // update paths' last vertices) settle in a few times that.
 void main()
@@ -1144,11 +1144,13 @@ void main()
     }
     uvec4 low = CACHE_LOW(i);
     vec4 l = uintBitsToFloat(CACHE_LIGHT(i));
-    float kept = min(l.w, CACHE_SAMPLES) * (1.0 - 1.0 / CACHE_FRAMES);
+    float most = pass.cache_cells.z; // (round GLOW: kCacheSamples and kCacheFrames, or the experiment's)
+    float fade = 1.0 - 1.0 / pass.cache_cells.w;
+    float kept = min(l.w, most) * fade;
     // (round BUDGET2) the direct light's sums folded the same way, its own samples and history (freed with the entry)
     uvec4 d_low = CACHE_DIRECT_LOW(i);
     vec4 d = uintBitsToFloat(CACHE_DIRECT(i));
-    float d_kept = min(d.w, CACHE_SAMPLES) * (1.0 - 1.0 / CACHE_FRAMES);
+    float d_kept = min(d.w, most) * fade;
     if (d_low.w > 0u) {
         uvec4 d_high = CACHE_DIRECT_HIGH(i);
         vec3 sum = (vec3(d_high.xyz) * 4294967296.0 + vec3(d_low.xyz)) / (CACHE_SCALE * max(pass.eye.w, 1.0e-30));
@@ -2105,8 +2107,6 @@ std::string shader_source(Shader which, bool check, bool cloud_map, SkyGridSourc
     source += "const uint RESOLVE_GROUP = " + std::to_string(kResolveGroup) + "u;\n";
     source += "const float CACHE_CELL_LEAST = " + float_text(kCacheCellLeast) + ";\n";
     source += "const float CACHE_SCALE = " + float_text(kCacheScale) + ";\n";
-    source += "const float CACHE_SAMPLES = " + float_text(kCacheSamples) + ";\n";
-    source += "const float CACHE_FRAMES = " + float_text(kCacheFrames) + ";\n";
     source += "layout(set = 0, binding = 0) uniform accelerationStructureEXT u_scene;\n";
     source += "#define THUG2_MATERIAL_SET 1\n";
     source += material_glsl();
@@ -3409,7 +3409,9 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     (void)disc_of(lighting, &block.sun, &block.sun_radiance);
     // (y - round SKIN, rt_coverage.h: the seed of a blended surface's threshold at a pixel; (round RR2) -1: a half)
     block.cache_cells = {static_cast<float>(kCacheCellPixels * pixel_angle(to_world, view)),
-                         check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active && state.motion.resolve), 0.0F, 0.0F};
+                         check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active && state.motion.resolve),
+                         check || dev::value(dev::Key::kGiCacheSamples) < 1.0F ? kCacheSamples : dev::value(dev::Key::kGiCacheSamples),
+                         check || dev::value(dev::Key::kGiCacheFrames) < 1.0F ? kCacheFrames : dev::value(dev::Key::kGiCacheFrames)};
     // (round OM) the local lights' next-event picks from ReSTIR DI's presampled pool (vulkan_light_list.h) - made for this
     // submission from the same local group the list holds
     if (!own.pool_off && local.light_pool != VK_NULL_HANDLE && local.entries > 0 && own.local_share > 0.0F) {

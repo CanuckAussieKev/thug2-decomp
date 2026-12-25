@@ -850,7 +850,7 @@ void cache_key(vec3 at, vec3 ng, out uint slot, out uint check)
 // update paths end in the cache's other young entries, low: trusted at 8 the cold room's first frames were -7 %, at 32
 // within 0.2 % - thug2_vulkan_restir_gi_check)
 // (round PERF) The threshold counts the samples the entry has taken since it was claimed (its key's z - the resolve pass
-// adds each frame's), not its light's faded weight: that weight fades by 1 - 1 / CACHE_FRAMES every frame, so an entry
+// adds each frame's), not its light's faded weight: that weight fades by 1 - 1 / kCacheFrames every frame, so an entry
 // fewer than 2 samples a frame reach (a cell behind the camera, only an update path's later vertex meets) settled under
 // 32 and stayed a miss for good - every secondary vertex there continued its path, up to 12 vertices with a light sample
 // each (BO at night, 1707 x 960: GI's temporal pass 16.5 ms, 7.3 ms with every entry trusted). SHaRC's own threshold is
@@ -858,7 +858,7 @@ void cache_key(vec3 at, vec3 ng, out uint slot, out uint check)
 // (round PERF2) ... or CACHE_TRUSTED_FRAMES frames since it was claimed (its key's w - the resolve pass counts them),
 // with any samples at all: what a young entry lacks is the frames its light takes to fold in the bounces beyond it (each
 // frame's update paths add three more), not a number of samples - a cell few paths reach (behind the camera, a far
-// wall) is as settled after CACHE_FRAMES (its history's length) as a busy one. Counting its samples alone kept such cells
+// wall) is as settled after kCacheFrames (its history's length) as a busy one. Counting its samples alone kept such cells
 // a miss for 32+ frames, and every secondary vertex there continued its path (BO at night, 1707 x 960: GI 20.8 -> 14.5
 // ms with both lobes traced). The cold room (thug2_vulkan_restir_gi_check, its first two frames) is unchanged: there
 // every entry is younger than both.
