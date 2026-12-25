@@ -167,23 +167,31 @@ script::Struct* level_structure(uint32_t load)
     return nullptr;
 }
 
+bool same_scenes(uint32_t one, uint32_t other)
+{
+    script::Struct* first = level_structure(one);
+    script::Struct* second = level_structure(other);
+    if (first == nullptr || second == nullptr) {
+        return false;
+    }
+    return one == other || std::ranges::all_of(std::array{"level", "sky", "qb"}, [&](const char* field) {
+               const char* was = nullptr;
+               const char* is = nullptr;
+               return first->fetch_text(field, &was, 0) && second->fetch_text(field, &is, 0) && was != nullptr &&
+                      is != nullptr && checksums::hash_from_text(was) == checksums::hash_from_text(is);
+           });
+}
+
 namespace {
 
 // (round RESUMELIVE) Whether the level structures of `from` and `to` are of one place: each names the same scene, sky
-// and node array, with no node of the active career's in the array or to be added to it.
+// and node array (same_scenes), with no node of the active career's in the array or to be added to it.
 bool same_place(uint32_t from, uint32_t to)
 {
-    script::Struct* old_level = level_structure(from);
-    script::Struct* new_level = level_structure(to);
-    if (old_level == nullptr || new_level == nullptr || from == to || !commands::node_array_as_loaded() || adds_nodes(to)) {
+    if (from == to || !commands::node_array_as_loaded() || adds_nodes(to)) {
         return false;
     }
-    return std::ranges::all_of(std::array{"level", "sky", "qb"}, [&](const char* field) {
-        const char* was = nullptr;
-        const char* is = nullptr;
-        return old_level->fetch_text(field, &was, 0) && new_level->fetch_text(field, &is, 0) && was != nullptr &&
-               is != nullptr && checksums::hash_from_text(was) == checksums::hash_from_text(is);
-    });
+    return same_scenes(from, to);
 }
 
 } // namespace

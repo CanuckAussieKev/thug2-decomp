@@ -17,6 +17,7 @@
 #include "engine/assets/resource_registry.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
+#include "engine/objects/entity.h"
 #include "engine/script/clips_ahead.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
@@ -24,6 +25,7 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
+#include "game/commands/game_cfuncs.h"
 #include "game/online/gamenet_manager.h"
 #include "game/online/net_game_state.h"
 #include "game/skate/career_rules.h"
@@ -143,15 +145,25 @@ script::SymbolTableEntry* put_in_place(uint32_t name, script::Component* field, 
     return mine;
 }
 
-void install_set(script::Struct* set, bool tricks, const char* what = nullptr, std::vector<Installed>* into = nullptr)
+// (round TWINTH11) `shared`: another set of the same game whose field of a name both sets hold is that global's one store
+// - lent in place of this set's (the career's source globals lend the level globals' field: one value per source global,
+// whichever set has it in use - the counters THPS4's car scripts step carry from free skate into the career and back).
+void install_set(script::Struct* set, bool tricks, const char* what = nullptr, std::vector<Installed>* into = nullptr,
+                 script::Struct* shared = nullptr)
 {
     State& s = state();
     memory::enter_heap_scope(memory::Hub::get_pull()->script_heap());
     int replaced = 0;
     int installed = 0;
-    for (script::Component* field = set->step_to_entry(nullptr); field; field = set->step_to_entry(field)) {
-        if (field->name == 0U) {
+    int stored = 0;
+    for (script::Component* own = set->step_to_entry(nullptr); own; own = set->step_to_entry(own)) {
+        if (own->name == 0U) {
             continue;
+        }
+        script::Component* field = own;
+        if (script::Component* store = shared != nullptr ? shared->find_component(own->name) : nullptr) {
+            field = store;
+            ++stored;
         }
         script::SymbolTableEntry* mine = put_in_place(field->name, field, replaced, into);
         mine->set_type(script::value_kind(*field));
@@ -163,10 +175,11 @@ void install_set(script::Struct* set, bool tricks, const char* what = nullptr, s
         ++installed;
     }
     memory::leave_heap_scope();
-    get_log("career moves: the career's %s %s in use (%d globals, %d of them THUG2's set aside)",
+    get_log("career moves: the career's %s %s in use (%d globals, %d of them THUG2's set aside, %d from its game's one "
+            "store)",
             what != nullptr ? what : (tricks ? "trick set" : "Create-a-Skater set"),
             what != nullptr ? "" : script::find_checksum_name_or_unknown(tricks ? s.trick_set : s.cas_set), installed,
-            replaced);
+            replaced, stored);
 }
 
 // (round CAREERTRICKS) THUG2's trick structures the set has none of (the entry's trick_set_lacks: a list make_menu_level
@@ -475,6 +488,35 @@ void place_front_end_layer(uint32_t level)
     }
 }
 
+// (round TWINTH11) Whether `object` is one of the level's node objects (its node array's: a car, a ped, a level object).
+bool is_node_object(objects::Entity* object) { return object != nullptr && commands::node_parsed(object->ident()); }
+
+// (round TWINTH11) A career begun in its own front end's place - the level loaded is its entry's front_end or one place
+// with it (resident_front_end::same_scenes: THUG2's main menu in THPS4's skate shop, home_front_end.ts) - begins the
+// scripts of that place's objects again on its source layer (the layer's names from `first` on in the installed list):
+// they are the source game's boot level's, which booted running its own definitions - THPS4's shop's two cars start
+// THPS4's Car_CheckForSkater01 / Car_CheckForOtherCar01, stepping its counters 1 -> 3, so sch's first car waits 4 frames
+// as in THPS4. Anywhere else (THUG1's or THPS3's careers, begun in a front end that isn't their game's) nothing is begun
+// again (TWIN11: no other game's level's scripts ran the source's code at its boot).
+void begin_again_in_own_front_end(script::Struct* entry, size_t first)
+{
+    State& s = state();
+    uint32_t front_end = 0;
+    const uint32_t level = modules::Skate::sole() != nullptr ? modules::Skate::sole()->level() : 0U;
+    if (entry == nullptr || !entry->read_hash_value(kFrontEnd, &front_end, 0) || front_end == 0U || level == 0U ||
+        !resident_front_end::same_scenes(level, front_end)) {
+        return;
+    }
+    get_log("career moves: begun in its own front end's place (%s) - the place's objects' scripts begin again on the "
+            "source layer",
+            script::find_checksum_name_or_unknown(level));
+    for (size_t i = first; i < s.installed.size(); ++i) {
+        if (s.installed[i].field == nullptr && s.installed[i].career != nullptr) {
+            script::host().relaunch_object_scripts_referring_to(s.installed[i].career->name_value(), &is_node_object);
+        }
+    }
+}
+
 } // namespace
 
 bool move_allowed(Move move)
@@ -627,7 +669,9 @@ void use_career_moves(script::Struct* entry, uint32_t career)
             // none of another game's level's scripts running its code: begun again here, those cars stepped the
             // career's own skater-check counter (career_resolution.ts changedGlobals) twice before its first level -
             // NJ's cars then checked for a skitching skater on other frames than THUG1's.
+            const size_t first = s.installed.size();
             install_skater_layer(layer, "source layer", nullptr, false);
+            begin_again_in_own_front_end(entry, first);
         } else {
             get_log("career moves: ERROR - the career's source layer %s isn't loaded - THUG2's scripts",
                     script::find_checksum_name_or_unknown(source_layer));
@@ -636,7 +680,12 @@ void use_career_moves(script::Struct* entry, uint32_t career)
     uint32_t source_globals = 0;
     if (entry != nullptr && entry->read_hash_value(kSourceGlobals, &source_globals, 0) && source_globals != 0U) {
         if (script::Struct* set = script::read_sub_struct(source_globals)) {
-            install_set(set, false, "source globals");
+            // (round TWINTH11) one value per source global: a name its game's levels' layer holds too is that field's
+            uint32_t level_globals = 0;
+            script::Struct* shared = entry->read_hash_value(kLevelGlobals, &level_globals, 0) && level_globals != 0U
+                                         ? script::read_sub_struct(level_globals)
+                                         : nullptr;
+            install_set(set, false, "source globals", nullptr, shared);
         } else {
             get_log("career moves: ERROR - the career's source globals %s aren't loaded - THUG2's",
                     script::find_checksum_name_or_unknown(source_globals));
