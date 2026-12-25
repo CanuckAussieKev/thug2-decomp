@@ -312,8 +312,7 @@ gsl::owner<GameEntity*> EntityHub::create_composite_object()
 {
     gsl::owner<objects::GameEntity*> object{memory::make_owned<GameEntity>()};
     object->change_species(kCompositeObjectType); // (no memory: a crash, as the original)
-    enrol_subject(object);
-    note_made(object); // (not original: set_new_objects_update_same_frame)
+    enrol_subject(object); // (not original: and note_made - set_new_objects_update_same_frame)
     return object;
 }
 
@@ -381,17 +380,23 @@ void EntityHub::note_made(GameEntity* object)
 void EntityHub::tick_made_this_frame()
 {
     made_job_->drop_out(); // (once: queued again by the next object made after a walk)
-    // (the objects made meanwhile - by these updates too, a car generator's first car - in the manager's list order; one
-    // gone since isn't in the list, and a pointer is only compared, never followed)
+    // One walk of the manager's list, as THPS4.exe's task list's (0x00405C40): an object made by one of these updates
+    // (a car generator's car) goes in at the front of its priority (newest first, as their tasks did - 0x00405DF0), the
+    // walk starts again from the front (enrol_subject) and so updates it next, before the objects not reached yet. A
+    // pointer is only compared, never followed: one gone since isn't in the list.
     while (!made_since_walk_.empty()) {
-        std::vector<GameEntity*> made;
-        made.swap(made_since_walk_);
-        walk_objects(this, [&made](GameEntity* object) {
-            if (const auto found = std::ranges::find(made, object); found != made.end()) {
-                *found = nullptr;
+        bool updated = false;
+        walk_objects(this, [this, &updated](GameEntity* object) {
+            if (const auto found = std::ranges::find(made_since_walk_, object); found != made_since_walk_.end()) {
+                *found = nullptr; // (before the update: it may add to the list)
+                updated = true;
                 update_composite_object(object);
             }
         });
+        std::erase(made_since_walk_, nullptr);
+        if (!updated) {
+            made_since_walk_.clear(); // (only objects gone since)
+        }
     }
 }
 
