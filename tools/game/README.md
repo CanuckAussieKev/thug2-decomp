@@ -111,6 +111,8 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   switch at a time in the same launch); `pan <series> <out.json> --turn <degrees a frame>` the same along a slow pan;
   `memory <series>...` how long a pixel's outlier lasts; `raw <pt frames ... inputs folder> --crop x,y,w,h` the tail
   of the denoiser's input (the share of light in samples over 10 x / 100 x the mean).
+- `motion_noise.ts <captureA> <captureB>`: a moving camera's flicker, from two captures of the same `camera` path
+  (what both show is the movement; what differs is the renderer's chance).
 - `node tools/game/motion_error.ts plan|analyse|compare|motion ...` (round MV) - the picture's error while the camera
   moves, against the path-traced reference. `plan <p1|p2|p3> [--seeds N] --out <file>` writes a session's automation
   commands for one of the user's BO night spots: `console measure on` (the world frozen, every frame drawn once), per

@@ -220,6 +220,11 @@ constexpr float kHiddenWeight = 0.0078125F;
 // adaptive sampling"; Vevoda et al. 2018, "Bayesian online regression for adaptive direct illumination sampling"; MegaLights).
 // 0: the reuse (ReSTIR DI), as before.
 constexpr uint32_t kIndependentSamples = 0;
+// (round FRESH) ... where Ray Reconstruction cleans the picture: it gathers over the frames itself, and samples that share
+// nothing with their neighbours or the frame before are the noise it is made for - reused ones err together over a region
+// and for many frames, which it keeps as light coming and going (blocks of 220 flickering, camera still: Training 11 -> 1,
+// Barcelona at night 26-36 -> 12, the Foundry 34-45 -> 10; no dearer). Our own denoiser needs the reuse.
+constexpr uint32_t kReconstructedSamples = 1;
 constexpr uint32_t kMostIndependentSamples = 8;
 // (a cell's words - kVisibleGlsl: the seen mask, the hidden-and-not-seen mask, its guide table's count, its weights' sum,
 // the share of its rays that reached their light and that share the frame before, the hidden mask as it was the frame
@@ -4647,7 +4652,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                    : dev::count(dev::Key::kDiSpatial, kSpatialNeighbours);
     const uint32_t seed = check ? own.overrides.seed : 0x2545F491U;
     // (round PICKS) the independent samples a pixel (0: the reuse), and the candidates each draws from the visible lights' table
-    const uint32_t samples = std::min(check ? own.overrides.samples : dev::count(dev::Key::kDiSamples, kIndependentSamples),
+    const uint32_t samples_usual = ray_reconstruction_active() ? kReconstructedSamples : kIndependentSamples;
+    const uint32_t samples = std::min(check ? own.overrides.samples : dev::count(dev::Key::kDiSamples, samples_usual),
                                       kMostIndependentSamples);
     const uint32_t guided_usual = samples > 0 ? candidates / 2 : kGuidedCandidates;
     const uint32_t guided = check ? guided_usual : dev::count(dev::Key::kDiGuided, guided_usual);

@@ -3402,8 +3402,11 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
                   static_cast<int32_t>(width), static_cast<int32_t>(height)};
     // (round RETHINK0 - the game's passes: an experiment's numbers, rt_dev.h; without one each is the pass's own)
     namespace dev = rt::dev;
+    // (round FRESH) no reuse where Ray Reconstruction gathers over the frames itself (vulkan_restir_di.cpp
+    // kReconstructedSamples)
+    const bool reuse = !ray_reconstruction_active();
     const uint32_t spatial = check ? (own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours)
-                                   : dev::count(dev::Key::kGiSpatial, kSpatialNeighbours);
+                                   : dev::count(dev::Key::kGiSpatial, reuse ? kSpatialNeighbours : 0U);
     const uint32_t flags = (spatial > 0 ? kFlagSpatial : 0U) |
                            (check && own.accumulate ? kFlagAccumulate : 0U) | (check ? kFlagForced : 0U) |
                            ((check ? own.overrides.permutation : dev::on(dev::Key::kGiPermute)) ? kFlagPermute : 0U) |
@@ -3475,7 +3478,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         const GiLayer& layer = core::at(own.layers, k);
         GiBlock& b = core::at(blocks, k);
         const bool history = layer.history && invertible && layer.history_check == check &&
-                             (check ? own.overrides.temporal : dev::on(dev::Key::kGiTemporal));
+                             (check ? own.overrides.temporal : dev::count(dev::Key::kGiTemporal, reuse ? 1U : 0U) != 0);
         // (round FA - the debug views: layer 1 is the `front` term's)
         const uint32_t terms =
             k == 1 && (debug_terms() & debug_term::kFront) == 0U ? kFlagNoDiffuse | kFlagNoSpecular | kFlagNoSky : 0U;
