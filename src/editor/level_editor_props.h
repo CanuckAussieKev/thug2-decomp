@@ -54,6 +54,10 @@ struct Manifest {
     std::vector<uint32_t> sectors;         // the pack's sectors (its own first)
     std::vector<std::string> sector_names; // their names in the source level
     std::vector<RailInfo> rails;
+    // (round EDCONTENT3) An object pack (`kind objects` - pack.ts makeObjectPack): the sectors of things the game draws
+    // with their sectors (LevelObjects), each in the thing's own frame - not a piece to place as scenery; the Game
+    // Library copies its sectors for the things it makes (level_editor_library.h).
+    bool objects = false;
 };
 // The manifest's text (prop_packs/pack.ts makePack): false when it isn't one.
 bool read_manifest(const std::string& text, Manifest* manifest);

@@ -285,6 +285,13 @@ struct Replicate {
 };
 std::vector<Replicate>& get_clones();
 bool is_clone(uint32_t checksum);
+// (round EDCONTENT3) A LevelObject is drawn and collided by the scene sector of its name (the model component's
+// set_up_mesh copies its geometry, the collision component its collision - without one the game drew nothing and its
+// collision set-up read through null): the sector `name` for a new one (a copy, a thing from the Game Library) made as a
+// copy of `source` (the level's sector of that thing, or an object pack's - level_editor_props.h), in the source's scene,
+// switched off as the level's own level objects' sectors are. Not a piece of the level: not in the copies' list (no
+// clone record; the object's record makes it again). `name` when made or there already; 0 when it couldn't be.
+uint32_t sector_for_object(uint32_t source, uint32_t name);
 // Where the editor has put a sector (none: false), and whether it's hidden.
 bool placement_now(uint32_t checksum, Placement* placement);
 bool get_hidden(uint32_t checksum);

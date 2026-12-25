@@ -200,6 +200,7 @@ Couldn't change the wall's collision
 Couldn't copy	
 Couldn't copy the object	
 Couldn't copy the piece	
+Couldn't cut it out of its level	
 Couldn't load that sound	
 Couldn't make it here	
 Couldn't make its path	
