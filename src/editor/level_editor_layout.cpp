@@ -3,6 +3,7 @@
 // a layout is written and read back) is level_editor_layout_text.cpp.
 
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_library.h"
 #include "editor/level_editor_make_rules.h"
 #include "engine/ext/extension.h"
 #include "editor/level_editor_rules.h"
@@ -1318,6 +1319,9 @@ void tick()
 
 void on_node_array_added(uint32_t array)
 {
+    // (round EDCONTENT2: new things' animations and textures for any node array with ed_made nodes - a baked level's
+    // own as much as an edited copy's; a baked level loads with no edited copy asked for - level_editor_library.h)
+    library::load_assets_of_array(array);
     if ((layout_save().request_ == 0U) || copy_refused(layout_save().request_) != nullptr) {
         return;
     }
@@ -1663,6 +1667,8 @@ bool put_back(const std::string& before, std::string* message)
 
 void on_level_load_asked(uint32_t load)
 {
+    // (round EDCONTENT2: every load - a baked level's new things need their assets as much as an edited copy's)
+    level_nodes::set_node_array_added_hook(&on_node_array_added);
     level_props::restore_structure();
     // (a load comes: Tick puts the copy in place once the level is up - never also a switch in place)
     layout_save().switch_ = 0;

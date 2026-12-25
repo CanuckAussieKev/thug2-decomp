@@ -39,6 +39,9 @@ namespace frontend::level_editor::import {
 // The content pipeline's export to a retail THUG2 install (its path under editor-tools\pipeline): install | uninstall |
 // check --retail <THUG2 folder> --from <output folder> [--levels a,b] [--raised-limits --limits-dll <dinput8.dll>].
 inline constexpr const char* kRetailExportTool = "retail/retail_export.ts";
+// The bake of a layout (the decomp's tools/game/apply_layout.ts), bundled with the tools (tools/editor_tools.ts): the
+// retail export bakes the layouts of THUG2's own levels with it (--bake).
+inline constexpr const char* kBakeTool = "bake/apply_layout.ts";
 
 // Opens the window (`folder`: a game folder to list at once; empty: the last one used).
 void open_window(const std::string& folder);
@@ -58,6 +61,20 @@ void say_busy(const std::string& why);
 void open_new_level();
 // The automation channel's `fe editor newlevel <name>`: made and opened; automation_done's result "ok Made <name>".
 void automation_new_level(const std::string& title);
+// (round EDIMPORT) New Level's Start from: a Create-A-Park park (the player's Save\<name>.PRK, the game's premade
+// Data\CustomParks\custom<n>.prk, or any .prk browsed for) made into a level of its own - the content pipeline's
+// import_levels.ts park, from the game's own park pieces as the park editor builds the park -, or a model browsed for
+// (.gltf / .glb / .obj - import_levels.ts mesh --as level: its geometry, pictures and collision, a sky, restarts on it);
+// then the level list and the level opened, as an empty lot's. A park's gaps and Create-a-Goal goals are the park
+// editor's own: the message names how many stay behind. The automation channel's `fe editor newfrom <park or model>`
+// makes one under the file's name.
+void automation_park_level(const std::string& park);
+// (round EDIMPORT) File > Import Model...: the system's file dialog for a model (.gltf / .glb / .obj); its parts made
+// pieces the Content Browser lists and places like any level's (import_levels.ts mesh --as props: a source of the
+// browser's of its own, <output>\thug2-decomp-props\models), the browser's catalogue made again. The folder is
+// remembered ([editor] model_last=). `fe editor importmodel <model>` does it without the dialog.
+void open_model();
+void automation_model_props(const std::string& model);
 
 // The automation channel's (shell::screen_command: fe editor import <folder> | importrun <level>... | importwait):
 // open the window on a folder and list it; check those levels and import them. `result` once done: "ok ..." or

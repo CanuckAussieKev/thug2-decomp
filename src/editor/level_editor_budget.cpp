@@ -319,7 +319,7 @@ std::vector<Meter> get_meters()
     const int companions = shared_collision::total_of(&faces);
     (void)companions;
     count("Collision faces taken along", {.used = static_cast<double>(faces), .limit = static_cast<double>(0), .added = static_cast<double>(faces)},
-          "Collision carried by pieces you moved or copied. At most 2048 a piece"); // (SharedCollision::kMostFaces)
+          "Collision carried by pieces you moved or copied");
     count("Scenery copies", {.used = static_cast<double>(scenery::get_clones().size()), .limit = static_cast<double>(0), .added = static_cast<double>(scenery::get_clones().size())}, "Scenery you copied. Uses main memory"); // (CScene::CloneSector)
     count("Object copies", {.used = static_cast<double>(object_edit::get_copies().size()), .limit = static_cast<double>(0), .added = static_cast<double>(object_edit::get_copies().size())}, "Objects you copied");
     for (int i = 0; i < kPoolCount; ++i) {

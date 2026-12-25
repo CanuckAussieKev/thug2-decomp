@@ -113,6 +113,9 @@ add_library(thug2_editor SHARED
     level_editor_chain_graph.cpp
     level_editor_rules.cpp
     level_editor_make_rules.cpp
+    level_editor_content_rules.cpp
+    level_editor_surfaces.cpp
+    level_editor_library.cpp
     level_editor_levels.cpp
     level_editor_levels_ui.cpp
     level_editor_patterns.cpp

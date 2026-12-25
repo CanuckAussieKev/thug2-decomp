@@ -30,6 +30,8 @@
 #include "editor/level_editor_entities.h"
 #include "editor/level_editor_clusters.h"
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_library.h"
+#include "editor/level_editor_surfaces.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_node_edit.h"
@@ -449,6 +451,8 @@ void tick_triggers_and_tools(const EditorFrame& editor_frame)
         cameras::create_from_view();
     }
     faces::tick_frame();
+    surfaces::tick_frame(); // (EDCONTENT: the Inspector's Surface section - level_editor_surfaces.h)
+    library::tick_frame();  // (EDCONTENT: new things placed - level_editor_library.h)
     clusters::tick_frame();
     cameras::tick_frame();
     goal_edit::tick_frame();

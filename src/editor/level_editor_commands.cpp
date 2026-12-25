@@ -2,6 +2,7 @@
 // resume (ours). See level_editor.h.
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_library.h"
 #include "engine/gfx/render_device.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -516,6 +517,12 @@ void erase_one()
     }
     const std::vector<objects::GameEntity*> objects = selected_objects();
     if (!objects.empty()) {
+        // (round EDCONTENT: the library's new things taken away by it - its own undo step - level_editor_library.h)
+        std::vector<uint32_t> ids;
+        for (const objects::GameEntity* object : objects) {
+            ids.push_back(object->ident());
+        }
+        const int new_things = library::remove(ids);
         UndoStep step;
         step.kind = UndoStep::Kind::kMade;
         step.exist = true; // (undone: they're made again)
@@ -532,6 +539,11 @@ void erase_one()
             step.copies.push_back({.name = object->ident(), .source = source, .state = object_edit::store_away(object)});
         }
         if (step.copies.empty()) {
+            if (new_things != 0) {
+                picked_set().objects_.clear();
+                hud::get_message("Deleted");
+                return;
+            }
             hud::get_message("Only object copies can be deleted");
             return;
         }

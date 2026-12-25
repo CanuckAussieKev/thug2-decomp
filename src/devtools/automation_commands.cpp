@@ -415,11 +415,12 @@ bool run_collision_probe(Runner& runner, const OrderCode& command)
     }
     const render::CollisionHit& hit = feeler.hit();
     std::array<char, kProbeResultSize> result{};
-    text::format_to(result, "hit %.3f point %.3f %.3f %.3f normal %.3f %.3f %.3f face %u object 0x%08X",
+    // (terrain: the hit face's, as the skater's feelers read it for its sounds and terrain physics - round EDCONTENT2)
+    text::format_to(result, "hit %.3f point %.3f %.3f %.3f normal %.3f %.3f %.3f face %u object 0x%08X terrain %u",
                     static_cast<double>(hit.distance * line.reach), static_cast<double>(hit.point.x),
                     static_cast<double>(hit.point.y), static_cast<double>(hit.point.z),
                     static_cast<double>(hit.normal.x), static_cast<double>(hit.normal.y),
-                    static_cast<double>(hit.normal.z), hit.face, hit.object_checksum_);
+                    static_cast<double>(hit.normal.z), hit.face, hit.object_checksum_, unsigned{hit.terrain});
     get_finish(runner, result.data());
     return true;
 }
