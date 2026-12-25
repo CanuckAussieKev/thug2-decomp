@@ -14,6 +14,9 @@
 #include <numeric>
 #include <span>
 #include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 #include <volk.h>
 
@@ -2799,6 +2802,16 @@ struct PrimaryView {
     std::array<uint64_t, 2> address{}; // (a layer's rows' device address; 0: the view has no such layer)
 };
 
+// (round KEEPLIT) Which instance a place of the record is, whatever its place: its mesh and which of that mesh's instances
+// it is, in the record's order.
+struct Named {
+    uint64_t mesh = 0;
+    uint32_t turn = 0;
+    bool operator==(const Named&) const = default;
+};
+struct NamedHash {
+    std::size_t operator()(const Named& name) const { return static_cast<std::size_t>(((name.mesh * 0x9E3779B97F4A7C15ULL) ^ (name.mesh >> 29U) ^ name.turn) * 0xBF58476D1CE4E5B9ULL); }
+};
 struct RestirState {
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -2838,7 +2851,9 @@ struct RestirState {
     // the emitting triangles: the list in use and the one a scan fills, read back without a wait
     std::array<DeviceBuffer, 2> emitters{};
     int list_now = -1;
-    DeviceBuffer membership;
+    DeviceBuffer membership;     // (the scan's own)
+    DeviceBuffer membership_now; // (round KEEPLIT) the list in use's: each instance's run of its slots
+    std::array<bool, 2> renamed{}; // (... whose emitters and slots rename_list wrote)
     // per triangle its place in a list + 1: one for each list buffer, so a scan in flight fills the idle one's while the
     // list in use keeps its own (each names its own list's places)
     std::array<DeviceBuffer, 2> slots{};
@@ -2854,6 +2869,17 @@ struct RestirState {
     int scan_buffer = 0;
     std::vector<float> triangle_powers;
     std::vector<uint32_t> triangle_pieces; // (round PIECES) the piece of a lamp each belongs to
+    // (round KEEPLIT) the listed triangles by their instances' names, and the instances the list's (the scan's) places are
+    std::vector<Named> triangle_names;
+    std::vector<uint32_t> triangle_primitives;
+    std::vector<Named> list_names;
+    std::vector<uint32_t> list_triangles;
+    std::vector<uint32_t> list_firsts;
+    std::vector<Named> scan_names;
+    std::vector<uint32_t> scan_triangles;
+    std::vector<uint32_t> scan_firsts;
+    uint64_t power_changes = 0; // (times rename_list took a power away)
+    uint64_t power_key = 0;     // (what the lamps are and send - the same after a scan that finds them unchanged)
     uint32_t piece_count = 0;
     // (round FLICK1 - rt_dev.h di_probe) the probe: a window of layer 0's kept reservoirs copied each frame, logged at the end
     DeviceBuffer dev_probe;
@@ -3137,6 +3163,20 @@ uint64_t world_key_of(uint64_t structure, const SceneLighting& lighting)
     return mix(mix(structure, lighting.cut), lighting.store_emission);
 }
 
+std::vector<Named> names_of(const rt::FrameRecord& record)
+{
+    std::unordered_map<uint64_t, uint32_t> turns;
+    std::vector<Named> names;
+    names.reserve(record.instances.size());
+    for (const rt::Instance& instance : record.instances) {
+        names.push_back({.mesh = static_cast<uint64_t>(instance.mesh), .turn = turns[static_cast<uint64_t>(instance.mesh)]++});
+    }
+    return names;
+}
+
+// (round KEEPLIT) An emitter of the list whose instance is gone: a triangle no mesh has (hit_vertices finds none).
+constexpr uint32_t kNoPrimitive = 0x3FFFFFFFU;
+
 // The scan of the frame's world recorded (its list into the buffer not in use, read back into read_back).
 bool record_scan(Backend& state, RestirState& own, VkCommandBuffer commands, const SceneView& scene, uint64_t key,
                  uint64_t structure)
@@ -3159,6 +3199,12 @@ bool record_scan(Backend& state, RestirState& own, VkCommandBuffer commands, con
                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     const VkDeviceSize list_bytes =
         (kEmitterHeaderWords + (static_cast<VkDeviceSize>(kEmitterEntryWords) * kListCapacity)) * sizeof(uint32_t);
+    if (core::at(own.renamed, static_cast<std::size_t>(into))) {
+        // (round KEEPLIT: rename_list's buffers are the processor's and only as long as their list)
+        retire_buffer(state, &list);
+        retire_buffer(state, &slots);
+        core::at(own.renamed, static_cast<std::size_t>(into)) = false;
+    }
     if (!ensure_buffer(state, &list, list_bytes, storage, BufferPlace::kDevice) ||
         !ensure_buffer(state, &slots, std::max<VkDeviceSize>(total, 1) * sizeof(uint32_t), storage,
                        BufferPlace::kDevice) ||
@@ -3229,6 +3275,9 @@ bool record_scan(Backend& state, RestirState& own, VkCommandBuffer commands, con
             VK_ACCESS_HOST_READ_BIT);
     own.scan_key = key;
     own.scan_structure = structure;
+    own.scan_names = names_of(rt::frame_record());
+    own.scan_triangles = std::move(triangles);
+    own.scan_firsts = std::move(firsts);
     own.scan_serial = state.frames.serial();
     own.scan_buffer = into;
     return true;
@@ -3366,14 +3415,26 @@ void adopt_scan(Backend& state, RestirState& own)
     own.candidates = core::at(all, 1);
     own.triangle_powers.resize(listed);
     own.triangle_pieces.resize(listed);
+    own.triangle_names.resize(listed);
+    own.triangle_primitives.resize(listed);
     for (std::size_t i = 0; i < listed; ++i) {
         core::at(own.triangle_powers, i) =
             std::bit_cast<float>(core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 2));
-        core::at(own.triangle_pieces, i) = core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 3);
+        // (round KEEPLIT: the instance by its name, not its place - the piece the same whatever comes and goes before it)
+        const uint32_t place = core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords));
+        const Named name = place < own.scan_names.size() ? core::at(own.scan_names, place) : Named{};
+        core::at(own.triangle_names, i) = name;
+        core::at(own.triangle_primitives, i) = core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 1);
+        core::at(own.triangle_pieces, i) = static_cast<uint32_t>(
+            NamedHash{}(name) ^ (core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 3) * 0x9E3779B1ULL));
     }
     own.list_now = own.scan_buffer;
     own.list_key = own.scan_key;
     own.list_structure = own.scan_structure;
+    own.list_names = std::move(own.scan_names);
+    own.list_triangles = std::move(own.scan_triangles);
+    own.list_firsts = std::move(own.scan_firsts);
+    upload_buffer(state, &own.membership_now, own.list_firsts.data(), own.list_firsts.size() * sizeof(uint32_t), kAddressed);
     own.scan_serial = 0;
     own.table_key = 0; // (made again with the new triangles)
     ++own.lists;
@@ -3414,11 +3475,86 @@ std::vector<std::array<float, kPieceFloats>> pieces_of(std::span<const rt::light
     return out;
 }
 
+// (round KEEPLIT) The list in use named for this frame's record: the world's instances changed (an object came, went or was
+// drawn another way), so its places name others - each of its triangles' instances found again by its name. Before, the
+// list was dropped until a scan of the new world had come back, 2 - 12 frames in which no lamp's surface lit anything:
+// every object that came or went switched the whole level's light off and on (the Foundry: dozens of times a minute).
+// A triangle whose instance is gone (or whose mesh now has other triangles) keeps its place in the list, its power 0;
+// what is new waits for the next scan. False: a buffer couldn't be made.
+bool rename_list(Backend& state, RestirState& own, const rt::FrameRecord& record, uint64_t structure)
+{
+    std::vector<uint32_t> triangles;
+    scene_instance_triangles(state, &triangles);
+    const std::vector<Named> names = names_of(record);
+    std::unordered_map<Named, uint32_t, NamedHash> before; // (where each instance was)
+    before.reserve(own.list_names.size());
+    for (std::size_t i = 0; i < own.list_names.size(); ++i) {
+        before.emplace(core::at(own.list_names, i), static_cast<uint32_t>(i));
+    }
+    // each instance's run in the list's `slots` (each reader's bounds: firsts[instance + 1] - firsts[instance]) - the runs are
+    // in the scan's order, so the slots are laid again in this record's
+    std::vector<uint32_t> firsts(triangles.size() + 1, 0);
+    std::unordered_map<Named, uint32_t, NamedHash> places;
+    places.reserve(names.size());
+    uint64_t total = 0;
+    for (std::size_t i = 0; i < triangles.size(); ++i) {
+        core::at(firsts, i) = static_cast<uint32_t>(total);
+        total += core::at(triangles, i);
+        const auto was = i < names.size() ? before.find(core::at(names, i)) : before.end();
+        if (was != before.end() && was->second < own.list_triangles.size() &&
+            core::at(own.list_triangles, was->second) == core::at(triangles, i)) {
+            places.emplace(core::at(names, i), static_cast<uint32_t>(i));
+        }
+    }
+    total = std::min<uint64_t>(total, kNoPrimitive);
+    firsts.back() = static_cast<uint32_t>(total);
+    const std::size_t listed = own.triangle_powers.size();
+    std::vector<uint32_t> entries(kEmitterHeaderWords + (listed * kEmitterEntryWords), 0U);
+    core::at(entries, 0) = static_cast<uint32_t>(listed);
+    core::at(entries, 1) = own.candidates;
+    std::vector<uint32_t> slots(static_cast<std::size_t>(std::max<uint64_t>(total, 1)), 0U);
+    std::size_t gone = 0;
+    for (std::size_t i = 0; i < listed; ++i) {
+        const auto place = places.find(core::at(own.triangle_names, i));
+        const std::size_t at = kEmitterHeaderWords + (i * kEmitterEntryWords);
+        const uint32_t primitive = core::at(own.triangle_primitives, i);
+        if (place == places.end()) {
+            gone += core::at(own.triangle_powers, i) > 0.0F ? 1U : 0U;
+            core::at(own.triangle_powers, i) = 0.0F;
+            core::at(entries, at + 1) = kNoPrimitive;
+            continue;
+        }
+        core::at(entries, at) = place->second;
+        core::at(entries, at + 1) = primitive;
+        core::at(entries, at + 2) = std::bit_cast<uint32_t>(core::at(own.triangle_powers, i));
+        const std::size_t slot = static_cast<std::size_t>(core::at(firsts, place->second)) + primitive;
+        if (slot < slots.size()) {
+            core::at(slots, slot) = static_cast<uint32_t>(i) + 1U;
+        }
+    }
+    const auto now = static_cast<std::size_t>(own.list_now);
+    if (!upload_buffer(state, &core::at(own.emitters, now), entries.data(), entries.size() * sizeof(uint32_t), kAddressed) ||
+        !upload_buffer(state, &core::at(own.slots, now), slots.data(), slots.size() * sizeof(uint32_t), kAddressed) ||
+        !upload_buffer(state, &own.membership_now, firsts.data(), firsts.size() * sizeof(uint32_t), kAddressed)) {
+        return false;
+    }
+    core::at(own.renamed, now) = true;
+    own.list_names = names;
+    own.list_triangles = std::move(triangles);
+    own.list_firsts = std::move(firsts);
+    own.list_structure = structure;
+    if (gone > 0) {
+        own.table_key = 0; // (their power gone from the table)
+        ++own.power_changes;
+    }
+    return true;
+}
+
 // The alias table over the list's triangles and the lamps (the local group, by power - rt_light_list.h) and the lamps'
 // records, uploaded when they change.
 bool update_table(Backend& state, RestirState& own, const std::vector<rt::Emitter>& lamps)
 {
-    uint64_t key = mix(kFnvBasis, own.lists);
+    uint64_t key = mix(mix(kFnvBasis, own.lists), own.power_changes);
     std::vector<float> records;
     records.reserve(std::max<std::size_t>(lamps.size(), 1) * kLampRecordFloats);
     for (const rt::Emitter& lamp : lamps) {
@@ -3436,7 +3572,12 @@ bool update_table(Backend& state, RestirState& own, const std::vector<rt::Emitte
     // (round PIECES) the triangles in the order of their pieces: a piece's entries follow one another
     std::vector<uint32_t> order(own.list_now >= 0 ? own.triangle_powers.size() : 0);
     std::iota(order.begin(), order.end(), 0U);
-    std::ranges::stable_sort(order, {}, [&own](uint32_t i) { return core::at(own.triangle_pieces, i); });
+    // ((round KEEPLIT) and in one order whatever order the scan listed them in: the same triangles are the same entries)
+    const auto rank = [&own](uint32_t i) {
+        const Named& name = core::at(own.triangle_names, i);
+        return std::tuple(core::at(own.triangle_pieces, i), name.mesh, name.turn, core::at(own.triangle_primitives, i));
+    };
+    std::ranges::sort(order, {}, rank);
     set.triangle_powers.reserve(order.size());
     for (const uint32_t i : order) {
         set.triangle_powers.push_back(core::at(own.triangle_powers, i));
@@ -3459,7 +3600,22 @@ bool update_table(Backend& state, RestirState& own, const std::vector<rt::Emitte
     own.power = list.table.total;
     own.lamp_count = static_cast<uint32_t>(lamps.size());
     own.table_key = key;
-    own.layout_key = mix(mix(mix(kFnvBasis, own.lists), set.triangle_powers.size()), lamps.size());
+    // (round KEEPLIT) what the entries are: by the triangles themselves, not by which scan listed them - a scan that finds
+    // the same lamps keeps every reservoir, record and cell that names one
+    uint64_t layout = kFnvBasis;
+    for (const uint32_t i : order) {
+        const Named& name = core::at(own.triangle_names, i);
+        layout = mix(mix(mix(layout, name.mesh), name.turn), core::at(own.triangle_primitives, i));
+    }
+    own.layout_key = mix(mix(layout, order.size()), lamps.size());
+    uint64_t powers = own.layout_key; // (... and what each sends)
+    for (const uint32_t i : order) {
+        powers = mix(powers, std::bit_cast<uint32_t>(core::at(own.triangle_powers, i)));
+    }
+    for (const float value : records) {
+        powers = mix(powers, std::bit_cast<uint32_t>(value));
+    }
+    own.power_key = powers;
     ++own.timing.tables;
     return true;
 }
@@ -3632,31 +3788,27 @@ bool keep_local_lights(Backend& state, RestirState& own, VkCommandBuffer command
     // seconds, and a gap of a scan's frames without a list took every emitting surface's light (BO's street lamps) away.
     const uint64_t scanned_at = own.scan_serial;
     if (own.scan_serial != 0 && state.frames.completed() >= own.scan_serial) {
-        if (own.scan_structure == structure) {
-            adopt_scan(state, own);
-            if (own.list_drops < kListDropsLogged) {
-                ++own.list_drops;
-                get_log("restir: submission %llu: a scan taken into use (%zu emitting triangles, recorded at submission %llu)",
-                        static_cast<unsigned long long>(state.frames.serial()), own.triangle_powers.size(),
-                        static_cast<unsigned long long>(scanned_at));
-            }
-        } else {
-            own.scan_serial = 0; // (the world changed while it ran: scanned again)
+        adopt_scan(state, own); // (round KEEPLIT: of an older world too - renamed below)
+        if (own.list_drops < kListDropsLogged) {
+            ++own.list_drops;
+            get_log("restir: submission %llu: a scan taken into use (%zu emitting triangles, recorded at submission %llu)",
+                    static_cast<unsigned long long>(state.frames.serial()), own.triangle_powers.size(),
+                    static_cast<unsigned long long>(scanned_at));
         }
     }
     if (own.list_now >= 0 && own.list_structure != structure) {
-        // (round FLICK1) every drop of the list in the log (the first few hundred): until the next scan is in, no
-        // emitting triangle lights anything
+        const bool kept = !rt::dev::on(rt::dev::Key::kDiDropList) && rename_list(state, own, record, structure);
         if (own.list_drops < kListDropsLogged) {
             ++own.list_drops;
-            get_log("restir: submission %llu: the emitters' list dropped - the world's instances changed (%zu in the record, "
-                    "%zu emitting triangles gone until the next scan)",
+            get_log("restir: submission %llu: the world's instances changed (%zu in the record): the emitters' list %s",
                     static_cast<unsigned long long>(state.frames.serial()), record.instances.size(),
-                    own.triangle_powers.size());
+                    kept ? "kept, its instances named again" : "dropped");
         }
-        own.list_now = -1; // (its places name another world's triangles: none until the new scan is in)
-        own.triangle_powers.clear();
-        own.table_key = 0;
+        if (!kept) {
+            own.list_now = -1;
+            own.triangle_powers.clear();
+            own.table_key = 0;
+        }
     }
     if (own.scan_serial == 0 && own.list_key != world_key) {
         barrier(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -3678,8 +3830,8 @@ bool keep_local_lights(Backend& state, RestirState& own, VkCommandBuffer command
         !upload_buffer(state, &core::at(own.emitters, 0), empty_list.data(), sizeof(empty_list), kAddressed)) {
         return false;
     }
-    if (own.membership.buffer == VK_NULL_HANDLE &&
-        !upload_buffer(state, &own.membership, empty_list.data(), sizeof(empty_list), kAddressed)) {
+    if (own.membership_now.buffer == VK_NULL_HANDLE &&
+        !upload_buffer(state, &own.membership_now, empty_list.data(), sizeof(empty_list), kAddressed)) {
         return false;
     }
     if (core::at(own.slots, 0).buffer == VK_NULL_HANDLE &&
@@ -3731,7 +3883,7 @@ bool keep_light_pool(Backend& state, RestirState& own, VkCommandBuffer commands,
     const VkDescriptorBufferInfo geometry_info{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes};
     const VkDescriptorBufferInfo block_info{.buffer = span->buffer, .offset = span->offset, .range = sizeof(RestirBlock)};
     const std::array<VkDescriptorBufferInfo, 6> buffers{whole(own.lights), whole(list),       whole(own.lamps),
-                                                        whole(own.membership), whole(core::at(own.slots, static_cast<std::size_t>(std::max(own.list_now, 0)))),
+                                                        whole(own.membership_now), whole(core::at(own.slots, static_cast<std::size_t>(std::max(own.list_now, 0)))),
                                                         whole(own.light_pool)};
     const std::array<uint32_t, 6> buffer_bindings{kBindingLights,     kBindingEmitters, kBindingLamps,
                                                   kBindingMembership, kBindingSlots,    kBindingLightPool};
@@ -3799,7 +3951,7 @@ bool restir_local_lights(Backend& state, VkCommandBuffer commands, const SceneLi
                                                                                                     : VK_NULL_HANDLE;
     out->emitters = list.buffer;
     out->lamps = own.lamps.buffer;
-    out->membership = own.membership.buffer;
+    out->membership = own.membership_now.buffer;
     out->slots = core::at(own.slots, static_cast<std::size_t>(std::max(own.list_now, 0))).buffer;
     out->table = own.lights.buffer;
     out->entries = own.entries;
@@ -3807,6 +3959,7 @@ bool restir_local_lights(Backend& state, VkCommandBuffer commands, const SceneLi
     out->lamp_list = own.local_lamps;
     out->key = own.table_key;
     out->layout_key = own.layout_key;
+    out->power_key = own.power_key;
     return true;
 }
 
@@ -4992,7 +5145,7 @@ void release_restir_di(Backend& state)
     if (own.timing.pool != VK_NULL_HANDLE) {
         vkDestroyQueryPool(device, own.timing.pool, nullptr);
     }
-    for (DeviceBuffer* buffer : {&core::at(own.emitters, 0), &core::at(own.emitters, 1), &own.membership, &core::at(own.slots, 0),
+    for (DeviceBuffer* buffer : {&core::at(own.emitters, 0), &core::at(own.emitters, 1), &own.membership, &own.membership_now, &core::at(own.slots, 0),
                                  &core::at(own.slots, 1),
                                  &own.read_back, &own.lights, &own.pieces, &own.lamps,
                                  &own.sums, &own.counters, &own.bounds, &own.cells, &own.grid_picks, &own.visible, &own.light_pool, &own.timing.counts, &own.splat}) {

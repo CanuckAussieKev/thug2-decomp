@@ -129,7 +129,7 @@ uint emitter_piece(uint instance, uint primitive)
         return 0u;
     }
     uvec3 c = uvec3(ivec3(floor((v.position[0] + v.position[1] + v.position[2]) / (3.0 * PIECE_SIDE))));
-    return piece_hash(c.x ^ piece_hash(c.y ^ piece_hash(c.z ^ piece_hash(instance))));
+    return piece_hash(c.x ^ piece_hash(c.y ^ piece_hash(c.z)));
 }
 void main()
 {

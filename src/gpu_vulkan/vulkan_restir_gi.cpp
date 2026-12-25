@@ -2339,6 +2339,7 @@ struct GiState {
     // the full list's alias table (made again when its lights' power changes)
     DeviceBuffer lights;
     uint64_t table_key = 0;
+    uint64_t power_key = 0;
     uint64_t lights_changed = 0; // (round STORE) the frame the lights' powers last changed
     uint32_t entries = 0;
     float local_share = 0.0F; // (round OM) the list's local group's share of its picks (the pool's pdf x it)
@@ -2712,7 +2713,13 @@ bool update_table(Backend& state, GiState& own, const SceneLighting& lighting, c
     }
     own.entries = static_cast<uint32_t>(list.table.entries.size());
     own.table_key = key;
-    own.lights_changed = own.frames; // (round STORE - kCacheAlert)
+    // (round STORE - kCacheAlert; round KEEPLIT: by what the lights are and send, not by a new list of the same ones)
+    uint64_t power = mix(mix(kFnvBasis, local.power_key), std::bit_cast<uint64_t>(own.sky_integral));
+    power = mix(mix_light(power, lighting.sun_light), has_disc ? std::bit_cast<uint32_t>(core::at(sun, 3)) : 0U);
+    if (power != own.power_key) {
+        own.power_key = power;
+        own.lights_changed = own.frames;
+    }
     constexpr std::size_t kTrianglesKind = 2;
     constexpr std::size_t kLampsKind = 3;
     own.local_share = static_cast<float>(core::at(list.kind_pick, kTrianglesKind) + core::at(list.kind_pick, kLampsKind));

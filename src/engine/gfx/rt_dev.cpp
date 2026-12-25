@@ -32,6 +32,7 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"di_permute", 1.0F, "ReSTIR DI's permutation sampling"},
     {"di_guide", 1.0F, "ReSTIR DI's visible-light guide"},
     {"di_samples", -1.0F, "independent light samples a pixel, no reuse (0: ReSTIR DI)"},
+    {"di_drop_list", 0.0F, "1: the lamps' list dropped whenever an object comes or goes (before round KEEPLIT)"},
     {"di_real_odds", 1.0F, "0: independent samples from the shared picks and points by their average odds"},
     {"di_guided", -1.0F, "the candidates drawn from the visible lights' table"},
     {"gi_temporal", 1.0F, "ReSTIR GI's temporal reuse"},
