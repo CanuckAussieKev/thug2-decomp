@@ -6,6 +6,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+
+#include "base/maths/speed_units.h"
 #include <gsl/pointers>
 #include <gsl/assert>
 
@@ -203,7 +205,11 @@ void EngineAudioModule::tick_engine()
             slowest = speed;
         }
     }
-    auto speed = static_cast<float>(slowest * kToMph);
+    // (NOT ORIGINAL, round TWIN19: with maths::mph_in_steps on, THUG.exe's 0x0045FC40 instead - divided by the doubles 12
+    // and 5280, times 60 and 60, each rounded as the x87 rounds it: base/maths/speed_units.h)
+    auto speed = maths::mph_in_steps()
+                     ? static_cast<float>((((maths::X87(slowest) / 12.0) / 5280.0) * 60.0) * 60.0)
+                     : static_cast<float>(slowest * kToMph);
     if (!(vehicle->throttle() || vehicle->get_reverse()) || vehicle->brake()) {
         speed = static_cast<float>(get_rate(kIdleEngineEffectiveSpeedFactor) * static_cast<double>(speed));
     }

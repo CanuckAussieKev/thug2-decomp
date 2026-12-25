@@ -391,7 +391,11 @@ void SkaterPhysicsModule::rotate_in_acid_drop()
         progress = 1.0F;
     }
     // Eased: 3t^2 - 2t^3.
-    auto eased = static_cast<float>((progress - kAcidDropEase) * progress * progress * kAcidDropEaseScale);
+    // (NOT ORIGINAL, round TWIN19: in a career whose game multiplied it the other way round - THUG.exe 0x0055F86C:
+    // (-2 x t) x t x (t - 1.5), the doubles -2.0 and 1.5 - kAcidDropEaseScaleFirst.)
+    auto eased = skater::career_physics::differs(skater::career_physics::EngineDifference::kAcidDropEaseScaleFirst)
+                     ? static_cast<float>(((-2.0 * progress) * progress) * (progress - 1.5))
+                     : static_cast<float>((progress - kAcidDropEase) * progress * progress * kAcidDropEaseScale);
     maths::Mat4 slerped{};
     drop_.slerp.fetch_mat(slerped, eased);
     // The change since the last frame's matrix applied to the skater's.

@@ -791,6 +791,19 @@ void SkaterPhysicsModule::ground_under_wheels(bool hit)
     sound_->set_last_ground(feelers_.floor_feeler.hit().terrain);
 }
 
+// NOT ORIGINAL (round TWIN19) - the twin's ar= note: the skater's up and facing after a turn of the air step (THUG.exe's
+// wrappers of its spin, lean and recover write the same fields)
+void SkaterPhysicsModule::note_air_turn(const char* tag)
+{
+    if (!collision_events::get_on()) {
+        return;
+    }
+    const maths::Mat4& matrix = entity()->basis_frame();
+    collision_events::note_step_field(this, "ar",
+                                      std::string(tag) + ":" + collision_events::bits_text(core::at(matrix.row, 1)) + "/" +
+                                          collision_events::bits_text(core::at(matrix.row, 2)));
+}
+
 // 0x0050CA00
 void SkaterPhysicsModule::do_air_physics()
 {
@@ -817,22 +830,27 @@ void SkaterPhysicsModule::do_air_physics()
         thaw_bmx::on_air(this);
     } else if (!spin_first) {
         lean_in_air();
+        note_air_turn("l");
     }
     check_flip_spin();
     if (bike) {
         thaw_bmx::air_rotation(this);
     } else {
         get_spin();
+        note_air_turn("s");
     }
     if (spin_first) {
         lean_in_air();
+        note_air_turn("l");
     }
     rotate_in_acid_drop();
+    note_air_turn("a");
     // (The original: flag +0x80 or both triggers. PartyMod's JZ -> JNZ at 0x0050CAC4 makes it either trigger.)
     // (NOT ORIGINAL, round PHYS3: not in a ported career whose game had no recover in the air - career_moves.h.)
     if (((state_->flag(PoseFlag::kRecoverInAir).on != 0U) || triggers_held(input)) &&
         ported_career::move_allowed(ported_career::Move::kRecoverInAir)) {
         recover_in_air();
+        note_air_turn("r");
     }
     // Not original: THAW 0x005DF98B - on the bike the tire tap (looked for, or carried on), and while it's on the
     // bike isn't kept upright (0x005DF9DB).

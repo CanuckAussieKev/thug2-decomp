@@ -774,10 +774,26 @@ enum class EngineDifference : uint8_t {
     kAcosInDouble,
     // (round TWIN19) A script's float RandomRange (THUG.exe 0x0040ACA0, its only use of the steps: 0x0040AE30) divides
     // the span x the pick by the double 32760.0; THUG2's (0x0046FBD0, 0x0046FD40) multiplies it by the float 1/32760
-    // (0x38000801): the value a float step apart now and then (the twin's 20261224-122207 at frame 862: a car's
-    // random path speed, the velocity it slows to). script::set_random_range_divides (engine/script/token_reader.h) -
-    // every RandomRange, both random streams.
+    // (0x38000801): the value a float step apart now and then (found reading the car scripts' random speeds; the twin's
+    // 20261224-122207 split at frame 862 was GetRandomValue's and the mph below). script::set_random_range_divides
+    // (engine/script/token_reader.h) - every RandomRange, both random streams.
     kRandomRangeDivides,
+    // (round TWIN19) A script's miles an hour made inches a second as THUG.exe does it: x 5280 x 12 / 3600 in doubles
+    // (0x0043AFF0 Obj_SetPathVelocity and its acceleration, 0x0043CEF0 Obj_MoveToNode's speed and acceleration,
+    // 0x00457580 a wheel's three grip velocities) and back in its engine sound (0x0045FC40: / 12 / 5280 x 60 x 60) -
+    // THUG2's x the float 63360 x the float 1/3600 (0x004269F0, 0x00434F20) and x 1/17.6 (0x0043C690); every one of
+    // their 7 / 5 sites. maths::set_mph_in_steps (base/maths/speed_units.h). The twin's 20261224-122207 at frame 862: a
+    // car's path speed a float step apart.
+    kMphInSteps,
+    // (round TWIN19) The rotation about any axis (THUG2 0x00404C60 - the skater's recover in the air, Mat4::spin_by's
+    // every caller) as THUG.exe's 0x004048C0 builds it: the axis normalized summed x, y, z, the C runtime's cosine
+    // stored as a float before 1 - cos. maths::set_axis_angle_from_stored_cosine (base/maths/mat4.h) - every use of the
+    // builder. The twin's 20261224-170303 at frame 847: recovering in vert air, the matrix a float step apart.
+    kAxisAngleFromStoredCosine,
+    // (round TWIN19) The acid drop's (and spine transfer's) turn eased as THUG.exe 0x0055F810 multiplies it:
+    // ((-2 x t) x t) x (t - 1.5) (0x0055F86C-0x0055F885) - THUG2's 0x00504A60 ((t - 1.5) x t) x t x -2; its only
+    // site. The twin's 20261224-170303 at frame 854: in vert air, the skater's matrix a float step apart.
+    kAcidDropEaseScaleFirst,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

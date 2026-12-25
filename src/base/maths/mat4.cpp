@@ -247,9 +247,55 @@ Mat4& Mat4::roll_in_own_frame(float angle)
     return get_multiply(*this, make_roll_matrix(rotation, angle), *this);
 }
 
+namespace {
+bool g_axis_angle_from_stored_cosine = false; // (not original: round TWIN19)
+
+// (NOT ORIGINAL, round TWIN19) THUG.exe's 0x004048C0 - see set_axis_angle_from_stored_cosine.
+Mat4& build_axis_angle_matrix_stored_cosine(Mat4& matrix, const Vec4& axis, float angle)
+{
+    Vec4 unit = axis;
+    unit.make_unit();
+    const float x = unit.x;
+    const float y = unit.y;
+    const float z = unit.z;
+    const auto cosine = static_cast<float>(std::cos(static_cast<double>(angle)));
+    const auto t = static_cast<float>(1.0 - maths::X87(cosine));
+    auto times_t = [t](maths::X87 value) { return static_cast<float>(maths::X87(static_cast<float>(value)) * t); };
+    const float xx_t = times_t(1.0 - (maths::X87(x) * x));
+    const float yy_t = times_t(1.0 - (maths::X87(y) * y));
+    const float zz_t = times_t(1.0 - (maths::X87(z) * z));
+    const float yz_t = times_t(maths::X87(y) * z);
+    const float zx_t = times_t(maths::X87(z) * x);
+    const float xy_t = times_t(maths::X87(x) * y);
+    const auto sine = static_cast<float>(std::sin(static_cast<double>(angle)));
+    const auto xs = static_cast<float>(maths::X87(x) * sine);
+    const auto ys = static_cast<float>(maths::X87(y) * sine);
+    const auto zs = static_cast<float>(maths::X87(z) * sine);
+    core::at(matrix.row, 0) = {.x = static_cast<float>(1.0 - maths::X87(xx_t)),
+                               .y = static_cast<float>(maths::X87(xy_t) + zs),
+                               .z = static_cast<float>(maths::X87(zx_t) - ys),
+                               .w = 0.0F};
+    core::at(matrix.row, 1) = {.x = static_cast<float>(maths::X87(xy_t) - zs),
+                               .y = static_cast<float>(1.0 - maths::X87(yy_t)),
+                               .z = static_cast<float>(maths::X87(yz_t) + xs),
+                               .w = 0.0F};
+    core::at(matrix.row, 2) = {.x = static_cast<float>(maths::X87(zx_t) + ys),
+                               .y = static_cast<float>(maths::X87(yz_t) - xs),
+                               .z = static_cast<float>(1.0 - maths::X87(zz_t)),
+                               .w = 0.0F};
+    core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
+    return matrix;
+}
+} // namespace
+
+void set_axis_angle_from_stored_cosine(bool on) { g_axis_angle_from_stored_cosine = on; }
+
 // 0x00404C60
 Mat4& build_axis_angle_matrix(Mat4& matrix, const Vec4& axis, float angle)
 {
+    if (g_axis_angle_from_stored_cosine) {
+        return build_axis_angle_matrix_stored_cosine(matrix, axis, angle);
+    }
     // As the original's x87 code, rounding where it stores: the axis made unit (x and y kept in double, z rounded
     // to float), 1 - cos from the FPU's full-precision cosine, the sine rounded to float, the products as below.
     maths::X87 x = axis.x;

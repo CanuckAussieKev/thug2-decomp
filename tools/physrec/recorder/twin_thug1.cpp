@@ -1308,6 +1308,53 @@ float* __cdecl t1_turn_matrix(float* out, int axis, float angle)
     g_wall_ahead += text;
     return made;
 }
+// (round TWIN19) The skater's matrix as its finalize component (0x00570070) squares it up (0x00404C60, thiscall
+// (Mat4*, int axis), called at 0x00570148): " sq=" its three rows before, as float bits - ours' finalize notes the same.
+constexpr uintptr_t kSquareUp = 0x00404C60;
+constexpr uintptr_t kSquareUpCall = 0x00570148;
+uintptr_t __fastcall t1_square_up(uintptr_t matrix, uintptr_t /*edx*/, int axis)
+{
+    g_wall_ahead += " sq=" + bits_text(matrix, 3) + "/" + bits_text(matrix + 16, 3) + "/" + bits_text(matrix + 32, 3);
+    return reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t, int)>(kSquareUp)(matrix, axis);
+}
+// (round TWIN19) The air step's turns (0x0056BAD0): its spin 0x0055F050 (from 0x0056BB46), lean 0x0055F6A0 (0x0056BB4D)
+// and recover 0x0055F920 (0x0056BB7C), each thiscall (the core) without arguments: " ar=" a letter and the skater's up
+// and facing rows (its object +0x0C, rows +0x70 / +0x80) after - ours' do_air_physics notes the same.
+constexpr uintptr_t kAirSpin = 0x0055F050, kAirSpinCall = 0x0056BB46;
+constexpr uintptr_t kAirLean = 0x0055F6A0, kAirLeanCall = 0x0056BB4D;
+constexpr uintptr_t kAirRecover = 0x0055F920, kAirRecoverCall = 0x0056BB7C;
+void note_air_turn(uintptr_t core, const char* tag)
+{
+    const auto object = read<uintptr_t>(core + 0x0C);
+    g_wall_ahead += std::string(" ar=") + tag + ":" + bits_text(object + 0x70, 3) + "/" + bits_text(object + 0x80, 3);
+}
+void __fastcall t1_air_spin(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirSpin)(core);
+    note_air_turn(core, "s");
+}
+void __fastcall t1_air_lean(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirLean)(core);
+    note_air_turn(core, "l");
+}
+constexpr uintptr_t kAirAcid = 0x0055F810, kAirAcidCall = 0x0056BB54;
+constexpr uintptr_t kAirStep = 0x0056BAD0, kAirStepCall = 0x0056F9C6;
+void __fastcall t1_air_acid(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirAcid)(core);
+    note_air_turn(core, "a");
+}
+void __fastcall t1_air_step(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirStep)(core);
+    note_air_turn(core, "e");
+}
+void __fastcall t1_air_recover(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirRecover)(core);
+    note_air_turn(core, "r");
+}
 int restore_wrapped_calls();
 void __fastcall t1_ground_check(uintptr_t core)
 {
@@ -1605,6 +1652,16 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = redirect_call_at(kPathStepCall, kPathStep, reinterpret_cast<const void*>(&t1_path_step), "the path step") && ok;
     ok = redirect_calls(kDeflectFromWall, reinterpret_cast<const void*>(&t1_deflect_from_wall), "the wall deflection") >
              0 &&
+         ok;
+    // (round TWIN19) the air step's spin, lean and recover (ar=)
+    ok = redirect_call_at(kAirSpinCall, kAirSpin, reinterpret_cast<const void*>(&t1_air_spin), "the air spin") && ok;
+    ok = redirect_call_at(kAirLeanCall, kAirLean, reinterpret_cast<const void*>(&t1_air_lean), "the air lean") && ok;
+    ok = redirect_call_at(kAirAcidCall, kAirAcid, reinterpret_cast<const void*>(&t1_air_acid), "the air acid turn") && ok;
+    ok = redirect_call_at(kAirStepCall, kAirStep, reinterpret_cast<const void*>(&t1_air_step), "the air step") && ok;
+    ok = redirect_call_at(kAirRecoverCall, kAirRecover, reinterpret_cast<const void*>(&t1_air_recover), "the air recover") &&
+         ok;
+    // (round TWIN19) the skater's matrix before its finalize squares it up (sq=)
+    ok = redirect_call_at(kSquareUpCall, kSquareUp, reinterpret_cast<const void*>(&t1_square_up), "the finalize square-up") &&
          ok;
     // (round TWIN19) the rotate component's turn steps (rt=)
     ok = redirect_call_at(kTurnMatrixCall, kTurnMatrix, reinterpret_cast<const void*>(&t1_turn_matrix), "the turn step") &&

@@ -21,6 +21,13 @@ enum class SquareUpSums : uint8_t {
 void set_square_up_sums(SquareUpSums order);
 [[nodiscard]] SquareUpSums square_up_sums();
 
+// NOT ORIGINAL (round TWIN19) - build_axis_angle_matrix (THUG2's 0x00404C60) as THUG.exe's 0x004048C0 builds it
+// instead: the axis made unit by its vector normalize (0x00403820: summed x, y, z - THUG2's sums z, y, x in place), the
+// cosine and sine from the C runtime's (0x005F8670, 0x005F87A0) each stored as a float, 1 - cos from the stored cosine
+// (THUG2's from FCOS's unrounded value), the products as stored floats. A ported THUG1 career sets it
+// (game/rider/career_physics.h kAxisAngleFromStoredCosine); else THUG2's.
+void set_axis_angle_from_stored_cosine(bool on);
+
 // A 4 x 4 matrix as 16 floats in a row (row * 4 + column; the rows X, Y and Z are the axes, T the translation): the
 // float count and the element indices the flat matrices of the renderer, the objects and the cutscenes are read by.
 constexpr int kMatrixFloats = 16;

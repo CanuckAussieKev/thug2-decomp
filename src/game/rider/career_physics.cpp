@@ -1,6 +1,7 @@
 // NOT ORIGINAL (round CAREERPHYSICS) - a ported career's skater physics (game/rider/career_physics.h).
 
 #include "base/maths/x87.h"
+#include "base/maths/speed_units.h"
 #include "game/rider/career_physics.h"
 
 #include <array>
@@ -179,6 +180,9 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "friction_rate_first",
     "acos_in_double",
     "random_range_divides",
+    "mph_in_steps",
+    "axis_angle_from_stored_cosine",
+    "acid_drop_ease_scale_first",
 }};
 
 struct Profile {
@@ -304,6 +308,8 @@ void use(script::Struct* profile, uint32_t career)
     maths::set_vector_sums(maths::VectorSums::kThug2);              // (round TWIN15: the profile's below)
     maths::set_acos_in_double(false);                               // (round TWIN17: the profile's below)
     script::set_random_range_divides(false);                        // (round TWIN19: the profile's below)
+    maths::set_mph_in_steps(false);                                 // (round TWIN19: the profile's below)
+    maths::set_axis_angle_from_stored_cosine(false);                // (round TWIN19: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     gfx::set_anim_wait_keeps_other_waits(false);                   // (round T4DIFFS1: it outlived the career)
     gfx::set_anim_wait_unclamped(nullptr);                         // (round T4DIFFS1: the profile's below)
@@ -397,6 +403,8 @@ void use(script::Struct* profile, uint32_t career)
     maths::set_acos_in_double(differs(EngineDifference::kAcosInDouble));
     // (round TWIN19: its scripts' RandomRange)
     script::set_random_range_divides(differs(EngineDifference::kRandomRangeDivides));
+    maths::set_mph_in_steps(differs(EngineDifference::kMphInSteps));
+    maths::set_axis_angle_from_stored_cosine(differs(EngineDifference::kAxisAngleFromStoredCosine));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)
