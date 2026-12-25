@@ -104,6 +104,23 @@ void note_step_field(SkaterPhysicsModule* component, const char* key, const std:
 // (round TWIN15) A step note of the velocity's bits: " vb=<label>:<x>,<y>,<z>" (THUG1's recorder writes the same at the
 // same points - tools/physrec/recorder/twin_thug1.cpp note_velocity).
 void note_velocity(SkaterPhysicsModule* component, const char* label);
+// (round TWINTH13) A step note of the skater's matrix and velocity after a labelled step: " mx=<label>:<row 0>/<row 1>/
+// <row 2>;<label>_v:<velocity>" (the THPS sides' recorder writes the same after the same steps - twin_thps.cpp t3_note_rows).
+void note_rows(SkaterPhysicsModule* component, const char* label);
+// note_rows as the scope ends - after a step, whichever way it returns.
+class RowsNoteAtExit {
+public:
+    RowsNoteAtExit(SkaterPhysicsModule* component, const char* label) : component_(component), label_(label) {}
+    ~RowsNoteAtExit() { note_rows(component_, label_); }
+    RowsNoteAtExit(const RowsNoteAtExit&) = delete;
+    RowsNoteAtExit& operator=(const RowsNoteAtExit&) = delete;
+    RowsNoteAtExit(RowsNoteAtExit&&) = delete;
+    RowsNoteAtExit& operator=(RowsNoteAtExit&&) = delete;
+
+private:
+    SkaterPhysicsModule* component_;
+    const char* label_;
+};
 // The bits of x, y and z, comma-joined (for note_ground_check).
 std::string bits_text(const maths::Vec4& v);
 std::string bits_text(float value);

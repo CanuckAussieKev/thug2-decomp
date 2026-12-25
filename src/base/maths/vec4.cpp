@@ -34,6 +34,10 @@ void unit_xyz(Vec4& v)
 
 void set_vector_sums(VectorSums order) { g_vector_sums = order; }
 VectorSums vector_sums() { return g_vector_sums; }
+namespace {
+bool g_align_dot_yzx = false; // (set_align_dot_yzx)
+} // namespace
+void set_align_dot_yzx(bool on) { g_align_dot_yzx = on; }
 
 // 0x00402310 - the component at `index` (0 x, 1 y, 2 z, 3 w). Not original: an index outside 0-3 ends the game with
 // a report (the original read the memory after the vector).
@@ -125,7 +129,22 @@ Vec4& Vec4::flatten_onto_plane(const Vec4& normal)
 Vec4& Vec4::align_to_plane(const Vec4& normal)
 {
     const float length = len_of();
-    flatten_onto_plane(normal);
+    if (g_align_dot_yzx) {
+        // (NOT ORIGINAL, round TWINTH13 - THPS4.exe 0x004050D0: the dot summed y, z, x and stored, the normal times it
+        // taken off, w too)
+        const auto dot = static_cast<float>(((maths::X87(normal.y) * y) + (maths::X87(normal.z) * z)) +
+                                            (maths::X87(normal.x) * x));
+        const maths::Vec4 along = {.x = static_cast<float>(maths::X87(dot) * normal.x),
+                                   .y = static_cast<float>(maths::X87(dot) * normal.y),
+                                   .z = static_cast<float>(maths::X87(dot) * normal.z),
+                                   .w = static_cast<float>(maths::X87(dot) * normal.w)};
+        x = static_cast<float>(maths::X87(x) - along.x);
+        y = static_cast<float>(maths::X87(y) - along.y);
+        z = static_cast<float>(maths::X87(z) - along.z);
+        w = static_cast<float>(maths::X87(w) - along.w);
+    } else {
+        flatten_onto_plane(normal);
+    }
     if (len_of() == 0.0F) {
         x = -normal.z;
         y = normal.x;

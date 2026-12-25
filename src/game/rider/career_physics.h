@@ -814,6 +814,38 @@ enum class EngineDifference : uint8_t {
     // THUG2 places the collision after each update (0x0041C980). objects::set_collision_two_updates_late
     // (collision_component.h) - every object's collision component.
     kCollisionTwoUpdatesLate,
+    // (round TWINTH13) The ground's friction and rolling friction slow the velocity along its direction and never bring
+    // it to rest. THPS3.exe's friction (0x0049E150 - the speed cap's heavy air friction and the stance friction) takes
+    // the velocity times (its squared length, summed x, y, z, over its length, summed z, x, y), times (friction x frame) x
+    // 60, off - no test that the change is longer than the velocity; its rolling friction (0x0049E410, from 0x0049E550
+    // with the frame x 60) takes the velocity made unit times rolling friction x that off, unless any of the change's
+    // components is larger than the velocity's, and leaves a velocity at or below 0.0001 as it is. THUG2's (0x004FE1F0,
+    // 0x004FE730) take ((the squared length x frame) x friction) x 60 by set_length, and (frame / length) x rolling x 60
+    // times the velocity, each to rest (w 1) when the change is longer. The twin's foun run at K 214: the heavy air
+    // friction's y a float step apart (411.276337 / 411.276367), every air frame after. skater::apply_friction /
+    // apply_wheel_drag (core_physics_ground.cpp).
+    kFrictionAlongDirection,
+    // (round TWINTH13) The vector align onto a plane (the velocity onto the floor in the ground step, the facing onto the
+    // hit's and the ground's planes in the ground check...) sums its dot product y, z, then x: THPS4.exe's 0x004050D0
+    // works its flatten inline ((n.y v.y + n.z v.z) + n.x v.x, stored) where THUG2's 0x004060F0 calls its flatten
+    // 0x00406080 (x, z, y). At the 24-bit precision both ran at, the aligned vector a float step apart on a sloped
+    // normal. maths::set_align_dot_yzx (base/maths/vec4.h) - every Vec4::align_to_plane.
+    kAlignDotSumsYzx,
+    // (round TWINTH13) The ground step turns the velocity into the floor's plane at any speed: THPS3.exe's 0x004A21AE
+    // and THPS4.exe's 0x004BFE87 call their align with no test before; THUG2's ground step only above 0.001
+    // (0x006461D8). Slower than that, the velocity's last bits (a zero's sign at a standstill, the twin's THPS3 K 2:
+    // 80000000,00000000,80000000) differ. SkaterPhysicsModule's ground step (core_ground.cpp).
+    kAlignVelocityAtAnySpeed,
+    // (round TWINTH13) A wall's deflection turns the velocity with its sine stored as a float and its cosine left in the
+    // register, as those games' ground turn (kGroundTurnFloatRate): THPS4.exe 0x004BD1F0-0x004BD21B (in 0x004BD120),
+    // THPS3.exe 0x0049FD83-0x0049FDBD; THUG2's 0x005039F0 turns by both unrounded (turn_about_y). The twin's THPS4 sch
+    // K 471: x 3ff12be6 (THPS4, the float sine) / 3ff12be8. SkaterPhysicsModule::deflect_from_wall.
+    kWallDeflectFloatSine,
+    // (round TWINTH13) The drawn normal's blend steps by Normal_Lerp_Speed x (frame length x 60): THPS3.exe
+    // 0x0049EBB1-0x0049EBC2, THPS4.exe 0x004BBB96-0x004BBBA4; THUG2's 0x004FEA50 by (speed x frame length) x 60 - a
+    // float step apart (0.1: 0.10000000149 / 0.10000000894). The twin's THPS3 foun: the drawn normal an ulp apart from
+    // K 41, THPS3's break_vert (which pushes off along it) K 338. SkaterPhysicsModule::update_ground_normal.
+    kNormalBlendFramesFirst,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

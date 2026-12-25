@@ -103,7 +103,10 @@ void SkaterPhysicsModule::do_ground_physics()
         thaw_bmx::note_vert_ground(this);
     }
     // Moving: the velocity turned into the ground's plane.
-    if (length_of(object->vel()) > kMoving) {
+    // (NOT ORIGINAL, round TWINTH13: at any speed in a career whose game aligned it always - career_physics.h
+    // kAlignVelocityAtAnySpeed)
+    if (length_of(object->vel()) > kMoving ||
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kAlignVelocityAtAnySpeed)) {
         collision_events::note_velocity(this, "align_in"); // (not original: round TWIN15)
         object->vel().align_to_plane(ground_.floor_normal);
         collision_events::note_velocity(this, "aligned"); // (not original: round TWIN15)
@@ -209,10 +212,12 @@ void SkaterPhysicsModule::do_ground_physics()
         get_along_facing(&entity()->vel());
     }
     collision_events::checkpoint(this, "along-facing-4FF590"); // (not original)
+    collision_events::note_velocity(this, "along");             // (not original: round TWINTH13)
     if (bit_mark(this, PoseFlag::kSkitching) == 0U) {
         test_lateral_hits();
         lean_push_off_wall();
     }
+    collision_events::note_velocity(this, "side"); // (not original: round TWINTH13)
     collision_events::checkpoint(this, "side-collisions"); // (not original)
     // (not original: THAW 0x005CCDD0 returns at once on the bike: rolling backwards faster
     // than Skater_Flip_Speed (1) the skater is turned round to ride fakie, the bike isn't - it rolls on backwards in

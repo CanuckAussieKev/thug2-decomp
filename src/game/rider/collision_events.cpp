@@ -946,6 +946,19 @@ void note_velocity(SkaterPhysicsModule* component, const char* label)
     note_step_field(component, "vb", std::string(label) + ":" + bits_text(component->entity()->vel()));
 }
 
+void note_rows(SkaterPhysicsModule* component, const char* label)
+{
+    if (component != collision_events_state().component_ || !get_on()) {
+        return;
+    }
+    const maths::Mat4& rows = component->entity()->basis_frame();
+    note_step_field(component, "mx",
+                    std::string(label) + ":" + bits_text(core::at(rows.row, 0)) + "/" + bits_text(core::at(rows.row, 1)) +
+                        "/" + bits_text(core::at(rows.row, 2)) + ";" + label + "_v:" +
+                        bits_text(component->entity()->vel()) + ";" + label + "_n:" +
+                        bits_text(component->drawn_normal()));
+}
+
 void note_step_field(SkaterPhysicsModule* component, const char* key, const std::string& text)
 {
     if (component != collision_events_state().component_ || !get_on()) {

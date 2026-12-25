@@ -187,6 +187,11 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "acid_drop_ease_scale_first",
     "new_objects_update_same_frame",
     "collision_two_updates_late",
+    "friction_along_direction",
+    "align_dot_sums_y_z_x",
+    "align_velocity_at_any_speed",
+    "wall_deflect_float_sine",
+    "normal_blend_frames_first",
 }};
 
 struct Profile {
@@ -408,6 +413,8 @@ void use(script::Struct* profile, uint32_t career)
     // (round TWIN15: its vector library's sums in its game's order)
     maths::set_vector_sums(differs(EngineDifference::kVectorSumsXyz) ? maths::VectorSums::kXyz
                                                                      : maths::VectorSums::kThug2);
+    // (round TWINTH13: its vector align's dot product in its game's order)
+    maths::set_align_dot_yzx(differs(EngineDifference::kAlignDotSumsYzx));
     // (round TWIN17: its C runtime's acos)
     maths::set_acos_in_double(differs(EngineDifference::kAcosInDouble));
     // (round TWIN19: its scripts' RandomRange)

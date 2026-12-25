@@ -16,6 +16,7 @@
 #include "game/rider/career_physics.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/rider.h"
 #include "game/park_editing/park_editor.h"
 #include "game/rider/skater_state.h"
@@ -115,6 +116,76 @@ void apply_wheel_drag_rate_first(maths::Vec4& velocity, float frame_length, floa
     velocity.w = static_cast<float>(maths::X87(velocity.w) - change.w);
 }
 
+// NOT ORIGINAL (round TWINTH13) - apply_friction as THPS3.exe 0x0049E150 works it (career_physics.h
+// kFrictionAlongDirection; its callers the speed cap's heavy air friction 0x0049E35B and the stance friction 0x0049E3BC):
+// the squared length summed x, y, z and stored; nothing at or below 0.00001; the length summed z, x, y; the change the
+// velocity times (the squared length / the length) - y and z stored, x and w left as they are, w unscaled - then times
+// (friction x frame) x 60.0, stored; the velocity less it. Never brought to rest (no test of the change's length).
+void apply_friction_along_direction(maths::Vec4& velocity, float frame_length, float friction)
+{
+    const maths::X87 x = velocity.x;
+    const maths::X87 y = velocity.y;
+    const maths::X87 z = velocity.z;
+    const auto squared = static_cast<float>(((x * x) + (y * y)) + (z * z));
+    if (!(squared > kBarelyMovingSquared)) { // (0x0058E9D8, the same 0.00001)
+        return;
+    }
+    const maths::X87 length = maths::x87fn::sqrt(((z * z) + (x * x)) + (y * y));
+    maths::X87 change_x = x;
+    float change_y = velocity.y;
+    float change_z = velocity.z;
+    if (length > 0.0) {
+        const maths::X87 scale = maths::X87(squared) / length;
+        change_x = x * scale;
+        change_y = static_cast<float>(y * scale);
+        change_z = static_cast<float>(z * scale);
+    }
+    const auto rate = static_cast<float>((maths::X87(friction) * frame_length) * kFramesPerSecond);
+    const maths::X87 rated_x = change_x * rate;
+    const maths::X87 rated_y = maths::X87(rate) * change_y;
+    const auto rated_z = static_cast<float>(maths::X87(change_z) * rate);
+    const auto rated_w = static_cast<float>(maths::X87(velocity.w) * rate);
+    velocity.x = static_cast<float>(x - rated_x);
+    velocity.y = static_cast<float>(y - rated_y);
+    velocity.z = static_cast<float>(z - rated_z);
+    velocity.w = static_cast<float>(maths::X87(velocity.w) - rated_w);
+}
+
+// NOT ORIGINAL (round TWINTH13) - apply_wheel_drag as THPS3.exe 0x0049E410 works it (kFrictionAlongDirection; called by
+// 0x0049E550 with the rolling friction and the frame x 60.0, stored): left as it is at or below 0.0001 (the length
+// summed x, y, z); else the change the velocity made unit (x, y, z each stored; w as it is) times rolling friction x
+// (frame x 60), each stored - and left as it is when any of the change's x, y, z is larger than the velocity's (by its
+// absolute value), else the velocity less it (w too). Never brought to rest.
+void apply_wheel_drag_along_direction(maths::Vec4& velocity, float frame_length, float rolling)
+{
+    maths::Vec4 change = velocity;
+    const maths::X87 length = maths::x87fn::sqrt(((maths::X87(change.x) * change.x) + (maths::X87(change.y) * change.y)) +
+                                                 (maths::X87(change.z) * change.z));
+    if (!(length > kStill)) { // (0x0058E9C0, the same 0.0001)
+        return;
+    }
+    const auto frame_scaled = static_cast<float>(maths::X87(frame_length) * kFramesPerSecond);
+    const maths::X87 inverse = 1.0 / length;
+    change.x = static_cast<float>(maths::X87(change.x) * inverse);
+    change.y = static_cast<float>(maths::X87(change.y) * inverse);
+    change.z = static_cast<float>(inverse * change.z);
+    const maths::X87 rate = maths::X87(rolling) * frame_scaled;
+    change.x = static_cast<float>(maths::X87(change.x) * rate);
+    change.y = static_cast<float>(maths::X87(change.y) * rate);
+    change.z = static_cast<float>(maths::X87(change.z) * rate);
+    change.w = static_cast<float>(maths::X87(change.w) * rate);
+    // (0x0049E4C1-0x0049E506, TEST AH, 5 / JNP: a NaN in either is not larger - the change taken off)
+    if (maths::x87fn::fabs(velocity.z) < maths::x87fn::fabs(change.z) ||
+        maths::x87fn::fabs(velocity.x) < maths::x87fn::fabs(change.x) ||
+        maths::x87fn::fabs(velocity.y) < maths::x87fn::fabs(change.y)) {
+        return;
+    }
+    velocity.x = static_cast<float>(maths::X87(velocity.x) - change.x);
+    velocity.y = static_cast<float>(maths::X87(velocity.y) - change.y);
+    velocity.z = static_cast<float>(maths::X87(velocity.z) - change.z);
+    velocity.w = static_cast<float>(maths::X87(velocity.w) - change.w);
+}
+
 } // namespace
 
 // 0x004FE1F0
@@ -128,6 +199,11 @@ void SkaterPhysicsModule::apply_friction(float friction)
     // (NOT ORIGINAL, round TWIN15: a career whose game multiplied the friction's rate first - kFrictionRateFirst)
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionRateFirst)) {
         apply_friction_rate_first(entity()->vel(), frame_.length, friction);
+        return;
+    }
+    // (NOT ORIGINAL, round TWINTH13: a career whose game slowed the velocity along its direction - kFrictionAlongDirection)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionAlongDirection)) {
+        apply_friction_along_direction(entity()->vel(), frame_.length, friction);
         return;
     }
     maths::Vec4& velocity = entity()->vel();
@@ -334,6 +410,11 @@ void SkaterPhysicsModule::apply_wheel_drag()
         apply_wheel_drag_rate_first(entity()->vel(), frame_.length, friction_.rolling);
         return;
     }
+    // (NOT ORIGINAL, round TWINTH13: kFrictionAlongDirection)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kFrictionAlongDirection)) {
+        apply_wheel_drag_along_direction(entity()->vel(), frame_.length, friction_.rolling);
+        return;
+    }
     maths::Vec4& velocity = entity()->vel();
     const maths::X87 x = velocity.x;
     const maths::X87 w = velocity.w;
@@ -395,8 +476,14 @@ void SkaterPhysicsModule::update_ground_normal()
         if (ground_.old_normal == ground_.floor_normal) {
             blend = 0.0F;
         } else {
-            const maths::X87 left =
-                blend - (maths::X87(skater::career_physics::fetch_float(kNormalBlendRate)) * frame_.length * kFramesPerSecond);
+            const maths::X87 rate = skater::career_physics::fetch_float(kNormalBlendRate);
+            // (NOT ORIGINAL, round TWINTH13: the frame length times 60 first in a career whose game did so -
+            // career_physics.h kNormalBlendFramesFirst)
+            const maths::X87 step =
+                skater::career_physics::differs(skater::career_physics::EngineDifference::kNormalBlendFramesFirst)
+                    ? rate * (maths::X87(frame_.length) * kFramesPerSecond)
+                    : rate * frame_.length * kFramesPerSecond;
+            const maths::X87 left = blend - step;
             auto remaining_blend = static_cast<float>(left);
             blend = remaining_blend;
             if (left > 0.0 || left != left) {
@@ -422,6 +509,7 @@ void SkaterPhysicsModule::update_ground_normal()
 // 0x004FEBA0
 void SkaterPhysicsModule::start_vert_air()
 {
+    const collision_events::RowsNoteAtExit note(this, "vert"); // (not original: round TWINTH13, the twin's mx= note)
     if (state_->flag(PoseFlag::kOnVert).on == 0U) {
         set_timed_flag(this, PoseFlag::kVertAir, 0);
         return;

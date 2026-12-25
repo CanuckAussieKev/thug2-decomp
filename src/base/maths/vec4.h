@@ -28,6 +28,12 @@ enum class VectorSums : uint8_t {
 };
 void set_vector_sums(VectorSums order);
 [[nodiscard]] VectorSums vector_sums();
+// NOT ORIGINAL (round TWINTH13) - align_to_plane's dot product summed y, z, then x: THPS4.exe's align (0x004050D0, the
+// skater's ground step 0x004BFE87, its ground check 0x004BC229 / 0x004BC239 and 18 other calls) works its flatten
+// inline - (n.y v.y + n.z v.z) + n.x v.x, stored, times the normal (0x00402AC0), taken off (0x00405910) - where THUG2's
+// (0x004060F0) calls its flatten (0x00406080: x, z, y). A ported THPS4 career sets it (game/rider/career_physics.h
+// kAlignDotSumsYzx); else off.
+void set_align_dot_yzx(bool on);
 
 // The engine's general-purpose vector: x, y, z plus a w component. Most operations work on all four
 // components; Length, Normalize, dot_vec and cross_vec use only x, y, z.

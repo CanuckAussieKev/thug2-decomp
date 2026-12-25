@@ -207,10 +207,104 @@ void __fastcall t4_wall_ahead(uintptr_t skater)
                             ";skatable:" + std::to_string(static_cast<unsigned>(read<uint8_t>(skater + kT4Skatable))));
     }
 }
+// (round TWINTH13) The velocity's bits (the physics record's +0x30) at the points ours' vb= notes are taken (as THUG1's,
+// twin_thug1.cpp): the speed cap 0x004BAF40 (thiscall (skater), from the update 0x004C8ED0 at 0x004C9A86) in / out; the
+// ground step 0x004BFE30's align of the velocity to the floor (the skater's +0x3780: 0x004050D0, thiscall (vector,
+// normal), RET 4, at 0x004BFE87) in / out and its flatten of gravity onto it (0x00405060, the same convention, at
+// 0x004BFF0C: " gg="); the stance friction's entry (thiscall (skater) at 0x004C0131 - THPS4.exe's 0x004BB200, which
+// PartyMod's call may have replaced: whatever the call reaches is wrapped) and the side feelers 0x004BF940's exit
+// (thiscall (skater, int), RET 4, at 0x004C0140).
+constexpr uintptr_t kT4SpeedCap = 0x004BAF40;
+constexpr uintptr_t kT4SpeedCapCall = 0x004C9A86;
+constexpr uintptr_t kT4AlignToPlane = 0x004050D0;
+constexpr uintptr_t kT4AlignVelocityCall = 0x004BFE87;
+constexpr uintptr_t kT4FlattenOntoPlane = 0x00405060;
+constexpr uintptr_t kT4FlattenGravityCall = 0x004BFF0C;
+constexpr uintptr_t kT4StanceFrictionCall = 0x004C0131;
+constexpr uintptr_t kT4SideFeelers = 0x004BF940;
+constexpr uintptr_t kT4SideFeelersCall = 0x004C0140;
+constexpr uint32_t kT4FloorNormal = 0x3780;
+uintptr_t g_t4_stance_friction = 0; // (what the call at kT4StanceFrictionCall reached when it was wrapped)
+void t4_note_velocity(uintptr_t skater, const char* label)
+{
+    const uintptr_t phys = read<uintptr_t>(skater + kT4Physics);
+    if (phys != 0) {
+        t4_note(skater, std::string(" vb=") + label + ":" + bits_text(phys + 0x30, 3));
+    }
+}
+void __fastcall t4_speed_cap(uintptr_t skater)
+{
+    t4_note_velocity(skater, "cap_in");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT4SpeedCap)(skater);
+    t4_note_velocity(skater, "cap_out");
+}
+void __fastcall t4_align_velocity(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    const uintptr_t skater = reinterpret_cast<uintptr_t>(normal) - kT4FloorNormal;
+    t4_note_velocity(skater, "align_in");
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kT4AlignToPlane)(vector, normal);
+    t4_note_velocity(skater, "aligned");
+}
+void __fastcall t4_flatten_gravity(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kT4FlattenOntoPlane)(vector, normal);
+    const auto at = reinterpret_cast<uintptr_t>(normal);
+    t4_note(at - kT4FloorNormal, " gg=g:" + bits_text(vector, 3) + ";n:" + bits_text(at, 3));
+}
+void __fastcall t4_stance_friction(uintptr_t skater)
+{
+    t4_note_velocity(skater, "gravity");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(g_t4_stance_friction)(skater);
+}
+void __fastcall t4_side_feelers(uintptr_t skater, void* /*edx*/, int flag)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT4SideFeelers)(skater, nullptr, flag);
+    t4_note_velocity(skater, "fsf");
+}
+// (round TWINTH13) and after the move: the velocity along the facing (0x004BB780, thiscall (skater), at 0x004C0731)
+// " vb=along", the lateral hits and the lean off a wall (0x004BEDC0, thiscall (skater), at 0x004C0749 - after
+// 0x004BF170) " vb=side".
+constexpr uintptr_t kT4AlongFacing = 0x004BB780;
+constexpr uintptr_t kT4AlongFacingCall = 0x004C0731;
+constexpr uintptr_t kT4LeanPush = 0x004BEDC0;
+constexpr uintptr_t kT4LeanPushCall = 0x004C0749;
+void __fastcall t4_along_facing(uintptr_t skater)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT4AlongFacing)(skater);
+    t4_note_velocity(skater, "along");
+}
+void __fastcall t4_lean_push(uintptr_t skater)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT4LeanPush)(skater);
+    t4_note_velocity(skater, "side");
+}
 bool t4_install_extras(const std::string& /*calls*/)
 {
-    bool ok = twin_side::redirect_call_at(kT4WallAheadCall, kT4WallAhead, reinterpret_cast<const void*>(&t4_wall_ahead),
-                                          "the wall-ahead check");
+    using twin_side::redirect_call_at;
+    bool ok = redirect_call_at(kT4WallAheadCall, kT4WallAhead, reinterpret_cast<const void*>(&t4_wall_ahead),
+                               "the wall-ahead check");
+    // (round TWINTH13) vb= / gg=
+    ok = redirect_call_at(kT4SpeedCapCall, kT4SpeedCap, reinterpret_cast<const void*>(&t4_speed_cap), "the speed cap") && ok;
+    ok = redirect_call_at(kT4AlignVelocityCall, kT4AlignToPlane, reinterpret_cast<const void*>(&t4_align_velocity),
+                          "the ground step's velocity align") &&
+         ok;
+    ok = redirect_call_at(kT4FlattenGravityCall, kT4FlattenOntoPlane, reinterpret_cast<const void*>(&t4_flatten_gravity),
+                          "the ground step's gravity flatten") &&
+         ok;
+    if (read<uint8_t>(kT4StanceFrictionCall) == 0xE8) {
+        g_t4_stance_friction = kT4StanceFrictionCall + 5U + static_cast<uintptr_t>(read<int32_t>(kT4StanceFrictionCall + 1));
+        ok = redirect_call_at(kT4StanceFrictionCall, g_t4_stance_friction, reinterpret_cast<const void*>(&t4_stance_friction),
+                              "the stance friction") &&
+             ok;
+    }
+    ok = redirect_call_at(kT4SideFeelersCall, kT4SideFeelers, reinterpret_cast<const void*>(&t4_side_feelers),
+                          "the side feelers") &&
+         ok;
+    ok = redirect_call_at(kT4AlongFacingCall, kT4AlongFacing, reinterpret_cast<const void*>(&t4_along_facing),
+                          "the velocity along the facing") &&
+         ok;
+    ok = redirect_call_at(kT4LeanPushCall, kT4LeanPush, reinterpret_cast<const void*>(&t4_lean_push), "the lean off a wall") &&
+         ok;
     ok = twin_side::redirect_call_at(kT4GroundCheckCall, kT4GroundCheck, reinterpret_cast<const void*>(&t4_ground_check),
                                      "the ground check") &&
          ok;
@@ -384,12 +478,140 @@ void __fastcall t3_frame_end_feeler(uintptr_t skater, void* /*edx*/, int flag)
     reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT3FrameEndFeeler)(skater, nullptr, flag);
     t3_note(skater, " fe=pos:" + before + ">" + bits_text(skater + 0x18, 3));
 }
+// (round TWINTH13) The velocity's bits at the points ours' vb= notes are taken (as THUG1's, twin_thug1.cpp): the speed
+// cap 0x0049E260 (thiscall (skater), from the update 0x004A8620 at 0x004A8ABD) in / out; the ground step 0x004A2130's
+// align of the velocity (+0x334) to the floor (+0x87E4: 0x0040FA90, thiscall (vector, normal), RET 4, at 0x004A21AE) in /
+// out and its flatten of gravity onto the floor (0x0040FA20, the same convention, at 0x004A2203: " gg=" the gravity after
+// and the normal); the friction 0x0049E590's entry (at 0x004A22EB) and the side feelers 0x004A1A00's exit (thiscall
+// (skater, int), RET 4, at 0x004A22F3). THPS3's align runs whatever the speed (ours' only above kMoving: a skater at
+// rest writes no align_in / aligned in ours).
+constexpr uint32_t kT3Velocity = 0x334;
+constexpr uint32_t kT3FloorNormal = 0x87E4;
+constexpr uintptr_t kT3SpeedCap = 0x0049E260;
+constexpr uintptr_t kT3SpeedCapCall = 0x004A8ABD;
+constexpr uintptr_t kT3AlignToPlane = 0x0040FA90;
+constexpr uintptr_t kT3AlignVelocityCall = 0x004A21AE;
+constexpr uintptr_t kT3FlattenOntoPlane = 0x0040FA20;
+constexpr uintptr_t kT3FlattenGravityCall = 0x004A2203;
+constexpr uintptr_t kT3GroundFriction = 0x0049E590;
+constexpr uintptr_t kT3GroundFrictionCall = 0x004A22EB;
+constexpr uintptr_t kT3SideFeelers = 0x004A1A00;
+constexpr uintptr_t kT3SideFeelersCall = 0x004A22F3;
+void t3_note_velocity(uintptr_t skater, const char* label)
+{
+    t3_note(skater, std::string(" vb=") + label + ":" + bits_text(skater + kT3Velocity, 3));
+}
+void __fastcall t3_speed_cap(uintptr_t skater)
+{
+    t3_note_velocity(skater, "cap_in");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT3SpeedCap)(skater);
+    t3_note_velocity(skater, "cap_out");
+}
+void __fastcall t3_align_velocity(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    const uintptr_t skater = vector - kT3Velocity;
+    t3_note_velocity(skater, "align_in");
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kT3AlignToPlane)(vector, normal);
+    t3_note_velocity(skater, "aligned");
+}
+void __fastcall t3_flatten_gravity(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kT3FlattenOntoPlane)(vector, normal);
+    const auto at = reinterpret_cast<uintptr_t>(normal);
+    t3_note(at - kT3FloorNormal, " gg=g:" + bits_text(vector, 3) + ";n:" + bits_text(at, 3));
+}
+void __fastcall t3_ground_friction(uintptr_t skater)
+{
+    t3_note_velocity(skater, "gravity");
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT3GroundFriction)(skater);
+}
+void __fastcall t3_side_feelers(uintptr_t skater, void* /*edx*/, int flag)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT3SideFeelers)(skater, nullptr, flag);
+    t3_note_velocity(skater, "fsf");
+}
+// (round TWINTH13) and after the move: the velocity along the facing (0x0049E5E0, thiscall (skater), at 0x004A2517)
+// " vb=along", the lateral hits (0x004A1520) and the lean off a wall (0x004A1160, thiscall (skater), at 0x004A2538)
+// " vb=side".
+constexpr uintptr_t kT3AlongFacing = 0x0049E5E0;
+constexpr uintptr_t kT3AlongFacingCall = 0x004A2517;
+constexpr uintptr_t kT3LeanPush = 0x004A1160;
+constexpr uintptr_t kT3LeanPushCall = 0x004A2538;
+void __fastcall t3_along_facing(uintptr_t skater)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT3AlongFacing)(skater);
+    t3_note_velocity(skater, "along");
+}
+void __fastcall t3_lean_push(uintptr_t skater)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT3LeanPush)(skater);
+    t3_note_velocity(skater, "side");
+}
+// (round TWINTH13) " mx=<label>:<row 0>/<row 1>/<row 2>;<label>_v:<velocity>" - the skater's matrix (+0x354, +0x364,
+// +0x374) and velocity after a labelled step, ours' collision_events::note_rows: the vert air start 0x0049D1B0 (thiscall
+// (skater); every call - the ground check's 0x0049EFA4, the jump's 0x0049FB25, the ground step's 0x004A2551) "vert",
+// breaking out of vert 0x0049D3F0 (thiscall (skater); 0x0049EFDA, the air step's 0x004A2950) "break", and before the
+// update's square-up of the matrix about up (0x0040F0E0, thiscall (matrix, axis), RET 4, at 0x004A8DB8) "sq".
+constexpr uintptr_t kT3StartVertAir = 0x0049D1B0;
+constexpr uintptr_t kT3BreakVert = 0x0049D3F0;
+constexpr uintptr_t kT3SquareUp = 0x0040F0E0;
+constexpr uintptr_t kT3FinalSquareUpCall = 0x004A8DB8;
+constexpr uint32_t kT3Rows = 0x354;
+void t3_note_rows(uintptr_t skater, const char* label)
+{
+    t3_note(skater, std::string(" mx=") + label + ":" + bits_text(skater + kT3Rows, 3) + "/" +
+                        bits_text(skater + kT3Rows + 0x10, 3) + "/" + bits_text(skater + kT3Rows + 0x20, 3) + ";" + label +
+                        "_v:" + bits_text(skater + kT3Velocity, 3) + ";" + label + "_n:" + bits_text(skater + 0x87D4, 3));
+}
+void __fastcall t3_start_vert_air(uintptr_t skater)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT3StartVertAir)(skater);
+    t3_note_rows(skater, "vert");
+}
+void __fastcall t3_break_vert(uintptr_t skater)
+{
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT3BreakVert)(skater);
+    t3_note_rows(skater, "break");
+}
+void __fastcall t3_final_square_up(uintptr_t matrix, void* /*edx*/, int axis)
+{
+    t3_note_rows(matrix - kT3Rows, "sq");
+    reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT3SquareUp)(matrix, nullptr, axis);
+}
 bool t3_install_extras(const std::string& /*calls*/)
 {
-    bool ok = twin_side::redirect_call_at(kT3GroundCheckCall, kT3GroundCheck, reinterpret_cast<const void*>(&t3_ground_check),
-                                          "the ground check");
-    ok = twin_side::redirect_call_at(kT3FrameEndFeelerCall, kT3FrameEndFeeler,
-                                     reinterpret_cast<const void*>(&t3_frame_end_feeler), "the frame-end ground feeler") &&
+    using twin_side::redirect_call_at;
+    bool ok = redirect_call_at(kT3GroundCheckCall, kT3GroundCheck, reinterpret_cast<const void*>(&t3_ground_check),
+                               "the ground check");
+    ok = redirect_call_at(kT3FrameEndFeelerCall, kT3FrameEndFeeler, reinterpret_cast<const void*>(&t3_frame_end_feeler),
+                          "the frame-end ground feeler") &&
+         ok;
+    // (round TWINTH13) vb= / gg= / mx=
+    ok = redirect_call_at(kT3SpeedCapCall, kT3SpeedCap, reinterpret_cast<const void*>(&t3_speed_cap), "the speed cap") && ok;
+    ok = redirect_call_at(kT3AlignVelocityCall, kT3AlignToPlane, reinterpret_cast<const void*>(&t3_align_velocity),
+                          "the ground step's velocity align") &&
+         ok;
+    ok = redirect_call_at(kT3FlattenGravityCall, kT3FlattenOntoPlane, reinterpret_cast<const void*>(&t3_flatten_gravity),
+                          "the ground step's gravity flatten") &&
+         ok;
+    ok = redirect_call_at(kT3GroundFrictionCall, kT3GroundFriction, reinterpret_cast<const void*>(&t3_ground_friction),
+                          "the ground friction") &&
+         ok;
+    ok = redirect_call_at(kT3SideFeelersCall, kT3SideFeelers, reinterpret_cast<const void*>(&t3_side_feelers),
+                          "the side feelers") &&
+         ok;
+    ok = redirect_call_at(kT3AlongFacingCall, kT3AlongFacing, reinterpret_cast<const void*>(&t3_along_facing),
+                          "the velocity along the facing") &&
+         ok;
+    ok = redirect_call_at(kT3LeanPushCall, kT3LeanPush, reinterpret_cast<const void*>(&t3_lean_push), "the lean off a wall") &&
+         ok;
+    ok = twin_side::redirect_calls(kT3StartVertAir, reinterpret_cast<const void*>(&t3_start_vert_air), "the vert air start") ==
+             3 &&
+         ok;
+    ok = twin_side::redirect_calls(kT3BreakVert, reinterpret_cast<const void*>(&t3_break_vert), "breaking out of vert") == 2 &&
+         ok;
+    ok = redirect_call_at(kT3FinalSquareUpCall, kT3SquareUp, reinterpret_cast<const void*>(&t3_final_square_up),
+                          "the update's square-up") &&
          ok;
     return ok;
 }
