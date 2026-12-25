@@ -23,6 +23,7 @@ enum class Key : uint8_t {
     kDiPermute,    // 0: no permutation sampling of the temporal reuse
     kDiGuide,      // 0: the visible lights guide neither candidates nor targets
     kDiSamples, // (round PICKS) independent light samples a pixel, no reuse (0: ReSTIR DI)
+    kDiRealOdds, // (round DICE) 0: the independent samples from the shared picks by their average odds, as round PICKS
     kDiGuided,  // the candidates each draws from the visible lights' table (negative: the pass's own)
     // ReSTIR GI (gpu_vulkan/vulkan_restir_gi.cpp)
     kGiTemporal,

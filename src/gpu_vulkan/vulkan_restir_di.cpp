@@ -1252,6 +1252,30 @@ float good(float x) { return isnan(x) || isinf(x) ? 0.0 : x; }
 // (round BUDGET) The pixel's initial candidates (round PERF6's PASS_CANDIDATES, now in the temporal pass again - neither
 // traces a ray: the picks no longer go through memory): `kept` the pick's entry + 1, point, the weights' sum and its
 // target, `rng` the pixel's random state after them, `kept_light` the pick's emission.
+// (round DICE) The share of a cell's slots an entry really has this frame. The slots are one systematic draw in the list's
+// order, so an entry's are one run: its ends by binary search. A slot's own weight (the cell's total over the entry's) is
+// the share the draw has on average - read by every pixel of the cell, a frame whose draw gave a light one slot more than
+// its share lit the whole cell that much too bright. With the real share, and one candidate always from the list by power
+// (its pdf exact, no light missing from it), a frame's draw decides how well its lights are picked, not how bright they
+// are (Veach and Guibas 1995's balance heuristic over the techniques).
+uint cell_slots_before(uint cell, uint name)
+{
+    uint low = 0u;
+    uint high = pass.grid_cells.w;
+    while (low < high) {
+        uint middle = (low + high) / 2u;
+        if (cells[cell * pass.grid_cells.w + middle].x < name) {
+            low = middle + 1u;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+float cell_real_share(uint cell, uint e)
+{
+    return float(cell_slots_before(cell, e + 2u) - cell_slots_before(cell, e + 1u)) / float(pass.grid_cells.w);
+}
 // (round PICKS) `turn`: which of the pixel's independent samples (kIndependentSamples) - each its own random sequence.
 void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out uint rng_after, out vec3 kept_light)
 {
@@ -1285,6 +1309,9 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
         cell_box(cell, low, high);
         cell_total = uintBitsToFloat(visible_words[visible_base(cell) + VISIBLE_TOTAL]);
     }
+    // (round DICE) independent samples: the last candidate from the list by power, every density the technique's real one
+    bool apart = pass.force.w > 0.0;
+    uint by_power = !apart ? 0u : (cell == NO_CELL ? candidates - guided : min(1u, candidates - guided));
     for (uint k = 0u; k < candidates; ++k) {
         float u = path_next(rng);
         vec2 uv = kept_uv(vec2(path_next(rng), path_next(rng)));
@@ -1309,7 +1336,7 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
                     guide_density = uintBitsToFloat(visible_words[guide + 4u * j + 1u]);
                     evaluate = true;
                 }
-            } else if (cell != NO_CELL) {
+            } else if (cell != NO_CELL && k < candidates - by_power) {
                 uvec2 slot = cells[cell * pass.grid_cells.w + min(uint(u * float(pass.grid_cells.w)), pass.grid_cells.w - 1u)];
                 if (slot.x != 0u) {
                     e = slot.x - 1u;
@@ -1339,7 +1366,7 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
         // (round BUDGET) a triangle's point one of its presampled ones (PASS_BOUNDS: each drawn uniformly on it, as the
         // point here was - the same pdf), its emission found there once for every pixel
         vec3 emitted = vec3(0.0);
-        if (evaluate && e < count && light_kind(light_entries[e].payload) == LIGHT_TRIANGLE) {
+        if (!apart && evaluate && e < count && light_kind(light_entries[e].payload) == LIGHT_TRIANGLE) {
             vec4 presampled = bounds[record_at(e) + 3u + min(uint(uv.x * float(PRESAMPLED)), PRESAMPLED - 1u)];
             if ((pass.counts.w & FLAG_OWN_POINTS) == 0u) {
                 uv = unpackUnorm2x16(floatBitsToUint(presampled.x));
@@ -1347,14 +1374,22 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
             emitted = presampled.yzw;
         }
         LightPoint lp;
-        bool got = evaluate && light_point_at(e, uv, emitted, s, lp);
+        // (round DICE) an independent sample's point is the pixel's own, its emission read there (no point shared)
+        bool got = evaluate && (apart ? light_point(e, uv, s, lp) : light_point_at(e, uv, emitted, s, lp));
         g_candidates += got ? 1u : 0u;
         if (got && lp.pdf > 0.0) {
             float target = lp.target * visible_factor(e);
             // (round LD5 - with a guide table: the balance heuristic's weight, candidates / the sum over both techniques
             // of count x density, in place of the one technique's 1 / density; the list's pdf over lp.pdf is the triangle's
             // area, the point's density on it the same for both)
-            float w = guided == 0u ? good(target / lp.pdf * slot_weight)
+            float drawn = 0.0;
+            if (apart) {
+                float share = cell != NO_CELL ? cell_real_share(cell, e) : 0.0;
+                drawn = float(candidates - guided - by_power) * share + float(guided) * guide_density +
+                        float(by_power) * light_entries[e].pdf;
+            }
+            float w = apart ? good(target / lp.pdf * light_entries[e].pdf * float(candidates) / max(drawn, 1.0e-30))
+                      : guided == 0u ? good(target / lp.pdf * slot_weight)
                                    : good(target / lp.pdf * light_entries[e].pdf * float(candidates) /
                                           (float(candidates - guided) * cell_density + float(guided) * guide_density));
             wsum += w;
@@ -1726,7 +1761,7 @@ void main()
     }
     // (round PICKS - kIndependentSamples) the pixel's further samples: each its own candidates, light and ray, nothing taken
     // from another pixel or frame but what the cell has learned of its lights; the pixel's light their mean
-    uint samples = uint(pass.force.w);
+    uint samples = uint(abs(pass.force.w));
     for (uint k = 1u; k < samples; ++k) {
         uvec4 kept;
         uint unused;
@@ -4388,7 +4423,9 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     const uint32_t spatial = samples > 0 ? 0U : spatial_asked;
     block.params = {candidates, std::min(spatial, kMostSpatial), history_cap(0) * candidates, seed};
     block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, static_cast<float>(guided)};
-    block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, static_cast<float>(samples)};
+    block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale,
+                   // (round DICE - rt_dev.h di_real_odds: below 0 the shared picks as before it, the proof's other side)
+                   static_cast<float>(samples) * (check || dev::on(dev::Key::kDiRealOdds) ? 1.0F : -1.0F)};
     // (round BAKEALB - ray cones: the raster's level bias and anisotropy, as vulkan_draws.cpp samples the game's textures)
     block.cone = {upscale_texture_lod_bias(),
                   static_cast<float>(std::max(1, graphics_options::device_anisotropy(
