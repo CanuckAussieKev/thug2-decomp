@@ -294,6 +294,32 @@ export interface Layout {
     // level starts; `setpiece <name>` - a scenery copy in a set, the copy whose id= is the name's checksum
     nodeSets: { name: string; startsOn: boolean }[];
     setPieces: string[];
+    // (EDCONTENT - src/editor/level_editor_surfaces.h) collision faces' terrain (`faceterrain`) and a piece's meshes'
+    // material, texture co-ordinates and vertex colours (`surface`)
+    faceTerrains: FaceRecord[];
+    surfaces: SurfaceRecord[];
+    // (EDCONTENT - src/editor/level_editor_library.h) new things from the game's definitions (`make`)
+    made: MadeRecord[];
+}
+
+// (EDCONTENT) surface <sector> <mesh> [mat=<8 hex>] [uv=du,dv,su,sv,degrees] [col=RRGGBBAA] [paint] -
+// level_editor_content_rules.h's MeshSurface.
+export interface SurfaceRecord {
+    sector: number;
+    mesh: number;
+    material: number; // (0: the level's own)
+    uv: { du: number; dv: number; su: number; sv: number; degrees: number } | null;
+    colour: number | null; // (0xRRGGBBAA)
+    paint: boolean;
+}
+// (EDCONTENT) make <name> <level> <source> pos=x,y,z yaw=<radians> f.<field>=<value>...
+export interface MadeRecord {
+    name: number;
+    level: string;
+    source: number;
+    pos: V3;
+    yaw: number;
+    fields: FieldEdit[];
 }
 
 // (UX7 - level_editor_links.h) a group of linked copies: `link sector|object <source> <member>[@q],...`. A sector is
@@ -553,6 +579,38 @@ function validWord(w: string): boolean {
     return /^[A-Za-z0-9_]{1,63}$/.test(w);
 }
 
+// (EDCONTENT) A `surface` record's words (null: malformed - an unknown key, a zero scale, mat=0, paint without col=).
+export function readSurface(words: string[]): SurfaceRecord | null {
+    const sector = parseHex8(words[1]);
+    const mesh = /^\d+$/.test(words[2] ?? "") ? Number(words[2]) : -1;
+    if (sector === null || mesh < 0 || mesh > 0xffff) return null;
+    const out: SurfaceRecord = { sector, mesh, material: 0, uv: null, colour: null, paint: false };
+    for (const word of words.slice(3)) {
+        if (word === "paint") {
+            if (out.paint) return null;
+            out.paint = true;
+            continue;
+        }
+        const equals = word.indexOf("=");
+        const key = word.slice(0, Math.max(equals, 0));
+        const value = word.slice(equals + 1);
+        if (key === "mat" && out.material === 0) {
+            const m = parseHex8(value);
+            if (!m) return null;
+            out.material = m;
+        } else if (key === "uv" && !out.uv) {
+            const n = value.split(",").map(parseNumber);
+            if (n.length !== 5 || n.some((x) => x === null) || n[2] === 0 || n[3] === 0) return null;
+            out.uv = { du: n[0]!, dv: n[1]!, su: n[2]!, sv: n[3]!, degrees: n[4]! };
+        } else if (key === "col" && out.colour === null) {
+            if (!/^[0-9A-Fa-f]{8}$/.test(value)) return null;
+            out.colour = Number.parseInt(value, 16) >>> 0;
+        } else return null;
+    }
+    if (out.paint && out.colour === null) return null;
+    return out;
+}
+
 function keyValues(words: string[], line: number): [string, string][] {
     const out: [string, string][] = [];
     for (const w of words) {
@@ -651,6 +709,9 @@ export function readLayout(text: string): Layout {
         props: [],
         nodeSets: [],
         setPieces: [],
+        faceTerrains: [],
+        surfaces: [],
+        made: [],
     };
     const lines = text.split("\n");
     let header = false;
@@ -985,6 +1046,54 @@ export function readLayout(text: string): Layout {
                 // (the game's reader refuses the whole file over a record it can't read: a bad value, a repeated key)
                 const spec = readTriggerRecord(line.trim().replace(/^trigger\s+/, "")) ?? fail("bad trigger");
                 layout.triggers.push({ line: number, name, kind: triggerKind, fields, spec });
+                break;
+            }
+            case "faceterrain": {
+                // (content_rules::read_terrain) faceterrain <checksum> <face>:<terrain>,... - terrain in decimal
+                const sector = parseHex8(words[1]) ?? fail("bad checksum");
+                if (words.length !== 3) fail("faceterrain: <checksum> <face>:<terrain>,...");
+                const faces: [number, number][] = [];
+                for (const item of words[2]!.split(",")) {
+                    const m = /^(\d+):(\d+)$/.exec(item);
+                    if (!m || Number(m[1]) > 0xffff || Number(m[2]) > 0xffff) fail(`bad face "${item}"`);
+                    const face = Number(m![1]);
+                    if (faces.some(([f]) => f === face)) fail(`face ${face} twice`);
+                    faces.push([face, Number(m![2])]);
+                }
+                faces.sort((a, b) => a[0] - b[0]);
+                layout.faceTerrains.push({ checksum: sector, faces });
+                break;
+            }
+            case "surface": {
+                layout.surfaces.push(readSurface(words) ?? fail("bad surface record"));
+                break;
+            }
+            case "make": {
+                const name = hex(1);
+                const level = words[2] ?? "";
+                const source = hex(3);
+                if (name === 0 || !validWord(level)) fail("bad make record");
+                const record: MadeRecord = { name, level, source, pos: { x: 0, y: 0, z: 0 }, yaw: 0, fields: [] };
+                let placed = false;
+                for (const word of words.slice(4)) {
+                    const equals = word.indexOf("=");
+                    const key = equals > 0 ? word.slice(0, equals) : "";
+                    const value = word.slice(equals + 1);
+                    if (key === "pos") {
+                        record.pos = parseTriple(value) ?? fail("bad pos=");
+                        placed = true;
+                    } else if (key === "yaw") {
+                        record.yaw = parseNumber(value) ?? fail("bad yaw=");
+                    } else if (key.startsWith("f.") && key.length > 2) {
+                        const field = parseName(key.slice(2)) ?? fail(`bad field name ${key}`);
+                        const keyText = /^0[xX]/.test(key.slice(2)) ? null : key.slice(2);
+                        const v = decodeValue(value) ?? fail(`bad value for ${key}`);
+                        record.fields = record.fields.filter((f) => f.key !== field);
+                        record.fields.push({ key: field, keyText, removed: false, value: v });
+                    } else fail(`bad make word "${word}"`);
+                }
+                if (!placed) fail("make: no pos=");
+                layout.made.push(record);
                 break;
             }
             case "faces": {

@@ -67,6 +67,7 @@ Align: select 2 or more items
 All changes from the original level	
 All commands and their keys	
 All levels	
+All meshes	
 Allow grinding where ground is level with the rail (this game only)	
 Already hidden	
 Already on the ground	
@@ -79,6 +80,7 @@ Appears
 Applies on reload	
 Applies to all %d	
 Applies: %s	
+Apply	
 Apply the copied fields to the selected nodes	
 Apply the copied position, heading and scale	
 Apply to the whole rail	
@@ -87,6 +89,7 @@ Around camera
 Arrange	
 Array	
 Array...	
+As the level has it	
 At the Selection	
 Author	
 Auto Rails...	
@@ -195,6 +198,7 @@ Couldn't change the wall's collision
 Couldn't copy	
 Couldn't copy the object	
 Couldn't copy the piece	
+Couldn't make it here	
 Couldn't make its path	
 Couldn't make the node	
 Couldn't open the script	
@@ -420,6 +424,7 @@ Layout
 Layout put back (unsaved)	
 Ledge started (Enter: finish)	
 Left View	
+Level	
 Level Card	
 Level Card...	
 Level Properties	
@@ -439,6 +444,7 @@ List
 List of undo steps; click one to jump to it	
 Lit	
 Load	
+Load the game library	
 Load this snapshot	
 Loading Picture	
 Local	
@@ -460,11 +466,15 @@ Make Group
 Make Radial	
 Make group	
 Make linked copies independent	
+Material	
 Material: %s	
 Maximise on Play	
 Measure between two points	
+Mesh	
+Meshes	
 Mirror X	
 Mirror Z	
+Mixed	
 Modal Transform	
 Models already loaded by this level	
 Modified	
@@ -540,6 +550,9 @@ No snapshots
 No such block	
 No such goal	
 No such level	
+No such material in this level	
+No such mesh	
+No such thing	
 No surface under cursor	
 No surface under the cursor	
 No trails file for this level	
@@ -628,6 +641,7 @@ Outliner
 Overlays	
 Override the scripted path speed	
 Owner	
+Paint	
 Panels	
 Parent cleared	
 Part of the level's own rail - copy it first	
@@ -771,6 +785,7 @@ Save the level first
 Saved in thug2-decomp.ini [editor]	
 Saved with the layout	
 Say	
+Scale	
 Scale Down	
 Scale Tool	
 Scale Up	
@@ -892,6 +907,8 @@ Stop Simulation
 Stopped	
 Store	
 Store the camera as bookmark n	
+Surface	
+Surface already as the level has it	
 Switch between perspective and orthographic	
 Switch the gizmo between world and local axes	
 THPS2, THPS3, THPS4, THUG, THAW, Project 8 or Proving Ground	
@@ -902,6 +919,8 @@ Takes everything the export installed out of the retail install again
 Teleport	
 Teleport exit	
 Teleport the skater to a node	
+Terrain	
+Texture	
 That level is open	
 That needs a trigger	
 That needs an object	
@@ -922,6 +941,7 @@ This level (ported from %s) is shared with THUGPRO. Changing spawns, crowns or f
 This object type can't be copied	
 This point keeps its place	
 Tilt objects to the surface when surface snapping	
+Tint	
 To	
 To the name typed above	
 Toggle Perspective / Ortho	
@@ -944,6 +964,7 @@ Tricktris
 Trigger Volumes	
 Trigger script: %s	
 Triggers	
+Turn	
 Turn Left	
 Turn Right	
 Turn collision back on  (Del)	

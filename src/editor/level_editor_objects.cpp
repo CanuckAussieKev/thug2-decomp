@@ -613,6 +613,18 @@ objects::GameEntity* make_copy(uint32_t source, V3 pos, uint32_t name)
     return object;
 }
 
+objects::GameEntity* make_from_node(script::Struct* node, uint32_t name)
+{
+    gsl::owner<script::Struct*> owned = node;
+    if (objects::find_object(name) || !add_copy_node(owned)) {
+        owned->get_clear();
+        script::delete_struct(owned);
+        return nullptr;
+    }
+    commands::create_from_node(owned);
+    return core::down_cast<objects::GameEntity>(objects::find_object(name));
+}
+
 bool remove_copy(uint32_t name)
 {
     auto it = std::ranges::find_if(level_editor_objects_state().copies_,

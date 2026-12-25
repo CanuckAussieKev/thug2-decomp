@@ -777,8 +777,10 @@ struct CompanionWalk {
 void visit_companion(void* context, uint32_t checksum, const shared_collision::Companion& companion)
 {
     auto* w = static_cast<CompanionWalk*>(context);
-    const render::TriMeshSource& tri = companion.get_geometry();
-    if (distance_to_box(w->camera, to_v3(tri.bounds().min), to_v3(tri.bounds().max)) <= kRadius &&
+    V3 min{};
+    V3 max{};
+    companion.bounds(&min, &max);
+    if (distance_to_box(w->camera, min, max) <= kRadius &&
         !hidden_sector(checksum)) {
         w->near.emplace_back(checksum, &companion);
     }
@@ -787,22 +789,14 @@ void visit_companion(void* context, uint32_t checksum, const shared_collision::C
 // A companion's faces drawn (until the cap) and noted.
 void add_companion_faces(CollisionView& view, uint32_t checksum, const shared_collision::Companion& companion)
 {
-    const render::TriMeshSource& tri = companion.get_geometry();
     bool any = false;
-    for (int face_index = 0; std::cmp_less(face_index, tri.tri_count()) && tri.faces() &&
+    for (int face_index = 0; face_index < companion.face_count() &&
                              static_cast<int>(view.polygons.size()) < kMaxTriangles;
          ++face_index) {
         std::array<V3, 3> corners{};
-        bool ok = true;
-        for (int k = 0; k < 3 && ok; ++k) {
-            const uint32_t index = tri.face_vertex(face_index, k);
-            ok = index < tri.num_vertices();
-            if (ok) {
-                core::at(corners, k) = companion.get_vertex(static_cast<int>(index));
-            }
-        }
+        const bool ok = companion.face_corners(face_index, &corners);
         FaceFacts facts;
-        facts.flags = tri.face_flags(face_index);
+        facts.flags = companion.face_flags(face_index);
         facts.companion = true;
         const bool drawn = ok && add_face(view, corners, facts);
         if (drawn) {

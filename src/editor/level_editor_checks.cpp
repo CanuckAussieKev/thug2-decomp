@@ -689,14 +689,6 @@ void check_collision(std::vector<Issue>* out)
             issue.has_pos_ = true;
             issue.pos = (min + max) * kHalf;
         }
-        if (shared_collision::cut_short(sector_state.checksum)) {
-            Issue cut = issue;
-            cut.rule = Rule::kCollisionLeft;
-            cut.severity = Severity::kWarning;
-            cut.text = get_name(sector_state.checksum) + ": collision too big to move whole - " +
-                       std::to_string(shared_collision::kMostFaces) + " faces moved, the rest left behind";
-            append_one(out, cut, "cut");
-        }
         if (sector_state.hidden) {
             if (companion && companion->live_now()) {
                 issue.rule = Rule::kHiddenCollision;

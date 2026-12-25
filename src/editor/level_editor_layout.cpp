@@ -3,6 +3,7 @@
 // a layout is written and read back) is level_editor_layout_text.cpp.
 
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_library.h"
 #include "editor/level_editor_make_rules.h"
 #include "engine/ext/extension.h"
 #include "editor/level_editor_rules.h"
@@ -1327,6 +1328,7 @@ void on_node_array_added(uint32_t array)
     if (level == levels.end() || (level->second.node_array_ == 0U) || level->second.node_array_ != array) {
         return;
     }
+    library::load_assets_of_array(array); // (round EDCONTENT: its new things' animations and textures - level_editor_library.h)
     FileLoad file;
     std::string message;
     if (!read_for(path_for(level->second.scene), level->second.scene, &file, &message, "No saved layout")) {

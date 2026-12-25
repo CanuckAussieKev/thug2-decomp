@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's entities (ours). See level_editor_entities.h.
 
 #include "editor/level_editor_entities.h"
+#include "editor/level_editor_library.h"
 #include "editor/level_editor_counted.h"
 
 #include <algorithm>
@@ -544,7 +545,7 @@ bool network_refused() { return layout::network_active() && layout::copy_play_re
 bool deleted_copy(const nodes::Elem& node)
 {
     static const uint32_t kCopies = checksums::hash_from_text("level_editor_copy_nodes");
-    return nodes::get_array_name(node) == kCopies && !object_edit::is_copy(node.name);
+    return nodes::get_array_name(node) == kCopies && !object_edit::is_copy(node.name) && !library::is_made(node.name);
 }
 
 // NOT ORIGINAL grouping - level_editor_entities.cpp's state (were globals). Made on first use, never destroyed
