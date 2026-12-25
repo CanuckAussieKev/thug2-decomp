@@ -535,6 +535,11 @@ std::string model_of(script::Struct* node)
 
 bool in_level() { return level_nodes::node_manager_instance() != nullptr && !nodes::get_all().empty(); }
 
+// (round EDSCRIPT3) Emitter sounds and path speeds, edited or baked, off in a network session where the edited copy
+// doesn't play (layout::copy_play_refused: online, or not the LAN session's own copy) - a LAN session's copy keeps them,
+// as it keeps its layout. Offline they stay on in every mode: a baked level's fields are its own.
+bool network_refused() { return layout::network_active() && layout::copy_play_refused() != nullptr; }
+
 // A node of the editor's copies' array whose copy was deleted (its node stays until the level goes): not a ghost.
 bool deleted_copy(const nodes::Elem& node)
 {
@@ -768,7 +773,7 @@ void update_sounds()
 {
     const sound::AudioMixer* audio_mixer = audio_mixer_handle();
     std::vector<EmitterSound> emitters = effective_emitters();
-    const bool off = (audio_mixer == nullptr) || sound::no_sound() || !in_level() || layout::network_active();
+    const bool off = (audio_mixer == nullptr) || sound::no_sound() || !in_level() || network_refused();
     // (those no longer wanted, or of another sound now: stopped)
     for (auto it = entity_playback().playing_.begin(); it != entity_playback().playing_.end();) {
         auto found = std::ranges::find_if(emitters, [&](const EmitterSound& x) { return x.name == it->name; });
@@ -903,7 +908,7 @@ void apply_speed(objects::GameEntity* object, float mph)
 
 void update_speeds()
 {
-    if (!in_level() || layout::network_active()) {
+    if (!in_level() || network_refused()) {
         return;
     }
     for (const Pace& effective_speed : effective_speeds()) {
@@ -928,7 +933,7 @@ void update_speeds()
 void scan_baked()
 {
     level_editor_entities_state().baked_ = State{};
-    if (layout::network_active()) {
+    if (network_refused()) {
         return;
     }
     for (const nodes::Elem& elem : nodes::get_all()) {

@@ -74,7 +74,7 @@ void tick_level_systems()
 {
     budget::get_observe(); // (UX5: the budget's baseline - the level up, before its edited copy's layout goes in)
     layout::tick();
-    triggers::get_guard();       // (no editor trigger volumes in a network session)
+    triggers::get_guard();       // (no editor trigger volumes where the copy doesn't play)
     triggers::perform(editor_session().active_); // (exit triggers: the skater leaving one, in play)
     // (emitters' sounds, path speeds, objects made again, the path preview - level_editor_entities.h)
     {

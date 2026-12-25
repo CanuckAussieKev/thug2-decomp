@@ -419,7 +419,7 @@ void fabricate(const std::vector<Placed>& made, const char* what)
 
 void get_guard()
 {
-    sync_proxims(); // (proximity nodes as their edits say - put back in a network session)
+    sync_proxims(); // (proximity nodes as their edits say - put back where the copy doesn't play)
     // A breakable broken in play (its piece killed by its own script): its box goes, so it isn't shattered again.
     for (size_t i = 0; i < trigger_edit().boxes_.size();) {
         int at = -1;
@@ -439,12 +439,12 @@ void get_guard()
             ++i;
         }
     }
-    std::string why;
-    if (trigger_edit().boxes_.empty() || !layout::get_refused(&why)) {
+    const char* why = layout::copy_play_refused();
+    if (trigger_edit().boxes_.empty() || why == nullptr) {
         return;
     }
     get_log("level editor: the editor's %u trigger volumes taken out (%s)", static_cast<unsigned>(trigger_edit().boxes_.size()),
-            why.c_str());
+            why);
     drop_boxes();
 }
 
@@ -961,7 +961,7 @@ void fire_on_leaving(objects::Entity* skater, uint32_t node)
 void perform(bool editing)
 {
     const bool any = std::ranges::any_of(editor_trigger_set().added_, [](const Added& a) { return a.alive && a.spec.exit; });
-    if (editing || !any || trigger_edit().boxes_.empty() || layout::get_refused()) { // (a network session or a career-type mode)
+    if (editing || !any || trigger_edit().boxes_.empty() || layout::copy_play_refused() != nullptr) { // (where the copy doesn't play)
         stored_seen().clear(); // (seen afresh once play goes on: a box moved while editing doesn't fire)
         return;
     }

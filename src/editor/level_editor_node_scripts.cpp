@@ -81,9 +81,10 @@ void apply()
     if (!level_nodes::node_manager_instance()) {
         return;
     }
-    // What each node is to have (nothing in a network session: the edited level's changes are offline only).
+    // What each node is to have (nothing where the edited copy doesn't play: layout::copy_play_refused - online, a LAN
+    // session's other copies, a career-type mode).
     std::map<uint32_t, Parts> want;
-    if (!layout::get_refused()) {
+    if (layout::copy_play_refused() == nullptr) {
         for (std::size_t part = 0; part < kParts; ++part) {
             for (const auto& entry : core::at(s.wanted, part)) {
                 core::at(want[entry.first], part) = entry.second;

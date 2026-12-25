@@ -919,7 +919,7 @@ bool read_in(std::string* message)
     // (round EDMAKE4: the copy's own rule, as the load that asked for it - copy_refused: offline as before, in a LAN
     // session the session's own copy too. get_refused, the editor's, turned every LAN session's copy away here, after
     // the load had agreed to it: host and players played the level as shipped)
-    if (const char* why = copy_refused(current_load())) {
+    if (const char* why = copy_play_refused()) {
         *message = std::string("Layout not applied: ") + why;
         get_log("level editor: %s", message->c_str());
         return false;
@@ -1264,7 +1264,7 @@ void tick()
     // can't change then; it's put back once the editor is left.)
     if (layout_save().edited_copy_ && up && !live_now()) {
         // (round EDMAKE3: a LAN session's own copy plays in the session's network modes - copy_refused)
-        if (const char* mode = copy_refused(current_load())) {
+        if (const char* mode = copy_play_refused()) {
             reset_to_level(FileLoad{});
             layout_save().edited_copy_ = false;
             layout_save().request_ = 0;
@@ -1385,6 +1385,8 @@ const char* copy_refused(uint32_t load)
                                      .mode_refused = mode_refusal(mode),
                                      .net_mode = mode.net});
 }
+
+const char* copy_play_refused() { return copy_refused(current_load()); }
 
 bool session_copy(uint32_t load, ext::SessionCopy* out)
 {

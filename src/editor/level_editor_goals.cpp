@@ -1386,8 +1386,7 @@ void take_out_of_play()
 void put_in_play()
 {
     take_out_of_play();
-    std::string why;
-    if (live_now() || !layout::editing_copy() || layout::get_refused(&why) || !modules::Skate::sole() ||
+    if (live_now() || !layout::editing_copy() || layout::copy_play_refused() != nullptr || !modules::Skate::sole() ||
         level_editor_goals_state().goals_.empty()) {
         return;
     }

@@ -677,7 +677,7 @@ void tick()
         s.key = key;
         s.goals_wanted.clear();
     }
-    if (!script_rules::may_use_file(key, layout::get_refused(), layout::editing_copy())) {
+    if (!script_rules::may_use_file(key, layout::copy_play_refused() != nullptr, layout::editing_copy())) {
         return;
     }
     if (s.child != 0) {

@@ -447,13 +447,13 @@ void put_proxim_back(objects::ProximNode* proxim_node, const ProximOriginal& pro
 namespace internal {
 
 // Every frame (Guard): each edited node's ProximNode as its edit says - its script (defined here), its shape - and those
-// no longer edited (or in a network session) put back.
+// no longer edited (or where the copy doesn't play: layout::copy_play_refused) put back.
 void sync_proxims()
 {
     if (!have_proxim_manager() || (stored_proxims().empty() && proxim_originals().empty())) {
         return;
     }
-    const bool refused = layout::get_refused();
+    const bool refused = layout::copy_play_refused() != nullptr;
     std::vector<ProximScript> scripts;
     std::vector<std::pair<const ProximEdit*, objects::ProximNode*>> live;
     for (const ProximEdit& stored_proxim : stored_proxims()) {
@@ -565,13 +565,13 @@ void sync_added()
     }
 }
 
-// The boxes: one for each alive trigger, where its node is (none in a network session or a career-type mode -
+// The boxes: one for each alive trigger, where its node is (none where the copy doesn't play - copy_play_refused,
 // Guard).
 void sync_boxes()
 {
-    // The boxes: one for each alive trigger, where its node is (none in a network session or a career-type mode -
+    // The boxes: one for each alive trigger, where its node is (none where the copy doesn't play - copy_play_refused,
     // Guard).
-    const bool network = layout::get_refused();
+    const bool refused = layout::copy_play_refused() != nullptr;
     for (size_t i = 0; i < trigger_edit().boxes_.size();) {
         int at = -1;
         for (size_t k = 0; k < editor_trigger_set().added_.size(); ++k) {
@@ -583,7 +583,7 @@ void sync_boxes()
                 at = static_cast<int>(k);
             }
         }
-        if (at < 0 || network || !core::at(editor_trigger_set().added_, at).spec.on.empty()) {
+        if (at < 0 || refused || !core::at(editor_trigger_set().added_, at).spec.on.empty()) {
             free_box(core::at(trigger_edit().boxes_, i).coll);
             trigger_edit().boxes_.erase(trigger_edit().boxes_.begin() + static_cast<std::ptrdiff_t>(i));
         } else {
@@ -591,7 +591,7 @@ void sync_boxes()
         }
     }
     for (const Added& added : editor_trigger_set().added_) {
-        if (!added.alive || added.broken || network || added.spec.kind == Kind::kExit || !added.spec.on.empty()) {
+        if (!added.alive || added.broken || refused || added.spec.kind == Kind::kExit || !added.spec.on.empty()) {
             continue; // (an Exit is a destination, a gap end on a node is that node's: no box)
         }
         uint32_t name = hash_of_name(added.spec.name);

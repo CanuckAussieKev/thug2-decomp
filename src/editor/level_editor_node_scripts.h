@@ -15,7 +15,7 @@
 // The node's script before is kept: put back when nothing is wanted on the node any more. A node whose TriggerScript
 // was changed under ours (a field edit - level_editor_fields.h - writes the node's own) gets the new one as its own
 // script, called first, and ours on top again. A node whose structure was made again (the overlay registered again) is
-// taken afresh. In a network session (layout's Refused) nothing is put on.
+// taken afresh. Where the edited copy doesn't play (layout::copy_play_refused) nothing is put on.
 namespace frontend::level_editor::node_scripts {
 
 // What `part` puts on each node (by name; empty: none). Applied at the next apply().
