@@ -108,6 +108,8 @@ struct Options {
 struct State {
     Options options;
     bool started = false;
+    uint32_t stats_epoch = 0;                    // (round TWINTH5) the epoch the original's stats were put in, and they
+    std::array<uint32_t, kStatSlots> stats_put{}; // (copy_stats)
     Shared* shared = nullptr;
     HANDLE other_process = nullptr;
     uint32_t other_pid = 0;
@@ -579,6 +581,42 @@ void copy_flags()
     get_log("twin: epoch %d - %s's profile flags copied into the career's (%d of %zu names set)", s.epoch_index,
             s.options.original.c_str(), set,
             s.flag_names.size());
+}
+
+// (round TWINTH5) The original's skater's stats (twin_channel.h Side::stats - published by the skater that updates in
+// the epoch) put on ours' at each sim frame where they are new, as the physics replayer puts a recording's (physrec.cpp
+// put_stats): its save's skater, whatever stats it has there, where ours' skater layer would start the career's own
+// (THPS4's hawk: ollie 3 against 5). The twin's skater only: not saved (the skater layer never is).
+void copy_stats()
+{
+    State& s = state();
+    const uint32_t count = load_word(other().stats_count);
+    if (load_word(other().stats_seq) + 1U != s.epoch || count == 0U) {
+        return; // (THUG1 publishes none: ours keeps its career's)
+    }
+    std::array<uint32_t, kStatSlots> bits{};
+    for (size_t i = 0; i < kStatSlots; ++i) {
+        bits.at(i) = load_word(other().stats.at(i));
+    }
+    if (load_word(other().stats_count) != count || (s.stats_epoch == s.epoch && s.stats_put == bits)) {
+        return; // (changing while read, or put already)
+    }
+    objects::Entity* object = objects::find_object(0);
+    if (object == nullptr) {
+        return;
+    }
+    auto* rider = core::down_cast<objects::Rider>(object);
+    std::string text;
+    for (uint32_t i = 0; i < count && i < kStatSlots; ++i) {
+        float value = 0.0F;
+        std::memcpy(&value, &bits.at(i), sizeof(value));
+        rider->set_stat_override(static_cast<int>(i), value);
+        text += (i == 0 ? "" : ",") + text::format("%g", static_cast<double>(value));
+    }
+    s.stats_epoch = s.epoch;
+    s.stats_put = bits;
+    get_log("twin: epoch %d frame %d - %s's skater's %u stats put on ours (%s)", s.epoch_index, s.frame,
+            s.options.original.c_str(), count, text.c_str());
 }
 
 // (round TWIN6) The skater's score as THUG1's recorder writes it: `T <epoch> <frame> <total> <pot> <last landed>` - the
@@ -1202,6 +1240,7 @@ void polled(input::PortPoll& poll)
             align_clock();
             copy_flags();
         }
+        copy_stats();
         if (!s.replay.empty()) {
             const auto found = s.replay.find((static_cast<uint64_t>(s.epoch_index) << 32U) | k);
             if (found != s.replay.end()) {

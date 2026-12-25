@@ -678,6 +678,10 @@ void __fastcall set_script3(void* script, void* edx, uint32_t name, void* params
 
 // --- the frames ---
 uint32_t g_skater_updates = 0;
+// (round TWINTH5) the level as the skater's last update found it: a pass is a sim frame of the level it updated in -
+// THPS3's front-end skater updates in the pass whose start asks for the level (the level read is the one asked for),
+// which made that pass the epoch's frame 0 (the shop's skater's position and stats, one frame before THPS3's own)
+uint32_t g_level_at_update = 0;
 uint32_t g_updates_at_poll = 0;
 int g_gap = 1 << 20;
 uint32_t g_epoch_level = 0;
@@ -1052,7 +1056,7 @@ bool pad_decided(uint8_t* data)
             }
         }
     }
-    const bool in_sim = updated && !front_end_level(level);
+    const bool in_sim = updated && !front_end_level(level) && g_level_at_update == level;
     if (!in_sim) {
         ++g_gap;
         store(me().in_sim, 0);
@@ -1354,10 +1358,43 @@ void neutralize(uint8_t* data)
     }
 }
 
+// (round TWINTH5) The skater's stats published (twin_channel.h Side::stats) by the skater that updates in the epoch -
+// not at the barrier: THPS3 meets it with the front end's skater still updating (the level is the one asked for), the
+// level's own skater made after it (its stats read there were all 0). Again whenever another skater updates in the
+// epoch or its stats change; the host puts what it finds on its skater at each sim frame (twin.cpp copy_stats).
+void publish_stats(uintptr_t skater)
+{
+    if (!on() || g_profile.stats == nullptr || g_epoch == 0) {
+        return;
+    }
+    std::array<float, 16> stats{};
+    const int count = g_profile.stats(skater, &stats);
+    if (count <= 0) {
+        return;
+    }
+    bool same = load(me().stats_seq) == g_epoch - 1U && load(me().stats_count) == static_cast<uint32_t>(count);
+    std::array<uint32_t, tw::kStatSlots> bits{};
+    for (size_t i = 0; i < tw::kStatSlots && i < stats.size(); ++i) {
+        std::memcpy(&bits[i], &stats[i], 4);
+        same = same && load(me().stats[i]) == bits[i];
+    }
+    if (same) {
+        return;
+    }
+    store(me().stats_count, 0); // (the host takes none while they change)
+    for (size_t i = 0; i < tw::kStatSlots; ++i) {
+        store(me().stats[i], bits[i]);
+    }
+    store(me().stats_seq, g_epoch - 1U);
+    store(me().stats_count, static_cast<uint32_t>(count));
+}
+
 void skater_updating(uintptr_t skater)
 {
     g_skater = skater;
     ++g_skater_updates;
+    g_level_at_update = current_level();
+    publish_stats(skater);
 }
 
 void pass_end()

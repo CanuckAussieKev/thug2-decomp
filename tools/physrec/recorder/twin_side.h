@@ -62,6 +62,8 @@ struct Profile {
     bool (*vblanks)(uint64_t* out) = nullptr; // the ms clock's vblank count (published at the barrier: ours aligns to it)
     int (*clock_ms)() = nullptr;     // the ms clock the button times read (the F line's ms=)
     bool (*global_flags)(std::array<uint32_t, 16>* out) = nullptr; // the profile's global flags (copied into ours)
+    // (round TWINTH5) the skater's stats (put on ours' skater at frame 0): how many written (0: none published)
+    int (*stats)(uintptr_t skater, std::array<float, 16>* out) = nullptr;
     bool (*score)(uintptr_t skater, std::array<int32_t, 3>* out) = nullptr; // total, pot, last landed (T lines)
     std::string (*physics_line)(uintptr_t skater) = nullptr; // the K line's fields (after "K <epoch> <frame>")
     bool (*install_extras)(const std::string& calls) = nullptr; // the game's own hooks (diagnostics), after the shared ones

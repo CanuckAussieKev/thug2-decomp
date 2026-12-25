@@ -49,6 +49,17 @@ constexpr uintptr_t kT4VblankCount = 0x00B1F368;
 // rows right +0x40, up +0x50, at +0x60 - thps4.fields), its physics state +0x3520.
 constexpr uint32_t kT4Physics = 0x634;
 constexpr uint32_t kT4State = 0x3520;
+constexpr uint32_t kT4AutoKick = 0x37A8;
+constexpr uint32_t kT4NoKick = 0x37B0;
+constexpr uint32_t kT4Rolling = 0x37B4;
+constexpr uint32_t kT4ButtonBox = 0x8C4;
+// The jump's charge: the ms held (+0x3268, capped at skater_max_tense_time by the jump 0x004BCAF0), the crouched flag
+// +0x33DC and the ms clock when it last changed +0x33E0.
+constexpr uint32_t kT4Tense = 0x3268;
+constexpr uint32_t kT4Crouched = 0x33DC;
+constexpr uint32_t kT4CrouchedAt = 0x33E0;
+constexpr uint32_t kT4Stats = 0x34A4; // (the stat values the scaled physics 0x004BC790 reads, ten floats)
+constexpr uint32_t kT4StatCount = 10;
 
 const uint32_t kT4Five000 = 0x459C4000; // 5000.0f - the exe's 0x00589294
 const uint32_t kT4Scale = 0x3951B717;   // 2.0e-4f - the exe's 0x00589290
@@ -65,6 +76,13 @@ __declspec(naked) void t4_spread()
         pop ecx
         ret
     }
+}
+int t4_stats(uintptr_t skater, std::array<float, 16>* out)
+{
+    for (uint32_t i = 0; i < kT4StatCount; ++i) {
+        (*out)[i] = read<float>(skater + kT4Stats + 4 * i);
+    }
+    return static_cast<int>(kT4StatCount);
 }
 uint32_t t4_level()
 {
@@ -95,9 +113,25 @@ std::string t4_physics_line(uintptr_t skater)
     if (phys == 0) {
         return {};
     }
-    char text[64];
-    std::snprintf(text, sizeof(text), " state=%d", read<int32_t>(skater + kT4State));
-    return std::string(text) + " pb=" + bits_text(phys, 3) + " ub=" + bits_text(phys + 0x50, 3) +
+    // (round TWINTH5) and what decides the ground step's push and friction, by ours' K names: the auto kick +0x37A8,
+    // the no-kick flag +0x37B0 and the rolling friction +0x37B4 (the ground step 0x004BFE30 applies the friction
+    // 0x004BB200 / 0x004BB730 only while the auto kick is on, bailing +0x3464 or the rolling friction isn't
+    // Physics_Rolling_Friction; its push test 0x004BABF0 reads the auto kick or the button box +0x8C4 - box=)
+    char text[224];
+    std::snprintf(text, sizeof(text), " auto_kick=%u no_kick=%u box=%u rolling=%g crouched=%u crouched_at=%u tense=%d state=%d",
+                  read<uint8_t>(skater + kT4AutoKick), read<uint8_t>(skater + kT4NoKick),
+                  read<uint8_t>(skater + kT4ButtonBox), static_cast<double>(read<float>(skater + kT4Rolling)),
+                  read<uint8_t>(skater + kT4Crouched), read<uint32_t>(skater + kT4CrouchedAt),
+                  read<int32_t>(skater + kT4Tense), read<int32_t>(skater + kT4State));
+    // (and its ten stats +0x34A4.. - thps4.fields stat.0-9: air, hangtime, ollie, speed, spin, flip speed, switch,
+    // rail, lip, manual balance)
+    std::string stats = " stats=";
+    for (uint32_t i = 0; i < kT4StatCount; ++i) {
+        char one[16];
+        std::snprintf(one, sizeof(one), i == 0 ? "%g" : ",%g", static_cast<double>(read<float>(skater + kT4Stats + 4 * i)));
+        stats += one;
+    }
+    return std::string(text) + stats + " pb=" + bits_text(phys, 3) + " ub=" + bits_text(phys + 0x50, 3) +
            " fb=" + bits_text(phys + 0x60, 3);
 }
 
@@ -130,11 +164,33 @@ void t3_skater_view(uintptr_t skater, twin_side::SkaterView* out)
     out->vel = vec_at(skater + 0x334);
     out->fwd = vec_at(skater + 0x374);
 }
+// (round TWINTH5) and what decides the ground step's friction, by ours' K names: the auto kick +0x8810 and the rolling
+// friction +0x881C (the friction 0x0049E590 runs the stance and rolling friction 0x0049E380 / 0x0049E550 only while the
+// auto kick is on, bailing +0x83B0 or the rolling friction isn't Physics_Rolling_Friction).
+// (round TWINTH5) Its ten stats at +0x83D0 (the stat values 0x0049F3C0 reads - thps3.fields stat.0-9).
+constexpr uint32_t kT3Stats = 0x83D0;
+constexpr uint32_t kT3StatCount = 10;
+int t3_stats(uintptr_t skater, std::array<float, 16>* out)
+{
+    for (uint32_t i = 0; i < kT3StatCount; ++i) {
+        (*out)[i] = read<float>(skater + kT3Stats + 4 * i);
+    }
+    return static_cast<int>(kT3StatCount);
+}
+constexpr uint32_t kT3AutoKick = 0x8810;
+constexpr uint32_t kT3Rolling = 0x881C;
 std::string t3_physics_line(uintptr_t skater)
 {
-    char text[64];
-    std::snprintf(text, sizeof(text), " state=%d", read<int32_t>(skater + 0x8498));
-    return std::string(text) + " pb=" + bits_text(skater + 0x18, 3) + " ub=" + bits_text(skater + 0x364, 3) +
+    char text[128];
+    std::snprintf(text, sizeof(text), " auto_kick=%u rolling=%g state=%d", read<uint8_t>(skater + kT3AutoKick),
+                  static_cast<double>(read<float>(skater + kT3Rolling)), read<int32_t>(skater + 0x8498));
+    std::string stats = " stats=";
+    for (uint32_t i = 0; i < kT3StatCount; ++i) {
+        char one[16];
+        std::snprintf(one, sizeof(one), i == 0 ? "%g" : ",%g", static_cast<double>(read<float>(skater + kT3Stats + 4 * i)));
+        stats += one;
+    }
+    return std::string(text) + stats + " pb=" + bits_text(skater + 0x18, 3) + " ub=" + bits_text(skater + 0x364, 3) +
            " fb=" + bits_text(skater + 0x374, 3);
 }
 
@@ -163,6 +219,7 @@ twin_side::Profile thps4()
     p.vblanks = &t4_vblanks;
     p.clock_ms = &t4_clock_ms;
     p.physics_line = &t4_physics_line;
+    p.stats = &t4_stats;
     return p;
 }
 
@@ -184,6 +241,7 @@ twin_side::Profile thps3()
     p.params_readable = false;
     p.skater_view = &t3_skater_view;
     p.physics_line = &t3_physics_line;
+    p.stats = &t3_stats;
     return p;
 }
 

@@ -214,10 +214,16 @@ The same options otherwise (`--original*` are the `--thug1*` ones' general names
 career's skater layer (`-twin-career thps4`: THPS4's own physics and stats) and names the original in its notices
 (`-twin-original THPS4`). The original's trace is `<copy>\twin\twin-thps4.trace` (`game=THPS4` in its header -
 twin_compare.ts and twin_bits.ts label their output by it). What the THPS sides don't have yet: THUG1's step notes (their
-K line is the physics state and the pb= / ub= / fb= rows), script parameters (`{?}` - their structures' layout isn't
-read yet, so S / C lines compare by name), THUG1's profile flags and score (T lines), THPS3's vblank count (ours keeps
-its clock), THPS3's skater choice (its save's current skater must be `--skater`'s); THPS4 selects `--skater` with its
-own load_pro_skater.
+K line is the physics state, the ground step's push / friction inputs by ours' K names - auto_kick=, rolling=, THPS4's
+no_kick= box= crouched= crouched_at= tense= -, the skater's stats= and the pb= / ub= / fb= rows), script parameters (`{?}`
+- their structures' layout isn't read yet, so S / C lines compare by name), THUG1's profile flags and score (T lines),
+THPS3's vblank count (ours keeps its clock), THPS3's skater choice (its save's current skater must be `--skater`'s);
+THPS4 selects `--skater` with its own load_pro_skater. (round TWINTH5) The original's skater's stats are put on ours:
+the THPS sides publish them (twin_channel.h Side::stats, version 6) from the skater that updates in the epoch, and ours
+puts them on its skater at the first sim frame they are there (frame 0 or 1) - the save's skater as it is, upgraded or
+not (THPS4's hawk: ollie 3, where the career's start stats gave 5 and every jump was 10 higher). THPS3 / THPS4 read
+only the d-pad for the air lean (and the other direction buttons the skater's records take): our hub works the d-pad
+from the left stick (0x0044EA30), theirs doesn't - a pad with the left stick held parts the games there.
 
 ```
 node tools/game/twin.ts [--game <our game folder>] [--thug1 <THUG1 copy>] [--thug1-source <THUG1 install>\Game]
@@ -258,7 +264,8 @@ THUG1 never ran. A THUG1 that stops answering mid-epoch holds ours (`TWIN: THUG1
   twin.ts compares the channel version stamped into our exe and the recorder DLL before it starts anything.
 - **One pad, frame by frame.** Shared memory `Local\thug-twin-<session>` (src/devtools/twin_channel.h - the contract
   both sides build from). A *sim frame* is a pass in which the local skater updated in a level that isn't a front-end
-  one; consecutive sim frames make an *epoch*. Our game writes the pad of each sim frame into a ring; THUG1 takes
+  one (round TWINTH5: on the original's side the level its update found - a pass whose level was asked for after the
+  front end's skater updated isn't one); consecutive sim frames make an *epoch*. Our game writes the pad of each sim frame into a ring; THUG1 takes
   frame k's pad before its own frame k and waits for it while our game is in that level (lockstep - a pause or a hitch
   in either holds the other, for as long as it lasts: neither runs a frame without the other while both are in the
   epoch's level). Our game holds its loop while THUG1 is behind. A load, a level change or a gap starts a
