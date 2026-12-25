@@ -370,9 +370,21 @@ void check_typescript()
     expect(has(t, "Obj_ClearObjectException(N.ObjectInAvoidRadius)") && has(t, "Obj_SetOuterAvoidRadius(20)") &&
                has(t, "Ex: N.ObjectOutofAvoidRadius"),
            "touched: the same with the avoid radius");
-    near.when = When::kEvent;
-    expect(!has(sr::block_region(near, peds).body, "ClearObjectException") && !has(sr::block_region(near, peds).body, "_rearm"),
-           "an event block: fires once a send, nothing taken off");
+    // Every When, by how its event comes: posted every frame while it holds (the proximity component's radius events:
+    // object_proximity.cpp tick_frame) or once (a trigger box on the way in - level_editor_triggers.h; a projectile
+    // hit - projectiles.qb projectile_hit_ped's BroadcastEvent; a sent event; a goal's hooks). A new When fails here
+    // until it is put on one side.
+    for (int k = 0; k < sr::kWhens; ++k) {
+        const auto when = static_cast<When>(k);
+        const bool polled = when == When::kNear || when == When::kTouched;
+        near.when = when;
+        near.event = "ED_Word";
+        near.goal = "ed_goal01";
+        const std::string body = sr::block_region(near, peds).body;
+        const bool once_a_visit = has(body, "Obj_ClearObjectException") && has(body, "_rearm");
+        expect(once_a_visit == (polled && sr::when_needs_object(when)),
+               std::string("when ") + sr::when_word(when) + (polled ? ": fires once a visit" : ": its event comes once - nothing taken off"));
+    }
 }
 
 // (EDSCRIPT2) a hand-written loop that can never wait: found, with its script and line; one that waits, ends or calls a
