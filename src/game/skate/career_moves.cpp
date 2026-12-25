@@ -198,6 +198,7 @@ void install_skater_layer(script::Struct* layer, const char* what = "skater laye
     int replaced = 0;
     int installed = 0;
     int missing = 0;
+    std::vector<uint32_t> changed; // (round T3CEND) the names whose code changed
     for (script::Component* field = layer->step_to_entry(nullptr); field; field = layer->step_to_entry(field)) {
         uint32_t own_name = 0;
         if (field->name == 0U || !layer->read_hash_value(field->name, &own_name, 0)) {
@@ -208,6 +209,7 @@ void install_skater_layer(script::Struct* layer, const char* what = "skater laye
             ++missing;
             continue;
         }
+        changed.push_back(field->name);
         script::SymbolTableEntry* mine = put_in_place(field->name, nullptr, replaced, into);
         mine->set_type(script::QbValueKind::kScriptBody);
         mine->value().set_code(own->value().code());
@@ -220,6 +222,14 @@ void install_skater_layer(script::Struct* layer, const char* what = "skater laye
     if (relaunch) {
         script::restart_changed_scripts();
     } else {
+        // (round T3CEND) Not relaunched (TWIN11) - except a script in the middle of a name whose code changed: the
+        // script cache let go of that code for the new definition (ScriptStore::mark_stale, as the original's
+        // 0x00475FD0), so it can't go on with it - it begins again as the loader's walk would begin it
+        // (restart_changed_scripts: relaunch_scripts_referring_to). The THPS3 career begun from the main menu, its
+        // game flow in the middle of a game flow step the source layer installs, ran freed code (tokens_at's Expects).
+        for (const uint32_t name : changed) {
+            script::host().relaunch_scripts_referring_to(name);
+        }
         script::settle_changed_scripts();
     }
     get_log("career moves: its game's %s in use (%d scripts, %d of them THUG2's set aside)%s", what, installed, replaced,
