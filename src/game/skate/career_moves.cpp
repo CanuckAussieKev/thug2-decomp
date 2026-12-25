@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -652,6 +653,22 @@ void use_career_moves(script::Struct* entry, uint32_t career)
 }
 
 bool cas_set_in_use() { return state().cas_set != 0U; }
+
+uint32_t layer_name_of(uint32_t script)
+{
+    if (script == 0U) {
+        return 0U;
+    }
+    const State& s = state();
+    for (const std::vector<Installed>* layer : {&s.installed, &s.front_end_installed, &s.level_installed}) {
+        for (const Installed& one : *layer) {
+            if (one.lent_from == script && one.career != nullptr) {
+                return one.career->name_value();
+            }
+        }
+    }
+    return 0U;
+}
 
 void note_body_type(int skater, script::Struct* appearance)
 {

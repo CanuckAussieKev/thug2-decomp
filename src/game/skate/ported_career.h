@@ -290,8 +290,18 @@ void level_cleanup();
 // skater, physics -, kept through game mode changes (a free skate run of its game plays in THUG2's free skate, the
 // career's goals and intros not run: is_ported_career false), and never saved - its file is left as it was. Ended by
 // end_skater_layer, another career's begin, or the game's end.
-bool begin_skater_layer(uint32_t career);
+// (round TWIN18) `source_levels`: its game's levels are played in their source form too (plays_source_levels) - the
+// THUG1 twin's free skate, paired with the source game's own free skate (devtools/twin.cpp); the physics replayer's
+// skater layer keeps the levels' free-skate form.
+bool begin_skater_layer(uint32_t career, bool source_levels = false);
 void end_skater_layer();
+// NOT ORIGINAL (round TWIN18) - whether a ported level plays in its source game's form (port decision D-144: the
+// career's own layer - core level_port/career_source.ts): its `_career` collision, scene and model collision files
+// (render::GameHooks::ported_career) and its career .qb and career nodes (load_level's dispatch, make_menu_level's
+// ported_careers.ts QB_DISPATCH: `PortedCareer_Active source_levels`). True in a ported career's game mode
+// (is_ported_career), or while a skater layer begun with source_levels runs; false otherwise. One answer for every
+// part of the level, so no part of it is another form's.
+[[nodiscard]] bool plays_source_levels();
 // (round PHYS20) The physics replayer's career run (devtools/physrec.h): the active career's progress made the
 // recording's - every goal unbeaten and unrewarded, its flags and cash cleared, then the recorded goals won (as
 // goal_set_won marks them) and the goal points the recorded game had (what decides whether a goal starts: THPS4's
