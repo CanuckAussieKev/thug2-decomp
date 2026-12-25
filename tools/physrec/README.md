@@ -213,7 +213,14 @@ node tools/game/twin.ts --game-side thps3 [--original C:\Games\THPS3-twin1] [--o
 The same options otherwise (`--original*` are the `--thug1*` ones' general names, which still work). Ours skates the
 career's skater layer (`-twin-career thps4`: THPS4's own physics and stats) and names the original in its notices
 (`-twin-original THPS4`). The original's trace is `<copy>\twin\twin-thps4.trace` (`game=THPS4` in its header -
-twin_compare.ts and twin_bits.ts label their output by it). What the THPS sides don't have yet: THUG1's step notes (their
+twin_compare.ts and twin_bits.ts label their output by it). (round TWINTH7) THPS4's K line has the ground check's and the frame-end feeler's
+gc= / fe= notes (THPS4.exe 0x004BBD40 at 0x004C05BB, 0x004C7D00 at 0x004C9B76; THUG1's and ours' keys - twin_bits.ts
+compares only the note kinds the original's trace writes). The traced commands' C lines come from the THPS sides too:
+their start-up has registered the commands before the recorder is in, so the wrapper goes into each registered symbol
+(THPS4: found by its function and name in memory; THPS3: its symbol table 0x0087D8F8 - Profile::command_slot). Both
+sides log the main loop's pass of each traced command outside the sim frames and of the skater's first update in a
+level (`twin: pass N: ...` in physrec_hook.log / thug2-decomp.log) - the order of a level's start in each game.
+What the THPS sides don't have yet: THUG1's other step notes (their
 K line is the physics state, the ground step's push / friction inputs by ours' K names - auto_kick=, rolling=, THPS4's
 no_kick= box= crouched= crouched_at= tense= -, the skater's stats= and the pb= / ub= / fb= rows), script parameters (`{?}`
 - their structures' layout isn't read yet, so S / C lines compare by name), THUG1's profile flags and score (T lines),

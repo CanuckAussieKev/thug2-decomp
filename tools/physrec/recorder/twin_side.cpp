@@ -591,7 +591,8 @@ bool readable_name(uintptr_t at, std::string* out)
 // function from the table into its script symbol, and the interpreter calls the symbol's copy. With only the table
 // patched, no C lines were written in those games (TWINTH4-6's traces had none). So every other copy of a wrapped
 // command's function pointer in the process's writable memory, with the command name's checksum in the 16 bytes
-// either side (a symbol entry's name), is pointed at the same thunk. Under THUG1 nothing is registered yet: none found.
+// either side (a symbol entry's name), is pointed at the same thunk (THPS4: one each). A game whose symbols keep only part
+// of the checksum names the slot itself (Profile::command_slot - THPS3). Under THUG1 nothing is registered yet: none.
 void wrap_registered_commands(const uint8_t* thunks)
 {
     if (g_wrapped.empty() || g_profile.checksum == 0) {
@@ -602,6 +603,22 @@ void wrap_registered_commands(const uint8_t* thunks)
     for (size_t i = 0; i < g_wrapped.size(); ++i) {
         by_function.emplace_back(g_wrapped[i].original, i);
         names[i] = checksum(g_wrapped[i].name.c_str());
+    }
+    if (g_profile.command_slot != nullptr) {
+        int put = 0;
+        for (size_t i = 0; i < g_wrapped.size(); ++i) {
+            const uintptr_t slot = g_profile.command_slot(names[i]);
+            if (slot != 0 && read<uintptr_t>(slot) == g_wrapped[i].original) {
+                const auto to = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(thunks + i * 16));
+                SIZE_T written = 0;
+                if (WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(slot), &to, 4, &written) != 0 &&
+                    written == 4) {
+                    ++put;
+                }
+            }
+        }
+        log("twin: %d of the traced commands' symbols pointed at their wrappers", put);
+        return;
     }
     std::sort(by_function.begin(), by_function.end());
     const uintptr_t lowest = by_function.front().first;

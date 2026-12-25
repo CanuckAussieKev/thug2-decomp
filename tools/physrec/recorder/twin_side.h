@@ -67,6 +67,10 @@ struct Profile {
     bool (*score)(uintptr_t skater, std::array<int32_t, 3>* out) = nullptr; // total, pot, last landed (T lines)
     std::string (*physics_line)(uintptr_t skater) = nullptr; // the K line's fields (after "K <epoch> <frame>")
     bool (*install_extras)(const std::string& calls) = nullptr; // the game's own hooks (diagnostics), after the shared ones
+    // (round TWINTH7) Where the game keeps a registered script command's function, by the name's checksum (0: not
+    // registered) - for a game whose symbols don't keep the whole checksum beside the function (THPS3). Null: found by
+    // the search of the process's memory (twin_side.cpp wrap_registered_commands).
+    uintptr_t (*command_slot)(uint32_t name) = nullptr;
 };
 
 // The [twin] section of the recorder's ini (on=1 to take part): the shared memory opened, the trace started, the hooks

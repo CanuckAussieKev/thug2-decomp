@@ -67,15 +67,29 @@ export function originalLabel(text: string): string {
     return game === undefined || game === "THUG1" ? "T1" : game;
 }
 
+// The note kinds a trace's frames write at all, in NOTE_KINDS' order.
+export function writtenKinds(frames: Map<number, BitFrame>): string[] {
+    const seen = new Set<string>();
+    for (const frame of frames.values()) for (const note of frame.notes) seen.add(note.kind);
+    return NOTE_KINDS.filter((kind) => seen.has(kind));
+}
+
 // What differs in one frame, the original's against ours: "<field>: T1 <value> / ours <value>" lines.
-export function frameDifferences(thug1: BitFrame, ours: BitFrame, label = "T1"): string[] {
+// (round TWINTH7) `kinds`: the note kinds compared - by default every kind; main() gives the kinds the original's trace
+// writes at all (the THPS sides write gc= / fe= only: ours' other notes are then not counted as differences).
+export function frameDifferences(
+    thug1: BitFrame,
+    ours: BitFrame,
+    label = "T1",
+    kinds: readonly string[] = NOTE_KINDS,
+): string[] {
     const out: string[] = [];
     for (const key of ROW_KEYS) {
         const a = thug1.rows.get(key);
         const b = ours.rows.get(key);
         if (a !== b) out.push(`${key}: ${label} ${a ?? "-"} / ours ${b ?? "-"}`);
     }
-    for (const kind of NOTE_KINDS) {
+    for (const kind of kinds) {
         const a = thug1.notes.filter((n) => n.kind === kind);
         const b = ours.notes.filter((n) => n.kind === kind);
         if (a.length !== b.length) out.push(`${kind}: ${label} ${a.length} notes / ours ${b.length}`);
@@ -119,6 +133,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     const from = fromText === undefined ? Number.NEGATIVE_INFINITY : Number(fromText);
     const to = toText === undefined ? Number.POSITIVE_INFINITY : Number(toText);
     const max = values.max === undefined ? 40 : Number(values.max);
+    const written = writtenKinds(thug1);
     const frames = [...thug1.keys()].filter((f) => ours.has(f) && f >= from && f <= to).sort((a, b) => a - b);
     let shown = 0;
     let first: number | undefined;
@@ -126,7 +141,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
         const a = thug1.get(frame);
         const b = ours.get(frame);
         if (a === undefined || b === undefined) continue;
-        const diffs = frameDifferences(a, b, label);
+        const diffs = frameDifferences(a, b, label, written);
         if (diffs.length === 0) continue;
         first ??= frame;
         if (shown < max) {

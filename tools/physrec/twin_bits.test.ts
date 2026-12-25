@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameDifferences, originalLabel, readBitFrames } from "./twin_bits.ts";
+import { frameDifferences, originalLabel, readBitFrames, writtenKinds } from "./twin_bits.ts";
 
 test("the K lines' rows and notes read by frame, the notes in the order written", () => {
     const frames = readBitFrames(
@@ -42,4 +42,14 @@ test("the original's label: T1 for THUG1's trace (and an older header), else its
     const frames = readBitFrames("K 0 5 pb=1,2,3\n");
     const other = readBitFrames("K 0 5 pb=1,2,4\n");
     assert.deepEqual(frameDifferences(frames.get(5)!, other.get(5)!, "THPS3"), ["pb: THPS3 1,2,3 / ours 1,2,4"]);
+});
+
+test("only the note kinds the original writes are compared (round TWINTH7)", () => {
+    const original = readBitFrames("K 0 5 gc=hit_at:1,2,3 pb=1,2,3\n");
+    const ours = readBitFrames("K 0 5 wa=pos:9 gc=hit_at:1,2,4 vb=cap_in:1 pb=1,2,3\n");
+    const kinds = writtenKinds(original);
+    assert.deepEqual(kinds, ["gc"]);
+    assert.deepEqual(frameDifferences(original.get(5)!, ours.get(5)!, "THPS4", kinds), [
+        "gc[0].hit_at: THPS4 1,2,3 / ours 1,2,4",
+    ]);
 });

@@ -248,6 +248,25 @@ int t3_stats(uintptr_t skater, std::array<float, 16>* out)
     }
     return static_cast<int>(kT3StatCount);
 }
+// (round TWINTH7) The script symbols: start-up (0x0042BF70) registers each command of the table 0x005B7510 through
+// 0x0042B900 (the name's checksum): the symbol is a 20-byte entry of the hash table 0x0087D8F8, bucket checksum & 0xFFF,
+// chained at +0x10 from the bucket's own entry (its +0x08 bit 2: in use). Its first word keeps checksum >> 12 in its low
+// 20 bits (the bucket is the rest), +0x04 the type (8 a command), +0x0C the command's function - what the interpreter
+// calls, so the one to wrap.
+constexpr uintptr_t kT3Symbols = 0x0087D8F8;
+uintptr_t t3_command_slot(uint32_t name)
+{
+    uintptr_t entry = kT3Symbols + (name & 0xFFFU) * 20U;
+    if ((read<uint8_t>(entry + 8) & 2U) == 0) {
+        return 0;
+    }
+    for (int hops = 0; entry != 0 && hops < 4096; ++hops, entry = read<uintptr_t>(entry + 0x10)) {
+        if ((read<uint32_t>(entry) & 0xFFFFFU) == (name >> 12) && read<uint8_t>(entry + 4) == 8) {
+            return entry + 0xC;
+        }
+    }
+    return 0;
+}
 constexpr uint32_t kT3AutoKick = 0x8810;
 constexpr uint32_t kT3Rolling = 0x881C;
 std::string t3_physics_line(uintptr_t skater)
@@ -314,6 +333,7 @@ twin_side::Profile thps3()
     p.skater_view = &t3_skater_view;
     p.physics_line = &t3_physics_line;
     p.stats = &t3_stats;
+    p.command_slot = &t3_command_slot;
     return p;
 }
 
