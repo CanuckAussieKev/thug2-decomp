@@ -4661,7 +4661,7 @@ constexpr double kVeilStep = 3.0; // (units: a point counted where it and its ne
 
 // (round SKIN2) The radiance cache's cell of a point (vulkan_light_list.cpp cache_key's twin: the hash grid's level by
 // the distance from the eye the cells were keyed from, the cell, the normal's main axis and side) and whether the cache
-// holds it trusted - claimed, with CACHE_TRUSTED_SAMPLES samples or CACHE_TRUSTED_FRAMES frames since (cache_lookup's
+// holds it trusted - claimed, with CACHE_TRUSTED_SAMPLES samples since (cache_lookup's
 // test). `entries`: restir_gi_read_cache's.
 uint32_t cache_hash_cpu(uint32_t x)
 {

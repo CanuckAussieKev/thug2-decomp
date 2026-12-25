@@ -32,6 +32,7 @@ enum class Key : uint8_t {
     kGiPermute,
     kGiCache,     // 0: one bounce - no radiance cache
     kGiCacheSamples, // (round GLOW) the samples a cache entry's light averages at most (negative: the constant)
+    kGiCacheFloor,   // ... and the samples an entry keeps but by age (negative: the constant)
     kGiCacheFrames,  // ... and the frames its history fades over (negative: the constant)
     kGiCacheEnds, // 0: no path ends at a cache cell (every first vertex takes its light sample)
     // our denoiser (gpu_vulkan/vulkan_denoise.cpp)

@@ -824,10 +824,13 @@ uint cache_hash(uint x)
     return x;
 }
 // The table's slot a point's cell starts its probes at and its check word (another hash of the cell - never 0).
-void cache_key(vec3 at, vec3 ng, out uint slot, out uint check)
+// (round STORE) cache_level: the size class of the cells round a point (their side CACHE_CELL_LEAST x 2^level).
+float cache_level(vec3 at)
 {
-    float distance = length(at - LL_EYE);
-    float level = max(floor(log2(max(distance * LL_CACHE_CELLS / CACHE_CELL_LEAST, 1.0))), 0.0);
+    return max(floor(log2(max(length(at - LL_EYE) * LL_CACHE_CELLS / CACHE_CELL_LEAST, 1.0))), 0.0);
+}
+void cache_key_level(vec3 at, vec3 ng, float level, out uint slot, out uint check)
+{
     ivec3 c = ivec3(floor(at / (CACHE_CELL_LEAST * exp2(level))));
     vec3 a = abs(ng);
     uint axis = a.x >= a.y && a.x >= a.z ? 0u : (a.y >= a.z ? 1u : 2u);
@@ -838,6 +841,7 @@ void cache_key(vec3 at, vec3 ng, out uint slot, out uint check)
     check = cache_hash(u.z ^ cache_hash(u.y + cache_hash(u.x ^ cache_hash(w ^ 0x9E3779B9u))));
     check = check == 0u ? 1u : check;
 }
+void cache_key(vec3 at, vec3 ng, out uint slot, out uint check) { cache_key_level(at, ng, cache_level(at), slot, check); }
 // (round BIAS) The bounce at a point - true where the cache has CACHE_TRUSTED_SAMPLES for its cell; false where it has
 // fewer or none (a cell not seen yet, or claimed this frame and not resolved): a miss (`bounce` the young entry's light, 0
 // for none). SHaRC's query (SharcGetCachedRadiance) is the same test, and on a miss its caller goes on tracing the path -
@@ -855,7 +859,8 @@ void cache_key(vec3 at, vec3 ng, out uint slot, out uint check)
 // 32 and stayed a miss for good - every secondary vertex there continued its path, up to 12 vertices with a light sample
 // each (BO at night, 1707 x 960: GI's temporal pass 16.5 ms, 7.3 ms with every entry trusted). SHaRC's own threshold is
 // a sample count too.
-// (round PERF2) ... or CACHE_TRUSTED_FRAMES frames since it was claimed (its key's w - the resolve pass counts them),
+// (round PERF2; round STORE took it back: an entry a few samples made, however old, showed whichever bright one it had met)
+// ... or CACHE_TRUSTED_FRAMES frames since it was claimed (its key's w - the resolve pass counts them),
 // with any samples at all: what a young entry lacks is the frames its light takes to fold in the bounces beyond it (each
 // frame's update paths add three more), not a number of samples - a cell few paths reach (behind the camera, a far
 // wall) is as settled after kCacheFrames (its history's length) as a busy one. Counting its samples alone kept such cells
@@ -863,16 +868,15 @@ void cache_key(vec3 at, vec3 ng, out uint slot, out uint check)
 // ms with both lobes traced). The cold room (thug2_vulkan_restir_gi_check, its first two frames) is unchanged: there
 // every entry is younger than both.
 const uint CACHE_TRUSTED_SAMPLES = 32u;
-const uint CACHE_TRUSTED_FRAMES = 16u;
 // (round BUDGET2) the direct part's kept samples a path may end on (16: the continued pass +0.4 ms at the bench spot, the
 // GI term's error after a fast turn no different within the sessions' spread)
-const float CACHE_TRUSTED_DIRECT = 4.0;
+const float CACHE_TRUSTED_DIRECT = 16.0; // (round STORE: 4 before - a path ended on 4 samples' light)
 // The entry of a point's cell, CACHE_CAPACITY for none.
-uint cache_find(vec3 at, vec3 ng)
+uint cache_find_level(vec3 at, vec3 ng, float level)
 {
     uint slot;
     uint check;
-    cache_key(at, ng, slot, check);
+    cache_key_level(at, ng, level, slot, check);
     for (uint k = 0u; k < CACHE_PROBES; ++k) {
         uint i = (slot + k) & (CACHE_CAPACITY - 1u);
         uint there = cache[i * CACHE_STRIDE].x;
@@ -885,6 +889,7 @@ uint cache_find(vec3 at, vec3 ng)
     }
     return CACHE_CAPACITY;
 }
+uint cache_find(vec3 at, vec3 ng) { return cache_find_level(at, ng, cache_level(at)); }
 bool cache_lookup(vec3 at, vec3 ng, out vec3 bounce)
 {
     bounce = vec3(0.0);
@@ -901,8 +906,7 @@ bool cache_lookup(vec3 at, vec3 ng, out vec3 bounce)
     }
     bounce = max(l.rgb, vec3(0.0));
     // (a young entry: still a miss - its light is returned all the same)
-    uvec4 key = cache[i * CACHE_STRIDE];
-    return key.z >= CACHE_TRUSTED_SAMPLES || key.w >= CACHE_TRUSTED_FRAMES;
+    return cache[i * CACHE_STRIDE].z >= CACHE_TRUSTED_SAMPLES;
 }
 // (round BUDGET2) A cell's side at a point (world units - cache_key's quantisation): how far the cache's light is smeared.
 float cache_cell_side(vec3 at)
@@ -925,7 +929,7 @@ bool cache_lookup_whole(vec3 at, vec3 ng, out vec3 bounce, out vec3 direct)
     uvec4 key = cache[i * CACHE_STRIDE];
     vec4 l = uintBitsToFloat(cache[i * CACHE_STRIDE + 3u]);
     vec4 d = uintBitsToFloat(cache[i * CACHE_STRIDE + 6u]);
-    if (!(key.z >= CACHE_TRUSTED_SAMPLES || key.w >= CACHE_TRUSTED_FRAMES) || !(l.w > 0.0) ||
+    if (key.z < CACHE_TRUSTED_SAMPLES || !(l.w > 0.0) ||
         !(d.w >= CACHE_TRUSTED_DIRECT) || any(isnan(l.rgb)) || any(isinf(l.rgb)) || any(isnan(d.rgb)) || any(isinf(d.rgb))) {
         return false;
     }
@@ -980,6 +984,30 @@ std::string_view radiance_cache_write_glsl()
     static constexpr std::string_view kSource = R"(
 // (round MB) The cache's entry for a point (claimed if it has none yet: the probes' first free slot); false when the
 // probes are all taken by other cells (the sample is dropped).
+// (round STORE) A cell's size follows its distance from the camera: as the camera moves, a place's cell gives way to one
+// twice or half its side - a new entry, empty, though the place's light was known the frame before. The one that claims it
+// starts it from the entry of the size above or below that holds the place (the larger first: its light is the average
+// round here), its weight at most CACHE_SEED_SAMPLES - this cell's own samples soon outweigh it.
+const float CACHE_SEED_SAMPLES = 32.0;
+void cache_seed(vec3 at, vec3 ng, uint entry)
+{
+    float level = cache_level(at);
+    for (uint k = 0u; k < 2u; ++k) {
+        float other = k == 0u ? level + 1.0 : level - 1.0;
+        uint from = other < 0.0 ? CACHE_CAPACITY : cache_find_level(at, ng, other);
+        if (from == CACHE_CAPACITY || cache[from * CACHE_STRIDE].z < CACHE_TRUSTED_SAMPLES) {
+            continue;
+        }
+        vec4 light = uintBitsToFloat(cache[from * CACHE_STRIDE + 3u]);
+        vec4 direct = uintBitsToFloat(cache[from * CACHE_STRIDE + 6u]);
+        light.w = min(light.w, CACHE_SEED_SAMPLES);
+        direct.w = min(direct.w, CACHE_SEED_SAMPLES);
+        cache[entry * CACHE_STRIDE + 3u] = floatBitsToUint(light);
+        cache[entry * CACHE_STRIDE + 6u] = floatBitsToUint(direct);
+        cache[entry * CACHE_STRIDE].z = uint(light.w);
+        return;
+    }
+}
 bool cache_claim(vec3 at, vec3 ng, out uint entry)
 {
     uint slot;
@@ -990,6 +1018,9 @@ bool cache_claim(vec3 at, vec3 ng, out uint entry)
         uint there = atomicCompSwap(cache[i * CACHE_STRIDE].x, 0u, check);
         if (there == 0u || there == check) {
             cache[i * CACHE_STRIDE].y = LL_CACHE_FRAME;
+            if (there == 0u) {
+                cache_seed(at, ng, i);
+            }
             entry = i;
             return true;
         }

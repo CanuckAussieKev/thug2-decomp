@@ -1020,7 +1020,7 @@ void check_quarter_pipe(render::Gpu& gpu, const Targets& targets, const std::arr
                                      {"temporal and spatial", true, 0xFFU}}};
     for (const Step& step : steps) {
         RunPlan plan;
-        plan.batches = 8;
+        plan.batches = 64; // (round STORE: 8 left +- 3 % of its own noise)
         plan.frames = 128;
         plan.camera = [](int /*frame*/) { return kEyeA; };
         plan.counted = [](int /*frame*/) { return true; };

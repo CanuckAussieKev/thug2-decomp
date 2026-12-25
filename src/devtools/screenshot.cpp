@@ -133,6 +133,20 @@ View& view()
     return state.get();
 }
 
+// (round STORE) The camera of the last kPathViews views drawn (10 s at 60 a second), a ring: what flickers while the camera
+// moves is over before a key is pressed - the sidecar's path lets the same movement be drawn again.
+constexpr std::size_t kPathViews = 600;
+struct ViewPath {
+    std::array<View, kPathViews> views{};
+    std::size_t noted = 0; // (views ever noted: the newest at (noted - 1) % kPathViews)
+};
+
+ViewPath& view_path()
+{
+    static core::NoDestroy<ViewPath> state;
+    return state.get();
+}
+
 // The writer: one picture at a time, on its own thread (made RGB, PNG-encoded, written with its sidecar). The main
 // thread reads `done` and then the rest.
 struct Job {
@@ -348,6 +362,15 @@ std::vector<Section> gather_sections(const TickCycle& frame, ShotFiles files, Bu
         camera.fields.push_back({.key = "looking along", .value = vec(view().forward, 3)});
     }
     sections.push_back(camera);
+
+    // (its way here, a line a view: the game's frame, then the position and the direction)
+    Section path{.title = "camera path", .fields = {}};
+    const ViewPath& way = view_path();
+    for (std::size_t i = way.noted > kPathViews ? way.noted - kPathViews : 0; i < way.noted; ++i) {
+        const View& at = core::at(way.views, i % kPathViews);
+        path.fields.push_back({.key = std::to_string(at.frame), .value = vec(at.pos) + "  " + vec(at.forward, 4)});
+    }
+    sections.push_back(path);
 
     // (the extensions' own sections: the level editor's while it runs)
     for (const ext::Description& added : ext::describe()) {
@@ -1000,6 +1023,9 @@ void note_view(int viewport, std::span<const float, 3> position, std::span<const
     }
     view().frame = frame_loop::frames_run();
     view().noted = true;
+    ViewPath& way = view_path();
+    core::at(way.views, way.noted % kPathViews) = view();
+    ++way.noted;
 }
 
 std::vector<Section> state_sections(int width, int height, const std::string& taken)

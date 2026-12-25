@@ -177,8 +177,16 @@ constexpr uint32_t kCacheProbes = kRadianceCacheProbes;
 constexpr float kCacheCellLeast = kRadianceCacheCellLeast;
 constexpr double kCacheCellPixels = 12.0;
 constexpr float kCacheScale = kRadianceCacheScale;
-constexpr float kCacheSamples = 64.0F;
-constexpr float kCacheFrames = 16.0F;
+// (round STORE) The history: kCacheFrames of a busy entry's frames, never under kCacheFloor samples but by age (kCacheAge
+// frames). While the lights change (kCacheAlert frames from the last change of their powers) the short one instead - the
+// bounce follows them as fast as it did: kCacheAlertSamples over kCacheAlertFrames, no floor.
+constexpr float kCacheSamples = 4096.0F;
+constexpr float kCacheFrames = 64.0F;
+constexpr float kCacheFloor = 256.0F;
+constexpr float kCacheAge = 512.0F;
+constexpr uint64_t kCacheAlert = 60;
+constexpr float kCacheAlertSamples = 64.0F;
+constexpr float kCacheAlertFrames = 16.0F;
 constexpr uint32_t kCacheStale = 64;
 constexpr uint32_t kCacheBlock = 4;
 constexpr uint32_t kCachePath = 3;
@@ -210,7 +218,8 @@ struct GiBlock {
     std::array<float, 4> cloud_ray{};
     std::array<float, 4> cloud_sun{};
     std::array<float, 4> cloud_toward{};
-    std::array<float, 4> sky_dist{};       // x 1 / the grid in use's luminance integral (0: no sky)
+    std::array<float, 4> sky_dist{};       // x 1 / the grid in use's luminance integral (0: no sky); (round STORE) y the
+                                           // cache's floor (samples), z the frames under it fade over
     std::array<float, 4> cloud_place{};    // (the clouds' shadow map: vulkan_rt_sky_pass.h CloudShadowMap)
     std::array<float, 4> cloud_light{};
     std::array<float, 4> cache_cells{};    // (round MB) x the angle a radiance cache cell spans from the camera (its least)
@@ -1127,6 +1136,16 @@ void main()
 #endif
 
 #ifdef PASS_RESOLVE
+// (round STORE) The weight (samples) an entry's light goes on with. A busy entry's fades over cache_cells.w frames; one of
+// fewer than the floor (sky_dist.y) only over kCacheAge: an average of a few samples is whichever of them was bright -
+// fading them away as fast as a busy cell's kept a thin cell's light at 16 frames' few samples for good, and a sample a
+// hundred times the mean lit it up for a second (Training: the glows).
+float history_kept(float samples)
+{
+    float held = min(samples, pass.cache_cells.z);
+    float least = min(held, pass.sky_dist.y) * (1.0 - 1.0 / pass.sky_dist.z);
+    return max(held * (1.0 - 1.0 / pass.cache_cells.w), least);
+}
 // (round MB) Each entry's frame: its samples' mean folded into its light, the sums cleared; an entry not updated for
 // CACHE_STALE frames freed. The history is a number of frames, not of samples (SHaRC's accumulated frames): the weight
 // the light kept has (its samples, kCacheSamples at most) fades by 1 - 1 / kCacheFrames every frame - an entry few paths
@@ -1144,13 +1163,11 @@ void main()
     }
     uvec4 low = CACHE_LOW(i);
     vec4 l = uintBitsToFloat(CACHE_LIGHT(i));
-    float most = pass.cache_cells.z; // (round GLOW: kCacheSamples and kCacheFrames, or the experiment's)
-    float fade = 1.0 - 1.0 / pass.cache_cells.w;
-    float kept = min(l.w, most) * fade;
+    float kept = history_kept(l.w);
     // (round BUDGET2) the direct light's sums folded the same way, its own samples and history (freed with the entry)
     uvec4 d_low = CACHE_DIRECT_LOW(i);
     vec4 d = uintBitsToFloat(CACHE_DIRECT(i));
-    float d_kept = min(d.w, most) * fade;
+    float d_kept = history_kept(d.w);
     if (d_low.w > 0u) {
         uvec4 d_high = CACHE_DIRECT_HIGH(i);
         vec3 sum = (vec3(d_high.xyz) * 4294967296.0 + vec3(d_low.xyz)) / (CACHE_SCALE * max(pass.eye.w, 1.0e-30));
@@ -2322,6 +2339,7 @@ struct GiState {
     // the full list's alias table (made again when its lights' power changes)
     DeviceBuffer lights;
     uint64_t table_key = 0;
+    uint64_t lights_changed = 0; // (round STORE) the frame the lights' powers last changed
     uint32_t entries = 0;
     float local_share = 0.0F; // (round OM) the list's local group's share of its picks (the pool's pdf x it)
     bool pool_off = false;    // (round OM - the checks') the local lights picked from the list itself, as before
@@ -2694,6 +2712,7 @@ bool update_table(Backend& state, GiState& own, const SceneLighting& lighting, c
     }
     own.entries = static_cast<uint32_t>(list.table.entries.size());
     own.table_key = key;
+    own.lights_changed = own.frames; // (round STORE - kCacheAlert)
     constexpr std::size_t kTrianglesKind = 2;
     constexpr std::size_t kLampsKind = 3;
     own.local_share = static_cast<float>(core::at(list.kind_pick, kTrianglesKind) + core::at(list.kind_pick, kLampsKind));
@@ -3408,10 +3427,14 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
                        static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};
     (void)disc_of(lighting, &block.sun, &block.sun_radiance);
     // (y - round SKIN, rt_coverage.h: the seed of a blended surface's threshold at a pixel; (round RR2) -1: a half)
+    // (round STORE) the lights changed lately (the first frames of a level have nothing to follow)
+    const bool alert = own.lights_changed > 0 && own.frames - own.lights_changed < kCacheAlert;
     block.cache_cells = {static_cast<float>(kCacheCellPixels * pixel_angle(to_world, view)),
                          check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active && state.motion.resolve),
-                         check || dev::value(dev::Key::kGiCacheSamples) < 1.0F ? kCacheSamples : dev::value(dev::Key::kGiCacheSamples),
-                         check || dev::value(dev::Key::kGiCacheFrames) < 1.0F ? kCacheFrames : dev::value(dev::Key::kGiCacheFrames)};
+                         check || dev::value(dev::Key::kGiCacheSamples) < 1.0F ? (alert ? kCacheAlertSamples : kCacheSamples)
+                                                                               : dev::value(dev::Key::kGiCacheSamples),
+                         check || dev::value(dev::Key::kGiCacheFrames) < 1.0F ? (alert ? kCacheAlertFrames : kCacheFrames)
+                                                                              : dev::value(dev::Key::kGiCacheFrames)};
     // (round OM) the local lights' next-event picks from ReSTIR DI's presampled pool (vulkan_light_list.h) - made for this
     // submission from the same local group the list holds
     if (!own.pool_off && local.light_pool != VK_NULL_HANDLE && local.entries > 0 && own.local_share > 0.0F) {
@@ -3428,7 +3451,9 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
             block.grid = {static_cast<uint32_t>(grid & 0xFFFFFFFFULL), static_cast<uint32_t>(grid >> 32U), 1U, 0U};
         }
     }
-    block.sky_dist = {own.sky_integral > 0.0 ? static_cast<float>(1.0 / own.sky_integral) : 0.0F, 0.0F, 0.0F, 0.0F};
+    block.sky_dist = {own.sky_integral > 0.0 ? static_cast<float>(1.0 / own.sky_integral) : 0.0F,
+                      alert ? 0.0F : (check || dev::value(dev::Key::kGiCacheFloor) < 0.0F ? kCacheFloor : dev::value(dev::Key::kGiCacheFloor)),
+                      kCacheAge, 0.0F};
     if (map_now) {
         block.cloud_place = cloud_map.place;
         block.cloud_light = cloud_map.light;
