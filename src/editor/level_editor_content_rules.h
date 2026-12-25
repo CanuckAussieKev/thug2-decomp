@@ -5,6 +5,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -65,7 +66,7 @@ uint32_t apply_colour(ColourMode mode, uint32_t colour_rgba, uint32_t stored_arg
 // vertex colours.
 struct MeshSurface {
     uint32_t sector = 0;
-    uint16_t mesh = 0;  // (its index among the piece's meshes, as loaded)
+    uint16_t mesh = 0;  // (its index among the sector's meshes in the level's scene file - file_meshes)
     uint32_t material = 0;
     bool has_uv = false;
     UvEdit uv;
@@ -74,6 +75,12 @@ struct MeshSurface {
     ColourMode mode = ColourMode::kTint;
     bool operator==(const MeshSurface& other) const = default;
 };
+// The scene file's meshes among a geometry's: `load_indices` is each geometry mesh's load index (the number of the
+// file's mesh it was read from - pc_scene.cpp read_sector). A mesh the load made from another one (a grass layer,
+// appended after its ground mesh with the ground's index - pc_grass.cpp make_grass) shares that index and comes after
+// it, so file mesh k is the first geometry mesh with index k. Out[k]: that mesh's place in the geometry; the count is
+// the file's (the meshes read before a damaged one).
+std::vector<int> file_meshes(std::span<const uint16_t> load_indices);
 // Whether it changes nothing (left out of the layout).
 bool surface_vacant(const MeshSurface& surface);
 // surface <sector> <mesh> [mat=<8 hex>] [uv=<du>,<dv>,<su>,<sv>,<degrees>] [col=<RRGGBBAA>] [paint]
@@ -150,5 +157,44 @@ struct Made {
 // fields are written by the game side (fields::get_token). Read: those words (false: malformed); `rest` the f. tokens.
 std::string write_made_head(const Made& made);
 bool read_made_head(std::istringstream& in, Made* out, std::vector<std::string>* rest);
+
+// --- sets (round EDCONTENT2): things a level places together ------------------------------------------------------
+
+// A set's stem: the name with its trailing digits, then trailing '_', taken off ("BO_Bouncy_Ball01" ->
+// "BO_Bouncy_Ball"); the name itself when that would leave nothing. Bouncy things of one level that share a stem are
+// one set (the Place palette's and the Game Library's).
+std::string set_stem(const std::string& name);
+// The point a set is placed about: its members' middle across (x, z) and its lowest y.
+V3 pin_anchor_point(const std::vector<V3>& places);
+
+// --- sounds (round EDCONTENT2) ---------------------------------------------------------------------------------------
+
+// A command statement of a .qb file's scripts: its arguments in order (key 0: a positional value - a bare name is a
+// kName with key 0, as the game's structures keep it).
+struct CallArg {
+    uint32_t key = 0;
+    fields::Value value;
+};
+// Each statement calling one of `commands` (a name token, then its arguments up to the line's end), in file order.
+// Statements the reader can't step through end the walk (what was found kept).
+struct Call {
+    uint32_t command = 0;
+    std::vector<CallArg> args;
+};
+std::vector<Call> read_calls(std::span<const uint8_t> bytes, std::span<const uint32_t> commands);
+// A sound as a level's script loads it (LoadSound "<file>" [vol=] [dropoff=] [pitch=] [FLAG_PERM | bank=]
+// [PosUpdateWithDoppler | NoReverb] - sound_cfuncs.cpp): `name` is the engine's key for it, the file's name without its
+// folders (AudioMixer::ingest_sound).
+struct SoundLoad {
+    std::string file;
+    uint32_t name = 0;
+    std::vector<CallArg> args; // (the statement's others, as written)
+    bool permanent = false;    // (FLAG_PERM: the game keeps it loaded always)
+};
+uint32_t sound_name(std::string_view file);
+// Every LoadSound statement of a file (the first of each sound kept).
+std::vector<SoundLoad> read_sound_loads(std::span<const uint8_t> bytes);
+// The sounds a file's scripts play by name (PlaySound / Obj_PlaySound <name>), each once.
+std::vector<uint32_t> read_sounds_played(std::span<const uint8_t> bytes);
 
 } // namespace frontend::level_editor::content_rules

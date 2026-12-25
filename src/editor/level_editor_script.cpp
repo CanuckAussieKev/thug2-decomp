@@ -1,6 +1,8 @@
 // NOT ORIGINAL - the level editor's script file, its blocks and the script goals (level_editor_script.h).
 
 #include "editor/level_editor_script.h"
+
+#include "editor/level_editor_library.h"
 #include "editor/level_editor_gap_wizard.h"
 
 #include <windows.h>
@@ -397,6 +399,7 @@ bool load_compiled()
         return false;
     }
     std::vector<uint8_t> data(bytes.begin(), bytes.end());
+    library::load_sounds_played(data); // (round EDCONTENT2: the sounds it plays, loaded if the level hasn't them)
     script::load_qb_data(loaded_name().c_str(), data, 0, 0, 0);
     state().status.loaded = true;
     state().run_due = true;

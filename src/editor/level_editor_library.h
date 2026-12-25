@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,19 @@
 //   make <name> <level> <source> pos=x,y,z yaw=<radians> f.<field>=<value>...
 // tools/game/apply_layout.ts bakes it into the edited copy's node array as a node of its own, flagged ed_made: the
 // edited copy's load loads its assets before the node array's objects are made (on_node_array_added).
+//
+// Sets (round EDCONTENT2): a level's bouncy things are its sets - those whose names share a stem
+// (content_rules::set_stem, as the Place palette's "Bouncy set" entries) - and a set is one definition: placed whole,
+// its members as their level placed them about the cursor (content_rules::pin_anchor_point), each turned as there; one
+// `make` record a member, one undo step for the set.
+//
+// Sounds (round EDCONTENT2): the game's sounds are what the levels' scripts load - every LoadSound statement of each
+// level structure's level_sfx_qb, level_qb and qb (content_rules::read_sound_loads; FLAG_PERM ones are always loaded
+// already). A sound the level hasn't loaded is loaded when something of the editor's needs it - an emitter playing it
+// (the Place palette's, the Game Library's, a layout's `emitter` record, a baked ed_sound), a script file playing it by
+// name (PlaySound / Obj_PlaySound) - by the game's own LoadSound, with the arguments the level that loads it gives
+// (its volume, dropoff, pitch, Doppler / reverb flags), into the level's table (gone with the level, as its own). The
+// records keep only the sound's name: the file comes from the game's scripts again, so a baked copy plays it too.
 namespace frontend::level_editor::library {
 
 // A thing any level has.
@@ -37,13 +51,35 @@ struct Definition {
     std::string label;
     V3 source_pos{};
     std::vector<fields::Edit> fields; // (portable_fields)
+    // A set (bouncy things sharing a stem): its members, each as its level placed it (empty: one thing - the above).
+    struct Member {
+        uint32_t source = 0;
+        V3 pos{};
+        float yaw = 0.0F;
+        std::vector<fields::Edit> fields;
+    };
+    std::vector<Member> members;
 };
 // Every level's things, read the first time they're asked for (sorted by kind, then label).
 const std::vector<Definition>& definitions();
 
-// A new thing of definition `index` at `at`, turned `yaw` radians - one undo step, selected. Null (`message`): not
-// made.
+// A new thing of definition `index` at `at`, turned `yaw` radians - one undo step, selected (a set: all its members,
+// about `at`, each turned as its level had it). Null (`message`): not made (the first member's object for a set).
 objects::GameEntity* place(int index, V3 at, float yaw, std::string* message);
+
+// A sound the game's levels load.
+struct GameSound {
+    content_rules::SoundLoad load;
+    std::string level; // (the first level, by name, whose scripts load it)
+};
+// The game's sounds, read the first time they're asked for (sorted by file).
+const std::vector<GameSound>& sounds();
+// Sound `name` loaded if the level hasn't it (true: it's there now). Tried once a level for each name.
+bool load_sound(uint32_t name);
+// A sound emitter of game sound `index` at `at` (the sound loaded first) - one undo step, selected.
+bool place_sound(int index, V3 at, float yaw, std::string* message);
+// A script file the editor defines (level_editor_script.cpp): the sounds it plays by name loaded.
+void load_sounds_played(std::span<const uint8_t> qb);
 // The new things in the level now.
 const std::vector<content_rules::Made>& made();
 bool is_made(uint32_t name);

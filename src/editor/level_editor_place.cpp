@@ -213,30 +213,10 @@ bool place_entity(int entry, V3 at)
     }
     entities::Placed placed = entities::get_place(index, at, fly_camera().yaw_);
     if (placed.emitter) {
-        const std::string name =
-            node_create::fresh_name(node_create::name_stem(node_create::Kind::kSound), node_create::name_taken);
-        const node_create::Spec spec =
-            node_create::default_spec(node_create::Kind::kSound, node_create::Team::kRed, at, fly_camera().yaw_, name);
         std::string message;
-        if (!node_create::fabricate(spec, -1, &message)) {
+        if (!internal::add_sound_emitter(at, fly_camera().yaw_, placed.sound, &message)) {
             hud::get_message(message, hud::kMessageSeconds);
-            return true;
         }
-        entities::attach_sound({.emitter = node_create::name_hash(name), .sound = placed.sound});
-        UndoStep step;
-        step.kind = UndoStep::Kind::kAdded;
-        step.exist = false;
-        step.added.push_back(spec);
-        step.added_at_.push_back(node_create::get_index_of(node_create::at_hand(), name));
-        push_undo(step, "Place");
-        drawn_view().pickables_.clear();
-        picked_set().hover_node_ = -1;
-        const int node = nodes::get_find(node_create::name_hash(name));
-        if (node >= 0) {
-            select_node_only(node);
-        }
-        hud::get_message("Added " + name + " (" + nodes::caption(placed.sound) + ")");
-        note_action("added the sound emitter %s (%s)", name.c_str(), nodes::caption(placed.sound).c_str());
         return true;
     }
     if (placed.copies.empty()) {
@@ -281,6 +261,32 @@ bool place_entity(int entry, V3 at)
 
 } // namespace
 namespace internal {
+
+bool add_sound_emitter(V3 at, float yaw, uint32_t sound, std::string* message)
+{
+    const std::string name =
+        node_create::fresh_name(node_create::name_stem(node_create::Kind::kSound), node_create::name_taken);
+    const node_create::Spec spec = node_create::default_spec(node_create::Kind::kSound, node_create::Team::kRed, at, yaw, name);
+    if (!node_create::fabricate(spec, -1, message)) {
+        return false;
+    }
+    entities::attach_sound({.emitter = node_create::name_hash(name), .sound = sound});
+    UndoStep step;
+    step.kind = UndoStep::Kind::kAdded;
+    step.exist = false;
+    step.added.push_back(spec);
+    step.added_at_.push_back(node_create::get_index_of(node_create::at_hand(), name));
+    push_undo(step, "Place");
+    drawn_view().pickables_.clear();
+    picked_set().hover_node_ = -1;
+    const int node = nodes::get_find(node_create::name_hash(name));
+    if (node >= 0) {
+        select_node_only(node);
+    }
+    hud::get_message("Added " + name + " (" + nodes::caption(sound) + ")");
+    note_action("added the sound emitter %s (%s)", name.c_str(), nodes::caption(sound).c_str());
+    return true;
+}
 
 bool place_palette_entity(int index, V3 at)
 {

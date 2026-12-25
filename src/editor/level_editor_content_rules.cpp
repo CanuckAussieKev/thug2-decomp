@@ -202,6 +202,21 @@ uint32_t apply_colour(ColourMode mode, uint32_t colour_rgba, uint32_t stored_arg
     return (core::at(out, 3) << 24U) | (core::at(out, 0) << 16U) | (core::at(out, 1) << 8U) | core::at(out, 2);
 }
 
+std::vector<int> file_meshes(std::span<const uint16_t> load_indices)
+{
+    std::vector<int> out;
+    for (size_t i = 0; i < load_indices.size(); ++i) {
+        const uint16_t index = core::at(load_indices, i);
+        if (index > out.size()) {
+            continue; // (no file mesh skips one: not a mesh of the file's order)
+        }
+        if (index == out.size()) {
+            out.push_back(static_cast<int>(i));
+        }
+    }
+    return out;
+}
+
 bool surface_vacant(const MeshSurface& surface)
 {
     return surface.material == 0U && (!surface.has_uv || uv_identity(surface.uv)) && !surface.has_colour;
@@ -809,6 +824,139 @@ bool read_made_head(std::istringstream& in, Made* out, std::vector<std::string>*
         }
     }
     return has_pos && has_yaw;
+}
+
+// --- sets (round EDCONTENT2) ---
+
+std::string set_stem(const std::string& name)
+{
+    size_t end = name.size();
+    while (end > 0 && (std::isdigit(static_cast<unsigned char>(core::at(name, end - 1))) != 0)) {
+        --end;
+    }
+    while (end > 0 && core::at(name, end - 1) == '_') {
+        --end;
+    }
+    return end == 0 ? name : name.substr(0, end);
+}
+
+V3 pin_anchor_point(const std::vector<V3>& places)
+{
+    if (places.empty()) {
+        return {.x = 0.0F, .y = 0.0F, .z = 0.0F};
+    }
+    float min_x = core::at(places, 0).x;
+    float max_x = core::at(places, 0).x;
+    float min_z = core::at(places, 0).z;
+    float max_z = core::at(places, 0).z;
+    float min_y = core::at(places, 0).y;
+    for (const V3& place : places) {
+        min_x = std::min(min_x, place.x);
+        max_x = std::max(max_x, place.x);
+        min_z = std::min(min_z, place.z);
+        max_z = std::max(max_z, place.z);
+        min_y = std::min(min_y, place.y);
+    }
+    constexpr float kHalf = 0.5F;
+    return {.x = (min_x + max_x) * kHalf, .y = min_y, .z = (min_z + max_z) * kHalf};
+}
+
+// --- sounds (round EDCONTENT2) ---
+
+std::vector<Call> read_calls(std::span<const uint8_t> bytes, std::span<const uint32_t> commands)
+{
+    std::vector<Call> out;
+    Reader r{.bytes = bytes, .at = 0, .definitions = {}, .shared = {}, .names = nullptr, .error = {}};
+    // (a statement ends with its line, its script or the file)
+    const auto line_end = [&r] {
+        const uint8_t t = r.peek();
+        return !r.more() || t == 0x00 || t == 0x01 || t == 0x02 || t == 0x24;
+    };
+    while (r.more() && r.peek() != 0x00) {
+        if (r.peek() != 0x16 || std::ranges::find(commands, r.word(r.at + 1)) == commands.end()) {
+            if (!r.step()) {
+                return out;
+            }
+            continue;
+        }
+        Call call;
+        call.command = r.word(r.at + 1);
+        r.at += 5;
+        bool ok = true;
+        while (ok && !line_end()) {
+            CallArg arg;
+            if (r.peek() == 0x16 && r.peek(5) == 0x07) {
+                arg.key = r.word(r.at + 1);
+                r.at += 6;
+            }
+            switch (r.peek()) {
+            case 0x16: case 0x17: case 0x18: case 0x1A: case 0x1B: case 0x1C: case 0x1E: case 0x1F:
+                ok = r.value(&arg.value);
+                call.args.push_back(arg);
+                break;
+            default:
+                ok = !line_end() && r.step(); // (anything else - an argument passed on, an operator: stepped over)
+                break;
+            }
+        }
+        out.push_back(std::move(call));
+        if (!ok) {
+            return out;
+        }
+    }
+    return out;
+}
+
+uint32_t sound_name(std::string_view file)
+{
+    const size_t slash = file.find_last_of("\\/");
+    const std::string name(slash == std::string_view::npos ? file : file.substr(slash + 1));
+    return hash(name.c_str());
+}
+
+std::vector<SoundLoad> read_sound_loads(std::span<const uint8_t> bytes)
+{
+    static const uint32_t kLoadSound = hash("LoadSound");
+    static const uint32_t kFlagPerm = hash("FLAG_PERM");
+    const std::array<uint32_t, 1> commands = {kLoadSound};
+    std::vector<SoundLoad> out;
+    for (const Call& call : read_calls(bytes, commands)) {
+        SoundLoad load;
+        for (const CallArg& arg : call.args) {
+            if (load.file.empty() && arg.key == 0U && arg.value.kind == fields::Kind::kChars) {
+                load.file = arg.value.text;
+            } else if (arg.key == 0U && arg.value.kind == fields::Kind::kName && arg.value.checksum == kFlagPerm) {
+                load.permanent = true;
+            } else {
+                load.args.push_back(arg);
+            }
+        }
+        if (load.file.empty()) {
+            continue; // (the file passed on as an argument: nothing to know it by)
+        }
+        load.name = sound_name(load.file);
+        if (std::ranges::none_of(out, [&](const SoundLoad& seen) { return seen.name == load.name; })) {
+            out.push_back(std::move(load));
+        }
+    }
+    return out;
+}
+
+std::vector<uint32_t> read_sounds_played(std::span<const uint8_t> bytes)
+{
+    const std::array<uint32_t, 2> commands = {hash("PlaySound"), hash("Obj_PlaySound")};
+    std::vector<uint32_t> out;
+    for (const Call& call : read_calls(bytes, commands)) {
+        for (const CallArg& arg : call.args) {
+            if (arg.key == 0U && arg.value.kind == fields::Kind::kName) {
+                if (std::ranges::find(out, arg.value.checksum) == out.end()) {
+                    out.push_back(arg.value.checksum);
+                }
+                break;
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace frontend::level_editor::content_rules

@@ -24,15 +24,18 @@
 #include "editor/level_editor_content_rules.h"
 #include "editor/level_editor_fields.h"
 #include "editor/level_editor_hud.h"
+#include "editor/level_editor_internal.h"
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_objects.h"
 #include "engine/file/disk_files.h"
 #include "engine/objects/entity.h"
+#include "engine/script/context.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/qb.h"
+#include "engine/sound/sfx.h"
 #include "imgui.h"
 #include "platform/run_log.h"
 #include <gsl/pointers>
@@ -47,6 +50,9 @@ uint32_t hash(const char* text) { return checksums::hash_from_text(text); }
 struct State {
     bool read = false;
     std::vector<Definition> definitions;
+    bool sounds_read = false;
+    std::vector<GameSound> sounds;
+    std::set<uint32_t> tried; // (sounds asked for since the level came: loaded or not, once)
     std::vector<cr::Made> made;
     int counter = 0;
     int kind_filter = 0; // (0: all; else a Kind)
@@ -79,21 +85,22 @@ std::vector<uint8_t> read_whole(const char* name)
     return {};
 }
 
-// The level structures (Level_<x>: level= its scene, qb= its node array's file - levels.qb's and the ports'), by scene.
-std::map<std::string, std::string> level_files()
+// The level structures (Level_<x>: level= its scene, and the file its `key` names - qb= its node array's,
+// level_qb= its scripts', level_sfx_qb= its sounds' - levels.qb's and the ports'), by scene.
+std::map<std::string, std::string> level_files(const char* key = "qb")
 {
     static const uint32_t kLevel = hash("level");
-    static const uint32_t kQb = hash("qb");
+    const uint32_t wanted = hash(key);
     std::map<std::string, std::string> out;
     for (script::SymbolTableEntry* entry = script::get_next_symbol(nullptr); entry; entry = script::get_next_symbol(entry)) {
         if (entry->type() != script::QbValueKind::kStruct || !entry->value().structure()) {
             continue;
         }
         const char* level = nullptr;
-        const char* qb = nullptr;
-        if (entry->value().structure()->fetch_text(kLevel, &level, 0) && entry->value().structure()->fetch_text(kQb, &qb, 0) &&
-            level && qb && *level != '\0' && *qb != '\0') {
-            out.emplace(level, qb);
+        const char* file = nullptr;
+        if (entry->value().structure()->fetch_text(kLevel, &level, 0) && entry->value().structure()->fetch_text(wanted, &file, 0) &&
+            level && file && *level != '\0' && *file != '\0') {
+            out.emplace(level, file);
         }
     }
     return out;
@@ -111,8 +118,15 @@ void read_definitions()
     s.read = true;
     s.definitions.clear();
     static const uint32_t kPos = hash("Pos");
+    static const uint32_t kAngles = hash("Angles");
     std::set<std::string> seen;
     int files = 0;
+    const auto place_of = [](const cr::SourceNode& node, uint32_t key) {
+        const fields::Edit* field = cr::field_of(node, key);
+        return field && field->value.kind == fields::Kind::kVec4
+                   ? V3{.x = field->value.numbers[0], .y = field->value.numbers[1], .z = field->value.numbers[2]}
+                   : V3{};
+    };
     for (const auto& [level, qb] : level_files()) {
         const std::vector<uint8_t> bytes = read_whole(qb.c_str());
         cr::SourceFile file;
@@ -124,12 +138,25 @@ void read_definitions()
             continue;
         }
         ++files;
+        // (the level's sets: its bouncy things by stem, in the file's order)
+        std::map<std::string, Definition> sets;
         for (const cr::SourceNode& node : file.nodes) {
             const cr::Kind kind = cr::kind_of(cr::facts_of(node));
             if (kind == cr::Kind::kNone) {
                 continue;
             }
             std::vector<fields::Edit> portable = cr::portable_fields(node, file);
+            if (kind == cr::Kind::kBouncy) {
+                const char* node_name = name_in(file, node.name);
+                const std::string stem = cr::set_stem(node_name ? std::string(node_name) : "#" + hex8(node.name));
+                Definition& set = sets[stem];
+                set.kind = kind;
+                set.level = level;
+                set.source = set.members.empty() ? node.name : set.source;
+                set.members.push_back({.source = node.name, .pos = place_of(node, kPos), .yaw = place_of(node, kAngles).y, .fields = portable});
+                set.label = std::string(cr::kind_label(kind)) + ": " + stem;
+                continue;
+            }
             if (!seen.insert(std::to_string(static_cast<int>(kind)) + "|" + cr::definition_key(portable)).second) {
                 continue;
             }
@@ -152,6 +179,32 @@ void read_definitions()
             }
             definition.fields = std::move(portable);
             s.definitions.push_back(std::move(definition));
+        }
+        for (auto& [stem, set] : sets) {
+            // (one of each set: alike when its members are, one for one)
+            std::string key = std::to_string(static_cast<int>(set.kind));
+            for (const Definition::Member& member : set.members) {
+                key += "|" + cr::definition_key(member.fields);
+                for (const fields::Edit& edit : member.fields) {
+                    for (const uint32_t name : edit.value.kind == fields::Kind::kName ? std::vector<uint32_t>{edit.value.checksum} : edit.value.list) {
+                        if (const char* text = name_in(file, name)) {
+                            fields::remember(text);
+                        }
+                    }
+                }
+            }
+            if (!seen.insert(key).second) {
+                continue;
+            }
+            if (set.members.size() > 1) {
+                set.label += " (" + std::to_string(set.members.size()) + ")";
+            }
+            std::vector<V3> places;
+            for (const Definition::Member& member : set.members) {
+                places.push_back(member.pos);
+            }
+            set.source_pos = cr::pin_anchor_point(places);
+            s.definitions.push_back(std::move(set));
         }
     }
     std::ranges::stable_sort(s.definitions, [](const Definition& a, const Definition& b) {
@@ -324,6 +377,94 @@ float view_yaw()
     return current_view(&view) ? view.yaw : 0.0F;
 }
 
+// A new thing's record for `member` of `definition`, at `at`: its fields - a particle system's emitter places moved
+// with it, as a copy's are -, its turn, and a fresh name, noted.
+cr::Made new_made(const Definition& definition, const Definition::Member& member, V3 at)
+{
+    cr::Made made;
+    made.pos = at;
+    made.level = definition.level;
+    made.source = member.source;
+    made.yaw = member.yaw;
+    made.fields = member.fields;
+    static const uint32_t kMid = hash("MidPosition");
+    static const uint32_t kEnd = hash("EndPosition");
+    for (fields::Edit& edit : made.fields) {
+        if ((edit.key == kMid || edit.key == kEnd) && edit.value.kind == fields::Kind::kVec4) {
+            edit.value.numbers[0] += at.x - member.pos.x;
+            edit.value.numbers[1] += at.y - member.pos.y;
+            edit.value.numbers[2] += at.z - member.pos.z;
+        }
+    }
+    std::array<char, 96> text{};
+    for (bool again = true; again; again = objects::find_object(made.name) != nullptr || is_made(made.name)) {
+        ++state().counter;
+        text::format_to(text, "level_editor_new_%08X_%d", member.source, state().counter);
+        made.name = hash(text.data());
+    }
+    fields::remember(text.data());
+    script::note_qb_name(made.name, (definition.label.substr(definition.label.find(": ") + 2) + " new " + std::to_string(state().counter)).c_str());
+    return made;
+}
+
+// The game's sounds: every LoadSound of each level structure's sound and script files (the first level by name that
+// loads one keeps it; FLAG_PERM ones left out - the game has them loaded always).
+void read_sounds()
+{
+    State& s = state();
+    s.sounds_read = true;
+    s.sounds.clear();
+    std::map<std::string, std::vector<std::string>> files; // (by level)
+    for (const char* key : {"level_sfx_qb", "level_qb"}) {
+        for (const auto& [level, file] : level_files(key)) {
+            files[level].push_back(file);
+        }
+    }
+    int read = 0;
+    for (const auto& [level, list] : files) {
+        for (const std::string& file : list) {
+            const std::vector<uint8_t> bytes = read_whole(file.c_str());
+            if (bytes.empty()) {
+                continue;
+            }
+            ++read;
+            for (cr::SoundLoad& load : cr::read_sound_loads(bytes)) {
+                if (load.permanent || std::ranges::any_of(s.sounds, [&](const GameSound& seen) { return seen.load.name == load.name; })) {
+                    continue;
+                }
+                s.sounds.push_back({.load = std::move(load), .level = level});
+            }
+        }
+    }
+    std::ranges::stable_sort(s.sounds, [](const GameSound& a, const GameSound& b) { return a.load.file < b.load.file; });
+    get_log("level editor: the library read %d levels' sound files - %u sounds", read, static_cast<unsigned>(s.sounds.size()));
+}
+
+// A LoadSound statement's argument put in the command's parameters (bank= left out: the sound is the level's).
+void put_arg(script::Struct* params, const cr::CallArg& arg)
+{
+    static const uint32_t kBank = hash("bank");
+    if (arg.key == kBank) {
+        return;
+    }
+    switch (arg.value.kind) {
+    case fields::Kind::kName:
+        params->put_name_key(checksums::Name{arg.key}, arg.value.checksum);
+        break;
+    case fields::Kind::kFloat:
+        params->push_float(checksums::Name{arg.key}, arg.value.numbers[0]);
+        break;
+    case fields::Kind::kInteger:
+        params->put_int(checksums::Name{arg.key}, arg.value.integer);
+        break;
+    case fields::Kind::kChars:
+        params->append_word(arg.key, arg.value.text.c_str());
+        break;
+    default:
+        break;
+    }
+}
+
 } // namespace
 
 const std::vector<Definition>& definitions()
@@ -342,40 +483,101 @@ objects::GameEntity* place(int index, V3 at, float yaw, std::string* message)
         return nullptr;
     }
     const Definition& definition = core::at(all, index);
-    cr::Made made;
-    made.level = definition.level;
-    made.source = definition.source;
-    made.pos = at;
-    made.yaw = yaw;
-    made.fields = definition.fields;
-    // (a particle system's emitter has world places besides its pos=: moved with it, as a copy's are)
-    static const uint32_t kMid = hash("MidPosition");
-    static const uint32_t kEnd = hash("EndPosition");
-    for (fields::Edit& edit : made.fields) {
-        if ((edit.key == kMid || edit.key == kEnd) && edit.value.kind == fields::Kind::kVec4) {
-            edit.value.numbers[0] += at.x - definition.source_pos.x;
-            edit.value.numbers[1] += at.y - definition.source_pos.y;
-            edit.value.numbers[2] += at.z - definition.source_pos.z;
-        }
+    // (one thing, or each of a set's members where its level had it about the set's anchor, turned as there)
+    std::vector<Definition::Member> members = definition.members;
+    if (members.empty()) {
+        members.push_back({.source = definition.source, .pos = definition.source_pos, .yaw = yaw, .fields = definition.fields});
     }
-    std::array<char, 96> text{};
-    for (bool again = true; again; again = objects::find_object(made.name) != nullptr || is_made(made.name)) {
-        ++state().counter;
-        text::format_to(text, "level_editor_new_%08X_%d", definition.source, state().counter);
-        made.name = hash(text.data());
-    }
-    fields::remember(text.data());
-    script::note_qb_name(made.name, (definition.label.substr(definition.label.find(": ") + 2) + " new " + std::to_string(state().counter)).c_str());
     push_undo("Add from the library");
-    objects::GameEntity* object = make_live(made);
-    if (!object) {
+    objects::GameEntity* first = nullptr;
+    SelectionIds selection;
+    for (const Definition::Member& member : members) {
+        const cr::Made made = new_made(definition, member,
+                                       {.x = at.x + member.pos.x - definition.source_pos.x,
+                                        .y = at.y + member.pos.y - definition.source_pos.y,
+                                        .z = at.z + member.pos.z - definition.source_pos.z});
+        objects::GameEntity* object = make_live(made);
+        if (!object) {
+            get_log("level editor: new %s (from %s): a member wasn't made", definition.label.c_str(), definition.level.c_str());
+            continue;
+        }
+        first = first ? first : object;
+        state().made.push_back(made);
+        selection.objects.push_back(made.name);
+    }
+    if (!first) {
         *message = "Couldn't make it here";
         return nullptr;
     }
-    state().made.push_back(made);
-    set_selection({.objects = {made.name}});
-    get_log("level editor: new %s (from %s) at (%.0f, %.0f, %.0f)", definition.label.c_str(), definition.level.c_str(), at.x, at.y, at.z);
-    return object;
+    set_selection(selection);
+    get_log("level editor: new %s (from %s, %u made) at (%.0f, %.0f, %.0f)", definition.label.c_str(), definition.level.c_str(),
+            static_cast<unsigned>(selection.objects.size()), at.x, at.y, at.z);
+    return first;
+}
+
+const std::vector<GameSound>& sounds()
+{
+    if (!state().sounds_read) {
+        read_sounds();
+    }
+    return state().sounds;
+}
+
+bool load_sound(uint32_t name)
+{
+    if (name == 0U || sound::no_sound()) {
+        return false;
+    }
+    if (sound::AudioMixer::fetch_wave_slot(name) != nullptr) {
+        return true;
+    }
+    if (!state().tried.insert(name).second) {
+        return false;
+    }
+    const std::vector<GameSound>& all = sounds();
+    const auto found = std::ranges::find_if(all, [&](const GameSound& sound) { return sound.load.name == name; });
+    if (found == all.end()) {
+        get_log("level editor: the sound %s isn't one the game's levels load - not loaded", fields::get_name_of(name) ? fields::get_name_of(name) : hex8(name).c_str());
+        return false;
+    }
+    // (the game's own command, as the level that loads it calls it)
+    static const uint32_t kLoadSound = hash("LoadSound");
+    const script::SymbolTableEntry* command = script::resolve_symbol(kLoadSound);
+    if (!command || command->type() != script::QbValueKind::kNativeFunc) {
+        return false;
+    }
+    gsl::owner<script::Struct*> params = script::new_struct();
+    params->append_word(0U, found->load.file.c_str());
+    for (const cr::CallArg& arg : found->load.args) {
+        put_arg(params, arg);
+    }
+    command->value().function()(params, script::Context{});
+    script::delete_struct(params);
+    const bool loaded = sound::AudioMixer::fetch_wave_slot(name) != nullptr;
+    get_log("level editor: the sound %s (%s's) %s", found->load.file.c_str(), found->level.c_str(), loaded ? "loaded" : "didn't load");
+    return loaded;
+}
+
+bool place_sound(int index, V3 at, float yaw, std::string* message)
+{
+    const std::vector<GameSound>& all = sounds();
+    if (index < 0 || std::cmp_greater_equal(index, all.size())) {
+        *message = "No such sound";
+        return false;
+    }
+    const uint32_t name = core::at(all, index).load.name;
+    if (!load_sound(name)) {
+        *message = "Couldn't load that sound";
+        return false;
+    }
+    return internal::add_sound_emitter(at, yaw, name, message);
+}
+
+void load_sounds_played(std::span<const uint8_t> qb)
+{
+    for (const uint32_t name : cr::read_sounds_played(qb)) {
+        load_sound(name);
+    }
 }
 
 const std::vector<cr::Made>& made() { return state().made; }
@@ -438,6 +640,7 @@ void prepare_all()
             kill(made.name);
         }
         state().made.clear();
+        state().tried.clear(); // (the level's sounds go with it: asked for again)
     };
     layout::add_extension(extension);
 }
@@ -451,6 +654,47 @@ void tick_frame()
     }
 }
 
+namespace {
+
+// The Game Library's Sounds: each placed as a sound emitter at the cursor.
+constexpr int kSoundsFilter = 8; // (the kind list's last: after the kinds of thing)
+void sounds_table(const std::string& search)
+{
+    const std::vector<GameSound>& all = sounds();
+    if (!ImGui::BeginTable("##librarysounds", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp)) {
+        return;
+    }
+    ImGui::TableSetupColumn(lang::tr("Sound"));
+    ImGui::TableSetupColumn(lang::tr("Level"));
+    ImGui::TableSetupColumn("##place", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableHeadersRow();
+    for (int i = 0; std::cmp_less(i, all.size()); ++i) {
+        const GameSound& sound = core::at(all, i);
+        if (!search.empty() && sound.load.file.find(search) == std::string::npos && sound.level.find(search) == std::string::npos) {
+            continue;
+        }
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(sound.load.file.c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(sound.level.c_str());
+        ImGui::TableNextColumn();
+        ImGui::PushID(i);
+        if (ImGui::SmallButton(lang::tr("Place"))) {
+            state().queue.emplace_back([i] {
+                std::string message;
+                if (!place_sound(i, edit::cursor_point(), view_yaw(), &message)) {
+                    hud::get_message(message);
+                }
+            });
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+
+} // namespace
+
 void folder_body(float scale)
 {
     State& s = state();
@@ -461,11 +705,15 @@ void folder_body(float scale)
         return;
     }
     ImGui::SetNextItemWidth(160.0F * scale);
-    ImGui::Combo("##librarykind", &s.kind_filter, "Everything\0Peds\0Cars\0Particles\0Pickups\0Objects\0Bouncy\0Moving\0");
+    ImGui::Combo("##librarykind", &s.kind_filter, "Everything\0Peds\0Cars\0Particles\0Pickups\0Objects\0Bouncy\0Moving\0Sounds\0");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(220.0F * scale);
     ImGui::InputTextWithHint("##librarysearch", lang::tr("Search\xE2\x80\xA6"), s.search.data(), s.search.size());
     const std::string search = s.search.data();
+    if (s.kind_filter == kSoundsFilter) {
+        sounds_table(search);
+        return;
+    }
     if (ImGui::BeginTable("##library", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn(lang::tr("Name"));
         ImGui::TableSetupColumn(lang::tr("Level"));
@@ -498,6 +746,24 @@ void folder_body(float scale)
     }
 }
 
+namespace {
+
+// x,y,z read (false: not three numbers).
+bool read_place(const std::string& text, V3* at)
+{
+    const char* cursor = text.c_str();
+    char* end = nullptr;
+    bool ok = true;
+    for (float* part : {&at->x, &at->y, &at->z}) {
+        *part = std::strtof(cursor, &end);
+        ok = ok && end != cursor;
+        cursor = (*end == ',') ? end + 1 : end;
+    }
+    return ok && *end == '\0';
+}
+
+} // namespace
+
 std::string automation(const std::vector<std::string>& words)
 {
     // words: make <verb> ...
@@ -521,15 +787,7 @@ std::string automation(const std::vector<std::string>& words)
         // (make place <index> x,y,z [yaw degrees])
         const int index = std::atoi(words.at(2).c_str());
         V3 at{};
-        const char* cursor = words.at(3).c_str();
-        char* end = nullptr;
-        bool ok = true;
-        for (float* part : {&at.x, &at.y, &at.z}) {
-            *part = std::strtof(cursor, &end);
-            ok = ok && end != cursor;
-            cursor = (*end == ',') ? end + 1 : end;
-        }
-        if (!ok || *end != '\0') {
+        if (!read_place(words.at(3), &at)) {
             return "error: make place <index> x,y,z [yaw]";
         }
         const float yaw = words.size() > 4 ? static_cast<float>(std::atof(words.at(4).c_str()) * 3.14159265358979 / 180.0) : 0.0F;
@@ -544,6 +802,30 @@ std::string automation(const std::vector<std::string>& words)
         }
         return remove({name}) != 0 ? "ok" : "error: not a new thing";
     }
+    if (verb == "sounds") {
+        // (make sounds [search]: index, level, file - the first 40)
+        std::string out = "ok " + std::to_string(sounds().size()) + " sounds";
+        int shown = 0;
+        for (int i = 0; std::cmp_less(i, sounds().size()) && shown < 40; ++i) {
+            const GameSound& sound = core::at(sounds(), i);
+            if (words.size() > 2 && sound.load.file.find(words.at(2)) == std::string::npos && sound.level != words.at(2)) {
+                continue;
+            }
+            const bool here = sound::AudioMixer::fetch_wave_slot(sound.load.name) != nullptr;
+            out += "\n" + std::to_string(i) + " " + sound.level + " " + sound.load.file + (here ? " (loaded)" : "");
+            ++shown;
+        }
+        return out;
+    }
+    if (verb == "sound" && words.size() > 3) {
+        // (make sound <index> x,y,z: an emitter of that sound)
+        V3 at{};
+        if (!read_place(words.at(3), &at)) {
+            return "error: make sound <index> x,y,z";
+        }
+        std::string message;
+        return place_sound(std::atoi(words.at(2).c_str()), at, view_yaw(), &message) ? "ok" : "error: " + message;
+    }
     if (verb == "made") {
         refresh_places();
         std::string out = "ok " + std::to_string(state().made.size());
@@ -552,7 +834,8 @@ std::string automation(const std::vector<std::string>& words)
         }
         return out;
     }
-    return "error: make list [kind] [search] | place <index> x,y,z [yaw] | remove <name> | made";
+    return "error: make list [kind] [search] | place <index> x,y,z [yaw] | remove <name> | made | sounds [search] | "
+           "sound <index> x,y,z";
 }
 
 void load_assets_of_array(uint32_t array)

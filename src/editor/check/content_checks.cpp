@@ -90,6 +90,20 @@ void check_terrain()
     }
 }
 
+// Records count a sector's meshes in its scene file's order; a geometry also holds meshes the load made (grass
+// layers, after their ground mesh with its load index): file mesh k is the first geometry mesh of index k.
+void check_file_meshes()
+{
+    const std::vector<uint16_t> plain = {0, 1, 2};
+    expect(cr::file_meshes(plain) == std::vector<int>{0, 1, 2}, "a geometry of only the file's meshes: the same order");
+    const std::vector<uint16_t> grass = {0, 1, 1, 1, 2, 3, 3};
+    expect(cr::file_meshes(grass) == std::vector<int>{0, 1, 4, 5},
+           "grass layers after their ground mesh are left out: file mesh 2 is the geometry's fifth");
+    const std::vector<uint16_t> gap = {0, 2};
+    expect(cr::file_meshes(gap) == std::vector<int>{0}, "an index past the next file mesh isn't one of the file's");
+    expect(cr::file_meshes({}).empty(), "no meshes: none");
+}
+
 void check_surfaces()
 {
     cr::MeshSurface s;
@@ -353,6 +367,84 @@ void check_made()
     }
 }
 
+// Sets (EDCONTENT2): a bouncy set is the things of one level whose names share a stem, placed about its anchor.
+void check_sets()
+{
+    expect(cr::set_stem("BO_Bouncy_Ball01") == "BO_Bouncy_Ball", "a set's stem: trailing digits off");
+    expect(cr::set_stem("TR_Cone_02") == "TR_Cone", "and the '_' before them");
+    expect(cr::set_stem("Barrel") == "Barrel" && cr::set_stem("123") == "123", "a name without digits, or all digits: itself");
+    const V3 anchor = cr::pin_anchor_point({{.x = 0, .y = 5, .z = 0}, {.x = 10, .y = 2, .z = 4}, {.x = 4, .y = 9, .z = -4}});
+    expect(anchor.x == 5.0F && anchor.y == 2.0F && anchor.z == 0.0F, "a set's anchor: the middle across, the lowest height");
+}
+
+// Sounds (EDCONTENT2): the LoadSound statements of a level's scripts, and the sounds a script plays by name.
+void check_sounds()
+{
+    Qb q;
+    const auto text = [&q](const char* chars) {
+        q.b(0x1B);
+        q.w(static_cast<uint32_t>(std::strlen(chars) + 1));
+        for (const char* c = chars; *c != 0; ++c) {
+            q.b(static_cast<uint8_t>(*c));
+        }
+        q.b(0);
+    };
+    const auto number = [&q](const char* k, float value) {
+        q.name(k);
+        q.eq();
+        q.b(0x1A);
+        q.f(value);
+    };
+    q.b(0x23);
+    q.name("TT_LoadingSounds");
+    q.eol();
+    q.name("LoadSound");
+    text("TT\\Birds01");
+    number("vol", 50.0F);
+    number("dropoff", 150.0F);
+    q.name("PosUpdateWithDoppler");
+    q.eol();
+    q.name("LoadSound");
+    text("Shared\\Hits\\HitMetalCan");
+    q.name("FLAG_PERM");
+    q.eol();
+    q.name("LoadSound");
+    text("Other\\BIRDS01"); // (the same sound again - the engine keys it by its file's name)
+    q.eol();
+    q.name("LoadSound");
+    q.b(0x2D); // (<file>: passed on - nothing to know it by)
+    q.name("file");
+    q.eol();
+    q.name("PlaySound");
+    q.name("Birds01");
+    number("vol", 10.0F);
+    q.eol();
+    q.name("Obj_PlaySound");
+    q.name("HitMetalCan");
+    q.eol();
+    q.name("PlaySound");
+    q.name("Birds01");
+    q.eol();
+    q.b(0x24);
+    q.eol();
+    q.b(0x00);
+    const std::vector<cr::SoundLoad> loads = cr::read_sound_loads(q.bytes);
+    expect(loads.size() == 2, "a file's LoadSound statements: each sound once, one passed on left out (" + std::to_string(loads.size()) + ")");
+    if (loads.size() == 2) {
+        const cr::SoundLoad& birds = loads.at(0);
+        expect(birds.file == "TT\\Birds01" && birds.name == h("Birds01") && !birds.permanent,
+               "a sound's file, and its key: the file's name without its folders");
+        expect(birds.args.size() == 3 && birds.args.at(0).key == h("vol") && birds.args.at(0).value.numbers[0] == 50.0F &&
+                   birds.args.at(1).key == h("dropoff") && birds.args.at(2).key == 0U &&
+                   birds.args.at(2).value.checksum == h("PosUpdateWithDoppler"),
+               "its arguments as written (volume, dropoff, a bare flag)");
+        expect(loads.at(1).permanent && loads.at(1).name == h("HitMetalCan"), "a FLAG_PERM sound: marked permanent");
+    }
+    expect(cr::read_sounds_played(q.bytes) == std::vector<uint32_t>{h("Birds01"), h("HitMetalCan")},
+           "the sounds its scripts play by name, each once");
+    expect(cr::sound_name("a/b\\Splash") == h("splash"), "a sound's key: past the last folder, either slash");
+}
+
 } // namespace
 
 
@@ -362,9 +454,12 @@ int content_checks()
     g_failed = 0;
     check_parts();
     check_terrain();
+    check_file_meshes();
     check_surfaces();
     check_level_file();
     check_made();
+    check_sets();
+    check_sounds();
     std::printf("content rules: %d passed, %d failed\n", g_checked - g_failed, g_failed);
     return g_failed;
 }

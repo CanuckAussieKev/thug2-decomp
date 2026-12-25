@@ -83,10 +83,27 @@ State& state()
 
 render::Geom* geom_of_sector(uint32_t sector) { return scenery::sector_geometry(sector); }
 
-render::MeshData* mesh_at(uint32_t sector, int mesh)
+// A sector's meshes as its scene file has them (content_rules::file_meshes: the geometry's meshes by load index, the
+// ones the load made from another - grass layers - left out). Records and the bake count meshes so.
+std::vector<render::MeshData*> file_meshes_of(uint32_t sector)
 {
     const scenery::GeomMeshes meshes = scenery::meshes_of(geom_of_sector(sector));
-    return mesh >= 0 && std::cmp_less(mesh, meshes.count) ? meshes.at(static_cast<uint32_t>(mesh)) : nullptr;
+    std::vector<uint16_t> indices;
+    for (uint32_t i = 0; i < meshes.count; ++i) {
+        const render::MeshData* mesh = meshes.at(i);
+        indices.push_back(mesh ? mesh->load_index() : UINT16_MAX);
+    }
+    std::vector<render::MeshData*> out;
+    for (const int at : cr::file_meshes(indices)) {
+        out.push_back(meshes.at(static_cast<uint32_t>(at)));
+    }
+    return out;
+}
+
+render::MeshData* mesh_at(uint32_t sector, int mesh)
+{
+    const std::vector<render::MeshData*> meshes = file_meshes_of(sector);
+    return mesh >= 0 && std::cmp_less(mesh, meshes.size()) ? core::at(meshes, static_cast<size_t>(mesh)) : nullptr;
 }
 
 // The kept copy of a mesh, made now if need be; null when the mesh isn't there (or isn't the one kept: another level).
@@ -334,7 +351,7 @@ bool set_terrain(uint16_t terrain)
     return true;
 }
 
-int mesh_count(uint32_t sector) { return static_cast<int>(scenery::meshes_of(geom_of_sector(sector)).count); }
+int mesh_count(uint32_t sector) { return static_cast<int>(file_meshes_of(sector).size()); }
 
 cr::MeshSurface surface_of(uint32_t sector, int mesh)
 {

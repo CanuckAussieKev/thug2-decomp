@@ -198,6 +198,7 @@ Couldn't change the wall's collision
 Couldn't copy	
 Couldn't copy the object	
 Couldn't copy the piece	
+Couldn't load that sound	
 Couldn't make it here	
 Couldn't make its path	
 Couldn't make the node	
@@ -552,6 +553,7 @@ No such goal
 No such level	
 No such material in this level	
 No such mesh	
+No such sound	
 No such thing	
 No surface under cursor	
 No surface under the cursor	
