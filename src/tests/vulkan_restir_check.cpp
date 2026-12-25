@@ -1926,6 +1926,9 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
         // kSplitTo, see the far fitting and none of the near ones; the floor beyond the wall, in view over it, sees them
         // all - so a record of the lights seen from the surroundings can't tell the two sides apart)
         bool split = false;
+        // (the split's bound: the fittings beyond the wall emit nothing, so every candidate is of the one light these
+        // pixels see - what candidates that knew each pixel's seen lights exactly would give)
+        bool only_seen = false;
     };
     constexpr double kSplitFittingEnd = -20.0;
     constexpr double kSplitFrom = 20.0;
@@ -1940,12 +1943,12 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
     constexpr double kWallHeight = 400.0;
     constexpr double kShade = 0.1;
     constexpr double kShadeHalfLength = 300.0;
-    constexpr std::array<Scene, 14> kScenes{{{50.0, false}, {20.0, false}, {5.0, false}, {1.0, false}, {0.1, false},
+    constexpr std::array<Scene, 15> kScenes{{{50.0, false}, {20.0, false}, {5.0, false}, {1.0, false}, {0.1, false},
                                              {20.0, true}, {5.0, true},
                                              {5.0, false, 20}, {20.0, true, 20}, {5.0, true, 20}, // (40 triangles)
                                              {400.0, false, 20},                                  // (a lone lamp far off)
                                              {20.0, false, 20, true}, {20.0, true, 20, true},
-                                             {20.0, false, 20, false, true}}};
+                                             {20.0, false, 20, false, true}, {20.0, false, 20, false, true, true}}};
     constexpr std::array<double, 6> kEdges{0.5, 4.0, 8.0, 16.0, 32.0, 64.0};
     static constexpr std::array<NearMode, 6> kModes{{{"no reuse", false, 0, false},
                                                      {"temporal", true, 0, false},
@@ -2007,7 +2010,7 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
                     corner = {x_of(corner), y_of(corner), kSplitLampsFrom + ((z_of(corner) + kFittingHalfLength) * 0.5)};
                 }
             }
-            split_made = make_mesh(gpu, lamp, true, &meshes.at(6 + static_cast<std::size_t>(k))) && split_made;
+            split_made = make_mesh(gpu, lamp, !scene.only_seen, &meshes.at(6 + static_cast<std::size_t>(k))) && split_made;
         }
         tally->check(split_made, "the fittings beyond the wall made");
         // (the fitting's part seen from a point `beside` its near edge's foot: up to this x)
@@ -2080,10 +2083,11 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
             band.exact /= static_cast<double>(std::max<std::size_t>(band.pixels.size(), 1));
             sizes += text::format(" %g-%g: %zu px, %.4g;", band.from, band.to, band.pixels.size(), band.exact);
         }
-        text::print("  the fitting %.4g units over the surface, %d triangles%s%s - bands by the distance from its edge (pixels, the exact light):%s\n",
+        text::print("  the fitting %.4g units over the surface, %d triangles%s%s%s - bands by the distance from its edge (pixels, the exact light):%s\n",
                     height, 2 * scene.cuts, scene.shaded ? ", a shade at its near edge" : "",
                     scene.hidden ? ", a second fitting wholly hidden behind a wall"
                                  : scene.split ? ", ending 40 units before these pixels, five more beyond a low wall (hidden from them, seen from the floor beyond)" : "",
+                    scene.only_seen ? ", those five dark (the bound)" : "",
                     sizes.c_str());
         for (std::size_t m = 0; m < kModes.size(); ++m) {
             const NearMode& mode = core::at(kModes, m);
