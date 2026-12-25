@@ -108,6 +108,29 @@ float emitter_power(uint instance, uint primitive, out float area)
     }
     return sides * PATH_PI * area * sum / (n * n);
 }
+// (round PIECES) The piece of a lamp a triangle belongs to: its mesh's triangles with their centres in the same cell of
+// PIECE_SIDE units, in the mesh's own space (a moving lamp's pieces stay the same). What is near together on one mesh is
+// seen or hidden together: a fixture's tube is one light to pick, not its 64 triangles. A hash: two pieces that share one
+// are one piece - a coarser pick, no light lost.
+const float PIECE_SIDE = 96.0;
+uint piece_hash(uint x)
+{
+    x ^= x >> 16u;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15u;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16u;
+    return x;
+}
+uint emitter_piece(uint instance, uint primitive)
+{
+    HitVertices v;
+    if (!hit_vertices(instance, primitive, v)) {
+        return 0u;
+    }
+    uvec3 c = uvec3(ivec3(floor((v.position[0] + v.position[1] + v.position[2]) / (3.0 * PIECE_SIDE))));
+    return piece_hash(c.x ^ piece_hash(c.y ^ piece_hash(c.z ^ piece_hash(instance))));
+}
 void main()
 {
     uint g = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * (gl_NumWorkGroups.x * 64u);
@@ -165,7 +188,7 @@ void main()
     }
     uint slot = atomicAdd(emitter_count, 1u);
     if (slot < LIST_CAPACITY) {
-        emitter_entries[slot] = uvec4(instance, primitive, floatBitsToUint(power), 0u);
+        emitter_entries[slot] = uvec4(instance, primitive, floatBitsToUint(power), emitter_piece(instance, primitive));
         slots[g] = slot + 1u;
     }
 }

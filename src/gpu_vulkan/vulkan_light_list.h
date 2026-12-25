@@ -64,7 +64,8 @@ inline constexpr std::size_t kLampRecordFloats = 16;
 [[nodiscard]] std::array<float, kLampRecordFloats> lamp_record(const rt::Emitter& lamp);
 
 // The emitters' list on the device: a header (count listed, candidates - emitting at a corner -, the reference's samples
-// not finite, -) then one entry a triangle (instance, primitive, power as float bits, -).
+// not finite, -) then one entry a triangle (instance, primitive, power as float bits, the
+// lamp's piece it belongs to - round PIECES).
 inline constexpr uint32_t kEmitterCapacity = 1U << 20U;
 inline constexpr uint32_t kEmitterHeaderWords = 4;
 inline constexpr uint32_t kEmitterEntryWords = 4;

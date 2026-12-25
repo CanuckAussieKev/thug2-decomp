@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <numeric>
 #include <span>
 #include <string>
 #include <vector>
@@ -90,7 +91,8 @@ constexpr uint32_t kBindingSplat = 24;       // (round SUBPIX) the emitters' spl
 constexpr uint32_t kBindingLayer = 25;       // (round SUBPIX) Ray Reconstruction's transparency layer (rgba16f)
 constexpr uint32_t kBindingMotion = 26;      // (round U1 LAYERS) the view's motion (vulkan_motion.h: rgba16f)
 constexpr uint32_t kBindingVisible = 27;     // (round LD5) the light grid's visible lights (kVisibleStride words a cell)
-constexpr uint32_t kBindingCount = 28;
+constexpr uint32_t kBindingPieces = 28;      // (round PIECES) the entries' pieces (kPieceFloats a entry)
+constexpr uint32_t kBindingCount = 29;
 constexpr uint32_t kMaterialSet = 1;
 
 constexpr uint32_t kGroupSide = 8;
@@ -205,6 +207,7 @@ constexpr uint32_t kVisibleBits = 512;
 constexpr uint32_t kVisibleSlots = 16;
 constexpr uint32_t kVisibleInbox = 32; // (this frame's finds a cell, by a hash of their key - kVisibleGlsl visible_record)
 constexpr uint32_t kGuidedCandidates = 2;
+constexpr std::size_t kPieceFloats = 4; // (round PIECES)
 constexpr float kHiddenWeight = 0.0078125F;
 // (round PICKS) Independent light samples in place of the reuse: a pixel takes N samples a frame, each resampled from its own
 // candidates and shaded by its own ray, and nothing from its neighbours or its last frames - an error lives one frame, so what
@@ -371,6 +374,9 @@ const uint RECORD_STRIDE = 3u + PRESAMPLED;
 // the records (corners, presampled points) after them
 uint record_at(uint e) { return 2u * pass.counts.x + RECORD_STRIDE * e; }
 layout(std430, set = 0, binding = 20) buffer Cells { uvec2 cells[]; };
+// (round PIECES) an entry's piece of a lamp - its entries follow one another in the list: the first, the one past the last
+// (float bits), the sum of the list's pdfs over the piece's entries up to and with this one, that of the whole piece
+layout(std430, set = 0, binding = 28) readonly buffer Pieces { vec4 pieces[]; };
 const uvec2 sky_alias[1] = uvec2[1](uvec2(0u)); // (the light list's sky isn't sampled here)
 #define LIST_INSTANCE_ADDRESS pass.instances.xy
 #define LIST_INSTANCES pass.instances.z
@@ -1272,9 +1278,35 @@ uint cell_slots_before(uint cell, uint name)
     }
     return low;
 }
+// (round PIECES) What is counted is the entry's piece of a lamp, not the triangle: a list of 2,459 triangles leaves most out
+// of 512 slots each frame, and one left out is found by the pick by power alone, as rarely as its power is small - bright
+// when it is (Training: the patches' swing 2.5 x). A pixel takes the slot's piece and draws its own triangle in it by power:
+// the entry's density is its piece's real share x its part of the piece.
 float cell_real_share(uint cell, uint e)
 {
-    return float(cell_slots_before(cell, e + 2u) - cell_slots_before(cell, e + 1u)) / float(pass.grid_cells.w);
+    vec4 piece = pieces[e];
+    if (!(piece.w > 0.0)) {
+        return 0.0;
+    }
+    uint held = cell_slots_before(cell, floatBitsToUint(piece.y) + 1u) - cell_slots_before(cell, floatBitsToUint(piece.x) + 1u);
+    return float(held) / float(pass.grid_cells.w) * light_entries[e].pdf / piece.w;
+}
+// A triangle of the piece entry `e` is in, by power.
+uint piece_pick(uint e, float u)
+{
+    vec4 piece = pieces[e];
+    uint low = floatBitsToUint(piece.x);
+    uint high = floatBitsToUint(piece.y) - 1u;
+    float at = u * piece.w;
+    while (low < high) {
+        uint middle = (low + high) / 2u;
+        if (pieces[middle].z > at) {
+            high = middle;
+        } else {
+            low = middle + 1u;
+        }
+    }
+    return light_entries[low].pdf > 0.0 ? low : e;
 }
 // (round PICKS) `turn`: which of the pixel's independent samples (kIndependentSamples) - each its own random sequence.
 void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out uint rng_after, out vec3 kept_light)
@@ -1340,6 +1372,9 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
                 uvec2 slot = cells[cell * pass.grid_cells.w + min(uint(u * float(pass.grid_cells.w)), pass.grid_cells.w - 1u)];
                 if (slot.x != 0u) {
                     e = slot.x - 1u;
+                    if (apart) {
+                        e = piece_pick(e, path_next(rng));
+                    }
                     slot_weight = uintBitsToFloat(slot.y) * light_entries[e].pdf;
                     evaluate = true;
                     cell_density = 1.0 / uintBitsToFloat(slot.y);
@@ -2818,6 +2853,8 @@ struct RestirState {
     uint32_t list_drops = 0;  // (round FLICK1) the list's drops and scans logged so far (kListDropsLogged at most)
     int scan_buffer = 0;
     std::vector<float> triangle_powers;
+    std::vector<uint32_t> triangle_pieces; // (round PIECES) the piece of a lamp each belongs to
+    uint32_t piece_count = 0;
     // (round FLICK1 - rt_dev.h di_probe) the probe: a window of layer 0's kept reservoirs copied each frame, logged at the end
     DeviceBuffer dev_probe;
     float dev_probe_asked = 0.0F;
@@ -2829,6 +2866,7 @@ struct RestirState {
     uint64_t lists = 0;
     // the alias table and the lamps (made again when their power changes)
     DeviceBuffer lights;
+    DeviceBuffer pieces; // (round PIECES - pieces_of)
     DeviceBuffer lamps;
     uint64_t table_key = 0;
     uint32_t entries = 0;
@@ -3327,9 +3365,11 @@ void adopt_scan(Backend& state, RestirState& own)
     const uint32_t listed = std::min(core::at(all, 0), kListCapacity);
     own.candidates = core::at(all, 1);
     own.triangle_powers.resize(listed);
+    own.triangle_pieces.resize(listed);
     for (std::size_t i = 0; i < listed; ++i) {
         core::at(own.triangle_powers, i) =
             std::bit_cast<float>(core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 2));
+        core::at(own.triangle_pieces, i) = core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 3);
     }
     own.list_now = own.scan_buffer;
     own.list_key = own.scan_key;
@@ -3340,6 +3380,38 @@ void adopt_scan(Backend& state, RestirState& own)
     if (core::at(all, 0) > kListCapacity && first_report(state, kReportList)) {
         get_log("restir: the level has %u emitting triangles - the list holds the first %u", core::at(all, 0), kListCapacity);
     }
+}
+
+// (round PIECES) Each entry's piece (the shaders' `pieces`): the triangles of one piece follow one another in `entries`;
+// every other entry is a piece of its own. `count`: the triangles' pieces.
+std::vector<std::array<float, kPieceFloats>> pieces_of(std::span<const rt::lights::AliasEntry> entries,
+                                                       std::span<const uint32_t> triangle_pieces, uint32_t* count)
+{
+    const auto same = [&](std::size_t a, std::size_t b) {
+        const uint32_t p = core::at(entries, a).payload;
+        const uint32_t q = core::at(entries, b).payload;
+        return rt::lights::kind_of(p) == rt::lights::LightKind::kTriangle &&
+               rt::lights::kind_of(q) == rt::lights::LightKind::kTriangle &&
+               core::at(triangle_pieces, rt::lights::index_of(p)) == core::at(triangle_pieces, rt::lights::index_of(q));
+    };
+    std::vector<std::array<float, kPieceFloats>> out(entries.size());
+    *count = 0;
+    for (std::size_t first = 0; first < entries.size();) {
+        std::size_t end = first;
+        float sum = 0.0F;
+        for (; end < entries.size() && (end == first || same(first, end)); ++end) {
+            sum += core::at(entries, end).pdf;
+            core::at(core::at(out, end), 2) = sum;
+        }
+        for (std::size_t i = first; i < end; ++i) {
+            core::at(core::at(out, i), 0) = std::bit_cast<float>(static_cast<uint32_t>(first));
+            core::at(core::at(out, i), 1) = std::bit_cast<float>(static_cast<uint32_t>(end));
+            core::at(core::at(out, i), 3) = sum;
+        }
+        *count += rt::lights::kind_of(core::at(entries, first).payload) == rt::lights::LightKind::kTriangle ? 1U : 0U;
+        first = end;
+    }
+    return out;
 }
 
 // The alias table over the list's triangles and the lamps (the local group, by power - rt_light_list.h) and the lamps'
@@ -3361,11 +3433,24 @@ bool update_table(Backend& state, RestirState& own, const std::vector<rt::Emitte
         return true;
     }
     rt::lights::LightSet set;
-    set.triangle_powers = own.list_now >= 0 ? own.triangle_powers : std::vector<float>{};
+    // (round PIECES) the triangles in the order of their pieces: a piece's entries follow one another
+    std::vector<uint32_t> order(own.list_now >= 0 ? own.triangle_powers.size() : 0);
+    std::iota(order.begin(), order.end(), 0U);
+    std::ranges::stable_sort(order, {}, [&own](uint32_t i) { return core::at(own.triangle_pieces, i); });
+    set.triangle_powers.reserve(order.size());
+    for (const uint32_t i : order) {
+        set.triangle_powers.push_back(core::at(own.triangle_powers, i));
+    }
     set.lamps = lamps;
-    const rt::lights::LightList list = rt::lights::build_light_list(set, rt::lights::LightWeights::kPower);
+    rt::lights::LightList list = rt::lights::build_light_list(set, rt::lights::LightWeights::kPower);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        core::at(list.table.entries, rt::lights::kFirstTriangleEntry + i).payload =
+            rt::lights::payload_of(rt::lights::LightKind::kTriangle, core::at(order, i));
+    }
+    const std::vector<std::array<float, kPieceFloats>> pieces = pieces_of(list.table.entries, own.triangle_pieces, &own.piece_count);
     if (!upload_buffer(state, &own.lights, list.table.entries.data(),
                        list.table.entries.size() * sizeof(rt::lights::AliasEntry)) ||
+        !upload_buffer(state, &own.pieces, pieces.data(), pieces.size() * sizeof(pieces.front())) ||
         !upload_buffer(state, &own.lamps, records.data(), records.size() * sizeof(float),
                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)) {
         return false;
@@ -3483,10 +3568,10 @@ void collect_timing(Backend& state, RestirState& own, uint32_t slot, bool check)
     if (++timing.measured >= (check ? kCheckTimingReport : kTimingReport)) {
         own.last_ms = timing.sum_ms / timing.measured;
         if (!check) {
-            get_log("restir: %.3f ms a frame on the device over the last %u (%ux%u; %u emitting triangles of %u emitting at a "
-                    "corner, %u lamps)",
+            get_log("restir: %.3f ms a frame on the device over the last %u (%ux%u; %u emitting triangles in %u pieces of %u "
+                    "emitting at a corner, %u lamps)",
                     own.last_ms, timing.measured, own.timed_width, own.timed_height,
-                    static_cast<uint32_t>(own.triangle_powers.size()), own.candidates, own.lamp_count);
+                    static_cast<uint32_t>(own.triangle_powers.size()), own.piece_count, own.candidates, own.lamp_count);
         }
         timing.sum_ms = 0.0;
         timing.measured = 0;
@@ -4521,7 +4606,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     const VkDescriptorBufferInfo splat_info = whole(own.splat);
     // A layer's bindings pushed (its block, buffers and images).
     const auto bind = [&](const RingSpan& block_span, const DiLayer& layer, const SurfaceInputs* layer_inputs, bool motion) {
-        const std::array<VkDescriptorBufferInfo, 17> buffers{
+        const std::array<VkDescriptorBufferInfo, 18> buffers{
             VkDescriptorBufferInfo{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes},
             VkDescriptorBufferInfo{.buffer = block_span.buffer, .offset = block_span.offset, .range = sizeof(RestirBlock)},
             whole(own.lights),
@@ -4538,13 +4623,14 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
             whole(own.bounds),
             whole(own.cells),
             whole(own.grid_picks),
-            whole(own.visible)};
-        constexpr std::array<uint32_t, 17> kBufferBindings{kBindingGeometry,    kBindingBlock,      kBindingLights,
+            whole(own.visible),
+            whole(own.pieces)};
+        constexpr std::array<uint32_t, 18> kBufferBindings{kBindingGeometry,    kBindingBlock,      kBindingLights,
                                                            kBindingEmitters,    kBindingLamps,      kBindingReservoirsA,
                                                            kBindingReservoirsB, kBindingNowAt,      kBindingNowMore,
                                                            kBindingBeforeAt,    kBindingBeforeMore, kBindingSums,
                                                            kBindingCounters,    kBindingBounds,     kBindingCells,
-                                                           kBindingGridPicks,   kBindingVisible};
+                                                           kBindingGridPicks,   kBindingVisible,    kBindingPieces};
         std::array<VkDescriptorImageInfo, 5> images{};
         if (layer_inputs != nullptr) {
             const auto info = [](const Image* image) {
@@ -4908,7 +4994,7 @@ void release_restir_di(Backend& state)
     }
     for (DeviceBuffer* buffer : {&core::at(own.emitters, 0), &core::at(own.emitters, 1), &own.membership, &core::at(own.slots, 0),
                                  &core::at(own.slots, 1),
-                                 &own.read_back, &own.lights, &own.lamps,
+                                 &own.read_back, &own.lights, &own.pieces, &own.lamps,
                                  &own.sums, &own.counters, &own.bounds, &own.cells, &own.grid_picks, &own.visible, &own.light_pool, &own.timing.counts, &own.splat}) {
         state.memory.destroy_buffer(buffer);
     }
