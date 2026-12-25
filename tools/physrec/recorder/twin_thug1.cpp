@@ -1217,11 +1217,13 @@ constexpr uintptr_t kSkitchOtherCall = 0x0056730F;
 constexpr uintptr_t kHookPoint = 0x0044E330;
 constexpr uintptr_t kHookPointCall = 0x00561304;
 uintptr_t g_skitching_core = 0;
+uintptr_t g_noted_car = 0; // (round TWIN17) the car the traced skater last skitched (pf= notes)
 bool __fastcall t1_hook_point(uintptr_t handler, void* /*edx*/, float* out, int index)
 {
     const bool found = reinterpret_cast<bool(__thiscall*)(uintptr_t, float*, int)>(kHookPoint)(handler, out, index);
     const uintptr_t car = read<uintptr_t>(handler + 0xC);
     if (found && g_skitching_core != 0 && g_skitching_core == g_traced_core && car != 0) {
+        g_noted_car = car;
         g_wall_ahead += " sk=hook:" + bits_text(reinterpret_cast<uintptr_t>(out), 3) + ";car:" +
                         bits_text(car + kObjectPosition, 3) + ";r0:" + bits_text(car + 0x60, 3) +
                         ";r1:" + bits_text(car + 0x70, 3) + ";r2:" + bits_text(car + 0x80, 3);
@@ -1241,6 +1243,55 @@ void __fastcall t1_skitch_ground(uintptr_t core)
     if (core == g_traced_core && object != 0) {
         g_wall_ahead += " sk=pos:" + bits_text(object + kObjectPosition, 3);
     }
+}
+// (round TWIN17) The path follower's step (THUG.exe 0x005107A0, thiscall (follower, float distance, const Vec4*
+// direction), RET 8, from the motion component's path update at 0x0043EF1A): for the car the traced skater skitched,
+// " pf=" the phase (+0xDC) before and after, the distance asked for, the direction, the distance along (+0xA4) before
+// and after, the segment's length (+0xA0), the position (+0x04) and heading (+0x38) after - ours' pf= note
+// (core_physics_skitch.cpp note_car_path_step) has the same fields. The owner is at +0x14.
+constexpr uintptr_t kPathStep = 0x005107A0;
+constexpr uintptr_t kPathStepCall = 0x0043EF1A;
+bool __fastcall t1_path_step(uintptr_t follower, void* /*edx*/, float distance, const float* direction)
+{
+    const int phase_before = read<int>(follower + 0xDC);
+    const uint32_t along_before = read<uint32_t>(follower + 0xA4);
+    const bool done =
+        reinterpret_cast<bool(__thiscall*)(uintptr_t, float, const float*)>(kPathStep)(follower, distance, direction);
+    if (g_noted_car != 0 && read<uintptr_t>(follower + 0x14) == g_noted_car) {
+        char head[64];
+        uint32_t distance_bits = 0;
+        std::memcpy(&distance_bits, &distance, sizeof(distance_bits));
+        std::snprintf(head, sizeof(head), " pf=ph:%d>%d;d:%08x;dir:", phase_before, read<int>(follower + 0xDC),
+                      distance_bits);
+        char along[40];
+        std::snprintf(along, sizeof(along), ";along:%08x>%08x;len:", along_before, read<uint32_t>(follower + 0xA4));
+        g_wall_ahead += std::string(head) +
+                        (direction != nullptr ? bits_text(reinterpret_cast<uintptr_t>(direction), 3) : std::string("-")) +
+                        along + bits_text(follower + 0xA0, 1) + ";at:" + bits_text(follower + 0x04, 3) +
+                        ";h:" + bits_text(follower + 0x38, 3);
+    }
+    return done;
+}
+// (round TWIN17) The deflection off a wall (THUG.exe 0x0055ED10, thiscall (core, const Vec4* normal, float* turn, float
+// scale), RET 0xC, returns the angle): " dw=" the side row before (+0x60), the normal, the turn, the angle, the facing
+// (+0x80) and the velocity after - ours' dw= note (core_physics_turning.cpp deflect_from_wall) has the same fields.
+constexpr uintptr_t kDeflectFromWall = 0x0055ED10;
+float __fastcall t1_deflect_from_wall(uintptr_t core, void* /*edx*/, const float* normal, float* turn, float scale)
+{
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    const std::string side = object != 0 ? bits_text(object + 0x60, 3) : std::string("-");
+    const float angle = reinterpret_cast<float(__thiscall*)(uintptr_t, const float*, float*, float)>(kDeflectFromWall)(
+        core, normal, turn, scale);
+    if (core == g_traced_core && object != 0) {
+        uint32_t angle_bits = 0;
+        std::memcpy(&angle_bits, &angle, sizeof(angle_bits));
+        char text[24];
+        std::snprintf(text, sizeof(text), ";angle:%08x;f:", angle_bits);
+        g_wall_ahead += " dw=side:" + side + ";n:" + bits_text(reinterpret_cast<uintptr_t>(normal), 3) +
+                        ";turn:" + bits_text(reinterpret_cast<uintptr_t>(turn), 1) + text +
+                        bits_text(object + 0x80, 3) + ";v:" + bits_text(object + kObjectVelocity, 3);
+    }
+    return angle;
 }
 int restore_wrapped_calls();
 void __fastcall t1_ground_check(uintptr_t core)
@@ -1534,6 +1585,11 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
          ok;
     ok = redirect_call_at(kHookPointCall, kHookPoint, reinterpret_cast<const void*>(&t1_hook_point),
                           "the skitch's hook point") &&
+         ok;
+    // (round TWIN17) the skitched car's path steps (pf=) and the deflection off a wall (dw=)
+    ok = redirect_call_at(kPathStepCall, kPathStep, reinterpret_cast<const void*>(&t1_path_step), "the path step") && ok;
+    ok = redirect_calls(kDeflectFromWall, reinterpret_cast<const void*>(&t1_deflect_from_wall), "the wall deflection") >
+             0 &&
          ok;
     // (round TWIN13) the vert wall feeler's three tries, for the K line's vw= fields
     ok = redirect_call_at(kVertWallStepped, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_stepped),

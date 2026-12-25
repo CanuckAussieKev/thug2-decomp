@@ -75,7 +75,27 @@ public:
     [[nodiscard]] const maths::Vec4& center() const { return center_; }
     [[nodiscard]] float step() const { return step_; }
 
+    // NOT ORIGINAL (round TWIN17) - the twin's pf= note: after each tick_frame the observer, when one is set, is given
+    // the follower, its owner, the phase and distance along before, and the distance asked for (twin_thug1.cpp's
+    // counterpart wraps THUG.exe's 0x005107A0 the same way).
+    struct TickNote {
+        const GameEntity* owner;
+        int phase_before;
+        float along_before;
+        float distance;
+        const maths::Vec4* direction;
+        int phase_after;
+        float along;
+        float length;
+        const maths::Vec4* at;
+        const maths::Vec4* heading;
+    };
+    using TickObserver = void (*)(const TickNote& note);
+    static void set_tick_observer(TickObserver observer);
+
 private:
+    bool tick_frame_steps(float distance, const maths::Vec4* direction);
+
     maths::Vec4 at_point_{}; // +0x04 (offsets: the original's, which has a vtable at +0x00)
     GameEntity* owner_;    // +0x14
     maths::Mat4 tick_{};   // +0x18: rows: from the arc's centre, the arc's axis, the heading (+0x38), -

@@ -179,11 +179,13 @@ void CarView::apply_to_camera()
 void CarView::update_orientation()
 {
     const maths::X87 heading = free_look_->heading();
-    maths::X87 rotated_x = 0.0;
-    maths::X87 rotated_z = 0.0;
-    maths::spin_by(heading, direction_.x, direction_.z, &rotated_x, &rotated_z);
-    auto right = static_cast<float>(rotated_z);
-    auto forward = static_cast<float>(rotated_x);
+    // The direction turned by the look-around heading: x' = cos x + sin z, z' = cos z - sin x (THUG2 inlines it, the
+    // sine and cosine unrounded; THUG.exe 0x00457057 calls its yaw 0x0042F6D0 - maths::turn_about_y gives either by
+    // VectorSums, round TWIN17)
+    maths::Vec4 rotated = direction_;
+    maths::turn_about_y(rotated, heading);
+    const float right = rotated.z;
+    const float forward = rotated.x;
     core::at(orientation_.row, 0) = {.x = right, .y = 0.0F, .z = -forward, .w = 1.0F};
     core::at(orientation_.row, 1) = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
     core::at(orientation_.row, 2) = {.x = forward, .y = direction_.y, .z = right, .w = direction_.w};
@@ -221,9 +223,14 @@ void CarView::tick_frame()
 {
     camera_of(entity())->remember_prev_pos();
     update_target_direction();
-    const maths::X87 dot = (maths::X87(direction_.z) * target_direction_.z) +
-                       (maths::X87(direction_.y) * target_direction_.y) +
-                       (maths::X87(direction_.x) * target_direction_.x);
+    // (NOT ORIGINAL, round TWIN17: x, y, z under maths::VectorSums::kXyz - THUG.exe 0x00457292-0x004572A8,
+    // kVectorSumsXyz)
+    const bool xyz = maths::vector_sums() == maths::VectorSums::kXyz;
+    const maths::X87 dot =
+        xyz ? ((maths::X87(direction_.x) * target_direction_.x) + (maths::X87(direction_.y) * target_direction_.y)) +
+                  (maths::X87(direction_.z) * target_direction_.z)
+            : (maths::X87(direction_.z) * target_direction_.z) + (maths::X87(direction_.y) * target_direction_.y) +
+                  (maths::X87(direction_.x) * target_direction_.x);
     auto cosine = static_cast<float>(dot);
     if (dot > 1.0) {
         cosine = 1.0F;
@@ -238,14 +245,14 @@ void CarView::tick_frame()
     const bool left = (maths::X87(direction_.z) * target_direction_.x) -
                           (maths::X87(target_direction_.z) * direction_.x) >
                       0.0;
-    maths::X87 step = maths::X87(frame_clock::get_slomo_frame_seconds()) * lerp_ * angle;
+    // (round TWIN17: THUG.exe 0x00457344-0x00457356 multiplies the rate by the angle first, then the frame)
+    maths::X87 step = xyz ? (maths::X87(lerp_) * angle) * frame_clock::get_slomo_frame_seconds()
+                          : maths::X87(frame_clock::get_slomo_frame_seconds()) * lerp_ * angle;
     step = std::min<maths::X87>(step, angle);
     const maths::X87 turn = (left ? 1.0F : -1.0F) * step;
-    maths::X87 x = 0.0;
-    maths::X87 z = 0.0;
-    maths::spin_by(turn, direction_.x, direction_.z, &x, &z);
-    direction_.x = static_cast<float>(x);
-    direction_.z = static_cast<float>(z);
+    // x' = cos x + sin z, z' = cos z - sin x (THUG.exe 0x00457398: its yaw 0x0042F6D0 - maths::turn_about_y, round
+    // TWIN17)
+    maths::turn_about_y(direction_, turn);
     direction_.make_unit();
     update_orientation();
     const maths::Vec4 focus = get_behind(anchor_point_, reach_, orientation_);

@@ -764,6 +764,14 @@ enum class EngineDifference : uint8_t {
     // every frame it rolls (the twin's 20261224-170303: the velocity's z at frame 206, the position after the next
     // move). skater::apply_friction / apply_wheel_drag (core_physics_ground.cpp).
     kFrictionRateFirst,
+    // (round TWIN17) The C runtime's acos (THUG.exe 0x005F88D0 - every acos of its engine: the wall deflection
+    // 0x0055ED10, the path follower's arc 0x0050FAB0, the ground check 0x00568C80, the turn about an axis 0x00406150...)
+    // takes its SSE2 path (0x00602A70) whenever the exceptions are masked, the x87's precision bits not tested
+    // (0x005F88F8): the acos of a double. THUG2's (0x00623630) works sqrt((1 + x)(1 - x)) on the x87, each step rounded
+    // by the 24-bit precision both games ran at, then FPATAN: the angle a float step or more apart (the twin's
+    // 20261224-170303 at frame 376: the deflection off a side wall, the facing's z). maths::set_acos_in_double
+    // (base/maths/x87.h) - every X87 acos.
+    kAcosInDouble,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

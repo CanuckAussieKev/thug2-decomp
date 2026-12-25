@@ -886,11 +886,9 @@ void FootMovement::update_anim_wait()
     const maths::X87 angle = (turn * turn_part) - turn;
     maths::Vec4& facing = facing_;
     facing = transition_.facing;
-    const maths::X87 sine = maths::x87fn::sin(angle);
-    const maths::X87 cosine = maths::x87fn::cos(angle);
-    const maths::X87 x = facing.x;
-    facing.x = static_cast<float>((cosine * x) + (sine * facing.z));
-    facing.z = static_cast<float>(-(x * sine) + (cosine * facing.z));
+    // x' = cos x + sin z, z' = cos z - sin x (THUG2 inlines it, the sine and cosine unrounded; THUG.exe 0x00467231
+    // calls its yaw 0x0042F6D0, both stored as floats - maths::turn_about_y gives either, by VectorSums, round TWIN17)
+    maths::turn_about_y(facing, angle);
     frame_.anim = kAnimWait;
     const maths::X87 low = transition_.start_offset;
     model_lift_ = static_cast<float>(((transition_.display_offset - low) * fraction) + low);

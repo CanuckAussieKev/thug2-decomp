@@ -177,6 +177,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "square_up_dots_sum_y_x_z",
     "vector_sums_x_y_z",
     "friction_rate_first",
+    "acos_in_double",
 }};
 
 struct Profile {
@@ -300,6 +301,7 @@ void use(script::Struct* profile, uint32_t career)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
     maths::set_square_up_sums(maths::SquareUpSums::kZyx);           // (round TWIN14: the profile's below)
     maths::set_vector_sums(maths::VectorSums::kThug2);              // (round TWIN15: the profile's below)
+    maths::set_acos_in_double(false);                               // (round TWIN17: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     gfx::set_anim_wait_keeps_other_waits(false);                   // (round T4DIFFS1: it outlived the career)
     gfx::set_anim_wait_unclamped(nullptr);                         // (round T4DIFFS1: the profile's below)
@@ -389,6 +391,8 @@ void use(script::Struct* profile, uint32_t career)
     // (round TWIN15: its vector library's sums in its game's order)
     maths::set_vector_sums(differs(EngineDifference::kVectorSumsXyz) ? maths::VectorSums::kXyz
                                                                      : maths::VectorSums::kThug2);
+    // (round TWIN17: its C runtime's acos)
+    maths::set_acos_in_double(differs(EngineDifference::kAcosInDouble));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

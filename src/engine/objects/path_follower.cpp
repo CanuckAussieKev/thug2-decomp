@@ -45,12 +45,22 @@ void d3dx_multiply(maths::Mat4& out, const maths::Mat4& a, const maths::Mat4& b)
     maths::matrix_multiply(&out, &a, &b);
 }
 
-// The length of a - b, unrounded: (z, y, then x) squared and summed.
+// NOT ORIGINAL (round TWIN17) - THUG.exe's path follower (0x0050FAB0-0x00510C33) sums every inline squared length
+// and dot product x, y, z (its spans 0x00510400 / 0x005101A0 / 0x00510520 / 0x00510690 / 0x0050FAB0, its distance
+// along the heading 0x005107C4), where THUG2's sums z, y, x (or x, z, y). maths::VectorSums::kXyz (a ported THUG1
+// career, kVectorSumsXyz) selects THUG.exe's order; THUG2's own is unchanged.
+bool sums_xyz() { return maths::vector_sums() == maths::VectorSums::kXyz; }
+maths::X87 sum_xyz(maths::X87 x, maths::X87 y, maths::X87 z) { return (x + y) + z; }
+
+// The length of a - b, unrounded: (z, y, then x) squared and summed (THUG.exe: x, y, z).
 maths::X87 span_to(const maths::Vec4& a, const maths::Vec4& b)
 {
     const maths::X87 x = maths::X87(a.x) - b.x;
     const maths::X87 y = maths::X87(a.y) - b.y;
     const maths::X87 z = maths::X87(a.z) - b.z;
+    if (sums_xyz()) {
+        return maths::x87fn::sqrt(sum_xyz(x * x, y * y, z * z));
+    }
     return maths::x87fn::sqrt((z * z) + (y * y) + (x * x));
 }
 // A vector's length, unrounded (0x004023C0's maths: x, y, then z).
@@ -59,9 +69,12 @@ maths::X87 len_of(const maths::Vec4& v)
     return maths::x87fn::sqrt((maths::X87(v.x) * v.x) + (maths::X87(v.y) * v.y) +
                      (maths::X87(v.z) * v.z));
 }
-// 0x00402530's maths, unrounded (z, y, then x).
+// 0x00402530's maths, unrounded (z, y, then x; THUG.exe: x, y, z - its 0x00402110 and its inline dot at 0x005107C4).
 maths::X87 get_dot(const maths::Vec4& a, const maths::Vec4& b)
 {
+    if (sums_xyz()) {
+        return sum_xyz(maths::X87(a.x) * b.x, maths::X87(a.y) * b.y, maths::X87(a.z) * b.z);
+    }
     return (maths::X87(a.z) * b.z) + (maths::X87(a.y) * b.y) + (maths::X87(a.x) * b.x);
 }
 
@@ -177,12 +190,16 @@ int PathFollower::compute_arc()
     const maths::X87 dy = maths::X87(at_point_.y) - segment_origin_.y;
     const maths::X87 dz = maths::X87(at_point_.z) - segment_origin_.z;
     bend_point_ = segment_origin_;
-    auto short_of = static_cast<float>(maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx)));
+    // (THUG.exe 0x0050FAB0 sums each of this function's squared lengths x, y, z - see sums_xyz)
+    const bool xyz = sums_xyz();
+    auto short_of = static_cast<float>(
+        maths::x87fn::sqrt(xyz ? sum_xyz(dx * dx, dy * dy, dz * dz) : (dz * dz) + (dy * dy) + (dx * dx)));
     const maths::X87 ex = maths::X87(end_point_.x) - segment_origin_.x;
     const maths::X87 ey = maths::X87(end_point_.y) - segment_origin_.y;
     const float ez = end_point_.z - segment_origin_.z;
     const float ew = end_point_.w - segment_origin_.w;
-    const maths::X87 segment = maths::x87fn::sqrt((ex * ex) + (maths::X87(ez) * ez) + (ey * ey));
+    const maths::X87 segment = maths::x87fn::sqrt(xyz ? sum_xyz(ex * ex, ey * ey, maths::X87(ez) * ez)
+                                                      : (ex * ex) + (maths::X87(ez) * ez) + (ey * ey));
     const maths::X87 scale = short_of / segment;
     auto scalef = static_cast<float>(scale);
     auto cx = static_cast<float>(ex * scale);
@@ -205,7 +222,8 @@ int PathFollower::compute_arc()
     const maths::X87 my = (maths::X87(bend_point_.y) - at_point_.y) * 0.5;
     const maths::X87 mz = maths::X87(bend_point_.z - at_point_.z) * 0.5;
     auto mw = static_cast<float>(maths::X87(bend_point_.w - at_point_.w) * kHalf);
-    auto half_chord = static_cast<float>(maths::x87fn::sqrt((maths::X87(mx) * mx) + (mz * mz) + (my * my)));
+    auto half_chord = static_cast<float>(maths::x87fn::sqrt(
+        xyz ? sum_xyz(maths::X87(mx) * mx, my * my, mz * mz) : (maths::X87(mx) * mx) + (mz * mz) + (my * my)));
     auto mid_x = static_cast<float>(maths::X87(mx) + at_point_.x);
     auto mid_y = static_cast<float>(my + at_point_.y);
     const maths::X87 mid_z = mz + at_point_.z;
@@ -214,14 +232,17 @@ int PathFollower::compute_arc()
     auto qy = static_cast<float>(maths::X87(mid_y) - segment_origin_.y);
     auto qz = static_cast<float>(mid_z - segment_origin_.z);
     const maths::X87 qw = mid_w - segment_origin_.w;
-    const maths::X87 bisector =
-        maths::x87fn::sqrt((maths::X87(qz) * qz) + (maths::X87(qy) * qy) + (maths::X87(qx) * qx));
+    const maths::X87 bisector = maths::x87fn::sqrt(
+        xyz ? sum_xyz(maths::X87(qx) * qx, maths::X87(qy) * qy, maths::X87(qz) * qz)
+            : (maths::X87(qz) * qz) + (maths::X87(qy) * qy) + (maths::X87(qx) * qx));
     auto bisectorf = static_cast<float>(bisector);
     const bool tight = 6.0 * bisector < half_chord;
     if (tight || bisector == 0.0) {
         return 0;
     }
-    const maths::X87 radius = maths::X87(half_chord) / bisector * short_of;
+    // (THUG.exe 0x0050FD88-0x0050FDA6: the half chord times the short-of first, stored, then over the bisector)
+    const maths::X87 radius = xyz ? maths::X87(static_cast<float>(maths::X87(half_chord) * short_of)) / bisectorf
+                                  : maths::X87(half_chord) / bisector * short_of;
     radius_ = static_cast<float>(radius);
     if (radius == 0.0) {
         return 2;
@@ -247,7 +268,8 @@ int PathFollower::compute_arc()
     heading.make_unit();
     const maths::X87 angle = maths::x87fn::acos(get_dot(out, heading));
     arc_angle_ = static_cast<float>(angle);
-    arc_length_ = static_cast<float>(angle * radius_);
+    // (THUG.exe 0x0050FEBF-0x0050FEDD: the angle stored as a float before it is multiplied by the radius)
+    arc_length_ = static_cast<float>((xyz ? maths::X87(arc_angle_) : angle) * radius_);
     axis = maths::cross_vec(out, heading);
     if (len_of(axis) == 0.0) {
         return 2;
@@ -336,8 +358,36 @@ void PathFollower::kickoff(uint32_t node, const maths::Vec4* position)
     heading.make_unit();
 }
 
+namespace {
+PathFollower::TickObserver g_tick_observer = nullptr; // (not original: round TWIN17)
+} // namespace
+
+void PathFollower::set_tick_observer(TickObserver observer) { g_tick_observer = observer; }
+
 // 0x0046A640
 bool PathFollower::tick_frame(float distance, const maths::Vec4* direction)
+{
+    if (g_tick_observer == nullptr) {
+        return tick_frame_steps(distance, direction);
+    }
+    // (not original: round TWIN17 - the twin's pf= note)
+    const int phase_before = static_cast<int>(cur_phase_);
+    const float along_before = along_;
+    const bool done = tick_frame_steps(distance, direction);
+    g_tick_observer({.owner = owner_,
+                     .phase_before = phase_before,
+                     .along_before = along_before,
+                     .distance = distance,
+                     .direction = direction,
+                     .phase_after = static_cast<int>(cur_phase_),
+                     .along = along_,
+                     .length = byte_count_,
+                     .at = &at_point_,
+                     .heading = &core::at(tick_.row, 2)});
+    return done;
+}
+
+bool PathFollower::tick_frame_steps(float distance, const maths::Vec4* direction)
 {
     if (cur_phase_ == PathFollower::Phase::kDone) {
         return true;
