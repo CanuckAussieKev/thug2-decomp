@@ -74,6 +74,21 @@ export function originalLabel(text: string): string {
     return game === undefined || game === "THUG1" ? "T1" : game;
 }
 
+// (round TWINTH15) Kinds whose notes are labelled points ("<label>:<bits>", vb=): a label one game writes and the other's
+// trace never does (ours' THPS-only vb=fric / along / side against THUG1's trace) is left out before the notes are
+// paired, as an item one game writes alone - else every later note of the kind is paired with the wrong one.
+export const LABELLED_KINDS: readonly string[] = ["vb"];
+function noteLabel(note: BitNote): string {
+    return `${note.kind}:${note.items.keys().next().value ?? ""}`;
+}
+// The labels of the labelled kinds a trace's frames write at all ("vb:cap_in"...).
+export function writtenLabels(frames: Map<number, BitFrame>): Set<string> {
+    const seen = new Set<string>();
+    for (const frame of frames.values())
+        for (const note of frame.notes) if (LABELLED_KINDS.includes(note.kind)) seen.add(noteLabel(note));
+    return seen;
+}
+
 // The note kinds a trace's frames write at all, in NOTE_KINDS' order.
 export function writtenKinds(frames: Map<number, BitFrame>): string[] {
     const seen = new Set<string>();
@@ -89,6 +104,7 @@ export function frameDifferences(
     ours: BitFrame,
     label = "T1",
     kinds: readonly string[] = NOTE_KINDS,
+    originalLabels?: ReadonlySet<string>,
 ): string[] {
     const out: string[] = [];
     for (const key of ROW_KEYS) {
@@ -103,7 +119,11 @@ export function frameDifferences(
     }
     for (const kind of kinds) {
         const a = thug1.notes.filter((n) => n.kind === kind);
-        const b = ours.notes.filter((n) => n.kind === kind);
+        const b = ours.notes.filter(
+            (n) =>
+                n.kind === kind &&
+                (originalLabels === undefined || !LABELLED_KINDS.includes(kind) || originalLabels.has(noteLabel(n))),
+        );
         if (a.length !== b.length) out.push(`${kind}: ${label} ${a.length} notes / ours ${b.length}`);
         const count = Math.min(a.length, b.length);
         for (let i = 0; i < count; ++i) {
@@ -265,6 +285,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     const thug1 = readBitFrames(text);
     const ours = readBitFrames(oursText);
     const written = writtenKinds(thug1);
+    const labels = writtenLabels(thug1);
     const frames = [...thug1.keys()].filter((f) => ours.has(f) && f >= from && f <= to).sort((a, b) => a - b);
     let shown = 0;
     let first: number | undefined;
@@ -272,7 +293,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
         const a = thug1.get(frame);
         const b = ours.get(frame);
         if (a === undefined || b === undefined) continue;
-        const diffs = frameDifferences(a, b, label, written);
+        const diffs = frameDifferences(a, b, label, written, labels);
         if (diffs.length === 0) continue;
         first ??= frame;
         if (shown < max) {

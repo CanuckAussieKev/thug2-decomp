@@ -8,6 +8,7 @@ import {
     readBitFrames,
     readObjectFrames,
     writtenKinds,
+    writtenLabels,
 } from "./twin_bits.ts";
 
 test("the K lines' rows and notes read by frame, the notes in the order written", () => {
@@ -99,4 +100,15 @@ test("the velocity row vl= compared only where the original writes it (round TWI
     assert.ok(a && b && c);
     assert.deepEqual(frameDifferences(a, b, "THPS4"), ["vl: THPS4 4,5,6 / ours 4,5,7"]);
     assert.deepEqual(frameDifferences(c, b, "T1"), []);
+});
+
+test("a labelled note the original never writes is left out before pairing (round TWINTH15)", () => {
+    const original = readBitFrames("K 0 5 vb=cap_in:1 vb=gravity:2 pb=1,2,3\n");
+    const ours = readBitFrames("K 0 5 vb=cap_in:1 vb=fric:7 vb=gravity:3 pb=1,2,3\n");
+    const kinds = writtenKinds(original);
+    const labels = writtenLabels(original);
+    assert.deepEqual([...labels], ["vb:cap_in", "vb:gravity"]);
+    assert.deepEqual(frameDifferences(original.get(5)!, ours.get(5)!, "T1", kinds, labels), [
+        "vb[1].gravity: T1 2 / ours 3",
+    ]);
 });

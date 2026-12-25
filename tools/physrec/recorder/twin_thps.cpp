@@ -194,18 +194,43 @@ void __fastcall t4_frame_end_feeler(uintptr_t skater, void* /*edx*/, int flag)
 // position, 0x10 of the physics record, and the new one, each lifted by Skater_First_Forward_Collision_Height along the
 // up, the line's end on by Skater_First_Forward_Collision_Length along the move), its hit point and normal and the
 // skatable byte. Both the climb (onto the hit plus 0.1 of its normal) and the bounce (0x004BD370) run inside it.
+// (round TWINTH15) Whether the feeler hit (the feel 0x004BCFD0, thiscall (skater, flags, ignore), RET 8, at 0x004BDC67):
+// " hit:0" without a hit - the hit point, normal and skatable byte are then whatever an earlier feeler left (they differed
+// from ours' leftovers at THPS4 sch K 2 / 155 / 172 / 729 / 789 / 2750 / 3281 - 8.1 off the line, never this frame's).
 constexpr uintptr_t kT4WallAhead = 0x004BDA70;
 constexpr uintptr_t kT4WallAheadCall = 0x004C05A0;
+constexpr uintptr_t kT4Feel = 0x004BCFD0;
+constexpr uintptr_t kT4WallAheadFeelCall = 0x004BDC67;
+bool g_t4_wall_ahead_hit = false;
+// (round TWINTH15) the hit face's flags (the feeler's +0x54, 0x00506240 - read by the feel 0x004BCFD0 for its skatable
+// byte), THPS4's own: a key ours doesn't write, so not compared - ours' path= note has THUG2's
+std::string t4_face_flags_text(uintptr_t skater)
+{
+    char text[32];
+    std::snprintf(text, sizeof(text), ";t4_face_flags:0x%04X", static_cast<unsigned>(read<uint16_t>(skater + 0x3560 + 0x54)));
+    return text;
+}
+bool __fastcall t4_wall_ahead_feel(uintptr_t skater, void* /*edx*/, uint32_t flags, uint32_t ignore)
+{
+    g_t4_wall_ahead_hit = reinterpret_cast<bool(__fastcall*)(uintptr_t, void*, uint32_t, uint32_t)>(kT4Feel)(
+        skater, nullptr, flags, ignore);
+    return g_t4_wall_ahead_hit;
+}
 void __fastcall t4_wall_ahead(uintptr_t skater)
 {
     const uintptr_t phys = read<uintptr_t>(skater + kT4Physics);
     const std::string before = phys != 0 ? bits_text(phys, 3) : std::string();
+    g_t4_wall_ahead_hit = false;
     reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT4WallAhead)(skater);
     if (phys != 0) {
+        const std::string hit = g_t4_wall_ahead_hit
+                                    ? ";hit:1;hit_at:" + bits_text(skater + kT4FeelerHitAt, 3) +
+                                          ";hit_n:" + bits_text(skater + kT4FeelerHitNormal, 3) + ";skatable:" +
+                                          std::to_string(static_cast<unsigned>(read<uint8_t>(skater + kT4Skatable))) +
+                                          t4_face_flags_text(skater)
+                                    : std::string(";hit:0");
         t4_note(skater, " wa=pos:" + before + ">" + bits_text(phys, 3) + ";start:" + bits_text(skater + kT4FeelerStart, 3) +
-                            ";end:" + bits_text(skater + kT4FeelerEnd, 3) + ";hit_at:" + bits_text(skater + kT4FeelerHitAt, 3) +
-                            ";hit_n:" + bits_text(skater + kT4FeelerHitNormal, 3) +
-                            ";skatable:" + std::to_string(static_cast<unsigned>(read<uint8_t>(skater + kT4Skatable))));
+                            ";end:" + bits_text(skater + kT4FeelerEnd, 3) + hit);
     }
 }
 // (round TWINTH13) The velocity's bits (the physics record's +0x30) at the points ours' vb= notes are taken (as THUG1's,
@@ -348,6 +373,9 @@ bool t4_install_extras(const std::string& /*calls*/)
     using twin_side::redirect_call_at;
     bool ok = redirect_call_at(kT4WallAheadCall, kT4WallAhead, reinterpret_cast<const void*>(&t4_wall_ahead),
                                "the wall-ahead check");
+    ok = redirect_call_at(kT4WallAheadFeelCall, kT4Feel, reinterpret_cast<const void*>(&t4_wall_ahead_feel),
+                          "the wall-ahead check's feeler") &&
+         ok;
     // (round TWINTH13) vb= / gg=
     ok = redirect_call_at(kT4SpeedCapCall, kT4SpeedCap, reinterpret_cast<const void*>(&t4_speed_cap), "the speed cap") && ok;
     ok = redirect_call_at(kT4AlignVelocityCall, kT4AlignToPlane, reinterpret_cast<const void*>(&t4_align_velocity),

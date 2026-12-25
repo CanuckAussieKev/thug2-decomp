@@ -220,8 +220,20 @@ std::string feeler_text(uintptr_t core)
     }
     return out;
 }
+// (round TWINTH15) Whether its feeler hit (probe_touches_zone 0x005602F0, thiscall (core, flags, ignore), RET 8, at
+// 0x005642AF): " hit:0" without a hit - the hit fields are then an earlier feeler's leftovers, not compared.
+constexpr uintptr_t kProbeTouchesZone = 0x005602F0;
+constexpr uintptr_t kWallAheadProbeCall = 0x005642AF;
+bool g_wall_ahead_hit = false;
+bool __fastcall t1_wall_ahead_probe(uintptr_t core, void* /*edx*/, uint32_t flags, uint32_t ignore)
+{
+    g_wall_ahead_hit = reinterpret_cast<bool(__fastcall*)(uintptr_t, void*, uint32_t, uint32_t)>(kProbeTouchesZone)(
+        core, nullptr, flags, ignore);
+    return g_wall_ahead_hit;
+}
 void __fastcall t1_wall_ahead(uintptr_t core)
 {
+    g_wall_ahead_hit = false;
     const uintptr_t object = read<uintptr_t>(core + 0xC);
     const std::string before = object != 0 ? vec_text(object + kObjectVelocity) : std::string("-");
     // (round TWIN14) the position before and after as float bits, the feeler's line (+0x208 / +0x218), its hit point
@@ -231,9 +243,10 @@ void __fastcall t1_wall_ahead(uintptr_t core)
     if (core == g_traced_core && object != 0) {
         g_notes += " wa=vel:" + before + ">" + vec_text(object + kObjectVelocity) + ";pos:" + position + ">" +
                    bits_text(object + kObjectPosition, 3) + ";start:" + bits_text(core + 0x208, 3) +
-                   ";end:" + bits_text(core + 0x218, 3) + ";hit_at:" + bits_text(core + 0x120, 3) +
-                   ";hit_n:" + bits_text(core + 0x130, 3) +
-                   ";skatable:" + std::to_string(static_cast<unsigned>(read<uint8_t>(core + 0x228)));
+                   ";end:" + bits_text(core + 0x218, 3) +
+                   (g_wall_ahead_hit ? ";hit:1;hit_at:" + bits_text(core + 0x120, 3) + ";hit_n:" + bits_text(core + 0x130, 3) +
+                                           ";skatable:" + std::to_string(static_cast<unsigned>(read<uint8_t>(core + 0x228)))
+                                     : std::string(";hit:0"));
     }
 }
 void __fastcall t1_bounce_off_wall_ahead(uintptr_t core, void* /*edx*/, const float* normal)
@@ -602,7 +615,7 @@ int restore_wrapped_calls()
 // each found: the try, whether it hit, the face and the dot of its normal with the wall's (x, z), which 0x0056C2DC
 // takes the root of with no fabs (a face turned away from the wall: no root, the wall lost). As ours'
 // (collision_events::note_vert_wall), the wall normal read before the hit replaces it.
-constexpr uintptr_t kProbeTouchesZone = 0x005602F0;
+// (kProbeTouchesZone: above, at the wall-ahead check)
 constexpr uintptr_t kVertWallStepped = 0x0056C1E3;
 constexpr uintptr_t kVertWallLevel = 0x0056C22C;
 constexpr uintptr_t kVertWallLowered = 0x0056C266;
@@ -728,6 +741,10 @@ bool install_extras(const std::string& calls)
     ok = redirect_calls(kWallAhead, reinterpret_cast<const void*>(&t1_wall_ahead), "the wall-ahead check") > 0 && ok;
     ok = redirect_calls(kBounceOffWallAhead, reinterpret_cast<const void*>(&t1_bounce_off_wall_ahead),
                         "the wall-ahead bounce") > 0 &&
+         ok;
+    // (round TWINTH15) whether the wall-ahead check's feeler hit (wa= hit:)
+    ok = redirect_call_at(kWallAheadProbeCall, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_wall_ahead_probe),
+                          "the wall-ahead check's feeler") &&
          ok;
     // (round TWIN12) the ground check, for the K line's gc= fields; THUG.exe's own calls where a DLL wrapped them
     ok = redirect_calls(kGroundCheck, reinterpret_cast<const void*>(&t1_ground_check), "the ground check") > 0 && ok;

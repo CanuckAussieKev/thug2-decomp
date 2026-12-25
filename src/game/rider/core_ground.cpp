@@ -310,18 +310,20 @@ void SkaterPhysicsModule::move_on_ground(maths::Vec4 step)
             // (not original: round TWIN14 - the twin's wa= note, the position before and after as float bits)
             const bool noting = collision_events::get_on();
             const maths::Vec4 entry = skater_position;
-            check_wall_ahead();
+            const bool hit = check_wall_ahead();
             if (noting) {
                 using collision_events::bits_text;
+                // (round TWINTH15: the hit's fields only when the feeler hit - else an earlier feeler's leftovers)
                 collision_events::note_step_field(
                     this, "wa",
                     "pos:" + bits_text(entry) + ">" + bits_text(entity()->at_point()) +
                         ";start:" + bits_text(feelers_.probe_start) + ";end:" + bits_text(feelers_.probe_end) +
-                        ";hit_at:" + bits_text(feelers_.feeler.contact_pos()) +
-                        ";hit_n:" + bits_text(feelers_.feeler.surface_dir()) +
-                        ";skatable:" + std::to_string(static_cast<unsigned>(feelers_.hit_skatable)) +
-                        // (round TWINTH8: the hit object's name - 0 for the level's own collision - ours' alone)
-                        ";obj:" + hit_object_text(feelers_.feeler.hit().object_checksum_));
+                        (hit ? ";hit:1;hit_at:" + bits_text(feelers_.feeler.contact_pos()) +
+                                   ";hit_n:" + bits_text(feelers_.feeler.surface_dir()) +
+                                   ";skatable:" + std::to_string(static_cast<unsigned>(feelers_.hit_skatable)) +
+                                   // (round TWINTH8: the hit object's name - 0 for the level's own collision - ours' alone)
+                                   ";obj:" + hit_object_text(feelers_.feeler.hit().object_checksum_)
+                             : std::string(";hit:0")));
             }
         }
         collision_events::checkpoint(this, "wall-ahead-check"); // (not original)
