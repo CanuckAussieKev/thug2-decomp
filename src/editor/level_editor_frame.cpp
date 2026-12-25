@@ -25,6 +25,7 @@
 #include "editor/level_editor_faces.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_levels.h"
 #include "editor/level_editor_lighting.h"
 #include "editor/level_editor_links.h"
 #include "editor/level_editor_objects.h"
@@ -306,6 +307,8 @@ void tick_panels(EditorFrame& editor_frame)
     ux3::tick_frame();
     // (Select Touching / Select Cluster, Ungroup, the pick mode - level_editor_scenery.h's units)
     scenery::tick_units();
+    // (EDSETS2: the Layers panel's clicks, Parent to Active / Clear Parent)
+    organize::tick_layers();
     // (UX8: quick selection sets, the follow camera's key, the pie menus - a pie up takes the clicks)
     {
         ux8::TickCycle ux8;
@@ -462,9 +465,10 @@ void apply_ray_tools(EditorFrame& editor_frame)
     patterns::tick(); // (round EDMAKE: array, radial, mirror - level_editor_patterns.h)
     adjust::tick();
     links::tick();
-    if (!drag_session().dragging_) { // (digits typed while dragging aren't bookmarks - level_editor_transform.h)
+    if (!drag_session().dragging_ && !levels::card_picture_busy()) { // (digits typed while dragging aren't bookmarks - level_editor_transform.h)
         view_cam::get_keys(rig_now(), keys, ctrl, browser_has_keys()); // (F, 1..9, the numpad - level_editor_camera.h)
     }
+    levels::tick_card_picture(rig_now()); // (round EDMAKE2: the level card picture's step - level_editor_levels.h)
     drawn_view().last_have_ray_ = have_ray;
     drawn_view().last_ray_ = dir;
     // (UX8: Alt+wheel steps what a click would take through everything under the cursor; the command search's

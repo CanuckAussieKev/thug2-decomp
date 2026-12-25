@@ -294,6 +294,12 @@ public:
     virtual void upload_index_buffer(IndexBufferData* buffer) = 0;
     virtual void release_vertex_buffer(gsl::owner<VertexBufferData*> buffer) = 0;
     virtual void release_index_buffer(gsl::owner<IndexBufferData*> buffer) = 0;
+    // (round EDMAKE2 - the editor's true mirror: a strip wound the other way may need one index more) A mesh's index
+    // buffer in `slot` made `bytes` long: a new one holding the old one's indices first, the renderer's records of the
+    // old one (its first level of detail's original strip, water) carried over as MeshRef::replicate carries them to a
+    // copy, the old one destroyed. Returns the buffer the slot holds (the old one when already long enough; null -
+    // nothing changed - without memory or no buffer there).
+    virtual IndexBufferData* grow_index_buffer(MeshData* mesh, uint32_t slot, uint32_t bytes) = 0;
     // The Add palette's preview, drawn into the UI backend's target: the camera chosen (`orientation`, `position`, the
     // lens; the renderer's view saved first by the caller) with no world transform and the depth written and tested;
     // a geom drawn - through its instance when `through_instance` and it has one, else its shown meshes, opaque ones

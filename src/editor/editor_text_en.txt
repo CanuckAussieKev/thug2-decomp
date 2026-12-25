@@ -34,6 +34,7 @@
 0: automatic	
 10 gaps at most	
 A THUG2 folder to install the levels into	
+A picture is being taken	
 A restart needs a type	
 About	
 Accent	
@@ -65,6 +66,8 @@ Already on the ground
 Already original	
 Also on Exit	
 An autosave is newer than the saved layout.	
+An empty lot to build on.	
+Appears	
 Applies on reload	
 Applies to all %d	
 Applies: %s	
@@ -112,6 +115,7 @@ Can't link: no free end
 Can't read the file	
 Cancel	
 Cancelled	
+Card Picture	
 Centre X Z	
 Chains	
 Changed Only	
@@ -181,6 +185,7 @@ Couldn't put it on the clipboard
 Couldn't read the saved layout	
 Couldn't restore the changes	
 Couldn't save	
+Couldn't take the picture	
 Create	
 Create Gap	
 Create Prefab from Group...	
@@ -194,7 +199,10 @@ Default: %s
 Defaults	
 Degrees	
 Delete	
+Delete Ladder	
 Delete added items; hide original ones	
+Delete the ladder  (Del)	
+Delete this point  (Del)	
 Delete unsaved changes from a previous session	
 Deleted	
 Deleted (kept in thug2-decomp-layouts\\deleted)	
@@ -214,6 +222,7 @@ Drag Measurements
 Drag a selection box	
 Drag the handles to resize	
 Drag to rotate, wheel to zoom	
+Draw more points from this end  (End)	
 Drop selection	
 Drop to Ground	
 Drop to Ground  (G)	
@@ -222,6 +231,7 @@ Duplicate Linked
 Duplicate again with the same offset	
 Duplicate the selection	
 Duplicate; copies follow the source's changes	
+Earlier	
 Edge Snapping	
 Edit	
 Edit the parameters of the last operation	
@@ -235,6 +245,7 @@ Exit
 Export	
 Export This Level	
 Export to Retail Install...	
+Extend	
 Extend from End	
 Face %u of %s	
 Face Select Mode	
@@ -269,6 +280,7 @@ Focus
 For levels too big for the original game. Untick to take it out again	
 Frame Selection	
 From %s to %s	
+From the selection	
 Front View	
 Game folder	
 Gap	
@@ -285,7 +297,6 @@ Go to
 Goal editor unavailable	
 Goal limit reached (10)	
 Goals	
-Goals are off in Free Skate	
 Goals for this level, saved with the layout	
 Gone while the goal runs	
 Got it	
@@ -329,7 +340,9 @@ Import Level...
 Import failed	
 Imported	
 Increase Fly Speed	
+Insert	
 Insert Point	
+Insert a point after this one  (Insert)	
 Insert a point halfway to the next	
 Inspector	
 Invalid name: use letters, digits, _ and - (max 32)	
@@ -350,6 +363,7 @@ Join nearby rail ends
 Join the selected rail to the nearest rail end	
 Jump Arcs	
 Jump boost	
+Keep After Beating	
 Keep Direction	
 Keep Heading	
 Keep Positions	
@@ -365,6 +379,8 @@ Ladder selected
 Last point: use Extend	
 Later	
 Launch the skater upward	
+Layer name	
+Layers	
 Layout	
 Layout put back (unsaved)	
 Ledge started (Enter: finish)	
@@ -372,14 +388,17 @@ Left View
 Level Card	
 Level Card...	
 Level Properties	
+Level card picture taken	
 Level editor is not available online	
 Level name	
 Level trigger %s: %s%s	
 Level's own	
 Levels are imported into %s	
 Limit: 8192 faces	
+Link To...	
 Link this end to the next end clicked	
 Link to Point	
+Link to another chain's end  (J)	
 List	
 List of undo steps; click one to jump to it	
 Lit	
@@ -388,6 +407,7 @@ Load this snapshot
 Loading Picture	
 Local	
 Local %c scale (%.2f to %.0f)	
+Lock	
 Locked	
 Locked: unlock in the Outliner to edit	
 Log	
@@ -396,6 +416,7 @@ Look at the ground to place it
 Look through	
 Loops while in range	
 Lower	
+Make	
 Make Array	
 Make Editable Copy	
 Make Group	
@@ -411,6 +432,7 @@ Modal Transform
 Models already loaded by this level	
 Modified	
 Move Down	
+Move Selection Here	
 Move Tool	
 Move Up	
 Move all points together  (L)	
@@ -435,8 +457,12 @@ Name
 Name shown in View Goals	
 Named versions of the layout	
 New Camera from View	
+New Layer	
+New Level...	
 New Rectangle	
+New Set	
 New from Selection	
+New level failed	
 Next Tool	
 No Skater Shadow	
 No autosave to discard	
@@ -447,11 +473,14 @@ No fields copied
 No gaps	
 No goals (max 10)	
 No ground below	
+No layers	
 No level loaded	
 No levels yet	
 No longer breakable	
+No next point	
 No nodes selected	
 No notes	
+No parent to clear	
 No path	
 No problems	
 No rail to make	
@@ -507,9 +536,11 @@ Nudge Up
 OK	
 Object has no model to scale	
 Occlusion Culling	
+Off	
 Off: see the level as its goal leaves it	
 Off: visible but not solid	
 Offset	
+On at Start	
 On the Ground	
 On the grid	
 One view: nothing to maximise	
@@ -548,6 +579,7 @@ Outliner
 Overlays	
 Override the scripted path speed	
 Panels	
+Parent cleared	
 Part of the level's own rail - copy it first	
 Paste	
 Paste Fields	
@@ -615,6 +647,7 @@ Redo the last undone change
 Reference	
 Release to apply	
 Remove	
+Remove Selection	
 Remove every exported level from %s?	
 Remove from selection	
 Remove selection from set	
@@ -641,10 +674,13 @@ Restore
 Restore Autosave	
 Restore Autosave  (Ctrl+R)	
 Restore Collision	
+Restore original facing	
 Restore the selection's original state	
 Restore unsaved changes from a previous session	
 Retail install	
+Reverse	
 Revert	
+Revert Facing	
 Revert all changes and delete the saved layout	
 Revert all changes to %s and delete its saved layout and autosave?	
 Revert this change	
@@ -682,8 +718,6 @@ Scale the selection with the gizmo
 Scale up 10% (Shift: 1%)	
 Scan	
 Scan to find rails	
-Scenery and objects are selected apart: the scenery let go	
-Scenery only - objects let go	
 Scenery turns about Y only	
 Script	
 Scripts run on enter and exit	
@@ -703,6 +737,7 @@ Select all
 Select all faces of this piece	
 Select all items of the selection's family	
 Select all objects, or all scenery when scenery is selected	
+Select an end point	
 Select an end point to extend	
 Select an end point to link	
 Select collision faces to edit their flags	
@@ -710,6 +745,7 @@ Select everything of the same kind that isn't selected
 Select items matching the selection	
 Select scenery first	
 Select something first	
+Select two or more things - the first is the parent	
 Selectable	
 Selection	
 Selection Bounds	
@@ -719,6 +755,8 @@ Selection: %s
 Separate Clusters	
 Set	
 Set Cluster	
+Set name	
+Sets	
 Sets take scenery, rails, ladders, ledges, proximity nodes and sounds	
 Settings	
 Shape	
@@ -755,6 +793,7 @@ Simulating (F6: stop)
 Simulation stopped	
 Skate from the camera position; press again to return	
 Skateability	
+Skater	
 Skater speed after the boost (1000 fast, 2500 launch)	
 Skater's own	
 Slope limit: normal y %.2f	
@@ -765,6 +804,7 @@ Space the selection evenly (3 or more)
 Speed gain per frame (typical: 2-10%%)	
 Speed up the skater while grinding uphill	
 Splash and respawn at a restart	
+Split the chain after this point  (U)	
 Starting...	
 Starts at %s	
 Starts off - a goal brings it in	
@@ -779,6 +819,7 @@ Switch between perspective and orthographic
 Switch the gizmo between world and local axes	
 THPS2, THPS3, THPS4, THUG, THAW, Project 8 or Proving Ground	
 THUG2 Editor	
+Take Picture	
 Taken out of its set	
 Takes everything the export installed out of the retail install again	
 Teleport	
@@ -788,7 +829,10 @@ That level is open
 The Content Browser on This Level: the level's scenery and objects, to place copies	
 The content tools aren't installed (editor-tools)	
 The import tools aren't installed: %s	
+The level tools aren't installed: %s	
 The other game's install folder	
+The screenshot stayed busy	
+The screenshot wasn't written - see the log	
 The selection isn't in a group	
 There only while the goal runs	
 This Level's Pieces	
@@ -819,7 +863,9 @@ Turn Right
 Turn collision back on  (Del)	
 Turn it to set the exit heading	
 Turn off Whole Ladder to move the foot or top	
+Turn the whole chain round	
 Turn this wall's collision off  (Del)	
+Two Players	
 Type a name	
 Undo	
 Undo History	

@@ -408,5 +408,5 @@ add_dependencies(thug2_engine editor_fonts)
 target_include_directories(thug2_engine PRIVATE "${CMAKE_BINARY_DIR}/generated")
 add_dependencies(thug2_engine plugin_fingerprint)
 # lzham: THUGPRO's compression method (net/net_lzham.cpp); imgui: our UI layers' backend (ui/ui_backend.cpp: the current
-# ImGui context's own part)
-target_link_libraries(thug2_engine PUBLIC thug2_wire thug2_platform PRIVATE lzham imgui)
+# ImGui context's own part); stb_image: a PNG read as a UI picture (ui/ui_backend.cpp load_png)
+target_link_libraries(thug2_engine PUBLIC thug2_wire thug2_platform PRIVATE lzham imgui stb_image)

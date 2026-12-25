@@ -30,6 +30,7 @@
 #include "engine/objects/entity.h"
 #include "platform/run_log.h"
 #include "base/core/checked_index.h"
+#include "base/core/down_cast.h"
 #include "base/maths/trig.h"
 #include "editor/level_editor_organize.h"
 #include "editor/level_editor_internal.h"
@@ -108,6 +109,111 @@ bool node_values(node_edit::Values* values)
 {
     return picked_node_index() >= 0 && node_edit::get_take_in(picked_set().node_name_, values);
 }
+
+namespace {
+
+// A node the editor moves, by name (-1: not there, or not one it moves).
+int movable_node(uint32_t name)
+{
+    const int index = (name != 0U) ? nodes::get_find(name) : -1;
+    return index >= 0 && node_edit::get_movable(core::at(nodes::get_all(), index)) ? index : -1;
+}
+
+} // namespace
+
+std::vector<uint32_t> selected_node_names()
+{
+    std::erase_if(picked_set().more_nodes_, [](uint32_t name) {
+        return movable_node(name) < 0 || (picked_set().node_selected_ && name == picked_set().node_name_);
+    });
+    // (the primary gone - deleted, undone - while others are still selected: the first of them takes its place)
+    if (picked_node_index() < 0 && !picked_set().more_nodes_.empty()) {
+        const uint32_t next = picked_set().more_nodes_.front();
+        picked_set().more_nodes_.erase(picked_set().more_nodes_.begin());
+        picked_set().node_selected_ = true;
+        picked_set().node_name_ = next;
+        picked_set().node_index_ = movable_node(next);
+    }
+    std::vector<uint32_t> names;
+    if (picked_node_index() >= 0) {
+        names.push_back(picked_set().node_name_);
+    }
+    names.insert(names.end(), picked_set().more_nodes_.begin(), picked_set().more_nodes_.end());
+    return names;
+}
+
+void toggle_node(int index)
+{
+    if (index < 0 || std::cmp_greater_equal(index, nodes::get_all().size())) {
+        return;
+    }
+    const uint32_t name = core::at(nodes::get_all(), index).name;
+    const std::vector<uint32_t> now = selected_node_names();
+    if (std::ranges::find(now, name) == now.end()) {
+        add_nodes({name});
+        return;
+    }
+    if (picked_set().node_selected_ && picked_set().node_name_ == name) {
+        picked_set().node_selected_ = false; // (the next one becomes the primary - selected_node_names)
+    }
+    std::erase(picked_set().more_nodes_, name);
+    selected_node_names();
+}
+
+void add_nodes(const std::vector<uint32_t>& names)
+{
+    std::vector<uint32_t> now = selected_node_names();
+    for (const uint32_t name : names) {
+        const int index = movable_node(name);
+        if (index < 0 || std::ranges::find(now, name) != now.end()) {
+            continue;
+        }
+        if (now.empty()) {
+            picked_set().node_selected_ = true;
+            picked_set().node_index_ = index;
+            picked_set().node_name_ = name;
+        } else {
+            picked_set().more_nodes_.push_back(name);
+        }
+        now.push_back(name);
+    }
+    if (!now.empty()) {
+        view::clear_wall();
+        faces::clear_selection();
+    }
+}
+
+bool take_children()
+{
+    const SelectionIds children = organize::children_to_take();
+    if (children.objects.empty() && children.sectors.empty() && children.nodes.empty()) {
+        return false;
+    }
+    for (const uint32_t id : children.objects) {
+        auto* object = core::down_cast<objects::GameEntity>(objects::find_object(id));
+        if (object && !is_picked(object)) {
+            picked_set().objects_.push_back({.object = object, .id = id});
+        }
+    }
+    if (!children.sectors.empty()) {
+        std::vector<uint32_t> sectors = scenery::get_selection();
+        for (const uint32_t sector : children.sectors) {
+            if (std::ranges::find(sectors, sector) == sectors.end()) {
+                sectors.push_back(sector);
+            }
+        }
+        scenery::set_selection(sectors);
+    }
+    add_nodes(children.nodes);
+    return true;
+}
+
+bool group_selection()
+{
+    const size_t node_count = selected_node_names().size();
+    const int kinds = (selected_objects().empty() ? 0 : 1) + (scenery::has_selection() ? 1 : 0) + (node_count > 0 ? 1 : 0);
+    return kinds > 1 || node_count > 1;
+}
 // An invisible wall selected by itself (Shift+click with the collision shown - level_editor_view.h): moved, turned and
 // switched off / on as level_editor_walls.h does; 0 when none (or something else is selected).
 uint32_t wall_only()
@@ -120,7 +226,8 @@ uint32_t wall_only()
 }
 bool have_selection()
 {
-    return (get_primary() != nullptr) || scenery::has_selection() || picked_node_index() >= 0 || (wall_only() != 0U);
+    return (get_primary() != nullptr) || scenery::has_selection() || !selected_node_names().empty() ||
+           (wall_only() != 0U);
 }
 
 // A spawn, crown or flag of a level shared with THUGPRO changed by the editor (moved, added, hidden, reordered): the
@@ -180,6 +287,7 @@ void select_node_only(int index)
 {
     picked_set().objects_.clear();
     scenery::clear_selection();
+    picked_set().more_nodes_.clear();
     picked_set().node_selected_ = true;
     picked_set().node_index_ = index;
     picked_set().node_name_ = core::at(nodes::get_all(), index).name;
@@ -199,6 +307,7 @@ void select_objects(const std::vector<objects::GameEntity*>& objects)
     if (!objects.empty()) {
         scenery::clear_selection();
         picked_set().node_selected_ = false;
+        picked_set().more_nodes_.clear();
         view::clear_wall();
         faces::clear_selection();
     }
@@ -207,6 +316,7 @@ void select_scenery(const std::vector<uint32_t>& sectors)
 {
     picked_set().objects_.clear();
     picked_set().node_selected_ = false;
+    picked_set().more_nodes_.clear();
     view::clear_wall();
     faces::clear_selection();
     scenery::set_selection(sectors);
@@ -217,6 +327,7 @@ void unpick()
     picked_set().objects_.clear();
     scenery::clear_selection();
     picked_set().node_selected_ = false;
+    picked_set().more_nodes_.clear();
     view::clear_wall();
     faces::clear_selection(); // (map3: the collision faces selected - level_editor_faces.h)
 }
@@ -273,6 +384,10 @@ void place_selection(V3 pos)
     if (refuse_locked()) {
         return;
     }
+    if (group_selection()) {
+        move_group_by(pos - selection_pos());
+        return;
+    }
     node_edit::Values node;
     if (node_values(&node)) {
         node.pos = pos;
@@ -303,6 +418,37 @@ V3 selection_centre()
     V3 max = {};
     bool have = false;
     OrientedBox box{};
+    if (group_selection()) {
+        // (a group: the box round all of it - the objects' and scenery's boxes, the nodes' places)
+        for (objects::GameEntity* object : objects) {
+            V3 point_a{};
+            V3 point_b{};
+            if (object_edit::model_box(object, &box)) {
+                bounds_of(box, &point_a, &point_b);
+            } else {
+                point_a = point_b = object_edit::pos_of(object);
+            }
+            grow_box(&min, &max, have, point_a, point_b);
+            have = true;
+        }
+        for (const uint32_t checksum : scenery::get_selection()) {
+            V3 point_a{};
+            V3 point_b{};
+            if (scenery::cuboid(checksum, &box)) {
+                bounds_of(box, &point_a, &point_b);
+                grow_box(&min, &max, have, point_a, point_b);
+                have = true;
+            }
+        }
+        for (const uint32_t name : selected_node_names()) {
+            node_edit::Values values;
+            if (node_edit::get_take_in(name, &values)) {
+                grow_box(&min, &max, have, values.pos, values.pos);
+                have = true;
+            }
+        }
+        return have ? (min + max) * kHalf : selection_pos();
+    }
     if (!objects.empty()) {
         for (objects::GameEntity* object : objects) {
             V3 point_a{};
@@ -385,6 +531,10 @@ void turn_selection(int notches)
     if (refuse_locked()) {
         return;
     }
+    if (group_selection()) {
+        turn_group_by(static_cast<float>(notches) * notch_radians(), selection_centre());
+        return;
+    }
     node_edit::Values node;
     if (node_values(&node)) {
         node.angles = node_edit::with_heading(node.angles, node_edit::get_heading_degrees(node.angles) +
@@ -413,6 +563,9 @@ bool turn_selection_by(float degrees)
         return false;
     }
     const float radians = degrees * maths::kPi / kDegreesPerHalfTurn;
+    if (group_selection()) {
+        return turn_group_by(radians, selection_centre());
+    }
     node_edit::Values node;
     if (node_values(&node)) {
         node.angles = node_edit::with_heading(node.angles, node_edit::get_heading_degrees(node.angles) + degrees);
@@ -442,7 +595,7 @@ bool turn_selection_by(float degrees)
 // After the keys or a drag: the scenery's collision lookups brought up to date.
 void get_settle()
 {
-    if (!get_primary() && scenery::has_selection()) {
+    if (scenery::has_selection()) {
         scenery::finalise();
     }
     if (wall_only() != 0U) {
@@ -583,19 +736,115 @@ bool drop_under_cursor(V3 dir)
     return true;
 }
 
-// The selection as locks: the selected objects, else the selected scenery pieces (a node by itself: none).
+// The selection as locks: the selected objects and scenery pieces (nodes: none).
 std::vector<picking::Lock> selection_locks()
 {
     std::vector<picking::Lock> locks;
     for (const objects::GameEntity* object : selected_objects()) {
         locks.push_back({.kind = picking::kObjects, .id = object->ident()});
     }
-    if (locks.empty()) {
-        for (const uint32_t sector : scenery::get_selection()) {
-            locks.push_back({.kind = picking::kScenery, .id = sector});
-        }
+    for (const uint32_t sector : scenery::get_selection()) {
+        locks.push_back({.kind = picking::kScenery, .id = sector});
     }
     return locks;
+}
+
+namespace {
+
+// The nodes a group moves: each selected node and what moves with it (a rail point's rail while Whole rail is on),
+// once each, without those the scenery carries (they follow it).
+std::vector<uint32_t> group_nodes_moved()
+{
+    std::vector<uint32_t> names;
+    const std::vector<uint32_t> carried = carry::carried_nodes();
+    for (const uint32_t name : selected_node_names()) {
+        for (const uint32_t moved : node_edit::moved_with(name, tool_options().move_entire_rail_)) {
+            if (std::ranges::find(names, moved) == names.end() && std::ranges::find(carried, moved) == carried.end()) {
+                names.push_back(moved);
+            }
+        }
+    }
+    return names;
+}
+std::vector<objects::GameEntity*> group_objects_moved()
+{
+    std::vector<objects::GameEntity*> moved = selected_objects();
+    const std::vector<uint32_t> carried = carry::carried_objects();
+    std::erase_if(moved, [&](const objects::GameEntity* object) {
+        return std::ranges::find(carried, object->ident()) != carried.end();
+    });
+    return moved;
+}
+void note_nodes_moved(const std::vector<uint32_t>& names)
+{
+    for (const uint32_t name : names) {
+        const int index = nodes::get_find(name);
+        if (index >= 0) {
+            note_online_edit(index);
+        }
+    }
+}
+
+} // namespace
+
+void move_group_by(V3 delta)
+{
+    if (refuse_locked()) {
+        return;
+    }
+    // (the scenery first: what it carries follows, and isn't moved again below)
+    if (scenery::has_selection()) {
+        scenery::move_to(scenery::get_pivot() + delta);
+        follow_scenery();
+    }
+    for (objects::GameEntity* object : group_objects_moved()) {
+        object_edit::get_place(object, object_edit::pos_of(object) + delta);
+    }
+    const std::vector<uint32_t> names = group_nodes_moved();
+    note_nodes_moved(names);
+    for (const uint32_t name : names) {
+        node_edit::Values values;
+        if (node_edit::get_take_in(name, &values)) {
+            values.pos = values.pos + delta;
+            node_edit::assign_value(name, values);
+        }
+    }
+}
+
+bool turn_group_by(float radians, V3 centre)
+{
+    if (refuse_locked() || radians == 0.0F) {
+        return false;
+    }
+    // (each part turned about up through `centre`: the scenery about its own pivot, then that pivot carried round)
+    if (scenery::has_selection()) {
+        const V3 pivot = scenery::get_pivot();
+        if (!scenery::turn_by(radians)) {
+            return false; // (a piece that can't take the angle: the group left as it is)
+        }
+        scenery::move_to(centre + turn_about_up(pivot - centre, radians));
+        follow_scenery();
+        scenery::finalise();
+    }
+    for (objects::GameEntity* object : group_objects_moved()) {
+        object_edit::turn_about(object, centre, radians);
+    }
+    const std::vector<uint32_t> names = group_nodes_moved();
+    note_nodes_moved(names);
+    const float degrees = radians * kDegreesPerHalfTurn / maths::kPi;
+    for (const uint32_t name : names) {
+        node_edit::Values values;
+        if (!node_edit::get_take_in(name, &values)) {
+            continue;
+        }
+        values.pos = centre + turn_about_up(values.pos - centre, radians);
+        // (a chain's point has no heading of its own: its place alone turns)
+        if (!node_edit::is_chain(name)) {
+            values.angles = node_edit::with_heading(values.angles, node_edit::get_heading_degrees(values.angles) + degrees);
+        }
+        node_edit::assign_value(name, values);
+    }
+    return true;
 }
 
 } // namespace internal

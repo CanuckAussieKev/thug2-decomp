@@ -15,6 +15,7 @@
 #include <cstring>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <span>
 #include <string>
@@ -37,6 +38,7 @@
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_links.h"
 #include "editor/level_editor_modules.h"
+#include "editor/level_editor_node_edit.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_scenery.h"
@@ -559,6 +561,7 @@ void get_corners(const OrientedBox& box, std::vector<V3>* out)
 struct Unit {
     objects::GameEntity* object = nullptr;
     std::vector<uint32_t> sectors;
+    uint32_t node = 0; // (F4: a point node - its place is its corner)
     std::vector<V3> corners;
 };
 
@@ -618,6 +621,21 @@ std::vector<Unit> units_of(const edit::Selected& selection)
     return units;
 }
 
+// (F4) The units of a selection of any kinds together: its objects, its scenery pieces (with their shadows), its nodes.
+std::vector<Unit> units_of_all(const SelectionIds& selection)
+{
+    std::vector<Unit> units = units_of({.kind = edit::Kind::kObject, .ids = selection.objects});
+    std::vector<Unit> pieces = units_of({.kind = edit::Kind::kScenery, .ids = selection.sectors});
+    units.insert(units.end(), std::make_move_iterator(pieces.begin()), std::make_move_iterator(pieces.end()));
+    for (const uint32_t name : selection.nodes) {
+        node_edit::Values values;
+        if (node_edit::get_take_in(name, &values)) {
+            units.push_back({.object = nullptr, .sectors = {}, .node = name, .corners = {values.pos}});
+        }
+    }
+    return units;
+}
+
 // The axes the tools go along: the world's, or (Local) the first piece's own - an object's rows, a sector's quarter
 // turns.
 void axes_of(const std::vector<Unit>& units, bool local, std::span<V3, 3> out)
@@ -635,6 +653,9 @@ void axes_of(const std::vector<Unit>& units, bool local, std::span<V3, 3> out)
         }
         return;
     }
+    if (units.front().sectors.empty()) {
+        return; // (a node first: the world's)
+    }
     Placement placement = {.quarters = 0, .offset = {.x = 0.0F, .y = 0.0F, .z = 0.0F}};
     scenery::placement_now(units.front().sectors.front(), &placement);
     for (int i = 0; i < 3; ++i) {
@@ -642,27 +663,36 @@ void axes_of(const std::vector<Unit>& units, bool local, std::span<V3, 3> out)
     }
 }
 
-// Each unit moved by its own amount along `axis` (one undo step).
-void move_units(const edit::Selected& selection, const std::vector<Unit>& units, V3 axis,
-                const std::vector<float>& moves)
+// Each unit of a selection of any kinds moved by its own amount along `axis` (one undo step): a scenery piece alone,
+// an object, a node (a rail point with what moves with it).
+void move_all_units(const SelectionIds& selection, const std::vector<Unit>& units, V3 axis,
+                    const std::vector<float>& moves)
 {
     edit::get_begin();
-    if (selection.kind == edit::Kind::kScenery) {
-        carry::disarm(); // (each piece moves by its own amount: nothing is carried along)
-        for (size_t i = 0; i < units.size(); ++i) {
-            if (std::fabs(core::at(moves, i)) < kMoveEpsilon) {
-                continue;
-            }
-            scenery::set_selection(core::at(units, i).sectors);
-            scenery::move_to(scenery::get_pivot() + axis * core::at(moves, i));
+    carry::disarm(); // (each unit moves by its own amount: nothing is carried along)
+    for (size_t i = 0; i < units.size(); ++i) {
+        const Unit& unit = core::at(units, i);
+        const float move = core::at(moves, i);
+        if (std::fabs(move) < kMoveEpsilon) {
+            continue;
         }
-        scenery::set_selection(selection.ids);
-    } else {
-        for (size_t i = 0; i < units.size(); ++i) {
-            if (core::at(units, i).object && std::fabs(core::at(moves, i)) >= kMoveEpsilon) {
-                object_edit::get_place(core::at(units, i).object, object_edit::pos_of(core::at(units, i).object) + axis * core::at(moves, i));
+        if (unit.object) {
+            object_edit::get_place(unit.object, object_edit::pos_of(unit.object) + axis * move);
+        } else if (!unit.sectors.empty()) {
+            scenery::set_selection(unit.sectors);
+            scenery::move_to(scenery::get_pivot() + axis * move);
+        } else if (unit.node != 0U) {
+            for (const uint32_t name : node_edit::moved_with(unit.node, false)) {
+                node_edit::Values values;
+                if (node_edit::get_take_in(name, &values)) {
+                    values.pos = values.pos + axis * move;
+                    node_edit::assign_value(name, values);
+                }
             }
         }
+    }
+    if (!selection.sectors.empty()) {
+        scenery::set_selection(selection.sectors);
     }
     edit::get_end();
 }
@@ -680,8 +710,8 @@ bool justify(int axis, Edge edge, Reference reference, bool local)
     if (edit::refuses_change()) {
         return false;
     }
-    const edit::Selected selection = edit::get_selection();
-    const std::vector<Unit> units = units_of(selection);
+    const SelectionIds selection = current_selection();
+    const std::vector<Unit> units = units_of_all(selection);
     if (units.size() < 2) {
         hud::get_message("Align: select 2 or more items", hud::kShortMessageSeconds);
         return false;
@@ -695,9 +725,9 @@ bool justify(int axis, Edge edge, Reference reference, bool local)
         spans.push_back(span_along(unit.corners, core::at(axes, axis)));
     }
     const std::vector<float> moves = align_moves(spans, edge, reference);
-    move_units(selection, units, core::at(axes, axis), moves);
+    move_all_units(selection, units, core::at(axes, axis), moves);
     std::array<char, kReportTextSize> text{};
-    text::format_to(text, "Aligned %s: %s on %s (%s, %s)", level_editor::counted(static_cast<std::size_t>(units.size()), "piece", "pieces").c_str(), edge_name(edge),
+    text::format_to(text, "Aligned %s: %s on %s (%s, %s)", level_editor::counted(static_cast<std::size_t>(units.size()), "item", "items").c_str(), edge_name(edge),
                     get_axis_name(axis), local ? "local" : "world",
                     reference == Reference::kFirst ? "the first" : "the bounds");
     hud::get_message(text.data(), hud::kShortMessageSeconds);
@@ -716,8 +746,8 @@ bool distribute(int axis, bool gaps, bool local)
     if (edit::refuses_change()) {
         return false;
     }
-    const edit::Selected selection = edit::get_selection();
-    const std::vector<Unit> units = units_of(selection);
+    const SelectionIds selection = current_selection();
+    const std::vector<Unit> units = units_of_all(selection);
     if (units.size() < 3) {
         hud::get_message("Distribute: select 3 or more items", hud::kShortMessageSeconds);
         return false;
@@ -730,9 +760,9 @@ bool distribute(int axis, bool gaps, bool local)
     for (const Unit& unit : units) {
         spans.push_back(span_along(unit.corners, core::at(axes, axis)));
     }
-    move_units(selection, units, core::at(axes, axis), distribute_moves(spans, gaps));
+    move_all_units(selection, units, core::at(axes, axis), distribute_moves(spans, gaps));
     std::array<char, kReportTextSize> text{};
-    text::format_to(text, "Distributed %s along %s (%s)", level_editor::counted(static_cast<std::size_t>(units.size()), "piece", "pieces").c_str(), get_axis_name(axis),
+    text::format_to(text, "Distributed %s along %s (%s)", level_editor::counted(static_cast<std::size_t>(units.size()), "item", "items").c_str(), get_axis_name(axis),
                     gaps ? "equal gaps" : "evenly spaced centres");
     hud::get_message(text.data(), hud::kShortMessageSeconds);
     adjust::ActStep action;

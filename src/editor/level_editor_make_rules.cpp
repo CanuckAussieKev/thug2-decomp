@@ -276,6 +276,54 @@ bool read_share(const std::string& text, Share* share, int* line, std::string* w
     return true;
 }
 
+bool props_for_load(uint32_t request, uint32_t asked_load, bool refused)
+{
+    return !refused && request != 0U && request == asked_load;
+}
+
+CardStep card_step(CardShot shot)
+{
+    CardStep step;
+    step.next = shot;
+    switch (shot.stage) {
+    case CardStage::kIdle:
+        break;
+    case CardStage::kJump:
+        step.jump = true;
+        step.clean = true;
+        step.next = {.stage = CardStage::kSettle, .frames = 0};
+        break;
+    case CardStage::kSettle:
+        step.clean = true;
+        if (shot.frames + 1 >= kCardSettleFrames) {
+            step.shoot = true;
+            step.next = {.stage = CardStage::kHold, .frames = 0};
+        } else {
+            step.next.frames = shot.frames + 1;
+        }
+        break;
+    case CardStage::kHold:
+        step.clean = true;
+        if (shot.frames + 1 >= kCardHoldFrames) {
+            step.restore = true;
+            step.next = {.stage = CardStage::kWaiting, .frames = 0};
+        } else {
+            step.next.frames = shot.frames + 1;
+        }
+        break;
+    case CardStage::kWaiting:
+        step.poll = true;
+        if (shot.frames + 1 >= kCardWaitFrames) {
+            step.give_up = true;
+            step.next = {};
+        } else {
+            step.next.frames = shot.frames + 1;
+        }
+        break;
+    }
+    return step;
+}
+
 std::string share_file_name(const std::string& name)
 {
     std::string stem;
@@ -350,6 +398,49 @@ bool from_base64(const std::string& text, std::vector<uint8_t>* bytes)
 }
 
 std::string pack_id(const std::string& level, const std::string& piece) { return lowered("pp_" + level + "_" + piece); }
+
+namespace {
+
+bool record_of(const std::string& line, const char* keyword)
+{
+    const std::string word = std::string(keyword) + " ";
+    return line.compare(0, word.size(), word) == 0;
+}
+
+} // namespace
+
+LayoutParts split_layout(const std::vector<std::string>& lines)
+{
+    LayoutParts parts;
+    for (const std::string& line : lines) {
+        (record_of(line, "layer") ? parts.layers : record_of(line, "parent") ? parts.parents : parts.layout).push_back(line);
+    }
+    return parts;
+}
+
+std::vector<std::string> join_layout(const LayoutParts& parts)
+{
+    std::vector<std::string> lines = parts.layout;
+    // (a layout ending in its blank last line keeps it last)
+    const bool blank_end = !lines.empty() && lines.back().empty();
+    if (blank_end) {
+        lines.pop_back();
+    }
+    for (const std::string& line : parts.layers) {
+        if (record_of(line, "layer")) {
+            lines.push_back(line);
+        }
+    }
+    for (const std::string& line : parts.parents) {
+        if (record_of(line, "parent")) {
+            lines.push_back(line);
+        }
+    }
+    if (blank_end) {
+        lines.emplace_back();
+    }
+    return lines;
+}
 
 // --- array and radial duplicates ----------------------------------------------------------------------------------
 
@@ -435,6 +526,45 @@ std::vector<uint16_t> flipped_strip(std::span<const uint16_t> strip)
 }
 
 void flip_face_corners(std::span<uint32_t, 3> corners) { std::swap(core::at(corners, 1), core::at(corners, 2)); }
+
+std::vector<uint16_t> rewound_strip(std::span<const uint16_t> strip)
+{
+    const size_t n = strip.size();
+    if (n < 3) {
+        return {strip.begin(), strip.end()};
+    }
+    // (a strip's triangles alternate in winding: shifting every one by an odd place, or reversing an odd strip, turns
+    // all of them over)
+    if (n % 2 == 1) {
+        return {strip.rbegin(), strip.rend()};
+    }
+    if (core::at(strip, 0) == core::at(strip, 1)) {
+        return {std::next(strip.begin()), strip.end()};
+    }
+    if (core::at(strip, n - 1) == core::at(strip, n - 2)) {
+        return {std::next(strip.rbegin()), strip.rend()};
+    }
+    return flipped_strip(strip);
+}
+
+void rewind_list(std::span<uint16_t> list)
+{
+    for (size_t i = 0; i + 2 < list.size(); i += 3) {
+        std::swap(core::at(list, i + 1), core::at(list, i + 2));
+    }
+}
+
+Orientation mirror_turn(const Orientation& turn, int axis)
+{
+    Orientation out = turn;
+    const int across = std::clamp(axis, 0, 2);
+    for (V3& column : out.axes) {
+        float& component = axis_ref(column, across);
+        component = -component;
+    }
+    core::at(out.axes, 0) = core::at(out.axes, 0) * -1.0F;
+    return out;
+}
 
 // --- placing and snapping ---------------------------------------------------------------------------------------
 
@@ -537,6 +667,150 @@ PlayOptions confined(const PlayOptions& options)
     PlayOptions out = options;
     out.stats = out.stats < 1 ? -1 : std::min(out.stats, kMostStat);
     return out;
+}
+
+// --- Play's two players and skater (round EDMAKE3) ------------------------------------------------------------------
+
+const char* editor_players_refusal(int players) { return players > 1 ? "Not with two players" : nullptr; }
+
+std::string words_from(const std::vector<std::string>& words, std::size_t first)
+{
+    std::string joined;
+    for (std::size_t word = first; word < words.size(); ++word) {
+        joined += (joined.empty() ? "" : " ") + core::at(words, word);
+    }
+    return joined;
+}
+
+bool two_players_seen(const TwoPlayerNow& now) { return now.split && now.level_up && now.loaded; }
+
+TwoPlayerStep two_player_step(const TwoPlayerNow& now)
+{
+    const bool seen = now.seen_split || two_players_seen(now);
+    if (!seen) {
+        return now.frames > kTwoPlayerMostFrames ? TwoPlayerStep::kGiveUp : TwoPlayerStep::kWait;
+    }
+    // (the two players over: QUIT from their pause menu or ours - the main menu up)
+    if (now.menu_up && !now.level_up) {
+        return TwoPlayerStep::kOpenEditor;
+    }
+    if (now.back_asked && now.level_up && !now.quit_sent) {
+        return TwoPlayerStep::kSendQuit;
+    }
+    return TwoPlayerStep::kWait;
+}
+
+bool skater_offered(const SkaterEntry& entry) { return !entry.not_in_frontend && (!entry.secret || entry.unlocked); }
+
+const char* skater_choice_refusal(bool in_level, bool takes_profile, int players)
+{
+    if (!in_level) {
+        return "No skater here";
+    }
+    if (players > 1) {
+        return "Not with two players";
+    }
+    if (!takes_profile) {
+        return "Not right now";
+    }
+    return nullptr;
+}
+
+// --- an edited copy in a LAN session (round EDMAKE3) ----------------------------------------------------------------
+
+namespace {
+
+uint32_t fnv_add(uint32_t hash, std::string_view text)
+{
+    for (const char c : text) {
+        hash = (hash ^ static_cast<uint8_t>(c)) * kFnvPrime;
+    }
+    return hash;
+}
+
+// The `level` record's line without its level-card fields: its words (a quoted value one word, its escapes kept).
+std::string without_card(std::string_view line)
+{
+    static constexpr auto kCard = std::to_array<std::string_view>({"name=", "author=", "desc=", "loading=", "music="});
+    std::string out;
+    std::size_t at = 0;
+    while (at < line.size()) {
+        while (at < line.size() && core::at(line, at) == ' ') {
+            ++at;
+        }
+        const std::size_t start = at;
+        bool quoted = false;
+        while (at < line.size() && (quoted || core::at(line, at) != ' ')) {
+            if (core::at(line, at) == '\\' && quoted && at + 1 < line.size()) {
+                ++at; // (an escaped character inside the quotes)
+            } else if (core::at(line, at) == '"') {
+                quoted = !quoted;
+            }
+            ++at;
+        }
+        const std::string_view word = line.substr(start, at - start);
+        if (word.empty() || std::ranges::any_of(kCard, [&](std::string_view key) { return word.starts_with(key); })) {
+            continue;
+        }
+        if (!out.empty()) {
+            out += ' ';
+        }
+        out += word;
+    }
+    return out;
+}
+
+} // namespace
+
+uint32_t play_hash(std::string_view layout_text)
+{
+    uint32_t hash = kFnvBasis;
+    std::size_t at = 0;
+    while (at <= layout_text.size()) {
+        std::size_t end = layout_text.find('\n', at);
+        if (end == std::string_view::npos) {
+            end = layout_text.size();
+        }
+        std::string_view line = layout_text.substr(at, end - at);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+            line.remove_suffix(1);
+        }
+        if (!line.empty()) {
+            const std::string kept = line.starts_with("level ") || line == "level" ? without_card(line) : std::string(line);
+            hash = fnv_add(hash, kept);
+            hash = fnv_add(hash, "\n");
+        }
+        if (end == layout_text.size()) {
+            break;
+        }
+        at = end + 1;
+    }
+    return hash;
+}
+
+const char* copy_refusal(const CopyAsk& ask)
+{
+    if (!ask.network) {
+        return ask.mode_refused;
+    }
+    if (!ask.lan) {
+        return "online: edited levels are LAN only";
+    }
+    if (!ask.agreed) {
+        return "a LAN session: only the session's own edited level";
+    }
+    // (a LAN session's modes are network ones - the lobby, its games: the copy plays in all of them)
+    return ask.net_mode ? nullptr : ask.mode_refused;
+}
+
+CopyAnswer match_copy(uint32_t hash, std::span<const uint32_t> local_hashes)
+{
+    for (std::size_t i = 0; i < local_hashes.size(); ++i) {
+        if (core::at(local_hashes, i) == hash) {
+            return {.match = CopyMatch::kHave, .index = static_cast<int>(i)};
+        }
+    }
+    return {.match = local_hashes.empty() ? CopyMatch::kMissing : CopyMatch::kDifferent, .index = -1};
 }
 
 V3 along_path(const std::vector<PathPoint>& points, float fraction)

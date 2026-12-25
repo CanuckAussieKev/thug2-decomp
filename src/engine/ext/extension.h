@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/core/api.h"
+
 namespace gfx {
 class ViewCam;
 }
@@ -78,6 +80,14 @@ struct LoopPace {
 struct Description {
     std::string title;
     std::vector<std::pair<std::string, std::string>> fields;
+};
+
+// (round EDMAKE3) An edited copy of a level as a LAN session names it (wire/gamenet_messages.h online::edited): its key
+// on the host, its play hash (the same copy on every machine), its name.
+struct SessionCopy {
+    uint32_t key = 0;
+    uint32_t hash = 0;
+    std::string name;
 };
 
 class Extension {
@@ -161,8 +171,18 @@ public:
     virtual bool skips_intro_movies() { return false; }
     // A level's scene file loaded (render::load_scene, once the scene is up).
     virtual void scene_loaded(const char* /*name*/, bool /*is_net*/) {}
+    // A level's load asked for (Skate::change_level - every change of level, the same level loaded again too), before
+    // its load script runs: `load` is that script's checksum. What the level's structure is to hold for this load goes
+    // in now (load_level reads it).
+    virtual void level_load_asked(uint32_t /*load*/) {}
     // The level played is an edited copy: its records and high scores are kept apart from the level's.
     virtual bool plays_edited_copy() { return false; }
+    // (round EDMAKE3) As a LAN host: the edited copy this session loads for the level `load` (false: the level as
+    // shipped) - our own clients are told (game/online/net_outbound.cpp).
+    virtual bool session_copy(uint32_t /*load*/, SessionCopy* /*out*/) { return false; }
+    // (round EDMAKE3) As our host's client: its level switch to `load` names `copy` (null: the level as shipped). True:
+    // played - put in place when the level loads; false: refused (why in `why`) - the session is left before the load.
+    virtual bool copy_offered(uint32_t /*load*/, const SessionCopy* /*copy*/, std::string* /*why*/) { return true; }
     // The career save: the names of the gaps the extension put in `checklist` and the level's own gap names (false,
     // nothing: none of its gaps are in that checklist).
     virtual bool added_gaps(const goals::GapTally* /*checklist*/, std::vector<std::string>* /*names*/,
@@ -209,7 +229,9 @@ public:
 
     // --- what a dev tool offers the game's own debugging aids, and what it asks of the others ---
     // A picture of the frame being drawn, `note` in its sidecar (false: dropped - none taken).
-    virtual bool request_event_shot(const std::string& /*note*/) { return false; }
+    // `path` (round EDMAKE2 - the level editor's level card): the PNG written there, without a sidecar ("": the screenshot
+    // folder's next name, with one).
+    virtual bool request_event_shot(const std::string& /*note*/, const std::string& /*path*/) { return false; }
     // A notice on screen for a moment.
     virtual void show_notice(const std::string& /*text*/) {}
     // The last camera noted (false: none lately).
@@ -277,7 +299,10 @@ void before_screen_layout();
 bool uses_front_end_overlay();
 bool skips_intro_movies();
 void scene_loaded(const char* name, bool is_net);
+void level_load_asked(uint32_t load);
 bool plays_edited_copy();
+bool session_copy(uint32_t load, SessionCopy* out);
+bool copy_offered(uint32_t load, const SessionCopy* copy, std::string* why);
 bool added_gaps(const goals::GapTally* checklist, std::vector<std::string>* names,
                 std::vector<std::string>* level_names);
 // The first extension's switch `key` (null: none has it).
@@ -296,7 +321,7 @@ void screen_cancel();
 bool screen_up(const std::string& name);
 std::string screen_status();
 // (the first extension that takes it)
-bool request_event_shot(const std::string& note);
+THUG2_API bool request_event_shot(const std::string& note, const std::string& path = {});
 void show_notice(const std::string& text);
 bool last_view(std::span<float, 3> position, std::span<float, 3> forward);
 // Every extension's section that has one, in order.

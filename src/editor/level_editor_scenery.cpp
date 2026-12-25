@@ -21,6 +21,7 @@
 #include "engine/gfx/render_device.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_clusters.h"
+#include "editor/level_editor_make_rules.h"
 #include "editor/level_editor_node_create.h"
 #include "editor/level_editor_scale.h"
 #include "editor/level_editor_shared_coll.h"
@@ -328,6 +329,13 @@ void turn_about_by(Placement* placement, V3 pivot, float radians)
         placement->twist += rest;
         normalise_twist(placement);
     }
+}
+
+void mirror_placement(Placement* placement, V3 middle, int axis)
+{
+    set_orientation(placement, make_rules::mirror_turn(orientation_of(*placement), axis));
+    placement->scale = make_rules::mirrored(placement->scale, 0);
+    placement->offset = make_rules::mirror_place(placement->offset, middle, axis);
 }
 
 void turn_about_point(Placement* placement, V3 pivot, const Orientation& turn)
@@ -1272,6 +1280,43 @@ V3 scale_selection(V3 factor, bool uniform)
     picked_scenery().pivot_ = {.x = anchor.x, .y = anchor.y + picked_scenery().half_extent_y_, .z = anchor.z};
     scenery_hover().hover_group_of_ = 0;
     return factor;
+}
+
+int mirror_selection(V3 middle, int axis)
+{
+    std::vector<Track*> tracks;
+    for (const uint32_t checksum : picked_scenery().selection_) {
+        Track* track = track_of(checksum);
+        if (!track) {
+            continue;
+        }
+        if (!scale_tool::mirror_fits(track->sector, track->geom)) {
+            get_log("level editor: %s can't be mirrored (its meshes share buffers or its collision can't be rebuilt)",
+                    caption(checksum).c_str());
+            return -1;
+        }
+        if (!track->original) { // (kept now, as apply_track would: a piece that can't be copied stops the lot)
+            track->original = scale_tool::get_capture(track->sector, track->geom, track->quarters, track->position);
+        }
+        if (!track->original) {
+            get_log("level editor: %s can't be mirrored (its meshes can't be copied)", caption(checksum).c_str());
+            return -1;
+        }
+        tracks.push_back(track);
+    }
+    for (Track* track : tracks) {
+        mirror_placement(&track->placement, middle, axis);
+        apply_track(track);
+    }
+    for (const uint32_t name : scenery_rails().rails_) {
+        if (RailTrack* track = rail_track_of(name)) {
+            mirror_placement(&track->placement, middle, axis);
+        }
+    }
+    apply_rails(scenery_rails().rails_);
+    picked_scenery().pivot_ = make_rules::mirror_place(picked_scenery().pivot_, middle, axis);
+    scenery_hover().hover_group_of_ = 0;
+    return static_cast<int>(tracks.size());
 }
 
 std::vector<std::pair<V3, V3>> selected_rails()

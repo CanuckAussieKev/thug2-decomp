@@ -16,6 +16,7 @@
 
 #include "base/core/checksums.h"
 #include "engine/memory/memory_report.h"
+#include "engine/file/boot_files.h"
 #include "engine/file/data_overlay.h"
 #include "engine/file/file_load.h"
 #include "game/front_end/front_end.h"
@@ -25,6 +26,7 @@
 #include "game/skate/skate_module.h"
 #include "engine/gfx/screen.h"
 #include "engine/objects/entity.h"
+#include "engine/pad_input/input_hub.h"
 #include "engine/script/cscript.h"
 #include "engine/script/qb.h"
 #include "engine/script/param_struct.h"
@@ -50,6 +52,31 @@ constexpr int kSettleFrames = 60;              // the menu runs this long before
 constexpr int kWaitReportFrames = 1800;        // (30 s of the front end's frames without the menu: logged why)
 
 uint32_t name_hash(const char* name) { return checksums::hash_from_text(name); }
+
+// (round EDMAKE3) Two players without the front end's two-player skater select: what its choice runs for the second
+// player (skateshop.qb select_skater_hmenu_choose - BindControllerToSkater skater_heap_index=1, BindFrontEndToController
+// front_end_pad=1) with the controller player 1 doesn't have. Unbound, player 2's skater links to no controller the
+// input manager has (its second slot as the front end left it) and the game ends at the skater's spawn.
+void bind_second_player()
+{
+    pad_input::Hub* input = pad_input::get_input_manager();
+    if (input == nullptr) {
+        return;
+    }
+    const int first = input->get_player_controller(0);
+    const int second = input->get_player_controller(1);
+    const int wanted = first == 0 ? 1 : 0;
+    get_log("start level: two players - player 1 on controller %d, player 2 on %d (was %d)", first, wanted, second);
+    gsl::owner<script::Struct*> params = script::new_struct();
+    params->put_int(checksums::Name{name_hash("skater_heap_index")}, 1);
+    params->put_int(checksums::Name{name_hash("controller")}, wanted);
+    script::launch_script(name_hash("BindControllerToSkater"), params, nullptr, false, "BindControllerToSkater");
+    params->get_clear();
+    params->put_int(checksums::Name{name_hash("front_end_pad")}, 1);
+    params->put_int(checksums::Name{name_hash("controller")}, wanted);
+    script::launch_script(name_hash("BindFrontEndToController"), params, nullptr, false, "BindFrontEndToController");
+    script::delete_struct(params);
+}
 
 bool is_script(uint32_t name)
 {
@@ -145,17 +172,25 @@ LoadListener& load_listener()
     return listener;
 }
 
-void start_free_skate(uint32_t load, uint32_t edited_copy)
+void start_free_skate(uint32_t load, uint32_t edited_copy, int players = 1)
 {
     if (load_listener() != nullptr) {
         load_listener()(load);
     }
-    script::launch_script(name_hash("EnableSun"), nullptr, nullptr, false, "EnableSun");
     gsl::owner<script::Struct*> params = script::new_struct();
-    params->put_name_key(checksums::Name{0U}, name_hash("freeskate"));
-    script::launch_script(name_hash("SetGameType"), params, nullptr, false, "SetGameType");
-    params->get_clear();
-    script::launch_script(name_hash("SetCurrentGameType"), nullptr, nullptr, false, "SetCurrentGameType");
+    if (players == 2) {
+        // (round EDMAKE3: the game's own two-player mode - DisableSun, SetGameType freeskate2p, SetCurrentGameType; the
+        // second player's controller bound first, as the two-player skater select does - bind_second_player)
+        bind_second_player();
+        script::launch_script(name_hash("change_gamemode_freeskate_2p"), nullptr, nullptr, false,
+                              "change_gamemode_freeskate_2p");
+    } else {
+        script::launch_script(name_hash("EnableSun"), nullptr, nullptr, false, "EnableSun");
+        params->put_name_key(checksums::Name{0U}, name_hash("freeskate"));
+        script::launch_script(name_hash("SetGameType"), params, nullptr, false, "SetGameType");
+        params->get_clear();
+        script::launch_script(name_hash("SetCurrentGameType"), nullptr, nullptr, false, "SetCurrentGameType");
+    }
     params->put_name_key(checksums::Name{name_hash("level")}, load);
     if (edited_copy != 0U) {
         params->put_name_key(checksums::Name{name_hash("edited_layout")}, edited_copy);
@@ -465,7 +500,7 @@ bool level_loadable(const std::string& name, std::string* why)
     return true;
 }
 
-bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why)
+bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why, int players)
 {
     const char* name = script::look_up_hash_name(load);
     const std::string level = name != nullptr ? std::string(name) : text::format("%08X", load);
@@ -483,8 +518,22 @@ bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why)
         }
         return false;
     }
-    get_log("start level: %s (free skate%s)", level.c_str(), edited_copy != 0U ? ", its edited copy" : "");
-    start_free_skate(load, edited_copy);
+    if (players != 1 && players != 2) {
+        if (why) {
+            *why = "one or two players only";
+        }
+        return false;
+    }
+    if (players == 2 && !is_script(name_hash("change_gamemode_freeskate_2p"))) {
+        get_log("start level: %s - no two-player mode (change_gamemode_freeskate_2p) in these scripts", level.c_str());
+        if (why) {
+            *why = "no two-player mode in these scripts";
+        }
+        return false;
+    }
+    get_log("start level: %s (%s%s)", level.c_str(), players == 2 ? "two players" : "free skate",
+            edited_copy != 0U ? ", its edited copy" : "");
+    start_free_skate(load, edited_copy, players);
     return true;
 }
 
@@ -515,6 +564,16 @@ class StartLevelExtension final : public ext::Extension {
 public:
     void menu_frame(modules::FrontEnd* front_end, bool game_owned) override
     {
+        // NOT ORIGINAL - (round EDMAKE4) a level up that isn't the front end's (a career / free skate / net game
+        // level), whoever owns the game: the start-up is over, however it got there - the first menu, or none (-level /
+        // -edit / the editor's launcher, -host / -connect / -host-lan / -join-lan, a twin run). The start-up's
+        // read-ahead ends (engine/file/boot_files.h; once - after the first menu's end, nothing). Left on, a start that
+        // never showed the first menu read the start-up's copy of every data file for the whole run: a file another
+        // program wrote meanwhile - the level editor's New Level / Import rebuilding the overlay's level list - was
+        // read as it had been at the start.
+        if (render::current_level() != 0) {
+            fs::boot_files::end(false);
+        }
         if (!game_owned) {
             tick_frame(front_end);
         }

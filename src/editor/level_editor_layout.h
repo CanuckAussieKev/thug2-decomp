@@ -23,6 +23,9 @@
 #include "editor/level_editor_triggers.h"
 #include "editor/level_editor_walls.h"
 
+namespace ext {
+struct SessionCopy;
+}
 namespace script {
 class Context;
 class Struct;
@@ -276,6 +279,11 @@ bool read_in(std::string* message);
 // A scene loaded (render::cfunc_load_scene): once the level is up, its layout is put back if it was picked as the edited
 // copy (Tick).
 void on_scene_loaded(const char* name, bool is_net);
+// (round EDMAKE2) A level's load asked for (ext::level_load_asked - every change of level, the level loaded again too):
+// the edited copy's level properties written into the level's structure when this load brings the copy up
+// (props_for_load), before load_level reads them; put back once the level is up (Tick). A switch in place still
+// waiting is cancelled (the load puts the copy in place).
+void on_level_load_asked(uint32_t load);
 // Once a frame (the editor's Update, on or off).
 void tick();
 // (phase 6) The node manager added a node array (level_nodes::set_node_array_added_hook): the edited copy's level array
@@ -324,6 +332,7 @@ struct ModeFlags {
     bool create_goals_ = false;   // is_creategoals: create-a-goal (the goals saved with the level); the park editor too
     bool park_editor_ = false;    // is_parkeditor
     bool net = false;             // is_net: the network modes
+    int players = 1;              // (round EDMAKE3) initial_players: 2 for two players on one screen (mode_freeskate2p)
 };
 // Why the editor and edited copies aren't offered in `mode` ("story mode", "classic mode"...), nullptr when they are:
 // free skate (1 or 2 players) and single session only - a whitelist, so a mode nobody thought of is refused. (Single
@@ -340,6 +349,18 @@ ModeFlags current_mode();
 const char* career_mode_active();
 // Layouts refused now: a network session or a career-type mode (`why`: the reason, for log lines and messages).
 bool get_refused(std::string* why = nullptr);
+// (round EDMAKE3) A LAN session's edited level - the editor itself stays offline only (get_refused):
+//   - lan_session: a network session that isn't online;
+//   - copy_refused: why an edited copy of the level `load` can't be picked / put in place now (make_rules::copy_refusal:
+//     in a network session only the LAN session's own copy), nullptr when it can;
+//   - session_copy: as the LAN host, the copy this session loads for `load` (cfunc_pick_level's pick, its play hash);
+//   - copy_offered: as a client, the host's level switch names `copy` (null: as shipped) - true when this game has a
+//     copy of that level with the same play hash (whatever its key: an imported copy has its own), which it then loads;
+//     false (why in `why`: "You don't have <name>", "Your <name> isn't the host's") otherwise.
+bool lan_session();
+const char* copy_refused(uint32_t load);
+bool session_copy(uint32_t load, ext::SessionCopy* out);
+bool copy_offered(uint32_t load, const ext::SessionCopy* copy, std::string* why);
 // A message for the player outside the editor (a panel message, create_panel_message - as the restart tester's): why
 // the editor didn't start.
 void panel_message(const char* text);
@@ -392,7 +413,8 @@ struct CatalogLevel {
         std::string title;
         std::string author;      // (its level card's - level_props::Props)
         std::string description;
-        std::string picture;     // (its loading picture, "" the level's own)
+        std::string picture;     // (its card picture's file when it has one - a path ending .png -, else its loading
+                                 // picture, "" the level's own)
     };
     std::vector<Copy> copies;
 };
@@ -423,6 +445,11 @@ struct SavedCopy {
 std::vector<SavedCopy> saved_copies();
 // The layouts' folder (thug2-decomp-layouts in the game folder).
 std::string layouts_folder();
+// (round EDMAKE2) The copy `key`'s level card picture: "<layouts>\<key>.card.png" (taken from a camera bookmark -
+// level_editor_levels.h; a file of the copy, so it goes along with Save As, Duplicate and Export), and whether it is
+// there.
+std::string card_picture_path(uint32_t key);
+bool has_card_picture(uint32_t key);
 // The current level's edited copy goes under `key` from now on (Save As: its files copied there first; false - not
 // in a level, or a network session / career mode).
 bool adopt_copy_key(uint32_t key);

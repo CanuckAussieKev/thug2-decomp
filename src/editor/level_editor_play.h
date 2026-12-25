@@ -69,4 +69,16 @@ bool get_key_down(input::KeyState keys);
 // The keys that stop playing, as text for the screen: "Esc or F5 / Ctrl+P" (the keymap's, as rebound).
 std::string stop_keys_text();
 
+// (round EDMAKE3) Play > Skater: the skaters the game's skater select offers (make_rules::skater_offered), the one
+// chosen marked; choose_skater runs the pause menu's choice in the level (load_pro_skater) - refused (why in `why`)
+// when skater_refusal says so. The editor's camera, selection and edits are kept.
+struct SkaterChoice {
+    uint32_t name = 0;
+    std::string title;
+    bool current = false;
+};
+std::vector<SkaterChoice> skater_choices();
+const char* skater_refusal();
+bool choose_skater(uint32_t name, std::string* why);
+
 } // namespace frontend::level_editor::perform

@@ -22,11 +22,11 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_gui_text.h"
+#include "editor/level_editor_level_props.h"
 #include "editor/level_editor_shell.h"
 #include "editor/level_editor_ui_theme.h"
 #include "editor/level_editor_ux3.h"
 #include "engine/file/disk.h"
-#include "engine/gfx/screen.h"
 #include "engine/script/load.h"
 #include "imgui.h"
 #include "platform/child_process.h"
@@ -64,6 +64,10 @@ constexpr const char* kLimitsTick = "Install the limits DLL";
 constexpr const char* kLimitsDll = "retail_limits\\dinput8.dll";
 constexpr std::size_t kLevelFields = 7;
 constexpr std::size_t kGameFields = 4;
+// The new level tool's line: "made <load script> <level> <title>" (import_levels.ts new).
+constexpr std::size_t kMadeFields = 4;
+constexpr std::size_t kNewTitleSize = 64;
+constexpr float kNewWindowWidth = 420.0F;
 constexpr const char* kIniSection = "editor";
 constexpr const char* kTool = R"(editor_import\import_levels.ts)";
 // The overlay's level list scripts (make_menu_level.ts writes both), read again after an import.
@@ -73,8 +77,8 @@ constexpr auto kListScripts =
 // remembered, go with the overlay step.
 constexpr auto kLoadingArtGames = std::to_array<const char*>({"thps2", "thps3", "thps4", "thug1", "thaw", "thp8"});
 
-enum class Phase : uint8_t { kIdle, kListing, kConverting, kBuilding, kExporting, kFailed, kDone, kChecking };
-enum class Waiting : uint8_t { kNone, kList, kImport };
+enum class Phase : uint8_t { kIdle, kListing, kConverting, kBuilding, kExporting, kFailed, kDone, kChecking, kMaking };
+enum class Waiting : uint8_t { kNone, kList, kImport, kNew };
 
 struct Level {
     std::string id;
@@ -105,6 +109,11 @@ struct ImportState {
     std::string dialog_why;
     std::string retail_folder; // the retail THUG2 folder (thug2-decomp.ini [editor] retail_folder)
     std::string export_verb;   // (the retail step under way: install or uninstall)
+    // (round EDMAKE3) File > New Level: the title typed, and the level made (its load script and title - opened once
+    // the level list is made again)
+    std::array<char, kNewTitleSize> new_title{};
+    std::string made_load;
+    std::string made_title;
     int child = 0;
     Phase phase = Phase::kIdle;
     Waiting waiting = Waiting::kNone;
@@ -112,13 +121,14 @@ struct ImportState {
     bool appearing = false;
     bool relisting = false; // (the list again after an import: the output kept)
     bool cancelled = false;
-    bool reload_pending = false;
     bool scroll = false;
     bool failed = false; // (the last outcome was a failure)
     bool settings_read = false;
     bool raised_limits = false; // "Limits DLL installed" ([editor] retail_raised_limits)
     bool check_wanted = false;  // the budget checker is to run (once nothing else does)
     bool dialog_retail = false; // the folder dialog open is the retail folder's
+    bool new_open = false;      // (the New Level window)
+    bool new_appearing = false;
 };
 
 ImportState& import_state()
@@ -195,7 +205,7 @@ bool export_installed()
 bool busy_phase(Phase phase)
 {
     return phase == Phase::kListing || phase == Phase::kConverting || phase == Phase::kBuilding ||
-           phase == Phase::kExporting || phase == Phase::kChecking;
+           phase == Phase::kExporting || phase == Phase::kChecking || phase == Phase::kMaking;
 }
 
 void add_line(std::string line)
@@ -368,6 +378,40 @@ void start_overlay()
     start_step(Phase::kBuilding, std::move(arguments));
 }
 
+// (round EDMAKE3) File > New Level: the empty lot made (import_levels.ts new), then the level list (start_overlay);
+// step_finished opens it.
+void start_new_level(const std::string& title)
+{
+    ImportState& state = import_state();
+    state.message.clear();
+    state.failed = false;
+    state.made_load.clear();
+    state.made_title = title;
+    add_line("> Making " + title);
+    get_log("level editor: making a new level \"%s\" in %s", title.c_str(), output_folder().c_str());
+    start_step(Phase::kMaking, {"new", title, "--thug2", output_folder()});
+}
+
+// The made line's load script and title (false: the tool said none).
+bool read_made(const std::string& output, std::string* load, std::string* title)
+{
+    for (const std::string& line : lines_of(output)) {
+        std::vector<std::string> fields;
+        std::size_t at = 0;
+        while (at <= line.size()) {
+            const std::size_t end = std::min(line.find('\t', at), line.size());
+            fields.push_back(line.substr(at, end - at));
+            at = end + 1;
+        }
+        if (fields.size() == kMadeFields && fields.front() == "made") {
+            *load = core::at(fields, 1);
+            *title = core::at(fields, kMadeFields - 1);
+            return true;
+        }
+    }
+    return false;
+}
+
 // A level's key for the retail tool's --levels: its load script without the "Load_".
 std::string retail_key(const Level& level)
 {
@@ -519,17 +563,14 @@ void read_check(const std::string& output)
     }
 }
 
-// The level list scripts read again (the game's own loader: the overlay's files are read first) - not while a level
-// is up (its structures in use): then before the next one opens.
+// The level list scripts read again (the game's own loader: the overlay's files are read first) - at once, whatever
+// level is up (round EDMAKE4: put off until no level was up, it never came in the editor mode - a level stays up
+// under the Start page and while the next one is asked for -, so a level made or imported there couldn't be opened).
+// The loader replaces each definition; what kept a pointer into them across frames lets go first or keeps an id
+// instead (the edited copy's properties written into a level structure - level_props::restore_structure; the front
+// end's career look - ported_career::shown_career); running scripts whose code changed are restarted by the loader.
 void reload_lists()
 {
-    ImportState& state = import_state();
-    if (render::current_level() != 0) {
-        state.reload_pending = true;
-        get_log("level import: the level list is read again once this level is left");
-        return;
-    }
-    state.reload_pending = false;
     const std::string overlay = output_folder() + "\\thug2-decomp-data\\";
     for (const char* script : kListScripts) {
         if (fs::disk().kind((overlay + script).c_str()) != fs::PathKind::kFile) {
@@ -537,6 +578,7 @@ void reload_lists()
             return;
         }
     }
+    level_props::restore_structure();
     for (const char* script : kListScripts) {
         script::load_qb(script, 0, 0);
     }
@@ -604,6 +646,8 @@ std::string failed_step_text(Phase phase)
         return state.export_verb == "install" ? "Installing stopped" : "Removing stopped";
     case Phase::kChecking:
         return "The limits check stopped";
+    case Phase::kMaking:
+        return "Making the level stopped";
     case Phase::kIdle:
     case Phase::kFailed:
     case Phase::kDone:
@@ -621,6 +665,9 @@ ui_rules::ImportProgress progress_now()
         const auto begun = static_cast<float>(std::ranges::count(state.started, uint8_t{1}));
         const float half_done = begun > 0.0F ? begun - 0.5F : 0.0F;
         return {.step = 1, .steps = 2, .part = half_done / static_cast<float>(state.converting.size())};
+    }
+    if (state.phase == Phase::kMaking) {
+        return {.step = 1, .steps = 2, .part = 0.0F};
     }
     if (state.phase == Phase::kBuilding) {
         return {.step = 2, .steps = 2, .part = 0.0F};
@@ -664,6 +711,7 @@ void step_finished(int exit_code)
                                       ? ". Your levels and menus are as they were."
                                       : "."));
         }
+        state.made_load.clear();
         return;
     }
     switch (phase) {
@@ -681,7 +729,32 @@ void step_finished(int exit_code)
     case Phase::kConverting:
         start_overlay();
         break;
+    case Phase::kMaking: {
+        std::string load;
+        std::string title;
+        if (!read_made(state.step_output, &load, &title)) {
+            state.phase = Phase::kFailed;
+            state.failed = true;
+            state.message = failed_step_text(phase) + " - " + error_line(state.step_output);
+            log_panel::error("New level failed", state.message + ".");
+            break;
+        }
+        state.made_load = load;
+        state.made_title = title;
+        start_overlay();
+        break;
+    }
     case Phase::kBuilding:
+        if (!state.made_load.empty()) {
+            // (round EDMAKE3: the new level, in the level list now - opened in the editor)
+            state.phase = Phase::kDone;
+            state.message = "Made " + state.made_title;
+            get_log("level editor: made %s (%s) - opening it", state.made_title.c_str(), state.made_load.c_str());
+            reload_lists();
+            state.new_open = false;
+            shell::open_imported(std::exchange(state.made_load, {}));
+            break;
+        }
         state.done_message = "Imported " + level_editor::counted(state.converting.size(), "level", "levels");
         get_log("level import: %s", state.done_message.c_str());
         reload_lists();
@@ -750,6 +823,8 @@ std::string step_text()
         return state.export_verb == "install" ? "Installing into the retail install" : "Taking the levels out of the retail install";
     case Phase::kChecking:
         return "Checking the levels against the retail limits";
+    case Phase::kMaking:
+        return "Making " + state.made_title + " - " + ui_rules::progress_text(progress_now());
     case Phase::kIdle:
     case Phase::kFailed:
     case Phase::kDone:
@@ -1006,6 +1081,58 @@ void button_row(float scale, bool busy_now)
     }
 }
 
+// (round EDMAKE3) File > New Level's window: the level's name, Make; the steps' progress below.
+void new_level_window(const ux3::Fonts& fonts)
+{
+    ImportState& state = import_state();
+    if (!state.new_open) {
+        return;
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + (viewport->WorkSize.x * kHalf),
+                                   viewport->WorkPos.y + (viewport->WorkSize.y * kHalf)),
+                            ImGuiCond_Appearing, ImVec2(kHalf, kHalf));
+    ImGui::SetNextWindowSize(ImVec2(kNewWindowWidth * fonts.scale, 0.0F), ImGuiCond_Appearing);
+    if (std::exchange(state.new_appearing, false)) {
+        ImGui::SetNextWindowFocus();
+    }
+    if (!ImGui::Begin("New Level", &state.new_open,
+                      ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::End();
+        return;
+    }
+    const bool busy_now = busy_phase(state.phase);
+    if (!tools_installed()) {
+        gui::text_colored(ui_theme::kWarningColour, "The level tools aren't installed: %s", tools_folder().c_str());
+    }
+    gui::text_disabled("%s", lang::tr("An empty lot to build on."));
+    ImGui::BeginDisabled(busy_now);
+    ImGui::SetNextItemWidth(kNewWindowWidth * fonts.scale * kWindowPart);
+    const bool entered = ImGui::InputText(lang::tr("Name"), state.new_title.data(), state.new_title.size(),
+                                          ImGuiInputTextFlags_EnterReturnsTrue);
+    const std::string title(state.new_title.data());
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(busy_now || title.find_first_not_of(' ') == std::string::npos);
+    if (ImGui::Button(lang::tr("Make"), ImVec2(kButtonWidth * fonts.scale, 0.0F)) || (entered && !busy_now)) {
+        if (title.find_first_not_of(' ') != std::string::npos) {
+            start_new_level(title);
+        }
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button(lang::tr("Close"), ImVec2(kButtonWidth * fonts.scale, 0.0F))) {
+        state.new_open = false;
+    }
+    if (state.phase == Phase::kMaking || (state.phase == Phase::kBuilding && !state.made_load.empty())) {
+        const std::string text = lang::tr(step_text());
+        ImGui::ProgressBar(static_cast<float>(ui_rules::progress_percent(progress_now())) / 100.0F, ImVec2(-1.0F, 0.0F),
+                           text.c_str());
+    } else if (state.failed && !state.message.empty()) {
+        gui::text_colored(ui_theme::kWarningColour, "%s", state.message.c_str());
+    }
+    ImGui::End();
+}
+
 } // namespace
 
 std::string tools_folder()
@@ -1058,6 +1185,7 @@ void window(const ux3::Fonts& fonts)
 {
     ImportState& state = import_state();
     tick();
+    new_level_window(fonts);
     if (!state.open) {
         return;
     }
@@ -1113,13 +1241,24 @@ void window(const ux3::Fonts& fonts)
     ImGui::End();
 }
 
-bool reload_if_pending()
+void open_new_level()
 {
-    if (!import_state().reload_pending || render::current_level() != 0) {
-        return false;
+    ImportState& state = import_state();
+    if (!state.new_open) {
+        state.new_appearing = true;
     }
-    reload_lists();
-    return true;
+    state.new_open = true;
+}
+
+void automation_new_level(const std::string& title)
+{
+    ImportState& state = import_state();
+    state.waiting = Waiting::kNew;
+    if (busy_phase(state.phase)) {
+        state.waiting = Waiting::kNone;
+        return;
+    }
+    start_new_level(title);
 }
 
 void automation_list(const std::string& folder)
@@ -1160,6 +1299,8 @@ bool automation_done(std::string* result)
     }
     if (state.failed) {
         *result = "error: " + state.message;
+    } else if (state.waiting == Waiting::kNew && state.phase != Phase::kDone) {
+        *result = "error: busy";
     } else if (state.waiting == Waiting::kList) {
         *result = "ok " + state.game + " " + std::to_string(state.levels.size()) + " levels";
     } else {
@@ -1171,7 +1312,7 @@ bool automation_done(std::string* result)
 
 const char* phase_name()
 {
-    static constexpr auto kNames = std::to_array<const char*>({"idle", "listing", "converting", "building", "exporting", "failed", "done", "checking"});
+    static constexpr auto kNames = std::to_array<const char*>({"idle", "listing", "converting", "building", "exporting", "failed", "done", "checking", "making"});
     return core::at(kNames, static_cast<std::size_t>(import_state().phase));
 }
 

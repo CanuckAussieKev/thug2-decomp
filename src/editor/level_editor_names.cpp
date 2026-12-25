@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's node names (level_editor_names.h).
 
 #include "editor/level_editor_names.h"
+#include "editor/level_editor_lang.h"
 
 #include <algorithm>
 #include <array>
@@ -249,7 +250,7 @@ void name_row(uint32_t node)
     }
     const char* why = why_fixed(node);
     ImGui::BeginDisabled(why != nullptr);
-    const bool entered = ImGui::InputText("Name##addedName", state.typed.data(), state.typed.size(),
+    const bool entered = ImGui::InputText(lang::tr("Name##addedName"), state.typed.data(), state.typed.size(),
                                           ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank);
     const bool left = ImGui::IsItemDeactivatedAfterEdit();
     ImGui::EndDisabled();

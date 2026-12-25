@@ -2,6 +2,9 @@
 
 #include "app/no_editor.h"
 
+#include <cstdint>
+#include <string>
+
 #include <array>
 
 #include "engine/ext/extension.h"
@@ -38,6 +41,16 @@ public:
     }
 
     // (-edit / edit_level=: the level loads, in free skate)
+    // (round EDMAKE3) a LAN host's edited level can't be played without the editor's layouts: refused, never the level
+    // as shipped under the host's copy
+    bool copy_offered(uint32_t /*load*/, const ext::SessionCopy* copy, std::string* why) override
+    {
+        if (copy == nullptr) {
+            return true;
+        }
+        *why = "You don't have " + (copy->name.empty() ? std::string("the host's edited level") : copy->name);
+        return false;
+    }
     void open_editor_when_up() override
     {
         get_log("level editor: not installed (no plugins\\thug2-level-editor.dll) - the level opens in free skate");

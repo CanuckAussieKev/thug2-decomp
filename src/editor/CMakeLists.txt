@@ -27,6 +27,7 @@ add_library(thug2_editor SHARED
     level_editor_log_panel.cpp
     level_editor_lang.cpp
     level_editor_ui_rules.cpp
+    level_editor_layers.cpp
     level_editor_layout.cpp
     level_editor_layout_text.cpp
     level_editor_objects.cpp
@@ -45,6 +46,7 @@ add_library(thug2_editor SHARED
     level_editor_notes.cpp
     level_editor_names.cpp
     level_editor_sets.cpp
+    level_editor_layer_rules.cpp
     level_editor_set_rules.cpp
     level_editor_ground.cpp
     level_editor_ground_game.cpp

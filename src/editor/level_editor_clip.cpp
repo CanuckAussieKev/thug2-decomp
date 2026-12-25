@@ -20,6 +20,7 @@
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_node_create.h"
+#include "editor/level_editor_node_edit.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_scale.h"
@@ -241,8 +242,8 @@ std::vector<uint32_t> selected_nodes()
             nodes.push_back(id);
         }
     };
-    if (selection_ids.node != 0U) {
-        add(selection_ids.node);
+    for (const uint32_t id : selection_ids.nodes) {
+        add(id);
     }
     for (const uint32_t id : selection_ids.objects) {
         add(id);
@@ -306,47 +307,55 @@ bool dup_from(std::string* message)
         record.scale = scale_tool::get_object_scale(object);
         fragment.copies.push_back(record);
     }
-    if (selection_ids.node != 0U && chains::is_chain_node(selection_ids.node)) {
-        // (a rail's or path's point: its whole chain, as new points - pasted, they get names free in that level)
-        chains::State state = chains::at_hand();
-        const size_t first = state.points.size();
-        uint32_t copy = 0;
-        std::string why;
-        if (chains::copy_chain_into(selection_ids.node, {.x = 0.0F, .y = 0.0F, .z = 0.0F}, &state, &copy, &why)) {
-            for (size_t i = first; i < state.points.size(); ++i) {
-                fragment.chains.points.push_back(core::at(state.points, i));
+    std::vector<uint32_t> chained; // (a chain copied whole once, however many of its points are selected)
+    for (const uint32_t node : selection_ids.nodes) {
+        if (std::ranges::find(chained, node) != chained.end()) {
+            continue;
+        }
+        if (chains::is_chain_node(node)) {
+            // (a rail's or path's point: its whole chain, as new points - pasted, they get names free in that level)
+            const std::vector<uint32_t> chain = node_edit::moved_with(node, true);
+            chained.insert(chained.end(), chain.begin(), chain.end());
+            chains::State state = chains::at_hand();
+            const size_t first = state.points.size();
+            uint32_t copy = 0;
+            std::string why;
+            if (chains::copy_chain_into(node, {.x = 0.0F, .y = 0.0F, .z = 0.0F}, &state, &copy, &why)) {
+                for (size_t i = first; i < state.points.size(); ++i) {
+                    fragment.chains.points.push_back(core::at(state.points, i));
+                }
+            } else {
+                skipped.push_back(nodes::caption(node) + " (" + why + ")");
             }
         } else {
-            skipped.push_back(nodes::caption(selection_ids.node) + " (" + why + ")");
-        }
-    } else if (selection_ids.node != 0U) {
-        const int index = nodes::get_find(selection_ids.node);
-        bool done = false;
-        if (index >= 0 && node_create::is_added(selection_ids.node)) {
-            for (const triggers::Placed& placed : triggers::capture_added()) {
-                if (fields::hash_of_name(placed.spec.name) == selection_ids.node ||
-                    node_create::name_hash(placed.spec.name) == selection_ids.node) {
-                    fragment.triggers.push_back(placed);
-                    done = true;
+            const int index = nodes::get_find(node);
+            bool done = false;
+            if (index >= 0 && node_create::is_added(node)) {
+                for (const triggers::Placed& placed : triggers::capture_added()) {
+                    if (fields::hash_of_name(placed.spec.name) == node ||
+                        node_create::name_hash(placed.spec.name) == node) {
+                        fragment.triggers.push_back(placed);
+                        done = true;
+                    }
                 }
-            }
-            for (const node_create::Spec& spec : node_create::at_hand()) {
-                node_create::Kind kind{};
-                if (!done && node_create::name_hash(spec.name) == selection_ids.node && !spec.owned &&
-                    node_create::kind_of(spec, &kind)) {
+                for (const node_create::Spec& spec : node_create::at_hand()) {
+                    node_create::Kind kind{};
+                    if (!done && node_create::name_hash(spec.name) == node && !spec.owned &&
+                        node_create::kind_of(spec, &kind)) {
+                        fragment.added.push_back(spec);
+                        done = true;
+                    }
+                }
+            } else if (index >= 0) {
+                node_create::Spec spec;
+                if (spec_of_level_node(core::at(nodes::get_all(), index), &spec)) {
                     fragment.added.push_back(spec);
                     done = true;
                 }
             }
-        } else if (index >= 0) {
-            node_create::Spec spec;
-            if (spec_of_level_node(core::at(nodes::get_all(), index), &spec)) {
-                fragment.added.push_back(spec);
-                done = true;
+            if (!done) {
+                skipped.push_back(nodes::caption(node) + " (type not copyable)");
             }
-        }
-        if (!done) {
-            skipped.push_back(nodes::caption(selection_ids.node) + " (type not copyable)");
         }
     }
     const int count = static_cast<int>(fragment.clones.size() + fragment.copies.size() + fragment.added.size() +

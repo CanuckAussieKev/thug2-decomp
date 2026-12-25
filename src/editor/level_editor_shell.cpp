@@ -2,6 +2,7 @@
 // (level_editor_shell.h).
 
 #include "editor/level_editor_names.h"
+#include "editor/level_editor_organize.h"
 #include "editor/level_editor_sets.h"
 #include "editor/level_editor_shell.h"
 #include "editor/level_editor_lang.h"
@@ -33,6 +34,7 @@
 #include "editor/level_editor_levels.h"
 #include "editor/level_editor_patterns.h"
 #include "editor/level_editor_log_panel.h"
+#include "editor/level_editor_make_rules.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_open.h"
 #include "editor/level_editor_play.h"
@@ -50,6 +52,8 @@
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/loading_dialog.h"
 #include "engine/gfx/screen.h"
+#include "engine/objects/entity.h"
+#include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/editor_mode.h"
 #include "engine/ui/ui_backend.h"
@@ -74,6 +78,7 @@ constexpr int kNeverLoadedFrames = 60 * 5;  // (-edit's level not asked for this
 constexpr int kPicturesPerFrame = 2;        // (level pictures read a frame, as the cards come into view)
 constexpr std::size_t kMostPictures = 48;   // (kept; the least lately drawn freed past this)
 constexpr int kPictureShrink = 2;           // (the level select pictures - 640x360 - at half size)
+constexpr int kCardPictureWidth = 320;      // (a card picture taken in the editor: shrunk to about as wide)
 constexpr float kCardWidth = 208.0F;        // a level's card, at scale 1
 constexpr float kPictureAspect = 9.0F / 16.0F;
 constexpr float kHalf = 0.5F; // (centred)
@@ -99,16 +104,18 @@ enum class Phase : uint8_t {
     kLeaving,  // the editor closing for another level
     kOpening,  // a level loading, then the editor opening there
     kEditing,  // the editor running (or playing from it)
+    kTwoPlayers, // (round EDMAKE3) Play > Two Players: the level loading and played with two players, then back
 };
 
 // What a question about unsaved changes goes on to.
-enum class After : uint8_t { kNone, kQuit, kOpen };
+enum class After : uint8_t { kNone, kQuit, kOpen, kTwoPlayers };
 
 // A level asked for.
 struct Wanted {
     uint32_t load = 0;
     uint32_t copy = 0; // (its edited copy's key; 0: as shipped)
     std::string title;
+    int players = 1; // (round EDMAKE3: 2 - Play > Two Players)
 };
 
 // A level's picture, made when its card is first drawn.
@@ -118,7 +125,7 @@ struct Thumb {
 };
 
 // The automation channel's command waiting.
-enum class Waiting : uint8_t { kNone, kStart, kEditor, kPlaying, kImport };
+enum class Waiting : uint8_t { kNone, kStart, kEditor, kPlaying, kImport, kTwoPlayers };
 
 // (the larger members first: no padding between them)
 struct ShellState {
@@ -149,6 +156,9 @@ struct ShellState {
     bool browser_focus = false;
     bool music_held = false; // (the front end's music paused by the shell)
     bool music_logged = false;
+    bool seen_split = false; // (round EDMAKE3: Play > Two Players' level came up)
+    bool back_asked = false; // (... Stop Playing / the play key asked)
+    bool quit_sent = false;  // (... the game's quit to the main menu asked)
     Waiting waiting = Waiting::kNone; // (the automation channel's command)
 };
 
@@ -248,7 +258,6 @@ void show_start(const std::string& message)
     state.message = message;
     state.have_wanted = false;
     state.catalog_made = false; // (an edited copy may have been saved or reset meanwhile)
-    import::reload_if_pending(); // (an import finished while a level was up)
     ui::app::set_window_title({});
     if (!message.empty()) {
         get_log("editor mode: %s", message.c_str());
@@ -260,10 +269,20 @@ void start_load()
 {
     ShellState& state = shell_state();
     std::string why;
-    import::reload_if_pending(); // (an import finished while the last level was up: its levels known before this loads)
     state.loads_before = layout::level_loads();
-    if (!begin_level::read_in_load(state.wanted.load, state.wanted.copy, &why)) {
+    if (!begin_level::read_in_load(state.wanted.load, state.wanted.copy, &why, state.wanted.players)) {
         show_start("Couldn't open " + state.wanted.title + " - " + why);
+        return;
+    }
+    if (state.wanted.players == 2) {
+        // (round EDMAKE3: played with two players - no editor until it's one player again: tick_frame's kTwoPlayers)
+        get_log("editor mode: two players in %s", state.wanted.title.c_str());
+        state.phase = Phase::kTwoPlayers;
+        state.phase_frames = 0;
+        state.seen_split = false;
+        state.back_asked = false;
+        state.quit_sent = false;
+        state.own_open = false;
         return;
     }
     get_log("editor mode: opening %s", state.wanted.title.c_str());
@@ -298,7 +317,7 @@ void carry_on(After after)
     state.after = After::kNone;
     if (after == After::kQuit) {
         quit_now();
-    } else if (after == After::kOpen) {
+    } else if (after == After::kOpen || after == After::kTwoPlayers) {
         open_level(state.wanted);
     }
 }
@@ -353,7 +372,10 @@ const ui_backend::Picture* picture_for(const std::string& name)
             ui_backend::release_texture(oldest->second.picture.texture);
             state.pictures.erase(oldest);
         }
-        it = state.pictures.emplace(name, Thumb{.picture = ui_backend::load_picture(name, kPictureShrink)}).first;
+        // (round EDMAKE2: a copy's card picture is a PNG file - level_editor_layout.h card_picture_path)
+        const ui_backend::Picture picture = name.ends_with(".png") ? ui_backend::load_png(name, kCardPictureWidth)
+                                                                   : ui_backend::load_picture(name, kPictureShrink);
+        it = state.pictures.emplace(name, Thumb{.picture = picture}).first;
     }
     it->second.used = state.frame;
     return it->second.picture.texture != 0U ? &it->second.picture : nullptr;
@@ -559,6 +581,9 @@ void menu_bar(bool ready)
         return;
     }
     if (ImGui::BeginMenu(lang::tr("File"))) {
+        if (ImGui::MenuItem(lang::tr("New Level..."), nullptr, false, ready)) {
+            import::open_new_level();
+        }
         if (ImGui::MenuItem(lang::tr("Import Level..."), nullptr, false, ready)) {
             import::open_window({});
         }
@@ -601,6 +626,10 @@ void start_page(const ux3::Fonts& fonts)
         }
         ImGui::Spacing();
         ImGui::BeginDisabled(!ready);
+        if (ImGui::Button(lang::tr("New Level..."))) {
+            import::open_new_level();
+        }
+        ImGui::SameLine();
         if (ImGui::Button(lang::tr("Import Level..."))) {
             import::open_window({});
         }
@@ -734,8 +763,9 @@ void quiet_front_end_music()
 void quiet_audio()
 {
     static bool applied = false;
-    const bool playing = shell_state().phase == Phase::kEditing && !level_editor::live_now() &&
-                         perform::playing(layout::level_loads());
+    const bool playing = (shell_state().phase == Phase::kEditing && !level_editor::live_now() &&
+                          perform::playing(layout::level_loads())) ||
+                         two_players_up();
     const bool muted = !(playing && prefs::get_pull().play_sound_);
     if (muted != applied && sound::set_audio_session_muted(muted)) {
         applied = muted;
@@ -808,7 +838,9 @@ void unsaved_prompt(const ux3::Fonts& fonts)
     }
     const std::string level = layout::level_title();
     gui::text_wrapped("Save the changes to %s?", level.empty() ? "this level" : level.c_str());
-    gui::text_disabled("%s", state.after == After::kQuit ? "The editor closes." : "Another level opens.");
+    gui::text_disabled("%s", state.after == After::kQuit         ? "The editor closes."
+                             : state.after == After::kTwoPlayers ? "Two players play the saved level."
+                                                                 : "Another level opens.");
     if (!state.save_failure.empty()) {
         ImGui::Spacing();
         gui::text_wrapped("%s", state.save_failure.c_str());
@@ -893,6 +925,13 @@ void check_waiting()
             finish("ok");
         }
         return;
+    case Waiting::kTwoPlayers:
+        if (two_players_up()) {
+            finish("ok");
+        } else if (state.phase == Phase::kStart && !state.message.empty()) {
+            finish("error: " + state.message);
+        }
+        return;
     case Waiting::kImport: {
         std::string result;
         if (import::automation_done(&result)) {
@@ -905,7 +944,96 @@ void check_waiting()
     }
 }
 
+// A skater in the game (the local one's alias).
+bool game_has_skater()
+{
+    constexpr uint32_t kSkater = 0x5B8AB877; // Skater
+    return objects::find_object(kSkater) != nullptr;
+}
+
+// (round EDMAKE3) Play > Two Players, once a frame: make_rules::two_player_step on what the game is doing.
+void two_players_frame(modules::FrontEnd* front_end)
+{
+    ShellState& state = shell_state();
+    const bool level_up = render::current_level() != 0 && game_has_skater();
+    const bool split = level_up && layout::current_mode().players > 1;
+    const bool menu_up = render::current_level() == 0 && game_ready(front_end);
+    // (round EDMAKE4: `loaded` - the mode turns two-player before its level loads: on the editor's level, still up,
+    // Two Players was taken as up before its level had loaded - make_rules::two_players_seen)
+    make_rules::TwoPlayerNow now{.level_up = level_up,
+                                 .split = split,
+                                 .loaded = layout::level_loads() != state.loads_before,
+                                 .menu_up = menu_up,
+                                 .seen_split = state.seen_split,
+                                 .back_asked = state.back_asked,
+                                 .quit_sent = state.quit_sent,
+                                 .frames = state.phase_frames};
+    state.seen_split = state.seen_split || make_rules::two_players_seen(now);
+    now.seen_split = state.seen_split;
+    const make_rules::TwoPlayerStep step = make_rules::two_player_step(now);
+    switch (step) {
+    case make_rules::TwoPlayerStep::kWait:
+        return;
+    case make_rules::TwoPlayerStep::kSendQuit: {
+        // (the game's own QUIT, as the pause menu's yes runs it: goals put away, the server left and started again
+        // with one player, then the main menu - gamemenu.qb's level_select_change_level_quit)
+        state.quit_sent = true;
+        if (!is_script("level_select_change_level_quit")) {
+            show_start("Two players can't be left here - no quit script");
+            return;
+        }
+        get_log("editor mode: two players over - the game's quit to the main menu, then the editor again");
+        gsl::owner<script::Struct*> params = script::new_struct();
+        params->put_name_key(checksums::Name{checksums::hash_from_text("level")}, checksums::hash_from_text("Load_MainMenu"));
+        script::spawn_script(checksums::hash_from_text("level_select_change_level_quit"), params);
+        params->get_clear();
+        script::delete_struct(params);
+        return;
+    }
+    case make_rules::TwoPlayerStep::kOpenEditor: {
+        Wanted back = state.wanted;
+        back.players = 1;
+        get_log("editor mode: back from two players - %s opens in the editor", back.title.c_str());
+        state.wanted = back;
+        state.have_wanted = true;
+        start_load();
+        return;
+    }
+    case make_rules::TwoPlayerStep::kGiveUp:
+        show_start("Two players didn't start in " + state.wanted.title);
+        return;
+    }
+}
+
 } // namespace
+
+bool two_players_up()
+{
+    const ShellState& state = shell_state();
+    return on() && state.phase == Phase::kTwoPlayers && state.seen_split && !state.quit_sent &&
+           render::current_level() != 0 && game_has_skater();
+}
+
+void stop_two_players()
+{
+    if (two_players_up()) {
+        shell_state().back_asked = true;
+    }
+}
+
+void play_two_players()
+{
+    if (!on() || !level_editor::live_now()) {
+        return;
+    }
+    const uint32_t load = layout::loaded_level();
+    if (load == 0U) {
+        return;
+    }
+    const uint32_t copy = layout::editing_copy() ? layout::copy_key() : 0U;
+    shell_state().wanted = {.load = load, .copy = copy, .title = layout::level_title(), .players = 2};
+    ask(After::kTwoPlayers);
+}
 
 bool on() { return sys::editor_mode::on(); }
 
@@ -995,6 +1123,9 @@ void tick_frame(modules::FrontEnd* front_end)
             ask(After::kQuit);
         }
         break;
+    case Phase::kTwoPlayers:
+        two_players_frame(front_end);
+        break;
     }
     quiet_front_end_music();
     quiet_audio();
@@ -1033,6 +1164,9 @@ void file_menu_top()
         shell_state().browser_focus = true;
         shell_state().catalog_made = false;
     }
+    if (ImGui::MenuItem(lang::tr("New Level..."))) {
+        import::open_new_level();
+    }
     if (ImGui::MenuItem(lang::tr("Import Level..."))) {
         import::open_window({});
     }
@@ -1069,6 +1203,25 @@ void play_menu_top()
     if (ImGui::MenuItem(lang::tr("Play"))) {
         play_test::play_from_start();
     }
+    if (ImGui::MenuItem(lang::tr("Two Players"))) {
+        play_two_players();
+    }
+    // (round EDMAKE3: the skater, as the pause menu's skater select chooses it - level_editor_play.h)
+    const char* refused = perform::skater_refusal();
+    if (ImGui::BeginMenu(lang::tr("Skater"), refused == nullptr)) {
+        for (const perform::SkaterChoice& choice : perform::skater_choices()) {
+            if (ImGui::MenuItem(choice.title.c_str(), nullptr, choice.current) && !choice.current) {
+                std::string why;
+                if (!perform::choose_skater(choice.name, &why)) {
+                    get_log("level editor: skater not changed - %s", why.c_str());
+                }
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (refused != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        gui::tooltip("%s", refused);
+    }
 }
 
 bool blocks_game_input()
@@ -1076,8 +1229,8 @@ bool blocks_game_input()
     if (!on()) {
         return false;
     }
-    // (playing: the Scene panel's focus decides - level_editor_ui_app.h)
-    return level_editor::live_now() || !perform::playing(layout::level_loads());
+    // (playing: the Scene panel's focus decides - level_editor_ui_app.h; Play > Two Players too)
+    return level_editor::live_now() || !(perform::playing(layout::level_loads()) || two_players_up());
 }
 
 bool holds_quit()
@@ -1096,7 +1249,20 @@ bool take_leave_request()
     return asked;
 }
 
-void levels_changed() { shell_state().catalog_made = false; }
+void levels_changed()
+{
+    shell_state().catalog_made = false;
+    // (a card picture taken again keeps its file's name: the PNG pictures read again)
+    std::erase_if(shell_state().pictures, [](const auto& entry) {
+        if (!entry.first.ends_with(".png")) {
+            return false;
+        }
+        if (entry.second.picture.texture != 0U) {
+            ui_backend::release_texture(entry.second.picture.texture);
+        }
+        return true;
+    });
+}
 
 void open_imported(const std::string& load)
 {
@@ -1195,8 +1361,11 @@ std::string state_command()
                   camera.pos_.z, camera.yaw_, camera.pitch_);
     static constexpr auto kKinds = std::to_array<const char*>({"none", "objects", "scenery", "node", "wall"});
     const edit::Selected selected = edit::get_selection();
+    const SelectionIds all = current_selection(); // (F4: every kind selected together)
     return "ok selection: " + std::string(core::at(kKinds, static_cast<std::size_t>(selected.kind))) + " " +
-           std::to_string(selected.ids.size()) + " (" + internal::describe_selection() + "); undo " + std::to_string(steps.undo_.size()) + " redo " + std::to_string(steps.redo_.size()) +
+           std::to_string(selected.ids.size()) + " [objects " + std::to_string(all.objects.size()) + " scenery " +
+           std::to_string(all.sectors.size()) + " nodes " + std::to_string(all.nodes.size()) + "] (" +
+           internal::describe_selection() + "); undo " + std::to_string(steps.undo_.size()) + " redo " + std::to_string(steps.redo_.size()) +
            "; unsaved " + (internal::unsaved_changes().unsaved_ ? "yes" : "no") + "; changes " +
            std::to_string(internal::unsaved_steps()) + " moved " + std::to_string(scenery::get_moved_count()) +
            " (as the status bar); " + where.data();
@@ -1273,6 +1442,8 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = sets::automation(rest); // (EDSETS: sets and the goals that own them - level_editor_sets.h)
     } else if (verb == "node") {
         *result = names::automation(rest); // (EDSETS: a node renamed - level_editor_names.h)
+    } else if (verb == "select" || verb == "layer" || verb == "parent") {
+        *result = organize::automation(rest); // (EDSETS2: mixed selections, layers, parents - level_editor_organize.h)
     } else if (verb == "camera") {
         *result = camera_command(words);
     } else {
@@ -1359,6 +1530,11 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         }
         import::automation_list(folder);
         state.waiting = Waiting::kImport;
+    } else if (verb == "newlevel" && words.size() > 2) {
+        // (round EDMAKE3: File > New Level - the name the rest of the line)
+        // (round EDMAKE4: the timeout's number is off `words` already - taking one more word away cut the name's last)
+        import::automation_new_level(make_rules::words_from(words, 2));
+        state.waiting = Waiting::kImport;
     } else if (verb == "importrun" && words.size() > 2) {
         import::automation_import(std::vector<std::string>(words.begin() + 2, words.end()));
         state.waiting = Waiting::kImport;
@@ -1371,6 +1547,17 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
             perform::get_request();
         }
         state.waiting = Waiting::kPlaying;
+    } else if (verb == "skater" && words.size() > 2 && level_editor::live_now()) {
+        // (round EDMAKE3: Play > Skater by its name in master_skater_list - "fe editor skater hawk")
+        std::string why;
+        *result = perform::choose_skater(checksums::hash_from_text(core::at(words, 2).c_str()), &why) ? "ok" : "refused: " + why;
+        return true;
+    } else if (verb == "twoplayers" && level_editor::live_now()) {
+        play_two_players();
+        state.waiting = Waiting::kTwoPlayers;
+    } else if (verb == "stop" && two_players_up()) {
+        stop_two_players();
+        state.waiting = Waiting::kEditor;
     } else if (verb == "stop" && perform::playing(layout::level_loads())) {
         perform::ask_return();
         state.waiting = Waiting::kEditor;
@@ -1383,7 +1570,7 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         quit_now();
         return true;
     } else {
-        *result = "error: fe editor start | dialog [ok] | open <level> [edited | copy <key>] | play | playhere | stop | exit | import <folder> | "
+        *result = "error: fe editor start | dialog [ok] | open <level> [edited | copy <key>] | play | playhere | twoplayers | skater <name> | stop | exit | import <folder> | newlevel <name> | "
                   "importrun <level>... | prop <level> <piece> | drag ... | save | split <layout> | pick <view> <x> <y> | "
                   "actions [text] | action <id> | state | camera <x> <y> <z> <yaw> <pitch>";
         return true;
@@ -1416,7 +1603,7 @@ bool screen_status(std::string* status)
     if (!on()) {
         return false;
     }
-    static constexpr auto kPhases = std::to_array<std::string_view>({"starting", "start page", "leaving", "opening", "editing"});
+    static constexpr auto kPhases = std::to_array<std::string_view>({"starting", "start page", "leaving", "opening", "editing", "two players"});
     *status = "editor mode: " + std::string(core::at(kPhases, static_cast<std::size_t>(shell_state().phase))) +
               "; import: " + import::phase_name();
     return true;

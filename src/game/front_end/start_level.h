@@ -79,7 +79,10 @@ bool level_loadable(const std::string& name, std::string* why);
 // Level: editor/level_editor_shell.h), from the main menu or from a level's pause menu (the game's own change of level:
 // the level select's). `edited_copy`: the level editor's edited copy of it by its key (0: the level as shipped), as the
 // level select's EDITED LEVELS entry picks it (edited_layout=<key>). False - logged, and why in `why` - as read_in.
-THUG2_API bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why);
+// (round EDMAKE3) `players`: 1 - free skate, as SKATE NOW; 2 - two players on one screen, as the main menu's 2 PLAYER
+// plays a level (change_gamemode_freeskate_2p, then the level select's change of level: its ChangeLevel starts the
+// two-player session itself - launch_two_player - when the mode is split screen).
+THUG2_API bool read_in_load(uint32_t load, uint32_t edited_copy, std::string* why, int players = 1);
 // NOT ORIGINAL - (round CS) the level whose load script's checksum is `load` loaded again in the game mode it is in (the
 // level select's level_select_change_level, as read_in_load runs it, without its switch to free skate):
 // game/front_end/level_reload.h. False - why in `why` - as read_in_load.

@@ -722,6 +722,43 @@ enum class EngineDifference : uint8_t {
     // 0x004800D3) multiplies by 1/60F, 0.001F, 0.01F: 13 frames come out a bit above thirteen 1/60 s steps of the
     // animation's clock, and the wait ends a frame later than THUG1's. gfx::set_anim_times_divide.
     kWaitAnimTimeDivides,
+    // (round TWIN13) Following a vert wall through the air, the face the feeler finds is the wall only when its normal
+    // turns towards the wall's: the square root of the dot of the two (x, z) taken as it is - a face turned away gives
+    // no root (NaN), not above the tolerance, and the wall is lost; the dot and the root stored as floats (THUG.exe
+    // 0x0056BAD0: 0x0056C2DC-0x0056C316, the root 0x005F8400 with no fabs) - THUG2 (0x0050D288-0x0050D2B1) takes the
+    // root of the dot's absolute value: a face turned away from the wall (the far side of a thin wall, a back face)
+    // is the new wall, the skater put on it and pushed off along its normal.
+    kVertWallTurnedFaceLost,
+    // (round TWIN14) The collision's line-triangle test THUG2's in all but its order of operations (THUG.exe 0x00415C70,
+    // which THUG1's world, object and instance line tests call): p, the offset and q stored as floats, the
+    // determinant and the barycentric coordinates each summed x, y, then z, the distance's dot y, x, then z (0x00402110),
+    // 1.00001 a double (0x0062E2F8). THUG2's 0x0040B420 sums the determinant z, x, y, u z, y, x, v z, x, y and the
+    // distance's dot z, y, x. At the 24-bit precision both ran at the sums' last bits differ: a ground feeler's hit
+    // (and the skater snapped onto it) a float step apart, drifting frame by frame (the twin's 20261224-122207 from
+    // frame 12). render::CollisionMaths::kThug1 (engine/render/collision_state.h).
+    kLineTriangleSumsInAxisOrder,
+    // (round TWIN14) The matrix square-up (THUG.exe 0x00404C60, every caller's - the skater's finish of each frame
+    // 0x00511080's counterpart among them) sums its two dot products y, x, then z, each stored as a float; THUG2's
+    // 0x00405170 z, y, x. They choose which row is rebuilt first: near-equal, the other row, and the facing a float
+    // step apart (the twin's 20261224-170303 from frame 21). maths::SquareUpSums::kYxz (base/maths/mat4.h).
+    kSquareUpDotsSumYXZ,
+    // (round TWIN15) The vector library's flatten onto a plane (THUG.exe 0x00405AD0 - the ground step's gravity and the
+    // velocity aligned to the floor, 0x00405B50, among its callers), projection (0x00405CA0), change of heading
+    // (0x00405C10) and angle between two vectors (0x00405F50) sum their dot products and squared lengths x, y, then
+    // z (and its set_length 0x00434480 stores its length and scale as floats, its yaw 0x0042F6D0 - which THUG1's ground
+    // turn, 0x0055ED10's turn and the wall bounce call where THUG2 turns the velocity inline - its sine and cosine); THUG2's (0x00406080, 0x00406200, 0x004061A0, 0x00406460) sum x, z, y or z, y, x. At the 24-bit precision both
+    // ran at, the last bits differ on a sloped normal: the velocity a float step apart, and the position after the
+    // frame's move (the twin's 20261224-170303 from frame 206, 20261224-122207 from 147). maths::VectorSums::kXyz
+    // (base/maths/vec4.h).
+    kVectorSumsXyz,
+    // (round TWIN15) The ground's friction (THUG.exe 0x0055D100) and rolling friction (0x0055D860) multiply the
+    // friction's rate by 60.0 and the frame first - the slowing (rate x 60 x frame) x the squared length, the rolling
+    // scale (rate x 60 x frame) / the length - and sum their squared lengths x, y, z, each stored as a float. THUG2's
+    // (0x004FE1F0, 0x004FE730) take ((squared length x frame) x rate) x 60 and (frame / length) x rate x 60, the
+    // rolling length summed z, y, x. At the 24-bit precision both ran at, the speed after friction a float step apart
+    // every frame it rolls (the twin's 20261224-170303: the velocity's z at frame 206, the position after the next
+    // move). skater::apply_friction / apply_wheel_drag (core_physics_ground.cpp).
+    kFrictionRateFirst,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

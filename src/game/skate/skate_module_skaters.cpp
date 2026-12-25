@@ -5,6 +5,7 @@
 #include "game/rider/career_physics.h"
 #include "game/skate/skate_module.h"
 #include "game/skate/ported_career.h"
+#include "game/skate/level_intro_script.h"
 #include "game/skate/resident_front_end.h"
 
 #include <memory>
@@ -13,6 +14,7 @@
 #include <new>
 #include <array>
 
+#include "engine/ext/extension.h"
 #include "engine/memory/arena_alloc.h"
 #include "base/core/dbg.h"
 #include "engine/memory/manager.h"
@@ -559,6 +561,7 @@ void Skate::tidy_up()
 {
     debug::printf(
         "Skate::Cleanup() - Deleting all session specific objects\n"); // "Skate::tidy_up() - Deleting all session specific objects\n"
+    ported_career::level_intro::level_tidied(); // (NOT ORIGINAL, round T3INTRO: THPS3's cleanup 0x00438880 deletes the intro script)
     for (uint32_t i = 0; i < ints::as_unsigned(count_riders()); ++i) {
         objects::Rider* skater = get_skater_at(i);
         if (!skater) {
@@ -621,6 +624,7 @@ void Skate::change_level(uint32_t level)
     script::launch_script(kRequestLevel, params, nullptr, false, nullptr);
     script::free_struct(params);
     ported_career::resident_front_end::level_changing(level_, level); // (NOT ORIGINAL, round RESIDENTFE)
+    ext::level_load_asked(level); // (NOT ORIGINAL, round EDMAKE2: before the load script reads the level's structure)
     previous_level_ = level_;
     level_ = level;
     params = script::new_struct();
@@ -983,6 +987,24 @@ void Skate::update_suspend_visibility(objects::Entity* object, void* /*unused*/)
     }
 }
 
+// (0x00567710's camera movies - run_frame_logic, under its test that the game runs and no viewer mode is on)
+void Skate::tick_movie_camera()
+{
+    if (movies_->total_of() != 0) {
+        if (movies_->obtain_active_lens()) {
+            render::choose_camera(0, static_cast<gfx::ViewCam*>(movies_->obtain_active_lens()));
+        }
+        if (movie_camera_) {
+            script::launch_script(kHideLoadingScreen, nullptr, nullptr, false, nullptr);
+        }
+        movies_->tick_frame();
+        movie_camera_ = true;
+    } else if (movie_camera_) {
+        script::launch_script(kRestoreSkaterCamera, nullptr, nullptr, false, nullptr);
+        movie_camera_ = false;
+    }
+}
+
 // 0x00567710
 void Skate::run_frame_logic()
 {
@@ -990,19 +1012,7 @@ void Skate::run_frame_logic()
     objects::next_suspend_frame();
     if (!objects::simulation_halted() && (objects::view_mode() == 0)) {
         stubs::do_nothing();
-        if (movies_->total_of() != 0) {
-            if (movies_->obtain_active_lens()) {
-                render::choose_camera(0, static_cast<gfx::ViewCam*>(movies_->obtain_active_lens()));
-            }
-            if (movie_camera_) {
-                script::launch_script(kHideLoadingScreen, nullptr, nullptr, false, nullptr);
-            }
-            movies_->tick_frame();
-            movie_camera_ = true;
-        } else if (movie_camera_) {
-            script::launch_script(kRestoreSkaterCamera, nullptr, nullptr, false, nullptr);
-            movie_camera_ = false;
-        }
+        tick_movie_camera();
         if (object_movies_->total_of() != 0) {
             object_movies_->tick_frame();
         }

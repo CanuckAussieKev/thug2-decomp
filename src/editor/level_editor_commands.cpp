@@ -5,6 +5,7 @@
 #include "engine/gfx/render_device.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -189,11 +190,54 @@ bool duplicate_scenery(V3 right, const xform::RepeatStep* repeat, UndoStep& step
     return true;
 }
 
+// (F4) A command on a group: run once for each kind the selection holds - each of its nodes, its objects, its scenery -
+// with that alone selected, its undo steps folded into one; then what each run left selected (the copies made, what is
+// still there) selected together. A group's Delete, Duplicate and Home are the commands' own, kind by kind.
+bool g_each_kind = false;
+bool each_kind(const char* label, const std::function<void()>& command)
+{
+    if (g_each_kind || !group_selection()) {
+        return false;
+    }
+    g_each_kind = true;
+    const SelectionIds whole = current_selection();
+    const size_t depth = edit::deepness();
+    SelectionIds left;
+    auto run = [&](const SelectionIds& part) {
+        set_selection(part);
+        command();
+        const SelectionIds after = current_selection();
+        left.objects.insert(left.objects.end(), after.objects.begin(), after.objects.end());
+        left.sectors.insert(left.sectors.end(), after.sectors.begin(), after.sectors.end());
+        left.nodes.insert(left.nodes.end(), after.nodes.begin(), after.nodes.end());
+    };
+    for (const uint32_t node : whole.nodes) {
+        if (nodes::get_find(node) >= 0) {
+            run({.objects = {}, .sectors = {}, .nodes = {node}});
+        }
+    }
+    if (!whole.objects.empty()) {
+        run({.objects = whole.objects, .sectors = {}, .nodes = {}});
+    }
+    if (!whole.sectors.empty()) {
+        run({.objects = {}, .sectors = whole.sectors, .nodes = {}});
+    }
+    if (edit::deepness() > depth + 1) {
+        edit::fold_labelled(depth, label);
+    }
+    set_selection(left);
+    g_each_kind = false;
+    return true;
+}
+
 } // namespace
 namespace internal {
 
 void get_duplicate(const TickCycle& frame, const xform::RepeatStep* repeat)
 {
+    if (each_kind(repeat ? "Repeat duplicate" : "Duplicate", [&] { get_duplicate(frame, repeat); })) {
+        return;
+    }
     duplicate_pairs().clear();
     const edit::Selected adjust_source = edit::get_selection(); // (level_editor_adjust.h: what it copied)
     UndoStep step;
@@ -405,7 +449,7 @@ void switch_scenery_collision(bool off)
 // Delete: scenery hidden (undoable); object copies deleted (undoable); other objects can't be.
 void erase_one()
 {
-    if (refuse_locked()) {
+    if (refuse_locked() || each_kind("Delete", [] { erase_one(); })) {
         return;
     }
     if (picked_node_index() >= 0) {
@@ -457,6 +501,9 @@ void erase_one()
 // Home: the selection back where the level had it.
 void get_reset()
 {
+    if (each_kind("Home", [] { get_reset(); })) {
+        return;
+    }
     // (map3: faces selected - their flags back as the level has them, level_editor_faces.h)
     if (faces::has_selection() && faces::home_selection()) {
         return;
@@ -727,6 +774,7 @@ void select_node(int index)
     }
     if (node.family == nodes::Family::kScenery && !scenery::why_not_movable(node.name)) {
         picked_set().node_selected_ = false;
+        picked_set().more_nodes_.clear();
         picked_set().objects_.clear();
         scenery::set_selection({node.name});
         note_action("selected %s (its node)", nodes::caption(node.name).c_str());

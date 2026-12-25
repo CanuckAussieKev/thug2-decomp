@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "base/core/api.h"
+
 namespace script {
 class Struct;
 } // namespace script
@@ -76,7 +78,7 @@ void thug2_roster_in_place(bool thug2);
 // no such skater).
 [[nodiscard]] script::Struct* skater_trick_mapping(uint32_t skater);
 // The skater chosen's name (0: no roster).
-[[nodiscard]] uint32_t current_skater();
+[[nodiscard]] THUG2_API uint32_t current_skater();
 // The skater chosen's looks and info as one number (a CRC of write_record's part for it - appearance, face picture,
 // info): the log's way to show which profile is live (0: no roster).
 [[nodiscard]] uint32_t current_fingerprint();

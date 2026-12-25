@@ -703,10 +703,12 @@ bool parse_lan(const CommandWords& words, OrderCode& command, std::string* error
         }
         add(text);
     } else if (words.keyword == "lan_level") {
-        if (tokens.size() != 2 || !is_identifier(::core::at(tokens, 1))) {
-            return fail_with(error, "lan_level <level>");
+        // (round EDMAKE4: [edited | <copy key, hex>] - the level's level editor copy, as the level select picks it)
+        if (tokens.size() < 2 || tokens.size() > 3 || !is_identifier(::core::at(tokens, 1))) {
+            return fail_with(error, "lan_level <level> [edited | <copy key, hex>]");
         }
         add(::core::at(tokens, 1));
+        add(tokens.size() == 3 ? ::core::at(tokens, 2) : "");
     } else if (words.keyword == "join_lan") {
         if (tokens.size() > 2) {
             return fail_with(error, "join_lan [<address[:port]>]");

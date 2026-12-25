@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <array>
 #include <functional>
@@ -47,6 +48,40 @@ std::string tidy_name(const std::string& typed);
 // A name not among `taken` (letter case aside): `name`, else "<name> 2", "<name> 3"... (kept within kNameMost).
 std::string free_name(const std::string& name, const std::vector<std::string>& taken);
 
+// The level structure of a load asked for (`asked_load`: its load script's checksum) holds the edited copy's level
+// properties when that load brings the copy up: the copy picked (`request`: its load script, kept while it is the
+// level loaded) and no network session or career-type mode (`refused`). Decided when the load is asked for, never at
+// the pick: the same level picked again may load again (outside CD builds, in a custom park, through a
+// chose_same_level_script) or not (then switched in place).
+bool props_for_load(uint32_t request, uint32_t asked_load, bool refused);
+
+// (round EDMAKE2) The level card picture's steps, a frame each (level_editor_levels.h take_card_picture): the camera
+// put at the bookmark and every overlay hidden (the editor's UI, its lines, the game's HUD - so the game's frame goes
+// to the window, not the Scene panel's picture), kCardSettleFrames frames for the picture to settle (the renderer's
+// accumulation), the screenshot asked for, kCardHoldFrames more frames kept clean (the shot reads the frame it was
+// asked in), the camera put back and the UI shown, then the file waited for (the screenshot's worker writes it) - up to
+// kCardWaitFrames frames, then given up.
+enum class CardStage : uint8_t { kIdle, kJump, kSettle, kHold, kWaiting };
+struct CardShot {
+    CardStage stage = CardStage::kIdle;
+    int frames = 0;
+};
+constexpr int kCardSettleFrames = 8;
+constexpr int kCardHoldFrames = 3;
+constexpr int kCardWaitFrames = 600;
+// What this frame does, and the state after it when it goes as asked (a shot that couldn't be asked - the screenshot
+// busy - keeps `shot`'s stage: asked again next frame; a file not there yet keeps waiting).
+struct CardStep {
+    CardShot next;
+    bool jump = false;    // (the camera to the bookmark; the selection dropped)
+    bool clean = false;   // (overlays hidden this frame)
+    bool shoot = false;   // (the screenshot asked for)
+    bool restore = false; // (the camera put back)
+    bool poll = false;    // (the file looked for)
+    bool give_up = false; // (waited too long: no picture)
+};
+CardStep card_step(CardShot shot);
+
 // --- the share file ------------------------------------------------------------------------------------------------
 //
 // Text, a line each:
@@ -58,7 +93,7 @@ std::string free_name(const std::string& name, const std::vector<std::string>& t
 //   end                                      the part's end
 // '#' lines and blank lines between parts are skipped. Kinds this build writes: `layout` (the layout's text), `file
 // <rest>` (a file of the copy, "<key>.<rest>" - cameras, trails, view, snapshots, the card's picture as base64),
-// `prefab <id>` (a prefab made in that level), `pack <id> <level> <piece>` (a prop pack it uses: the receiver's content
+// `prefab <id>` (a prefab made in that level), `layers` / `parents` (its layers and parents - split_layout), `pack <id> <level> <piece>` (a prop pack it uses: the receiver's content
 // tools cut it from its own game - never shipped). A kind this build doesn't know is kept as read and reported
 // (a newer editor's): nothing of the format changes for it.
 constexpr const char* kShareHeader = "thug2-decomp shared level";
@@ -85,6 +120,17 @@ std::string share_file_name(const std::string& name);
 // Bytes as base64 (RFC 4648, no line breaks) and back (false: not base64).
 std::string to_base64(std::span<const uint8_t> bytes);
 bool from_base64(const std::string& text, std::vector<uint8_t>* bytes);
+// (EDSETS2) Layers and parenting travel as parts of their own - `layers` (the layout's `layer` lines) and `parents`
+// (its `parent` lines) - not inside the layout part: the layout's lines split into the three (the other lines in their
+// order), and put back together on import (the layout's lines, then the layers', then the parents' - as a save writes
+// them). A layers / parents part's line that isn't one of its kind is left out.
+struct LayoutParts {
+    std::vector<std::string> layout;
+    std::vector<std::string> layers;
+    std::vector<std::string> parents;
+};
+LayoutParts split_layout(const std::vector<std::string>& lines);
+std::vector<std::string> join_layout(const LayoutParts& parts);
 // A pack's id as the content tools name it ("pp_<level>_<piece>", level_editor_props.h) from its level and piece.
 std::string pack_id(const std::string& level, const std::string& piece);
 
@@ -121,6 +167,17 @@ V3 mirrored(V3 scale, int axis);
 std::vector<uint16_t> flipped_strip(std::span<const uint16_t> strip);
 // A collision face's corners in the other order (its normal then points the other way): corners 1 and 2 swapped.
 void flip_face_corners(std::span<uint32_t, 3> corners);
+// (round EDMAKE2 - the true mirror) The shortest strip that draws `strip`'s triangles the other way round, so that it
+// fits the mesh's own index buffer where it can: an odd strip reversed (as long); an even one that starts or ends with
+// a degenerate triangle losing it (one index fewer); else flipped_strip (one more). Rewound again it draws as `strip`.
+std::vector<uint16_t> rewound_strip(std::span<const uint16_t> strip);
+// A triangle list wound the other way: each triangle's second and third index swapped (a trailing part left).
+void rewind_list(std::span<uint16_t> list);
+// A turn mirrored: the reflection F across the plane facing the world's `axis` (0 x, 1 y, 2 z) after `turn`, with the
+// piece's own x axis turned over to keep it a turn - F R = R' D, D = diag(-1, 1, 1): R' = F R D (each column's `axis`
+// component negated, then the first column). A piece mirrored is then turned by R', its scale's x negated
+// (mirrored(scale, 0)) and its place reflected (mirror_place): exactly the reflection of the piece, any turn or tilt.
+Orientation mirror_turn(const Orientation& turn, int axis);
 
 // --- placing and snapping ---------------------------------------------------------------------------------------
 
@@ -168,6 +225,79 @@ struct PlayOptions {
 };
 constexpr int kMostStat = 10;
 PlayOptions confined(const PlayOptions& options);
+
+// --- Play's two players and skater (round EDMAKE3) ------------------------------------------------------------------
+
+// Why the editor doesn't open with `players` skaters in the game mode (its initial_players): two players on one screen
+// play the level - the editor opens again once Play's two players are over (nullptr: it may open).
+const char* editor_players_refusal(int players);
+
+// Play > Two Players, step by step (the editor mode's shell, once a frame): the level loaded in the game's two-player
+// mode (change_gamemode_freeskate_2p - read_in_load with two players), played, then left as the game's QUIT leaves a
+// level (level_select_change_level_quit to the main menu: the session made one player again) and the editor opened
+// there again on the same copy, one player.
+struct TwoPlayerNow {
+    bool level_up = false;   // a level and its skater up
+    bool split = false;      // the game mode's two players (and a level up)
+    bool loaded = false;     // (round EDMAKE4) a level loaded since the two players were asked for
+    bool menu_up = false;    // the front end's menu up, no level
+    bool seen_split = false; // the two-player level came up since it was asked for
+    bool back_asked = false; // Stop Playing, the play key
+    bool quit_sent = false;  // the quit to the main menu asked for
+    int frames = 0;          // since the two players were asked for
+};
+enum class TwoPlayerStep : uint8_t {
+    kWait,
+    kSendQuit,   // ask the game's quit to the main menu (once)
+    kOpenEditor, // back at the main menu after the two players: open the level in the editor, one player
+    kGiveUp,     // the two-player level never came up
+};
+constexpr int kTwoPlayerMostFrames = 60 * 120; // (as the shell's level opening: two minutes)
+TwoPlayerStep two_player_step(const TwoPlayerNow& now);
+// (round EDMAKE4) An automation command's name argument: `words` from `first` on, one space between (the channel's
+// timeout taken off already) - "fe editor newlevel My Lot 900" makes "My Lot".
+std::string words_from(const std::vector<std::string>& words, std::size_t first);
+// (round EDMAKE4) Whether the two-player level is up now: two players in the mode, a level up and loaded since they
+// were asked for - the mode turns two-player before its level loads, the editor's level still up then.
+bool two_players_seen(const TwoPlayerNow& now);
+
+// The skaters Play > Skater offers: master_skater_list's entries the select-skater menu shows - not not_in_frontend, a
+// secret one (is_secret) only once its unlock_flag is set (select_skater_menu_add_hmenu_items).
+struct SkaterEntry {
+    bool not_in_frontend = false;
+    bool secret = false;
+    bool unlocked = false;
+};
+bool skater_offered(const SkaterEntry& entry);
+// Why a skater can't be chosen now (nullptr: it can - load_pro_skater, as the pause menu's skater select runs it in a
+// level): no level or skater; a skater not in a session (between games: commands::skater_takes_profile); two players.
+const char* skater_choice_refusal(bool in_level, bool takes_profile, int players);
+
+// --- an edited copy in a LAN session (round EDMAKE3) ----------------------------------------------------------------
+
+// A layout's play hash: what decides whether two machines have the same copy, whatever each calls it. FNV-1a over its
+// lines (line ends and trailing spaces left out, so CR LF and LF agree), the `level` record's level-card fields (name=
+// author= desc= loading= music= - a copy's name changes on import, the card plays no part) left out of that line.
+uint32_t play_hash(std::string_view layout_text);
+// Whether an edited copy may be picked / put in place now. A network session: LAN only (never online), and in it only
+// the copy the session agreed on (the host's pick, a client's copy whose play hash is the host's) - in any of the
+// session's network modes; otherwise the mode's own refusal (mode_refusal).
+struct CopyAsk {
+    bool network = false;            // a network session (layout::network_active)
+    bool lan = false;                // a LAN one (not online)
+    bool agreed = false;             // the session's copy is this level's
+    const char* mode_refused = nullptr; // the game mode's refusal (layout::mode_refusal; nullptr: none)
+    bool net_mode = false;           // the mode is a network one (is_net)
+};
+const char* copy_refusal(const CopyAsk& ask);
+// A client's answer to the host's copy (its play hash): one of its own copies of that level with that hash (the
+// first; its index in `local`), else missing (no copy of the level at all) or different (copies, none the host's).
+enum class CopyMatch : uint8_t { kHave, kMissing, kDifferent };
+struct CopyAnswer {
+    CopyMatch match = CopyMatch::kMissing;
+    int index = -1;
+};
+CopyAnswer match_copy(uint32_t hash, std::span<const uint32_t> local_hashes);
 
 // --- a run played back ----------------------------------------------------------------------------------------------
 

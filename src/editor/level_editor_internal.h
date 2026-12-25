@@ -220,6 +220,9 @@ struct PickedSet {
     bool node_selected_{};
     int node_index_{};
     uint32_t node_name_{};
+    // (F4) the other nodes selected with it (Shift+click, a box, Select Similar / All): their names, in the order
+    // taken. The node above is the primary - the Inspector's, the chain tools' -; these move and turn with the rest.
+    std::vector<uint32_t> more_nodes_;
     int hover_node_ = -1;
     bool field_editing_{}; // (the Inspector's position / heading fields are being changed: one undo step)
     bool online_warned_{}; // (the warning for a spawn, crown or flag moved in a level shared with THUGPRO: once a run)
@@ -383,6 +386,24 @@ bool node_values(node_edit::Values* values);
 uint32_t wall_only();
 
 bool have_selection();
+// (F4) The nodes selected: the primary (picked_node_index's) first, then the others taken with it - each still there
+// and one the editor moves.
+std::vector<uint32_t> selected_node_names();
+// A node added to the selection, or taken out when it is in it (Shift+click; the first node becomes the primary).
+void toggle_node(int index);
+// Nodes added to the selection (a box, Select Similar / All - those already in it kept, the first new one the primary
+// when there is none).
+void add_nodes(const std::vector<uint32_t>& names);
+// Whether the selection is a group: more than one kind (objects, scenery, nodes), or more than one node. A group moves
+// by one step and turns about up through its pivot as a whole; the Inspector shows its first thing.
+bool group_selection();
+// (EDSETS2) The selection's children (organize.h's parenting) added to it - a parent is selected with its children,
+// so a change of it takes them along. At a change's start (get_snapshot) and before a drag starts. False: none to add.
+bool take_children();
+// The group moved by `delta` / turned by `radians` about up through `centre` (what the scenery carries follows it, and
+// isn't moved twice; false: the scenery can't take the angle - nothing turned).
+void move_group_by(V3 delta);
+bool turn_group_by(float radians, V3 centre);
 
 void note_online_change(nodes::Family family, const char* what, const char* verb);
 
@@ -465,6 +486,9 @@ struct UndoStep {
     } kind = Kind::kObjects;
     // kGroup (UX7 - level_editor_modules.h's Edit::fold): several steps made as one action, put back last first.
     std::vector<UndoStep> group;
+    // (F4) a group selection's step (get_snapshot): the whole selection selected again once it is put back.
+    SelectionIds reselect;
+    bool has_reselect = false;
     uint64_t serial = 0; // (a number for the step: the adjust-last panel knows its step is still the newest)
     uint64_t history_id = 0; // (the step's own number, kept through undo / redo - the saved point, UnsavedChanges)
     // kEntities: path speeds and emitters' sounds to put back (level_editor_entities.h).

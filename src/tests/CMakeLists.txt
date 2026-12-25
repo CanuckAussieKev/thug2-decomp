@@ -207,6 +207,14 @@ if(TARGET thug2_base)
     target_link_libraries(thug2_career_rewards_check PRIVATE thug2_base)
 endif()
 
+# NOT ORIGINAL (round EDSETS2) - thug2_goal_mode_check.exe: which goals the goal manager takes in each game mode - none
+# in free skate of a level as shipped, the level editor's in free skate of its edited copy (src/tests/goal_mode_check.cpp;
+# game/goals/goal_mode_rules.h is pure).
+if(TARGET thug2_base)
+    add_executable(thug2_goal_mode_check goal_mode_check.cpp)
+    target_link_libraries(thug2_goal_mode_check PRIVATE thug2_base)
+endif()
+
 # NOT ORIGINAL - thug2_frame_pacing_check.exe: [Graphics] max_fps's maths without the game - transforms blended between
 # two ticks as rotations, the ends exact, jumps (teleports, camera cuts) found; the render-only frames' schedule
 # (src/tests/frame_pacing_check.cpp; base/maths/transform_blend.cpp, engine/sys/frame_pacing.cpp are pure).
@@ -709,6 +717,16 @@ endif()
 if(TARGET thug2_game)
     add_executable(thug2_script_walk_check script_walk_check.cpp)
     target_link_libraries(thug2_script_walk_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
+                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
+                          thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
+endif()
+
+# NOT ORIGINAL - thug2_level_list_check.exe (round EDMAKE4): the level list scripts read again while a level is up (the
+# level editor's New Level / Import) - the level up still found by its load script, the new one at once, a career's
+# entry by its id (src/tests/level_list_check.cpp).
+if(TARGET thug2_game)
+    add_executable(thug2_level_list_check level_list_check.cpp)
+    target_link_libraries(thug2_level_list_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
                           thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
                           thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
 endif()

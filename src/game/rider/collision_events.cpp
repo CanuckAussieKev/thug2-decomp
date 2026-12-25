@@ -151,6 +151,8 @@ struct Mark {
     const char* label;
     std::array<float, 3> vel;
     Ray ray; // (the core's feeler's line there)
+    std::array<float, 3> pos;    // (round TWIN14) the skater's position and facing row there
+    std::array<float, 3> facing;
 };
 // NOT ORIGINAL - the marks' ring: the marks, how many were made and the slot for the next. Made on first use, never
 // destroyed (mark_ring()).
@@ -904,6 +906,96 @@ void checkpoint(SkaterPhysicsModule* component, const char* label)
     mark.label = label;
     copy3(mark.vel, component->entity()->vel());
     mark.ray = line_of(component->feeler());
+    copy3(mark.pos, component->entity()->at_point());
+    copy3(mark.facing, core::at(component->entity()->basis_frame().row, 2));
+}
+
+// (round TWIN12) The frame's ground-check notes.
+struct GroundCheckNotes {
+    uint32_t frame = 0;
+    std::string text;
+};
+GroundCheckNotes& ground_check_notes()
+{
+    static core::NoDestroy<GroundCheckNotes> notes;
+    return notes.get();
+}
+
+std::string bits_text(float value)
+{
+    uint32_t word = 0;
+    std::memcpy(&word, &value, sizeof(word));
+    return text::format("%08x", word);
+}
+
+std::string bits_text(const maths::Vec4& v)
+{
+    return bits_text(v.x) + "," + bits_text(v.y) + "," + bits_text(v.z);
+}
+
+void note_ground_check(SkaterPhysicsModule* component, const std::string& text)
+{
+    note_step_field(component, "gc", text);
+}
+
+void note_velocity(SkaterPhysicsModule* component, const char* label)
+{
+    if (component != collision_events_state().component_ || !get_on()) {
+        return;
+    }
+    note_step_field(component, "vb", std::string(label) + ":" + bits_text(component->entity()->vel()));
+}
+
+void note_step_field(SkaterPhysicsModule* component, const char* key, const std::string& text)
+{
+    if (component != collision_events_state().component_ || !get_on()) {
+        return;
+    }
+    GroundCheckNotes& notes = ground_check_notes();
+    const uint32_t frame = frame_loop::frames_run();
+    if (notes.frame != frame) {
+        notes.frame = frame;
+        notes.text.clear();
+    }
+    notes.text += std::string(" ") + key + "=" + text;
+}
+
+namespace {
+std::string& vert_wall_notes()
+{
+    static std::string notes;
+    return notes;
+}
+} // namespace
+
+void note_vert_wall(const SkaterPhysicsModule* component, const char* stage, double dot, bool kept)
+{
+    if (!get_on()) {
+        return;
+    }
+    const render::ProbeRay& feeler = component->feeler();
+    const Face face = face_of(feeler);
+    const Ray ray = line_of(feeler);
+    std::string& notes = vert_wall_notes();
+    if (!notes.empty()) {
+        notes += ' ';
+    }
+    notes += text::format("%s;kept:%d;dot:%.6f;ray:%.3f,%.3f,%.3f>%.3f,%.3f,%.3f", stage, kept ? 1 : 0, dot,
+                          core::at(ray.start, 0), core::at(ray.start, 1), core::at(ray.start, 2), core::at(ray.end, 0),
+                          core::at(ray.end, 1), core::at(ray.end, 2));
+    if (face.hit) {
+        notes += text::format(";%s:%s;face:%d;flags:0x%04X;n:%.5f,%.5f,%.5f;at:%.3f,%.3f,%.3f",
+                              face.object ? "object" : "sector", get_name_of(face.checksum).c_str(), face.index,
+                              face.flags, core::at(face.normal, 0), core::at(face.normal, 1), core::at(face.normal, 2),
+                              core::at(face.point, 0), core::at(face.point, 1), core::at(face.point, 2));
+    }
+}
+
+std::string take_vert_wall_notes()
+{
+    std::string taken;
+    taken.swap(vert_wall_notes());
+    return taken;
 }
 
 std::string frame_marks_text()
@@ -932,6 +1024,22 @@ std::string frame_marks_text()
             out += ' ';
         }
         out += text::format("%s:%.4f", mark.label, std::sqrt((x * x) + (z * z)));
+        // (round TWIN14) the position (#) and facing (@) as float bits where they changed since the frame's last mark
+        // (at its first mark always) - which step moved or turned the skater, to the bit
+        const auto bits3 = [](const std::array<float, 3>& v) {
+            return bits_text(v[0]) + "," + bits_text(v[1]) + "," + bits_text(v[2]);
+        };
+        const Mark* last = index == first ? nullptr : &core::at(ring.marks_, (index + kMarks - 1) % kMarks);
+        if (last == nullptr || std::memcmp(last->pos.data(), mark.pos.data(), sizeof(mark.pos)) != 0) {
+            out += "#" + bits3(mark.pos);
+        }
+        if (last == nullptr || std::memcmp(last->facing.data(), mark.facing.data(), sizeof(mark.facing)) != 0) {
+            out += "@" + bits3(mark.facing);
+        }
+        // (round TWIN15) the velocity (~) as float bits where it changed
+        if (last == nullptr || std::memcmp(last->vel.data(), mark.vel.data(), sizeof(mark.vel)) != 0) {
+            out += "~" + bits3(mark.vel);
+        }
         if (index == newest) {
             break;
         }
@@ -961,6 +1069,9 @@ std::string frame_marks_text()
                                 core::at(record.mesh_at, 1), core::at(record.mesh_at, 2), core::at(record.obj_at, 0),
                                 core::at(record.obj_at, 1), core::at(record.obj_at, 2));
         }
+    }
+    if (ground_check_notes().frame == frame) { // (round TWIN12)
+        out += ground_check_notes().text;
     }
     return out;
 }

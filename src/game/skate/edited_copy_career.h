@@ -68,6 +68,9 @@ Checklist get_take_in(goals::GapTally* checklist);
 // The level became its edited copy (true: the baseline taken from the current level's checklist) or stopped being it
 // (false: that checklist put back as the baseline, the baseline dropped). Repeats are ignored.
 THUG2_API void get_edited_copy(bool on);
+// Whether the level is its edited copy now (get_edited_copy's last word): the goal manager takes the editor's goals
+// (edited_goal) in free skate then (goals/goal_manager_goals.cpp enrol_objective).
+bool edited_copy_on();
 // The career's gaps were replaced (a save loaded, a career reset): a baseline kept is taken again.
 void career_replaced();
 // The save's view of `checklist` (career.cpp's write_to_structure): false - write it as it is; true - write `out`.

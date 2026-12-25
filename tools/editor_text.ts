@@ -122,6 +122,7 @@ const SINKS: ReadonlyArray<{ call: RegExp; skipFirst: boolean }> = [
     { call: /\bget_make\(/g, skipFirst: true },
     { call: /\badd_action\(/g, skipFirst: true },
     { call: /\bget_menu\(/g, skipFirst: false },
+    { call: /\bop_button\(/g, skipFirst: false }, // (the Chains panel's buttons: label, tip, why not - each through tr)
 ];
 const ASSIGNED = /(?:\*message|state\.message|\.label)\s*=\s*(?="|std::string\(")/g;
 

@@ -11,6 +11,7 @@ add_executable(thug2_editor_check
     make_checks.cpp
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_work_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_rules.cpp"
+    "${PROJECT_SOURCE_DIR}/src/editor/level_editor_layer_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_set_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_ui_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_chain_graph.cpp"

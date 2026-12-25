@@ -103,7 +103,7 @@ public:
     int current_num_teams();                    // 0x00553130 num_teams
     bool clock_beeps_near_end();                // 0x00553150 timer_beeps
     int get_time_limit();                       // 0x00553170 default_time_limit
-    int get_starting_rider_count();             // 0x00553190 initial_players
+    THUG2_API int get_starting_rider_count();   // 0x00553190 initial_players
     void set_rider_ceiling(int players);        // 0x005531B0
     int get_rider_ceiling();                    // 0x005531D0 max_players
     int get_fireball_level();                   // 0x005531F0 fireball_level (3)

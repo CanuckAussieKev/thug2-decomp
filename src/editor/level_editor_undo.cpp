@@ -66,8 +66,53 @@ namespace internal {
 // The selection as it is now (before a change; the objects noted as changed, for layouts and Home).
 UndoStep get_snapshot()
 {
+    // (EDSETS2: a change of a parent takes its children along - they join the selection first, so the change and its
+    // undo step are theirs too; level_editor_organize.h's parenting)
+    take_children();
     UndoStep step;
     const std::vector<objects::GameEntity*> objects = selected_objects();
+    if (group_selection()) {
+        // (F4: a group - each kind's own step, one for all; put back, the whole selection selected again)
+        step.kind = UndoStep::Kind::kGroup;
+        step.reselect = current_selection();
+        step.has_reselect = true;
+        if (scenery::has_selection()) {
+            UndoStep scenery_step;
+            scenery_step.kind = UndoStep::Kind::kScenery;
+            scenery_step.scenery = scenery::save_state();
+            carry::Taken taken = carry::arm();
+            scenery_step.carried_objects_ = std::move(taken.objects);
+            scenery_step.carried_nodes_ = std::move(taken.nodes);
+            step.group.push_back(std::move(scenery_step));
+        }
+        if (!objects.empty()) {
+            UndoStep object_step;
+            object_step.kind = UndoStep::Kind::kObjects;
+            for (objects::GameEntity* object : objects) {
+                object_edit::note_origin(object);
+                object_edit::touch(object->ident());
+                object_step.objects.push_back(object_edit::store_away(object));
+            }
+            step.group.push_back(std::move(object_step));
+        }
+        std::vector<uint32_t> names;
+        for (const uint32_t node : selected_node_names()) {
+            for (const uint32_t name : node_edit::moved_with(node, tool_options().move_entire_rail_)) {
+                if (std::ranges::find(names, name) == names.end()) {
+                    names.push_back(name);
+                    node_edit::note_origin(name);
+                }
+            }
+        }
+        if (!names.empty()) {
+            UndoStep node_step;
+            node_step.kind = UndoStep::Kind::kNodes;
+            node_step.nodes = node_edit::get_capture(names, node_edit::get_take_in);
+            step.group.push_back(std::move(node_step));
+        }
+        step.where = selection_pos();
+        return step;
+    }
     if (picked_node_index() >= 0) {
         step.kind = UndoStep::Kind::kNodes;
         // (a rail point: the points that move with it too)
@@ -438,6 +483,9 @@ void get_restore(UndoStep& step)
     case UndoStep::Kind::kGroup:
         for (size_t i = step.group.size(); i-- > 0;) {
             get_restore(core::at(step.group, i));
+        }
+        if (step.has_reselect) {
+            set_selection(step.reselect); // (a group selection's step: all of it selected again - F4)
         }
         break;
     }

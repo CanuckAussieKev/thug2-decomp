@@ -111,7 +111,13 @@ import {
     replaceGlobalArray,
     setStructEntries,
 } from "thug2-level-converter-core/level_port/qb_write.ts";
-import { reportLines as syncReportLines, syncWritten } from "thug2-level-converter-core/level_port/qbts/sync.ts";
+import { compileQb } from "thug2-level-converter-core/level_port/qbts/compile_qb.ts";
+import { gameRoot } from "thug2-level-converter-core/level_port/qbts/game_files.ts";
+import {
+    readTables,
+    reportLines as syncReportLines,
+    syncWritten,
+} from "thug2-level-converter-core/level_port/qbts/sync.ts";
 import { readTex, type TexFile, writeTex } from "thug2-level-converter-core/level_port/tex.ts";
 import {
     buildTree,
@@ -2099,25 +2105,82 @@ export function bakeLevelProps(
 
 // --- files and the command line ---------------------------------------------------------------------------------------
 
+// A script file of the game as the .qb bytes the game runs, whichever way it is there: `<stem>.qb` (any case), else -
+// on a game unpacked to TypeScript (tools/qbjs/unpack_game.ts) - its `<stem>.ts` and `.json` compiled back (core
+// qbts/compile_qb.ts; translation tokens from the game's Data\lang tables). Null when neither is in `folder`.
+export type ScriptFile = { path: string; bytes: Buffer };
+export function readScriptFile(
+    folder: string,
+    stem: string,
+    text: ((token: string) => string | undefined) | null,
+): ScriptFile | null {
+    if (!fs.existsSync(folder)) return null;
+    const names = fs.readdirSync(folder);
+    const named = (ext: string): string | undefined => names.find((f) => same(f, `${stem}${ext}`));
+    const qb = named(".qb");
+    if (qb) return { path: path.join(folder, qb), bytes: fs.readFileSync(path.join(folder, qb)) };
+    const ts = named(".ts");
+    if (!ts) return null;
+    const json = named(".json");
+    const file = path.join(folder, ts);
+    const bytes = compileQb(
+        fs.readFileSync(file, "utf8"),
+        json ? fs.readFileSync(path.join(folder, json), "utf8") : null,
+        { file, ...(text ? { text } : {}) },
+    );
+    return { path: path.join(folder, `${ts.slice(0, -".ts".length)}.qb`), bytes };
+}
+
+// The game's English text for a translation token (Data\lang\en.json - an unpacked game's), null when it has none.
+export function gameText(game: string): ((token: string) => string | undefined) | null {
+    let root: string;
+    try {
+        root = gameRoot(game);
+    } catch {
+        return null;
+    }
+    const en = readTables(root).en;
+    return en ? (token: string): string | undefined => en[token] : null;
+}
+
+// A file of a level where the game reads it from: the data overlay's levels\<level>, else Data\levels\<level> (a
+// level whose scripts the overlay changes has its scene, collision and textures in Data still). Null: in neither.
+export function levelFile(game: string, level: string, file: string): string | null {
+    for (const root of [path.join(game, OVERLAY, "levels"), path.join(game, "Data", "levels")]) {
+        const folder = path.join(root, level);
+        if (!fs.existsSync(folder)) continue;
+        const found = fs.readdirSync(folder).find((f) => same(f, file));
+        if (found) return path.join(folder, found);
+    }
+    return null;
+}
+
+// Whether a folder holds a script file `<stem>` either way (readScriptFile).
+const hasScript = (folder: string, stem: string): boolean =>
+    fs.existsSync(folder) && fs.readdirSync(folder).some((f) => same(f, `${stem}.qb`) || same(f, `${stem}.ts`));
+
 export function findLevelDir(game: string, level: string | null, scene: number): { dir: string; level: string } | null {
     for (const root of [path.join(game, OVERLAY, "levels"), path.join(game, "Data", "levels")]) {
         if (!fs.existsSync(root)) continue;
         for (const name of fs.readdirSync(root)) {
             const match = level ? same(name, level) : checksum(name) === scene;
-            if (match && fs.existsSync(path.join(root, name, `${name}.qb`)))
-                return { dir: path.join(root, name), level: name };
+            if (match && hasScript(path.join(root, name), name)) return { dir: path.join(root, name), level: name };
         }
     }
     return null;
 }
 
-// The level's scripts .qb (<level>_scripts.qb - Levels.qb's level_qb for THUG2's own levels): in the folder the
-// level is read from, else its Data\levels folder; null when it has none (the ported levels' scripts are in <level>.qb).
-export function findScriptsQb(game: string, dir: string, level: string): string | null {
+// The level's scripts file (<level>_scripts - Levels.qb's level_qb for THUG2's own levels): in the folder the level
+// is read from, else its Data\levels folder; null when it has none (the ported levels' scripts are in <level>.qb).
+export function findScriptsQb(
+    game: string,
+    dir: string,
+    level: string,
+    text: ((token: string) => string | undefined) | null = null,
+): ScriptFile | null {
     for (const folder of [dir, path.join(game, "Data", "levels", level)]) {
-        if (!fs.existsSync(folder)) continue;
-        const file = fs.readdirSync(folder).find((f) => same(f, `${level}_scripts.qb`));
-        if (file) return path.join(folder, file);
+        const file = readScriptFile(folder, `${level}_scripts`, text);
+        if (file) return file;
     }
     return null;
 }
@@ -2144,12 +2207,13 @@ export function readPacks(game: string, ids: readonly string[]): Map<string, Pac
     return out;
 }
 
-export function findLevelsQb(game: string): string | null {
-    for (const file of [
-        path.join(game, OVERLAY, "scripts", "game", "Levels.qb"),
-        path.join(game, "Data", "scripts", "game", "Levels.qb"),
-    ]) {
-        if (fs.existsSync(file)) return file;
+export function findLevelsQb(
+    game: string,
+    text: ((token: string) => string | undefined) | null = null,
+): ScriptFile | null {
+    for (const folder of [path.join(game, OVERLAY, "scripts", "game"), path.join(game, "Data", "scripts", "game")]) {
+        const file = readScriptFile(folder, "Levels", text);
+        if (file) return file;
     }
     return null;
 }
@@ -2244,26 +2308,33 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     if (checksum(name) !== layout.scene) {
         print(`warning: the layout is for scene ${hex8(layout.scene)}, not ${name}'s ${hex8(checksum(name))}`);
     }
-    const scnPath = path.join(dir, `${name}.scn.xbx`);
-    const colPath = path.join(dir, `${name}.col.xbx`);
-    const scriptsPath = findScriptsQb(game, dir, name);
+    const scnPath = levelFile(game, name, `${name}.scn.xbx`) ?? path.join(dir, `${name}.scn.xbx`);
+    const colPath = levelFile(game, name, `${name}.col.xbx`) ?? path.join(dir, `${name}.col.xbx`);
+    // (the script files either way they are there: .qb, or an unpacked game's .ts / .json - readScriptFile)
+    const text = gameText(game);
+    const nodeFile = readScriptFile(dir, name, text)!;
+    const scriptsFile = findScriptsQb(game, dir, name, text);
+    const scriptsPath = scriptsFile?.path ?? null;
     // (--install changes the overlay's own Levels.qb in place - only when make_menu_level.ts has made one)
-    const overlayLevels = path.join(game, OVERLAY, "scripts", "game", "Levels.qb");
-    const levelsPath = values.install ? (fs.existsSync(overlayLevels) ? overlayLevels : null) : findLevelsQb(game);
-    const texPath = path.join(dir, `${name}.tex.xbx`);
+    const levelsFile = values.install
+        ? readScriptFile(path.join(game, OVERLAY, "scripts", "game"), "Levels", text)
+        : findLevelsQb(game, text);
+    const levelsPath = levelsFile?.path ?? null;
+    const texPath = levelFile(game, name, `${name}.tex.xbx`) ?? path.join(dir, `${name}.tex.xbx`);
     const files: LevelFiles = {
         level: name,
         scene: readScene(fs.readFileSync(scnPath), scnPath),
         col: fs.existsSync(colPath) ? readCol(fs.readFileSync(colPath), colPath) : null,
-        qb: fs.readFileSync(path.join(dir, `${name}.qb`)),
-        scripts: scriptsPath ? fs.readFileSync(scriptsPath) : null,
-        levels: levelsPath ? fs.readFileSync(levelsPath) : null,
+        qb: nodeFile.bytes,
+        scripts: scriptsFile?.bytes ?? null,
+        levels: levelsFile?.bytes ?? null,
         tex: layout.props.length && fs.existsSync(texPath) ? readTex(fs.readFileSync(texPath), texPath) : null,
         packs: readPacks(game, layout.props),
     };
     const ported = registerLevels();
     const portedGame = ported.get(name.toLowerCase());
-    const own = dir.toLowerCase().includes(`${path.sep}data${path.sep}levels`.toLowerCase());
+    // (THUG2's own: the game's Data has the level - the overlay may have its scripts too, make_menu_level's)
+    const own = fs.existsSync(path.join(game, "Data", "levels", name));
     const shared: Shared | null = portedGame
         ? {
               level: name,
@@ -2305,12 +2376,12 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     }
     // The files written below - backed up first when installing (bake_backup.ts).
     const levelsRoot = values.install ? path.join(game, OVERLAY) : path.dirname(path.dirname(outDir));
-    const antearaLevels = path.join(game, OVERLAY, "anteara", "scripts", "game", "Levels.qb");
+    const antearaFile = values.install
+        ? readScriptFile(path.join(game, OVERLAY, "anteara", "scripts", "game"), "Levels", text)
+        : null;
+    const antearaLevels = antearaFile?.path ?? "";
     const levelsTargets = baked.levels
-        ? [
-              path.join(levelsRoot, "scripts", "game", "Levels.qb"),
-              ...(values.install && fs.existsSync(antearaLevels) ? [antearaLevels] : []),
-          ]
+        ? [path.join(levelsRoot, "scripts", "game", "Levels.qb"), ...(antearaFile ? [antearaLevels] : [])]
         : [];
     const reportPath = path.join(values.install ? outDir : path.dirname(path.dirname(outDir)), "bake_report.txt");
     if (values.install) {
@@ -2323,7 +2394,13 @@ export function main(argv: string[] = process.argv.slice(2)): number {
             ...levelsTargets,
             reportPath,
         ];
-        const backup = backUp(game, name, written);
+        // (an unpacked game: a .qb written has its .ts / .json beside it, which the sync below writes over - backed up
+        // with it, so --uninstall puts them back and deletes the .qb the install made)
+        const companions = written
+            .filter((file) => /\.qb$/i.test(file))
+            .flatMap((file) => [".ts", ".json"].map((ext) => file.replace(/\.qb$/i, ext)))
+            .filter((file) => fs.existsSync(file));
+        const backup = backUp(game, name, [...written, ...companions]);
         print(
             `backed up what this replaces: ${backup} (${listBackups(game, name).length} backups of ${name}; ` +
                 `--uninstall --level ${name} puts the newest back)`,
@@ -2354,7 +2431,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
         // (Anteara Mod's script set has its own copy, used while anteara_mod=1: the same values set there)
         const anteara = antearaLevels;
         for (const target of levelsTargets) {
-            const source = target === anteara ? fs.readFileSync(anteara) : baked.levels;
+            const source = target === anteara && antearaFile ? antearaFile.bytes : baked.levels;
             const data =
                 target === anteara
                     ? (bakeLevelProps(source, name, levelStructureValues(layout.level)).levels ?? source)

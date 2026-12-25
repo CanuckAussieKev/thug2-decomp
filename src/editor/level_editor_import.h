@@ -23,8 +23,8 @@ struct Fonts;
 //     another) - the converters' staging folders <output>\thug2-decomp-<game> and the overlay <output>\thug2-decomp-data,
 //     as the converters' --thug2. The other game's folder is only read.
 //   - Afterwards the level list scripts are read again (levels.qb, the level select's) so the levels are on the Start
-//     page and in Open Level at once, a section per game; while a level is up that waits until the next level opens or
-//     the Start page shows. A row of an imported level opens it (Open).
+//     page and in Open Level at once, a section per game - whatever level is up (round EDMAKE4). A row of an imported
+//     level opens it (Open).
 //   - Retail: the Retail column shows what the pipeline's budget checker says of each imported level - "OK" or "Too big:"
 //     and the limit - for the retail THUG2 folder's original limits, or the raised ones with "Install the limits DLL"
 //     ticked (the checker runs after each listing and whenever either setting changes). Export to Retail Install
@@ -51,9 +51,13 @@ void window(const ux3::Fonts& fonts);
 bool busy();
 void say_busy(const std::string& why);
 
-// The level list scripts read again if an import finished while a level was up (before another opens, as the Start
-// page shows). True when it read them (the Start page's list is to be made again).
-bool reload_if_pending();
+// (round EDMAKE3) File > New Level: a window asking the level's name; Make runs the content pipeline's
+// editor_import/import_levels.ts new (an empty lot - ground, its collision, a sky, the Player1 / Player2 / MultiPlayer
+// restarts - in <output>\thug2-decomp-new, its levels.json entry the level list's YOUR LEVELS), then the level list
+// again (as an import's), then opens the new level in the editor (shell::open_imported). A busy step like an import's.
+void open_new_level();
+// The automation channel's `fe editor newlevel <name>`: made and opened; automation_done's result "ok Made <name>".
+void automation_new_level(const std::string& title);
 
 // The automation channel's (shell::screen_command: fe editor import <folder> | importrun <level>... | importwait):
 // open the window on a folder and list it; check those levels and import them. `result` once done: "ok ..." or
@@ -61,7 +65,7 @@ bool reload_if_pending();
 void automation_list(const std::string& folder);
 void automation_import(const std::vector<std::string>& levels);
 bool automation_done(std::string* result);
-// "idle", "listing", "converting", "building", "exporting", "failed", "done" (the status line's).
+// "idle", "listing", "converting", "building", "exporting", "failed", "done", "checking", "making" (the status line's).
 const char* phase_name();
 
 // The folder the converted levels and the overlay go to (the converters' --thug2).

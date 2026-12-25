@@ -456,6 +456,12 @@ void Mat4::echo_out() const
     debug::printf("-----------------\n");
 }
 
+namespace {
+SquareUpSums g_square_up_sums = SquareUpSums::kZyx; // (not original: round TWIN14)
+} // namespace
+void set_square_up_sums(SquareUpSums order) { g_square_up_sums = order; }
+SquareUpSums square_up_sums() { return g_square_up_sums; }
+
 // 0x00405170
 Mat4& Mat4::square_up_axes(int axis)
 {
@@ -490,10 +496,21 @@ Mat4& Mat4::square_up_axes(int axis)
     // The two dot products summed z, y, x and kept in the x87's registers, as 0x00405170-0x004051CD do (round PHYS24:
     // summed x, y, z they differ in the last bit - two near-zero dots then chose the other row to rebuild first, and the
     // skater's matrix drifted another way from frame 17 of THPS4's recordings, its own 0x00403370 being the same).
-    const maths::X87 c_dot_a = ((maths::X87(third_row.z) * axis_row.z) + (maths::X87(third_row.y) * axis_row.y)) +
-                               (maths::X87(third_row.x) * axis_row.x);
-    const maths::X87 a_dot_b = ((maths::X87(axis_row.z) * best_row.z) + (maths::X87(axis_row.y) * best_row.y)) +
-                               (maths::X87(axis_row.x) * best_row.x);
+    // (NOT ORIGINAL, round TWIN14: under SquareUpSums::kYxz summed y, x, z, each stored as a float - THUG.exe
+    // 0x00404C60-0x00404CDD - and compared the same way: a NaN rebuilds the third row first, as here.)
+    const bool yxz = g_square_up_sums == SquareUpSums::kYxz;
+    const maths::X87 c_dot_a =
+        yxz ? maths::X87(static_cast<float>(((maths::X87(third_row.y) * axis_row.y) +
+                                             (maths::X87(third_row.x) * axis_row.x)) +
+                                            (maths::X87(third_row.z) * axis_row.z)))
+            : ((maths::X87(third_row.z) * axis_row.z) + (maths::X87(third_row.y) * axis_row.y)) +
+                  (maths::X87(third_row.x) * axis_row.x);
+    const maths::X87 a_dot_b =
+        yxz ? maths::X87(static_cast<float>(((maths::X87(axis_row.y) * best_row.y) +
+                                             (maths::X87(axis_row.x) * best_row.x)) +
+                                            (maths::X87(axis_row.z) * best_row.z)))
+            : ((maths::X87(axis_row.z) * best_row.z) + (maths::X87(axis_row.y) * best_row.y)) +
+                  (maths::X87(axis_row.x) * best_row.x);
     if (maths::x87fn::fabs(c_dot_a) < maths::x87fn::fabs(a_dot_b)) {
         rebuild_b();
         rebuild_c();

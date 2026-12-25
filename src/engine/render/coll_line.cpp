@@ -98,7 +98,7 @@ CollisionMaths collision_maths() { return the_collision_maths(); }
 
 void make_face_normal_unit(maths::Vec4& normal)
 {
-    if (the_collision_maths() == CollisionMaths::kThug2) {
+    if (the_collision_maths() != CollisionMaths::kRenderWare) { // (kThug1: THUG.exe 0x00403820 sums y, x, z - the same)
         normal.make_unit();
         return;
     }

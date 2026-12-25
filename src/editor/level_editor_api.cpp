@@ -55,11 +55,11 @@ SelectionIds current_selection()
     for (const objects::GameEntity* object : selected_objects()) {
         ids.objects.push_back(object->ident());
     }
-    if (ids.objects.empty()) {
-        ids.sectors = scenery::get_selection();
-    }
-    if (ids.objects.empty() && ids.sectors.empty() && picked_set().node_selected_ && inspected_node() >= 0) {
-        ids.node = picked_set().node_name_;
+    ids.sectors = scenery::get_selection();
+    ids.nodes = selected_node_names();
+    // (a node selected by itself that the editor doesn't move - inspected only: still the selection)
+    if (ids.nodes.empty() && picked_set().node_selected_ && inspected_node() >= 0) {
+        ids.nodes.push_back(picked_set().node_name_);
     }
     return ids;
 }
@@ -77,15 +77,20 @@ void set_selection(const SelectionIds& ids)
             objects.push_back(object);
         }
     }
-    if (!objects.empty()) {
-        select_objects(objects);
-    } else if (!ids.sectors.empty()) {
-        select_scenery(ids.sectors);
-    } else if (ids.node != 0U) {
-        const int index = nodes::get_find(ids.node);
+    // (every kind together - F4; a single node as a click on it takes it: its object's or scenery's)
+    if (objects.empty() && ids.sectors.empty() && ids.nodes.size() == 1) {
+        const int index = nodes::get_find(ids.nodes.front());
         if (index >= 0) {
             select_node(index);
         }
+    } else {
+        for (objects::GameEntity* object : objects) {
+            picked_set().objects_.push_back({.object = object, .id = object->ident()});
+        }
+        if (!ids.sectors.empty()) {
+            scenery::set_selection(ids.sectors);
+        }
+        add_nodes(ids.nodes);
     }
     hold_frame_on_selection();
     note_action("selected: %s", describe_selection().c_str());
@@ -407,6 +412,14 @@ void turn_about(V3 axis, float radians)
 }
 
 bool scale_by(V3 factor, bool uniform) { return scale_selection_by(factor, uniform); }
+
+int mirror_scenery(V3 middle, int axis)
+{
+    if (refuse_locked() || !scenery::has_selection()) {
+        return 0;
+    }
+    return scenery::mirror_selection(middle, axis);
+}
 
 std::vector<std::pair<uint32_t, uint32_t>> get_duplicate(const void* repeat)
 {

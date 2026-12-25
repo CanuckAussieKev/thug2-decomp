@@ -20,7 +20,7 @@ class Extension;
 // chosen_host_game (the host options' Ready - the server started, the local player joined, the level loaded);
 // join: net_chosen_join_server with the address (what choosing a server in the LAN list runs). The same, once, by
 // the automation channel's host_lan / join_lan commands (devtools/automation.h), which add lan_chat <text> and
-// lan_level <level> and the condition `waitfor lan`.
+// lan_level <level> [edited | <copy key>] and the condition `waitfor lan`.
 //
 // -lan-loopback (or [network] lan_loopback=1) makes every socket bind 127.0.0.1 only: two copies on one PC reach each other,
 // nothing else can reach them, and Windows has no firewall question to ask. The test script passes it by default. It
@@ -41,8 +41,11 @@ bool host_game(const std::string& level, const std::string& mode, std::string* w
 bool join_game(const std::string& address, std::string* why);
 // A chat line from the local player to the others (a LAN game only).
 bool chat(const std::string& text, std::string* why);
-// The host asks for the level (a LAN game only): the level change the host options' level item makes.
-bool change_level(const std::string& level, std::string* why);
+// The host asks for the level (a LAN game only): the level change the host options' level item makes. (round EDMAKE4)
+// `copy`: "" - the level as shipped; "edited" - its level editor copy, the level's first; a key in hex - that copy:
+// chosen as the level select's EDITED LEVELS entry chooses it (level_select_change_level edited_layout=<key>, whose
+// LevelEditor_PickLevel makes it the LAN session's level).
+bool change_level(const std::string& level, const std::string& copy, std::string* why);
 
 // Whether -lan-loopback / [network] lan_loopback=1 was asked for (read from the command line and the ini; usable
 // before anything else has started - WinMain asks it before the availability check).

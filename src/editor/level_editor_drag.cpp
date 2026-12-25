@@ -125,9 +125,22 @@ bool scale_selection_by(V3 factor, bool uniform)
         hud::get_message("Nothing selected"); // (round EDUI: it said "Nodes can't be scaled")
         return false;
     }
-    if (picked_node_index() >= 0) {
+    if (objects.empty() && !scenery::has_selection()) {
         hud::get_message("Nodes can't be scaled");
         return false;
+    }
+    if (!objects.empty() && scenery::has_selection()) {
+        // (F4: a group's objects and scenery each scaled as their own kind is; its nodes keep their places)
+        const UndoStep before = get_snapshot();
+        bool changed = !is_unit_scale(scenery::scale_selection(factor, uniform));
+        changed = scale_objects(objects, factor, uniform) || changed;
+        if (!changed) {
+            return false;
+        }
+        follow_scenery();
+        scenery::finalise();
+        push_undo(before, "Scale");
+        return true;
     }
     if (!objects.empty() && std::ranges::none_of(objects, scale_tool::object_scalable)) {
         hud::get_message("Object has no model to scale");
@@ -252,10 +265,14 @@ namespace {
 
 // What the selection can do: a chain's point doesn't turn (a ladder turns whole with Z / X); only scenery and objects
 // with a model scale.
-bool selection_turns() { return !(picked_node_index() >= 0 && node_edit::is_chain(picked_set().node_name_)); }
+bool selection_turns()
+{
+    return group_selection() || !(picked_node_index() >= 0 && node_edit::is_chain(picked_set().node_name_));
+}
 bool selection_scales()
 {
-    if (picked_node_index() >= 0 || (wall_only() != 0U)) {
+    // (a group's Scale handle: not shown - [ / ] scale its objects and scenery each, scale_selection_by)
+    if (wall_only() != 0U || picked_node_index() >= 0 || group_selection()) {
         return false;
     }
     std::vector<objects::GameEntity*> objects = selected_objects();
@@ -316,6 +333,9 @@ void selection_axes(std::span<V3, 3> out)
 // scenery (its pieces tilted too - level_editor_scenery.h's turn_about_axis); nodes and invisible walls about up only.
 bool turns_freely()
 {
+    if (group_selection()) {
+        return false; // (a group turns about up, as a whole - F4)
+    }
     if (get_primary() != nullptr) {
         return true;
     }
@@ -398,7 +418,12 @@ void apply_turn_to(float target)
     }
     const std::vector<objects::GameEntity*> objects = selected_objects();
     node_edit::Values node;
-    if (!objects.empty()) {
+    if (group_selection()) {
+        const float delta = target - transform_session().rot_applied_;
+        if (std::fabs(delta) < kTurnEpsilon || !turn_group_by(delta, transform_session().transform_pivot_)) {
+            return;
+        }
+    } else if (!objects.empty()) {
         const float delta = target - transform_session().rot_applied_;
         if (std::fabs(delta) < kTurnEpsilon) {
             return;
@@ -868,7 +893,15 @@ std::vector<V3> selection_corners()
             add(box);
         }
     }
-    if (objects.empty() && picked_node_index() < 0 && (wall_only() == 0U)) {
+    if (group_selection()) {
+        for (const uint32_t name : selected_node_names()) {
+            node_edit::Values values;
+            if (node_edit::get_take_in(name, &values)) {
+                out.push_back(values.pos);
+            }
+        }
+    }
+    if ((objects.empty() && picked_node_index() < 0 && (wall_only() == 0U)) || group_selection()) {
         for (const uint32_t checksum : scenery::get_selection()) {
             if (scenery::cuboid(checksum, &box)) {
                 add(box);

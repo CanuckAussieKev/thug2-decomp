@@ -137,6 +137,20 @@ void check_share()
     expect(!mr::from_base64("TWF", &none) && !mr::from_base64("TW=u", &none) && !mr::from_base64("T*Fu", &none),
            "not base64: refused");
     expect(mr::pack_id("LA", "Fire_Tender") == "pp_la_fire_tender", "a pack's id from its level and piece");
+    // (EDSETS2) layers and parents as parts of their own
+    const std::vector<std::string> layout = {"thug2-decomp layout 2", "scene 34E098EC", "layer Props h s:035DBFA2",
+                                             "group G s:035DBFA2", "parent s:035C6739 n:0C3333B2", ""};
+    const mr::LayoutParts split = mr::split_layout(layout);
+    expect(split.layers == std::vector<std::string>{"layer Props h s:035DBFA2"} &&
+               split.parents == std::vector<std::string>{"parent s:035C6739 n:0C3333B2"} && split.layout.size() == 4,
+           "a layout's layer and parent lines split into their own parts");
+    const std::vector<std::string> joined = mr::join_layout(split);
+    expect(mr::split_layout(joined).layers == split.layers && mr::split_layout(joined).parents == split.parents &&
+               joined.size() == layout.size() && joined.back().empty(),
+           "the parts put back together: every line, the blank end last");
+    mr::LayoutParts stray = split;
+    stray.layers.emplace_back("group X s:035DBFA2");
+    expect(mr::join_layout(stray).size() == layout.size(), "a line of another kind in the layers part is left out");
 }
 
 void check_arrays()
@@ -233,6 +247,128 @@ void check_mirror()
     expect(corners == std::array<uint32_t, 3>{7, 9, 8}, "a face's corners flipped");
 }
 
+// Whether `after` holds exactly `before`'s triangles, each wound the other way (in any order).
+bool all_rewound(const std::vector<std::array<uint16_t, 3>>& before, const std::vector<std::array<uint16_t, 3>>& after)
+{
+    if (before.size() != after.size() || before.empty()) {
+        return false;
+    }
+    std::vector<bool> used(after.size(), false);
+    for (const auto& triangle : before) {
+        bool found = false;
+        for (std::size_t i = 0; i < after.size() && !found; ++i) {
+            if (!used.at(i) && reversed(triangle, after.at(i))) {
+                used.at(i) = true;
+                found = true;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A turn's matrix applied (its columns: where x, y and z go).
+V3 turned_by(const frontend::level_editor::Orientation& turn, V3 v)
+{
+    return (turn.axes.at(0) * v.x) + (turn.axes.at(1) * v.y) + (turn.axes.at(2) * v.z);
+}
+
+// A turn from yaw, pitch and roll (any one: the check needs turns off the axes and tilted ones).
+frontend::level_editor::Orientation turn_from(float yaw, float pitch, float roll)
+{
+    frontend::level_editor::Orientation turn;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const V3 rolled = {.x = (turn.axes.at(i).x * std::cos(roll)) - (turn.axes.at(i).y * std::sin(roll)),
+                           .y = (turn.axes.at(i).x * std::sin(roll)) + (turn.axes.at(i).y * std::cos(roll)),
+                           .z = turn.axes.at(i).z};
+        const V3 pitched = {.x = rolled.x, .y = (rolled.y * std::cos(pitch)) - (rolled.z * std::sin(pitch)),
+                            .z = (rolled.y * std::sin(pitch)) + (rolled.z * std::cos(pitch))};
+        turn.axes.at(i) = frontend::level_editor::turn_about_up(pitched, yaw);
+    }
+    return turn;
+}
+
+float determinant(const frontend::level_editor::Orientation& turn)
+{
+    const V3 a = turn.axes.at(0);
+    const V3 b = turn.axes.at(1);
+    const V3 c = turn.axes.at(2);
+    return (a.x * ((b.y * c.z) - (b.z * c.y))) - (b.x * ((a.y * c.z) - (a.z * c.y))) + (c.x * ((a.y * b.z) - (a.z * b.y)));
+}
+
+// (round EDMAKE2) The true mirror: strips and lists rewound to fit their buffers, and a piece's turn, scale and place
+// mirrored - the reflection of the piece exactly, whatever its turn and stretch.
+void check_true_mirror()
+{
+    const std::vector<std::vector<uint16_t>> strips = {{0, 1, 2, 3, 4},          {0, 1, 2, 3, 4, 5},
+                                                       {0, 0, 1, 2, 3, 4, 5, 6}, {0, 1, 2, 3, 4, 5, 6, 6},
+                                                       {0, 1, 2, 2, 5, 5, 6, 7, 8}, {3, 1, 2, 2, 7, 7, 6, 5}};
+    for (const std::vector<uint16_t>& strip : strips) {
+        const std::vector<uint16_t> rewound = mr::rewound_strip(strip);
+        const bool fits = strip.size() % 2 == 1 ? rewound.size() == strip.size()
+                          : (strip.front() == strip.at(1) || strip.back() == strip.at(strip.size() - 2))
+                              ? rewound.size() == strip.size() - 1
+                              : rewound.size() == strip.size() + 1;
+        expect(all_rewound(strip_triangles(strip), strip_triangles(rewound)) && fits,
+               "a strip rewound: every triangle the other way, as short as it can be (" + std::to_string(strip.size()) +
+                   " indices -> " + std::to_string(rewound.size()) + ")");
+        const std::vector<uint16_t> back = mr::rewound_strip(rewound);
+        bool same = true;
+        const auto before = strip_triangles(strip);
+        const auto again = strip_triangles(back);
+        same = before.size() == again.size();
+        for (const auto& triangle : before) {
+            // (the same corners wound the same way, whichever corner comes first)
+            same = same && std::ranges::any_of(again, [&triangle](const std::array<uint16_t, 3>& other) {
+                       for (std::size_t r = 0; r < 3; ++r) {
+                           if (triangle.at(0) == other.at(r) && triangle.at(1) == other.at((r + 1) % 3) &&
+                               triangle.at(2) == other.at((r + 2) % 3)) {
+                               return true;
+                           }
+                       }
+                       return false;
+                   });
+        }
+        expect(same, "rewound twice: drawn as before (" + std::to_string(strip.size()) + " indices)");
+    }
+    std::vector<uint16_t> list = {0, 1, 2, 3, 4, 5, 9};
+    mr::rewind_list(list);
+    expect(list == std::vector<uint16_t>{0, 2, 1, 3, 5, 4, 9}, "a triangle list rewound (a trailing index left)");
+
+    const V3 middle{.x = 40.0F, .y = 3.0F, .z = -20.0F};
+    const std::array<V3, 4> points = {{{.x = 10.0F, .y = 0.0F, .z = 0.0F},
+                                       {.x = 0.0F, .y = 5.0F, .z = -7.0F},
+                                       {.x = -3.0F, .y = 2.0F, .z = 9.0F},
+                                       {.x = 1.0F, .y = 1.0F, .z = 1.0F}}};
+    bool exact = true;
+    bool turns = true;
+    for (const int axis : {0, 2}) {
+        for (const float yaw : {0.0F, 1.5707963F, 0.4F, -2.7F}) {
+            for (const float pitch : {0.0F, 0.3F}) {
+                const frontend::level_editor::Orientation turn = turn_from(yaw, pitch, pitch * 0.5F);
+                const V3 scale{.x = 2.0F, .y = 0.5F, .z = 1.5F};
+                const V3 offset{.x = 70.0F, .y = 10.0F, .z = 5.0F};
+                const frontend::level_editor::Orientation mirrored_turn = mr::mirror_turn(turn, axis);
+                const V3 mirrored_scale = mr::mirrored(scale, 0);
+                const V3 mirrored_offset = mr::mirror_place(offset, middle, axis);
+                turns = turns && near(determinant(mirrored_turn), 1.0F) && mr::turns_inside_out(mirrored_scale);
+                for (const V3& p : points) {
+                    const V3 placed = turned_by(turn, {.x = p.x * scale.x, .y = p.y * scale.y, .z = p.z * scale.z}) + offset;
+                    const V3 reflected = mr::mirror_place(placed, middle, axis);
+                    const V3 by_parts = turned_by(mirrored_turn, {.x = p.x * mirrored_scale.x, .y = p.y * mirrored_scale.y,
+                                                                  .z = p.z * mirrored_scale.z}) +
+                                        mirrored_offset;
+                    exact = exact && near(reflected, by_parts, 1e-2F);
+                }
+            }
+        }
+    }
+    expect(turns, "a mirrored turn is still a turn (determinant 1); the scale turns the piece inside out");
+    expect(exact, "turn, scale and place mirrored put every point at its reflection (X and Z; turned, tilted, stretched)");
+}
+
 void check_snapping()
 {
     expect(near(mr::nearest_on_segment({}, {.x = 10.0F, .y = 0.0F, .z = 0.0F}, {.x = 4.0F, .y = 3.0F, .z = 0.0F}),
@@ -318,12 +454,154 @@ void check_play_options()
 } // namespace
 
 // Every check above; the number that failed.
+// (round EDMAKE2) The level properties go into the structure of the load that brings the copy up - the same level
+// loaded again included (the pick-time rule skipped it: the level select was taken never to load it again).
+void check_load_props()
+{
+    constexpr uint32_t kLoad = 0x1F4C02A1U;
+    constexpr uint32_t kOther = 0x77B1C3D2U;
+    expect(mr::props_for_load(kLoad, kLoad, false), "the copy picked: its load gets the properties");
+    // (the bug: picked while that level was up, then loaded again - before, nothing was written)
+    const uint32_t loaded_now = kLoad;
+    expect(mr::props_for_load(kLoad, loaded_now, false), "the same level loaded again: the properties go in too");
+    expect(mr::props_for_load(kLoad, kLoad, false) && mr::props_for_load(kLoad, kLoad, false),
+           "the copy playing, its level loaded again without a pick (the request kept): the properties again");
+    expect(!mr::props_for_load(kLoad, kOther, false), "another level's load: nothing");
+    expect(!mr::props_for_load(0U, kLoad, false), "the level as shipped: nothing");
+    expect(!mr::props_for_load(kLoad, kLoad, true), "a network session or a career-type mode: nothing");
+}
+
+void check_card_steps()
+{
+    // (the level card picture's frames: jump, settle, shoot, hold, restore, wait for the file)
+    mr::CardShot shot{.stage = mr::CardStage::kJump, .frames = 0};
+    int frames = 0;
+    int jumps = 0;
+    int shots = 0;
+    int restores = 0;
+    int clean = 0;
+    int shot_frame = -1;
+    int restore_frame = -1;
+    while (shot.stage != mr::CardStage::kWaiting && frames < 100) {
+        const mr::CardStep step = mr::card_step(shot);
+        jumps += static_cast<int>(step.jump);
+        shots += static_cast<int>(step.shoot);
+        restores += static_cast<int>(step.restore);
+        clean += static_cast<int>(step.clean);
+        shot_frame = step.shoot ? frames : shot_frame;
+        restore_frame = step.restore ? frames : restore_frame;
+        expect(step.clean, "every frame before the camera is put back is drawn clean");
+        shot = step.next;
+        ++frames;
+    }
+    expect(jumps == 1 && shots == 1 && restores == 1, "one jump, one shot, one restore");
+    expect(shot_frame == mr::kCardSettleFrames, "the shot after the settle frames");
+    expect(restore_frame == shot_frame + mr::kCardHoldFrames, "the camera back after the hold frames");
+    // (the frame drawn after the shot's tick is the next stage's: still clean - the frame read back)
+    expect(mr::card_step({.stage = mr::CardStage::kHold, .frames = 0}).clean, "the shot's own frame drawn clean");
+    expect(!mr::card_step({.stage = mr::CardStage::kWaiting, .frames = 0}).clean, "the UI back while the file is waited for");
+    expect(mr::card_step({.stage = mr::CardStage::kWaiting, .frames = 0}).poll, "the file looked for");
+    const mr::CardStep last = mr::card_step({.stage = mr::CardStage::kWaiting, .frames = mr::kCardWaitFrames - 1});
+    expect(last.give_up && last.next.stage == mr::CardStage::kIdle, "given up after the wait");
+    expect(!mr::card_step({}).clean && !mr::card_step({}).jump, "idle: nothing");
+    (void)clean;
+}
+
+// (round EDMAKE3) Play's two players, skater, and an edited copy in a LAN session.
+void check_two_players()
+{
+    expect(mr::editor_players_refusal(2) != nullptr, "the editor doesn't open with two players up");
+    expect(mr::editor_players_refusal(1) == nullptr, "one player: it may");
+    using Step = mr::TwoPlayerStep;
+    expect(mr::two_player_step({.level_up = true, .frames = 5}) == Step::kWait,
+           "asked, the one-player level still up: wait for the two-player one");
+    expect(mr::two_player_step({.menu_up = true, .frames = 5}) == Step::kWait,
+           "not seen yet: a menu on the way is no end of the two players");
+    expect(mr::two_player_step({.frames = mr::kTwoPlayerMostFrames + 1}) == Step::kGiveUp, "never came up: given up");
+    expect(mr::two_player_step({.level_up = true, .split = true, .loaded = true}) == Step::kWait, "two players up: played");
+    // (round EDMAKE4: the mode turns two-player before its level loads - in the game, Two Players was reported up on
+    // the editor's own level, and a Stop then would have sent the quit before the two-player level came)
+    expect(!mr::two_players_seen({.level_up = true, .split = true}), "two players in the mode, its level not loaded yet: not up");
+    expect(mr::two_players_seen({.level_up = true, .split = true, .loaded = true}), "loaded since: up");
+    expect(mr::two_player_step({.level_up = true, .split = true, .back_asked = true}) == Step::kWait,
+           "a Stop before the two-player level has loaded: no quit yet");
+    expect(mr::two_player_step({.level_up = true, .seen_split = true, .back_asked = true}) == Step::kSendQuit,
+           "Stop Playing: the game's quit asked");
+    expect(mr::two_player_step({.level_up = true, .seen_split = true, .back_asked = true, .quit_sent = true}) ==
+               Step::kWait,
+           "the quit asked once");
+    expect(mr::two_player_step({.menu_up = true, .seen_split = true, .quit_sent = true}) == Step::kOpenEditor,
+           "back at the main menu: the editor opens the level again");
+    expect(mr::two_player_step({.menu_up = true, .seen_split = true}) == Step::kOpenEditor,
+           "the two players' own QUIT: the editor opens again too");
+
+    // (round EDMAKE4: "fe editor newlevel My Lot 900" made a level "My" - the name's last word taken with the timeout)
+    expect(mr::words_from({"editor", "newlevel", "My", "Lot"}, 2) == "My Lot", "a name of two words: both");
+    expect(mr::words_from({"editor", "newlevel"}, 2).empty(), "no name: none");
+
+    expect(mr::skater_offered({}), "a pro skater is offered");
+    expect(!mr::skater_offered({.not_in_frontend = true}), "a not_in_frontend skater isn't");
+    expect(!mr::skater_offered({.secret = true}), "a secret one not unlocked isn't");
+    expect(mr::skater_offered({.secret = true, .unlocked = true}), "a secret one unlocked is");
+    expect(mr::skater_choice_refusal(true, true, 1) == nullptr, "in a level, the skater in a session: chosen");
+    expect(mr::skater_choice_refusal(false, true, 1) != nullptr, "no level: refused");
+    expect(mr::skater_choice_refusal(true, false, 1) != nullptr, "the skater between games: refused");
+    expect(mr::skater_choice_refusal(true, true, 2) != nullptr, "two players: refused");
+}
+
+void check_lan_copy()
+{
+    // (the level record as level_props::write_record writes it: values %-escaped - fields::escape)
+    const std::string layout = "thug2-decomp layout 2\nscene E83F236F  # NJ\nlevel name=My%20Park start=1A2B3C4D "
+                               "author=me desc=a%20good%20one\nsector 1234ABCD 1 2 3 0\n";
+    const uint32_t hash = mr::play_hash(layout);
+    std::string crlf;
+    for (const char c : layout) {
+        crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    }
+    expect(mr::play_hash(crlf) == hash, "CR LF and LF: the same copy");
+    std::string renamed = layout;
+    renamed.replace(renamed.find("My%20Park"), 9, "My%20Park%202");
+    expect(mr::play_hash(renamed) == hash, "a copy renamed (an import's free name): the same copy");
+    std::string described = layout;
+    described.replace(described.find("author=me"), 9, "author=you");
+    expect(mr::play_hash(described) == hash, "its card's author changed: the same copy");
+    std::string moved = layout;
+    moved.replace(moved.find("1 2 3"), 5, "1 2 4");
+    expect(mr::play_hash(moved) != hash, "a piece moved: another copy");
+    std::string started = layout;
+    started.replace(started.find("1A2B3C4D"), 8, "1A2B3C4E");
+    expect(mr::play_hash(started) != hash, "the level's start changed (a level record field that plays): another copy");
+
+    expect(mr::copy_refusal({.mode_refused = nullptr}) == nullptr, "offline free skate: allowed");
+    expect(mr::copy_refusal({.mode_refused = "story mode"}) != nullptr, "offline story mode: refused");
+    expect(mr::copy_refusal({.network = true, .lan = false, .agreed = true, .net_mode = true}) != nullptr,
+           "online: never");
+    expect(mr::copy_refusal({.network = true, .lan = true, .agreed = false, .net_mode = true}) != nullptr,
+           "a LAN session, not the session's copy: refused");
+    expect(mr::copy_refusal({.network = true, .lan = true, .agreed = true, .mode_refused = "a network game mode",
+                             .net_mode = true}) == nullptr,
+           "a LAN session's own copy: allowed in its network modes");
+
+    const std::vector<uint32_t> mine = {0x11U, hash, 0x22U};
+    const mr::CopyAnswer have = mr::match_copy(hash, mine);
+    expect(have.match == mr::CopyMatch::kHave && have.index == 1, "a copy with the host's hash: loaded (whatever its key)");
+    expect(mr::match_copy(hash, std::vector<uint32_t>{0x11U}).match == mr::CopyMatch::kDifferent,
+           "copies of the level, none the host's: different");
+    expect(mr::match_copy(hash, std::vector<uint32_t>{}).match == mr::CopyMatch::kMissing, "no copy of the level: missing");
+}
+
 int make_checks()
 {
     check_copies();
+    check_two_players();
+    check_lan_copy();
+    check_load_props();
+    check_card_steps();
     check_share();
     check_arrays();
     check_mirror();
+    check_true_mirror();
     check_snapping();
     check_play_options();
     std::printf("make rules: %d checks, %d failed\n", g_checked, g_failed);

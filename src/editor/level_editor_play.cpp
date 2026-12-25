@@ -5,7 +5,10 @@
 #include "engine/pad_input/input_source.h"
 
 #include <cstdint>
+#include <algorithm>
 #include <string>
+#include <vector>
+#include <gsl/pointers>
 #include <SDL3/SDL.h>
 
 #include "editor/level_editor.h"
@@ -15,6 +18,13 @@
 #include "game/front_end/front_end.h"
 #include "editor/level_editor_import.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_shell.h"
+#include "editor/level_editor_make_rules.h"
+#include "editor/level_editor_objects.h"
+#include "game/skate/appearance_cfuncs.h"
+#include "game/skate/career.h"
+#include "game/skate/career_profile.h"
+#include "game/skate/skate_module.h"
 #include "editor/level_editor_ui.h"
 #include "game/front_end/menu_pad_event.h"
 #include "engine/gfx/screen.h"
@@ -212,6 +222,11 @@ void tick_frame(modules::FrontEnd* front_end)
     if (!pressed || level_editor::live_now()) {
         return;
     }
+    // (round EDMAKE3: Play > Two Players' end - the shell leaves them as the game's QUIT does, then opens the editor)
+    if (shell::two_players_up()) {
+        shell::stop_two_players();
+        return;
+    }
     const bool offered = enter_script_loaded() && cfunc_available(nullptr, script::Context()) && !layout::get_refused();
     if (on_key(pressed, in_level, paused, offered) != Step::kPauseThenEnter || front_end == nullptr) {
         if (!in_level) {
@@ -221,6 +236,75 @@ void tick_frame(modules::FrontEnd* front_end)
         return;
     }
     go_back(front_end, "the play key");
+}
+
+// --- the skater (round EDMAKE3) -------------------------------------------------------------------------------------
+
+std::vector<SkaterChoice> skater_choices()
+{
+    static const uint32_t kName = checksums::hash_from_text("name");
+    static const uint32_t kDisplayName = checksums::hash_from_text("display_name");
+    static const uint32_t kNotInFrontEnd = checksums::hash_from_text("not_in_frontend");
+    static const uint32_t kIsSecret = checksums::hash_from_text("is_secret");
+    static const uint32_t kUnlockFlag = checksums::hash_from_text("unlock_flag");
+    std::vector<SkaterChoice> choices;
+    script::Array* list = script::fetch_list("master_skater_list");
+    if (list == nullptr || list->kind_tag() != script::QbValueKind::kStruct) {
+        return choices;
+    }
+    modules::Skate* skate = modules::Skate::sole();
+    objects::RiderStoryProgress* career = skate != nullptr ? skate->career().get() : nullptr;
+    const uint32_t current = career_profile::current_skater();
+    for (uint32_t i = 0; i < list->extent(); ++i) {
+        script::Struct* entry = list->struct_at(i);
+        uint32_t name = 0;
+        if (entry == nullptr || !entry->read_hash_value(kName, &name, 0)) {
+            continue;
+        }
+        make_rules::SkaterEntry rules;
+        rules.not_in_frontend = entry->has_bare_flag(kNotInFrontEnd);
+        rules.secret = entry->has_bare_flag(kIsSecret);
+        uint32_t flag_name = 0;
+        if (rules.secret && career != nullptr && entry->read_hash_value(kUnlockFlag, &flag_name, 0)) {
+            rules.unlocked = career->get_global_flag(script::fetch_int_value(flag_name));
+        }
+        if (!make_rules::skater_offered(rules)) {
+            continue;
+        }
+        const char* title = nullptr;
+        entry->fetch_text(kDisplayName, &title, 0);
+        choices.push_back({.name = name, .title = title != nullptr ? title : object_edit::caption(name), .current = name == current});
+    }
+    return choices;
+}
+
+const char* skater_refusal()
+{
+    const bool in_level = render::current_level() != 0 && objects::find_object(kSkater) != nullptr;
+    return make_rules::skater_choice_refusal(in_level, commands::skater_takes_profile(0), layout::current_mode().players);
+}
+
+bool choose_skater(uint32_t name, std::string* why)
+{
+    if (const char* refused = skater_refusal()) {
+        *why = refused;
+        return false;
+    }
+    const std::vector<SkaterChoice> choices = skater_choices();
+    const auto found = std::ranges::find(choices, name, &SkaterChoice::name);
+    if (found == choices.end()) {
+        *why = "No such skater";
+        return false;
+    }
+    // (the pause menu's skater select in a level: load_pro_skater - SelectCurrentSkater, RefreshSkaterModel, the trick
+    // bindings, the tag - skater_helpers.qb; the editor's camera, selection and edits are its own and stay as they are)
+    get_log("level editor: skater %s chosen", found->title.c_str());
+    gsl::owner<script::Struct*> params = script::new_struct();
+    params->put_name_key(checksums::Name{checksums::hash_from_text("name")}, name);
+    script::launch_script("load_pro_skater", params, nullptr, false);
+    params->get_clear();
+    script::delete_struct(params);
+    return true;
 }
 
 } // namespace frontend::level_editor::perform

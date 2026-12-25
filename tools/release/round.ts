@@ -4,7 +4,7 @@
 // (README.md here).
 //
 //   node tools/release/round.ts setup <round> [core|compat|thps3|...]     worktree + clones + npm links
-//   node tools/release/round.ts release <plan.json> [--from <phase>]      phases: repos root install reconvert checks
+//   node tools/release/round.ts release <plan.json> [--from <phase>] [--min-free <GB>]   phases: repos root install reconvert checks
 //   node tools/release/round.ts cleanup <round> [--force]                 links, worktree, clones, branch
 //
 // release keeps its progress in out/release/<label>/state.json: run it again (or with --from) after a failure and the
@@ -110,6 +110,26 @@ const npm = (cwd: string, args: string, o: RunOpts = {}) => run("npm", [args], {
 const node = (args: string[], o: RunOpts = {}) => run(process.execPath, args, o);
 const ps = (args: string[], o: RunOpts = {}) =>
     run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", ...args], o);
+
+// Free commit (Windows' commit limit less what is committed), in GB; elsewhere the free memory.
+function freeGB(): number {
+    if (process.platform !== "win32") return os.freemem() / 2 ** 30;
+    const r = ps(["-Command", "(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory"], { allowFail: true });
+    const kb = Number.parseInt(r.out.trim(), 10);
+    return Number.isFinite(kb) ? kb / 2 ** 20 : Number.POSITIVE_INFINITY;
+}
+
+let minFree = 0; // --min-free <GB>: every heavy step waits for that much (other sessions' games share the machine)
+
+function waitForMemory(step: string): void {
+    if (minFree <= 0) return;
+    let said = false;
+    for (let free = freeGB(); free < minFree; free = freeGB()) {
+        if (!said) print(`${step}: waiting for ${minFree} GB free (${free.toFixed(1)} GB now)`);
+        said = true;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);
+    }
+}
 
 function commit(cwd: string, message: string, coauthor: string, extra: string[] = []): boolean {
     const f = path.join(os.tmpdir(), `thug2-release-msg-${process.pid}.txt`);
@@ -291,7 +311,8 @@ function release(planFile: string, from: Phase | undefined): number {
     const state: State = fs.existsSync(stateFile)
         ? (JSON.parse(fs.readFileSync(stateFile, "utf8")) as State)
         : { repos: {}, done: [] };
-    if (from !== undefined) state.done = state.done.filter((p) => PHASES.indexOf(p) < PHASES.indexOf(from));
+    // --from: the phases before it count as done (run before, or not wanted), it and the ones after it run.
+    if (from !== undefined) state.done = PHASES.slice(0, PHASES.indexOf(from));
     const save = () => fs.writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\n`);
     const game = cfg.mainGame;
     const gameRoot = fs.existsSync(path.join(game, "Game")) ? path.join(game, "Game") : game;
@@ -299,10 +320,12 @@ function release(planFile: string, from: Phase | undefined): number {
     const checks = (cwd: string, name: string) => {
         const log = path.join(dir, `${name}-checks.log`);
         fs.writeFileSync(log, "");
+        waitForMemory(`${name} npm ci`);
         if (npm(cwd, "ci --no-audit --no-fund", { log, allowFail: true, env }).status !== 0)
             npm(cwd, "ci --no-audit --no-fund", { log, env });
         npm(cwd, "run -s typecheck", { log, env });
         npm(cwd, "run -s lint", { log, env });
+        waitForMemory(`${name} npm test`);
         const t = npm(cwd, "test", { log, env, allowFail: true });
         if (t.status !== 0) {
             const failed = failingTests(t.out, cfg.ignoreTests);
@@ -391,6 +414,7 @@ function release(planFile: string, from: Phase | undefined): number {
                 `DIRTY-CHECKOUT - another session's changes in the shared checkout:\n${git(ROOT, ["status", "--short"])}`,
             );
         git(ROOT, ["pull", "-q", "--ff-only", "origin", "main"]);
+        const pipeBefore = git(ROOT, ["rev-parse", "HEAD:tools/pipeline"]);
         const pipeSha = state.repos[PIPELINE]?.sha;
         const pipe = path.join(ROOT, "tools", "pipeline");
         if (plan.rootBranch !== undefined) {
@@ -418,6 +442,16 @@ function release(planFile: string, from: Phase | undefined): number {
         fs.writeFileSync(pkg, repin(fs.readFileSync(pkg, "utf8"), shas()));
         npm(ROOT, "install --package-lock-only --no-audit --no-fund");
         git(ROOT, ["add", "tools/pipeline", "package.json", "package-lock.json"]);
+        // A merged branch's stale submodule checkout must not take the pipeline back.
+        const pipeAfter = git(ROOT, ["rev-parse", ":tools/pipeline"]);
+        git(pipe, ["fetch", "-q", `${cfg.github}/${PIPELINE}.git`, "main"]);
+        if (
+            run("git", ["merge-base", "--is-ancestor", pipeBefore, pipeAfter], { cwd: pipe, allowFail: true })
+                .status !== 0
+        )
+            throw new Error(
+                `PIPELINE-POINTER-BACKWARDS: tools/pipeline ${pipeBefore.slice(0, 8)} -> ${pipeAfter.slice(0, 8)} (a stale submodule in the merged branch?)`,
+            );
         if (!commit(ROOT, plan.summary, coauthor)) print("nothing new to commit at the root");
         guardNpmCi(ROOT);
         checks(ROOT, "main");
@@ -447,6 +481,7 @@ function release(planFile: string, from: Phase | undefined): number {
             `@echo off\r\nset _MSPDBSRV_ENDPOINT_=thug2release\r\ncall "${cfg.vsDevCmd}" -arch=amd64 -host_arch=amd64 -no_logo\r\n` +
                 `cmake --build "${build}" -j 3\r\nexit /b %ERRORLEVEL%\r\n`,
         );
+        waitForMemory("build");
         const b = run("cmd", ["/c", cmd], { log: path.join(dir, "build.log"), allowFail: true });
         if (b.status !== 0)
             throw new Error(
@@ -505,6 +540,7 @@ function release(planFile: string, from: Phase | undefined): number {
         try {
             let failed = 0;
             for (const g of games) {
+                waitForMemory(`convert ${g}`);
                 fs.writeFileSync(path.join(dir, `convert-${g}.log`), "");
                 const r = node(["tools/pipeline/run.ts", convertCommand(g), "convert", "--thug2", game, "--ns", ns], {
                     log: path.join(dir, `convert-${g}.log`),
@@ -514,6 +550,7 @@ function release(planFile: string, from: Phase | undefined): number {
                 print(`${g}: ${r.status === 0 ? "converted" : "CONVERT-FAILED"}`);
                 if (r.status !== 0) failed++;
             }
+            waitForMemory("make_menu_level");
             fs.writeFileSync(path.join(dir, "menu.log"), "");
             const m = node(["tools/pipeline/menu_level/make_menu_level.ts", "--game", game, "--ns", ns], {
                 log: path.join(dir, "menu.log"),
@@ -551,6 +588,7 @@ function release(planFile: string, from: Phase | undefined): number {
                 .filter((l) => /^ERROR|ERROR -/i.test(l)).length;
             if (errors > 0) print(`${g}: ${errors} error line(s) in its convert`);
         }
+        waitForMemory("career_resolution");
         const res = node(["tools/pipeline/menu_level/career_resolution.ts", "--game", gameRoot, "--check"], {
             log: path.join(dir, "resolution.log"),
             allowFail: true,
@@ -558,12 +596,18 @@ function release(planFile: string, from: Phase | undefined): number {
         });
         print(res.status === 0 ? "resolution-ok" : "RESOLUTION-CHECK-FAILED");
         if (res.status !== 0) problems.push("career_resolution --check (resolution.log)");
-        const gates = node(["tools/reach_gates.ts", "--game", gameRoot, "--thug2", cfg.origGame], {
-            log: path.join(dir, "gates.log"),
-            allowFail: true,
-        });
-        print(gates.status === 0 ? "gates-ok" : "GATES-FAILED");
-        if (gates.status !== 0) problems.push("reach gates (gates.log)");
+        // The gates hold the new converters' rules against the install's converted data: without a reconvert that data
+        // is the old converters' and a lowered allow-list fails on it - they run with the reconvert that brings it.
+        if (plan.reconvert === "none") print("reach gates: skipped - no reconvert, they run with the next one");
+        else {
+            waitForMemory("reach gates");
+            const gates = node(["tools/reach_gates.ts", "--game", gameRoot, "--thug2", cfg.origGame], {
+                log: path.join(dir, "gates.log"),
+                allowFail: true,
+            });
+            print(gates.status === 0 ? "gates-ok" : "GATES-FAILED");
+            if (gates.status !== 0) problems.push("reach gates (gates.log)");
+        }
         if (problems.length > 0) throw new Error(`CHECKS-FAILED:\n${problems.join("\n")}`);
     });
 
@@ -587,6 +631,9 @@ function main(): number {
     if (cmd === "cleanup" && rest[0] !== undefined) return cleanup(rest[0], rest.includes("--force"));
     if (cmd === "release") {
         const from = flag("--from");
+        const free = flag("--min-free");
+        if (free !== undefined) minFree = Number(free);
+        if (!Number.isFinite(minFree) || minFree < 0) exitWith("--min-free: a number of GB");
         if (from !== undefined && !(PHASES as readonly string[]).includes(from))
             exitWith(`--from: one of ${PHASES.join(", ")}`);
         if (rest[0] === undefined) exitWith("usage: round.ts release <plan.json> [--from <phase>]");

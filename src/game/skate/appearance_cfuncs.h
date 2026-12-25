@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+
+#include "base/core/api.h"
 #include <array>
 
 namespace script {
@@ -42,6 +44,6 @@ bool cfunc_set_player_appearance_uv(script::Struct* params, script::Context cont
 // gives the live skater a profile only from its menus in a running level (choosing a skater, Create-a-Skater, a save
 // loaded, story mode's quit resetting the skater - before LeaveServer), never between LeaveServer and JoinServer.
 // A profile changed when this is false is the skater's next session's (game/skate/career_profile.h refresh_skater).
-[[nodiscard]] bool skater_takes_profile(int skater_index);
+[[nodiscard]] THUG2_API bool skater_takes_profile(int skater_index);
 
 } // namespace commands

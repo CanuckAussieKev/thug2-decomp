@@ -56,10 +56,15 @@ CollisionState& collision_state();
 //     - the normal made unit by the inverse square root of its squared length read from a 4096-entry table
 //       (THPS3.exe 0x00558BB0, the table made at 0x00558D00): unit only to about 6e-5 - flat ground's up comes out
 //       1.00009 or so, and the skater's up row with it (its other intersection tests and the atomics' use the same).
-// A ported career sets it while its game's engine is in use (game/rider/career_physics.h kRenderWareCollision).
+//   kThug1 - (round TWIN14) THUG2's test in THUG1's order of operations (THUG.exe 0x00415C70): each dot product summed
+//     x, y, z (the distance's y, x, z), p, the offset and q stored as floats - at 24 bits the hit's last bit;
+//     everything else THUG2's (THUG1's world, object and instance line tests all call it).
+// A ported career sets it while its game's engine is in use (game/rider/career_physics.h kRenderWareCollision,
+// kLineTriangleSumsInAxisOrder).
 enum class CollisionMaths : uint8_t {
     kThug2,
     kRenderWare,
+    kThug1,
 };
 void set_collision_maths(CollisionMaths rule);
 [[nodiscard]] CollisionMaths collision_maths();

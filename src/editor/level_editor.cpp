@@ -38,6 +38,7 @@
 #include "editor/level_editor_grind_preview.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
+#include "editor/level_editor_make_rules.h"
 #include "editor/level_editor_open.h"
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor_log_panel.h"
@@ -472,7 +473,9 @@ bool pass_pause_key(bool down)
 // level_editor_layout.h)
 bool cfunc_available(script::Struct* /*params*/, script::Context /*context*/)
 {
-    return is_switched_on() && render::current_level() != 0 && !layout::get_refused();
+    // (round EDMAKE3: not while two players play the level - level_editor_shell.h)
+    return is_switched_on() && render::current_level() != 0 && !layout::get_refused() &&
+           make_rules::editor_players_refusal(layout::current_mode().players) == nullptr;
 }
 
 // The actions that work on the selection, refused while nothing is selected (their menu items greyed, their keys
@@ -784,7 +787,6 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     carry::disarm();
     triggers::halt();
     sets::halt();      // (EDSETS: each set as the level starts it - level_editor_sets.h)
-    goal_edit::halt(); // (the goals put in play again, with their changes)
     entities::halt();  // (the previewed object put back)
     render::occlusion_off() = occlusion_switch().occlusion_in_play_;
     view_cam::halt();
@@ -800,6 +802,8 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
         input::show_cursor(editor_session().saved_cursor_);
     }
     editor_session().active_ = false;
+    // (the goals put in play again, with their changes - once the editor is off: put_in_play refuses while it's live)
+    goal_edit::halt();
     fly_camera().camera_ = nullptr;
     picked_set().hover_ = {};
     picked_set().objects_.clear();
@@ -845,6 +849,7 @@ void prepare_all()
     ux8::
         prepare_all(); // (pies, quick sets, walk / follow / teleport, controller mode: their actions - level_editor_ux8.h)
     sets::prepare_all(); // (EDSETS: the sets' layout records - level_editor_sets.h)
+    organize::prepare_layers(); // (EDSETS2: Parent to Active / Clear Parent - level_editor_organize.h)
     ux9::prepare_all(); // (UX9: its actions and the ground pieces' layout records - level_editor_ux9.h)
     content::prepare_all(); // (the Content Browser's keys, the prop packs' layout records - level_editor_content.h)
     rotate_tool::prepare_all(); // (Home, Revert, V, Alt+R and the rotation hints - level_editor_rotate.h)
@@ -1004,7 +1009,9 @@ void blit()
 {
     if (!editor_session().active_) {
         // (play from here: the game in the Scene panel while it plays - level_editor_ui_app.h)
-        const bool playing = render::device().device_made() && perform::playing(layout::level_loads());
+        // (round EDMAKE3: Play > Two Players plays there too - level_editor_shell.h)
+        const bool playing = render::device().device_made() &&
+                             (perform::playing(layout::level_loads()) || shell::two_players_up());
         // (the editor mode: its Start page, or a level opening - level_editor_shell.h)
         if (!playing && render::device().device_made() && shell::draw_frame()) {
             return;

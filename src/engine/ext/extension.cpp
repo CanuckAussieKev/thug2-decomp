@@ -317,6 +317,13 @@ void scene_loaded(const char* name, bool is_net)
     }
 }
 
+void level_load_asked(uint32_t load)
+{
+    for (Extension* extension : registered()) {
+        extension->level_load_asked(load);
+    }
+}
+
 bool plays_edited_copy()
 {
     for (Extension* extension : registered()) {
@@ -325,6 +332,25 @@ bool plays_edited_copy()
         }
     }
     return false;
+}
+
+bool session_copy(uint32_t load, SessionCopy* out)
+{
+    for (Extension* extension : registered()) {
+        if (extension->session_copy(load, out)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool copy_offered(uint32_t load, const SessionCopy* copy, std::string* why)
+{
+    bool played = true;
+    for (Extension* extension : registered()) {
+        played = extension->copy_offered(load, copy, why) && played;
+    }
+    return played;
 }
 
 bool added_gaps(const goals::GapTally* checklist, std::vector<std::string>* names,
@@ -451,10 +477,10 @@ std::string screen_status()
     return {};
 }
 
-bool request_event_shot(const std::string& note)
+bool request_event_shot(const std::string& note, const std::string& path)
 {
     for (Extension* extension : registered()) {
-        if (extension->request_event_shot(note)) {
+        if (extension->request_event_shot(note, path)) {
             return true;
         }
     }

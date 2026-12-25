@@ -174,6 +174,10 @@ public:
     // 0x00567710: one frame: the time of day, the suspend frame, the movies, Game_Update, the proximity nodes, the
     // unplugged controllers.
     void run_frame_logic();
+    // (Part of run_frame_logic: the camera movies - the skater's camera animations - ticked and their camera chosen, or
+    // the skater's camera given back once none plays. NOT ORIGINAL as a function of its own (round T3INTRO2): also run by
+    // THPS3's SpawnLevelScript after the intro script's first step - level_intro_script.cpp.)
+    void tick_movie_camera();
     // (Part of run_frame_logic: the controller unplugged dialog for `skater`'s pad - leaving a net game first.)
     void show_unplugged_dialog(objects::Rider* skater);
     // 0x00564D30 (an object walk's callback): its suspend component's visibility.

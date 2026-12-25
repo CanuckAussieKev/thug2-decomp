@@ -11,6 +11,7 @@
 #include "base/core/checksums.h"
 #include "base/core/down_cast.h"
 #include "base/core/no_destroy.h"
+#include "base/maths/mat4.h"
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
@@ -171,6 +172,11 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "walk_camera_swing_rounded",
     "rail_jump_triggers_once",
     "wait_anim_time_divides",
+    "vert_wall_turned_face_lost",
+    "line_triangle_sums_in_axis_order",
+    "square_up_dots_sum_y_x_z",
+    "vector_sums_x_y_z",
+    "friction_rate_first",
 }};
 
 struct Profile {
@@ -292,6 +298,8 @@ void use(script::Struct* profile, uint32_t career)
     script::set_wait_frames_rule(script::WaitFramesRule::kOriginal); // (round T1BAIL: the profile's below)
     script::set_wait_frame_sync(false);                              // (round T1DIFFS1: the profile's below)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
+    maths::set_square_up_sums(maths::SquareUpSums::kZyx);           // (round TWIN14: the profile's below)
+    maths::set_vector_sums(maths::VectorSums::kThug2);              // (round TWIN15: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     gfx::set_anim_wait_keeps_other_waits(false);                   // (round T4DIFFS1: it outlived the career)
     gfx::set_anim_wait_unclamped(nullptr);                         // (round T4DIFFS1: the profile's below)
@@ -370,9 +378,17 @@ void use(script::Struct* profile, uint32_t career)
     // (round PHYS21: a skippable camera animation skipped through the skater's pad, as its game did)
     objects::set_cam_anim_skip_gate(differs(EngineDifference::kCamAnimSkipBySkaterInput) ? &skater_input_on : nullptr);
     // (round PHYS7: its collision's line-triangle maths as its game's)
-    render::set_collision_maths(differs(EngineDifference::kRenderWareCollision)
-                                     ? render::CollisionMaths::kRenderWare
-                                     : render::CollisionMaths::kThug2);
+    // (round TWIN14: or THUG2's test in its game's order of operations)
+    render::set_collision_maths(differs(EngineDifference::kRenderWareCollision) ? render::CollisionMaths::kRenderWare
+                                : differs(EngineDifference::kLineTriangleSumsInAxisOrder)
+                                    ? render::CollisionMaths::kThug1
+                                    : render::CollisionMaths::kThug2);
+    // (round TWIN14: its matrix square-up's dot products in its game's order)
+    maths::set_square_up_sums(differs(EngineDifference::kSquareUpDotsSumYXZ) ? maths::SquareUpSums::kYxz
+                                                                             : maths::SquareUpSums::kZyx);
+    // (round TWIN15: its vector library's sums in its game's order)
+    maths::set_vector_sums(differs(EngineDifference::kVectorSumsXyz) ? maths::VectorSums::kXyz
+                                                                     : maths::VectorSums::kThug2);
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

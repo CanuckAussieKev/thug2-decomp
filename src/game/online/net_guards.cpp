@@ -6,10 +6,13 @@
 #include <cstdint>
 #include <utility>
 #include <span>
+#include <string>
 #include <unordered_set>
 
 #include "base/core/enum_ops.h"
+#include "engine/ext/extension.h"
 #include "engine/gfx/frame_source.h"
+#include "formats/byte_stream.h"
 #include "engine/net/net_conn.h"
 #include "engine/net/net_dispatcher.h"
 #include "engine/objects/entity_hub.h"
@@ -24,6 +27,7 @@
 #include "game/skate/skate_module.h"
 #include "game/skate/skate_net.h"
 #include "platform/run_log.h"
+#include "wire/gamenet_messages.h"
 #include "wire/inbound_rules.h"
 #include "wire/message_ids.h"
 
@@ -222,6 +226,50 @@ void log_once(const net::InboundMsgCtx* context, const inbound::Verdict& verdict
 constexpr int kDispatch = -1;
 constexpr int kDropped = 1; // (as a handler that took the message: the dispatch goes on with the next message)
 
+// (round EDMAKE3) A level switch from the host: the level editor's copy it names (our host in a LAN session - its
+// trailer, wire/gamenet_messages.h online::edited) or none (the level as shipped). Played only when this machine has
+// that copy (its play hash the host's): told to the editor before any handler starts the load. Refused - a copy it
+// hasn't, or another version of it -, the session is left before the level changes (a clear refusal, never a desync).
+// (round EDMAKE4) The session brief too: a player joining is told the level by it (SkateNet::on_run_start_msg), not by
+// a level switch - unchecked, a client joining a host already on an edited copy loaded the level as shipped.
+int check_level_copy(net::InboundMsgCtx* context)
+{
+    const std::span<const uint8_t> body(context->body(), context->body_size());
+    util::ByteReader reader(body);
+    const bool brief = context->type_code() == MessageId::kSessionBrief;
+    uint32_t level = 0;
+    if (brief) {
+        SessionBrief message;
+        if (!read_session_brief(reader, &message)) {
+            return kDispatch;
+        }
+        level = message.level;
+    } else {
+        LevelSwitch change;
+        if (!read_level_switch(reader, &change)) {
+            return kDispatch;
+        }
+        level = change.level;
+    }
+    edited::LevelCopy wire;
+    ext::SessionCopy copy;
+    const bool named = brief ? edited::read_brief_copy(body, &wire) : edited::read_level_copy(body, &wire);
+    if (named) {
+        copy = {.key = wire.key, .hash = wire.hash, .name = wire.name.data()};
+    }
+    std::string why;
+    if (ext::copy_offered(level, named ? &copy : nullptr, &why)) {
+        return kDispatch;
+    }
+    get_log("network guard: the host's level is an edited level this game can't play (%s) - the session left",
+            why.c_str());
+    ext::show_notice(why);
+    if (from_own_server(context)) {
+        return kDropped; // (our own server: never left - as the own-leave rule above)
+    }
+    return current_lookups().leave_server_(context);
+}
+
 } // namespace
 
 const Lookups& game_lookups() { return kGameLookups; }
@@ -267,6 +315,10 @@ int check_received_message(net::InboundMsgCtx* context)
     }
     switch (verdict.action) {
     case inbound::Action::kPass:
+        if ((context->type_code() == MessageId::kLevelSwitch || context->type_code() == MessageId::kSessionBrief) &&
+            !to_server) {
+            return check_level_copy(context);
+        }
         return kDispatch;
     case inbound::Action::kDrop:
         return kDropped;

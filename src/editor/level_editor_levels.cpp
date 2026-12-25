@@ -12,17 +12,23 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
+#include "base/core/no_destroy.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_camera.h"
 #include "editor/level_editor_content.h"
+#include "editor/level_editor_hud.h"
 #include "editor/level_editor_import.h"
 #include "editor/level_editor_internal.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_level_props.h"
+#include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_make_rules.h"
 #include "editor/level_editor_prefabs.h"
 #include "editor/level_editor_props.h"
+#include "editor/level_editor_shell.h"
 #include "editor/level_editor_ui.h"
 #include "engine/file/disk.h"
+#include "engine/ext/extension.h"
 #include "engine/file/disk_files.h"
 #include "engine/script/names.h"
 #include "platform/run_log.h"
@@ -208,7 +214,100 @@ std::vector<std::string> packs_in(const std::vector<std::string>& lines)
     return packs;
 }
 
+// The level card picture's shot (take_card_picture).
+struct CardShooting {
+    mr::CardShot shot;
+    view_cam::Pose pose;  // (the bookmark's)
+    view_cam::Pose saved; // (the camera before)
+    uint32_t key = 0;     // (the copy)
+    int busy_frames = 0;  // (frames the screenshot was busy)
+    uint32_t generation = 0;
+};
+
+CardShooting& card_shooting()
+{
+    static core::NoDestroy<CardShooting> state;
+    return state.get();
+}
+
+// The shot is written here first, then moved over the card picture once the screenshot's worker has closed it (a
+// file it still writes can't be moved): the card never half written. Not a "<key>.*" file: never one of a copy's.
+std::string card_shot_path() { return layout::layouts_folder() + "\\card-shot.png"; }
+
 } // namespace
+
+bool take_card_picture(int bookmark, std::string* message)
+{
+    CardShooting& shooting = card_shooting();
+    if (shooting.shot.stage != mr::CardStage::kIdle) {
+        *message = "A picture is being taken";
+        return false;
+    }
+    if (!live_now() || !layout::editing_copy() || layout::copy_key() == 0U) {
+        *message = "Open an edited level in the editor";
+        return false;
+    }
+    if (!view_cam::bookmark_pose(bookmark - 1, &shooting.pose)) {
+        *message = "No camera bookmark " + std::to_string(bookmark) + " - Ctrl+" + std::to_string(bookmark) + " stores one";
+        return false;
+    }
+    shooting.key = layout::copy_key();
+    shooting.busy_frames = 0;
+    fs::disk().make_folder(layout::layouts_folder().c_str());
+    fs::disk().remove(card_shot_path().c_str());
+    shooting.shot = {.stage = mr::CardStage::kJump, .frames = 0};
+    get_log("level editor: level card picture from camera bookmark %d asked", bookmark);
+    return true;
+}
+
+void tick_card_picture(const view_cam::Rig& rig)
+{
+    CardShooting& shooting = card_shooting();
+    if (shooting.shot.stage == mr::CardStage::kIdle) {
+        return;
+    }
+    const mr::CardStep step = mr::card_step(shooting.shot);
+    if (step.jump) {
+        shooting.saved = view_cam::pose_now(rig);
+        view_cam::jump_to(rig, shooting.pose);
+    }
+    if (step.shoot && !ext::request_event_shot("level card", card_shot_path())) {
+        // (the screenshot busy with another picture: asked again next frame - for a while)
+        if (++shooting.busy_frames < mr::kCardWaitFrames) {
+            return;
+        }
+        view_cam::jump_to(rig, shooting.saved);
+        shooting.shot = {};
+        log_panel::error("Couldn't take the picture", "The screenshot stayed busy");
+        return;
+    }
+    if (step.restore) {
+        view_cam::jump_to(rig, shooting.saved);
+    }
+    if (step.poll) {
+        const std::string shot = card_shot_path();
+        if (fs::disk().kind(shot.c_str()) == fs::PathKind::kFile &&
+            fs::disk().replace(shot.c_str(), layout::card_picture_path(shooting.key).c_str(), true)) {
+            shooting.shot = {};
+            ++shooting.generation;
+            shell::levels_changed(); // (the Start page's card reads it)
+            get_log("level editor: level card picture written: %s", layout::card_picture_path(shooting.key).c_str());
+            hud::get_message("Level card picture taken", hud::kShortMessageSeconds);
+            return;
+        }
+    }
+    if (step.give_up) {
+        get_log("level editor: level card picture not written (%s never came)", card_shot_path().c_str());
+        log_panel::error("Couldn't take the picture", "The screenshot wasn't written - see the log");
+    }
+    shooting.shot = step.next;
+}
+
+bool card_picture_frame() { return mr::card_step(card_shooting().shot).clean; }
+
+bool card_picture_busy() { return card_shooting().shot.stage != mr::CardStage::kIdle; }
+
+uint32_t card_picture_generation() { return card_shooting().generation; }
 
 std::string shared_folder() { return game_folder_path("thug2-decomp-shared"); }
 
@@ -387,8 +486,15 @@ bool export_copy(uint32_t key, std::string* path, std::string* message)
     share.base_load = load_name != nullptr ? std::string(load_name) : mr::key_text(load);
     share.base_scene = copy.scene;
     share.name = copy.name;
-    const std::vector<std::string> layout_lines = lines_of(text);
-    share.parts.push_back({.kind = "layout", .name = "", .lines = layout_lines});
+    // (EDSETS2: the layers and parents as parts of their own - make_rules split_layout)
+    const mr::LayoutParts layout_parts = mr::split_layout(lines_of(text));
+    share.parts.push_back({.kind = "layout", .name = "", .lines = layout_parts.layout});
+    if (!layout_parts.layers.empty()) {
+        share.parts.push_back({.kind = "layers", .name = "", .lines = layout_parts.layers});
+    }
+    if (!layout_parts.parents.empty()) {
+        share.parts.push_back({.kind = "parents", .name = "", .lines = layout_parts.parents});
+    }
     for (const std::string& name : sidecars_of(key)) {
         std::string bytes;
         if (!fs::read_text(layout::layouts_folder() + "\\" + name, &bytes)) {
@@ -405,7 +511,7 @@ bool export_copy(uint32_t key, std::string* path, std::string* message)
     for (const PrefabFile& prefab : prefabs_of(copy.scene)) {
         share.parts.push_back({.kind = "prefab", .name = prefab.id, .lines = lines_of(prefab.text)});
     }
-    for (const std::string& id : packs_in(layout_lines)) {
+    for (const std::string& id : packs_in(layout_parts.layout)) {
         props::Manifest manifest;
         if (props::find_manifest(id, &manifest)) {
             share.parts.push_back({.kind = "pack", .name = id + " " + manifest.source_level + " " + manifest.source_piece, .lines = {}});
@@ -452,16 +558,22 @@ bool import_file(const std::string& path, uint32_t* made, uint32_t* load, std::s
         return false;
     }
     const mr::SharePart* layout_part = nullptr;
+    mr::LayoutParts layout_parts;
     for (const mr::SharePart& part : share.parts) {
         if (part.kind == "layout" && layout_part == nullptr) {
             layout_part = &part;
+            layout_parts.layout = part.lines;
+        } else if (part.kind == "layers") {
+            layout_parts.layers.insert(layout_parts.layers.end(), part.lines.begin(), part.lines.end());
+        } else if (part.kind == "parents") {
+            layout_parts.parents.insert(layout_parts.parents.end(), part.lines.begin(), part.lines.end());
         }
     }
     const std::string name = mr::free_name(mr::tidy_name(share.name.empty() ? std::string("Shared") : share.name),
                                            copy_names(share.base_scene, 0U));
     std::string layout_text;
     layout::FileLoad check;
-    if (layout_part == nullptr || !renamed_text(text_of(layout_part->lines), name, &layout_text, &why) ||
+    if (layout_part == nullptr || !renamed_text(text_of(mr::join_layout(layout_parts)), name, &layout_text, &why) ||
         !layout::get_take_in(layout_text, &check, &line) || check.scene != share.base_scene) {
         *message = "Not imported: " + (why.empty() ? std::string("its layout isn't this level's") : why);
         get_log("ERROR - level editor: import %s - %s", path.c_str(), message->c_str());
@@ -478,8 +590,8 @@ bool import_file(const std::string& path, uint32_t* made, uint32_t* load, std::s
     int unknown = 0;
     std::vector<std::string> missing_packs;
     for (const mr::SharePart& part : share.parts) {
-        if (part.kind == "layout") {
-            continue;
+        if (part.kind == "layout" || part.kind == "layers" || part.kind == "parents") {
+            continue; // (in the layout's text: put back above)
         }
         if (part.kind == "file" || part.kind == "file64") {
             // (a file's rest must stay a file of the copy: no folder, not one of the layout's own)
@@ -622,6 +734,13 @@ std::string automation(const std::vector<std::string>& words)
         if (!live_now() || !layout::editing_copy()) {
             return "error: no edited level open";
         }
+        // (round EDMAKE2: card shot <bookmark> - the card picture taken from a camera bookmark, over a few frames)
+        if (words.size() > 3 && words.at(2) == "shot") {
+            const int bookmark = static_cast<int>(std::strtol(words.at(3).c_str(), nullptr, 10));
+            return take_card_picture(bookmark, &message) ? "ok asked (written in a few frames: " +
+                                                               layout::card_picture_path(layout::copy_key()) + ")"
+                                                         : "error: " + message;
+        }
         level_props::Props props = level_props::at_hand();
         if (words.size() > 2) {
             const std::string field = words.at(2);
@@ -644,7 +763,7 @@ std::string automation(const std::vector<std::string>& words)
         return "ok author=" + props.author + " loading=" + props.loading + " music=" + props.music + " desc=" + props.description;
     }
     return "error: fe editor level copies | saveas <name> | rename <key> <name> | duplicate <key> | delete <key> | "
-           "export <key> | import <file> | card [<field> <text>]";
+           "export <key> | import <file> | card [<field> <text>] | card shot <bookmark>";
 }
 
 } // namespace frontend::level_editor::levels

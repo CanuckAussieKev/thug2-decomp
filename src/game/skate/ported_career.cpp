@@ -66,6 +66,7 @@
 #include "game/skate/career_import.h"
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/level_intro_script.h"
 #include "game/skate/gap_checklist.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/preload_cfuncs.h"
@@ -1821,14 +1822,13 @@ bool goal_clock_shows_time_limit()
     return entry != nullptr && entry->read_hash_value(kGoalClock, &rule, 0) && rule == kTimeLimit;
 }
 
-script::Struct* shown_entry()
+uint32_t shown_career()
 {
     const State& s = state();
-    if (s.career != 0U) {
-        return career_entry(s.career);
-    }
-    return s.shown != 0U ? career_entry(s.shown) : nullptr;
+    return s.career != 0U ? s.career : s.shown;
 }
+
+script::Struct* shown_entry() { return entry_of(shown_career()); }
 
 bool cfunc_show_menu(script::Struct* params, script::Context /*context*/)
 {
@@ -3095,12 +3095,31 @@ bool cfunc_set_score_goal(script::Struct* params, script::Context /*context*/)
 {
     static const uint32_t kScore = name_hash("score");
     static const uint32_t kGoalScript = name_hash("GoalScript");
+    static const uint32_t kGoal = name_hash("goal");
     ScoreGoal goal;
     params->fetch_int_value(kScore, &goal.score, 0);
     params->read_hash_value(kGoalScript, &goal.script, 0);
     goal.goal = named_goal(params);
     GoalLayer& layer = goal_layer();
-    if (state().career == 0U || goal.goal == 0U) {
+    if (state().career == 0U) {
+        // (round T3INTRO2) Outside a career - a THPS3 level's free skate, its StartRunScript (the THPS3 converter's
+        // freeSkateCareerStateRewrites): THPS3's slot of the goal number (`goal=`) written, as its SetScoreGoal does in
+        // every mode. Its score test (0x0049A420) returns at once outside the career mode, so it is never tested
+        // (tick_score_goals: no career) - THPS3's state, nothing shown.
+        int number = 0;
+        params->fetch_int_value(kGoal, &number, 0);
+        goal.goal = static_cast<uint32_t>(number);
+        auto slot = std::find_if(layer.score_goals.begin(), layer.score_goals.end(),
+                                 [&](const ScoreGoal& g) { return g.goal == goal.goal; });
+        if (slot != layer.score_goals.end()) {
+            *slot = goal;
+        } else if (static_cast<int>(layer.score_goals.size()) < kScoreGoalSlots) {
+            layer.score_goals.push_back(goal);
+        }
+        get_log("score goal: goal %d at %d set (free skate - THPS3 tests it only in its career)", number, goal.score);
+        return true;
+    }
+    if (goal.goal == 0U) {
         return false;
     }
     auto same = std::find_if(layer.score_goals.begin(), layer.score_goals.end(),
@@ -3263,19 +3282,6 @@ bool cfunc_has_save(script::Struct* params, script::Context /*context*/)
 // (DisablePause, goal_success): both are stubs there - AllowPause logs "ScriptAllowPause is STUBBED" and answers true,
 // SwitchToReplayIdleMode answers true - so the ported scripts' calls do what THUG1's did: nothing.
 bool cfunc_do_nothing_true(script::Struct* /*params*/, script::Context /*context*/)
-{
-    return true;
-}
-
-// NOT ORIGINAL (round T3TUT4) - THPS3's IntroScriptFinished (its CFunction 0x00422BA0 -> the skate module's 0x00437C10):
-// whether the level's intro script has ended. THPS3 keeps one intro script (the module's +0x494), spawned by
-// SpawnLevelScript target=once_on_startup / once_on_exit (0x00422620: the level's master_level_list entry's script, when
-// ShouldRunIntroScript 0x00422AD0 allowed it) and stepped by this command itself - "No intro script" true at once, and
-// true ("Finished intro script") the call after it ends. The game flow waits on it (gameflow.qb GameFlow_Startup's and
-// GameFlow_End's `while { if IntroScriptFinished {break} wait 1 gameframe }`). The engine keeps no such script - the
-// ported game flows' SpawnLevelScript is left out, so no intro script ever runs: the answer is THPS3's with none, true.
-// Left out (decided false), the wait never ended: THPS3's flow stopped in GameFlow_Startup and Start never paused.
-bool cfunc_intro_script_finished(script::Struct* /*params*/, script::Context /*context*/)
 {
     return true;
 }
@@ -4807,7 +4813,10 @@ void register_script_functions()
     static const auto kFunctions = std::to_array<script::NativeCommand>({
         {.name = "AllowPause", .function = &cfunc_do_nothing_true}, // (round T1BRING2: THUG1's stubs)
         {.name = "SwitchToReplayIdleMode", .function = &cfunc_do_nothing_true},
-        {.name = "IntroScriptFinished", .function = &cfunc_intro_script_finished}, // (round T3TUT4: THPS3's)
+        // (round T3INTRO: THPS3's level intro script - level_intro_script.h)
+        {.name = "ShouldRunIntroScript", .function = &level_intro::cfunc_should_run_intro_script},
+        {.name = "SpawnLevelScript", .function = &level_intro::cfunc_spawn_level_script},
+        {.name = "IntroScriptFinished", .function = &level_intro::cfunc_intro_script_finished},
         {.name = "RunningReplay", .function = &cfunc_running_replay}, // (round T3TUT4: THPS4's / THUG1's)
         {.name = "PortedCareer_Begin", .function = &cfunc_begin},
         {.name = "PortedCareer_End", .function = &cfunc_end},
@@ -4872,6 +4881,7 @@ void register_script_functions()
         {.name = "PortedCareer_AllSkatersUnlocked", .function = &career_cas_file::cfunc_all_skaters_unlocked},
         {.name = "PortedCareer_TryCheatString", .function = &career_cheats::cfunc_try_cheat_string}, // (round T3CHEATS)
         {.name = "PortedCareer_CareerStartLevel", .function = &career_cheats::cfunc_career_start_level},
+        {.name = "PortedCareer_CareerLevelIs", .function = &career_cheats::cfunc_career_level_is}, // (round T3INTRO2)
         {.name = "PortedCareer_SetGoalBit", .function = &career_cheats::cfunc_set_goal_bit},
         {.name = "PortedCareer_SetLevelFlagBit", .function = &career_cheats::cfunc_set_level_flag_bit},
         {.name = "PortedCareer_GetLevelFlagBit", .function = &career_cheats::cfunc_get_level_flag_bit},

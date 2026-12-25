@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_layer_rules.h"
+#include "editor/level_editor_modules.h"
 #include "editor/level_editor_nodes.h"
 #include "base/maths/vec2.h"
 
@@ -36,20 +38,25 @@
 //   edlock <checksum>                               locked against changes
 //   nopick <node>                                   a node's gizmo not selectable
 //   snapshot <name>                                 the snapshot this layout is (the active one)
+//   layer <name> <flags> o:<id>,s:<checksum>,n:<node>...  (EDSETS2) a layer: a named set of things, each in one layer
+//                                                   at most, shown / hidden and locked together in the editor (flags
+//                                                   "-", or h hidden, l locked); members as a group's
+//   parent <child> <parent>                         (EDSETS2) a child (o:/s:/n: as a member) moves with its parent:
+//                                                   a change of the parent - move, turn, scale, delete, Home - takes its
+//                                                   children (and theirs) with it
+struct ImFont;
+
 namespace frontend::level_editor::organize {
 
 // --- the pure parts --------------------------------------------------------------------------------------------------
 
-struct Member {
-    char kind = 'n'; // 'o' an object, 's' a scene sector, 'n' a node by itself
-    uint32_t id = 0;
-};
-inline bool operator==(const Member& a, const Member& b) { return a.kind == b.kind && a.id == b.id; }
 struct GroupSet {
     std::string name;
     std::vector<Member> members;
 };
 struct State {
+    std::vector<Layer> layers;   // (EDSETS2)
+    std::vector<Parent> parents; // (EDSETS2)
     std::vector<GroupSet> groups;
     std::vector<std::pair<uint32_t, std::string>> labels;
     std::vector<uint32_t> locked;     // edlock
@@ -61,8 +68,7 @@ bool same_state(const State& a, const State& b);
 std::string write_records(const State& state);
 bool is_record(const std::string& keyword);
 bool read_record(const std::string& line, State* state);
-// A group / label / snapshot name: printable, 1-40 characters after trimming (`out`).
-bool clean_name(const std::string& text, std::string* out);
+// (clean_name, the members' text, layers and parents: level_editor_layer_rules.h)
 // The label of `id` ("" none); set / cleared ("" clears).
 std::string get_label_of(const State& state, uint32_t id);
 void set_label(State* state, uint32_t id, const std::string& text);
@@ -141,6 +147,22 @@ std::vector<uint32_t> hidden_gizmos();
 void set_hidden_gizmos(const std::vector<uint32_t>& names);
 bool gizmo_pickable(uint32_t name);
 bool selection_locked(bool say);
+
+// (EDSETS2) Layers and parenting on the game side. The members of the selection (objects, scenery pieces, nodes);
+// the selection's children (and theirs) not selected now - what a change of the selection takes along
+// (level_editor_undo.cpp's get_snapshot); the layers' own hiding put in place (after each change of them).
+std::vector<Member> selection_members();
+SelectionIds children_to_take();
+void apply_layers();
+// The Outliner's Layers section; Parent to Active (Ctrl+P: every selected thing but the first a child of the first) and
+// Clear Parent (Alt+P) - each one undo step; their actions.
+void layers_section(ImFont* small_font);
+void parent_to_active();
+void clear_selection_parents();
+void prepare_layers();
+void tick_layers();
+// `fe editor layer ...` / `parent ...` / `select ...` (the automation channel - tools/game/README.md).
+std::string automation(const std::vector<std::string>& words);
 
 // Groups.
 void make_group(const std::string& wanted); // of the selection
