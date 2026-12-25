@@ -192,6 +192,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "align_velocity_at_any_speed",
     "wall_deflect_float_sine",
     "normal_blend_frames_first",
+    "turn_last_step_through_rate",
+    "turn_angle_dot_x_y_z",
 }};
 
 struct Profile {
@@ -537,7 +539,10 @@ maths::X87 turn_around_axis_in_place(maths::Vec4& a, maths::Vec4& b, maths::Vec4
     const auto cx = static_cast<float>((maths::X87(a.z) * axis.y) - (maths::X87(a.y) * axis.z));
     const auto cy = static_cast<float>((maths::X87(a.x) * axis.z) - (maths::X87(a.z) * axis.x));
     const auto cz = static_cast<float>((maths::X87(axis.x) * a.y) - (maths::X87(a.x) * axis.y));
-    const maths::X87 dot = ((maths::X87(a.x) * b.x) + (maths::X87(a.z) * b.z)) + (maths::X87(b.y) * a.y);
+    // (NOT ORIGINAL, round TWINTH14: summed x, y, z in a career whose game had kTurnAngleDotXyz - THPS4.exe 0x004058B7)
+    const maths::X87 dot = differs(EngineDifference::kTurnAngleDotXyz)
+                               ? ((maths::X87(a.x) * b.x) + (maths::X87(a.y) * b.y)) + (maths::X87(a.z) * b.z)
+                               : ((maths::X87(a.x) * b.x) + (maths::X87(a.z) * b.z)) + (maths::X87(b.y) * a.y);
     const maths::X87 angle = maths::x87fn::acos(dot);
     const maths::X87 side = ((maths::X87(cy) * b.y) + (maths::X87(cz) * b.z)) + (maths::X87(cx) * b.x);
     return side < 0.0 ? -angle : angle;
@@ -609,6 +614,15 @@ maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
     }
     return differs(EngineDifference::kTurnAngleAcosUnclamped) ? maths::get_turn_around_axis_unclamped(a, b, axis)
                                                               : maths::get_turn_around_axis(a, b, axis);
+}
+
+float last_turn_step(float angle, float frame)
+{
+    if (!differs(EngineDifference::kTurnLastStepThroughRate)) {
+        return angle;
+    }
+    const auto rate = static_cast<float>(maths::X87(angle) / frame);
+    return static_cast<float>(maths::X87(rate) * frame);
 }
 
 maths::X87 camera_blend(float rate, float seconds)

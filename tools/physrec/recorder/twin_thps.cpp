@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "twin_profiles.h"
@@ -256,10 +257,74 @@ void __fastcall t4_stance_friction(uintptr_t skater)
     t4_note_velocity(skater, "gravity");
     reinterpret_cast<void(__fastcall*)(uintptr_t)>(g_t4_stance_friction)(skater);
 }
+uintptr_t g_t4_side_skater = 0; // (round TWINTH14: the skater whose side feelers run - for the sf= hooks that see only rows)
 void __fastcall t4_side_feelers(uintptr_t skater, void* /*edx*/, int flag)
 {
+    t4_note_velocity(skater, "fric"); // (round TWINTH14: after the friction, before the side feelers)
+    g_t4_side_skater = skater;
     reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT4SideFeelers)(skater, nullptr, flag);
+    g_t4_side_skater = 0;
     t4_note_velocity(skater, "fsf");
+}
+// (round TWINTH14) " sf=" - the side feelers 0x004BF940's steps, as THPS3's (t3_side_probe...): after each side's probe
+// 0x004BF830 (thiscall (skater, start, end, name, side), RET 0x10; at 0x004BFAEB / 0x004BFB99 / 0x004BFC47 / 0x004BFC97)
+// side:<n>;sum:<+0x374C>;near:<+0x375C>; the push's set_length (0x004BB1A0 at 0x004BFCC4) push:; the velocity's align
+// (0x004050D0 at 0x004BFCE8, the physics record's +0x30 onto the skater's +0x3780) pv:;al:; the turn along the wall
+// (0x00405730, cdecl (facing, along, up), at 0x004BFD55) angle:; the display matrix's yaw (0x004AC7D0, thiscall
+// (matrix +0x80, angle), RET 4, at 0x004BFE1D - after the rows' rotation 0x004032D0 / 0x004592D0 / 0x00403A00)
+// step:;facing:<the record's +0x60 after>.
+constexpr uintptr_t kT4SideProbe = 0x004BF830;
+constexpr uint32_t kT4SideSum = 0x374C;
+constexpr uint32_t kT4SideNearest = 0x375C;
+constexpr uintptr_t kT4SetLength = 0x004BB1A0;
+constexpr uintptr_t kT4SidePushLengthCall = 0x004BFCC4;
+constexpr uintptr_t kT4SidePushAlignCall = 0x004BFCE8;
+constexpr uintptr_t kT4TurnAngle = 0x00405730;
+constexpr uintptr_t kT4SideTurnAngleCall = 0x004BFD55;
+constexpr uintptr_t kT4YawDisplay = 0x004AC7D0;
+constexpr uintptr_t kT4SideDisplayYawCall = 0x004BFE1D;
+std::string t4_float_bits_text(float value)
+{
+    uint32_t word = 0;
+    std::memcpy(&word, &value, sizeof(word));
+    char text[16];
+    std::snprintf(text, sizeof(text), "%08x", word);
+    return text;
+}
+void __fastcall t4_side_probe(uintptr_t skater, void* /*edx*/, const float* start, const float* end, uint32_t name,
+                              uint32_t side)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*, const float*, uint32_t, uint32_t)>(kT4SideProbe)(
+        skater, start, end, name, side);
+    t4_note(skater, " sf=side:" + std::to_string(side) + ";sum:" + bits_text(skater + kT4SideSum, 3) +
+                        ";near:" + bits_text(skater + kT4SideNearest, 1));
+}
+void __fastcall t4_side_push_length(uintptr_t vector, void* /*edx*/, float length)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, float)>(kT4SetLength)(vector, length);
+    t4_note(vector - kT4SideSum, " sf=push:" + bits_text(vector, 3));
+}
+void __fastcall t4_side_push_align(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    const std::string before = bits_text(vector, 3);
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kT4AlignToPlane)(vector, normal);
+    t4_note(reinterpret_cast<uintptr_t>(normal) - kT4FloorNormal, " sf=pv:" + before + ";al:" + bits_text(vector, 3));
+}
+float __cdecl t4_side_turn_angle(float* facing, float* along, float* up)
+{
+    const float angle = reinterpret_cast<float(__cdecl*)(float*, float*, float*)>(kT4TurnAngle)(facing, along, up);
+    if (g_t4_side_skater != 0) {
+        t4_note(g_t4_side_skater, " sf=angle:" + t4_float_bits_text(angle));
+    }
+    return angle;
+}
+void __fastcall t4_side_display_yaw(uintptr_t matrix, void* /*edx*/, float angle)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, float)>(kT4YawDisplay)(matrix, angle);
+    if (g_t4_side_skater != 0) {
+        t4_note(g_t4_side_skater,
+                " sf=step:" + t4_float_bits_text(angle) + ";facing:" + bits_text(matrix - 0x80 + 0x60, 3));
+    }
 }
 // (round TWINTH13) and after the move: the velocity along the facing (0x004BB780, thiscall (skater), at 0x004C0731)
 // " vb=along", the lateral hits and the lean off a wall (0x004BEDC0, thiscall (skater), at 0x004C0749 - after
@@ -299,6 +364,22 @@ bool t4_install_extras(const std::string& /*calls*/)
     }
     ok = redirect_call_at(kT4SideFeelersCall, kT4SideFeelers, reinterpret_cast<const void*>(&t4_side_feelers),
                           "the side feelers") &&
+         ok;
+    // (round TWINTH14) sf=
+    ok = twin_side::redirect_calls(kT4SideProbe, reinterpret_cast<const void*>(&t4_side_probe), "the side feelers' probe") ==
+             4 &&
+         ok;
+    ok = redirect_call_at(kT4SidePushLengthCall, kT4SetLength, reinterpret_cast<const void*>(&t4_side_push_length),
+                          "the side push's length") &&
+         ok;
+    ok = redirect_call_at(kT4SidePushAlignCall, kT4AlignToPlane, reinterpret_cast<const void*>(&t4_side_push_align),
+                          "the side push's align") &&
+         ok;
+    ok = redirect_call_at(kT4SideTurnAngleCall, kT4TurnAngle, reinterpret_cast<const void*>(&t4_side_turn_angle),
+                          "the side feelers' turn angle") &&
+         ok;
+    ok = redirect_call_at(kT4SideDisplayYawCall, kT4YawDisplay, reinterpret_cast<const void*>(&t4_side_display_yaw),
+                          "the side feelers' display yaw") &&
          ok;
     ok = redirect_call_at(kT4AlongFacingCall, kT4AlongFacing, reinterpret_cast<const void*>(&t4_along_facing),
                           "the velocity along the facing") &&
@@ -527,8 +608,66 @@ void __fastcall t3_ground_friction(uintptr_t skater)
 }
 void __fastcall t3_side_feelers(uintptr_t skater, void* /*edx*/, int flag)
 {
+    t3_note_velocity(skater, "fric"); // (round TWINTH14: after the friction, before the side feelers)
     reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT3SideFeelers)(skater, nullptr, flag);
     t3_note_velocity(skater, "fsf");
+}
+// (round TWINTH14) " sf=" - the side feelers 0x004A1A00's steps, ours' check_side_feelers notes: after each side's probe
+// 0x004A1900 (thiscall (skater, start, end, name, side), RET 0x10; at 0x004A1BA7 / 0x004A1C4C / 0x004A1CF7 / 0x004A1D3E)
+// side:<n>;sum:<the hit normals' sum +0x87B0>;near:<the nearest hit +0x87C0>; the push set to its length (0x004A1E80,
+// thiscall (vector, length), RET 4, at 0x004A1D6B) push:<the sum after>; the velocity's align to the floor after the
+// push is added (0x0040FA90 at 0x004A1D89) pv:<before>;al:<after>; the turn along the wall (0x0040FFB0, cdecl (facing,
+// along, up), at 0x004A1DEC) angle:<its result>; the display matrix's yaw (0x004A1EE0, thiscall (matrix, angle), RET 4,
+// at 0x004A1E69 - after the skater's own at 0x004A1E50) step:<the angle>;facing:<the facing +0x374 after>.
+constexpr uintptr_t kT3SideProbe = 0x004A1900;
+constexpr uint32_t kT3SideSum = 0x87B0;
+constexpr uint32_t kT3SideNearest = 0x87C0;
+constexpr uintptr_t kT3SetLength = 0x004A1E80;
+constexpr uintptr_t kT3SidePushLengthCall = 0x004A1D6B;
+constexpr uintptr_t kT3SidePushAlignCall = 0x004A1D89;
+constexpr uintptr_t kT3TurnAngle = 0x0040FFB0;
+constexpr uintptr_t kT3SideTurnAngleCall = 0x004A1DEC;
+constexpr uintptr_t kT3YawMatrix = 0x004A1EE0;
+constexpr uintptr_t kT3SideDisplayYawCall = 0x004A1E69;
+constexpr uint32_t kT3DisplayMatrix = 0x83F8;
+std::string float_bits_text(float value)
+{
+    uint32_t word = 0;
+    std::memcpy(&word, &value, sizeof(word));
+    char text[16];
+    std::snprintf(text, sizeof(text), "%08x", word);
+    return text;
+}
+void __fastcall t3_side_probe(uintptr_t skater, void* /*edx*/, const float* start, const float* end, uint32_t name,
+                              uint32_t side)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*, const float*, uint32_t, uint32_t)>(kT3SideProbe)(
+        skater, start, end, name, side);
+    t3_note(skater, " sf=side:" + std::to_string(side) + ";sum:" + bits_text(skater + kT3SideSum, 3) +
+                        ";near:" + bits_text(skater + kT3SideNearest, 1));
+}
+void __fastcall t3_side_push_length(uintptr_t vector, void* /*edx*/, float length)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, float)>(kT3SetLength)(vector, length);
+    t3_note(vector - kT3SideSum, " sf=push:" + bits_text(vector, 3));
+}
+void __fastcall t3_side_push_align(uintptr_t vector, void* /*edx*/, const float* normal)
+{
+    const std::string before = bits_text(vector, 3);
+    reinterpret_cast<void(__thiscall*)(uintptr_t, const float*)>(kT3AlignToPlane)(vector, normal);
+    t3_note(vector - kT3Velocity, " sf=pv:" + before + ";al:" + bits_text(vector, 3));
+}
+float __cdecl t3_side_turn_angle(float* facing, float* along, float* up)
+{
+    const float angle = reinterpret_cast<float(__cdecl*)(float*, float*, float*)>(kT3TurnAngle)(facing, along, up);
+    t3_note(reinterpret_cast<uintptr_t>(facing) - 0x374, " sf=angle:" + float_bits_text(angle));
+    return angle;
+}
+void __fastcall t3_side_display_yaw(uintptr_t matrix, void* /*edx*/, float angle)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t, float)>(kT3YawMatrix)(matrix, angle);
+    const uintptr_t skater = matrix - kT3DisplayMatrix;
+    t3_note(skater, " sf=step:" + float_bits_text(angle) + ";facing:" + bits_text(skater + 0x374, 3));
 }
 // (round TWINTH13) and after the move: the velocity along the facing (0x0049E5E0, thiscall (skater), at 0x004A2517)
 // " vb=along", the lateral hits (0x004A1520) and the lean off a wall (0x004A1160, thiscall (skater), at 0x004A2538)
@@ -599,6 +738,22 @@ bool t3_install_extras(const std::string& /*calls*/)
          ok;
     ok = redirect_call_at(kT3SideFeelersCall, kT3SideFeelers, reinterpret_cast<const void*>(&t3_side_feelers),
                           "the side feelers") &&
+         ok;
+    // (round TWINTH14) sf=
+    ok = twin_side::redirect_calls(kT3SideProbe, reinterpret_cast<const void*>(&t3_side_probe), "the side feelers' probe") ==
+             4 &&
+         ok;
+    ok = redirect_call_at(kT3SidePushLengthCall, kT3SetLength, reinterpret_cast<const void*>(&t3_side_push_length),
+                          "the side push's length") &&
+         ok;
+    ok = redirect_call_at(kT3SidePushAlignCall, kT3AlignToPlane, reinterpret_cast<const void*>(&t3_side_push_align),
+                          "the side push's align") &&
+         ok;
+    ok = redirect_call_at(kT3SideTurnAngleCall, kT3TurnAngle, reinterpret_cast<const void*>(&t3_side_turn_angle),
+                          "the side feelers' turn angle") &&
+         ok;
+    ok = redirect_call_at(kT3SideDisplayYawCall, kT3YawMatrix, reinterpret_cast<const void*>(&t3_side_display_yaw),
+                          "the side feelers' display yaw") &&
          ok;
     ok = redirect_call_at(kT3AlongFacingCall, kT3AlongFacing, reinterpret_cast<const void*>(&t3_along_facing),
                           "the velocity along the facing") &&

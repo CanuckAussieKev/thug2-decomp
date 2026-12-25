@@ -814,12 +814,13 @@ enum class EngineDifference : uint8_t {
     // THUG2 places the collision after each update (0x0041C980). objects::set_collision_two_updates_late
     // (collision_component.h) - every object's collision component.
     kCollisionTwoUpdatesLate,
-    // (round TWINTH13) The ground's friction and rolling friction slow the velocity along its direction and never bring
-    // it to rest. THPS3.exe's friction (0x0049E150 - the speed cap's heavy air friction and the stance friction) takes
+    // (round TWINTH13) The ground's friction and rolling friction slow the velocity along its direction (the friction
+    // never brings it to rest). THPS3.exe's friction (0x0049E150 - the speed cap's heavy air friction and the stance friction) takes
     // the velocity times (its squared length, summed x, y, z, over its length, summed z, x, y), times (friction x frame) x
     // 60, off - no test that the change is longer than the velocity; its rolling friction (0x0049E410, from 0x0049E550
     // with the frame x 60) takes the velocity made unit times rolling friction x that off, unless any of the change's
-    // components is larger than the velocity's, and leaves a velocity at or below 0.0001 as it is. THUG2's (0x004FE1F0,
+    // components is larger than the velocity's - then, and at or below 0.0001, it brings it to rest (0, 0, 0, 1 at
+    // 0x0049E533; round TWINTH14 - the twin's foun K 1856: 12.8 to rest where ours had kept it). THUG2's (0x004FE1F0,
     // 0x004FE730) take ((the squared length x frame) x friction) x 60 by set_length, and (frame / length) x rolling x 60
     // times the velocity, each to rest (w 1) when the change is longer. The twin's foun run at K 214: the heavy air
     // friction's y a float step apart (411.276337 / 411.276367), every air frame after. skater::apply_friction /
@@ -846,6 +847,18 @@ enum class EngineDifference : uint8_t {
     // float step apart (0.1: 0.10000000149 / 0.10000000894). The twin's THPS3 foun: the drawn normal an ulp apart from
     // K 41, THPS3's break_vert (which pushes off along it) K 338. SkaterPhysicsModule::update_ground_normal.
     kNormalBlendFramesFirst,
+    // (round TWINTH14) A turn's last step - the angle left, smaller than the turn's step - goes through the rate: the
+    // angle over the frame stored as a float, times the frame. THPS3.exe's side feelers' turn along a wall
+    // (0x004A1E32-0x004A1E44) and slope turn (0x0049DBA8-0x0049DBBA), THPS4.exe's (0x004BFDA5-0x004BFDB7,
+    // 0x004BA792-0x004BA7A4); THUG2's (0x005059A3, 0x00501C3B) take the angle itself - an ulp apart now and then.
+    // last_turn_step (below): SkaterPhysicsModule::check_side_feelers / turn_down_slope.
+    kTurnLastStepThroughRate,
+    // (round TWINTH14) The turn about an axis sums its acos's dot product of the two unit directions x, y, z: THPS4.exe
+    // 0x00405730 (0x004058B7-0x004058C9); THPS3.exe's 0x0040FFB0 (0x004100E5-0x004100F7) and THUG2's x, z, y. The
+    // directions nearly the same (a skater facing along the wall it slides on), the acos turns a float step of the dot
+    // into a much larger one of the angle (the twin's THPS4 sch K 10399: the facing after the side feelers' turn).
+    // turn_around_axis (below), with kTurnAngleInPlace.
+    kTurnAngleDotXyz,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -898,6 +911,9 @@ void keep_recorded_streams(bool keep);
 // (round PHYS15: in a career whose game had kTurnAngleInPlace, `axis` normalised and `a` / `b` flattened across it and
 // normalised, in place - THPS3.exe 0x0040FFB0's arithmetic.)
 [[nodiscard]] maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis);
+// NOT ORIGINAL (round TWINTH14) - a turn's last step: `angle` itself (THUG2's), or in a career whose game had
+// kTurnLastStepThroughRate (angle / frame) stored as a float, times `frame`, stored.
+[[nodiscard]] float last_turn_step(float angle, float frame);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).
 [[nodiscard]] const char* difference_name(EngineDifference difference);
 

@@ -235,6 +235,9 @@ from the left stick (0x0044EA30), theirs doesn't - a pad with the left stick hel
 line (the position's float bits) for each object with a motion or rigid body component, in the object list's order,
 each sim frame: ours alone (twin_compare / twin_bits skip them), to run ours twice on one pad recording and find the
 first frame a world object parts.
+(round TWINTH14) The THPS sides and ours write `sf=` notes in the side feelers (each side's sum of hit normals and
+nearest hit, the push after its set_length, the velocity before / after its align, the turn angle, the last step and
+the facing after) and `vb=fric` (the velocity after the friction); twin_bits compares them.
 
 ```
 node tools/game/twin.ts [--game <our game folder>] [--thug1 <THUG1 copy>] [--thug1-source <THUG1 install>\Game]

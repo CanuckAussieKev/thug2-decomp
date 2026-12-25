@@ -288,7 +288,8 @@ bool SkaterPhysicsModule::turn_down_slope()
     const maths::X87 turn = maths::X87(tuning_float_lookup(kSlowTurnOnSlopes, object)) * frame_.length * sign;
     auto step = static_cast<float>(turn);
     if (maths::x87fn::fabs(maths::X87(angle)) < maths::x87fn::fabs(turn)) {
-        step = angle;
+        // (NOT ORIGINAL, round TWINTH14: through the rate in a career whose game took it so - kTurnLastStepThroughRate)
+        step = skater::career_physics::last_turn_step(angle, frame_.length);
     }
     turn_matrices(step);
     return true;

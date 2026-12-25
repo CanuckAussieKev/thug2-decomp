@@ -144,6 +144,7 @@ void SkaterPhysicsModule::do_ground_physics()
     collision_events::checkpoint(this, "gravity"); // (not original: after the balance trick - the push or brake)
     collision_events::note_velocity(this, "gravity"); // (not original: round TWIN15)
     apply_ground_friction();
+    collision_events::note_velocity(this, "fric"); // (not original: round TWINTH14)
     check_side_feelers();
     collision_events::note_velocity(this, "fsf"); // (not original: round TWIN15)
     collision_events::checkpoint(this, "friction-side-feelers"); // (not original)

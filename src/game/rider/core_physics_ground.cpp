@@ -152,16 +152,18 @@ void apply_friction_along_direction(maths::Vec4& velocity, float frame_length, f
 }
 
 // NOT ORIGINAL (round TWINTH13) - apply_wheel_drag as THPS3.exe 0x0049E410 works it (kFrictionAlongDirection; called by
-// 0x0049E550 with the rolling friction and the frame x 60.0, stored): left as it is at or below 0.0001 (the length
-// summed x, y, z); else the change the velocity made unit (x, y, z each stored; w as it is) times rolling friction x
-// (frame x 60), each stored - and left as it is when any of the change's x, y, z is larger than the velocity's (by its
-// absolute value), else the velocity less it (w too). Never brought to rest.
+// 0x0049E550 with the rolling friction and the frame x 60.0, stored): to rest (0, 0, 0, 1 - 0x0049E533) at or below
+// 0.0001 (the length summed x, y, z); else the change the velocity made unit (x, y, z each stored; w as it is) times
+// rolling friction x (frame x 60), each stored - and to rest when any of the change's x, y, z is larger than the
+// velocity's (by its absolute value), else the velocity less it (w too). (Round TWINTH14: both tests go to 0x0049E533,
+// the rest; TWINTH13 had read it as the return - THPS3 foun's K 1856, 12.8 -> 0.268 where ours kept 12.8.)
 void apply_wheel_drag_along_direction(maths::Vec4& velocity, float frame_length, float rolling)
 {
     maths::Vec4 change = velocity;
     const maths::X87 length = maths::x87fn::sqrt(((maths::X87(change.x) * change.x) + (maths::X87(change.y) * change.y)) +
                                                  (maths::X87(change.z) * change.z));
     if (!(length > kStill)) { // (0x0058E9C0, the same 0.0001)
+        velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 1.0F);
         return;
     }
     const auto frame_scaled = static_cast<float>(maths::X87(frame_length) * kFramesPerSecond);
@@ -178,6 +180,7 @@ void apply_wheel_drag_along_direction(maths::Vec4& velocity, float frame_length,
     if (maths::x87fn::fabs(velocity.z) < maths::x87fn::fabs(change.z) ||
         maths::x87fn::fabs(velocity.x) < maths::x87fn::fabs(change.x) ||
         maths::x87fn::fabs(velocity.y) < maths::x87fn::fabs(change.y)) {
+        velocity = maths::Vec4(0.0F, 0.0F, 0.0F, 1.0F);
         return;
     }
     velocity.x = static_cast<float>(maths::X87(velocity.x) - change.x);
