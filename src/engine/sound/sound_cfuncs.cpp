@@ -31,7 +31,7 @@ constexpr uint32_t kVolL = 0x5E285A66;                 // "volL"
 constexpr uint32_t kVolR = 0xA4276705;                 // "volR"
 constexpr uint32_t kId = 0x40C698AF;                   // "id"
 constexpr uint32_t kBank = 0x279F4085;                 // "bank"
-constexpr uint32_t kLevelSound = 0x389129E4;           // (name unknown) ingest_sound: a level sound (load type 0)
+constexpr uint32_t kFlagPerm = 0x389129E4;             // "FLAG_PERM": a permanent sound (load type 0)
 constexpr uint32_t kPosUpdateWithDoppler = 0xCF15C120; // "PosUpdateWithDoppler"
 constexpr uint32_t kNoReverb = 0x8B87176F;             // "NoReverb"
 constexpr uint32_t kDebugSoundFx = 0xD7BB618D;         // "DebugSoundFX"
@@ -68,9 +68,10 @@ void set_stereo(sound::VolumeRef& volume, Stereo stereo)
 
 } // namespace
 
-// 0x0044D7D0: ingest_sound <file> [pitch=100] [dropoff=feet] [vol=100] [0x389129E4 | bank=n] [PosUpdateWithDoppler |
-// NoReverb]: the sound loaded - into the level's table with the flag 0x389129E4 (load type 0), as a bank's sound
-// (2) with bank=, else permanently (1); the flags 1 / 2. Always true (nothing without a file).
+// 0x0044D7D0: ingest_sound <file> [pitch=100] [dropoff=feet] [vol=100] [FLAG_PERM | bank=n] [PosUpdateWithDoppler |
+// NoReverb]: the sound loaded - into the permanent table with FLAG_PERM (load type 0), as a bank's sound
+// (2) with bank=, else into the level's (1: emptied when the level goes);
+// the flags 1 / 2. Always true (nothing without a file).
 bool cfunc_load_sound(Struct* params, Context /*context*/)
 {
     const char* file = nullptr;
@@ -87,7 +88,7 @@ bool cfunc_load_sound(Struct* params, Context /*context*/)
         dropoff *= kTwelveInchScale;
     }
     params->fetch_float(kVol, &volume, 0);
-    if (params->has_bare_flag(kLevelSound)) {
+    if (params->has_bare_flag(kFlagPerm)) {
         load_type = 0;
     } else if (params->fetch_int_value(kBank, &bank, 0)) {
         load_type = 2;

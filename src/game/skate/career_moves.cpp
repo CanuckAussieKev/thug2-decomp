@@ -221,6 +221,10 @@ void install_skater_layer(script::Struct* layer, const char* what = "skater laye
     if (relaunch) {
         script::restart_changed_scripts();
     } else {
+        // (round T3CEND4) Nothing begun again (TWIN11): a script in the middle of a name given other code goes on with
+        // the code it began - the cache keeps that code till no script runs it (ScriptStore::let_go_of_old_code; T3CEND
+        // began such scripts again, and every script naming an installed name with them - THUG1's career, the new front
+        // end's cars' Car_CheckForSkater01, stepped the career's skater-check counter: NJ's skitched car out of phase).
         script::settle_changed_scripts();
     }
     get_log("career moves: its game's %s in use (%d scripts, %d of them THUG2's set aside)%s", what, installed, replaced,

@@ -17,7 +17,8 @@ struct Painter;
 // The Gap wizard (Alt+J, or "Gap wizard" in the command search): click where the gap starts - a
 // rail (the rail manager's segment nearest the cursor, within 14 pixels), a lip (a sloped or vert face's top), a wall
 // (wallride) or an area (a floor) - then where it ends; a small form asks for its name, its score (50 - 5000) and its
-// type, and makes the gap with phase 5's trigger code (level_editor_triggers.h: Triggers::add_gap_pair - a start volume
+// type, and makes the gap with phase 5's trigger code (an end on a rail point or a lip of a level piece goes on that
+// node's TriggerScript - hangs_on_node - and its node in the overlay only marks it) (level_editor_triggers.h: Triggers::add_gap_pair - a start volume
 // with StartGap GapID= flags=[...] and an end volume with EndGap GapID= score= text=, both nodes of the editor's overlay
 // array, saved as `trigger` records, baked by apply_layout.ts like any). Each end is a gate (a thin box the skater
 // passes through) facing the other end, sized for what was picked: a rail's 120 x 120 across the rail, along it; a
@@ -48,7 +49,13 @@ struct Spot {
     V3 point = {};
     V3 normal = {.x = 0.0F, .y = 1.0F, .z = 0.0F}; // (the face's)
     V3 along = {};                  // (a rail's direction)
+    // The level node the end can hang on (0: none - a box): a rail's segment's first point, a lip's piece when the
+    // level has a node of its name (Triggers' Spec::on - the gap on that node's TriggerScript, as THUG2's levels hang
+    // their rail and lip gaps).
+    uint32_t node = 0;
 };
+// Whether an end of this kind hangs on its node (a rail's or a lip's, when it has one) rather than a box.
+bool hangs_on_node(const Spot& spot);
 
 enum class KindTag : uint8_t { kAir, kGrind, kLip, kManual, kWallride };
 constexpr int kTypes = 5;
@@ -89,5 +96,10 @@ void add_overlay(const overlays::Painter& painter);
 void pane(PaneArea area, float scale);
 // Once a frame while the editor runs: what the form asked for.
 void tick_frame();
+// (the automation channel - `fe editor script gap <start> <end> <type> <score> <name...>`) A gap between two nodes by
+// name, as the wizard makes it from two picks: an end on a rail point (Class RailNode) or a level piece goes on that
+// node, any other at the node's place in a box; <type> air / grind / lip / manual / wallride. "ok queued" or
+// "refused: <why>".
+std::string automation(const std::vector<std::string>& words);
 
 } // namespace frontend::level_editor::gap_wizard

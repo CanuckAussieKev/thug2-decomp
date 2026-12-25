@@ -29,7 +29,7 @@ class Struct;
 //   - live: read from the node each time it's used - restart_types (GameObjects::get_restart_nodes 0x0046B6C0 reads the node at
 //     every respawn), Links (through the chains: level_editor_chains.h's `links` records - a rail / path / ped / car is
 //     made again at once; other nodes' links are read when followed), and pos / angles (the Position / Heading above,
-//     level_editor_node_edit.h);
+//     level_editor_node_edit.h), and a rail point's or a piece's TriggerScript (read each time it runs);
 //   - on reload: everything else - read when the level makes the node's object, trigger, light, sound... (its load,
 //     cfunc_parse_node_array 0x005A34E0). Written into the node now (anything that does read it later sees it), saved,
 //     and put in the node again as the edited copy loads: when the node manager adds the level's node array
@@ -140,6 +140,7 @@ uint32_t key_angles();
 uint32_t key_links();
 uint32_t key_terrain();       // TerrainType
 uint32_t key_restart_types(); // restart_types
+uint32_t key_trigger_script(); // TriggerScript
 
 // A node's own field as it was (or is): present or not, its value, its place among the node's components (so it goes
 // back exactly where it was - before or after an included structure decides which one counts): how many of its other

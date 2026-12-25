@@ -26,6 +26,7 @@
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_node_create.h"
 #include "editor/level_editor_node_edit.h"
+#include "editor/level_editor_node_scripts.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_scenery.h"
@@ -438,24 +439,6 @@ std::map<uint32_t, float>& level_speeds()
     return value;
 }
 
-std::map<uint32_t, SpeedApplied>& speed_applied()
-{
-    static std::map<uint32_t, SpeedApplied> value;
-    return value;
-}
-
-} // namespace internal
-namespace {
-
-std::vector<uint8_t>& speed_defined()
-{
-    static core::NoDestroy<std::vector<uint8_t>> speed_defined;
-    return speed_defined.get();
-}
-
-} // namespace
-namespace internal {
-
 LevelSpeedCache& level_speed_cache()
 {
     static core::NoDestroy<LevelSpeedCache> level_speed_cache;
@@ -746,90 +729,31 @@ bool is_ledge_node(uint32_t name)
 
 void apply_speeds()
 {
-    if (!level_nodes::node_manager_instance() ||
-        (speed_applied().empty() && extras_state().empty() && level_speeds().empty())) {
+    if (!level_nodes::node_manager_instance()) {
         return;
     }
-    // What's wanted (none in a network session: the edited level's changes are offline only).
-    std::map<uint32_t, float> want;
-    if (!layout::get_refused()) {
-        for (const auto& entry : extras_state()) {
-            if (entry.second.speed > 0.0F) {
-                want[entry.first] = entry.second.speed;
-            }
-        }
-        for (const auto& entry : level_speeds()) {
-            want[entry.first] = entry.second;
+    // What's wanted: each point's speed-up as its part of the node's editor script (node_scripts - which keeps the
+    // node's own script, calls it first and puts it back; none in a network session).
+    std::map<uint32_t, std::vector<uint8_t>> parts;
+    for (const auto& entry : extras_state()) {
+        if (entry.second.speed > 0.0F) {
+            parts[entry.first] = speed_part(entry.second.speed);
         }
     }
-    // Those no longer wanted put back; a node whose structure was made again (the overlay registered again) forgotten
-    // (its new structure has no TriggerScript of ours).
-    for (auto it = speed_applied().begin(); it != speed_applied().end();) {
-        script::Struct* node = look_up_node_params(it->first);
-        if (node != it->second.node) {
-            it = speed_applied().erase(it);
-            continue;
-        }
-        if (!want.contains(it->first)) {
-            fields::put_in(node, kTriggerScriptKey, false, it->second.original);
-            it = speed_applied().erase(it);
-            continue;
-        }
-        ++it;
+    for (const auto& entry : level_speeds()) {
+        parts[entry.first] = speed_part(entry.second);
     }
-    std::vector<SpeedScript> scripts;
-    for (const auto& w : want) {
-        script::Struct* node = look_up_node_params(w.first);
-        if (!node) {
-            continue;
-        }
-        const uint32_t ours = name_hash(speed_script_name(w.first));
-        auto it = speed_applied().find(w.first);
-        if (it == speed_applied().end()) {
-            SpeedApplied applied;
-            applied.node = node;
-            applied.original = fields::own_in(node, kTriggerScriptKey, false);
-            node->read_hash_value(kTriggerScriptKey, &applied.original_script_, 0);
-            if (applied.original_script_ == ours) {
-                applied.original_script_ = 0;
-            }
-            it = speed_applied().emplace(w.first, applied).first;
-        }
-        scripts.push_back({.node = w.first, .original = it->second.original_script_, .rate = w.second});
-    }
-    if (scripts.empty()) {
-        return;
-    }
-    // The scripts: the fixed two (once - they stay defined), the points' when they change.
-    static const uint32_t kRailSpeed = name_hash("ed_RailSpeed");
-    const script::SymbolTableEntry* fixed = script::resolve_symbol(kRailSpeed);
-    if (!fixed || fixed->type() != script::QbValueKind::kScriptBody) {
-        std::vector<uint8_t> qb = rail_speed_qb(); // (the loader may relocate a pre-compiled file in place)
-        script::load_qb_data("editor\\thug2_decomp_railspeed.qb", qb, 0, 0, 0);
-    }
-    std::vector<uint8_t> file = speed_qb_file(scripts);
-    if (file != speed_defined()) {
-        script::load_qb_data("editor\\thug2_decomp_railspeeds.qb", file, 0, 0, 0);
-        speed_defined() = file;
-        if (debug_enabled()) {
-            get_log("level editor: %u rail speed-up scripts defined", static_cast<unsigned>(scripts.size()));
+    if (!parts.empty()) {
+        // The fixed two (once - they stay defined).
+        static const uint32_t kRailSpeed = name_hash("ed_RailSpeed");
+        const script::SymbolTableEntry* fixed = script::resolve_symbol(kRailSpeed);
+        if (!fixed || fixed->type() != script::QbValueKind::kScriptBody) {
+            std::vector<uint8_t> qb = rail_speed_qb(); // (the loader may relocate a pre-compiled file in place)
+            script::load_qb_data("editor\\thug2_decomp_railspeed.qb", qb, 0, 0, 0);
         }
     }
-    // Each node's TriggerScript ours (its own component, after any shared one: it counts).
-    for (const SpeedScript& speed_script : scripts) {
-        script::Struct* node = look_up_node_params(speed_script.node);
-        const uint32_t ours = name_hash(speed_script_name(speed_script.node));
-        uint32_t now = 0;
-        if (!node || (node->read_hash_value(kTriggerScriptKey, &now, 0) && now == ours)) {
-            continue;
-        }
-        fields::Own own;
-        own.present = true;
-        own.value.kind = fields::Kind::kName;
-        own.value.checksum = ours;
-        own.index = -1;
-        fields::put_in(node, kTriggerScriptKey, false, own);
-    }
+    node_scripts::set_parts(node_scripts::Part::kSpeed, parts);
+    node_scripts::apply();
 }
 
 std::vector<SpeedSegment> speed_segments(V3 near, float radius)
@@ -851,9 +775,9 @@ std::vector<SpeedSegment> speed_segments(V3 near, float radius)
             if (!params || !params->read_hash_value(kTriggerScriptKey, &script, 0) || (script == 0U)) {
                 continue;
             }
-            auto applied = speed_applied().find(node->label());
-            if (applied != speed_applied().end()) {
-                script = applied->second.original_script_; // (the level's own script, under ours)
+            uint32_t under = 0;
+            if (node_scripts::own_script(node->label(), &under)) {
+                script = under; // (the level's own script, under ours)
             }
             const triggers::Calls calls = triggers::script_calls(script);
             if (calls.rail_speed_) {
@@ -876,21 +800,20 @@ std::vector<SpeedSegment> speed_segments(V3 near, float radius)
         }
         out.push_back({.a = point_a, .b = point_b, .rate = rate, .level = level});
     };
-    for (const auto& entry : speed_applied()) {
-        auto extras = extras_state().find(entry.first);
-        auto level = level_speeds().find(entry.first);
-        float rate = 0.0F;
-        if (extras != extras_state().end()) {
-            rate = extras->second.speed;
-        } else if (level != level_speeds().end()) {
-            rate = level->second;
-        }
-        if (rate > 0.0F) {
-            add(rail_node_named(entry.first), rate, false);
+    std::map<uint32_t, float> editors; // (the editor's speed-ups: a point's own, else a level point's record)
+    for (const auto& entry : level_speeds()) {
+        editors[entry.first] = entry.second;
+    }
+    for (const auto& entry : extras_state()) {
+        if (entry.second.speed > 0.0F) {
+            editors[entry.first] = entry.second.speed;
         }
     }
+    for (const auto& entry : editors) {
+        add(rail_node_named(entry.first), entry.second, false);
+    }
     for (const auto& found : level_speed_cache().found) {
-        if (!speed_applied().contains(found.first)) {
+        if (!editors.contains(found.first)) {
             add(rail_node_named(found.first), found.second, true);
         }
     }
@@ -1056,9 +979,8 @@ void read_rail_view(const nodes::Elem& node, uint32_t name, View& view)
     }
     script::Struct* own = look_up_node_params(name);
     uint32_t script = 0;
-    auto applied = speed_applied().find(name);
-    if (applied != speed_applied().end()) {
-        script = applied->second.original_script_;
+    if (node_scripts::own_script(name, &script)) {
+        // (the node's own script, under the editor's)
     } else if (own) {
         own->read_hash_value(kTriggerScriptKey, &script, 0);
     }

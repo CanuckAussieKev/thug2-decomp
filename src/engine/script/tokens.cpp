@@ -96,6 +96,14 @@ void forget_code_block(const void* block)
     ++generation();
 }
 
+std::span<const uint8_t> noted_code_block(const void* block)
+{
+    if (const auto found = code_blocks().find(static_cast<const uint8_t*>(block)); found != code_blocks().end()) {
+        return {found->first, found->second};
+    }
+    return {};
+}
+
 void forget_code_randoms(const void* block)
 {
     if (const auto found = code_blocks().find(static_cast<const uint8_t*>(block)); found != code_blocks().end()) {

@@ -104,6 +104,15 @@ export interface TriggerSpec {
     // (presets) a booster's along=1 (its direction kept), a teleport's keep=1 (the skater's heading kept)
     along: boolean;
     keep: boolean;
+    // a gap end on a level node (on=<node>; "": a box): its StartGap / EndGap on that node's TriggerScript, through the
+    // node's editor script (map_features.ts nodeScriptBody - the node's own script called first); its node only marks
+    // the place - no box (triggers::Spec::on)
+    on: string;
+}
+
+// triggers::can_be_on_node: the gap ends.
+export function canBeOnNode(kind: Kind): boolean {
+    return kind === "gapstart" || kind === "gapend";
 }
 
 // triggers::clamp_seconds: within CAMERA_MIN_SECONDS .. CAMERA_MAX_SECONDS (a float; not a number: 3).
@@ -221,6 +230,7 @@ export function readTriggerRecord(line: string): TriggerSpec | null {
         sound: "",
         along: false,
         keep: false,
+        on: "",
     };
     // text="..." (last: it may hold spaces)
     const quote = text.indexOf(' text="');
@@ -295,6 +305,9 @@ export function readTriggerRecord(line: string): TriggerSpec | null {
         } else if (key === "along" || key === "keep") {
             ok = once() && (value === "0" || value === "1");
             spec[key] = value === "1";
+        } else if (key === "on") {
+            ok = once() && validName(value) && canBeOnNode(spec.kind);
+            spec.on = value;
         } else if (key === "sound") {
             ok = once() && validName(value);
             spec.sound = value;
@@ -527,8 +540,8 @@ export const BOX_FACES: readonly [number, number, number][] = [
 // fixed-point corners while the box fits 16-bit sixteenths (as the shipped boxes), its tree and reaches built. An exit
 // trigger's has the 12 faces again wound the other way (facing in: met on the way out - see the top). An exit has none
 // (hasCollision).
-export function hasCollision(spec: Pick<TriggerSpec, "kind">): boolean {
-    return spec.kind !== "exit";
+export function hasCollision(spec: Pick<TriggerSpec, "kind" | "on">): boolean {
+    return spec.kind !== "exit" && !spec.on;
 }
 export function triggerCollision(spec: TriggerSpec): ColObject {
     const corners = boxCorners(spec);

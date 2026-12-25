@@ -5,6 +5,8 @@
 
 #include <cstdint>
 #include <array>
+#include <string>
+#include <vector>
 
 #include "engine/ui/screen_element.h"
 #include "engine/ui/screen_element_manager.h"
@@ -65,5 +67,10 @@ inline frontend::UiWidget* find_element(uint32_t id)
     frontend::ElementPtr found;
     return frontend::UiTree::fetch_part(&found, id, 0)->get_pull();
 }
+
+// NOT ORIGINAL (round T3CEND2) - a score's best combo's tricks (PointTally::best_combo_tricks), kept beside it by its
+// address (score_combo.cpp); forget_best_combo_tricks when the score goes.
+std::vector<std::string>& best_combo_tricks_of(const PointTally* score);
+void forget_best_combo_tricks(const PointTally* score);
 
 } // namespace modules::score_internal

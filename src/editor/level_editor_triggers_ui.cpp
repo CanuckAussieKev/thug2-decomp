@@ -29,6 +29,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "editor/level_editor_gui_text.h"
+#include "editor/level_editor_script.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_ui_app.h"
@@ -498,6 +499,9 @@ bool gap_fields(Spec& spec, const std::string& key, std::array<char, kTextBuffer
 {
     bool changed = false;
     gui::put_disabled(lang::tr(std::string("Gap ") + spec.gap + (spec.kind == Kind::kGapStart ? " starts here" : " ends here")));
+    if (!spec.on.empty()) {
+        gui::put_disabled(std::string(lang::tr("On")) + " " + spec.on); // (its rail point's or piece's TriggerScript)
+    }
     if (!spec.text.empty()) {
         // (validated by skating - level_editor_playtest.h)
         const bool landed = play_test::gap_landed(clean_text(spec.text));
@@ -742,14 +746,22 @@ void inspector_section(int index)
         changed |= name_field("Or a node", &spec.target, target.data(), sizeof(target), &g_target_editing);
         changed |= teleport_fields(spec);
         break;
-    case Kind::kScripts:
-        changed |= name_combo("Script", &spec.script, level_editor_triggers_ui_state().scripts_);
+    case Kind::kScripts: {
+        // (EDSCRIPT: the copy's script file's scripts first, then the level's - level_editor_script.h)
+        std::vector<std::string> choices = script_file::file_scripts();
+        for (const std::string& level_script : level_editor_triggers_ui_state().scripts_) {
+            if (std::ranges::find(choices, level_script) == choices.end()) {
+                choices.push_back(level_script);
+            }
+        }
+        changed |= name_combo("Script", &spec.script, choices);
         changed |= name_field("Or by name", &spec.script, script.data(), sizeof(script), &g_script_editing);
         if (!added->problem &&
             (added->calls.kill || added->calls.teleport || added->calls.end_gap_ || added->calls.start_gap_)) {
             gui::text_disabled("It calls: %s", kind_name(kind_of_calls(added->calls, true)));
         }
         break;
+    }
     case Kind::kGapStart:
     case Kind::kGapEnd: {
         changed |= gap_fields(spec, key, text, &g_text_editing);

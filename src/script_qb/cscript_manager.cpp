@@ -33,8 +33,10 @@
 #include "script_qb/qb_script.h"
 #include "script_qb/ts_bridge.h"
 #include "engine/script/context.h"
+#include "engine/script/cache.h"
 #include "engine/script/cscript.h"
 #include "engine/script/load.h"
+#include "engine/script/qb.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
 #include "engine/script/net_origin.h"
@@ -125,6 +127,9 @@ void tick_child_scripts()
     updating_spawned_scripts() = true;
     one_per_frame_released() = false;
     ts::collect_forgotten(); // NOT ORIGINAL (ts_bridge.h)
+    if (ScriptStore* cache = script::script_store_instance()) {
+        cache->let_go_of_old_code(); // NOT ORIGINAL (round T3CEND4 - cache.h)
+    }
     ++ts::frame_clock(); // NOT ORIGINAL - the frames, for TypeScript levels recording types (ts_bridge.h)
     for (Script* script = script_list_head(); script;) {
         Script* next = script->following();

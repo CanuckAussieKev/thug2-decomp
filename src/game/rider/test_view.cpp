@@ -139,7 +139,11 @@ void standing_rows(float heading_degrees, Vec3* right, Vec3* up, Vec3* at)
 
 // --- the game ---------------------------------------------------------------------------------------------------
 
-std::string jump_to(Vec3 position, bool has_heading, float heading_degrees, Vec3* out_position, bool on_board)
+namespace {
+
+// jump_to's body; `snap`: put down on the ground below (else exactly at `position` - drop_to).
+std::string place_skater(Vec3 position, bool has_heading, float heading_degrees, Vec3* out_position, bool on_board,
+                         bool snap)
 {
     objects::Rider* skater = local_skater();
     if (!skater) {
@@ -151,7 +155,7 @@ std::string jump_to(Vec3 position, bool has_heading, float heading_degrees, Vec3
             static_cast<float>(std::atan2(static_cast<double>(at.x), static_cast<double>(at.z)) * kDegreesPerHalfTurn / std::numbers::pi);
     }
     float ground = 0.0F;
-    const bool grounded = ground_below(position, &ground);
+    const bool grounded = snap && ground_below(position, &ground);
     if (grounded) {
         position.y = ground;
     }
@@ -185,10 +189,32 @@ std::string jump_to(Vec3 position, bool has_heading, float heading_degrees, Vec3
     }
     get_log("test view: skater teleported %s to (%.1f, %.1f, %.1f) heading %.1f degrees%s",
             on_board ? "on its board" : "standing", position.x, position.y, position.z, heading_degrees,
-            grounded ? " (on the ground below)" : " (no ground below: as given)");
+            grounded ? " (on the ground below)" : (snap ? " (no ground below: as given)" : " (in the air: as given)"));
     if (out_position) {
         *out_position = position;
     }
+    return {};
+}
+
+} // namespace
+
+std::string jump_to(Vec3 position, bool has_heading, float heading_degrees, Vec3* out_position, bool on_board)
+{
+    return place_skater(position, has_heading, heading_degrees, out_position, on_board, true);
+}
+
+std::string drop_to(Vec3 position, float heading_degrees, float speed, Vec3* out_position)
+{
+    const std::string failed = place_skater(position, true, heading_degrees, out_position, true, false);
+    if (!failed.empty()) {
+        return failed;
+    }
+    Vec3 right{};
+    Vec3 up{};
+    Vec3 at{};
+    standing_rows(heading_degrees, &right, &up, &at);
+    local_skater()->vel() = {.x = at.x * speed, .y = 0.0F, .z = at.z * speed, .w = 1.0F}; // (w 1 as the engine writes velocities)
+    get_log("test view: skater dropped moving %.1f a second along its heading", static_cast<double>(speed));
     return {};
 }
 

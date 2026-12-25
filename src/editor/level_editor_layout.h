@@ -359,6 +359,11 @@ bool get_refused(std::string* why = nullptr);
 //     false (why in `why`: "You don't have <name>", "Your <name> isn't the host's") otherwise.
 bool lan_session();
 const char* copy_refused(uint32_t load);
+// (round EDSCRIPT3) Why the edited copy loaded now can't play what it carries (nullptr: it can) - its layout, script
+// file, goals, triggers, lighting, node scripts and rail speeds all go by this one rule: copy_refused of the level up,
+// as the layout's own load (read_in). Offline: the mode's refusal; in a LAN session: the session's own copy plays in
+// its network modes; online: never. get_refused stays the editor's own (opening it, editing, autosaves).
+const char* copy_play_refused();
 bool session_copy(uint32_t load, ext::SessionCopy* out);
 bool copy_offered(uint32_t load, const ext::SessionCopy* copy, std::string* why);
 // A message for the player outside the editor (a panel message, create_panel_message - as the restart tester's): why

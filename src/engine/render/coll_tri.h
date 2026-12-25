@@ -239,6 +239,8 @@ public:
     [[nodiscard]] FaceFlag face_flags(int face) const { return face_table().flags(face); }
     [[nodiscard]] uint16_t face_terrain(int face) const { return face_table().terrain(face); }
     void set_face_flags(int face, FaceFlag flags) const { face_table().set_flags(face, flags); }
+    // NOT ORIGINAL (round EDCONTENT) - a face's terrain written (the level editor's terrain per face).
+    void set_face_terrain(int face, uint16_t terrain) const { face_table().set_terrain(face, terrain); }
 
 private:
     void copy_fields(const TriMeshSource& other);

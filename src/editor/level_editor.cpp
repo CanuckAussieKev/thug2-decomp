@@ -4,6 +4,7 @@
 
 #include "editor/level_editor.h"
 #include "editor/level_editor_sets.h"
+#include "editor/level_editor_script.h"
 #include "editor/level_editor_content.h"
 #include "engine/gfx/render_device.h"
 #include "engine/pad_input/input_source.h"
@@ -34,6 +35,8 @@
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_entities.h"
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_library.h"
+#include "editor/level_editor_surfaces.h"
 #include "editor/level_editor_lights.h"
 #include "editor/level_editor_grind_preview.h"
 #include "editor/level_editor_hud.h"
@@ -569,6 +572,7 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     triggers::kickoff();  // (the level's trigger volumes found)
     goal_edit::kickoff(); // (the goals out of play while editing - level_editor_goals.h)
     sets::kickoff();      // (EDSETS: every set there to edit - level_editor_sets.h)
+    script_file::kickoff(); // (EDSCRIPT: the script file's regions written again - level_editor_script.h)
     entities::kickoff();
     // (occlusion off while flying the editor's camera: O turns it back on - kept for the next time; the setting from
     // [Graphics] OcclusionCulling comes back when the editor closes)
@@ -804,6 +808,7 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     editor_session().active_ = false;
     // (the goals put in play again, with their changes - once the editor is off: put_in_play refuses while it's live)
     goal_edit::halt();
+    script_file::halt(); // (EDSCRIPT: the blocks' setup run again on the objects as they now are)
     fly_camera().camera_ = nullptr;
     picked_set().hover_ = {};
     picked_set().objects_.clear();
@@ -849,6 +854,9 @@ void prepare_all()
     ux8::
         prepare_all(); // (pies, quick sets, walk / follow / teleport, controller mode: their actions - level_editor_ux8.h)
     sets::prepare_all(); // (EDSETS: the sets' layout records - level_editor_sets.h)
+    surfaces::prepare_all(); // (EDCONTENT: face terrain and mesh surface records - level_editor_surfaces.h)
+    library::prepare_all();  // (EDCONTENT: new things' records - level_editor_library.h)
+    script_file::prepare_all(); // (EDSCRIPT: the blocks' layout records - level_editor_script.h)
     organize::prepare_layers(); // (EDSETS2: Parent to Active / Clear Parent - level_editor_organize.h)
     ux9::prepare_all(); // (UX9: its actions and the ground pieces' layout records - level_editor_ux9.h)
     content::prepare_all(); // (the Content Browser's keys, the prop packs' layout records - level_editor_content.h)

@@ -664,6 +664,159 @@ void competition_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_w
                                     {.amount = 0.0F, .colour = accent()});
     get_kicker(ctx, kicker, {.x = kSideLeft, .y = name_top - kKickerGap}, {.colour = accent()});
 }
+
+// --- a ported career's statistics and level records (round T3CEND2) ---
+
+namespace {
+constexpr float kRecordRowH = 34.0F;
+constexpr float kRecordSectionGap = 22.0F;
+constexpr float kRecordKickerRoom = 22.0F;
+constexpr float kRecordInitialsW = 64.0F; // (the initials' column before a value)
+constexpr float kRecordSplit = 384.0F;    // the two tables: kColumnLeft .. this - 12, this + 12 .. kListRight
+constexpr float kRecordTricksSize = 15.0F;
+constexpr int kRecordTricksLines = 6; // (THPS3's six lines of the best combo's tricks: texts 7-12)
+
+struct RecordLane {
+    float left;
+    float right;
+    bool ranked; // (a table's row: its rank in the mono face)
+};
+
+// One row: a band and the accent when the run made it (with a NEW chip), its label, its initials before its value.
+void record_row(Ctx& ctx, const mirror::RecordRow& row, RecordLane lane, float top, bool initials)
+{
+    const TickCycle& f = *ctx.f;
+    const float mid = top + (kRecordRowH * kHalf);
+    const float small_top = mid - (kNoteTextSize * kTextLineHeight * kHalf);
+    if (row.fresh) {
+        ctx.dl->AddRectFilled(ImVec2(f.get_x(lane.left), f.get_y(top + kBandInset)),
+                              ImVec2(f.get_x(lane.right), f.get_y(top + kRecordRowH - kBandInset)), get_col(kPaper, kBandAlpha));
+        ctx.dl->AddRectFilled(ImVec2(f.get_x(lane.left), f.get_y(top + kBandInset)),
+                              ImVec2(f.get_x(lane.left + kSelectBarW), f.get_y(top + kRecordRowH - kBandInset)),
+                              get_col(accent()));
+    }
+    const float text_left = lane.left + kStandRankX - kColumnLeft;
+    Style value = mono12(row.fresh ? accent() : kMuted);
+    const float value_w = get_measure(value, f, row.value.c_str());
+    draw_text(ctx.dl, value, f, {.x = f.get_x(lane.right) - value_w, .y = datum(value, f, f.get_y(small_top), kTextLineHeight)},
+              row.value.c_str());
+    float right = f.get_x(lane.right) - value_w - f.current_s(kStateGap);
+    if (initials) {
+        Style mark = mono12(row.fresh ? accent() : kPaper, false);
+        const float x = right - f.current_s(kRecordInitialsW) + f.current_s(kStateGap);
+        draw_text(ctx.dl, mark, f, {.x = x, .y = datum(mark, f, f.get_y(small_top), kTextLineHeight)},
+                  mirror::clean_text(row.initials).c_str());
+        right = x - f.current_s(kStateGap);
+    }
+    if (row.fresh) {
+        Style chip = mono12(kGround);
+        const float chip_w = get_measure(chip, f, text_tools::kRecordsNew);
+        const float x = right - chip_w - f.current_s(kYouChipPadX);
+        get_cut(ctx.dl,
+                {.x0 = x - f.current_s(kYouChipPadX),
+                 .y0 = f.get_y(mid) - f.current_s((kNoteTextSize * kHalf) + kYouChipPadY),
+                 .x1 = x + chip_w + f.current_s(kYouChipPadX),
+                 .y1 = f.get_y(mid) + f.current_s((kNoteTextSize * kHalf) + kYouChipPadY)},
+                {.top = f.current_s(kMarkInset), .bottom = 0.0F}, get_col(accent()));
+        draw_text(ctx.dl, chip, f, {.x = x, .y = datum(chip, f, f.get_y(small_top), kTextLineHeight)}, text_tools::kRecordsNew);
+        right = x - f.current_s(kStateGap);
+    }
+    Style label;
+    label.face = lane.ranked ? Face::kMono : Face::kBody;
+    label.css = lane.ranked ? kNoteTextSize : kLabelSize;
+    label.colour = row.fresh ? accent() : (lane.ranked ? kMuted2 : kPaper);
+    const float label_size = lane.ranked ? kNoteTextSize : kLabelSize;
+    const float label_base = datum(label, f, f.get_y(mid - (label_size * kTextLineHeight * kHalf)), kTextLineHeight);
+    const std::string text = fitted(label, f, row.label, right - f.get_x(text_left));
+    draw_text(ctx.dl, label, f, {.x = f.get_x(text_left), .y = label_base}, text.c_str());
+}
+
+// A table under its kicker; the y below its last row.
+float record_table(Ctx& ctx, const char* kicker, const std::vector<mirror::RecordRow>& rows, RecordLane lane, float top,
+                   bool initials)
+{
+    get_kicker(ctx, kicker, {.x = lane.left, .y = top}, {.colour = kMuted});
+    float y = top + kRecordKickerRoom;
+    for (const mirror::RecordRow& row : rows) {
+        record_row(ctx, row, lane, y, initials);
+        y += kRecordRowH;
+    }
+    return y;
+}
+} // namespace
+
+void records_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height)
+{
+    const mirror::View& v = tracker.get_shown();
+    const mirror::RecordsPanel& p = v.records_;
+    const TickCycle& f = *ctx.f;
+    ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(window_width, window_height), get_col(kGround, kPauseGroundDim));
+    ctx.dl->AddRectFilled(ImVec2(0.0F, 0.0F), ImVec2(f.get_x(kPanelRight), window_height), get_col(kGround, kPanelAlpha));
+    ctx.dl->AddRectFilledMultiColor(ImVec2(f.get_x(kPanelRight), 0.0F),
+                                    ImVec2(f.get_x(kPanelRight + kPanelFeather), window_height),
+                                    get_col(kGround, kPanelAlpha), get_col(kGround, 0.0F), get_col(kGround, 0.0F),
+                                    get_col(kGround, kPanelAlpha));
+    const char* heading = p.level_records ? text_tools::kRecordsLevel : text_tools::kRecordsStatistics;
+    const float rule = get_header(ctx, {.x = kListRight, .y = 40.0F}, heading, false, nullptr);
+    float y = rule + 20.0F;
+    const RecordLane whole{.left = kColumnLeft, .right = kListRight, .ranked = false};
+    if (p.level_records) {
+        // (records_display: the high scores beside the best combos, then the four longest)
+        const RecordLane left{.left = kColumnLeft, .right = kRecordSplit - 12.0F, .ranked = true};
+        const RecordLane right{.left = kRecordSplit + 12.0F, .right = kListRight, .ranked = true};
+        const float below_left = record_table(ctx, text_tools::kRecordsHighScores, p.high_scores, left, y, true);
+        const float below_right = record_table(ctx, text_tools::kRecordsBestCombos, p.best_combos, right, y, true);
+        y = std::max(below_left, below_right) + kRecordSectionGap;
+        for (const mirror::RecordRow& row : p.longest) {
+            record_row(ctx, row, whole, y, true);
+            y += kRecordRowH;
+        }
+    } else {
+        // (statistics_display: the run's lines, then its best combo's tricks)
+        for (const mirror::RecordRow& row : p.statistics) {
+            record_row(ctx, row, whole, y, false);
+            y += kRecordRowH;
+        }
+        if (!p.best_combo_tricks.empty()) {
+            y += kRecordSectionGap;
+            get_kicker(ctx, text_tools::kRecordsBestCombo, {.x = kColumnLeft, .y = y}, {.colour = kMuted});
+            y += kRecordKickerRoom;
+            std::string tricks;
+            for (const std::string& trick : p.best_combo_tricks) {
+                tricks += trick;
+            }
+            Style body;
+            body.face = Face::kBody;
+            body.css = kRecordTricksSize;
+            body.colour = kPaper;
+            std::vector<std::string> lines =
+                get_wrap(body, f, mirror::clean_text(tricks), f.current_s(kListRight - kStandRankX));
+            if (lines.size() > static_cast<std::size_t>(kRecordTricksLines)) {
+                lines.resize(kRecordTricksLines);
+            }
+            for (const std::string& line : lines) {
+                draw_text(ctx.dl, body, f, {.x = f.get_x(kStandRankX), .y = datum(body, f, f.get_y(y), kTextLineHeight)},
+                          line.c_str());
+                y += kRecordTricksSize * kTextLineHeight;
+            }
+        }
+    }
+    // (the CONTINUE: the dialog's choice - the hint, clickable)
+    std::vector<std::pair<float, float>> spans;
+    const std::vector<std::string> hints = {text_tools::kHintContinue};
+    float bottom = get_hints(ctx, hints, {.left = kSideLeft, .right = kSideRight}, kHintsBottom, &spans) - kCountGap;
+    for (std::size_t i = 0; i < v.rows.size(); ++i) {
+        if (core::at(v.rows, i).focusable && !spans.empty()) {
+            ctx.get_hit(Hit::Kind::kItem, static_cast<int>(i), spans.front().first, kHintsBottom - 24.0F, spans.front().second,
+                        kHintsBottom + 8.0F);
+            break;
+        }
+    }
+    const std::string name = p.level.empty() ? std::string(heading) : p.level;
+    const float name_top = big_name(ctx, name, kLevelNameSize, {.left = kSideLeft, .right = kSideRight}, bottom,
+                                    {.amount = 0.0F, .colour = accent()});
+    get_kicker(ctx, heading, {.x = kSideLeft, .y = name_top - kKickerGap}, {.colour = accent()});
+}
 } // namespace internal
 } // namespace frontend::new_frontend::paint
 

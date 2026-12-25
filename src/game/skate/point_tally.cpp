@@ -256,6 +256,13 @@ void PointTally::reset_bests()
     best_tricks_ = 0;
     top_chain_ = 0;
     best_combo_sent_ = 0;
+    score_internal::best_combo_tricks_of(this).clear(); // (NOT ORIGINAL - round T3CEND2)
+}
+
+// (NOT ORIGINAL - round T3CEND2) point_tally.h
+const std::vector<std::string>& PointTally::best_combo_tricks() const
+{
+    return score_internal::best_combo_tricks_of(this);
 }
 
 // 0x00561410

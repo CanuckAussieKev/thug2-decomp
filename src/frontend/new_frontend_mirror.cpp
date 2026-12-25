@@ -190,6 +190,8 @@ const char* kind_name(Kind kind)
         return "message";
     case Kind::kLevelModels:
         return "level models";
+    case Kind::kRecords:
+        return "records";
     }
     return "";
 }
@@ -1107,7 +1109,8 @@ View get_message(const ScreenRead& read)
             continue;
         }
         if (text.block != nullptr && text.block == block && !paragraphs.empty()) {
-            paragraphs.back().text += " " + clean;
+            // (round T3CEND2: a line after a line end of the block's text a line of its own)
+            paragraphs.back().text += (text.after_line_end ? "\n" : " ") + clean;
             continue;
         }
         block = text.block;

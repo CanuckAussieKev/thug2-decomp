@@ -17,8 +17,8 @@ class GapTally;
 }
 
 // NOT ORIGINAL - the level editor's trigger volumes, kill zones, teleports and gaps (ours; see level_editor.h - phase 5
-// of the plan). Edited levels only, offline: everything here is put in place by the editor or a layout, and neither runs
-// in a network session (level_editor_layout.h).
+// of the plan). Edited levels only: everything here is put in place by the editor or a layout, and plays where the
+// edited copy plays (layout::copy_play_refused - offline, or a LAN session's own copy; never online).
 //
 // How the game's triggers work (the reference build):
 //   - A trigger face is a collision face with flag 0x40; with 0x10 too (not collidable) the skater passes through it -
@@ -63,7 +63,8 @@ class GapTally;
 //     is there (its `replaces`).
 //   - Saved as layout records (still version 2; older readers skip them):
 //       trigger <name> <kind> pos=x,y,z yaw=r size=x,y,z [target=<node>] [water=1] [script=<script>] [gap=<GapID>]
-//               [flags=A,B] [score=n] [replaces=<checksum>] [seconds=s] [text="..."]
+//               [flags=A,B] [score=n] [replaces=<checksum>] [seconds=s] [on=<node>] [text="..."]
+//     (a gap end's on=: on that level node's TriggerScript, not a box - Spec::on)
 //     (map4: kind `camera` - target= an editor camera, seconds= the shot: LevelEditor_PlayCamera, level_editor_cameras.h)
 //     (presets: kind `booster` - strength= its speed, along=1 its direction kept; kind `exit` - a teleport's
 //     destination, no box; a teleport's keep=1 - the skater's heading kept)
@@ -154,7 +155,15 @@ struct Spec {
     bool keep = false;
     // (not saved) The node's heading while its script is made (Sync: a booster pushes along it).
     float facing = 0.0F;
+    // A gap end on a level node (the record's on=<node>; "": a box): the gap's StartGap / EndGap put on that node's
+    // TriggerScript - a rail point's (run when the skater lands on its segment) or a piece's (run when the skater lips
+    // on it), as THUG2's levels hang their rail and lip gaps (BO's TRG_Rail_Wire104Script, BO_BarrierQP85Script) -
+    // through the node's editor script (level_editor_node_scripts.h: the node's own script called first). Its node
+    // in the overlay marks the place (no box).
+    std::string on;
 };
+// Whether a spec's kind may hang on a level node (the gap ends).
+bool can_be_on_node(Kind kind);
 // Camera shots kept within these (seconds).
 constexpr float kCameraMinSeconds = 0.5F, kCameraMaxSeconds = 60.0F;
 float clamp_seconds(float seconds); // (not a number: 3)
@@ -240,7 +249,7 @@ bool read_record(const std::string& line, Placed* placed);
 // (Radius: +0x70 / +0x74) or a box - the game's objects::ProximShape::kBox (1: an axis-aligned box in the world, +0x7C - which
 // the game otherwise takes from the sector named like the node), here `size` about the node's place plus `offset`
 // (kept with the node as it moves). Put back (script, shape, radius, box) as the node had them when the edit goes, in a
-// network session and with Reset level. Records (version 2; older readers skip them):
+// place where the copy doesn't play (layout::copy_play_refused) and with Reset level. Records (version 2; older readers skip them):
 //   proxim <node> [enter=<script>] [exit=<script>] [shape=sphere|box] [radius=r] [size=x,y,z] [offset=x,y,z]
 struct ProximEdit {
     uint32_t node = 0;
@@ -318,8 +327,9 @@ bool is_trigger(uint32_t name);
 void kickoff();
 void halt();
 void tick(V3 camera, V3 forward, float yaw);
-// Every frame, the editor on or off: in a network session (level_editor_layout.h's network_active) the boxes are taken
-// out at once - edited levels are offline only (a layout never applies there; this is a second guard).
+// Every frame, the editor on or off: where the edited copy doesn't play (layout::copy_play_refused - online, another
+// copy than a LAN session's own, a career-type mode) the boxes are taken out at once (a second guard: the layout
+// doesn't apply there either).
 void get_guard();
 // T: the volumes shown (and the Triggers window); [editor] triggers= in the ini.
 bool get_shown();
@@ -341,7 +351,7 @@ void rescale(V3 origin, V3 dir, bool snap);
 void end_resize();
 bool resizing();
 // Every frame, the editor running or not (`editing`): the skater's leaving of the editor's exit triggers (Spec::exit)
-// seen, and their scripts run - in play only (not while editing, not in a network session).
+// seen, and their scripts run - in play only (not while editing, not where the copy doesn't play).
 void perform(bool editing);
 // A click while they're shown: the nearest volume under the ray - an editor trigger's node, or a level trigger's node
 // (Nodes::All() index; -1: none, or a level trigger without a node - then it's the one inspected, `sector`).

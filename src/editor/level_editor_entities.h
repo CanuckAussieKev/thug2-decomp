@@ -69,11 +69,7 @@ constexpr uint32_t kDefaultPaletteColour = 0xFFC0C0C0; // ARGB: light grey
 
 // --- the pure parts -----------------------------------------------------------------------------------------------
 
-// A bouncy set's stem: the name with its trailing digits, then trailing '_', taken off ("BO_Bouncy_Ball01" ->
-// "BO_Bouncy_Ball"); the name itself when that would leave nothing.
-std::string set_stem(const std::string& name);
-// The point a set is placed about: its members' middle across (x, z) and its lowest y.
-V3 pin_anchor_point(const std::vector<V3>& places);
+// (A bouncy set's stem and the point it's placed about: content_rules::set_stem / pin_anchor_point.)
 
 // A path (waypoints in order; `closed`: the last links back to the first): its length, and the place `distance` along
 // it (wrapping past the end: back to the start) with the direction it heads there. False: fewer than 2 points or no

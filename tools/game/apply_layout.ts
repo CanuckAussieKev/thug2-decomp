@@ -74,10 +74,11 @@
 //     trigger (exit=1) gets the faces again facing in, so leaving it runs the node's TriggerScript again, as the game's
 //     per-frame leaving test does; (the feature map) a jump boost (boost: trigger_jump_boost speed=) and a breakable
 //     (break: Shatter + Kill of its piece, the piece's collision left out - `replaces` - so the skater goes into it as
-//     into THUG2's glass) the same way;
+//     into THUG2's glass) the same way; a gap end on a node (on=<node>: a rail point or a piece - EDSCRIPT2) has no
+//     box: its StartGap / EndGap go into that node's editor script below;
 //   (the feature map, tools/game/map_features.ts) a ledge point (type=Ledge): ClimbingNode, Type Ledge, HangLeft /
-//     HangRight; a speed-up (a point's speed=, a `railspeed` record): the node's TriggerScript ed_railspeed_<node> (its own
-//     script called first) and the editor's ed_RailSpeed / ed_RailSpeedLoop in the scripts; a `proxim` record: the node's
+//     HangRight; a speed-up (a point's speed=, a `railspeed` record) and the gap ends on a node: the node's TriggerScript
+//     ed_node_<node> - its one editor script (node_scripts): its own script called first, the speed-up, the gap ends - and the editor's ed_RailSpeed / ed_RailSpeedLoop in the scripts; a `proxim` record: the node's
 //     TriggerScript ed_proxim_<node> (if Inside {enter} else {exit}) and its sphere's Radius - a box is the game's alone
 //     (the game's box shape is a sector's): baked as a sphere around it, warned;
 //   (map3) faces (level_editor_faces.h): the collision object's faces' flags (by index - the .col's order is the game's);
@@ -127,7 +128,13 @@ import {
     setReaches,
     writeCol,
 } from "thug2-level-converter-core/level_port/thug2_col.ts";
-import { readScene, type Scene, type Sector, writeScene } from "thug2-level-converter-core/level_port/thug2_scene.ts";
+import {
+    type Mesh,
+    readScene,
+    type Scene,
+    type Sector,
+    writeScene,
+} from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { NEVER_WRITTEN, WORK } from "thug2-level-converter-core/lib/decomp.ts";
 import { Float } from "thug2-level-converter-core/lib/numbers.ts";
@@ -146,8 +153,10 @@ import {
     type Layout,
     LayoutError,
     type LevelProps,
+    type MadeRecord,
     type Placement,
     readLayout,
+    type SurfaceRecord,
     setOfName,
     TOD_STATES,
     type V3,
@@ -378,8 +387,10 @@ function cloneCollision(o: ColObject, name: number): ColObject {
 // is collidable and not a trigger (0x50 clear), its object is on (no flag 2 / 4) and all three corners are in the
 // piece's box grown by 6 - and either its object is named after the piece (<name>_col / _ic / _col01 / _ic01: then
 // within 100 of the box), or every corner is within 6 of the piece's triangles and the piece is strictly the nearest
-// of the other solid pieces whose boxes hold it. At most 2048 faces. See-through pieces (every mesh's material's first
-// pass transparent - the engine's material flag 0x40) take nothing and don't compete.
+// of the other solid pieces whose boxes hold it. A companion object holds at most 2048 faces (the game's: its no-tree
+// face list): a piece with more gets several, its faces ordered along the axis their middles spread most (chunkOrder,
+// as level_editor_content_rules.h's chunk_order) - never cut (round EDCONTENT, B30). See-through pieces (every mesh's
+// material's first pass transparent - the engine's material flag 0x40) take nothing and don't compete.
 
 export interface FaceCopy {
     v: V3[];
@@ -390,7 +401,34 @@ export interface FaceCopy {
 }
 
 const NEAR = 6;
-const MOST_FACES = 2048;
+export const PART_FACES = 2048;
+
+// The faces' order for the parts (indices into `centres`): one part as gathered; more, along the axis the middles
+// spread most (x, then y, then z on a tie), a stable sort - level_editor_content_rules.cpp's chunk_order.
+export function chunkOrder(centres: readonly V3[]): number[] {
+    const order = centres.map((_, i) => i);
+    if (centres.length <= PART_FACES) return order;
+    const lo = { ...centres[0]! };
+    const hi = { ...centres[0]! };
+    for (const c of centres) {
+        lo.x = Math.min(lo.x, c.x);
+        lo.y = Math.min(lo.y, c.y);
+        lo.z = Math.min(lo.z, c.z);
+        hi.x = Math.max(hi.x, c.x);
+        hi.y = Math.max(hi.y, c.y);
+        hi.z = Math.max(hi.z, c.z);
+    }
+    const s = { x: hi.x - lo.x, y: hi.y - lo.y, z: hi.z - lo.z };
+    const axis: keyof V3 = s.x >= s.y && s.x >= s.z ? "x" : s.y >= s.z ? "y" : "z";
+    return order.sort((a, b) => centres[a]![axis] - centres[b]![axis] || a - b);
+}
+
+// A companion's faces in parts of PART_FACES.
+export function companionParts<T>(faces: readonly T[]): T[][] {
+    const parts: T[][] = [];
+    for (let at = 0; at < faces.length; at += PART_FACES) parts.push(faces.slice(at, at + PART_FACES));
+    return parts;
+}
 const SUFFIXES = ["_col", "_ic", "_col01", "_ic01"];
 
 function sub(a: V3, b: V3): V3 {
@@ -534,7 +572,7 @@ export class SharedCollision {
             const named = mine.has(o.checksum);
             if (!named && this.namedObjects.has(o.checksum)) continue;
             o.faces.forEach((face, f) => {
-                if (out.length >= MOST_FACES || face[0] & 0x50) return;
+                if (face[0] & 0x50) return;
                 const v = [face[2], face[3], face[4]].map((i) => ({
                     x: o.verts[i]![0]!,
                     y: o.verts[i]![1]!,
@@ -563,7 +601,12 @@ export class SharedCollision {
                 if (take) o.faces[f] = [face[0] | 0x10, face[1], face[2], face[3], face[4]];
             });
         }
-        return out;
+        const centres = out.map((f) => ({
+            x: (f.v[0]!.x + f.v[1]!.x + f.v[2]!.x) / 3,
+            y: (f.v[0]!.y + f.v[1]!.y + f.v[2]!.y) / 3,
+            z: (f.v[0]!.z + f.v[1]!.z + f.v[2]!.z) / 3,
+        }));
+        return chunkOrder(centres).map((i) => out[i]!);
     }
 }
 
@@ -904,6 +947,73 @@ export function placeParticle(
         }
     }
     return true;
+}
+
+// (EDCONTENT) Texture co-ordinates edited as level_editor_content_rules.cpp's apply_uv (scaled, turned
+// counter-clockwise, then moved - in 32-bit floats as the game's), and a stored vertex colour (0xAARRGGBB) as its
+// apply_colour (tint: each channel * colour / 0x80, rounded, at most 0xFF, alpha too; paint: red, green, blue the
+// colour's, alpha kept).
+export function applyUv(
+    uv: { du: number; dv: number; su: number; sv: number; degrees: number },
+    u: number,
+    v: number,
+): [number, number] {
+    const f = Math.fround;
+    const a = f((f(uv.degrees) * f(Math.PI)) / 180);
+    const x = f(f(u) * f(uv.su));
+    const y = f(f(v) * f(uv.sv));
+    const c = f(Math.cos(a));
+    const s = f(Math.sin(a));
+    return [f(f(f(x * c) - f(y * s)) + f(uv.du)), f(f(f(x * s) + f(y * c)) + f(uv.dv))];
+}
+export function applyColour(paint: boolean, rgba: number, stored: number): number {
+    const edit = [(rgba >>> 24) & 0xff, (rgba >>> 16) & 0xff, (rgba >>> 8) & 0xff, rgba & 0xff];
+    const now = [(stored >>> 16) & 0xff, (stored >>> 8) & 0xff, stored & 0xff, (stored >>> 24) & 0xff];
+    const out = now.map((n, i) =>
+        paint ? (i === 3 ? n : edit[i]!) : Math.min(0xff, Math.floor((n * edit[i]! + 0x40) / 0x80)),
+    );
+    return ((out[3]! << 24) | (out[0]! << 16) | (out[1]! << 8) | out[2]!) >>> 0;
+}
+// A mesh's surface record put into it: its material checksum, and its vertex buffers' first texture co-ordinates
+// (offsets[2]) and colours (offsets[1]) as the editor changes them in the game (level_editor_surfaces.cpp put).
+export function bakeSurface(mesh: Mesh, r: SurfaceRecord): void {
+    if (r.material !== 0) mesh.material = r.material;
+    const uvAt = mesh.offsets[2] ?? 0;
+    const colourAt = mesh.offsets[1] ?? 0;
+    for (const [, buffer] of mesh.buffers) {
+        for (let v = 0; v < mesh.vertexCount; v++) {
+            const o = v * mesh.stride;
+            if (o + mesh.stride > buffer.length) break;
+            if (r.uv && uvAt > 0 && uvAt + 8 <= mesh.stride) {
+                const [u2, v2] = applyUv(r.uv, buffer.readFloatLE(o + uvAt), buffer.readFloatLE(o + uvAt + 4));
+                buffer.writeFloatLE(u2, o + uvAt);
+                buffer.writeFloatLE(v2, o + uvAt + 4);
+            }
+            if (r.colour !== null && colourAt > 0 && colourAt + 4 <= mesh.stride) {
+                buffer.writeUInt32LE(applyColour(r.paint, r.colour, buffer.readUInt32LE(o + colourAt)), o + colourAt);
+            }
+        }
+    }
+}
+// (EDCONTENT) A new thing's node: its fields, then its name, place, heading (angles (0, yaw, 0) face
+// (sin yaw, 0, cos yaw) - the editor's heading), CreatedAtStart and ed_made.
+export function madeNode(array: NodeArray, m: MadeRecord): Struct {
+    const node = new Struct([]);
+    for (const f of m.fields) {
+        array.remember(f.keyText);
+        for (const t of f.value?.nameTexts ?? []) array.remember(t);
+        setField(array, node, f.key, f.value ?? null);
+    }
+    node.entries = node.entries.filter(([k]) => ![K.name, K.pos, K.angles].includes(k?.value ?? -1));
+    node.entries.unshift(
+        [new Name(K.pos), v3(m.pos)],
+        [new Name(K.angles), v3({ x: 0, y: m.yaw, z: 0 })],
+        [new Name(K.name), new Name(m.name)],
+    );
+    node.entries.push([null, new Name(K.createdAtStart)], [null, new Name(checksum("ed_made"))]);
+    array.remember("CreatedAtStart");
+    array.remember("ed_made");
+    return node;
 }
 
 function setVector(node: Struct, key: number, v: V3): void {
@@ -1392,6 +1502,7 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
     }
     let cloneCount = 0;
     const piecesBaked = new Set<string>(); // (EDSETS: the set pieces whose copies were made)
+    const cloneNames = new Map<number, number>(); // (EDCONTENT: a copy's id in the game -> its baked sector's name)
     for (const c of layout.clones) {
         const source = loaded.get(c.source);
         const sourceCol = loadedCol.get(c.source);
@@ -1411,6 +1522,7 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         while (plain && (sectorAt.has(name) || colAt.has(name))) name = checksum(`ed_clone_${hex8(c.source)}_${++n}`);
         if (plain) cloneCount = n;
         if (!plain) piecesBaked.add(piece!);
+        if (c.id !== 0) cloneNames.set(c.id, name);
         if (source) {
             const copy = cloneSector(source, name);
             placeSector(copy, c.placement);
@@ -1459,13 +1571,68 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         );
         breaks(`a ground piece ${g.name} added`);
     }
+    // (EDCONTENT) Collision faces' terrain (level_editor_surfaces.h): as the face flags - by index in the collision
+    // object as loaded; a face a moved piece's companion took along gets it there (set_taken_terrain), the original
+    // keeps its own. A copy's faces: the copy's own collision object (its id in the game -> its baked name).
+    let terrainFaces = 0;
+    for (const r of layout.faceTerrains) {
+        const o = colAt.get(cloneNames.get(r.checksum) ?? r.checksum);
+        if (o === undefined || !col) {
+            warnings.push(`face terrain of ${label(r.checksum)}: no collision object of that name - skipped`);
+            continue;
+        }
+        const object = col.objects[o]!;
+        for (const [face, terrain] of r.faces) {
+            const f = object.faces[face];
+            if (!f) {
+                warnings.push(`face ${face} of ${label(r.checksum)}: it has ${object.faces.length} faces - skipped`);
+                continue;
+            }
+            let taken = false;
+            for (const c of companions) {
+                if (!c.taken) continue;
+                for (const copy of c.faces) {
+                    if (copy.origin?.object === r.checksum && copy.origin.face === face) {
+                        copy.terrain = terrain;
+                        taken = true;
+                    }
+                }
+            }
+            if (!taken) object.faces[face] = [f[0], terrain, f[2], f[3], f[4]];
+            terrainFaces++;
+        }
+        breaks(`collision faces of ${label(r.checksum)} changed (terrain)`);
+    }
+    if (terrainFaces) report.push(`collision faces: ${terrainFaces} faces' terrain set`);
+    // (EDCONTENT) Meshes' surfaces: material, texture co-ordinates and vertex colours (bakeSurface).
+    let surfaces = 0;
+    const materials = new Set(scene.materials.map((m) => m.checksum));
+    for (const r of layout.surfaces) {
+        const at = sectorAt.get(cloneNames.get(r.sector) ?? r.sector);
+        const mesh = at === undefined ? undefined : scene.sectors[at]!.meshes[r.mesh];
+        if (!mesh) {
+            warnings.push(`surface of ${label(r.sector)} mesh ${r.mesh}: no such mesh - skipped`);
+            continue;
+        }
+        if (r.material !== 0 && !materials.has(r.material)) {
+            warnings.push(
+                `surface of ${label(r.sector)} mesh ${r.mesh}: material ${hex8(r.material)} isn't the level's - kept its own`,
+            );
+        }
+        bakeSurface(mesh, { ...r, material: materials.has(r.material) ? r.material : 0 });
+        surfaces++;
+    }
+    if (surfaces) report.push(`surfaces: ${surfaces} meshes' material / texture / colours changed`);
     if (col) {
         let faces = 0;
         companions.forEach((c, k) => {
             if (!c.placement) return;
-            const name = `ed_coll_${hex8(c.piece)}_${k + 1}`;
-            col.objects.push(companionObject(checksum(name), c.faces, c.placement));
-            array.names.set(checksum(name), name);
+            // (B30: more faces than a part holds - more parts, the first named as one part always was)
+            companionParts(c.faces).forEach((part, p) => {
+                const name = `ed_coll_${hex8(c.piece)}_${k + 1}${p ? `_${p + 1}` : ""}`;
+                col.objects.push(companionObject(checksum(name), part, c.placement!));
+                array.names.set(checksum(name), name);
+            });
             faces += c.faces.length;
         });
         if (companions.length) {
@@ -1704,6 +1871,19 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         if (p.cls === "ClimbingNode") breaks(`${p.type === "Ledge" ? "ledge" : "ladder"} point ${p.name} added`);
         if (p.cls === "RailNode" && p.grindFlat) flat++;
     }
+    // (EDCONTENT) New things from the game's definitions (level_editor_library.h): a node each of the fields the record
+    // carries, its name, place and heading, CreatedAtStart, and ed_made - the edited copy's load loads their animations
+    // and textures before its node array's objects are made (library::load_assets_of_array).
+    for (const m of layout.made) {
+        if (array.index(m.name) >= 0) {
+            warnings.push(`new thing ${label(m.name)}: the level has a node of that name already - not added`);
+            continue;
+        }
+        array.append(madeNode(array, m));
+        const kind = nodeKind(array.nodes[array.nodes.length - 1]!);
+        breaks(`new ${kind ?? "thing"} ${label(m.name)} (from ${m.level}) added`);
+    }
+    if (layout.made.length) report.push(`new things: ${layout.made.length} from the game's definitions`);
     for (const s of layout.sets) if (addedNames.has(s.name)) applySet(s);
     // (EDSETS) The sets: each piece's LevelGeometry node; the members of a set that starts off without CreatedAtStart.
     for (const piece of layout.setPieces) {
@@ -1746,25 +1926,25 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
             `set ${set.name} (${members.length} members) ${set.startsOn ? "there at the start" : "made by its goal's create"}`,
         );
     }
-    // (the feature map) Rail speed-ups: each point's TriggerScript the editor's script, which calls its own first.
+    // (the feature map) Rail speed-ups and gap ends on a node: each node's TriggerScript the node's one editor script
+    // (node_scripts: its own script called first, then the speed-up, then the gap ends - made after the triggers).
     const mapScripts: [number, Buffer][] = [];
     const mapNames = new Map<number, string>();
+    const nodeParts = new Map<number, { speed: Buffer[]; gaps: Buffer[] }>();
+    const partsOf = (node: number) => {
+        const known = nodeParts.get(node);
+        if (known) return known;
+        const parts = { speed: [] as Buffer[], gaps: [] as Buffer[] };
+        nodeParts.set(node, parts);
+        return parts;
+    };
     const speedUps = [
         ...layout.points.filter((p) => p.speed > 0).map((p) => ({ name: checksum(p.name), rate: p.speed })),
         ...layout.railSpeeds,
     ];
     for (const s of speedUps) {
-        const i = nodeAt(s.name, "speed");
-        if (i < 0) continue;
-        const node = i < array.original ? array.edit(i) : array.nodes[i]!;
-        const own = lookUpName(array, node, K.triggerScript) ?? 0;
-        const script = MapFeatures.speedScriptName(s.name);
-        node.entries = node.entries.filter(([k]) => k?.value !== K.triggerScript);
-        node.entries.push([new Name(K.triggerScript), new Name(checksum(script))]);
-        array.remember("TriggerScript");
-        array.remember(script);
-        mapScripts.push([checksum(script), MapFeatures.speedBody(own, Math.fround(s.rate))]);
-        mapNames.set(checksum(script), script);
+        if (nodeAt(s.name, "speed") < 0) continue;
+        partsOf(s.name).speed = [MapFeatures.speedPart(Math.fround(s.rate))];
         report.push(`rail point ${label(s.name)}: a speed-up, +${(s.rate * 100).toFixed(1)}% a frame climbing it`);
     }
     if (speedUps.length) {
@@ -1936,6 +2116,13 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         }
         scripts.push([checksum(Triggers.scriptName(spec)), Triggers.body(spec)]);
         for (const [c, n] of Triggers.scriptNames(spec, true)) scriptNames.set(c, n);
+        if (spec.on) {
+            const on = Triggers.checksumOf(spec.on);
+            if (nodeAt(on, `trigger ${spec.name} on`) >= 0) {
+                partsOf(on).gaps.push(Triggers.body(spec));
+                report.push(`trigger ${spec.name}: on ${label(on)}'s TriggerScript (its own script called first)`);
+            }
+        }
         triggerCount++;
         const why = Triggers.problem(spec);
         if (why) warnings.push(`trigger ${spec.name} (${Triggers.KIND_NAMES[spec.kind]}): does nothing - ${why}`);
@@ -1948,7 +2135,22 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         );
         breaks(`trigger ${spec.name} (${spec.kind}${spec.gap ? `, gap ${spec.gap}` : ""}) added`);
     });
-    scripts.push(...mapScripts); // (the feature map's: speed-ups, proximity nodes)
+    // The nodes' editor scripts (speed-ups, gap ends on a node): one per node, its own script called first.
+    for (const [name, parts] of nodeParts) {
+        const i = array.index(name);
+        if (i < 0) continue;
+        const node = i < array.original ? array.edit(i) : array.nodes[i]!;
+        const own = lookUpName(array, node, K.triggerScript) ?? 0;
+        const script = MapFeatures.nodeScriptName(name);
+        if (own === checksum(script)) continue; // (baked again over its own output: there already)
+        node.entries = node.entries.filter(([k]) => k?.value !== K.triggerScript);
+        node.entries.push([new Name(K.triggerScript), new Name(checksum(script))]);
+        array.remember("TriggerScript");
+        array.remember(script);
+        mapScripts.push([checksum(script), MapFeatures.nodeScriptBody(own, [...parts.speed, ...parts.gaps])]);
+        mapNames.set(checksum(script), script);
+    }
+    scripts.push(...mapScripts); // (the feature map's: speed-ups, proximity nodes, the nodes' editor scripts)
     for (const [c, n] of mapNames) scriptNames.set(c, n);
     // (UX5: note pins - layout.notes - are editor only: nothing is baked of them and nothing is said)
     // (UX7: linked copies - layout.linkGroups - are baked as the plain copies their clone / copy records already are)

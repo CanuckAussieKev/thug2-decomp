@@ -470,12 +470,28 @@ bool parse_teleport(const CommandWords& command_words, OrderCode& command, std::
         command.relative_to = words.back();
         words.resize(words.size() - 2);
     }
+    // (round EDSCRIPT2: `board air <speed>` - on its board exactly at the point, in the air, moving along the heading:
+    // test_view::drop_to)
+    std::string speed;
+    if (words.size() >= 2 && get_lower(::core::at(words, words.size() - 2)) == "air") {
+        speed = words.back();
+        words.resize(words.size() - 2);
+        if (words.empty() || get_lower(words.back()) != "board" || !(is_integer(speed) || is_float(speed))) {
+            return fail_with(error, "teleport <x> <y> <z> <heading> board air <speed>");
+        }
+    }
     if (words.size() >= kMinTeleportWordsWithBoard && get_lower(words.back()) == "board") {
-        command.target = "board";
+        command.target = speed.empty() ? "board" : "air";
         words.pop_back();
     }
     if ((words.size() != 4 && words.size() != kTeleportWordsWithHeading) || !read_numbers(words, 1, &command.numbers)) {
-        return fail_with(error, "teleport <x> <y> <z> [heading] [board] [on <object>]");
+        return fail_with(error, "teleport <x> <y> <z> [heading] [board [air <speed>]] [on <object>]");
+    }
+    if (!speed.empty()) {
+        if (command.numbers.size() != kTeleportWordsWithHeading - 1) {
+            return fail_with(error, "teleport ... board air <speed>: the heading is needed");
+        }
+        command.numbers.push_back(static_cast<float>(text::to_double(speed.c_str())));
     }
     return true;
 }

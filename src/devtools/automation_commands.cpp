@@ -236,16 +236,23 @@ bool run_jump_to(Runner& runner, const OrderCode& command)
         base = object->at_point();
     }
     frontend::test_view::Vec3 at = {};
-    const std::string failed = frontend::test_view::jump_to(
-        {.x = ::core::at(numbers, 0) + base.x, .y = ::core::at(numbers, 1) + base.y, .z = ::core::at(numbers, 2) + base.z},
-        numbers.size() > 3,
-        numbers.size() > 3 ? ::core::at(numbers, 3) : 0.0F, &at, command.target == "board");
+    const frontend::test_view::Vec3 point = {
+        .x = ::core::at(numbers, 0) + base.x, .y = ::core::at(numbers, 1) + base.y, .z = ::core::at(numbers, 2) + base.z};
+    const bool air = command.target == "air"; // (heading and speed given: parse_teleport)
+    const std::string failed =
+        air ? frontend::test_view::drop_to(point, ::core::at(numbers, 3), ::core::at(numbers, 4), &at)
+            : frontend::test_view::jump_to(point, numbers.size() > 3, numbers.size() > 3 ? ::core::at(numbers, 3) : 0.0F,
+                                           &at, command.target == "board");
     if (!failed.empty()) {
         get_fail(runner, failed, false);
         return true;
     }
     std::array<char, kStatusResultSize> result{};
-    text::format_to(result, "ok (standing at %.1f %.1f %.1f)", at.x, at.y, at.z);
+    if (air) {
+        text::format_to(result, "ok (in the air at %.1f %.1f %.1f)", at.x, at.y, at.z);
+    } else {
+        text::format_to(result, "ok (standing at %.1f %.1f %.1f)", at.x, at.y, at.z);
+    }
     if (fs::DiskStream* trace_file = trace_state().file.get()) { // (a trace marks each teleport: the rides it holds)
         fs::print_to(trace_file, "# %s -> %s\n", runner.text.c_str(), result.data());
         fs::disk().stream_flush(trace_file);
@@ -408,11 +415,12 @@ bool run_collision_probe(Runner& runner, const OrderCode& command)
     }
     const render::CollisionHit& hit = feeler.hit();
     std::array<char, kProbeResultSize> result{};
-    text::format_to(result, "hit %.3f point %.3f %.3f %.3f normal %.3f %.3f %.3f face %u object 0x%08X",
+    // (terrain: the hit face's, as the skater's feelers read it for its sounds and terrain physics - round EDCONTENT2)
+    text::format_to(result, "hit %.3f point %.3f %.3f %.3f normal %.3f %.3f %.3f face %u object 0x%08X terrain %u",
                     static_cast<double>(hit.distance * line.reach), static_cast<double>(hit.point.x),
                     static_cast<double>(hit.point.y), static_cast<double>(hit.point.z),
                     static_cast<double>(hit.normal.x), static_cast<double>(hit.normal.y),
-                    static_cast<double>(hit.normal.z), hit.face, hit.object_checksum_);
+                    static_cast<double>(hit.normal.z), hit.face, hit.object_checksum_, unsigned{hit.terrain});
     get_finish(runner, result.data());
     return true;
 }

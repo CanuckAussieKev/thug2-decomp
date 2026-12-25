@@ -167,6 +167,13 @@ inline constexpr const char* kProgressCash = "Cash";
 inline constexpr const char* kProgressStatPoints = "Stat points to spend";
 inline constexpr const char* kProgressNone = "No career data.";
 inline constexpr const char* kHintContinue = "A Continue";
+// (round T3CEND2: a ported career's end-of-run statistics and level records - THPS3's screens' headings)
+inline constexpr const char* kRecordsStatistics = "Statistics";
+inline constexpr const char* kRecordsLevel = "Level records";
+inline constexpr const char* kRecordsHighScores = "High scores";
+inline constexpr const char* kRecordsBestCombos = "Best combos";
+inline constexpr const char* kRecordsBestCombo = "Best combo";
+inline constexpr const char* kRecordsNew = "New";
 // (a competition's screens - round C3COMP: heat results, final results)
 inline constexpr const char* kCompetitionKicker = "Competition";
 inline constexpr const char* kCompetitionHeat = "Heat";     // "Heat 2 of 3"

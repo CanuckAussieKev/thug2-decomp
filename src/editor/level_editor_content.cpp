@@ -9,6 +9,7 @@
 // size follows the surface under the cursor, Esc cancels (Unreal's drag-and-drop placement); Ctrl+F the search box.
 
 #include "editor/level_editor_content.h"
+#include "editor/level_editor_library.h"
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
@@ -101,7 +102,7 @@ constexpr float kPanelHeight = 320.0F;
 constexpr float kTinyScale = 0.0001F;
 constexpr int kBoxCorners = 8;
 
-enum class Folder : uint8_t { kThisLevel, kScenery, kRails, kPacks, kRecent, kFavourites, kPrefabs };
+enum class Folder : uint8_t { kThisLevel, kScenery, kRails, kPacks, kRecent, kFavourites, kPrefabs, kLibrary };
 
 struct Job {
     std::string kind; // catalogue, thumbs, extract
@@ -665,6 +666,7 @@ std::vector<int> shown_pieces()
         break;
     case Folder::kThisLevel:
     case Folder::kPrefabs:
+    case Folder::kLibrary:
         break;
     }
     return out;
@@ -899,6 +901,9 @@ void folder_tree()
     if (tree_leaf("Prefabs", content.folder == Folder::kPrefabs)) {
         content.folder = Folder::kPrefabs;
     }
+    if (tree_leaf("Game Library", content.folder == Folder::kLibrary)) {
+        content.folder = Folder::kLibrary; // (round EDCONTENT: every level's peds, cars, pickups... - level_editor_library.h)
+    }
     prefabs::accept_group_drop(); // (an Outliner group dropped here: a prefab of it)
     if (tree_leaf("Recent", content.folder == Folder::kRecent)) {
         content.folder = Folder::kRecent;
@@ -926,6 +931,8 @@ std::string breadcrumb()
         return "Favourites";
     case Folder::kPrefabs:
         return "Prefabs";
+    case Folder::kLibrary:
+        return "Game Library";
     }
     return {};
 }
@@ -935,8 +942,8 @@ void top_bar(float scale)
     ContentState& content = state();
     ImGui::TextUnformatted(breadcrumb().c_str());
     ImGui::SameLine();
-    if (content.folder == Folder::kThisLevel || content.folder == Folder::kPrefabs) {
-        return; // (This Level: the palette's own filter and Grid / List below; Prefabs: its own)
+    if (content.folder == Folder::kThisLevel || content.folder == Folder::kPrefabs || content.folder == Folder::kLibrary) {
+        return; // (the library: its own filter; This Level: the palette's own filter and Grid / List below; Prefabs: its own)
     }
     const float search_width = kSearchWidth * scale;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX(), (ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x) - (search_width + (kFiltersWidth * scale))));
@@ -1385,6 +1392,8 @@ void tick_frame()
     }
 }
 
+void catalogue_again() { state().catalogue_asked = false; }
+
 void show_this_level()
 {
     ContentState& content = state();
@@ -1597,6 +1606,8 @@ void panel(const ui::ShapeMesh& model, float scale)
                 ui::internal::browser_body(model, true);
             } else if (content.folder == Folder::kPrefabs) {
                 prefabs::folder_body(scale);
+            } else if (content.folder == Folder::kLibrary) {
+                library::folder_body(scale);
             } else {
                 const std::vector<int> shown = shown_pieces();
                 if (shown.empty()) {

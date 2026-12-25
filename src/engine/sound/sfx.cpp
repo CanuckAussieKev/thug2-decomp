@@ -73,10 +73,10 @@ std::array<PlayingSound, kPlayingSoundCount>& get_playing() { return sound_state
 std::array<PositionalSound, kPositionalVoiceCount>& positional_pool() { return mix_state().spatial_voices_; }
 PositionalSound*& positional_head() { return sound_state().positional_head(); }
 int& positional_count() { return sound_state().positional_count(); }
-std::array<SoundWaveSlot, kWaveSlotCount>& permanent_waves() { return sound_state().permanent_waves(); }
-int& permanent_count() { return sound_state().permanent_count(); }
 std::array<SoundWaveSlot, kWaveSlotCount>& level_waves() { return sound_state().level_waves(); }
-int& get_level_count() { return sound_state().level_count(); }
+int& level_count() { return sound_state().level_count(); }
+std::array<SoundWaveSlot, kWaveSlotCount>& permanent_waves() { return sound_state().permanent_waves(); }
+int& get_permanent_count() { return sound_state().permanent_count(); }
 float& default_dropoff() { return sound_state().default_dropoff(); }
 float& master_loudness() { return mix_state().master_gain_; }
 float& get_pitch() { return mix_state().pitch_; }
@@ -265,18 +265,18 @@ void AudioMixer::stop_group(int group)
 // 0x0047AEA0
 void AudioMixer::unload_group(int group)
 {
-    int count = permanent_count();
+    int count = level_count();
     for (int i = 0; i < count;) {
-        SoundWaveSlot& entry = core::at(permanent_waves(), i);
+        SoundWaveSlot& entry = core::at(level_waves(), i);
         if (entry.load_type_ == 2 && entry.group == ints::as_unsigned(group)) {
             --count;
-            entry = core::at(permanent_waves(), count); // (the last moves into its place)
+            entry = core::at(level_waves(), count); // (the last moves into its place)
         } else {
             ++i;
         }
     }
-    if (permanent_count() > 0) {
-        permanent_count() = count;
+    if (level_count() > 0) {
+        level_count() = count;
     }
     print_group(group);
 }
@@ -323,8 +323,8 @@ void AudioMixer::sweep_up()
     for (int i = 0; i < kMaxPositional; ++i) {
         core::at(positional_pool(), i).in_use_ = 0;
     }
-    free_permanent_waves();
-    permanent_count() = 0;
+    free_level_waves();
+    level_count() = 0;
     default_dropoff() = kDefaultDropoff;
 }
 
@@ -367,14 +367,14 @@ SoundWaveSlot* AudioMixer::fetch_wave_slot(uint32_t checksum)
     if (no_sound()) {
         return nullptr;
     }
-    for (int i = 0; i < get_level_count(); ++i) {
-        if (core::at(level_waves(), i).checksum == checksum) {
-            return &core::at(level_waves(), i);
-        }
-    }
-    for (int i = 0; i < permanent_count(); ++i) {
+    for (int i = 0; i < get_permanent_count(); ++i) {
         if (core::at(permanent_waves(), i).checksum == checksum) {
             return &core::at(permanent_waves(), i);
+        }
+    }
+    for (int i = 0; i < level_count(); ++i) {
+        if (core::at(level_waves(), i).checksum == checksum) {
+            return &core::at(level_waves(), i);
         }
     }
     return nullptr;
@@ -416,23 +416,23 @@ bool AudioMixer::ingest_sound(const char* path, SoundLoad sound_load, SoundLevel
     }
     SoundWaveSlot* entry = nullptr;
     if (load_type == 0) {
-        if (get_level_count() >= kMaxWaves) {
+        if (get_permanent_count() >= kMaxWaves) {
             return false;
         }
-        entry = &core::at(level_waves(), get_level_count());
+        entry = &core::at(permanent_waves(), get_permanent_count());
         if (!load_wave(path, checksum, entry, load_type, group)) {
             return false;
         }
-        ++get_level_count();
+        ++get_permanent_count();
     } else {
-        if (permanent_count() >= kMaxWaves) {
+        if (level_count() >= kMaxWaves) {
             return false;
         }
-        entry = &core::at(permanent_waves(), permanent_count());
+        entry = &core::at(level_waves(), level_count());
         if (!load_wave(path, checksum, entry, load_type, group)) {
             return false;
         }
-        ++permanent_count();
+        ++level_count();
     }
     entry->pitch = pitch;
     entry->checksum = checksum;

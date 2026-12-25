@@ -2,6 +2,7 @@
 // resume (ours). See level_editor.h.
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_library.h"
 #include "engine/gfx/render_device.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -233,9 +234,24 @@ bool each_kind(const char* label, const std::function<void()>& command)
 } // namespace
 namespace internal {
 
+// A group's ids together (the repeat's memory of a mixed selection - xform::Kind::kGroup).
+std::vector<uint32_t> group_ids(const SelectionIds& ids)
+{
+    std::vector<uint32_t> all = ids.objects;
+    all.insert(all.end(), ids.sectors.begin(), ids.sectors.end());
+    all.insert(all.end(), ids.nodes.begin(), ids.nodes.end());
+    return all;
+}
+
 void get_duplicate(const TickCycle& frame, const xform::RepeatStep* repeat)
 {
+    const bool group = !g_each_kind && group_selection();
+    const V3 group_pos = group ? selection_pos() : V3{};
+    const float group_heading = group ? selection_heading() : 0.0F;
     if (each_kind(repeat ? "Repeat duplicate" : "Duplicate", [&] { get_duplicate(frame, repeat); })) {
+        // (a group: remembered whole - each kind's own memory is of its part - so Ctrl+Shift+D repeats all of it)
+        xform::note_duplicate(&xform::last_duplicate(), xform::Kind::kGroup, group_ids(current_selection()), group_pos,
+                              group_heading);
         return;
     }
     duplicate_pairs().clear();
@@ -372,6 +388,45 @@ bool duplicate_node(const TickCycle& frame, const xform::RepeatStep* repeat)
 } // namespace
 namespace internal {
 
+namespace {
+
+// (EDSCRIPT, EDSETS2's open item) Ctrl+Shift+D on a group: its copies (still selected) moved and turned as a whole
+// since the duplicate - the move T(x) = R x + d taking the source group to them (R the primary's turn t about up, d
+// from the primary's place) done again: each part copied by R (p1 - p0) without a turn of its own, then the copies
+// turned by t as a group about the new primary's place - one undo step.
+void repeat_group(const TickCycle& frame)
+{
+    xform::RepeatStep moved;
+    const V3 primary = selection_pos();
+    if (!xform::repeat_for(xform::last_duplicate(), xform::Kind::kGroup, group_ids(current_selection()), primary,
+                           selection_heading(), &moved)) {
+        hud::get_message("Nothing to repeat: duplicate first (Ctrl+D)", hud::kShortMessageSeconds);
+        return;
+    }
+    const xform::RepeatStep step = {.offset = xform::repeat_target({}, moved), .turn = 0.0F, .quarters = 0};
+    const size_t depth = edit::deepness();
+    get_duplicate(frame, &step);
+    if (moved.turn != 0.0F && edit::deepness() > depth) {
+        const UndoStep before = get_snapshot();
+        if (turn_group_by(moved.turn, primary + step.offset)) {
+            push_undo(before, "Repeat duplicate");
+            edit::fold_labelled(depth, "Repeat duplicate");
+        } else {
+            hud::get_message("Repeated without the turn - a piece is too big to turn freely");
+        }
+    }
+    if (edit::deepness() > depth) {
+        // (the next repeat goes on from these copies: the same move and turn again)
+        xform::note_duplicate(&xform::last_duplicate(), xform::Kind::kGroup, group_ids(current_selection()), primary,
+                              selection_heading() - moved.turn);
+    }
+    get_log("level editor: repeat duplicate (group) - offset (%.1f, %.1f, %.1f), turn %.6f rad",
+            static_cast<double>(step.offset.x), static_cast<double>(step.offset.y), static_cast<double>(step.offset.z),
+            static_cast<double>(moved.turn));
+}
+
+} // namespace
+
 // Ctrl+Shift+D: the last Ctrl+D (or repeat) done again from its copies, still selected - as far again and turned as
 // much (level_editor_transform.h).
 void repeat_duplicate(const TickCycle& frame)
@@ -379,6 +434,10 @@ void repeat_duplicate(const TickCycle& frame)
     xform::Kind kind = xform::Kind::kNone;
     std::vector<uint32_t> ids;
     const std::vector<objects::GameEntity*> objects = selected_objects();
+    if (group_selection()) {
+        repeat_group(frame);
+        return;
+    }
     if (picked_node_index() >= 0) {
         kind = xform::Kind::kElem;
         ids.push_back(picked_set().node_name_);
@@ -458,6 +517,12 @@ void erase_one()
     }
     const std::vector<objects::GameEntity*> objects = selected_objects();
     if (!objects.empty()) {
+        // (round EDCONTENT: the library's new things taken away by it - its own undo step - level_editor_library.h)
+        std::vector<uint32_t> ids;
+        for (const objects::GameEntity* object : objects) {
+            ids.push_back(object->ident());
+        }
+        const int new_things = library::remove(ids);
         UndoStep step;
         step.kind = UndoStep::Kind::kMade;
         step.exist = true; // (undone: they're made again)
@@ -474,6 +539,11 @@ void erase_one()
             step.copies.push_back({.name = object->ident(), .source = source, .state = object_edit::store_away(object)});
         }
         if (step.copies.empty()) {
+            if (new_things != 0) {
+                picked_set().objects_.clear();
+                hud::get_message("Deleted");
+                return;
+            }
             hud::get_message("Only object copies can be deleted");
             return;
         }

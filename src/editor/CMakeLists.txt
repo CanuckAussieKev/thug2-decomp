@@ -113,6 +113,9 @@ add_library(thug2_editor SHARED
     level_editor_chain_graph.cpp
     level_editor_rules.cpp
     level_editor_make_rules.cpp
+    level_editor_content_rules.cpp
+    level_editor_surfaces.cpp
+    level_editor_library.cpp
     level_editor_levels.cpp
     level_editor_levels_ui.cpp
     level_editor_patterns.cpp
@@ -142,6 +145,10 @@ add_library(thug2_editor SHARED
     level_editor_arrange.cpp
     level_editor_arrange_ui.cpp
     level_editor_links.cpp
+    level_editor_script_rules.cpp
+    level_editor_node_script_rules.cpp
+    level_editor_node_scripts.cpp
+    level_editor_script.cpp
 )
 set_target_properties(thug2_editor PROPERTIES OUTPUT_NAME thug2-level-editor
                                               RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")
@@ -153,7 +160,7 @@ add_dependencies(thug2_editor plugin_fingerprint)
 # The game's headers and below, compiled against but not linked (their code is the exe's: thug2, its import
 # library); imgui_import: the editor's UI (level_editor_ui_theme.h includes it), ImGui's API in the exe; SDL3: the
 # clipboard and the clock (the same SDL3.dll as the exe's).
-target_link_libraries(thug2_editor PRIVATE $<COMPILE_ONLY:thug2_game> thug2 imgui_import sdl3)
+target_link_libraries(thug2_editor PRIVATE $<COMPILE_ONLY:thug2_game> thug2 imgui_import sdl3 shell32) # (shell32: Edit Script - level_editor_script.cpp)
 # The build checks the exe's exports against what the plugin imports (tools/plugin_api.ts), when Node is found.
 find_program(THUG2_NODE node)
 if(THUG2_NODE)

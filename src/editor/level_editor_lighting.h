@@ -21,7 +21,7 @@
 //     There's no node field for it in THUG2, so it is a flag of ours on the node, ed_no_skater_shadow (a field edit like
 //     the others; a bake writes it into the node array - read by this project's game only, not by THUG2.exe), and each
 //     mesh of the piece gets flag 2 while it's set (put back as it was when it's taken off, the level changes or a
-//     network session starts).
+//     the copy stops playing - layout::copy_play_refused).
 // Not offered (checked against our source): THUG2 has no per-piece "cast shadow" (scenery casts none - only objects'
 // shadow components, from their own script parameters), no per-piece time-of-day visibility (pieces are shown / hidden
 // by scripts: Kill / Create), and an object's model lighting (UseModelLights, the model light update component) comes
