@@ -16,6 +16,8 @@
 #include <array>
 #include "base/core/checked_index.h"
 #include <span>
+#include <string>
+#include <vector>
 
 #include "base/lists/dynamic_table.h"
 #include "engine/lists/lookup_table.h"
@@ -155,6 +157,12 @@ public:
     static uint32_t trick_name_after_taps(checksums::Name trick_checksum, int taps);
     // 0x00561400 / 0x00561410 / 0x00561420
     void reset_bests();
+    // NOT ORIGINAL (round T3CEND2) - the run's best combo's tricks as its trick string showed them (each trick's shown
+    // text, its colour codes and the " + " joining it to the next kept): THPS3's score kept them (0x00456300: a combo
+    // landed with more points than the best so far - its points, its trick count and a copy of each trick's text, read by
+    // GetRecordText 0x0043AAA0 for the statistics' best combo); THUG2 kept the points only. Kept beside the score (its
+    // size is the original's), forgotten with the bests (reset_bests) and the score.
+    [[nodiscard]] const std::vector<std::string>& best_combo_tricks() const;
     void add_bonus(int points);
     [[nodiscard]] int get_bonus() const;
     // 0x00561550: the points of the log's tricks [first, last) (as captureScore, without kTrickSpinPlusOne).

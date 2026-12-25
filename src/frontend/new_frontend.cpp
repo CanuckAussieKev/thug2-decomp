@@ -1447,6 +1447,50 @@ mirror::View competition_view()
     return view;
 }
 
+// --- a ported career's end-of-run statistics and level records (round T3CEND2) ---
+
+// THPS3's statistics_screen / Records_screen in its career (the pipeline's career_pause.ts: ported_statistics_anchor /
+// ported_records_anchor up with the CONTINUE dialog that holds the game flow): the dialog drawn as the screen, its words
+// read from the career's records (ported_career::run_records - the source's texts), not from the elements.
+bool records_screen_up()
+{
+    return game_screens::get_find(name_hash("ported_statistics_anchor")) != nullptr ||
+           game_screens::get_find(name_hash("ported_records_anchor")) != nullptr;
+}
+
+mirror::View records_view(const mirror::View& dialog)
+{
+    const std::optional<ported_career::RunRecords> records = ported_career::run_records();
+    if (!records) {
+        return dialog;
+    }
+    mirror::View view = dialog;
+    view.kind = mirror::Kind::kRecords;
+    view.over_game_ = true;
+    mirror::RecordsPanel& panel = view.records_;
+    panel.level_records = game_screens::get_find(name_hash("ported_records_anchor")) != nullptr;
+    panel.level = goals::view::level_name();
+    const auto rows = [](const std::vector<ported_career::RecordLine>& lines) {
+        std::vector<mirror::RecordRow> out;
+        for (const ported_career::RecordLine& line : lines) {
+            out.push_back({.label = line.label, .initials = line.initials, .value = line.value, .fresh = line.fresh});
+        }
+        return out;
+    };
+    panel.statistics = rows(records->statistics);
+    panel.best_combo_tricks = records->best_combo_tricks;
+    panel.high_scores = rows(records->high_scores);
+    panel.best_combos = rows(records->best_combos);
+    panel.longest = rows(records->longest);
+    static int s_logged = -1;
+    if (s_logged != (panel.level_records ? 1 : 0)) {
+        s_logged = panel.level_records ? 1 : 0;
+        get_log("new front end: restyled - the career's %s (%zu tricks in the best combo)",
+                panel.level_records ? "level records" : "run statistics", panel.best_combo_tricks.size());
+    }
+    return view;
+}
+
 // What to restyle now (kind None: nothing).
 mirror::View mirror_now()
 {
@@ -1601,6 +1645,9 @@ mirror::View mirror_now()
     }
     if (menu_id == name_hash("chap_vmenu") && ported_career::story::active()) {
         return story_chapter_view(read, view);
+    }
+    if (view.kind == mirror::Kind::kDialog && records_screen_up()) {
+        return records_view(view);
     }
     // The guard (round NEWUI): the original's look is never shown. A menu with nothing to show yet stays hidden a few
     // frames (the original may still be building it); one still so after them - a screen the new front end doesn't know

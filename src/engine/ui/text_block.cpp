@@ -208,6 +208,9 @@ void ParagraphWidget::add_words(const char* text)
             }
             line_length_ = 0;
             line_width_ = 0.0F;
+            // (NOT ORIGINAL - round T3CEND2: whether this line begins after a line end, for the readers of the words)
+            const uint32_t bit = 1U << static_cast<uint32_t>(line_);
+            line_end_marks_ = previous == 1 ? (line_end_marks_ | bit) : (line_end_marks_ & ~bit);
         }
         text::copy_into(line_buffer(lines_, line_).subspan(static_cast<std::size_t>(line_length_)), word.data());
         line_length_ += static_cast<int>(std::strlen(word.data()));
@@ -249,6 +252,7 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
     line_ = 0;
     line_width_ = 0.0F;
     soft_overflow_ = soft_mark_ = false; // (NOT ORIGINAL - round T3TUT2: add_words)
+    line_end_marks_ = 0U;                // (NOT ORIGINAL - round T3CEND2)
     if (may_grow_) {
         set_level_y(0.0F);
         line_capacity_ = 0;
@@ -276,6 +280,7 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
             num_lines_ = 0;
             line_ = 0;
             line_width_ = 0.0F;
+            line_end_marks_ = 0U; // (NOT ORIGINAL - round T3CEND2)
             line_capacity_ = held_lines(max_lines);
             for (const char* text : texts) {
                 add_words(text);
@@ -299,7 +304,8 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
         memory->enter_heap_scope(memory->front_end_heap());
         gsl::owner<frontend::LabelWidget*> line{memory::make_owned<LabelWidget>()};
         memory::Hub::get_pull()->leave_heap_scope();
-        line->set_block_line();
+        // (NOT ORIGINAL - round T3CEND2: a line after a line end says so - not the first line shown)
+        line->set_block_line(k > 0 && ((line_end_marks_ >> static_cast<uint32_t>(first)) & 1U) != 0U);
         manager->enrol_subject(line);
         {
             ElementPtr child;

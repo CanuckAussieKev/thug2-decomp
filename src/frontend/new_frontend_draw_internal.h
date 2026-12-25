@@ -365,5 +365,8 @@ void keyboard_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_widt
 
 void goals_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height, float* scroll);
 void competition_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
+// (round T3CEND2) A ported career's end-of-run statistics or level records (Kind::Records): the tables on the left
+// panel, the level's name and the screen's heading on the right, the CONTINUE hint.
+void records_screen(Ctx& ctx, const mirror::Tracker& tracker, float window_width, float window_height);
 
 } // namespace frontend::new_frontend::paint::internal

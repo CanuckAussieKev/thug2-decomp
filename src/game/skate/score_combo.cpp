@@ -10,6 +10,9 @@
 #include <cstdio>
 #include <cstring>
 #include <array>
+#include <map>
+#include <string>
+#include <vector>
 
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
@@ -48,10 +51,26 @@
 #include "base/core/str.h"
 #include "base/core/format.h"
 #include "wire/message_ids.h"
+#include "base/core/no_destroy.h"
 
 namespace modules {
 
 using namespace score_internal;
+
+namespace score_internal {
+// (NOT ORIGINAL - round T3CEND2) score_internal.h
+namespace {
+std::map<const PointTally*, std::vector<std::string>>& best_combo_tricks_table()
+{
+    static core::NoDestroy<std::map<const PointTally*, std::vector<std::string>>> table;
+    return table.get();
+}
+} // namespace
+
+std::vector<std::string>& best_combo_tricks_of(const PointTally* score) { return best_combo_tricks_table()[score]; }
+
+void forget_best_combo_tricks(const PointTally* score) { best_combo_tricks_table().erase(score); }
+} // namespace score_internal
 
 namespace {
 constexpr int kTrickTwistFlagShift = 8;           // the trick flag that counts a half turn more per twist
@@ -323,6 +342,7 @@ PointTally::PointTally()
 // 0x00564B80
 PointTally::~PointTally()
 {
+    score_internal::forget_best_combo_tricks(this); // (NOT ORIGINAL - round T3CEND2)
     get_reset();
     memory::free_malloc(static_cast<void*>(log_.items()));
     seen_.free_nodes(); // (the lookup table's shared destructor)
@@ -685,6 +705,15 @@ void PointTally::land()
     }
     best_tricks_ = std::max(best_tricks_, combo_tricks_);
     const int combo = pot_score_;
+    if (combo > top_chain_) {
+        // NOT ORIGINAL (round T3CEND2) - the new best combo's tricks, as THPS3's score kept them (0x00456300: a combo
+        // with more points than the best so far - each trick's text copied): point_tally.h best_combo_tricks
+        std::vector<std::string>& best = score_internal::best_combo_tricks_of(this);
+        best.clear();
+        for (int i = 0; i < log_.num(); ++i) {
+            best.emplace_back(get_trick(i)->shown_.data());
+        }
+    }
     top_chain_ = std::max(top_chain_, combo);
     combo_tricks_ = 0;
     if (combo > best_combo_sent_) {
