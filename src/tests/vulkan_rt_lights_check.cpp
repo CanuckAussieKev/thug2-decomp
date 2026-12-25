@@ -2693,6 +2693,7 @@ enum class Over : uint8_t {
     kLitCoverHigh,
     kLitCoverLow,
     kLitCoverEdge, // (round RR2) the cover with a soft edge: whole up to kEdgeFrom, down to nothing over edge_width()
+    kLitCoverTwo,  // (round RR5) kLitCoverLow's pane as two draws, a triangle each: two second emissions in one view
     kTiles,
     kTilesAgain,
     kUnkept,
@@ -3019,11 +3020,11 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
         gpu.set_render_state(GpuRenderState::kAlphaBlendEnable, 0);
     } else if (over == Over::kLitPane || over == Over::kLitPaneHigh || over == Over::kLitPaneLow ||
                over == Over::kLitCoverWhole || over == Over::kLitCoverHigh || over == Over::kLitCoverLow ||
-               over == Over::kLitCoverEdge) {
+               over == Over::kLitCoverEdge || over == Over::kLitCoverTwo) {
         // (round SKIN2) the one light (render_pc's OneLightSent: linear light) - its key the sun alone
         // (round RR2) its vertex alpha (0x80 the whole): 0x60 - 0.75 -, 0x20 - 0.25; the covers write depth
         const bool covers = over == Over::kLitCoverWhole || over == Over::kLitCoverHigh || over == Over::kLitCoverLow ||
-                            over == Over::kLitCoverEdge;
+                            over == Over::kLitCoverEdge || over == Over::kLitCoverTwo;
         const uint32_t pane_alpha = over == Over::kLitPane || over == Over::kLitCoverWhole || over == Over::kLitCoverEdge
                                         ? 0x80U
                                     : (over == Over::kLitPaneHigh || over == Over::kLitCoverHigh ? 0x60U : 0x20U);
@@ -3070,8 +3071,14 @@ bool draw_per_surface(render::Gpu& gpu, const Targets& targets, std::span<const 
                                 .colour = core::at(kFar, corner_index++) ? 0x00FFFFFFU : corner.colour});
             }
         }
-        gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
-                             sizeof(NormalVertex));
+        if (over == Over::kLitCoverTwo) {
+            // (round RR5) a draw a triangle: each with its kept part and its part a half or under
+            gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, 1, quad.data(), sizeof(NormalVertex));
+            gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, 1, &core::at(quad, 3), sizeof(NormalVertex));
+        } else {
+            gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, static_cast<uint32_t>(quad.size() / 3), quad.data(),
+                                 sizeof(NormalVertex));
+        }
         gpu.set_render_state(GpuRenderState::kZWriteEnable, 1);
         gpu.set_pixel_shader(nullptr);
         gpu.set_texture(0, nullptr);
@@ -3817,6 +3824,42 @@ void run_per_surface(render::Gpu& gpu, std::span<const SceneMesh> meshes, Tally*
                                   "albedo 0.8, part in the box's shadow; the raster's drawn floor there: %.4f), at 0.25 "
                                   "%.4f (the see-through pane at 0.25: %.4f; see-through at 0.75 %.4f, at 1 %.4f)",
                                   cover_high, cover_whole, behind, drawn_floor, cover_low, pane_low, pane_high, whole));
+        // (round RR5 - vulkan_surface_light.cpp draw_kept) The parts a half or under are drawn together, after every
+        // other draw of the view's shading: the same pane as two draws has two second emissions in ONE run a view.
+        // Drawn in place - each after its own kept part - they alternate pipelines with the draws that trace, which
+        // the device pays for by the switch (Slam City Jam's hall: 265 such draws a view, 2.4 of the pass's 4.0 ms),
+        // and a kept surface drawn later behind one overwrote it.
+        {
+            const render::vulkan::SurfaceLightStats two_before = render::vulkan::surface_light_stats();
+            double cover_two = 0.0;
+            const bool drew_two = drew && pane_mean(Over::kLitCoverTwo, &cover_two);
+            const render::vulkan::SurfaceLightStats two_after = render::vulkan::surface_light_stats();
+            const uint64_t views = two_after.views - two_before.views;
+            const uint64_t parts = two_after.under - two_before.under;
+            const uint64_t runs = two_after.under_groups - two_before.under_groups;
+            tally->check(drew_two && views > 0 && parts >= 2 * views && runs == views &&
+                             close_to(cover_two, cover_low),
+                         text::format("(round RR5) a view's parts a half or under drawn together: %llu second emissions in "
+                                      "%llu runs over %llu views (one run a view that has any; in place: a run each), the "
+                                      "pane as two draws %.4f (as one %.4f)",
+                                      static_cast<unsigned long long>(parts), static_cast<unsigned long long>(runs),
+                                      static_cast<unsigned long long>(views), cover_two, cover_low));
+            // ... and the count sees them apart: drawn each in its place (rt dev coverage_under_order 0 - the round's
+            // comparison), as many runs as second emissions
+            rt::dev::set(rt::dev::Key::kCoverageUnderOrder, 0.0F);
+            double cover_apart = 0.0;
+            const bool drew_apart = drew && pane_mean(Over::kLitCoverTwo, &cover_apart);
+            rt::dev::set(rt::dev::Key::kCoverageUnderOrder, 2.0F);
+            const render::vulkan::SurfaceLightStats apart = render::vulkan::surface_light_stats();
+            tally->check(drew_apart && apart.under > two_after.under &&
+                             apart.under_groups - two_after.under_groups == apart.under - two_after.under &&
+                             close_to(cover_apart, cover_two),
+                         text::format("(round RR5) ... each in its place (the comparison's switch): %llu second emissions "
+                                      "in %llu runs, the pane %.4f",
+                                      static_cast<unsigned long long>(apart.under - two_after.under),
+                                      static_cast<unsigned long long>(apart.under_groups - two_after.under_groups),
+                                      cover_apart));
+        }
         // (round RR2 - ff_shaders.cpp light_find_beside) The cover with a soft edge ten pixels wide: its fragments a half
         // or under - the edge's outer half - take the light inputs of its kept part a few pixels along. The same light
         // as with every such fragment tracing its own (rt dev coverage_beside 0), by the band's mean (alpha 0.45 - 0.05

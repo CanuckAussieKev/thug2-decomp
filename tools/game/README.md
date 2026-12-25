@@ -31,6 +31,12 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   not), the objects the goal's deactivate hook creates at the win (they stand in THPS4's success shot too), and the
   scripts the camera's script keys start (round WINCAM: London's success shots are made by them) - exit 1 also when one
   THPS4 defines is missing from the converted level.
+- `node tools/game/lights_check.ts before --game <folder> [--level <name>]` / `after --log <thug2-decomp.log>` - whether a
+  game folder has the levels' light files (`data/lights`). `run_game.ps1` asks before it starts a game - a folder that
+  lacks one (with `-Level`, that level's) is not started (exit 2; `-NoLightFiles` starts it anyway) - and names a level
+  the log says had none after the run: such a level is lit by the sun and the sky alone, its pictures and timings are
+  not the game's. `game_lock.ps1` release removes `thug2-decomp-lights` when it wasn't there at the acquire: install the
+  files again under each lock (`deploy_build.ps1`, or `lights_draft.ts install --game <folder>`).
 - `node tools/game/lights_sync.ts status|pull --game <folder> [--into data/lights] [--dry-run]` (round LD4b) - a game
   folder's saved light files (the editor writes every edit at once) brought back into the repo's `data/lights`, three-way
   against what `lights_draft.ts install` put there (`.installed.json` and the base copy in `.installed\`): a file changed

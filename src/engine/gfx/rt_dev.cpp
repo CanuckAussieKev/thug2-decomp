@@ -55,6 +55,9 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
      "0: a blended surface's fragments a half or under trace their own light even beside its kept part (that rule's saving)"},
     {"coverage_roulette", 0.0F,
      "1: a blended surface's small shares of a pixel trace their light by Russian roulette (0.6 ms at the hall; dims them under RR)"},
+    {"coverage_under_order", 2.0F,
+     "a blended surface's parts a half or under: 2 together before the next draw that writes no depth, 1 all at the "
+     "view's end, 0 each in its place (2.4 ms more at the hall)"},
     {"restart", 0.0F, "a new number starts the light passes' sequence again (histories, frame numbers, the cache)"},
 }};
 

@@ -1,10 +1,14 @@
 param([int]$Seconds = 40, [string]$Shot = 'shot', [string]$Keys = '', [string]$Game = 'C:\Games\THUG2',
       [string]$ShotDir = '', [string]$Level = '', [string[]]$Commands = @(),
       [switch]$WaitReady, [string]$Run = '', [int]$HangSeconds = 45, [string]$Renderer = '',
-      [ValidateSet('', 'x86', 'x64')][string]$Arch = '', [string[]]$Extra = @())
+      [ValidateSet('', 'x86', 'x64')][string]$Arch = '', [string[]]$Extra = @(), [switch]$NoLightFiles)
 # A game in trouble (game_health.ps1: it crashed - exit code not 0 -, Windows Error Reporting runs for it, it shows a
 # dialog, or its window hasn't responded for -HangSeconds) is noticed while waiting, closed (WM_CLOSE, then killed),
 # and reported with the end of its log - also appended to <folder>\thug2-decomp-crashes.txt. Exit code 5 then.
+# The levels' light files (data\lights - lights_draft.ts install puts them in <folder>\thug2-decomp-lights\): a game folder
+# that lacks one - with -Level, that level's - is not started (exit 2): such a level is lit by the sun and the sky alone, and
+# game_lock.ps1's release takes the folder away again when it wasn't there at the acquire. -NoLightFiles starts it anyway
+# (making drafts, a test of the unlit path). After the run the log is read: a level that had none is named.
 # -Level <name>: the game started with -level <name> - straight into free skate there (src/game/front_end/start_level.h).
 # -Arch x86|x64: the folder's thug2-decomp.exe must be a 32-bit / 64-bit build, else nothing is started (exit 2) -
 #                       deploy_build.ps1 -Arch puts one there. Without it either runs; a 64-bit one says so.
@@ -37,6 +41,13 @@ $exeArch = Get-PeArch $exe
 if ($Arch -and $exeArch -ne $Arch) { "$exe is $(if ($exeArch) { $exeArch } else { 'not a PE file' }), not $Arch (deploy_build.ps1 -Game $Game -Arch $Arch, under the lock) - not started"; exit 2 }
 if ($exeArch -eq 'x64') { "starting the 64-bit build: $exe" }
 $workspace = $Game -notin @('C:\Games\THUG2', 'C:\Games\THUG2\Game')
+$lightData = Join-Path $dir '..\..\data\lights'
+if (-not $NoLightFiles -and (Test-Path -LiteralPath $lightData)) {
+    $lightArgs = @((Join-Path $dir 'lights_check.ts'), 'before', '--game', $Game, '--from', $lightData)
+    if ($Level) { $lightArgs += @('--level', $Level) }
+    $said = & node @lightArgs
+    if ($LASTEXITCODE -eq 1) { "$said - not started (-NoLightFiles starts it without)"; exit 2 }
+}
 function Get-GamesHere { Get-GameProcesses | Where-Object { $_.Path -and (Split-Path $_.Path -Parent) -eq $Game } }
 # Never close a game that's already running: the user may be playing. Refuse instead.
 if (Get-GamesHere) { "THUG2 IS ALREADY RUNNING FROM $Game (the user may be playing) - not started; try later"; exit 3 }
@@ -159,6 +170,9 @@ if ($p.HasExited) {
 # (a killed game takes a moment to go - its log is complete and the exe free only then: waited for, up to 30 s, so
 # the next run or the lock's release doesn't find it still there)
 if (-not $p.WaitForExit(30000)) { "not gone 30 s after the kill: $(Close-Game $p)" }
+if (Test-Path -LiteralPath $lightData) {
+    & node (Join-Path $dir 'lights_check.ts') after --log (Join-Path $Game 'thug2-decomp.log') --from $lightData
+}
 $gone = [Diagnostics.Stopwatch]::StartNew()
 while ((Get-Process -Id $p.Id -ErrorAction SilentlyContinue) -and $gone.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 250 }
 if (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) { "STILL RUNNING" } else {

@@ -220,6 +220,8 @@ struct SurfaceLightStats {
     // and their second emissions (their part a half or under, over the shaded surface behind)
     uint64_t covering = 0;
     uint64_t under = 0;
+    // (round RR5) the runs of second emissions in the views' draw order: one a view that has any
+    uint64_t under_groups = 0;
 };
 [[nodiscard]] SurfaceLightStats surface_light_stats();
 
