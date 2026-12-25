@@ -301,6 +301,24 @@ interface State {
     engine?: boolean; // the root branch changes the engine (found before the merge)
 }
 
+// Nothing is written into a game folder while a game runs from it (the user may be playing): wait for it to close.
+function waitForGameClosed(game: string): void {
+    let said = false;
+    while (
+        ps(
+            [
+                "-Command",
+                `if (Get-Process | Where-Object { $_.Path -like '${path.win32.normalize(game)}\\*' }) { exit 0 } else { exit 1 }`,
+            ],
+            { allowFail: true },
+        ).status === 0
+    ) {
+        if (!said) print(`waiting for the game in ${game} to close`);
+        said = true;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
+    }
+}
+
 function release(planFile: string, from: Phase | undefined): number {
     const cfg = config();
     const coauthor = cfg.coauthor ?? COAUTHOR;
@@ -413,6 +431,14 @@ function release(planFile: string, from: Phase | undefined): number {
             throw new Error(
                 `DIRTY-CHECKOUT - another session's changes in the shared checkout:\n${git(ROOT, ["status", "--short"])}`,
             );
+        // Local commits origin/main hasn't are another session's release in flight (its root commit before its push):
+        // building on them would push them half-done, and a rebase would rewrite them - wait for that release instead.
+        git(ROOT, ["fetch", "-q", "origin", "main"]);
+        const ahead = git(ROOT, ["log", "--oneline", "origin/main..HEAD"]);
+        if (ahead !== "")
+            throw new Error(
+                `LOCAL-AHEAD - main has commits origin/main doesn't (another session's release in flight?):\n${ahead}`,
+            );
         git(ROOT, ["pull", "-q", "--ff-only", "origin", "main"]);
         const pipeBefore = git(ROOT, ["rev-parse", "HEAD:tools/pipeline"]);
         const pipeSha = state.repos[PIPELINE]?.sha;
@@ -434,7 +460,9 @@ function release(planFile: string, from: Phase | undefined): number {
             git(ROOT, ["rm", "-rq", "--cached", "--ignore-unmatch", "out/pending"]);
             const conflicts = git(ROOT, ["diff", "--name-only", "--diff-filter=U"]);
             if (conflicts !== "")
-                throw new Error(`ROOT-MERGE-CONFLICT - resolve, commit, then --from root:\n${conflicts}`);
+                throw new Error(
+                    `ROOT-MERGE-CONFLICT - resolve, commit, run the root checks and push yourself, then --from install:\n${conflicts}`,
+                );
             if (run("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { allowFail: true }).status === 0)
                 commit(ROOT, `Merge ${plan.rootBranch} (${plan.label})`, coauthor);
         }
@@ -492,20 +520,7 @@ function release(planFile: string, from: Phase | undefined): number {
                     .join("\n")}`,
             );
         print("build ok");
-        let said = false;
-        while (
-            ps(
-                [
-                    "-Command",
-                    `if (Get-Process | Where-Object { $_.Path -like '${path.win32.normalize(game)}\\*' }) { exit 0 } else { exit 1 }`,
-                ],
-                { allowFail: true },
-            ).status === 0
-        ) {
-            if (!said) print("waiting for the main install's game to close");
-            said = true;
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
-        }
+        waitForGameClosed(game);
         const tag = `${plan.label.toLowerCase()}-${new Date().toISOString().slice(0, 10)}`;
         ps(
             [
@@ -536,6 +551,7 @@ function release(planFile: string, from: Phase | undefined): number {
         }
         const ns = requireNs();
         const lock = path.join(ROOT, "tools", "game", "game_lock.ps1");
+        waitForGameClosed(game);
         ps(["-File", lock, "-Action", "acquire", "-Owner", "lead-reconvert", "-Game", game, "-WaitMinutes", "30"]);
         try {
             let failed = 0;
