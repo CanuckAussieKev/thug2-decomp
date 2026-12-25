@@ -398,7 +398,8 @@ void note_draw(int stream, int limit, int result)
 {
     State& s = state();
     ++core::at(s.draws, static_cast<size_t>(stream & 1));
-    if (s.options.rng_log && s.frame >= 0) {
+    // (round TWINTH9: and a level start's draws, keyed - level_start_epoch)
+    if (s.options.rng_log && (s.frame >= 0 || s.key_set)) {
         if (s.key_set) {
             name_line(s.key_script);
             trace_line(stamp('D') + text::format(" 0x%08x 0x%08x %d %d %d", s.key_script, s.key_object, stream, limit,
@@ -422,12 +423,32 @@ uint32_t source_name_of(uint32_t script_name)
     const uint32_t installed = ported_career::layer_name_of(script_name);
     return installed != 0U ? installed : script_name;
 }
-// The keyed router (kRngKeyed - twin_channel.h): the drawing consumer's streams, in sim frames.
+// (round TWINTH9) Outside the sim frames, in a level this side has come into and has no epoch in yet - its load's frame
+// and those before its first sim frame: the epoch that will start there (the shared count's next), else 0. THPS3's and
+// THPS4's level objects update in their load's frame (career_physics.h kNewObjectsUpdateSameFrame) - their car
+// generators' first picks come before the epoch's frame 0, from each game's own streams they differed. Both sides key
+// them by the coming epoch; the epoch's start seeds every consumer again (keyed.clear in pace).
+uint32_t level_start_epoch()
+{
+    const State& s = state();
+    const modules::Skate* skate = modules::Skate::sole();
+    const uint32_t level = skate != nullptr ? skate->level() : 0U;
+    if (!s.options.on || s.shared == nullptr || level == 0U || level == kLoadMainMenu || level == s.epoch_level) {
+        return 0U;
+    }
+    return load_word(s.shared->epoch_seq) + 1U;
+}
+// The keyed router (kRngKeyed - twin_channel.h): the drawing consumer's streams, in sim frames (and a level start's -
+// level_start_epoch).
 maths::RandomStreams* keyed_streams()
 {
     State& s = state();
     s.key_set = false;
-    if (s.frame < 0 || s.shared == nullptr || s.shared->rng_mode != kRngKeyed) {
+    if (s.shared == nullptr || s.shared->rng_mode != kRngKeyed) {
+        return nullptr;
+    }
+    const uint32_t epoch = s.frame >= 0 ? s.epoch : level_start_epoch();
+    if (epoch == 0U) {
         return nullptr;
     }
     uint32_t script_name = 0;
@@ -440,11 +461,11 @@ maths::RandomStreams* keyed_streams()
         object = ticking->ident();
     }
     State::Keyed& keyed = s.keyed[(static_cast<uint64_t>(script_name) << 32U) | object];
-    if (!keyed.seeded || keyed.epoch != s.epoch) {
-        const uint32_t value = key_seed(s.shared->seed, s.epoch, script_name, object);
+    if (!keyed.seeded || keyed.epoch != epoch) {
+        const uint32_t value = key_seed(s.shared->seed, epoch, script_name, object);
         keyed.streams = {kSeedAdd, kSeedMul, value, kSeedAdd, kSeedMul, value};
         keyed.seeded = true;
-        keyed.epoch = s.epoch;
+        keyed.epoch = epoch;
     }
     s.key_script = script_name;
     s.key_object = object;

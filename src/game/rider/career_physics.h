@@ -794,6 +794,15 @@ enum class EngineDifference : uint8_t {
     // ((-2 x t) x t) x (t - 1.5) (0x0055F86C-0x0055F885) - THUG2's 0x00504A60 ((t - 1.5) x t) x t x -2; its only
     // site. The twin's 20261224-170303 at frame 854: in vert air, the skater's matrix a float step apart.
     kAcidDropEaseScaleFirst,
+    // (round TWINTH9) An object's first update in the frame it was made, also when it was made after the frame's object
+    // walk - a level's objects made by its load (the front end's spawned scripts), a Create from a spawned script: each
+    // of THPS3.exe's / THPS4.exe's objects had a task of its own (THPS4.exe 0x004AE290, THPS3.exe 0x00472A00), and a task
+    // added while the list ran ran in that pass, the list starting again from the front after the task that added it
+    // (THPS4.exe 0x00405DF0 / 0x00405C40, THPS3.exe 0x004107E0 / 0x004106F0). THUG2 updates every object in one walk
+    // (-900, 0x0045F4A0) before the front end's spawned scripts (-2000, 0x0054F380): an object they make first updates in
+    // the next frame - a level's car generator one pick behind the source game's from the start
+    // (objects::set_new_objects_update_same_frame, compositemgr.h).
+    kNewObjectsUpdateSameFrame,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

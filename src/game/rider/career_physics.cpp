@@ -18,6 +18,7 @@
 #include "engine/gfx/anim_blend.h"
 #include "engine/objects/anim_movies.h"
 #include "engine/objects/camera_util.h"
+#include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/input_component.h"
@@ -183,6 +184,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "mph_in_steps",
     "axis_angle_from_stored_cosine",
     "acid_drop_ease_scale_first",
+    "new_objects_update_same_frame",
 }};
 
 struct Profile {
@@ -320,6 +322,7 @@ void use(script::Struct* profile, uint32_t career)
     surface_kind::set_choice_streams(nullptr);                     // (round PHYS20: the profile's below)
     objects::set_cam_anim_skip_gate(nullptr);                      // (round PHYS21: the profile's below)
     objects::set_object_exists_reads_id_zero(false);               // (round LIONS2: the profile's below)
+    objects::set_new_objects_update_same_frame(false);             // (round TWINTH9: the profile's below)
     sound::AudioMixer::set_object_sound_range_from_wave(false);    // (round SOUNDDROP: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
@@ -383,6 +386,8 @@ void use(script::Struct* profile, uint32_t career)
     }
     // (round LIONS2: ObjectExists without an id looking up id 0, as its game's did)
     objects::set_object_exists_reads_id_zero(differs(EngineDifference::kObjectExistsReadsIdZero));
+    // (round TWINTH9: an object made after the frame's object walk updated in that frame, as its game updated it)
+    objects::set_new_objects_update_same_frame(differs(EngineDifference::kNewObjectsUpdateSameFrame));
     // (round SOUNDDROP: an object's sound started from its wave's range, as its game's did)
     sound::AudioMixer::set_object_sound_range_from_wave(differs(EngineDifference::kObjectSoundRangeFromWave));
     // (round PHYS21: a skippable camera animation skipped through the skater's pad, as its game did)

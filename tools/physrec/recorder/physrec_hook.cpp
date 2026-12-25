@@ -1350,8 +1350,10 @@ bool twin_skater_update(void* skater, uint32_t paused_offset)
     static bool logged = false;
     if (!logged) {
         logged = true;
-        logf("twin: the skater 0x%08X - its word at +0x14 (the object id the profile reads) is %u",
-             static_cast<unsigned>(at), read<uint32_t>(at + 0x14));
+        // (the object id's word: THUG1's +0x14, THPS3's +0x58, THPS4's +0x7C - twin_thps.cpp Profile::object_id)
+        logf("twin: the skater 0x%08X - its words at +0x14 / +0x58 / +0x7C (the object ids the profiles read) are "
+             "%u / %u / %u",
+             static_cast<unsigned>(at), read<uint32_t>(at + 0x14), read<uint32_t>(at + 0x58), read<uint32_t>(at + 0x7C));
     }
     twin_side::skater_updating(at);
     return twin_side::skater_may_update();

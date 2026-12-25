@@ -246,6 +246,13 @@ FILE* g_trace = nullptr;
 int g_epoch_index = -1; // the session's epochs counted (the trace's)
 int g_frame = -1;       // the sim frame in the epoch (-1: not a sim frame)
 uint32_t g_epoch = 0;
+uint32_t g_epoch_level = 0; // the level of the epoch (its first sim frame's)
+uint32_t current_level() { return g_profile.level != nullptr ? g_profile.level() : 0U; }
+bool front_end_level(uint32_t level)
+{
+    return level == 0 || std::find(g_options.front_end_levels.begin(), g_options.front_end_levels.end(), level) !=
+                             g_options.front_end_levels.end();
+}
 std::array<uint32_t, 2> g_draws{};
 int g_lines = 0;
 
@@ -406,10 +413,31 @@ uintptr_t running_script()
 {
     return g_profile.running_script != 0 ? read<uintptr_t>(g_profile.running_script) : g_own_running;
 }
+// (round TWINTH9) Outside the sim frames, in a level this side has come into and has no epoch in yet (the level its
+// skate module asks for - the load's frame and those before the first sim frame): the epoch that will start there (the
+// shared count's next), else 0. THPS3's and THPS4's level objects update in their load's frame - the car generators'
+// first picks, before the epoch's frame 0 - and ours does so too in their careers: both sides key those draws by the
+// coming epoch, its start seeds every consumer again (g_keyed.clear at the barrier). The host's twin.cpp
+// level_start_epoch is the same rule.
+uint32_t level_start_epoch()
+{
+    if (g_shared == nullptr) {
+        return 0;
+    }
+    const uint32_t level = current_level();
+    if (level == 0 || front_end_level(level) || level == g_epoch_level) {
+        return 0;
+    }
+    return load(g_shared->epoch_seq) + 1U;
+}
 uint32_t* keyed_streams()
 {
     g_key_set = false;
-    if (g_frame < 0 || g_shared == nullptr || g_shared->rng_mode != tw::kRngKeyed) {
+    if (g_shared == nullptr || g_shared->rng_mode != tw::kRngKeyed) {
+        return nullptr;
+    }
+    const uint32_t epoch = g_frame >= 0 ? g_epoch : level_start_epoch();
+    if (epoch == 0) {
         return nullptr;
     }
     uint32_t script_name = 0;
@@ -422,11 +450,11 @@ uint32_t* keyed_streams()
         object = read<uint32_t>(g_updating + g_profile.object_id);
     }
     Keyed& keyed = g_keyed[(static_cast<uint64_t>(script_name) << 32U) | object];
-    if (!keyed.seeded || keyed.epoch != g_epoch) {
-        const uint32_t value = tw::key_seed(g_shared->seed, g_epoch, script_name, object);
+    if (!keyed.seeded || keyed.epoch != epoch) {
+        const uint32_t value = tw::key_seed(g_shared->seed, epoch, script_name, object);
         keyed.streams = {tw::kSeedAdd, tw::kSeedMul, value, tw::kSeedAdd, tw::kSeedMul, value};
         keyed.seeded = true;
-        keyed.epoch = g_epoch;
+        keyed.epoch = epoch;
     }
     g_key_script = script_name;
     g_key_object = object;
@@ -450,7 +478,8 @@ int scale(uint32_t sample, int limit) { return static_cast<int>(sample * static_
 void note_draw(int stream, int limit, int result)
 {
     ++g_draws[static_cast<size_t>(stream)];
-    if (g_options.rng_log && g_trace != nullptr && g_frame >= 0) {
+    // (round TWINTH9: and a level start's draws, keyed - level_start_epoch)
+    if (g_options.rng_log && g_trace != nullptr && (g_frame >= 0 || g_key_set)) {
         std::string line = stamp('D') + " ";
         if (g_key_set) {
             append_hex(line, g_key_script);
@@ -790,17 +819,10 @@ uint32_t g_skater_updates = 0;
 uint32_t g_level_at_update = 0;
 uint32_t g_updates_at_poll = 0;
 int g_gap = 1 << 20;
-uint32_t g_epoch_level = 0;
 uintptr_t g_skater = 0;
 PumpFn g_pump = nullptr;
 bool g_pass_open = false; // (round T1TWIN3) this pass was let through the start gate: the skater's update may run
 
-uint32_t current_level() { return g_profile.level != nullptr ? g_profile.level() : 0U; }
-bool front_end_level(uint32_t level)
-{
-    return level == 0 || std::find(g_options.front_end_levels.begin(), g_options.front_end_levels.end(), level) !=
-                             g_options.front_end_levels.end();
-}
 bool own_window_focused()
 {
     DWORD pid = 0;

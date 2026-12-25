@@ -9,6 +9,7 @@
 #include "engine/objects/entity_hub.h"
 #include <gsl/pointers>
 #include <array>
+#include <vector>
 
 // GameObjects::EntityHub, the manager of every composite object (the singleton 0x006F0FB8, references
 // 0x006F0FBC): the component types (who makes each one), the list of all components of each type, making composite
@@ -66,6 +67,12 @@ public:
     // 0x0045F5D0: kCompositeFlagPaused set (or cleared) on every object it has now - the same walk.
     void get_freeze(bool pause);
 
+    // NOT ORIGINAL (round TWINTH9) - the objects made since this frame's object walk (tick_frame) ran, updated in this
+    // frame by a task of their own run after the one that made them (set_new_objects_update_same_frame): only in a
+    // career whose game had that rule. The walk itself updates every object it finds, those made during it too.
+    void note_made(GameEntity* object);
+    void tick_made_this_frame();
+
 private:
     std::unique_ptr<tasks::Task<EntityHub>> update_job_; // +0x40 running composite_object_manager_task
     uint32_t component_types_{};                         // +0x44
@@ -77,7 +84,18 @@ public:
     };
 private:
     std::array<ComponentType, kMaxComponentTypes> components_{}; // +0x48
+    // NOT ORIGINAL (round TWINTH9) - note_made's state: the walk of this frame has run (set at its end, cleared at its
+    // start), the objects made since (not updated yet), and the task that updates them (queued with the first).
+    bool walked_ = false;
+    std::vector<GameEntity*> made_since_walk_;
+    std::unique_ptr<tasks::Task<EntityHub>> made_job_;
 };
+
+// NOT ORIGINAL (round TWINTH9) - a career whose game updated an object in the frame it was made, also one made after
+// the frame's object walk (career_physics.h EngineDifference kNewObjectsUpdateSameFrame - a level's objects made by its
+// load, a Create from a spawned script): its first update then comes in that frame, after the task that made it, not
+// in the next frame's walk. Off (every other mode): THUG2's - the next frame.
+void set_new_objects_update_same_frame(bool on);
 
 // 0x0045F6D0: the logic task's code: Update on its data (the manager).
 void composite_object_manager_task(tasks::Task<EntityHub>* task);

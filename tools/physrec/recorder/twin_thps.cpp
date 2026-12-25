@@ -292,8 +292,68 @@ uintptr_t t3_command_slot(uint32_t name)
 }
 constexpr uint32_t kT3AutoKick = 0x8810;
 constexpr uint32_t kT3Rolling = 0x881C;
+// (round TWINTH9) The ground check (0x0049ED30, thiscall (skater), from the ground step 0x004A2130 at 0x004A23E8 only) and
+// the frame-end ground feeler (0x004A7120, thiscall (skater, int), RET 4, from the update 0x004A8620 at 0x004A8B6E) wrapped:
+// " gc=" / " fe=" step notes with THPS4's / THUG1's keys and ours', so twin_bits compares them. The ground check's feeler
+// runs from +0x865C to +0x866C (it makes both from the up row, 0x0049ED89-0x0049EE96), the hit point +0x8694 (the snap's
+// position, 0x0049EF3A), the vector added to it +0x8688 (0x0049EF49), the flag +0x8740 (set: no snap, 0x0049EF23); the
+// rows right +0x354, up +0x364, at +0x374, the position +0x18, the state +0x8498. THPS3 writes no last position or
+// ground normal of its own (ours' old= / ground_n= are not compared).
+constexpr uintptr_t kT3GroundCheck = 0x0049ED30;
+constexpr uintptr_t kT3GroundCheckCall = 0x004A23E8;
+constexpr uintptr_t kT3FrameEndFeeler = 0x004A7120;
+constexpr uintptr_t kT3FrameEndFeelerCall = 0x004A8B6E;
+constexpr uint32_t kT3FeelerStart = 0x865C;
+constexpr uint32_t kT3FeelerEnd = 0x866C;
+constexpr uint32_t kT3HitAt = 0x8694;
+constexpr uint32_t kT3HitOffset = 0x8688;
+constexpr uint32_t kT3NoSnap = 0x8740;
+constexpr uint32_t kT3State = 0x8498;
+uintptr_t g_t3_noted_skater = 0;
+std::string g_t3_notes;
+void t3_note(uintptr_t skater, const std::string& note)
+{
+    if (skater != g_t3_noted_skater) {
+        g_t3_notes.clear();
+        g_t3_noted_skater = skater;
+    }
+    g_t3_notes += note;
+}
+void __fastcall t3_ground_check(uintptr_t skater)
+{
+    const std::string entry = " gc=facing:" + bits_text(skater + 0x374, 3) + ";up:" + bits_text(skater + 0x364, 3) +
+                              ";pos:" + bits_text(skater + 0x18, 3);
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT3GroundCheck)(skater);
+    char text[64];
+    std::snprintf(text, sizeof(text), ";no_snap:%u;state:%d", read<uint8_t>(skater + kT3NoSnap),
+                  read<int32_t>(skater + kT3State));
+    t3_note(skater, entry + ";hit_add:" + bits_text(skater + kT3HitOffset, 3) + ";hit_at:" + bits_text(skater + kT3HitAt, 3) +
+                        text + ";now:" + bits_text(skater + 0x18, 3) + ";start:" + bits_text(skater + kT3FeelerStart, 3) +
+                        ";end:" + bits_text(skater + kT3FeelerEnd, 3) + ";facing_now:" + bits_text(skater + 0x374, 3) +
+                        ";up_now:" + bits_text(skater + 0x364, 3));
+}
+void __fastcall t3_frame_end_feeler(uintptr_t skater, void* /*edx*/, int flag)
+{
+    const std::string before = bits_text(skater + 0x18, 3);
+    reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT3FrameEndFeeler)(skater, nullptr, flag);
+    t3_note(skater, " fe=pos:" + before + ">" + bits_text(skater + 0x18, 3));
+}
+bool t3_install_extras(const std::string& /*calls*/)
+{
+    bool ok = twin_side::redirect_call_at(kT3GroundCheckCall, kT3GroundCheck, reinterpret_cast<const void*>(&t3_ground_check),
+                                          "the ground check");
+    ok = twin_side::redirect_call_at(kT3FrameEndFeelerCall, kT3FrameEndFeeler,
+                                     reinterpret_cast<const void*>(&t3_frame_end_feeler), "the frame-end ground feeler") &&
+         ok;
+    return ok;
+}
 std::string t3_physics_line(uintptr_t skater)
 {
+    std::string notes;
+    if (skater == g_t3_noted_skater) {
+        notes.swap(g_t3_notes);
+    }
+    g_t3_notes.clear();
     char text[128];
     std::snprintf(text, sizeof(text), " auto_kick=%u rolling=%g state=%d", read<uint8_t>(skater + kT3AutoKick),
                   static_cast<double>(read<float>(skater + kT3Rolling)), read<int32_t>(skater + 0x8498));
@@ -303,7 +363,7 @@ std::string t3_physics_line(uintptr_t skater)
         std::snprintf(one, sizeof(one), i == 0 ? "%g" : ",%g", static_cast<double>(read<float>(skater + kT3Stats + 4 * i)));
         stats += one;
     }
-    return std::string(text) + stats + " pb=" + bits_text(skater + 0x18, 3) + " ub=" + bits_text(skater + 0x364, 3) +
+    return std::string(text) + stats + notes + " pb=" + bits_text(skater + 0x18, 3) + " ub=" + bits_text(skater + 0x364, 3) +
            " fb=" + bits_text(skater + 0x374, 3);
 }
 
@@ -324,7 +384,10 @@ twin_side::Profile thps4()
     p.running_script = kT4RunningScript;
     p.script_name = kT4ScriptName;
     p.script_object = kT4ScriptObject;
-    p.object_id = 0x14; // (as THUG1's object; not yet confirmed in THPS4 - the install logs the skater's word there)
+    // (round TWINTH9) an object's id - its node's name, what the keyed streams key it by on both sides - is at +0x7C:
+    // SendFlag's test of each object against name= (0x0050C980, at 0x0050C989). +0x14 (THUG1's) held another word: every
+    // THPS4 consumer on an object was keyed apart from ours' (the car generators' waits from frame 9).
+    p.object_id = 0x7C;
     p.set_script = kT4SetScript;
     p.set_script_args = 4;
     p.params_readable = false; // (THPS4's structure is {first, last}: its components' layout not yet read)
@@ -349,12 +412,14 @@ twin_side::Profile thps3()
     p.running_script = 0; // (tracked: physrec_hook.cpp wraps the script update)
     p.script_name = kT3ScriptName;
     p.script_object = kT3ScriptObject;
-    p.object_id = 0x14; // (not yet confirmed in THPS3)
+    // (round TWINTH9) its node's name at +0x58: SendFlag's test of each object against name= (0x0041D960, at 0x0041D969)
+    p.object_id = 0x58;
     p.set_script = kT3SetScript;
     p.set_script_args = 3;
     p.params_readable = false;
     p.skater_view = &t3_skater_view;
     p.physics_line = &t3_physics_line;
+    p.install_extras = &t3_install_extras;
     p.stats = &t3_stats;
     p.command_slot = &t3_command_slot;
     return p;
