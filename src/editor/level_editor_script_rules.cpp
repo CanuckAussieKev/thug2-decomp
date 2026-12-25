@@ -733,13 +733,56 @@ uint32_t text_hash(const std::string& text)
     return hash;
 }
 
+namespace {
+
+// (round EDSCRIPT3) The radius a block's When is a state of - the skater inside the owner's radius: the object's
+// proximity component posts its event EVERY frame the skater is inside (object_proximity.cpp tick_frame), and an
+// exception handler runs again from its start each time (a near block's send and move were started 60 times a second:
+// the receiving ped's block never got past its move). So a block on one fires once each time the skater comes in, as
+// the stock scripts' handlers do (BO_Pigeon_Fly / BO_Pigeon_Return, BO_Blader_Trick_Near): its first statement takes its
+// exception off, its last sets the way out - the out event at twice the radius (the pigeons' 10 / 20 feet) - whose
+// handler (<block>_rearm) takes that off and puts the block's exception back. nullptr: a When that fires once (hit, an
+// event, a goal's hooks).
+struct RadiusState {
+    const char* in_event;
+    const char* out_event;
+    const char* out_radius;
+};
+const RadiusState* radius_state(When when)
+{
+    static constexpr RadiusState kNear = {.in_event = "ObjectInRadius", .out_event = "ObjectOutofRadius", .out_radius = "Obj_SetOuterRadius"};
+    static constexpr RadiusState kTouched = {
+        .in_event = "ObjectInAvoidRadius", .out_event = "ObjectOutofAvoidRadius", .out_radius = "Obj_SetOuterAvoidRadius"};
+    if (when == When::kNear) {
+        return &kNear;
+    }
+    return when == When::kTouched ? &kTouched : nullptr;
+}
+constexpr float kOutRadiusTimes = 2.0F;
+
+} // namespace
+
 Region block_region(const Block& block, const Writer& writer)
 {
     const bool owner_is_object = writer.is_object && writer.is_object(block.owner);
+    const RadiusState* state = owner_is_object && when_needs_object(block.when) ? radius_state(block.when) : nullptr;
     std::string body = when_comment(block);
     body += "script(" + string_literal(block.id) + ", function* (p) {\n";
+    if (state != nullptr) {
+        statement(&body, std::string("Obj_ClearObjectException(") + name_ref(state->in_event) + ")");
+    }
     for (const Step& step : block.steps) {
         step_statements(step, owner_is_object ? block.owner : std::string(), owner_is_object, writer, &body);
+    }
+    if (state != nullptr) {
+        const std::string rearm = block.id + "_rearm";
+        statement(&body, std::string(state->out_radius) + "(" + number_text(block.radius * kOutRadiusTimes) + ")");
+        statement(&body, "Obj_SetObjectException({ Ex: " + name_ref(state->out_event) + ", Scr: " + name_ref(rearm) + " })");
+        body += "});\n";
+        body += "script(" + string_literal(rearm) + ", function* (p) {\n";
+        statement(&body, std::string("Obj_ClearObjectException(") + name_ref(state->out_event) + ")");
+        statement(&body, std::string(state->out_radius) + "(0)");
+        statement(&body, "Obj_SetObjectException({ Ex: " + name_ref(state->in_event) + ", Scr: " + name_ref(block.id) + " })");
     }
     body += "});\n";
     return {.kind = "block", .key = block.id, .body = body};

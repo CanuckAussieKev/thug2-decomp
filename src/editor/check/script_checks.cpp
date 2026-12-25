@@ -347,6 +347,32 @@ void check_typescript()
     expect(sr::read_step("path FishPath01 10 walk", &read, &why) && read.walk_on, "walk on: on a path too");
     expect(!sr::read_step("move@Ped02 0,40,0 20 walk", &read, &why), "walk on: refused on another object's move");
     expect(sr::read_step("move 0,40,0 20", &read, &why) && !read.walk_on, "no walk on by default");
+
+    // (EDSCRIPT3) a block on a radius fires once each time the skater comes in: its exception taken off first, the way
+    // out set last (twice the radius), and the way out puts it back - the proximity event is posted every frame inside
+    Block near = walker;
+    near.when = When::kNear;
+    near.radius = 10.0F;
+    near.steps = {{.what = Do::kSend, .target = "Ped02", .name = "ED_Word"}};
+    const std::string n = sr::block_region(near, peds).body;
+    const std::size_t body_end = n.find("\n});");
+    expect(n.find("Obj_ClearObjectException(N.ObjectInRadius)") < n.find("SendException"),
+           "near: its exception taken off before its steps");
+    expect(n.find("SendException") < n.find("Obj_SetOuterRadius(20)") &&
+               n.find("Obj_SetObjectException({ Ex: N.ObjectOutofRadius, Scr: N.ed_block09_rearm })") < body_end,
+           "near: the way out (twice the radius) set after its steps");
+    const std::string rearm = n.substr(n.find("script(\"ed_block09_rearm\""));
+    expect(has(rearm, "Obj_ClearObjectException(N.ObjectOutofRadius)") && has(rearm, "Obj_SetOuterRadius(0)") &&
+               has(rearm, "Obj_SetObjectException({ Ex: N.ObjectInRadius, Scr: N.ed_block09 })"),
+           "near: out of the radius, the block's exception put back");
+    near.when = When::kTouched;
+    const std::string t = sr::block_region(near, peds).body;
+    expect(has(t, "Obj_ClearObjectException(N.ObjectInAvoidRadius)") && has(t, "Obj_SetOuterAvoidRadius(20)") &&
+               has(t, "Ex: N.ObjectOutofAvoidRadius"),
+           "touched: the same with the avoid radius");
+    near.when = When::kEvent;
+    expect(!has(sr::block_region(near, peds).body, "ClearObjectException") && !has(sr::block_region(near, peds).body, "_rearm"),
+           "an event block: fires once a send, nothing taken off");
 }
 
 // (EDSCRIPT2) a hand-written loop that can never wait: found, with its script and line; one that waits, ends or calls a
