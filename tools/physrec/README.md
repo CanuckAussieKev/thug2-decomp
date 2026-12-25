@@ -231,6 +231,10 @@ puts them on its skater at the first sim frame they are there (frame 0 or 1) - t
 not (THPS4's hawk: ollie 3, where the career's start stats gave 5 and every jump was 10 higher). THPS3 / THPS4 read
 only the d-pad for the air lean (and the other direction buttons the skater's records take): our hub works the d-pad
 from the left stick (0x0044EA30), theirs doesn't - a pad with the left stick held parts the games there.
+(round TWINTH10) `-twin-objects` (ini `[debug] twin_objects=1`) makes ours write an `O <epoch> <frame> <id> <x> <y> <z>`
+line (the position's float bits) for each object with a motion or rigid body component, in the object list's order,
+each sim frame: ours alone (twin_compare / twin_bits skip them), to run ours twice on one pad recording and find the
+first frame a world object parts.
 
 ```
 node tools/game/twin.ts [--game <our game folder>] [--thug1 <THUG1 copy>] [--thug1-source <THUG1 install>\Game]

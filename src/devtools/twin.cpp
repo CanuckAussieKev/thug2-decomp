@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <array>
 #include <cstdint>
@@ -28,9 +29,12 @@
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
 #include "engine/gfx/screen.h"
+#include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/input_component.h"
+#include "engine/objects/motion.h"
 #include "engine/objects/movable_contact.h"
+#include "engine/objects/rigidbody_component.h"
 #include "engine/objects/ride_tracker.h"
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
@@ -107,6 +111,9 @@ struct Options {
     // (round TWINTH4) the original game's name in the notices and the log (-twin-original: THPS4, THPS3; THUG1 the
     // default) - the channel and the trace are the same for each
     std::string original = "THUG1";
+    // (round TWINTH10) every moving object's position each sim frame (-twin-objects: O lines, ours alone - a run against
+    // another run of ours, to find the first frame a world object parts; twin_compare / twin_bits skip them)
+    bool objects = false;
 };
 
 struct State {
@@ -914,6 +921,26 @@ std::string physics_line()
            " fb=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 2));
 }
 
+// (round TWINTH10) -twin-objects: `O <epoch> <frame> <id> <x> <y> <z>` (float bits) for each object with a motion or
+// rigid body component, in the object list's order, as the frame's pad is read.
+void object_line(objects::Entity* object, void* /*data*/)
+{
+    auto* composite = core::down_cast<objects::GameEntity>(object);
+    if (composite->fetch_module(objects::KinematicsModule::kType) == nullptr &&
+        composite->fetch_module(objects::BodyDynamicsModule::kType) == nullptr) {
+        return;
+    }
+    const maths::Vec4& at = composite->at_point();
+    trace_line(stamp('O') + text::format(" 0x%08x %08x %08x %08x", composite->ident(), std::bit_cast<uint32_t>(at.x),
+                                         std::bit_cast<uint32_t>(at.y), std::bit_cast<uint32_t>(at.z)));
+}
+void object_lines()
+{
+    if (objects::EntityHub* manager = objects::object_hub_slot().get()) {
+        manager->for_each(object_line, nullptr);
+    }
+}
+
 // The start gate (GameEntity::set_skater_gate): the skater's tick runs only in a pass that pace() let through as a sim
 // frame - past the barrier with THUG1 - in a level that is a game's (not the front end's). The tick the gate refuses is
 // still counted by GameEntity::local_skater_frames: it is what tells the next pass's decide() that the skater is ready.
@@ -978,6 +1005,7 @@ void start()
     o.flags = option("twin-flags", "twin_flags");
     o.names = option("twin-names", "twin_names");
     o.original = text_or(option("twin-original", "twin_original"), "THUG1");
+    o.objects = command_line_switch("twin-objects") || from_ini("twin_objects") == "1";
     if (!open_shared()) {
         o.on = false;
         return;
@@ -1390,6 +1418,9 @@ void polled(input::PortPoll& poll)
                 trace_line(stamp('K') + physics);
             }
             score_line();
+            if (s.options.objects) {
+                object_lines();
+            }
         }
     }
     Pad& latest = s.shared->latest;
