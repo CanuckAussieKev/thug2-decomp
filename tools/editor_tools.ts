@@ -12,6 +12,10 @@
 //                                 NEVERSCRIPT for the tools it runs
 //   editor-tools\pipeline\        the content pipeline (tools/pipeline's files without its tests) and, in its
 //                                 node_modules, the converters it pins - `npm ci --omit=dev` from its package-lock.json
+//   editor-tools\pipeline\bake\  (round EDIMPORT) the level editor's bake (tools/game/apply_layout.ts and the files it
+//                                 imports - BAKE_FILES): the retail export runs it (--bake) to carry a layout of one of
+//                                 THUG2's own levels into a retail install - under the pipeline, so its converter
+//                                 packages resolve from the pipeline's node_modules
 //   editor-tools\anteara\         Anteara Mod (tools/anteara), which make_menu_level installs into the overlay when it is
 //                                 beside the pipeline
 //   editor-tools\retail_limits\dinput8.dll  the retail-limits DLL (src/retail_limits: 32-bit, as the original game),
@@ -39,6 +43,21 @@ export const NODE_ZIP_SHA256 = "5355ae6d7c49eddcfde7d34ac3486820600a831bf81dc3bd
 const NODE_DIST = `https://nodejs.org/dist/v${NODE_VERSION}`;
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
+
+// (round EDIMPORT) The bake (tools/game/apply_layout.ts) and every tools/game file it imports: bundled into
+// pipeline\bake\ (editor_tools.test.ts checks the list against apply_layout.ts's imports).
+export const GAME = path.join(ROOT, "tools", "game");
+export const BAKE_FILES = [
+    "apply_layout.ts",
+    "bake_backup.ts",
+    "edit_level.ts",
+    "ground_pieces.ts",
+    "layout_file.ts",
+    "map_features.ts",
+    "triggers.ts",
+    "workspace_ini.ts",
+] as const;
+export const BAKE_FOLDER = "bake";
 
 // The files of a submodule (tracked, and new ones not ignored) that go into the bundle: not its tests, lint and
 // type-check settings or CI.
@@ -194,6 +213,7 @@ async function main(): Promise<number> {
         [
             [pipeline, pipelineFiles],
             [anteara, antearaFiles],
+            [GAME, [...BAKE_FILES]],
         ],
     );
     if (!values.force && readKey(out) === key && fs.existsSync(path.join(out, "node.exe"))) {
@@ -209,6 +229,7 @@ async function main(): Promise<number> {
     fs.mkdirSync(path.join(work, "retail_limits"), { recursive: true });
     fs.copyFileSync(dll, path.join(work, "retail_limits", "dinput8.dll"));
     copyFiles(pipeline, pipelineFiles, path.join(work, "pipeline"));
+    copyFiles(GAME, BAKE_FILES, path.join(work, "pipeline", BAKE_FOLDER));
     if (antearaFiles.length) copyFiles(anteara, antearaFiles, path.join(work, "anteara"));
     // (the converters the pipeline pins, production only: built on install - their prepare - from the lock file)
     const npm = spawnSync("npm ci --omit=dev --no-audit --no-fund", {

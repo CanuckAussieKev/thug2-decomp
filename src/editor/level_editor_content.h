@@ -65,6 +65,9 @@ void prepare_all();
 void tick_frame();
 // B: the browser open on This Level, focused.
 void show_this_level();
+// (round EDIMPORT) The catalogue read and made again the next time the browser is open (a model imported as pieces -
+// import::open_model - is a source of its own in it).
+void catalogue_again();
 // Whether the browser shows This Level now (the Add Piece palette is inside it, not a window of its own).
 bool hosts_this_level();
 // Whether the browser's window (or one of its children) has the keyboard focus - drawn last frame.

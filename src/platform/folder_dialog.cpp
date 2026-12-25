@@ -1,4 +1,4 @@
-// NOT ORIGINAL - the system's "choose a folder" dialog (folder_dialog.h).
+// NOT ORIGINAL - the system's "choose a folder" and "open a file" dialogs (folder_dialog.h).
 
 #include "platform/folder_dialog.h"
 
@@ -21,6 +21,10 @@ struct DialogState {
     bool answered = false;
     std::string folder;
     std::string why;
+    // (an open-file dialog's filter: SDL reads it until it answers)
+    std::string kind;
+    std::string extensions;
+    SDL_DialogFileFilter filter{};
 };
 
 DialogState& dialog_state()
@@ -59,6 +63,24 @@ void open(const std::string& start_folder)
     }
     // (the start folder is copied by SDL before it returns)
     SDL_ShowOpenFolderDialog(&answered, nullptr, sdl_window(), start_folder.empty() ? nullptr : start_folder.c_str(), false);
+}
+
+void open_file(const std::string& start_folder, const std::string& kind, const std::string& extensions)
+{
+    DialogState& state = dialog_state();
+    {
+        const std::scoped_lock hold(state.lock);
+        if (state.open) {
+            return;
+        }
+        state.open = true;
+        state.answered = false;
+        state.kind = kind;
+        state.extensions = extensions;
+        state.filter = SDL_DialogFileFilter{.name = state.kind.c_str(), .pattern = state.extensions.c_str()};
+    }
+    SDL_ShowOpenFileDialog(&answered, nullptr, sdl_window(), &state.filter, 1,
+                           start_folder.empty() ? nullptr : start_folder.c_str(), false);
 }
 
 bool is_open()

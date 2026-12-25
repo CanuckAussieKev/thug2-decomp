@@ -1385,6 +1385,8 @@ void tick_frame()
     }
 }
 
+void catalogue_again() { state().catalogue_asked = false; }
+
 void show_this_level()
 {
     ContentState& content = state();
