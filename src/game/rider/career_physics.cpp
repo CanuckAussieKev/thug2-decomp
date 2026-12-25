@@ -178,6 +178,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "vector_sums_x_y_z",
     "friction_rate_first",
     "acos_in_double",
+    "random_range_divides",
 }};
 
 struct Profile {
@@ -302,6 +303,7 @@ void use(script::Struct* profile, uint32_t career)
     maths::set_square_up_sums(maths::SquareUpSums::kZyx);           // (round TWIN14: the profile's below)
     maths::set_vector_sums(maths::VectorSums::kThug2);              // (round TWIN15: the profile's below)
     maths::set_acos_in_double(false);                               // (round TWIN17: the profile's below)
+    script::set_random_range_divides(false);                        // (round TWIN19: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     gfx::set_anim_wait_keeps_other_waits(false);                   // (round T4DIFFS1: it outlived the career)
     gfx::set_anim_wait_unclamped(nullptr);                         // (round T4DIFFS1: the profile's below)
@@ -393,6 +395,8 @@ void use(script::Struct* profile, uint32_t career)
                                                                      : maths::VectorSums::kThug2);
     // (round TWIN17: its C runtime's acos)
     maths::set_acos_in_double(differs(EngineDifference::kAcosInDouble));
+    // (round TWIN19: its scripts' RandomRange)
+    script::set_random_range_divides(differs(EngineDifference::kRandomRangeDivides));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

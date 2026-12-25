@@ -772,6 +772,12 @@ enum class EngineDifference : uint8_t {
     // 20261224-170303 at frame 376: the deflection off a side wall, the facing's z). maths::set_acos_in_double
     // (base/maths/x87.h) - every X87 acos.
     kAcosInDouble,
+    // (round TWIN19) A script's float RandomRange (THUG.exe 0x0040ACA0, its only use of the steps: 0x0040AE30) divides
+    // the span x the pick by the double 32760.0; THUG2's (0x0046FBD0, 0x0046FD40) multiplies it by the float 1/32760
+    // (0x38000801): the value a float step apart now and then (the twin's 20261224-122207 at frame 862: a car's
+    // random path speed, the velocity it slows to). script::set_random_range_divides (engine/script/token_reader.h) -
+    // every RandomRange, both random streams.
+    kRandomRangeDivides,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

@@ -1293,6 +1293,21 @@ float __fastcall t1_deflect_from_wall(uintptr_t core, void* /*edx*/, const float
     }
     return angle;
 }
+// (round TWIN19) The turn step's rotation (THUG.exe 0x00404BB0, cdecl (Mat4* out, int axis, float angle), from the
+// rotate component's step 0x005774A0 at 0x00577534 - only skaters have that component): " rt=" the axis and the angle
+// as float bits - ours' rt= note (rotate_component.cpp step_turns) has the same fields.
+constexpr uintptr_t kTurnMatrix = 0x00404BB0;
+constexpr uintptr_t kTurnMatrixCall = 0x00577534;
+float* __cdecl t1_turn_matrix(float* out, int axis, float angle)
+{
+    float* const made = reinterpret_cast<float*(__cdecl*)(float*, int, float)>(kTurnMatrix)(out, axis, angle);
+    uint32_t angle_bits = 0;
+    std::memcpy(&angle_bits, &angle, sizeof(angle_bits));
+    char text[40];
+    std::snprintf(text, sizeof(text), " rt=ax:%d;a:%08x", axis, angle_bits);
+    g_wall_ahead += text;
+    return made;
+}
 int restore_wrapped_calls();
 void __fastcall t1_ground_check(uintptr_t core)
 {
@@ -1590,6 +1605,9 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = redirect_call_at(kPathStepCall, kPathStep, reinterpret_cast<const void*>(&t1_path_step), "the path step") && ok;
     ok = redirect_calls(kDeflectFromWall, reinterpret_cast<const void*>(&t1_deflect_from_wall), "the wall deflection") >
              0 &&
+         ok;
+    // (round TWIN19) the rotate component's turn steps (rt=)
+    ok = redirect_call_at(kTurnMatrixCall, kTurnMatrix, reinterpret_cast<const void*>(&t1_turn_matrix), "the turn step") &&
          ok;
     // (round TWIN13) the vert wall feeler's three tries, for the K line's vw= fields
     ok = redirect_call_at(kVertWallStepped, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_stepped),

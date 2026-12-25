@@ -48,6 +48,7 @@ namespace script {
 
 namespace {
 constexpr float kParseRandomScale{0.000030525032F};
+constexpr float kParseRandomSteps{32760.0F}; // (round TWIN19) THUG.exe's divisor (the double 32760.0, 0x0062E1A8)
 // Stored randoms kept (the oldest is dropped past it); tries at a choice that isn't the last one's.
 constexpr int kStoredRandomLimit = 100;
 constexpr int kNoRepeatMaxTries = 100;
@@ -64,6 +65,7 @@ struct TokenReaderState {
     StoredRandom* stored_randoms_oldest_{};
     int stored_random_count_{};
     Component parse_scratch_{};
+    bool random_range_divides_{}; // NOT ORIGINAL (round TWIN19: set_random_range_divides)
 };
 
 TokenReaderState& token_reader_state()
@@ -431,6 +433,8 @@ Tokens skip_value(Tokens token)
     }
 }
 
+void set_random_range_divides(bool on) { token_reader_state().random_range_divides_ = on; }
+
 // 0x0046FBD0
 Tokens parse_random_range(Tokens token, Component* out, bool deterministic)
 {
@@ -470,7 +474,10 @@ Tokens parse_random_range(Tokens token, Component* out, bool deterministic)
     // value as scripting/random.js range's. (One operation per statement: nothing fused into a multiply-add.)
     const float span = to - from;
     const float scaled_pick = span * static_cast<float>(pick);
-    const float scaled = scaled_pick * kParseRandomScale;
+    // (NOT ORIGINAL, round TWIN19: a career whose game divided by 32760.0 - THUG.exe 0x0040AE30; exact at the 24-bit
+    // precision as a float division)
+    const float scaled = token_reader_state().random_range_divides_ ? scaled_pick / kParseRandomSteps
+                                                                    : scaled_pick * kParseRandomScale;
     out->value.set_real(scaled + from);
     return token + kTokenWithPairBytes;
 }
