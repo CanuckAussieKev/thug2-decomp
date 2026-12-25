@@ -45,7 +45,8 @@ enum class Kind : uint8_t {
               // the words wrapped, the prompt in the hints with its button
     kLevelModels, // NOT ORIGINAL (round CASSETTE) - a ported career's level select of 3D models (THPS3's cassettes - the
                   // engine's game/skate/front_end_models.h): its own pad handlers, the 3D view left clear, the source
-                  // screen's panel for the selected level (models_)    kRecords, // NOT ORIGINAL (round T3CEND2) - a ported career's end-of-run statistics and level records (THPS3's
+                  // screen's panel for the selected level (models_)
+    kRecords, // NOT ORIGINAL (round T3CEND2) - a ported career's end-of-run statistics and level records (THPS3's
               // records.qb statistics_screen / Records_screen): its CONTINUE dialog drawn as their tables (records_)
 };
 const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats", "goals",
