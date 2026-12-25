@@ -45,6 +45,10 @@ StoredRandom* new_stored_random();
 // RandomRange(a, b) (`token` at the pair after the RandomRange token): an integer if both ends are whole
 // numbers, else a float; `deterministic` uses the second random stream.
 Tokens parse_random_range(Tokens token, Component* out, bool deterministic);
+// NOT ORIGINAL (round TWIN19) - a float RandomRange's scaled pick divided by 32760.0 (THUG.exe 0x0040AE30) instead of
+// multiplied by the float 1/32760 (THUG2 0x0046FD40). A ported career whose game divided sets it
+// (game/rider/career_physics.h kRandomRangeDivides); off, the original's.
+void set_random_range_divides(bool on);
 // If `component` names a global symbol of a value type, it becomes that value.
 void evaluate_name_token(Component* component);
 

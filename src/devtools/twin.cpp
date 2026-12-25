@@ -53,6 +53,7 @@
 #include "game/rider/core_physics.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_state.h"
+#include "game/skate/career_moves.h"
 #include "game/skate/career_profile.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/ported_career.h"
@@ -100,6 +101,9 @@ struct Options {
     // (round TWIN6) the ported career's numbered flags (-twin-flags: `<number> <name>` lines - tools/game/twin.ts writes
     // them from the career's global_flags.qb): THUG1's profile flags copied into the career's at each epoch's start
     std::string flags;
+    // (round TWIN18) the source game's names of our scripts (-twin-names: `<ours> <source>` lines - tools/game/twin.ts
+    // writes them from the converted levels: a script a converter put under another name, run in its place)
+    std::string names;
 };
 
 struct State {
@@ -135,6 +139,8 @@ struct State {
     int shots_taken = 0;
     // (round TWIN6) the career's flag names by number (-twin-flags), and the score the last T line wrote
     std::vector<std::pair<int, uint32_t>> flag_names;
+    // (round TWIN18) the source game's name of a script of ours by its name (-twin-names)
+    std::unordered_map<uint32_t, uint32_t> source_names;
     std::array<int, 3> score{};
     bool score_written = false;
     // the replay's pads by (epoch, frame)
@@ -395,6 +401,19 @@ void note_draw(int stream, int limit, int result)
     }
     s.key_set = false;
 }
+// (round TWIN18) A consumer's script by the source game's name for it: both games key a consumer by the name THUG1
+// knows (twin_thug1.cpp reads THUG1's running script's), so a script of ours that runs THUG1's code under another name
+// is keyed by THUG1's - a converter's renamed script (-twin-names) or a career layer's copy, which the layer installs
+// under THUG1's name (career_moves.h layer_name_of: thug1_set_BloodOn -> BloodOn). Every other name is THUG1's own.
+uint32_t source_name_of(uint32_t script_name)
+{
+    const State& s = state();
+    if (const auto found = s.source_names.find(script_name); found != s.source_names.end()) {
+        return found->second;
+    }
+    const uint32_t installed = ported_career::layer_name_of(script_name);
+    return installed != 0U ? installed : script_name;
+}
 // The keyed router (kRngKeyed - twin_channel.h): the drawing consumer's streams, in sim frames.
 maths::RandomStreams* keyed_streams()
 {
@@ -406,7 +425,7 @@ maths::RandomStreams* keyed_streams()
     uint32_t script_name = 0;
     uint32_t object = kNoObject;
     if (const script::Script* running = script::get_running_script()) {
-        script_name = running->script_title();
+        script_name = source_name_of(running->script_title());
         const objects::Entity* entity = running->entity().get_pull();
         object = entity != nullptr ? entity->ident() : kNoObject;
     } else if (const objects::GameEntity* ticking = objects::GameEntity::ticking()) {
@@ -510,6 +529,40 @@ void read_replay(const std::string& path)
         s.replay[(static_cast<uint64_t>(epoch) << 32U) | frame] = pad;
     }
     get_log("twin: replaying %zu recorded frames from %s", s.replay.size(), path.c_str());
+}
+
+// (round TWIN18) The source game's names of our scripts: `<ours> <source>` lines (names as text).
+void read_source_names(const std::string& path)
+{
+    State& s = state();
+    std::string text;
+    if (!fs::read_text(path, &text)) {
+        get_log("twin: ERROR - the source names %s can't be read - renamed scripts keyed by our names", path.c_str());
+        return;
+    }
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+            line.pop_back();
+        }
+        const size_t gap = line.find(' ');
+        if (gap == std::string::npos || gap == 0 || gap + 1 >= line.size()) {
+            continue;
+        }
+        // (a name as text, or its checksum as 0x........ where the converted file had no text for it)
+        const auto name_of = [](const std::string& word) {
+            return word.starts_with("0x") ? static_cast<uint32_t>(std::strtoul(word.c_str() + 2, nullptr, 16))
+                                          : checksums::hash_from_text(word.c_str());
+        };
+        s.source_names[name_of(line.substr(0, gap))] = name_of(line.substr(gap + 1));
+    }
+    get_log("twin: %zu source names from %s", s.source_names.size(), path.c_str());
 }
 
 // (round TWIN6) The career's numbered flags: `<number> <name>` lines.
@@ -847,6 +900,7 @@ void start()
     o.career = option("twin-career", "twin_career");
     o.skater = option("twin-skater", "twin_skater");
     o.flags = option("twin-flags", "twin_flags");
+    o.names = option("twin-names", "twin_names");
     if (!open_shared()) {
         o.on = false;
         return;
@@ -871,6 +925,9 @@ void start()
     }
     if (!o.flags.empty()) {
         read_flag_names(o.flags);
+    }
+    if (!o.names.empty()) {
+        read_source_names(o.names);
     }
     if (!o.calls.empty()) {
         for (const script::NativeCommand& command : script::cfunction_table()) {
@@ -1282,11 +1339,17 @@ void menu_tick(modules::FrontEnd* front_end)
     s.level_started = true;
     const Options& o = s.options;
     if (!o.career.empty()) {
-        if (!ported_career::begin_skater_layer(checksums::hash_from_text(o.career.c_str()))) {
+        // (round TWIN18) with its levels in their source form (ported_career::plays_source_levels): the source game's
+        // free skate plays its levels as written, so ours plays the career's form of them - the career .qb and nodes,
+        // the `_career` collision and scene - not free skate's (a compatibility profile's edits, THUG2's ped AI: port
+        // decision D-144). The career mode itself (its goals, intros, saves) stays off.
+        if (!ported_career::begin_skater_layer(checksums::hash_from_text(o.career.c_str()), true)) {
             get_log("twin: ERROR - career %s's skater layer didn't begin - the level isn't started", o.career.c_str());
             return;
         }
-        get_log("twin: career %s's skater layer in free skate (its skater scripts, tricks and roster)", o.career.c_str());
+        get_log("twin: career %s's skater layer in free skate (its skater scripts, tricks and roster; its levels in "
+                "their source form)",
+                o.career.c_str());
     }
     if (!o.skater.empty()) {
         const uint32_t skater = checksums::hash_from_text(o.skater.c_str());

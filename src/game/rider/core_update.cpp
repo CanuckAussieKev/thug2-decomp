@@ -62,6 +62,7 @@ void SkaterPhysicsModule::tick_frame()
         break;
     case kAir:
         do_air_physics();
+        note_air_turn("e"); // (NOT ORIGINAL, round TWIN19: the twin's ar= note)
         if (state_of(this) == kGround) {
             frame_flags_.landed = 1;
         }

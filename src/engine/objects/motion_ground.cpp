@@ -2,6 +2,7 @@
 // (Obj_MoveTo*, Obj_MoveForward / Left, obj_skip_to_restart).
 
 #include "base/maths/x87.h"
+#include "base/maths/speed_units.h"
 #include <cmath>
 #include <cstdint>
 #include <array>
@@ -41,9 +42,6 @@ constexpr uint32_t kLinkNum = 0xE85997D0;      // LinkNum
 constexpr uint32_t kRandomLink = 0x90A1C52A;   // randomlink
 constexpr uint32_t kModel = 0x286A8D26;        // the model component
 
-// Miles per hour to inches per second (63360 inches a mile, 1 / 3600 hours a second: 0x006461E4, 0x006461E0).
-constexpr float kInchesPerMile = get_bits(0x47778000);
-constexpr float kHoursPerSecond = get_bits(0x3991A2B4);
 
 // A vertex of a collision object in the world.
 maths::Vec4 vertex_position3(render::HitMesh* object, int vertex) { return object->read_vertex_point(vertex); }
@@ -308,9 +306,8 @@ bool KinematicsModule::move_to(script::Struct* params, script::Script* /*script*
     params->fetch_float(kAcceleration, &move_.acceleration, 0);
     maths::X87 inches = speed; // (kept unrounded)
     if (units == 2) {
-        inches = inches * kInchesPerMile * kHoursPerSecond;
-        move_.acceleration =
-            static_cast<float>(maths::X87(move_.acceleration) * kInchesPerMile * kHoursPerSecond);
+        inches = maths::mph_to_inches_per_second(inches);
+        move_.acceleration = static_cast<float>(maths::mph_to_inches_per_second(move_.acceleration));
     } else if (units == 1) {
         inches = inches * maths::kInchesPerFoot;
         move_.acceleration = static_cast<float>(maths::X87(move_.acceleration) * maths::kInchesPerFoot);

@@ -379,6 +379,7 @@ public:
     // 0x00504B40: tipped over in the air above ground (500 below, not vert, not too steep): flag +0x80; turned back
     // upright at Physics_recover_rate_stat.
     void recover_in_air();
+    void note_air_turn(const char* tag); // (NOT ORIGINAL, round TWIN19: the twin's ar= note)
     // 0x00504DF0: leaning sideways in the air: rolled back at skater_upright_sideways_speed.
     void keep_upright();
 

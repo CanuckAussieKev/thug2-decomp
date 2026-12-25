@@ -1206,6 +1206,155 @@ void __fastcall t1_side_feelers(uintptr_t core)
     reinterpret_cast<void(__fastcall*)(uintptr_t)>(kSideFeelers)(core);
     note_velocity(core, "fsf");
 }
+// (round TWIN16) The skitch (THUG.exe 0x005610E0, fastcall (core), from the ground step at 0x0056E3AA and 0x005672D0
+// at 0x0056730F) and its hook point (0x0044E330, thiscall (the car's skitch handler, out*, index), RET 8, at
+// 0x00561304): " sk=" the hook point, the car's position (+0x40) and axes (+0x60 / +0x70 / +0x80) as float bits, and,
+// from the ground step's call, a second " sk=" with the skater's position after it - ours' sk= notes
+// (core_physics_skitch.cpp, core_ground.cpp) have the same fields.
+constexpr uintptr_t kSkitch = 0x005610E0;
+constexpr uintptr_t kSkitchGroundCall = 0x0056E3AA;
+constexpr uintptr_t kSkitchOtherCall = 0x0056730F;
+constexpr uintptr_t kHookPoint = 0x0044E330;
+constexpr uintptr_t kHookPointCall = 0x00561304;
+uintptr_t g_skitching_core = 0;
+uintptr_t g_noted_car = 0; // (round TWIN17) the car the traced skater last skitched (pf= notes)
+bool __fastcall t1_hook_point(uintptr_t handler, void* /*edx*/, float* out, int index)
+{
+    const bool found = reinterpret_cast<bool(__thiscall*)(uintptr_t, float*, int)>(kHookPoint)(handler, out, index);
+    const uintptr_t car = read<uintptr_t>(handler + 0xC);
+    if (found && g_skitching_core != 0 && g_skitching_core == g_traced_core && car != 0) {
+        g_noted_car = car;
+        g_wall_ahead += " sk=hook:" + bits_text(reinterpret_cast<uintptr_t>(out), 3) + ";car:" +
+                        bits_text(car + kObjectPosition, 3) + ";r0:" + bits_text(car + 0x60, 3) +
+                        ";r1:" + bits_text(car + 0x70, 3) + ";r2:" + bits_text(car + 0x80, 3);
+    }
+    return found;
+}
+void __fastcall t1_skitch_other(uintptr_t core)
+{
+    g_skitching_core = core;
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kSkitch)(core);
+    g_skitching_core = 0;
+}
+void __fastcall t1_skitch_ground(uintptr_t core)
+{
+    t1_skitch_other(core);
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    if (core == g_traced_core && object != 0) {
+        g_wall_ahead += " sk=pos:" + bits_text(object + kObjectPosition, 3);
+    }
+}
+// (round TWIN17) The path follower's step (THUG.exe 0x005107A0, thiscall (follower, float distance, const Vec4*
+// direction), RET 8, from the motion component's path update at 0x0043EF1A): for the car the traced skater skitched,
+// " pf=" the phase (+0xDC) before and after, the distance asked for, the direction, the distance along (+0xA4) before
+// and after, the segment's length (+0xA0), the position (+0x04) and heading (+0x38) after - ours' pf= note
+// (core_physics_skitch.cpp note_car_path_step) has the same fields. The owner is at +0x14.
+constexpr uintptr_t kPathStep = 0x005107A0;
+constexpr uintptr_t kPathStepCall = 0x0043EF1A;
+bool __fastcall t1_path_step(uintptr_t follower, void* /*edx*/, float distance, const float* direction)
+{
+    const int phase_before = read<int>(follower + 0xDC);
+    const uint32_t along_before = read<uint32_t>(follower + 0xA4);
+    const bool done =
+        reinterpret_cast<bool(__thiscall*)(uintptr_t, float, const float*)>(kPathStep)(follower, distance, direction);
+    if (g_noted_car != 0 && read<uintptr_t>(follower + 0x14) == g_noted_car) {
+        char head[64];
+        uint32_t distance_bits = 0;
+        std::memcpy(&distance_bits, &distance, sizeof(distance_bits));
+        std::snprintf(head, sizeof(head), " pf=ph:%d>%d;d:%08x;dir:", phase_before, read<int>(follower + 0xDC),
+                      distance_bits);
+        char along[40];
+        std::snprintf(along, sizeof(along), ";along:%08x>%08x;len:", along_before, read<uint32_t>(follower + 0xA4));
+        g_wall_ahead += std::string(head) +
+                        (direction != nullptr ? bits_text(reinterpret_cast<uintptr_t>(direction), 3) : std::string("-")) +
+                        along + bits_text(follower + 0xA0, 1) + ";at:" + bits_text(follower + 0x04, 3) +
+                        ";h:" + bits_text(follower + 0x38, 3);
+    }
+    return done;
+}
+// (round TWIN17) The deflection off a wall (THUG.exe 0x0055ED10, thiscall (core, const Vec4* normal, float* turn, float
+// scale), RET 0xC, returns the angle): " dw=" the side row before (+0x60), the normal, the turn, the angle, the facing
+// (+0x80) and the velocity after - ours' dw= note (core_physics_turning.cpp deflect_from_wall) has the same fields.
+constexpr uintptr_t kDeflectFromWall = 0x0055ED10;
+float __fastcall t1_deflect_from_wall(uintptr_t core, void* /*edx*/, const float* normal, float* turn, float scale)
+{
+    const uintptr_t object = read<uintptr_t>(core + 0xC);
+    const std::string side = object != 0 ? bits_text(object + 0x60, 3) : std::string("-");
+    const float angle = reinterpret_cast<float(__thiscall*)(uintptr_t, const float*, float*, float)>(kDeflectFromWall)(
+        core, normal, turn, scale);
+    if (core == g_traced_core && object != 0) {
+        uint32_t angle_bits = 0;
+        std::memcpy(&angle_bits, &angle, sizeof(angle_bits));
+        char text[24];
+        std::snprintf(text, sizeof(text), ";angle:%08x;f:", angle_bits);
+        g_wall_ahead += " dw=side:" + side + ";n:" + bits_text(reinterpret_cast<uintptr_t>(normal), 3) +
+                        ";turn:" + bits_text(reinterpret_cast<uintptr_t>(turn), 1) + text +
+                        bits_text(object + 0x80, 3) + ";v:" + bits_text(object + kObjectVelocity, 3);
+    }
+    return angle;
+}
+// (round TWIN19) The turn step's rotation (THUG.exe 0x00404BB0, cdecl (Mat4* out, int axis, float angle), from the
+// rotate component's step 0x005774A0 at 0x00577534 - only skaters have that component): " rt=" the axis and the angle
+// as float bits - ours' rt= note (rotate_component.cpp step_turns) has the same fields.
+constexpr uintptr_t kTurnMatrix = 0x00404BB0;
+constexpr uintptr_t kTurnMatrixCall = 0x00577534;
+float* __cdecl t1_turn_matrix(float* out, int axis, float angle)
+{
+    float* const made = reinterpret_cast<float*(__cdecl*)(float*, int, float)>(kTurnMatrix)(out, axis, angle);
+    uint32_t angle_bits = 0;
+    std::memcpy(&angle_bits, &angle, sizeof(angle_bits));
+    char text[40];
+    std::snprintf(text, sizeof(text), " rt=ax:%d;a:%08x", axis, angle_bits);
+    g_wall_ahead += text;
+    return made;
+}
+// (round TWIN19) The skater's matrix as its finalize component (0x00570070) squares it up (0x00404C60, thiscall
+// (Mat4*, int axis), called at 0x00570148): " sq=" its three rows before, as float bits - ours' finalize notes the same.
+constexpr uintptr_t kSquareUp = 0x00404C60;
+constexpr uintptr_t kSquareUpCall = 0x00570148;
+uintptr_t __fastcall t1_square_up(uintptr_t matrix, uintptr_t /*edx*/, int axis)
+{
+    g_wall_ahead += " sq=" + bits_text(matrix, 3) + "/" + bits_text(matrix + 16, 3) + "/" + bits_text(matrix + 32, 3);
+    return reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t, int)>(kSquareUp)(matrix, axis);
+}
+// (round TWIN19) The air step's turns (0x0056BAD0): its spin 0x0055F050 (from 0x0056BB46), lean 0x0055F6A0 (0x0056BB4D)
+// and recover 0x0055F920 (0x0056BB7C), each thiscall (the core) without arguments: " ar=" a letter and the skater's up
+// and facing rows (its object +0x0C, rows +0x70 / +0x80) after - ours' do_air_physics notes the same.
+constexpr uintptr_t kAirSpin = 0x0055F050, kAirSpinCall = 0x0056BB46;
+constexpr uintptr_t kAirLean = 0x0055F6A0, kAirLeanCall = 0x0056BB4D;
+constexpr uintptr_t kAirRecover = 0x0055F920, kAirRecoverCall = 0x0056BB7C;
+void note_air_turn(uintptr_t core, const char* tag)
+{
+    const auto object = read<uintptr_t>(core + 0x0C);
+    g_wall_ahead += std::string(" ar=") + tag + ":" + bits_text(object + 0x70, 3) + "/" + bits_text(object + 0x80, 3);
+}
+void __fastcall t1_air_spin(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirSpin)(core);
+    note_air_turn(core, "s");
+}
+void __fastcall t1_air_lean(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirLean)(core);
+    note_air_turn(core, "l");
+}
+constexpr uintptr_t kAirAcid = 0x0055F810, kAirAcidCall = 0x0056BB54;
+constexpr uintptr_t kAirStep = 0x0056BAD0, kAirStepCall = 0x0056F9C6;
+void __fastcall t1_air_acid(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirAcid)(core);
+    note_air_turn(core, "a");
+}
+void __fastcall t1_air_step(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirStep)(core);
+    note_air_turn(core, "e");
+}
+void __fastcall t1_air_recover(uintptr_t core)
+{
+    reinterpret_cast<void(__thiscall*)(uintptr_t)>(kAirRecover)(core);
+    note_air_turn(core, "r");
+}
 int restore_wrapped_calls();
 void __fastcall t1_ground_check(uintptr_t core)
 {
@@ -1490,6 +1639,33 @@ bool install(const std::string& ini_path, const std::string& out_dir, LogFn log)
     ok = redirect_calls(kGroundFriction, reinterpret_cast<const void*>(&t1_ground_friction), "the ground friction") > 0 &&
          ok;
     ok = redirect_calls(kSideFeelers, reinterpret_cast<const void*>(&t1_side_feelers), "the side feelers") > 0 && ok;
+    // (round TWIN16) the skitch's hook point and the position after it (sk=)
+    ok = redirect_call_at(kSkitchGroundCall, kSkitch, reinterpret_cast<const void*>(&t1_skitch_ground),
+                          "the ground step's skitch") &&
+         ok;
+    ok = redirect_call_at(kSkitchOtherCall, kSkitch, reinterpret_cast<const void*>(&t1_skitch_other), "the other skitch call") &&
+         ok;
+    ok = redirect_call_at(kHookPointCall, kHookPoint, reinterpret_cast<const void*>(&t1_hook_point),
+                          "the skitch's hook point") &&
+         ok;
+    // (round TWIN17) the skitched car's path steps (pf=) and the deflection off a wall (dw=)
+    ok = redirect_call_at(kPathStepCall, kPathStep, reinterpret_cast<const void*>(&t1_path_step), "the path step") && ok;
+    ok = redirect_calls(kDeflectFromWall, reinterpret_cast<const void*>(&t1_deflect_from_wall), "the wall deflection") >
+             0 &&
+         ok;
+    // (round TWIN19) the air step's spin, lean and recover (ar=)
+    ok = redirect_call_at(kAirSpinCall, kAirSpin, reinterpret_cast<const void*>(&t1_air_spin), "the air spin") && ok;
+    ok = redirect_call_at(kAirLeanCall, kAirLean, reinterpret_cast<const void*>(&t1_air_lean), "the air lean") && ok;
+    ok = redirect_call_at(kAirAcidCall, kAirAcid, reinterpret_cast<const void*>(&t1_air_acid), "the air acid turn") && ok;
+    ok = redirect_call_at(kAirStepCall, kAirStep, reinterpret_cast<const void*>(&t1_air_step), "the air step") && ok;
+    ok = redirect_call_at(kAirRecoverCall, kAirRecover, reinterpret_cast<const void*>(&t1_air_recover), "the air recover") &&
+         ok;
+    // (round TWIN19) the skater's matrix before its finalize squares it up (sq=)
+    ok = redirect_call_at(kSquareUpCall, kSquareUp, reinterpret_cast<const void*>(&t1_square_up), "the finalize square-up") &&
+         ok;
+    // (round TWIN19) the rotate component's turn steps (rt=)
+    ok = redirect_call_at(kTurnMatrixCall, kTurnMatrix, reinterpret_cast<const void*>(&t1_turn_matrix), "the turn step") &&
+         ok;
     // (round TWIN13) the vert wall feeler's three tries, for the K line's vw= fields
     ok = redirect_call_at(kVertWallStepped, kProbeTouchesZone, reinterpret_cast<const void*>(&t1_vert_wall_stepped),
                           "the vert wall feeler a step up") &&

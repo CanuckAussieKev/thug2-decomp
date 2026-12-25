@@ -117,6 +117,63 @@ export function careerFlagsFile(game: string, career: string): string {
     return path.join(game, `thug2-decomp-${career}`, "careers", `${career}_scripts`, "global_flags.qb");
 }
 
+// (round TWIN18) The source game's names of scripts a converter renamed: the twin keys each random consumer by its
+// script's name as THUG1 has it (src/devtools/twin.cpp source_name_of), and a converter that splits a script by game
+// mode keeps the source's code under another name and calls it from a script of the source's name -
+// `script <name> { if InNetGame { <net's> <...> } else { <source's> <...> } }` (thug2-thug1-level-converter's netSplit:
+// THUG1's as THUG1_<name>, THUGPRO's as THUGPRO_<name>). Found by that form, never by a name: every such script of a
+// converted .qb gives a line `<the else branch's script> <name>` (names as the file has them). The career layers'
+// copies (thug1_set_<name>...) are the game's to name: career_moves.h layer_name_of.
+const IF_TOKENS: ReadonlySet<number> = new Set([0x25, 0x47]); // if / fast if
+const ELSE_TOKENS: ReadonlySet<number> = new Set([0x26, 0x48]); // else / fast else
+const ENDIF = 0x28;
+const NAME = 0x16;
+const ALL_ARGS = 0x2c; // <...>
+export function dispatchedNames(f: qb.QbFile): [number, number][] {
+    const IN_NET_GAME = qb.checksum("InNetGame");
+    const call = (s: qb.Statement | undefined): number | null =>
+        s?.length === 2 && s[0]![0] === NAME && s[1]![0] === ALL_ARGS ? s[0]![1].readUInt32LE(0) : null;
+    const out: [number, number][] = [];
+    for (const [name, body] of f.scripts) {
+        if (body.length !== 5) continue;
+        const [test, net, otherwise, other, end] = body;
+        if (test?.length !== 2 || !IF_TOKENS.has(test[0]![0]) || test[1]![0] !== NAME) continue;
+        if (test[1]![1].readUInt32LE(0) !== IN_NET_GAME) continue;
+        if (otherwise?.length !== 1 || !ELSE_TOKENS.has(otherwise[0]![0])) continue;
+        if (end?.length !== 1 || end[0]![0] !== ENDIF) continue;
+        const [a, b] = [call(net), call(other)];
+        if (a === null || b === null || a === b || b === name) continue;
+        out.push([b, name]);
+    }
+    return out;
+}
+// The `<ours> <source>` lines for -twin-names from a converted folder's levels (<folder>\levels\<l>\*.qb): names as the
+// files have them (a name no file has written as its checksum, 0x........ - the game reads either).
+export function sourceNamesText(convertedFolder: string): string {
+    const levels = path.join(convertedFolder, "levels");
+    if (!fs.existsSync(levels)) return "";
+    const lines = new Map<number, string>();
+    for (const level of fs.readdirSync(levels).sort()) {
+        const dir = path.join(levels, level);
+        if (!fs.statSync(dir).isDirectory()) continue;
+        for (const file of fs.readdirSync(dir).sort()) {
+            if (!file.toLowerCase().endsWith(".qb")) continue;
+            let f: qb.QbFile;
+            try {
+                f = new qb.QbFile(fs.readFileSync(path.join(dir, file)), file, true);
+            } catch (e) {
+                print(
+                    `twin names: ${level}\\${file} not read (${e instanceof Error ? e.message : String(e)}) - skipped`,
+                );
+                continue;
+            }
+            const text = (v: number) => f.names.get(v) ?? `0x${(v >>> 0).toString(16).padStart(8, "0")}`;
+            for (const [ours, source] of dispatchedNames(f)) lines.set(ours, `${text(ours)} ${text(source)}`);
+        }
+    }
+    return lines.size ? `${[...lines.values()].join("\r\n")}\r\n` : "";
+}
+
 // --- the channel's version (round T1TWIN3) ---
 // Both programs carry the text THUG-TWIN-CHANNEL-VERSION=<n>; (src/devtools/twin_channel.h kVersionStamp): our game's
 // exe and the recorder's DLL. A pair that disagrees would run with no twin at all (the game logs "another version" and
@@ -519,6 +576,13 @@ function main(): number {
             fs.writeFileSync(out, flagNumbersText(fs.readFileSync(flags)));
             ourArgs.push("-twin-flags", out);
         } else print(`no ${flags}: THUG1's profile flags aren't copied into ours`);
+    }
+    // (round TWIN18) the source game's names of the converter's renamed scripts, for the keyed random streams
+    const names = sourceNamesText(path.join(game, `thug2-decomp-${values["skater-career"]}`));
+    if (names) {
+        const out = path.join(game, "twin-names.txt");
+        fs.writeFileSync(out, names);
+        ourArgs.push("-twin-names", out);
     }
     if (layout) ourArgs.push("-window-rect", rectText(layout.ours));
     if (shots) {
