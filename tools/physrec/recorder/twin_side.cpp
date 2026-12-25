@@ -537,6 +537,11 @@ using CommandFn = uint32_t(__cdecl*)(void* params, void* script);
 uint32_t __cdecl command_called(uint32_t index, void* params, void* script)
 {
     const Wrapped& w = g_wrapped[index];
+    // (round TWINTH7) outside the sim frames (a C line's stamp is then -1 -1) the main loop's pass, for the order of a
+    // level's start in both games: the load, the run's reset, the skater's first update (skater_updating)
+    if (g_frame < 0 && g_shared != nullptr) {
+        log("twin: pass %u: %s", me().passes, w.name.c_str());
+    }
     if (g_trace != nullptr) {
         std::string line = stamp('C') + " " + w.name + " ";
         append_struct(line, reinterpret_cast<uintptr_t>(params), 0);
@@ -581,6 +586,89 @@ bool readable_name(uintptr_t at, std::string* out)
     *out = name;
     return true;
 }
+// (round TWINTH7) The commands the game registered before the recorder came in. THPS3 and THPS4 are injected after
+// their start (only THUG1's recorder goes in at the entry point), by then their start-up has copied each command's
+// function from the table into its script symbol, and the interpreter calls the symbol's copy. With only the table
+// patched, no C lines were written in those games (TWINTH4-6's traces had none). So every other copy of a wrapped
+// command's function pointer in the process's writable memory, with the command name's checksum in the 16 bytes
+// either side (a symbol entry's name), is pointed at the same thunk. Under THUG1 nothing is registered yet: none found.
+void wrap_registered_commands(const uint8_t* thunks)
+{
+    if (g_wrapped.empty() || g_profile.checksum == 0) {
+        return;
+    }
+    std::vector<std::pair<uintptr_t, size_t>> by_function; // (function, index), sorted
+    std::vector<uint32_t> names(g_wrapped.size());
+    for (size_t i = 0; i < g_wrapped.size(); ++i) {
+        by_function.emplace_back(g_wrapped[i].original, i);
+        names[i] = checksum(g_wrapped[i].name.c_str());
+    }
+    std::sort(by_function.begin(), by_function.end());
+    const uintptr_t lowest = by_function.front().first;
+    const uintptr_t highest = by_function.back().first;
+    // (this search's own lists aren't symbols)
+    const auto own = [&](const void* word) {
+        const auto* p = static_cast<const uint8_t*>(word);
+        const auto* f = reinterpret_cast<const uint8_t*>(by_function.data());
+        const auto* n = reinterpret_cast<const uint8_t*>(names.data());
+        return (p >= f && p < f + by_function.size() * sizeof(by_function[0])) || (p >= n && p < n + names.size() * 4);
+    };
+    const auto own_copy = [](const void* word, const std::vector<uint32_t>& copy) {
+        const auto* p = static_cast<const uint8_t*>(word);
+        const auto* c = reinterpret_cast<const uint8_t*>(copy.data());
+        return p >= c && p < c + copy.size() * 4;
+    };
+    const HANDLE self = GetCurrentProcess();
+    int patched = 0;
+    MEMORY_BASIC_INFORMATION region{};
+    for (uintptr_t at = 0x10000; at < 0x7FFF0000 && VirtualQuery(reinterpret_cast<const void*>(at), &region, sizeof(region)) != 0;
+         at = reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize) {
+        const DWORD protect = region.Protect & 0xFF;
+        if (region.State != MEM_COMMIT || (region.Protect & PAGE_GUARD) != 0 ||
+            (protect != PAGE_READWRITE && protect != PAGE_WRITECOPY)) {
+            continue;
+        }
+        // (read through copies, a megabyte at a time with 8 words over: a region freed meanwhile only fails the read)
+        const auto base = reinterpret_cast<uintptr_t>(region.BaseAddress);
+        const size_t total = region.RegionSize / 4;
+        constexpr size_t kChunk = 1U << 18;
+        std::vector<uint32_t> copy(kChunk + 8);
+        for (size_t from = 0; from < total; from += kChunk) {
+            const size_t count = (std::min)(total - from, kChunk + 8);
+            SIZE_T got = 0;
+            if (ReadProcessMemory(self, reinterpret_cast<const void*>(base + from * 4), copy.data(), count * 4, &got) == 0 ||
+                got != count * 4) {
+                continue;
+            }
+            for (size_t i = 4; i + 4 < count; ++i) {
+                const uintptr_t value = copy[i];
+                auto* word = reinterpret_cast<uint32_t*>(base + (from + i) * 4);
+                if (value < lowest || value > highest || own(word) || own_copy(word, copy)) {
+                    continue;
+                }
+                const auto found =
+                    std::lower_bound(by_function.begin(), by_function.end(), std::make_pair(value, size_t{0}));
+                for (auto match = found; match != by_function.end() && match->first == value; ++match) {
+                    const uint32_t name = names[match->second];
+                    bool named = false;
+                    for (size_t other = i - 4; other <= i + 4 && !named; ++other) {
+                        named = other != i && copy[other] == name;
+                    }
+                    if (named) {
+                        const auto to = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(thunks + match->second * 16));
+                        SIZE_T written = 0;
+                        if (WriteProcessMemory(self, word, &to, 4, &written) != 0 && written == 4) {
+                            ++patched;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    log("twin: %d registered copies of the traced commands pointed at their wrappers", patched);
+}
+
 // The command table: {name, function} pairs around PlayMovie's (the same search as skip_movies in physrec_hook.cpp) -
 // the same table form in THPS3, THPS4 and THUG1.
 void wrap_commands()
@@ -646,6 +734,7 @@ void wrap_commands()
     }
     log("twin: the command table at 0x%08X (%zu commands): %zu traced", static_cast<unsigned>(first), count,
         chosen.size());
+    wrap_registered_commands(thunks);
 }
 
 // --- the script starts (S lines) ---
@@ -1391,9 +1480,19 @@ void publish_stats(uintptr_t skater)
 
 void skater_updating(uintptr_t skater)
 {
+    // (round TWINTH7) a skater's first update in a level, with the pass (the load and reset's passes: command_called)
+    static uintptr_t noted_skater = 0;
+    static uint32_t noted_level = 0;
+    const uint32_t level = current_level();
+    if ((skater != noted_skater || level != noted_level) && g_shared != nullptr) {
+        noted_skater = skater;
+        noted_level = level;
+        log("twin: pass %u: the skater 0x%08X's first update in level 0x%08x", me().passes, static_cast<unsigned>(skater),
+            level);
+    }
     g_skater = skater;
     ++g_skater_updates;
-    g_level_at_update = current_level();
+    g_level_at_update = level;
     publish_stats(skater);
 }
 

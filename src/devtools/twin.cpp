@@ -384,6 +384,9 @@ void trace_command(const script::Script* script, script::trace_hooks::CommandKin
     if (found == s.traced_commands.end()) {
         return;
     }
+    if (s.frame < 0) {
+        get_log("twin: pass %u: %s", me().passes, found->second.c_str());
+    }
     std::string line = stamp('C') + " " + found->second + " ";
     append_struct(line, args, 0);
     trace_line(line);
@@ -901,7 +904,16 @@ bool skater_gate()
     }
     const modules::Skate* skate = modules::Skate::sole();
     const uint32_t level = skate != nullptr ? skate->level() : 0U;
-    return level == 0U || level == kLoadMainMenu || s.pass_open || (!s.options.level.empty() && !s.level_started);
+    const bool runs =
+        level == 0U || level == kLoadMainMenu || s.pass_open || (!s.options.level.empty() && !s.level_started);
+    // (round TWINTH7) the skater's first tick in a level, with the main loop's pass - the original's side logs the same
+    // (twin_side.cpp skater_updating), and both the passes of the traced commands outside sim frames (trace_command)
+    static uint32_t noted_level = 0;
+    if (runs && level != noted_level) {
+        noted_level = level;
+        get_log("twin: pass %u: the skater's first update in level 0x%08x", me().passes, level);
+    }
+    return runs;
 }
 
 void start()

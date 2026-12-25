@@ -105,14 +105,85 @@ bool t4_vblanks(uint64_t* out)
     return true;
 }
 int t4_clock_ms() { return reinterpret_cast<int(__cdecl*)()>(kT4ClockMs)(); }
-// The K line: the physics state and the position, up and facing rows as float bits (ours' pb= / ub= / fb=; the step
-// notes wa= gc= fe= vb= gg= are THUG1's side's alone so far).
+// (round TWINTH7) The ground check (0x004BBD40, thiscall (skater), from the ground step 0x004BFE30 at 0x004C05BB only)
+// and the frame-end ground feeler (0x004C7D00, thiscall (skater, int), RET 4, from the update 0x004C8ED0 at 0x004C9B76)
+// wrapped: " gc=" and " fe=" step notes with the same keys as THUG1's side and ours (core_physics.cpp check_for_ground,
+// adjust_physics_component.cpp keep_above_ground), so twin_bits compares them. Both use the skater's one feeler: its
+// line from +0x3540 to +0x3550 (both made by the caller, then 0x004BCFD0 runs it), its record at +0x3560 - the hit point
+// +0x7C (0x00506210), the hit normal +0x8C (0x00506220) - and the skatable byte +0x36D4 (0x004BCFD0 sets it). The
+// physics record (+0x634): position +0x00, up +0x50, facing +0x60. THPS4's last position and ground normal aren't
+// written (ours' old= / ground_n= are then not compared).
+constexpr uintptr_t kT4GroundCheck = 0x004BBD40;
+constexpr uintptr_t kT4GroundCheckCall = 0x004C05BB;
+constexpr uintptr_t kT4FrameEndFeeler = 0x004C7D00;
+constexpr uintptr_t kT4FrameEndFeelerCall = 0x004C9B76;
+constexpr uint32_t kT4FeelerStart = 0x3540;
+constexpr uint32_t kT4FeelerEnd = 0x3550;
+constexpr uint32_t kT4FeelerHitAt = 0x3560 + 0x7C;
+constexpr uint32_t kT4FeelerHitNormal = 0x3560 + 0x8C;
+constexpr uint32_t kT4Skatable = 0x36D4;
+uintptr_t g_t4_noted_skater = 0; // (the skater the notes are of: the K line takes them only for it)
+std::string g_t4_notes;
+void t4_note(uintptr_t skater, const std::string& note)
+{
+    if (skater != g_t4_noted_skater) {
+        g_t4_notes.clear();
+        g_t4_noted_skater = skater;
+    }
+    g_t4_notes += note;
+}
+void __fastcall t4_ground_check(uintptr_t skater)
+{
+    const uintptr_t phys = read<uintptr_t>(skater + kT4Physics);
+    std::string entry;
+    if (phys != 0) {
+        entry = " gc=facing:" + bits_text(phys + 0x60, 3) + ";up:" + bits_text(phys + 0x50, 3) +
+                ";pos:" + bits_text(phys, 3);
+    }
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT4GroundCheck)(skater);
+    if (phys != 0) {
+        char text[64];
+        std::snprintf(text, sizeof(text), ";skatable:%u;state:%d", read<uint8_t>(skater + kT4Skatable),
+                      read<int32_t>(skater + kT4State));
+        t4_note(skater, entry + ";hit_n:" + bits_text(skater + kT4FeelerHitNormal, 3) +
+                            ";hit_at:" + bits_text(skater + kT4FeelerHitAt, 3) + text + ";now:" + bits_text(phys, 3) +
+                            ";start:" + bits_text(skater + kT4FeelerStart, 3) + ";end:" + bits_text(skater + kT4FeelerEnd, 3) +
+                            ";facing_now:" + bits_text(phys + 0x60, 3));
+    }
+}
+void __fastcall t4_frame_end_feeler(uintptr_t skater, void* /*edx*/, int flag)
+{
+    const uintptr_t phys = read<uintptr_t>(skater + kT4Physics);
+    const std::string before = phys != 0 ? bits_text(phys, 3) : std::string();
+    reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT4FrameEndFeeler)(skater, nullptr, flag);
+    if (phys != 0) {
+        t4_note(skater, " fe=pos:" + before + ">" + bits_text(phys, 3) + ";start:" + bits_text(skater + kT4FeelerStart, 3) +
+                            ";end:" + bits_text(skater + kT4FeelerEnd, 3) + ";hit_at:" + bits_text(skater + kT4FeelerHitAt, 3));
+    }
+}
+bool t4_install_extras(const std::string& /*calls*/)
+{
+    bool ok = twin_side::redirect_call_at(kT4GroundCheckCall, kT4GroundCheck, reinterpret_cast<const void*>(&t4_ground_check),
+                                          "the ground check");
+    ok = twin_side::redirect_call_at(kT4FrameEndFeelerCall, kT4FrameEndFeeler,
+                                     reinterpret_cast<const void*>(&t4_frame_end_feeler), "the frame-end ground feeler") &&
+         ok;
+    return ok;
+}
+
+// The K line: the physics state and the position, up and facing rows as float bits (ours' pb= / ub= / fb=), then the
+// frame's step notes (gc= fe=, round TWINTH7).
 std::string t4_physics_line(uintptr_t skater)
 {
     const uintptr_t phys = read<uintptr_t>(skater + kT4Physics);
     if (phys == 0) {
         return {};
     }
+    std::string notes;
+    if (skater == g_t4_noted_skater) {
+        notes.swap(g_t4_notes);
+    }
+    g_t4_notes.clear();
     // (round TWINTH5) and what decides the ground step's push and friction, by ours' K names: the auto kick +0x37A8,
     // the no-kick flag +0x37B0 and the rolling friction +0x37B4 (the ground step 0x004BFE30 applies the friction
     // 0x004BB200 / 0x004BB730 only while the auto kick is on, bailing +0x3464 or the rolling friction isn't
@@ -131,7 +202,7 @@ std::string t4_physics_line(uintptr_t skater)
         std::snprintf(one, sizeof(one), i == 0 ? "%g" : ",%g", static_cast<double>(read<float>(skater + kT4Stats + 4 * i)));
         stats += one;
     }
-    return std::string(text) + stats + " pb=" + bits_text(phys, 3) + " ub=" + bits_text(phys + 0x50, 3) +
+    return std::string(text) + stats + notes + " pb=" + bits_text(phys, 3) + " ub=" + bits_text(phys + 0x50, 3) +
            " fb=" + bits_text(phys + 0x60, 3);
 }
 
@@ -220,6 +291,7 @@ twin_side::Profile thps4()
     p.clock_ms = &t4_clock_ms;
     p.physics_line = &t4_physics_line;
     p.stats = &t4_stats;
+    p.install_extras = &t4_install_extras;
     return p;
 }
 
