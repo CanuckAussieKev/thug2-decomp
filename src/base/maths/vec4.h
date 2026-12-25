@@ -16,8 +16,8 @@ class Mat4;
 // 0x00403820's and whose degrees are the double 57.29577791868205, 0x0062D630). At the 24-bit precision both games ran
 // at, the sums' last bits differ on a sloped normal: the ground's gravity flattened onto the floor (and the velocity
 // aligned to it) a float step apart (the twin's 20261224-170303 from frame 206). A ported THUG1 career sets it
-// (game/rider/career_physics.h kVectorSumsXyz); else THUG2's. set_length (THUG2's 0x0042BBF0, worked here at 53
-// bits) follows THUG.exe's 0x00434480 under kXyz too: the squared length summed x, y, z, its root and the scale each
+// (game/rider/career_physics.h kVectorSumsXyz); else THUG2's. set_length (THUG2's 0x0042BBF0, its x87 work
+// rounded by the precision in force - round TWINTH15) follows THUG.exe's 0x00434480 under kXyz too: the squared length summed x, y, z, its root and the scale each
 // stored as a float. The rest of the library sums alike in both games (len_of / magnitude_squared / make_unit x, y,
 // z; dot_vec; cross_vec). Round TWIN16: the matrix-vector products too (Mat4::xform, rotate_vector, offset_local,
 // invert_orthonormal, operator*(Vec4, Mat4), Vec4::multiply_by) - under kXyz each component's terms summed row 0, 1, 2,
