@@ -1209,9 +1209,13 @@ void main()
 // samples 1.95 -> 1.03 ms, the continued pass 0.21 -> 0.68 - BO at night, 1707 x 960).
 const uint CONTINUE_GROUP = 64u; // (local_size_x x local_size_y)
 // The pixel's samples from its candidate (`traced`: the candidate's ray was traced - its pdf over 0 - meeting `sec`, else
-// the sky that way): the chosen lobe's reservoir the candidate where its target is over 0, the other none (M 1 - drawn
-// from the same mixture, the estimate stays unbiased).
-void store_samples(uint i, Surface s, bool traced, bool take_specular, vec3 dir, float pdf, Secondary sec)
+// the sky that way): each lobe's reservoir the candidate where its target is over 0, else none (M 1: a sample of 0).
+// (round BOTHLOBES) One ray, both lobes: `pdf` is the mixture's density at `dir` (both lobes' by their chances - Veach &
+// Guibas 1995's balance heuristic, one-sample form), so the ray is a candidate of the diffuse reservoir and of the
+// specular one, whichever lobe drew it. Before, a ray counted for its own lobe alone over that lobe's chance: skin (F0
+// 0.03, picked 1 time in 10) had no reflection 9 frames of 10 and 10 x of it in the tenth - the light of a bright doorway
+// flashing on the skater's face -, and Ray Reconstruction a miss for its hit distance in those nine.
+void store_samples(uint i, Surface s, bool traced, vec3 dir, float pdf, Secondary sec)
 {
     bool has_specular = max(s.f0.r, max(s.f0.g, s.f0.b)) > 0.0;
     Reservoir r = no_reservoir(1.0);
@@ -1219,6 +1223,7 @@ void store_samples(uint i, Surface s, bool traced, bool take_specular, vec3 dir,
     if (traced) {
         Reservoir c = no_reservoir(1.0);
         c.W = good(1.0 / pdf);
+        vec3 emitted = vec3(0.0);
         if (sec.hit) {
             c.kind = KIND_SURFACE;
             c.y = sec.at;
@@ -1226,8 +1231,8 @@ void store_samples(uint i, Surface s, bool traced, bool take_specular, vec3 dir,
             c.bounce = with_bounces(sec);
             // (round U2) the emitter the specular lobe's own ray meets, where the lobe is too narrow for ReSTIR DI's light
             // samples to land in (path_lobe_owns_emission: DI leaves its lights' specular out there)
-            if (take_specular && path_lobe_owns_emission(s.rough)) {
-                c.bounce += sec.emitted;
+            if (path_lobe_owns_emission(s.rough)) {
+                emitted = sec.emitted;
             }
             c.ended = sec.ended; // (round LW: its light the cache's - history_confidence)
         } else {
@@ -1236,12 +1241,13 @@ void store_samples(uint i, Surface s, bool traced, bool take_specular, vec3 dir,
             c.ny = -dir;
             c.bounce = good3(sky_radiance(dir));
         }
-        float t = take_specular ? specular_target_of(s, view_of(s, pass.eye.xyz), dir, c.bounce) : target_of(s, dir, c.bounce);
-        if (t > 0.0 && c.W > 0.0) {
-            if (take_specular) {
-                spec = c;
-            } else {
+        if (c.W > 0.0) {
+            if (!s.metal && target_of(s, dir, c.bounce) > 0.0) {
                 r = c;
+            }
+            c.bounce += emitted;
+            if (has_specular && specular_target_of(s, view_of(s, pass.eye.xyz), dir, c.bounce) > 0.0) {
+                spec = c;
             }
         }
     }
@@ -1280,9 +1286,8 @@ float lobe_share(Surface s, BrdfMaterial m, float nv)
 // code). The pixel's surface (put for the passes after), then one secondary path a pixel, its lobe chosen at random by
 // its share of the surface's reflectance (lobe_share - one BRDF-sampled path a pixel, as RTXDI's ReSTIR GI and Cyberpunk
 // 2077's path tracing trace it): the diffuse lobe's candidate - a direction from the sky's distribution or the cosine
-// lobe, its pdf the mix's - or the specular lobe's - one ray along a visible normal of its GGX lobe -, its pdf x the
-// lobe's chance. The other reservoir's candidate this frame is none (M 1, no sample: drawn from the same mixture, the
-// estimate stays unbiased). Before, both lobes' paths every pixel every frame: twice the rays, light samples and cache
+// lobe - or the specular lobe's - one ray along a visible normal of its GGX lobe. (Round BOTHLOBES) Its pdf is the whole
+// mixture's, and the ray both reservoirs' candidate (store_samples). Before, both lobes' paths every pixel every frame: twice the rays, light samples and cache
 // misses. Stored as this frame's reservoirs (res_a, the specular's first two words) for the temporal pass to take up.
 void main()
 {
@@ -1316,9 +1321,6 @@ void main()
     if (take_specular) {
         vec3 h = path_to_world(s.n, path_ggx_visible_normal(path_to_local(s.n, v), alpha, path_next(rng), path_next(rng)));
         dir = 2.0 * dot(v, h) * h - v;
-        if (dot(dir, s.n) > 0.0) {
-            pdf = specular_chance * path_ggx_reflection_pdf(nv, clamp(dot(s.n, h), 0.0, 1.0), alpha);
-        }
     } else {
         float pick = path_next(rng);
         float u1 = path_next(rng);
@@ -1331,13 +1333,20 @@ void main()
         } else {
             dir = path_to_world(s.n, path_cosine_direction(u1, u2));
         }
-        if (dot(dir, s.n) > 0.0) {
-            pdf = (1.0 - specular_chance) *
-                  (sky_share * sky_density(dir) + (1.0 - sky_share) * dot(s.n, dir) / PATH_PI);
+    }
+    // (round BOTHLOBES) the mixture's density: whichever lobe drew it, the ray is both lobes' (store_samples)
+    if (dot(dir, s.n) > 0.0) {
+        if (specular_chance > 0.0) {
+            vec3 h = normalize(v + dir);
+            pdf = specular_chance * path_ggx_reflection_pdf(nv, clamp(dot(s.n, h), 0.0, 1.0), alpha);
+        }
+        if (specular_chance < 1.0) {
+            pdf += (1.0 - specular_chance) *
+                   (sky_share * sky_density(dir) + (1.0 - sky_share) * dot(s.n, dir) / PATH_PI);
         }
     }
     if (!(pdf > 0.0)) {
-        store_samples(i, s, false, take_specular, dir, pdf, no_secondary());
+        store_samples(i, s, false, dir, pdf, no_secondary());
         return;
     }
     // (round FA) the specular's hit takes its light from candidates of its own - the specular is each frame's own ray, no
@@ -1357,7 +1366,7 @@ void main()
         queue_continued(i, take_specular, rng, pdf, dir);
         return;
     }
-    store_samples(i, s, true, take_specular, dir, pdf, sec);
+    store_samples(i, s, true, dir, pdf, sec);
 }
 #endif
 
@@ -1405,7 +1414,7 @@ void main()
         cache_add_direct(sec.at, sec.n, sec.white, rng);
     }
     ll_cell_candidates = true;
-    store_samples(i, s, true, take_specular, dir, uintBitsToFloat(e0.z), sec);
+    store_samples(i, s, true, dir, uintBitsToFloat(e0.z), sec);
 }
 #endif
 
