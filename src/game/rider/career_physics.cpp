@@ -195,6 +195,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "turn_last_step_through_rate",
     "turn_angle_dot_x_y_z",
     "side_collision_any_state",
+    "side_push_distance_x_y_z",
 }};
 
 struct Profile {

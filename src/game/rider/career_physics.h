@@ -866,6 +866,13 @@ enum class EngineDifference : uint8_t {
     // (a face more than 0.25 up: nothing), where ours pushed the skater out by a tenth of the overlap (the twin's foun
     // K 3172: off the walkway's edge, x 0.47 apart). SkaterPhysicsModule::check_side_collision.
     kSideCollisionAnyState,
+    // (round TWINTH15) The side collision's push out of a wall in the air measures how far the hit is from the feeler's
+    // start with its squares summed x, y, z: THPS4.exe's 0x004BF240 calls its squared length 0x00403940 (0x004BF4BB);
+    // THUG2's 0x0050A2C0 sums them inline z, y, x (0x0050A504-0x0050A51E). At the 24-bit precision both ran at, the
+    // overlap - and the push, a tenth of it - a float step apart now and then. Everything else in THPS4's side
+    // collision is THUG2's (the wall ride return, the air reach, the push's set_length and its 0.1, the ground's 0.25
+    // test, the deflection, the feeler onto the wall). SkaterPhysicsModule::check_side_collision.
+    kSidePushDistanceXyz,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

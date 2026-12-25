@@ -366,9 +366,14 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
         // the extra air reach).
         const maths::Vec4& point = feelers_.feeler.contact_pos();
         maths::Vec4 into = {.x = point.x - start.x, .y = point.y - start.y, .z = point.z - start.z, .w = point.w - start.w};
+        // (NOT ORIGINAL, round TWINTH15: the squares summed x, y, z in a career whose game did so -
+        // career_physics.h kSidePushDistanceXyz)
         const maths::X87 distance =
-            maths::x87fn::sqrt(((maths::X87(into.z) * into.z) + (maths::X87(into.y) * into.y)) +
-                      (maths::X87(into.x) * into.x));
+            skater::career_physics::differs(skater::career_physics::EngineDifference::kSidePushDistanceXyz)
+                ? maths::x87fn::sqrt(((maths::X87(into.x) * into.x) + (maths::X87(into.y) * into.y)) +
+                                     (maths::X87(into.z) * into.z))
+                : maths::x87fn::sqrt(((maths::X87(into.z) * into.z) + (maths::X87(into.y) * into.y)) +
+                                     (maths::X87(into.x) * into.x));
         const maths::X87 depth = distance - (maths::X87(reach) - length);
         overlap = static_cast<float>(depth);
         if (!(depth > 0.0)) {
