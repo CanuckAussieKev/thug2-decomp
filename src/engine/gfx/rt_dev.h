@@ -22,6 +22,8 @@ enum class Key : uint8_t {
     kDiBoiling,    // 0: no boiling filter
     kDiPermute,    // 0: no permutation sampling of the temporal reuse
     kDiGuide,      // 0: the visible lights guide neither candidates nor targets
+    kDiSamples, // (round PICKS) independent light samples a pixel, no reuse (0: ReSTIR DI)
+    kDiGuided,  // the candidates each draws from the visible lights' table (negative: the pass's own)
     // ReSTIR GI (gpu_vulkan/vulkan_restir_gi.cpp)
     kGiTemporal,
     kGiSpatial,

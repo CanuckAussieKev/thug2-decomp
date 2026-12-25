@@ -31,6 +31,8 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"di_boiling", 1.0F, "ReSTIR DI's boiling filter"},
     {"di_permute", 1.0F, "ReSTIR DI's permutation sampling"},
     {"di_guide", 1.0F, "ReSTIR DI's visible-light guide"},
+    {"di_samples", -1.0F, "independent light samples a pixel, no reuse (0: ReSTIR DI)"},
+    {"di_guided", -1.0F, "the candidates drawn from the visible lights' table"},
     {"gi_temporal", 1.0F, "ReSTIR GI's temporal reuse"},
     {"gi_spatial", -1.0F, "ReSTIR GI's spatial neighbours (0: none)"},
     {"gi_history", -1.0F, "ReSTIR GI's history at most, frames"},

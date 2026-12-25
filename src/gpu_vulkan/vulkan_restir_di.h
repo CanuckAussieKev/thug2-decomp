@@ -83,6 +83,7 @@ struct RestirOverrides {
     // (round LD5) the light grid's visible lights guide the candidates and targets (vulkan_restir_di.cpp kVisibleKeep) -
     // false: the unguided estimator, the check's comparison
     bool guide = true;
+    uint32_t samples = 0; // (round PICKS) independent samples a pixel, no reuse (0: the reuse)
     uint32_t seed = 0;
 };
 // (kept as they are: the reservoirs carry on - the lamps may move between frames; forget_restir_history drops them)

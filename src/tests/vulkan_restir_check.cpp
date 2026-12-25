@@ -728,6 +728,7 @@ struct RunPlan {
     bool grid = true; // (round PT4c) the initial candidates from the light grid (false: the list by power)
     bool denoiser = true; // (round PT4d) permutation sampling and the boiling filter (restir_denoiser_glsl)
     bool guide = true;    // (round LD5) the light grid's visible lights guide the candidates (false: unguided)
+    uint32_t samples = 0; // (round PICKS) independent samples a pixel, no reuse
     float roughness = kRoughness; // (round BR) every surface's
     std::function<Vec3(int)> camera;
     std::function<bool(int)> counted;
@@ -753,6 +754,7 @@ Answer restir(render::Gpu& gpu, const Targets& targets, std::span<const SceneMes
         overrides.permutation = plan.denoiser;
         overrides.boiling_filter = plan.denoiser;
         overrides.guide = plan.guide;
+        overrides.samples = plan.samples;
         overrides.seed = 977U + (static_cast<uint32_t>(batch) * 104729U);
         overrides.lamps = plan.lamps_at(0);
         overrides.lamps_surfaced.assign(overrides.lamps.size(), 0);
@@ -1039,6 +1041,16 @@ void check_device(render::Gpu& gpu, Tally* tally)
     tally->check(read && agrees(alone.mean, ref_a.mean),
                  text::format("still: the initial candidates alone (no reuse) %.5f +- %.5f (%+.2f %%)", alone.mean,
                               alone.sigma, 100.0 * (alone.mean - ref_a.mean) / std::max(ref_a.mean, 1e-12)));
+    // (round PICKS) independent samples a pixel, each with its own ray, no reuse: the reference's light too
+    for (const uint32_t samples : {1U, 4U}) {
+        plan.samples = samples;
+        const Answer apart = restir(gpu, targets, everything, plan, region_a, &read);
+        not_finite += apart.not_finite;
+        tally->check(read && agrees(apart.mean, ref_a.mean),
+                     text::format("still: %u independent samples a pixel %.5f +- %.5f (%+.2f %%)", samples, apart.mean, apart.sigma,
+                                  100.0 * (apart.mean - ref_a.mean) / std::max(ref_a.mean, 1e-12)));
+    }
+    plan.samples = 0;
     plan.spatial = 0xFFU;
     plan.temporal = true;
     // (round BR) a glossy floor: the lights' specular is ReSTIR DI's (sampled on the lights, written over E into the
@@ -1539,9 +1551,10 @@ void check_device(render::Gpu& gpu, Tally* tally)
             };
             constexpr int kRuns = 4;
             constexpr int kFrames = 160;
-            const auto run = [&](bool guide) {
+            const auto run = [&](bool guide, uint32_t samples = 0) {
                 RunPlan p = plan;
                 p.guide = guide;
+                p.samples = samples;
                 p.batches = kRuns;
                 p.frames = kFrames;
                 p.settle = 32;
@@ -1590,6 +1603,7 @@ void check_device(render::Gpu& gpu, Tally* tally)
             };
             const Seen guided = run(true);
             const Seen unguided = run(false);
+            const Seen apart = run(true, 4);
             const auto close_to_exact = [exact_lit](const Seen& seen) {
                 return std::abs(seen.mean - exact_lit) <= std::max(kAgreement * exact_lit, 3.0 * seen.sigma);
             };
@@ -1604,6 +1618,9 @@ void check_device(render::Gpu& gpu, Tally* tally)
                          text::format("... each pixel's variation over the frames / the mean: guided %.3f, unguided %.3f (x %.2f)",
                                       guided.temporal, unguided.temporal,
                                       unguided.temporal > 0.0 ? guided.temporal / unguided.temporal : 0.0));
+            tally->check(read && close_to_exact(apart),
+                         text::format("... 4 independent samples a pixel, no reuse: %.6f +- %.6f (%+.2f %%), variation %.3f", apart.mean,
+                                      apart.sigma, 100.0 * (apart.mean - exact_lit) / std::max(exact_lit, 1e-12), apart.temporal));
         } else {
             tally->check(false, "the roof mesh made");
         }

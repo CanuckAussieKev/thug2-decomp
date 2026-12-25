@@ -206,6 +206,15 @@ constexpr uint32_t kVisibleSlots = 16;
 constexpr uint32_t kVisibleInbox = 32; // (this frame's finds a cell, by a hash of their key - kVisibleGlsl visible_record)
 constexpr uint32_t kGuidedCandidates = 2;
 constexpr float kHiddenWeight = 0.0078125F;
+// (round PICKS) Independent light samples in place of the reuse: a pixel takes N samples a frame, each resampled from its own
+// candidates and shaded by its own ray, and nothing from its neighbours or its last frames - an error lives one frame, so what
+// averages after this pass (Ray Reconstruction) can average it. What makes few samples enough is where they are drawn: half
+// the candidates from the cell's table of the lights its rays reached (above) - learning the lights' visibility from the
+// samples themselves, as the published online methods do (Donikian et al. 2006, "Accurate direct illumination using iterative
+// adaptive sampling"; Vevoda et al. 2018, "Bayesian online regression for adaptive direct illumination sampling"; MegaLights).
+// 0: the reuse (ReSTIR DI), as before.
+constexpr uint32_t kIndependentSamples = 0;
+constexpr uint32_t kMostIndependentSamples = 8;
 // (a cell's words - kVisibleGlsl: the seen mask, the hidden-and-not-seen mask, its guide table's count, its weights' sum,
 // the share of its rays that reached their light and that share the frame before, the hidden mask as it was the frame
 // before; the ring a frame the seen and the hidden masks and the rays that reached and were blocked, and the ring's frames
@@ -286,8 +295,8 @@ struct RestirBlock {
     std::array<int32_t, 4> rect{};         // the view: x, y, width, height (target pixels)
     std::array<uint32_t, 4> counts{};      // x the list's entries, y lamps, z the frame's number, w flags
     std::array<uint32_t, 4> params{};      // x initial candidates, y spatial neighbours, z M's cap, w the seed
-    std::array<float, 4> tune{};           // x spatial radius, y least normal agreement, z most plane share, w -
-    std::array<float, 4> force{};          // x roughness, y F0, z the albedo's scale (the check's material)
+    std::array<float, 4> tune{};           // x spatial radius, y least normal agreement, z most plane share, w the guided candidates
+    std::array<float, 4> force{};          // x roughness, y F0, z the albedo's scale (the check's material); w the independent samples
     std::array<uint32_t, 4> instances{};   // xy the instances' device address, z instances, w triangles
     std::array<uint32_t, 4> list{};        // x the scan's capacity
     std::array<float, 4> grid{};           // (round PT4c) the light grid: xyz its corner, w a cell's side
@@ -1239,13 +1248,14 @@ Reservoir no_reservoir(float m) { return Reservoir(0u, vec2(0.0), 0.0, m, vec3(0
 vec2 kept_uv(vec2 uv) { return round(clamp(uv, 0.0, 1.0) * 65535.0) / 65535.0; }
 float good(float x) { return isnan(x) || isinf(x) ? 0.0 : x; }
 
-#ifdef PASS_TEMPORAL
+#if defined(PASS_TEMPORAL) || defined(PASS_SPATIAL)
 // (round BUDGET) The pixel's initial candidates (round PERF6's PASS_CANDIDATES, now in the temporal pass again - neither
 // traces a ray: the picks no longer go through memory): `kept` the pick's entry + 1, point, the weights' sum and its
 // target, `rng` the pixel's random state after them, `kept_light` the pick's emission.
-void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_after, out vec3 kept_light)
+// (round PICKS) `turn`: which of the pixel's independent samples (kIndependentSamples) - each its own random sequence.
+void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out uint rng_after, out vec3 kept_light)
 {
-    uint rng = path_sequence_start(uint(local.x), uint(local.y), pass.counts.z, pass.params.w);
+    uint rng = path_sequence_start(uint(local.x), uint(local.y), pass.counts.z, pass.params.w + turn * 0x632BE5ABu);
     // 1. the initial candidates, resampled toward the target - (round PT4c) from the pixel's cell of the light grid (its
     // point moved by up to half a cell first: no cell edges in the picture), each slot a light with its unbiased
     // contribution weight; outside the grid from the whole list by power
@@ -1266,7 +1276,7 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
     visible_use(here);
     uint guide = here != NO_CELL ? visible_base(here) + VISIBLE_GUIDE : 0u;
     uint guide_count = g_visible_cell != NO_CELL ? visible_words[visible_base(here) + VISIBLE_COUNT] : 0u;
-    uint guided = guide_count > 0u ? min(GUIDED_CANDIDATES, candidates - 1u) : 0u;
+    uint guided = guide_count > 0u ? min(uint(pass.tune.w), candidates - 1u) : 0u;
     // (the slots' cell's box and weights' sum - an entry's density there its weight over the sum, as the slots' W says)
     vec3 low = vec3(0.0);
     vec3 high = vec3(0.0);
@@ -1361,7 +1371,9 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
     kept_light = picked_light;
     g_pixel = 1u;
 }
+#endif
 
+#ifdef PASS_TEMPORAL
 // The pixel's reservoir after the initial candidates (initial_candidates' pick) and the temporal reuse; `weight` its sample's
 // contribution (target x W - what the boiling filter compares).
 Reservoir temporal_reservoir(ivec2 local, uint i, Surface s, out float weight)
@@ -1374,7 +1386,7 @@ Reservoir temporal_reservoir(ivec2 local, uint i, Surface s, out float weight)
     uvec4 kept;
     uint rng;
     vec3 kept_light;
-    initial_candidates(local, s, kept, rng, kept_light);
+    initial_candidates(local, 0u, s, kept, rng, kept_light);
     uint candidates = pass.params.x;
     Reservoir r = Reservoir(kept.x, unpackUnorm2x16(kept.y), 0.0, float(candidates), kept_light);
     float wsum = uintBitsToFloat(kept.z);
@@ -1499,6 +1511,32 @@ void main()
 #endif
 
 #ifdef PASS_SPATIAL
+// One light sample as the pixel's light: `exact` its light point, `through` what its ray let past, `W` its contribution weight.
+void shade_sample(Surface s, LightPoint exact, vec3 through, float W, out vec3 lamps, out vec3 specular, out vec3 full)
+{
+    lamps = exact.light * through * W;
+    full = vec3(0.0);
+    // (round BR) the light's specular reflection: the same sample through the material's specular lobe, over
+    // its specular albedo E (the shading puts its own E back - ReSTIR GI's convention). The lights' specular
+    // is this pass's as their diffuse light is: sampled on the light, not found by a reflected ray (an
+    // emitter's small bright face met by chance - ReSTIR GI's sparkle under Ray Reconstruction).
+    vec3 v = normalize(pass.eye.xyz - s.at);
+    float facing = max(dot(s.n, exact.dir), 1.0e-4);
+    vec3 incoming = exact.light / facing * through * W;
+    vec3 e = brdf_specular_albedo(s.f0, max(dot(s.n, v), 1.0e-4), s.rough);
+    // (round U2) not in a lobe its own ray owns (path_lobe_owns_emission: ReSTIR GI's specular sample meets
+    // the lamp there)
+    specular = max(s.f0.r, max(s.f0.g, s.f0.b)) <= 0.0 || path_lobe_owns_emission(s.rough)
+                   ? vec3(0.0)
+                   : brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) /
+                         max(e, vec3(1.0e-4));
+#ifdef CHECK
+    // (the check: the diffuse light on the material plus the specular as the shading takes it - E x it)
+    BrdfMaterial m = brdf_material(s.albedo * pass.force.z, vec3(pass.force.y), pass.force.x);
+    full = brdf_direct(m, s.n, v, exact.dir, incoming) -
+           brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) + e * specular;
+#endif
+}
 void put_result(ivec2 p, uint i, vec3 lamps, vec3 on_albedo, vec3 specular, vec3 full)
 {
 #ifdef CHECK
@@ -1675,27 +1713,7 @@ void main()
         }
         if (seen_at_all(through)) {
             if (r.W > 0.0) {
-                lamps = exact.light * through * r.W;
-                // (round BR) the light's specular reflection: the same sample through the material's specular lobe, over
-                // its specular albedo E (the shading puts its own E back - ReSTIR GI's convention). The lights' specular
-                // is this pass's as their diffuse light is: sampled on the light, not found by a reflected ray (an
-                // emitter's small bright face met by chance - ReSTIR GI's sparkle under Ray Reconstruction).
-                vec3 v = normalize(pass.eye.xyz - s.at);
-                float facing = max(dot(s.n, exact.dir), 1.0e-4);
-                vec3 incoming = exact.light / facing * through * r.W;
-                vec3 e = brdf_specular_albedo(s.f0, max(dot(s.n, v), 1.0e-4), s.rough);
-                // (round U2) not in a lobe its own ray owns (path_lobe_owns_emission: ReSTIR GI's specular sample meets
-                // the lamp there)
-                specular = max(s.f0.r, max(s.f0.g, s.f0.b)) <= 0.0 || path_lobe_owns_emission(s.rough)
-                               ? vec3(0.0)
-                               : brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) /
-                                     max(e, vec3(1.0e-4));
-#ifdef CHECK
-                // (the check: the diffuse light on the material plus the specular as the shading takes it - E x it)
-                BrdfMaterial m = brdf_material(s.albedo * pass.force.z, vec3(pass.force.y), pass.force.x);
-                full = brdf_direct(m, s.n, v, exact.dir, incoming) -
-                       brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) + e * specular;
-#endif
+                shade_sample(s, exact, through, r.W, lamps, specular, full);
             }
         }
     }
@@ -1705,6 +1723,45 @@ void main()
     if (tried && here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u && turn == pass.counts.z % 4u) {
         float brought = path_luma(lamps);
         visible_record(here, r.entry - 1u, reached, isnan(brought) || isinf(brought) ? 0.0 : brought);
+    }
+    // (round PICKS - kIndependentSamples) the pixel's further samples: each its own candidates, light and ray, nothing taken
+    // from another pixel or frame but what the cell has learned of its lights; the pixel's light their mean
+    uint samples = uint(pass.force.w);
+    for (uint k = 1u; k < samples; ++k) {
+        uvec4 kept;
+        uint unused;
+        vec3 kept_light;
+        initial_candidates(local, k, s, kept, unused, kept_light);
+        float target_k = uintBitsToFloat(kept.w);
+        LightPoint point;
+        LightPoint exact;
+        vec2 uv = unpackUnorm2x16(kept.y);
+        if (kept.x == 0u || !(target_k > 0.0) || !light_point_at(kept.x - 1u, uv, kept_light, s, point) ||
+            !light_point(kept.x - 1u, uv, s, exact)) {
+            continue;
+        }
+        vec3 through = seen(s, point);
+        count_ray(point.reach);
+        bool got = seen_at_all(through);
+        vec3 lamps_k = vec3(0.0);
+        if (got) {
+            vec3 specular_k;
+            vec3 full_k;
+            float W = good(uintBitsToFloat(kept.z) / (float(pass.params.x) * target_k));
+            shade_sample(s, exact, through, W, lamps_k, specular_k, full_k);
+            lamps += lamps_k;
+            specular += specular_k;
+            full += full_k;
+        }
+        if (here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u && turn == pass.counts.z % 4u) {
+            float brought = path_luma(lamps_k);
+            visible_record(here, kept.x - 1u, got, isnan(brought) || isinf(brought) ? 0.0 : brought);
+        }
+    }
+    if (samples > 1u) {
+        lamps /= float(samples);
+        specular /= float(samples);
+        full /= float(samples);
     }
     if (any(isnan(lamps)) || any(isinf(lamps)) || any(isnan(specular)) || any(isinf(specular)) || any(isnan(full)) ||
         any(isinf(full))) {
@@ -2433,7 +2490,7 @@ std::string visible_defines()
            line("VISIBLE_SLOTS", kVisibleSlots) + line("VISIBLE_INBOX", kVisibleInbox) + line("VISIBLE_KEEP", kVisibleKeep) + line("VISIBLE_RING", kVisibleRing) +
            line("VISIBLE_RING_FRAMES", kVisibleRingFrames) + line("VISIBLE_INBOX_AT", kVisibleInboxAt) +
            line("VISIBLE_GUIDE", kVisibleGuide) + line("VISIBLE_MAP", kVisibleMap) +
-           line("VISIBLE_MAP_SLOTS", kVisibleMapSlots) + line("GUIDED_CANDIDATES", kGuidedCandidates) +
+           line("VISIBLE_MAP_SLOTS", kVisibleMapSlots) +
            line("VISIBLE_WORDS", kVisibleMaskWords) + line("VISIBLE_SHIFT", kVisibleShift) +
            "const float HIDDEN_WEIGHT = " + text::format("%.9g", static_cast<double>(kHiddenWeight)) + ";\n";
 }
@@ -4313,9 +4370,14 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     namespace dev = rt::dev;
     const uint32_t candidates = check ? (own.overrides.candidates > 0 ? own.overrides.candidates : kInitialCandidates)
                                       : std::clamp(dev::count(dev::Key::kDiCandidates, kInitialCandidates), 1U, 64U);
-    const uint32_t spatial = check ? (own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours)
+    const uint32_t spatial_asked = check ? (own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours)
                                    : dev::count(dev::Key::kDiSpatial, kSpatialNeighbours);
     const uint32_t seed = check ? own.overrides.seed : 0x2545F491U;
+    // (round PICKS) the independent samples a pixel (0: the reuse), and the candidates each draws from the visible lights' table
+    const uint32_t samples = std::min(check ? own.overrides.samples : dev::count(dev::Key::kDiSamples, kIndependentSamples),
+                                      kMostIndependentSamples);
+    const uint32_t guided_usual = samples > 0 ? candidates / 2 : kGuidedCandidates;
+    const uint32_t guided = check ? guided_usual : dev::count(dev::Key::kDiGuided, guided_usual);
     // (round RR1) a layer's history by what cleans its light after this pass (restir_di_history) - each layer's below
     const auto history_cap = [&state, check](std::size_t layer) {
         return check ? kHistoryCap
@@ -4323,9 +4385,10 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                            restir_di_history(denoiser_takes_view(state, static_cast<uint32_t>(layer)))),
                                 1U);
     };
+    const uint32_t spatial = samples > 0 ? 0U : spatial_asked;
     block.params = {candidates, std::min(spatial, kMostSpatial), history_cap(0) * candidates, seed};
-    block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, 0.0F};
-    block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, check ? 1.0F : 0.0F};
+    block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, static_cast<float>(guided)};
+    block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, static_cast<float>(samples)};
     // (round BAKEALB - ray cones: the raster's level bias and anisotropy, as vulkan_draws.cpp samples the game's textures)
     block.cone = {upscale_texture_lod_bias(),
                   static_cast<float>(std::max(1, graphics_options::device_anisotropy(
@@ -4554,7 +4617,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         }
         DiLayer& layer = core::at(own.layers, k);
         const SurfaceInputs* const layer_inputs = k == 0 ? inputs : &one.inputs;
-        const bool history = layer.history && invertible && layer.history_layout == own.layout_key &&
+        const bool history = samples == 0 && layer.history && invertible && layer.history_layout == own.layout_key &&
                              layer.history_check == check &&
                              (check ? own.overrides.temporal : dev::on(dev::Key::kDiTemporal));
         history_used = history_used || history;
@@ -4563,7 +4626,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         const uint32_t flags = (history ? kFlagTemporal : 0U) | (spatial > 0 ? kFlagSpatial : 0U) |
                                (check && own.accumulate ? kFlagAccumulate : 0U) |
                                ((check ? own.overrides.permutation : dev::on(dev::Key::kDiPermute)) ? kFlagPermute : 0U) |
-                               ((check ? own.overrides.boiling_filter : dev::on(dev::Key::kDiBoiling)) ? kFlagBoiling : 0U) |
+                               ((check ? own.overrides.boiling_filter : dev::on(dev::Key::kDiBoiling)) && samples == 0 ? kFlagBoiling : 0U) |
                                debug_flags(check) | terms | (counting && k == 0 ? kFlagCount : 0U) |
                                (k == 1 ? kFlagLayerDepth : 0U) |
                                ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U) |
