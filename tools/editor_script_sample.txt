@@ -1,0 +1,197 @@
+// Sample: this level's scripts. The level editor writes its blocks and goals between its begin and end
+// lines and writes them again when they change; a region you edit is left as you made it.
+// Your own scripts go anywhere outside them.
+import { script, on, cmd, N, vec, f, s } from "qb";
+const { Wait } = cmd; // (the commands your own scripts call)
+
+// editor:begin commands editor #4a50f482
+const { Block, GoalManager_AddGoal, GoalManager_GotCounterObject, GoalManager_HasWonGoal, GoalManager_InitializeGoal, GoalManager_SetGoalFlag, GoalManager_UnlockGoal, KillSpawnedScript, Obj_MoveToNode, Obj_PlayAnim, Obj_PlaySound, Obj_WaitAnimFinished, Obj_WaitMove, SendException, SetEventHandler, SpawnScript, Wait, create, create_panel_message, kill } = cmd;
+// editor:end commands editor
+
+// editor:begin block ed_block01 #b3349511
+// Seal01: Skater Comes Near
+script("ed_block01", function* (p) {
+    yield* Obj_PlayAnim({ Anim: N.Seal_Wave });
+    yield* Obj_WaitAnimFinished();
+    yield* on(N.Fish01).Obj_MoveToRelPos(vec(0, 50, 0), { Speed: f(20) });
+    yield* SendException(N.ED_FishGo, { name: N.Fish01 });
+    yield* create_panel_message({ id: N.ed_say, text: "Nice one!", time: 2500 });
+});
+// editor:end block ed_block01
+
+// editor:begin block ed_block02 #44673ed2
+// Fish01: Gets an Event ED_FishGo
+script("ed_block02", function* (p) {
+    yield* Obj_MoveToNode({ name: N.FishPath01, speed: f(15) });
+    yield* Obj_WaitMove();
+    yield* Obj_MoveToNode({ name: N.FishPath02, speed: f(15) });
+    yield* Obj_WaitMove();
+    yield* Obj_MoveToNode({ name: N.FishPath03, speed: f(15) });
+    yield* Obj_WaitMove();
+    yield* Obj_PlaySound(N.Splash);
+    yield* Wait(0.5, N.seconds);
+    yield* GoalManager_GotCounterObject({ name: N.ed_goal01 });
+});
+// editor:end block ed_block02
+
+// editor:begin block ed_block03 #3f74cfc9
+// ed_trigger01: Skater Enters
+script("ed_block03", function* (p) {
+    yield* create({ prefix: "Ramps" });
+    yield* kill({ prefix: "Boxes" });
+});
+// editor:end block ed_block03
+
+// editor:begin block ed_block04 #66841a67
+// Seal01: Goal Won (ed_goal01)
+script("ed_block04", function* (p) {
+    yield* Obj_PlayAnim({ Anim: N.Seal_Clap }, N.Cycle);
+});
+// editor:end block ed_block04
+
+// editor:begin setup blocks #ad2df4a2
+// The blocks' handlers on their objects.
+script("ed_script_setup", function* (p) {
+    yield* on(N.Seal01).Obj_SetInnerRadius(12);
+    yield* on(N.Seal01).Obj_SetObjectException({ Ex: N.ObjectInRadius, Scr: N.ed_block01 });
+    yield* on(N.Fish01).Obj_SetObjectException({ Ex: N.ED_FishGo, Scr: N.ed_block02 });
+});
+// editor:end setup blocks
+
+// editor:begin goal ed_goal01 #db5267c2
+// Feed the Seals: a counter goal
+script("ed_goal01_add", function* (p) {
+    yield* GoalManager_AddGoal({
+        name: N.ed_goal01,
+        params: s(
+            N.goal_counter_genericParams,
+            {
+                goal_text: "Get the fish to 3 seals",
+                view_goals_text: "Feed the Seals",
+                goal_description: "Get the fish to 3 seals",
+                win_message: "Seals fed!",
+                time: 120,
+                trigger_obj_id: N.ed_goal01_play_pro,
+                restart_node: N.ed_goal01_play_restart,
+                reward_points: 500,
+                goal_start_script: N.ed_goal01_start,
+                goal_success_script: N.ed_goal01_won,
+                goal_fail_script: N.ed_goal01_lost,
+                goal_deactivate_script: N.ed_goal01_end,
+                start_cam_anims: [s(N.virtual_cam, { targetid: N.world, targetOffset: vec(1, 2, 3), positionOffset: vec(0, 100, -200), frames: 90, skippable: 1, play_hold: 1 })],
+                number: 3,
+                counter_objects: [],
+                hud_counter_caption: "Feed the Seals",
+            },
+            N.edited_goal, N.use_hud_counter,
+        ),
+    });
+    yield* GoalManager_InitializeGoal({ name: N.ed_goal01 });
+});
+script("ed_goal01_start", function* (p) {
+    yield* SpawnScript(N.ed_block05);
+    yield* create({ prefix: "Ramps" });
+});
+script("ed_goal01_won", function* (p) {
+    yield* GoalManager_UnlockGoal({ name: N.ed_goal02 });
+    yield* on(N.Seal01).Obj_SpawnScript(N.ed_block04);
+});
+script("ed_goal01_lost", function* (p) {
+});
+script("ed_goal01_end", function* (p) {
+    yield* SpawnScript(N.ed_goal01_end_won);
+});
+script("ed_goal01_end_won", function* (p) {
+    yield* Wait(1, N.gameframe);
+    if (!(yield* GoalManager_HasWonGoal({ name: N.ed_goal01 }))) {
+        yield* kill({ prefix: "Ramps" });
+    }
+});
+// editor:end goal ed_goal01
+
+// editor:begin goal ed_goal02 #d905b388
+// Gap Hunt: a gaps goal
+script("ed_goal02_add", function* (p) {
+    yield* GoalManager_AddGoal({
+        name: N.ed_goal02,
+        params: s(
+            N.Goal_Gaps_genericParams,
+            {
+                goal_text: "Gap Hunt",
+                view_goals_text: "Gap Hunt",
+                goal_description: "",
+                time: 0,
+                trigger_obj_id: N.ed_goal02_play_pro,
+                restart_node: N.ed_goal02_play_restart,
+                reward_points: 0,
+                goal_start_script: N.ed_goal02_start,
+                goal_success_script: N.ed_goal02_won,
+                goal_fail_script: N.ed_goal02_lost,
+                goal_deactivate_script: N.ed_goal02_end,
+                goal_flags: [N.got_1, N.got_2],
+            },
+            N.edited_goal, N.unlocked_by_another,
+        ),
+    });
+    yield* GoalManager_InitializeGoal({ name: N.ed_goal02 });
+});
+script("ed_goal02_start", function* (p) {
+    yield* SpawnScript(N.ed_goal02_gapwatch);
+});
+script("ed_goal02_won", function* (p) {
+});
+script("ed_goal02_lost", function* (p) {
+});
+script("ed_goal02_gapwatch", function* (p) {
+    yield* SetEventHandler({ Ex: N.ed_gap01_Success, Scr: N.ed_goal02_gap1 });
+    yield* SetEventHandler({ Ex: N.BO_Gap_Rail_Success, Scr: N.ed_goal02_gap2 });
+    yield* Block();
+});
+script("ed_goal02_gap1", function* (p) {
+    yield* GoalManager_SetGoalFlag({ name: N.ed_goal02 }, N.got_1, 1);
+});
+script("ed_goal02_gap2", function* (p) {
+    yield* GoalManager_SetGoalFlag({ name: N.ed_goal02 }, N.got_2, 1);
+});
+script("ed_goal02_end", function* (p) {
+    yield* KillSpawnedScript({ name: N.ed_goal02_gapwatch });
+});
+// editor:end goal ed_goal02
+
+// editor:begin goal ed_goal03 #be14f9ad
+// Race: a race goal
+script("ed_goal03_add", function* (p) {
+    yield* GoalManager_AddGoal({
+        name: N.ed_goal03,
+        params: s(
+            N.Goal_Race_GenericParams,
+            {
+                goal_text: "Race",
+                view_goals_text: "Race",
+                goal_description: "",
+                time: 0,
+                trigger_obj_id: N.ed_goal03_play_pro,
+                restart_node: N.ed_goal03_play_restart,
+                reward_points: 0,
+                goal_start_script: N.ed_goal03_start,
+                goal_success_script: N.ed_goal03_won,
+                goal_fail_script: N.ed_goal03_lost,
+                goal_deactivate_script: N.ed_goal03_end,
+                race_waypoints: [{ id: N.ed_goal03_play_cp1, flag: N.got_1 }, { id: N.ed_goal03_play_cp2, flag: N.got_2 }],
+                goal_flags: [N.got_1, N.got_2],
+                race_total_laps: 2,
+            },
+            N.edited_goal,
+        ),
+    });
+    yield* GoalManager_InitializeGoal({ name: N.ed_goal03 });
+});
+script("ed_goal03_start", function* (p) {
+});
+script("ed_goal03_won", function* (p) {
+});
+script("ed_goal03_lost", function* (p) {
+});
+script("ed_goal03_end", function* (p) {
+});
+// editor:end goal ed_goal03

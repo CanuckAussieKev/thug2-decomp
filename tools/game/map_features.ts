@@ -1,8 +1,8 @@
 // NOT ORIGINAL - the level editor's feature map rows as level data: the pure parts of the game's rail speed-ups
-// (src/editor/level_editor_chains.{h,cpp}: rail_speed_qb, speed_script_name, speed_body) and proximity nodes' enter /
+// (src/editor/level_editor_chains.{h,cpp}: rail_speed_qb, speed_part; level_editor_node_script_rules.h: the node's script) and proximity nodes' enter /
 // exit scripts (level_editor_triggers.{h,cpp}: proxim_script_name, proxim_body) ported, for tools/game/apply_layout.ts.
 //
-// - A rail speed-up (THAW's RailAccelerate): the rail point's TriggerScript becomes ed_railspeed_<node> - its own
+// - A rail speed-up (THAW's RailAccelerate): the rail point's TriggerScript becomes ed_node_<node> - its own
 //   script before (called first, its arguments passed on: `<script> <...>`) then `ed_RailSpeed rate=<r>` - and the
 //   editor's two fixed scripts ed_RailSpeed / ed_RailSpeedLoop do the rest (NeverScript's output, the game's
 //   rail_speed_qb). Baked, the fixed scripts go into the level's scripts without their default `rate = 0.05` (a script
@@ -64,21 +64,30 @@ export const RAIL_SPEED_NAMES = [
 
 const hex8 = (n: number): string => (n >>> 0).toString(16).toUpperCase().padStart(8, "0");
 
-// chains::speed_script_name / triggers::proxim_script_name.
-export function speedScriptName(node: number): string {
-    return `ed_railspeed_${hex8(node)}`;
+// node_scripts::script_name (the node's one editor script: a speed-up, gap ends on it) / triggers::proxim_script_name.
+export function nodeScriptName(node: number): string {
+    return `ed_node_${hex8(node)}`;
 }
 export function proximScriptName(node: number): string {
     return `ed_proxim_${hex8(node)}`;
 }
 
-// chains::speed_body: [16 <original> 2C 01] 16 <ed_RailSpeed> 16 <rate> 07 1A <rate> 01.
-export function speedBody(original: number, rate: number): Buffer {
-    const parts: Buffer[] = [];
-    if (original) parts.push(nameToken(original), Buffer.from([0x2c, 0x01]));
-    parts.push(nameToken(checksum(RAIL_SPEED)), nameToken(checksum("rate")), Buffer.from([0x07, 0x1a]));
-    parts.push(pack("<f", rate), Buffer.from([0x01]));
-    return Buffer.concat(parts);
+// chains::speed_part: 16 <ed_RailSpeed> 16 <rate> 07 1A <rate> 01.
+export function speedPart(rate: number): Buffer {
+    return Buffer.concat([
+        nameToken(checksum(RAIL_SPEED)),
+        nameToken(checksum("rate")),
+        Buffer.from([0x07, 0x1a]),
+        pack("<f", rate),
+        Buffer.from([0x01]),
+    ]);
+}
+
+// node_scripts::body: [16 <original> 2C 01] (the node's own script, its arguments passed on) and the parts in order -
+// the speed-up's, then the gap ends' (Part::kSpeed, kTrigger).
+export function nodeScriptBody(original: number, parts: readonly Buffer[]): Buffer {
+    const head = original ? [nameToken(original), Buffer.from([0x2c, 0x01])] : [];
+    return Buffer.concat([...head, ...parts]);
 }
 
 // triggers::proxim_body: 47 <to else> 16 <Inside> 01 [branch] 48 <to end> 01 [branch] 28 01 - each offset counted from

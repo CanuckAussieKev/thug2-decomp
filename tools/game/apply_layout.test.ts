@@ -740,6 +740,46 @@ test("bake: triggers - node, trigger box, script in the scripts .qb; level prope
     assert.deepEqual(twice.levels, out.levels, "the same values: the same bytes");
 });
 
+test("bake: (EDSCRIPT2) gap ends on level nodes and a speed-up share the node's one script, its own called first", () => {
+    const layout = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `set ${hex("Rail01")} f.TriggerScript=n:tst_Setup`,
+            `railspeed ${hex("Rail01")} 0.05`,
+            `trigger ed_trigger01 gapstart pos=5,0,5 yaw=0 size=120,120,60 gap=ed_gap01 flags=REQUIRE_LIP score=100 on=Obj01 text="Rail Lip"`,
+            `trigger ed_trigger02 gapend pos=100,30,0 yaw=0 size=120,120,60 gap=ed_gap01 flags=REQUIRE_LIP score=100 on=Rail01 text="Rail Lip"`,
+        ].join("\n"),
+    );
+    assert.equal(layout.triggers[1]!.spec.on, "Rail01");
+    const files = { ...level(), scripts: scriptsQb(), levels: levelsQb() };
+    const out = bake(layout, files, null);
+    const nodes = nodesOf(out.qb);
+    const rail = named(nodes, "Rail01");
+    const railScript = checksum(`ed_node_${checksum("Rail01").toString(16).toUpperCase().padStart(8, "0")}`);
+    assert.equal((rail.get("TriggerScript") as Name).value, railScript);
+    const sq = new QbFile(out.scripts!, "tst_scripts.qb", true);
+    assert.deepEqual(
+        sq.calls(railScript).map(([c]) => c),
+        [checksum("tst_Setup"), checksum("ed_RailSpeed"), checksum("EndGap")],
+        "its own script (the field edit's), the speed-up, the gap end",
+    );
+    const obj = named(nodes, "Obj01");
+    const objScript = checksum(`ed_node_${checksum("Obj01").toString(16).toUpperCase().padStart(8, "0")}`);
+    assert.equal((obj.get("TriggerScript") as Name).value, objScript);
+    assert.deepEqual(
+        sq.calls(objScript).map(([c]) => c),
+        [checksum("StartGap")],
+        "no own script: the gap start alone",
+    );
+    // (no box for an end on a node: its node in the overlay only marks it)
+    for (const name of ["ed_trigger01", "ed_trigger02"])
+        assert.ok(!out.col!.objects.some((o) => o.checksum === checksum(name)), `${name}: no box`);
+    // Baked again over its own output: the node scripts are there - not wrapped again.
+    const twice = bake(layout, { ...files, qb: out.qb, col: out.col, scripts: out.scripts, levels: out.levels }, null);
+    assert.equal((named(nodesOf(twice.qb), "Rail01").get("TriggerScript") as Name).value, railScript);
+});
+
 test("layout_file: (EDSETS2) layer and parent records are the editor's own: read, not reported as unsupported", () => {
     const l = readLayout(
         [

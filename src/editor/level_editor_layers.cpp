@@ -423,7 +423,20 @@ std::string automation(const std::vector<std::string>& words)
     const std::string verb = words.empty() ? std::string() : words.front();
     const std::string what = words.size() > 1 ? words.at(1) : std::string();
     if (verb == "select") {
-        // select <name>... (a mixed selection: nodes, objects and pieces by name); select (none: what is selected)
+        // select <name>... (a mixed selection: nodes, objects and pieces by name); select (none: what is selected);
+        // select similar mesh|class|family|type (EDSCRIPT: the Select Similar menu's items)
+        static const std::array<std::pair<const char*, Similar>, 4> kSimilar = {{{"mesh", Similar::kMesh},
+                                                                              {"class", Similar::kClass},
+                                                                              {"family", Similar::kFamily},
+                                                                              {"type", Similar::kKindTag}}};
+        if (words.size() == 3 && what == "similar") {
+            const auto by = std::ranges::find_if(kSimilar, [&](const auto& item) { return words.at(2) == item.first; });
+            if (by == kSimilar.end()) {
+                return "error: select similar mesh|class|family|type";
+            }
+            select_similar(by->second);
+            return "ok " + describe(current_selection());
+        }
         if (words.size() > 1) {
             SelectionIds ids;
             for (size_t i = 1; i < words.size(); ++i) {

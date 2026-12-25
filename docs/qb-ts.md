@@ -235,6 +235,20 @@ QuickJS (`src/script_qb/cscript_ts.cpp`, `ts_bridge.cpp`):
 A JavaScript fault is logged (`ts: <script>: ...`) and ends the level. Where the original hangs - an object-qualified
 call on a missing object - a TypeScript level is logged and told false instead.
 
+### The level editor's script file
+
+Each level the editor edits has its own scripts in this form: `thug2-decomp-layouts\<copy>.editor.ts`, beside its
+layout (one of the copy's files: Save As, Duplicate and a shared level take it along). The editor writes its blocks
+(When ... Then ...) and its script goals into it between `// editor:begin <kind> <key> #<hash>` and
+`// editor:end <kind> <key>` lines, and writes them again when they change; a region whose text no longer hashes as
+written was edited by hand and is left as it is (Problems lists it, Write Again takes the editor's back), and
+everything outside the regions is the modder's own. The editor's tools (`editor-tools\`: Node and core's
+`level_port/qbts/compile_qb`) compile it into `<copy>.editor.qb` whenever the file changes - a save in any editor
+reloads it in the level, editing or playing, in either script mode - and a compile error goes into Problems with its
+line. A `.qb` as new as its `.ts` is loaded as it is (a level made elsewhere plays without the tools). The
+`const { ... } = cmd;` region binds every command the editor's regions call; a hand-written script binds its own on
+a line of its own. src/editor/level_editor_script.h has the rest.
+
 ### Trigger data
 
 Some of the engine wants to know what a script does without running it: the gap list (every EndGap a level's nodes'

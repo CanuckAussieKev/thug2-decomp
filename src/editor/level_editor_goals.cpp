@@ -3,6 +3,7 @@
 
 #include "editor/level_editor_goals.h"
 #include "editor/level_editor_sets.h"
+#include "editor/level_editor_script.h"
 #include "editor/level_editor_counted.h"
 #include "editor/level_editor_rules.h"
 
@@ -202,6 +203,8 @@ void confine(Goal* goal)
     goal->combo_size_ = std::clamp(goal->combo_size_, 1, kMaxTrickCount);
     goal->block_size_ = std::clamp(goal->block_size_, 1, kMaxTrickCount);
     goal->to_win_ = std::clamp(goal->to_win_, 1, kMaxToWin);
+    goal->count = std::clamp(goal->count, 1, kMaxCount);
+    goal->reward = std::clamp(goal->reward, 0, kMaxHighScore);
     goal->sets &= (1U << combo_set_count(goal->type)) - 1U;
     if (goal->gaps.size() > kMaxGaps) {
         goal->gaps.resize(kMaxGaps);
@@ -349,7 +352,9 @@ bool get_same(const Goal& a, const Goal& b)
         a.combo_time_ != b.combo_time_ || a.stop_at_ != b.stop_at_ || a.max_tricks_ != b.max_tricks_ ||
         a.single_combo_ != b.single_combo_ || a.combo_size_ != b.combo_size_ || a.block_size_ != b.block_size_ ||
         a.to_win_ != b.to_win_ || a.points.size() != b.points.size() || a.owned.appear != b.owned.appear ||
-        a.owned.hidden != b.owned.hidden || a.owned.keep != b.owned.keep) {
+        a.owned.hidden != b.owned.hidden || a.owned.keep != b.owned.keep || a.script != b.script ||
+        a.count != b.count || a.profile != b.profile || a.reward != b.reward || a.unlocked_by != b.unlocked_by ||
+        a.start_cam != b.start_cam || a.win_cam != b.win_cam || a.trick_set != b.trick_set || a.collect != b.collect) {
         return false;
     }
     for (size_t i = 0; i < a.points.size(); ++i) {
@@ -361,6 +366,57 @@ bool get_same(const Goal& a, const Goal& b)
         }
     }
     return true;
+}
+
+namespace {
+
+// (EDSCRIPT) The script goals' types: the record's word, the menu's name and the goal manager's generic parameters of
+// the type (the globals goal_utilities.qb's AddGoal_Counter, AddGoal_Collect, AddGoal_Gaps, AddGoal_HighScore and
+// AddGoal_TrickTheObjects, and goal_race.qb's race goals, add their goals with).
+struct ScriptTypeInfo {
+    const char* word;
+    const char* title;
+    const char* params;
+};
+constexpr std::array<ScriptTypeInfo, kScriptTypes> kScriptTypeInfo = {{
+    {.word = "none", .title = "Create-a-Goal", .params = ""},
+    {.word = "counter", .title = "Counter", .params = "goal_counter_genericParams"},
+    {.word = "collect", .title = "Collect", .params = "Goal_Collect_GenericParams"},
+    {.word = "gaps", .title = "Gaps", .params = "Goal_Gaps_genericParams"},
+    {.word = "race", .title = "Race", .params = "Goal_Race_GenericParams"},
+    {.word = "score", .title = "Score", .params = "Goal_HighScore_genericParams"},
+    {.word = "trickspot", .title = "Trick Spot", .params = "Goal_TrickObjects_GenericParams"},
+}};
+
+} // namespace
+
+const char* script_type_word(ScriptType type) { return core::at(kScriptTypeInfo, static_cast<std::size_t>(type)).word; }
+const char* script_type_title(ScriptType type) { return core::at(kScriptTypeInfo, static_cast<std::size_t>(type)).title; }
+const char* script_params_global(ScriptType type)
+{
+    return core::at(kScriptTypeInfo, static_cast<std::size_t>(type)).params;
+}
+
+bool script_type_of(const std::string& word, ScriptType* type)
+{
+    for (std::size_t i = 0; i < kScriptTypeInfo.size(); ++i) {
+        if (word == core::at(kScriptTypeInfo, i).word) {
+            *type = static_cast<ScriptType>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+KindTag script_points_type(ScriptType type) { return type == ScriptType::kRace ? KindTag::kRace : KindTag::kHighScore; }
+
+Goal script_defaults(ScriptType type, const std::string& id)
+{
+    Goal goal = get_defaults(script_points_type(type), id);
+    goal.script = type;
+    goal.name = script_type_title(type);
+    goal.score = type == ScriptType::kScore ? kHighScoreTarget : kDefaultScore;
+    return goal;
 }
 
 Goal get_defaults(KindTag type, const std::string& id)
@@ -399,6 +455,21 @@ bool get_complete(const Goal& goal, std::string* why)
     }
     if (count > max_points(goal.type)) {
         return fail("Too many points");
+    }
+    if (goal.script == ScriptType::kCounter && goal.count < 1) {
+        return fail("Set how many");
+    }
+    if (goal.script == ScriptType::kCollect && goal.collect.empty()) {
+        return fail("Pick at least one thing to collect");
+    }
+    if (goal.script == ScriptType::kGaps && goal.gaps.empty()) {
+        return fail("Pick at least one gap");
+    }
+    if (goal.script == ScriptType::kTrickSpot && goal.trick_set.empty()) {
+        return fail("Pick the set to trick");
+    }
+    if (goal.script != ScriptType::kNone) {
+        return true; // (Create-a-Goal's own needs are its types')
     }
     if (goal.type == KindTag::kGap && goal.gaps.empty()) {
         return fail("Pick at least one gap");
@@ -462,7 +533,7 @@ std::string write_record(const Goal& goal)
         number("laps", goal.laps);
         number("cptime", goal.checkpoint_time_);
     }
-    if (goal.type == KindTag::kGap) {
+    if (goal.type == KindTag::kGap || goal.script == ScriptType::kGaps) {
         std::string gaps;
         for (size_t i = 0; i < goal.gaps.size(); ++i) {
             gaps += ((i != 0U) ? "|" : "") + core::at(goal.gaps, i);
@@ -506,6 +577,27 @@ std::string write_record(const Goal& goal)
     }
     if (goal.owned.keep) {
         number("keep", 1);
+    }
+    // (EDSCRIPT) a script goal's own
+    if (goal.script != ScriptType::kNone) {
+        out += std::string(" script=") + script_type_word(goal.script);
+        number("count", goal.count);
+        number("reward", goal.reward);
+        auto name = [&](const char* key, const std::string& value) {
+            if (!value.empty()) {
+                out += std::string(" ") + key + "=" + value;
+            }
+        };
+        if (!goal.profile.empty()) {
+            text("profile", goal.profile);
+        }
+        name("unlock", goal.unlocked_by);
+        name("startcam", goal.start_cam);
+        name("wincam", goal.win_cam);
+        name("trickset", goal.trick_set);
+        if (!goal.collect.empty()) {
+            text("collect", joined(goal.collect));
+        }
     }
     return out.substr(kGoalPrefixLength); // (after "goal ")
 }
@@ -611,7 +703,9 @@ bool read_number_field(const GoalField& field, Goal& goal)
                                              {.key = "maxtricks", .field = &goal.max_tricks_},
                                              {.key = "combo", .field = &goal.combo_size_},
                                              {.key = "block", .field = &goal.block_size_},
-                                             {.key = "towin", .field = &goal.to_win_}});
+                                             {.key = "towin", .field = &goal.to_win_},
+                                             {.key = "count", .field = &goal.count},
+                                             {.key = "reward", .field = &goal.reward}});
     bool known = false;
     for (const IntKey& int_key_entry : ints) {
         if (key == int_key_entry.key) {
@@ -667,6 +761,24 @@ bool read_goal_field(const GoalField& field, Goal& goal, GoalReading& reading)
     } else if (key == "keep") {
         ok = value == "0" || value == "1";
         goal.owned.keep = value == "1";
+    } else if (key == "script") {
+        ok = script_type_of(value, &goal.script); // (EDSCRIPT: a script goal)
+    } else if (key == "profile") {
+        goal.profile = clean_text(value, kMaxPedChars);
+    } else if (key == "unlock" || key == "startcam" || key == "wincam" || key == "trickset") {
+        ok = value.empty() || node_create::valid_name(value);
+        std::string& field_value = key == "unlock"     ? goal.unlocked_by
+                                   : key == "startcam" ? goal.start_cam
+                                   : key == "wincam"   ? goal.win_cam
+                                                       : goal.trick_set;
+        field_value = value;
+    } else if (key == "collect") {
+        for (const std::string& name : get_split(value, '|')) {
+            if (!node_create::valid_name(name)) {
+                return false;
+            }
+            goal.collect.push_back(name);
+        }
     } else if (key == "control") {
         ok = value == "Skate" || value == "Walk";
         goal.walk = value == "Walk";
@@ -877,6 +989,7 @@ using Function = script::NativeFunction;
 struct LevelEditorGoalsState {
     std::vector<Goal> goals_; // (their points' places: as their nodes had them when last read)
     std::vector<int> in_play_; // the play indexes in the goal manager now
+    std::vector<std::string> script_in_play_; // (EDSCRIPT) the script goals in it (their ids are their names there)
     std::vector<std::function<void()>> queue_;
     bool dragging_{}; // a field being dragged: one undo step
     int select_ = -1; // a node to select (Nodes::All() index)
@@ -1198,8 +1311,57 @@ std::vector<int> gap_ordinals(const Goal& goal)
     return out;
 }
 
+// (EDSCRIPT) A script goal's play nodes: its pro, its start (a Player1 restart) and a race's checkpoints, named
+// <id>_play_<suffix> - made as Create-a-Goal's play nodes are (EditedGoal_*_Node's fields), its pro from its profile.
+std::string play_node_of_script(const Goal& goal, int which)
+{
+    return goal.id + "_play_" + point_suffix(goal.type, which);
+}
+
+node_create::LinkChain script_play_nodes(const Goal& goal)
+{
+    node_create::LinkChain out = play_nodes(goal, 0);
+    for (size_t k = 0; k < out.size(); ++k) {
+        node_create::Spec& spec = core::at(out, k);
+        spec.name = play_node_of_script(goal, static_cast<int>(k));
+        for (node_create::Prop& prop : spec.extra) {
+            if (prop.key == std::string("profile") && !goal.profile.empty()) {
+                prop.text = goal.profile;
+            } else if (prop.key == std::string("RestartName")) {
+                prop.text = goal.name;
+            }
+        }
+    }
+    return out;
+}
+
+void take_scripts_out_of_play()
+{
+    for (const std::string& id : level_editor_goals_state().script_in_play_) {
+        const uint32_t goal = get_checksums(id);
+        if (modules::Skate::sole() && goal_exists(goal)) {
+            if (is_goal_running(goal)) {
+                switch_off_goal(goal);
+            }
+            drop_objective(goal);
+        }
+        for (int which = 0; which < kMaxPoints; ++which) {
+            const std::string node = id + "_play_" + point_suffix(KindTag::kRace, which);
+            remove_entity(node);
+            remove_node(node);
+        }
+    }
+    if (!level_editor_goals_state().script_in_play_.empty()) {
+        get_log("level editor: %u script goals taken out of play",
+                static_cast<unsigned>(level_editor_goals_state().script_in_play_.size()));
+    }
+    level_editor_goals_state().script_in_play_.clear();
+    script_file::play_goals({});
+}
+
 void take_out_of_play()
 {
+    take_scripts_out_of_play();
     if (level_editor_goals_state().in_play_.empty()) {
         return;
     }
@@ -1236,13 +1398,30 @@ void put_in_play()
     node_create::LinkChain nodes;
     std::vector<std::pair<int, const Goal*>> play;
     std::vector<std::string> left_out; // (said when play starts: a goal that isn't there in play is no surprise)
-    for (size_t i = 0; i < level_editor_goals_state().goals_.size() && static_cast<int>(i) < kMaxGoals; ++i) {
+    std::vector<std::string> script_goals; // (EDSCRIPT: added by the script file once it is loaded)
+    int created = 0;                       // (Create-a-Goal's ten: theirs, not the goal manager's)
+    for (size_t i = 0; i < level_editor_goals_state().goals_.size(); ++i) {
         const Goal& goal = core::at(level_editor_goals_state().goals_, i);
         std::string incomplete;
         if (!get_complete(goal, &incomplete)) {
             get_log("level editor: goal %s (%s) not played - %s", goal.id.c_str(), goal.name.c_str(),
                     incomplete.c_str());
             left_out.push_back((goal.name.empty() ? goal.id : goal.name) + ": " + incomplete);
+            continue;
+        }
+        if (goal.script != ScriptType::kNone) {
+            node_create::LinkChain made = script_play_nodes(goal);
+            if (std::ranges::any_of(made, [](const node_create::Spec& spec) { return node_create::name_taken(spec.name); }) ||
+                goal_exists(get_checksums(goal.id))) {
+                get_log("level editor: script goal %s not played - its name is taken", goal.id.c_str());
+                continue;
+            }
+            nodes.insert(nodes.end(), made.begin(), made.end());
+            script_goals.push_back(goal.id);
+            continue;
+        }
+        if (++created > kMaxGoals) {
+            get_log("level editor: goal %s not played - Create-a-Goal plays ten", goal.id.c_str());
             continue;
         }
         const int index = play_index(static_cast<int>(i));
@@ -1265,11 +1444,14 @@ void put_in_play()
                              (left_out.size() > 1 ? " (and " + std::to_string(left_out.size() - 1) + " more)" : ""),
                          hud::kLongMessageSeconds);
     }
-    if (play.empty()) {
+    if (play.empty() && script_goals.empty()) {
         return;
     }
     std::string message;
     node_create::create_all(nodes, &message);
+    // (EDSCRIPT) the script goals: their add scripts run by the script file (now if it's loaded, else once it is)
+    level_editor_goals_state().script_in_play_ = script_goals;
+    script_file::play_goals(script_goals);
     std::vector<sets::GoalHooks> hooks; // (EDSETS: the goals that own sets - level_editor_sets.h)
     for (const auto& [index, goal] : play) {
         // Create-a-Goal's own: AddEditedGoalToGoalManager (0x004EB6B0 on the record, MarkUnbeaten), then
@@ -1371,15 +1553,46 @@ bool is_goal_point(uint32_t node)
     return point_of(node, {.goal = &goal, .point = &point});
 }
 
+namespace {
+
+// Create-a-Goal's goals among them (its ten - the script goals aren't its).
+int created_goals(const std::vector<Goal>& goals)
+{
+    return static_cast<int>(std::ranges::count_if(goals, [](const Goal& goal) { return goal.script == ScriptType::kNone; }));
+}
+
+bool fabricate_goal(Goal goal);
+
+} // namespace
+
 bool fabricate(KindTag type)
 {
+    if (created_goals(level_editor_goals_state().goals_) >= kMaxGoals) {
+        hud::get_message("Goal limit reached (10)", kLimitMessageSeconds);
+        return false;
+    }
+    Goal goal = get_defaults(type, get_fresh_id());
+    goal.name = fresh_title(type);
+    return fabricate_goal(goal);
+}
+
+bool fabricate_script(ScriptType type)
+{
+    if (type == ScriptType::kNone) {
+        return false;
+    }
+    Goal goal = script_defaults(type, get_fresh_id());
+    return fabricate_goal(goal);
+}
+
+namespace {
+
+bool fabricate_goal(Goal goal)
+{
+    const KindTag type = goal.type;
     ViewNow view{};
     if (!current_view(&view)) {
         hud::get_message("No view available");
-        return false;
-    }
-    if (static_cast<int>(level_editor_goals_state().goals_.size()) >= kMaxGoals) {
-        hud::get_message("Goal limit reached (10)", kLimitMessageSeconds);
         return false;
     }
     const TickCycle frame = frame_from_yaw_pitch(view.yaw, view.pitch);
@@ -1391,8 +1604,6 @@ bool fabricate(KindTag type)
     base = get_grounded(base);
     const V3 flat = make_unit({.x = forward.x, .y = 0.0F, .z = forward.z});
     const V3 right = make_unit(perpendicular({.x = 0.0F, .y = 1.0F, .z = 0.0F}, flat * -1.0F));
-    Goal goal = get_defaults(type, get_fresh_id());
-    goal.name = fresh_title(type);
     // The pro facing the camera, the start beside it facing away; letters / checkpoints in a line ahead.
     goal.points.push_back({.pos = base, .heading = view.yaw + maths::kPi, .height = 0.0F});
     goal.points.push_back({.pos = get_grounded(base + right * kPointSpacing), .heading = view.yaw, .height = 0.0F});
@@ -1409,10 +1620,13 @@ bool fabricate(KindTag type)
     sync_nodes({goal});
     select_point(goal, 0);
     hud::get_message("Added goal \"" + goal.name + "\"", kAddedMessageSeconds);
-    get_log("level editor: goal %s (%s) made at (%.1f, %.1f, %.1f)", goal.id.c_str(), current_type_name(type), base.x,
-            base.y, base.z);
+    get_log("level editor: goal %s (%s) made at (%.1f, %.1f, %.1f)", goal.id.c_str(),
+            goal.script != ScriptType::kNone ? script_type_word(goal.script) : current_type_name(type), base.x, base.y,
+            base.z);
     return true;
 }
+
+} // namespace
 
 bool get_edit(const std::string& id, const Goal& changed, bool done)
 {
@@ -1572,6 +1786,10 @@ bool export_goal(const std::string& id, std::string* message)
     get_refresh();
     const Goal& goal = core::at(level_editor_goals_state().goals_, goal_index);
     std::string why;
+    if (goal.script != ScriptType::kNone) {
+        *message = "Script goals stay in the level's script";
+        return false;
+    }
     if (!get_complete(goal, &why)) {
         *message = "Not complete: " + why;
         return false;
@@ -1626,7 +1844,8 @@ int get_apply(const std::vector<Goal>& goals)
 {
     int made = 0;
     for (const Goal& goal : goals) {
-        if (index_of_goal_id(goal.id) >= 0 || static_cast<int>(level_editor_goals_state().goals_.size()) >= kMaxGoals) {
+        if (index_of_goal_id(goal.id) >= 0 ||
+            (goal.script == ScriptType::kNone && created_goals(level_editor_goals_state().goals_) >= kMaxGoals)) {
             continue;
         }
         bool clash = false;
@@ -1831,5 +2050,9 @@ std::string describe()
                     static_cast<unsigned>(level_editor_goals_state().in_play_.size()));
     return text.data();
 }
+
+std::string script_play_node(const Goal& goal, int which) { return play_node_of_script(goal, which); }
+
+std::vector<std::string> script_goals_in_play() { return level_editor_goals_state().script_in_play_; }
 
 } // namespace frontend::level_editor::goal_edit

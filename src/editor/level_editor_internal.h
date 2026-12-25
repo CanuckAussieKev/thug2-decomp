@@ -289,6 +289,7 @@ struct TransformSession {
     float scale_s0_{};
     V3 scale_start_ = {.x = 1.0F, .y = 1.0F, .z = 1.0F};
     std::vector<V3> scale_start_pos_; // (Scale about the Centre: each selected object's place when the drag started)
+    V3 scale_start_scenery_ = {};     // (a group's: its scenery's pivot then - spread from the Centre as its objects are)
     float cursor_x_{};
     float cursor_y_{};
     bool vertex_have_{};

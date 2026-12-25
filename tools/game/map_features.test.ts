@@ -8,13 +8,14 @@ import { checksum, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import { putScripts } from "thug2-level-converter-core/level_port/qb_write.ts";
 import { LayoutError, readLayout, readProximRecord } from "./layout_file.ts";
 import {
+    nodeScriptBody,
+    nodeScriptName,
     proximBody,
     proximScriptName,
     RAIL_SPEED_BODY,
     RAIL_SPEED_LOOP_BODY,
     RAIL_SPEED_QB,
-    speedBody,
-    speedScriptName,
+    speedPart,
 } from "./map_features.ts";
 import { body, readTriggerRecord } from "./triggers.ts";
 
@@ -31,11 +32,11 @@ test("rail speed-up scripts: the game's image, its bodies, a point's script", ()
     assert.equal(RAIL_SPEED_LOOP_BODY[0], 0x16);
     assert.deepEqual([...RAIL_SPEED_LOOP_BODY.subarray(-2)], [0x21, 0x01]);
     assert.deepEqual(
-        speedBody(checksum("ed_orig"), 0.05),
+        nodeScriptBody(checksum("ed_orig"), [speedPart(0.05)]),
         hex("16 eb29e2c1 2c 01 16 7d9ec1f6 16 c6c01320 07 1a cdcc4c3d 01"),
     );
-    assert.deepEqual(speedBody(0, 0.05), hex("16 7d9ec1f6 16 c6c01320 07 1a cdcc4c3d 01"));
-    assert.equal(speedScriptName(0xabcdef), "ed_railspeed_00ABCDEF");
+    assert.deepEqual(nodeScriptBody(0, [speedPart(0.05)]), hex("16 7d9ec1f6 16 c6c01320 07 1a cdcc4c3d 01"));
+    assert.equal(nodeScriptName(0xabcdef), "ed_node_00ABCDEF");
     // (baked into a scripts file: it tokenises to its end)
     const file = putScripts(
         Buffer.from([0x00]),

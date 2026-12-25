@@ -380,8 +380,10 @@ bool same_spec(const Spec& a, const Spec& b)
            a.size.z == b.size.z && a.water == b.water && a.target == b.target && a.script == b.script &&
            a.gap == b.gap && a.flags == b.flags && a.text == b.text && a.score == b.score && a.replaces == b.replaces &&
            a.exit == b.exit && a.strength == b.strength && a.sound == b.sound && a.seconds == b.seconds &&
-           a.along == b.along && a.keep == b.keep;
+           a.along == b.along && a.keep == b.keep && a.on == b.on;
 }
+
+bool can_be_on_node(Kind kind) { return kind == Kind::kGapStart || kind == Kind::kGapEnd; }
 
 uint32_t checksum_of(const std::string& name)
 {
@@ -815,6 +817,9 @@ std::string link_record(const Placed& placed)
         text::format_to(number, " seconds=%.9g", clamp_seconds(spec.seconds));
         out << number.data();
     }
+    if (!spec.on.empty()) {
+        out << " on=" << spec.on;
+    }
     const std::string text = clean_text(spec.text);
     if (!text.empty()) {
         out << " text=\"" << text << '"';
@@ -889,6 +894,7 @@ bool read_record(const std::string& line, Placed* placed)
     bool have_seconds = false;
     bool have_along = false;
     bool have_keep = false;
+    bool have_on = false;
     spec.score = kDefaultGapScore;
     if (spec.kind == Kind::kSpeed) {
         spec.strength = kDefaultBoosterSpeed; // (strength= missing: the booster's default)
@@ -953,6 +959,9 @@ bool read_record(const std::string& line, Placed* placed)
             ok = once(&have_along) && read_bit(value, &spec.along);
         } else if (key == "keep") {
             ok = once(&have_keep) && read_bit(value, &spec.keep);
+        } else if (key == "on") {
+            ok = once(&have_on) && valid_name(value) && can_be_on_node(spec.kind);
+            spec.on = value;
         } else if (key == "sound") {
             ok = once(&have_sound) && valid_name(value);
             spec.sound = value;

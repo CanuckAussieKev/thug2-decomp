@@ -271,11 +271,15 @@ bool selection_turns()
 }
 bool selection_scales()
 {
-    // (a group's Scale handle: not shown - [ / ] scale its objects and scenery each, scale_selection_by)
-    if (wall_only() != 0U || picked_node_index() >= 0 || group_selection()) {
+    std::vector<objects::GameEntity*> objects = selected_objects();
+    if (group_selection()) {
+        // (EDSCRIPT, EDSETS2's open item: a group scales its objects and scenery each, as [ / ] do - its nodes keep
+        // their places; the handle shown when it has something to scale)
+        return scenery::has_selection() || std::ranges::any_of(objects, scale_tool::object_scalable);
+    }
+    if (wall_only() != 0U || picked_node_index() >= 0) {
         return false;
     }
-    std::vector<objects::GameEntity*> objects = selected_objects();
     if (objects.empty()) {
         return scenery::has_selection();
     }
@@ -535,6 +539,18 @@ void apply_scale_to(V3 wanted, bool uniform)
                                                                                      axes, reached));
             }
         }
+        if (group_selection() && scenery::has_selection()) {
+            // (a group's scenery by the same ratio; about the Centre its pivot spread from where it was as the
+            // objects' places are - the group's own scale, its pieces kept where they are to the objects)
+            scenery::scale_selection(local ? turned_scale(ratio, scenery::selection_quarters()) : ratio, uniform);
+            if (centre) {
+                std::array<V3, 3> axes{};
+                selection_axes(axes);
+                scenery::move_to(rules::spread_from_pivot(transform_session().scale_start_scenery_,
+                                                          transform_session().transform_pivot_, axes, scale_applied_now()));
+            }
+            follow_scenery();
+        }
     } else {
         const V3 centre_before = selection_centre();
         scenery::scale_selection(local ? turned_scale(ratio, scenery::selection_quarters()) : ratio, uniform);
@@ -687,6 +703,7 @@ void start_transform_drag(V3 origin, V3 dir, const TickCycle& frame)
     for (const objects::GameEntity* object : selected_objects()) {
         transform_session().scale_start_pos_.push_back(object_edit::pos_of(object));
     }
+    transform_session().scale_start_scenery_ = scenery::has_selection() ? scenery::get_pivot() : V3{};
     transform_session().scale_s0_ = 0.0F;
     if (drag_session().axis_ >= 0 && drag_session().axis_ < 3) {
         closest_on_axis({.origin = transform_session().transform_pivot_, .dir = axis_vector(drag_session().axis_)}, {.origin = origin, .dir = dir}, &transform_session().scale_s0_);

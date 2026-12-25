@@ -12,8 +12,9 @@
 //
 // What is gathered: the string literals given to lang::tr; the editor's text sinks (gui::text / text_disabled /
 // text_colored / text_wrapped / tooltip, hud::get_message, show_message, log_panel::error, the action registry's
-// get_make / add_action names, categories and tips, get_menu and a menu item's .label); and the messages put in
-// `*message = "..."` / `state.message = "..."`. A literal of no letters (an id, a format of holes) isn't a text.
+// get_make / add_action names, categories and tips, get_menu and a menu item's .label); the messages put in
+// `*message = "..."` / `state.message = "..."`; and a table's `.title = "..."` entries. A literal of no letters (an id, a
+// format of holes) isn't a text.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -125,6 +126,9 @@ const SINKS: ReadonlyArray<{ call: RegExp; skipFirst: boolean }> = [
     { call: /\bop_button\(/g, skipFirst: false }, // (the Chains panel's buttons: label, tip, why not - each through tr)
 ];
 const ASSIGNED = /(?:\*message|state\.message|\.label)\s*=\s*(?="|std::string\(")/g;
+// A table's shown name: a designated initializer `.title = "..."` (the menus' When / Do steps, goal types - the code
+// shows them through lang::tr, so the literal is the key).
+const TITLED = /\.title\s*=\s*(?=")/g;
 
 // Whether a literal is a text: a letter outside its ImGui id ("Log###editorLog": "Log"), and not a log line's.
 export function isText(value: string): boolean {
@@ -160,6 +164,13 @@ export function textsOf(source: string): string[] {
         const after = literal === null ? "" : source.slice(literal.end).trimStart();
         const alone = wrapped ? /^\)\s*;/.test(after) : after.startsWith(";");
         if (literal !== null && alone && isText(literal.value)) {
+            out.push(shownPart(literal.value));
+        }
+    }
+    for (const match of source.matchAll(TITLED)) {
+        const literal = literalAt(source, (match.index ?? 0) + match[0].length);
+        const after = literal === null ? "" : source.slice(literal.end).trimStart();
+        if (literal !== null && (after.startsWith(",") || after.startsWith("}")) && isText(literal.value)) {
             out.push(shownPart(literal.value));
         }
     }

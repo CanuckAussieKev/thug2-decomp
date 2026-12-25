@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cfloat>
 #include <cstdint>
 #include <cstring>
@@ -24,6 +25,8 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "editor/level_editor_gui_text.h"
+#include "editor/level_editor_lang.h"
+#include "editor/level_editor_script.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_ui_layout.h"
 #include "editor/level_editor_ui_theme.h"
@@ -227,6 +230,21 @@ bool typed_field(const FieldsPanel& panel, const fields::Row& row, const std::st
     return still_active;
 }
 
+// A name field that names a script (TriggerScript, a proximity node's ...Script).
+bool is_script_field(const fields::Row& row)
+{
+    if (row.value.kind != fields::Kind::kName) {
+        return false;
+    }
+    const char* name = fields::get_name_of(row.key);
+    if (name == nullptr) {
+        return false;
+    }
+    std::string lower = name;
+    std::ranges::transform(lower, lower.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    return lower.ends_with("script");
+}
+
 // The value column: read-only text (why on hover), a flag's checkbox or a typed box; whether its box is active.
 bool field_value_cell(const FieldsPanel& panel, const fields::Row& row)
 {
@@ -245,6 +263,24 @@ bool field_value_cell(const FieldsPanel& panel, const fields::Row& row)
             set_field(panel.requests, {.node = panel.node->name, .key = row.key}, fields::Kind::kBitMark,
                       on ? "on" : "off");
         }
+    } else if (is_script_field(row)) {
+        // (EDSCRIPT: a script name - typed, or picked from the copy's script file: level_editor_script.h)
+        const std::vector<std::string> scripts = script_file::file_scripts();
+        ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x);
+        const bool active = typed_field(panel, row, text);
+        ImGui::SameLine();
+        if (ImGui::BeginCombo("##pick", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+            if (scripts.empty()) {
+                gui::text_disabled("%s", lang::tr("No scripts in the level's script file"));
+            }
+            for (const std::string& name : scripts) {
+                if (ImGui::Selectable(name.c_str(), name == text)) {
+                    set_field(panel.requests, {.node = panel.node->name, .key = row.key}, fields::Kind::kName, name);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        return active;
     } else {
         return typed_field(panel, row, text);
     }

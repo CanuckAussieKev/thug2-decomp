@@ -24,16 +24,21 @@
 (%d in the original level)	
 (Help > Show Tips shows this again)	
 (count)	
+(edited by hand)	
 (edited)	
 (mixed)	
 (nearest %d faces)	
+(no set)	
 (none)	
 (none: node's own script)	
+(open)	
 (start)	
 + Note here	
 0: automatic	
 10 gaps at most	
 A THUG2 folder to install the levels into	
+A ped profile (blank: a random skater)	
+A ped stops for the move, then carries on along its path	
 A picture is being taken	
 A restart needs a type	
 About	
@@ -43,6 +48,7 @@ Add Exit
 Add Field:	
 Add Selection	
 Add Selection to	
+Add Step	
 Add a camera node at the current view	
 Add a note at the view center	
 Add at view center	
@@ -50,6 +56,7 @@ Add at view center:
 Add selection to set	
 Add spawns, crowns, flags, lights, sounds, rails and paths	
 Add the selection to the named cluster	
+Add to Goal Counter	
 Adjust Last Operation	
 Adjust: invalid values	
 Adjust: only the last operation can be adjusted	
@@ -67,6 +74,7 @@ Already original
 Also on Exit	
 An autosave is newer than the saved layout.	
 An empty lot to build on.	
+Animation	
 Appears	
 Applies on reload	
 Applies to all %d	
@@ -88,6 +96,8 @@ Autosave found: Ctrl+R restores, Ctrl+Shift+R discards
 Back View	
 Background Sound	
 Bail and respawn at a restart	
+Block added	
+Block deleted	
 Bookmarks	
 Boost the way the skater is going (off: push the way the arrow points)	
 Bottom View	
@@ -103,6 +113,8 @@ Broken in play; restored in the editor
 Browse...	
 Budget	
 Budget: %s %s (click for details)	
+By	
+COMBO letters	
 Camera	
 Camera Node from View	
 Camera node	
@@ -121,6 +133,7 @@ Chains
 Changed Only	
 Changes	
 Check now	
+Checkpoint / Race	
 Choose the retail THUG2 folder first	
 Clear	
 Clear Ruler	
@@ -151,11 +164,14 @@ Clicks in the view pass through the selection
 Clipboard has no editor data	
 Close	
 Cluster name	
+Collect	
 Collision	
 Collision Only	
 Collision faces	
 Colour	
+Combo Skate-Tricks	
 Command Search	
+Compiling...	
 Complete	
 Computed from position and heading	
 Content Browser	
@@ -181,17 +197,21 @@ Couldn't copy the object
 Couldn't copy the piece	
 Couldn't make its path	
 Couldn't make the node	
+Couldn't open the script	
 Couldn't put it on the clipboard	
 Couldn't read the saved layout	
 Couldn't restore the changes	
 Couldn't save	
 Couldn't take the picture	
+Count	
+Counter	
 Create	
 Create Gap	
 Create Prefab from Group...	
 Create Prefab from Selection...	
 Create Rail	
 Create a named group in the Outliner	
+Create-a-Goal	
 Cull hidden geometry as in play	
 Cycle Move, Rotate and Scale	
 Decrease Fly Speed	
@@ -199,6 +219,7 @@ Default: %s
 Defaults	
 Degrees	
 Delete	
+Delete Block	
 Delete Ladder	
 Delete added items; hide original ones	
 Delete the ladder  (Del)	
@@ -234,6 +255,7 @@ Duplicate; copies follow the source's changes
 Earlier	
 Edge Snapping	
 Edit	
+Edit Script	
 Edit the parameters of the last operation	
 Editing a copy of %s. The original level is unchanged.\nLayout: %s	
 Editor only	
@@ -241,6 +263,7 @@ Editor preferences and keymap
 Equal gaps	
 Errors and warnings	
 Essential Keys	
+Event	
 Exit	
 Export	
 Export This Level	
@@ -263,6 +286,7 @@ Finds ledges and edges to grind. Check each rail before you save.
 Finish Drawing	
 Finish drawing the rail or path	
 First	
+First Node	
 First Selected	
 Fit the selection in the view	
 Fix	
@@ -290,14 +314,21 @@ Gap Wizard: click a rail, lip, wall or ground
 Gap Wizard: click the gap start	
 Gap name	
 Gap start and end	
+Gaps	
+Gets an Event	
 Give each piece its own cluster	
 Gizmos	
 Gizmos Behind Geometry	
 Go to	
+Goal	
+Goal Lost	
+Goal Starts	
+Goal Won	
 Goal editor unavailable	
 Goal limit reached (10)	
 Goals	
 Goals for this level, saved with the layout	
+Goals of any number, run by the level's script	
 Gone while the goal runs	
 Got it	
 Grey: shared by the class	
@@ -328,8 +359,12 @@ Hide All
 Hide Collision  (C)	
 Hide Selection	
 Hide Selection  (H)	
+Hide Set	
 Hide everything else in the editor	
 Hide while editing (never in play)	
+High Combo	
+High Score	
+Hit	
 Hold with the right mouse button	
 Home	
 Home (the level's flags)	
@@ -395,6 +430,7 @@ Level trigger %s: %s%s
 Level's own	
 Levels are imported into %s	
 Limit: 8192 faces	
+Line	
 Link To...	
 Link this end to the next end clicked	
 Link to Point	
@@ -414,6 +450,7 @@ Log
 Log Camera Position	
 Look at the ground to place it	
 Look through	
+Loop	
 Loops while in range	
 Lower	
 Make	
@@ -431,6 +468,8 @@ Mirror Z
 Modal Transform	
 Models already loaded by this level	
 Modified	
+Move Along Path	
+Move By	
 Move Down	
 Move Selection Here	
 Move Tool	
@@ -456,6 +495,7 @@ Must be a sound the level loads
 Name	
 Name shown in View Goals	
 Named versions of the layout	
+New Block	
 New Camera from View	
 New Layer	
 New Level...	
@@ -463,15 +503,17 @@ New Rectangle
 New Set	
 New from Selection	
 New level failed	
+New script goal	
 Next Tool	
 No Skater Shadow	
 No autosave to discard	
+No change	
 No changes	
 No collision face under cursor	
 No faces selected	
 No fields copied	
 No gaps	
-No goals (max 10)	
+No goals (Create-a-Goal: max 10)	
 No ground below	
 No layers	
 No level loaded	
@@ -488,11 +530,14 @@ No rails
 No recent levels	
 No room for another copy of this level	
 No runs recorded	
+No script file	
+No scripts in the level's script file	
 No sets	
 No shared editable fields	
 No shared levels yet - put .thug2level files in thug2-decomp-shared	
 No skater or ped shadow drawn on this piece (this game only)	
 No snapshots	
+No such block	
 No such goal	
 No such level	
 No surface under cursor	
@@ -527,6 +572,7 @@ Nothing to copy
 Nothing to make	
 Nothing to rename	
 Nothing to repeat: duplicate first (Ctrl+D)	
+Nothing to write again	
 Nudge Back	
 Nudge Down	
 Nudge Forward	
@@ -535,11 +581,14 @@ Nudge Right
 Nudge Up	
 OK	
 Object has no model to scale	
+Objects	
 Occlusion Culling	
 Off	
 Off: see the level as its goal leaves it	
 Off: visible but not solid	
 Offset	
+On	
+On (blank: this)	
 On at Start	
 On the Ground	
 On the grid	
@@ -578,6 +627,7 @@ Outdoor: tinted by the time of day. Indoor: no time-of-day tint, no level lights
 Outliner	
 Overlays	
 Override the scripted path speed	
+Owner	
 Panels	
 Parent cleared	
 Part of the level's own rail - copy it first	
@@ -594,8 +644,10 @@ Pick
 Pick Edge	
 Pick a camera	
 Pick again	
+Pick an object or a trigger	
 Picture and sound: next time the level loads	
 Piece has no bounds	
+Pieces	
 Pieces in this level	
 Pits need floor pieces inside the rectangle	
 Pivot	
@@ -608,6 +660,8 @@ Placed - give it a path in the Inspector
 Placement Preview	
 Placing cancelled	
 Play	
+Play Animation	
+Play Sound	
 Play Stats	
 Play a camera shot	
 Play from Here	
@@ -619,14 +673,17 @@ Presets:
 Press a key for "%s" (Esc: cancel)	
 Preview along the path	
 Preview what a click places	
+Pro look	
 Problems	
 Problems present in the original level	
 Put at the view	
 Put the selection back as the level has it?	
 Quarter turns only - a piece is too big to turn freely	
 Quick Sets	
+Race	
 Radial	
 Radial...	
+Radius (feet)	
 Rail on Level Edges	
 Rail on Level Edges off	
 Rail on Level Edges: click an edge (Shift: add more), Enter: make the rail	
@@ -646,6 +703,7 @@ Redo
 Redo the last undone change	
 Reference	
 Release to apply	
+Reload	
 Remove	
 Remove Selection	
 Remove every exported level from %s?	
@@ -655,6 +713,7 @@ Rename
 Rename Level...	
 Rename...	
 Repeat Duplicate	
+Repeated without the turn - a piece is too big to turn freely	
 Replace Selection	
 Replace with an editable trigger volume; the original is disabled	
 Replace with the item highlighted in Add Piece	
@@ -686,6 +745,7 @@ Revert all changes to %s and delete its saved layout and autosave?
 Revert this change	
 Revert to Original...	
 Reverted	
+Reward	
 Right View	
 Rotate Tool	
 Rotate left by the rotation snap	
@@ -698,6 +758,7 @@ Run a level script
 Run the script when leaving too	
 Run the world with the skater frozen; press again to stop	
 Runs %s on enter%s	
+SKATE letters	
 Same Family (All)	
 Same name	
 Save	
@@ -709,6 +770,7 @@ Save the edited level
 Save the level first	
 Saved in thug2-decomp.ini [editor]	
 Saved with the layout	
+Say	
 Scale Down	
 Scale Tool	
 Scale Up	
@@ -719,13 +781,19 @@ Scale up 10% (Shift: 1%)
 Scan	
 Scan to find rails	
 Scenery turns about Y only	
+Score	
 Script	
+Script goals stay in the level's script	
+Script open - save it to reload	
+Scripts	
+Scripts loaded:	
 Scripts run on enter and exit	
 Search	
 Search (Ctrl+F)…	
 Search commands…	
 Search triggers	
 Search…	
+Seconds	
 Select	
 Select All	
 Select All Faces	
@@ -752,6 +820,7 @@ Selection Bounds
 Selection Sets	
 Selection is not linked	
 Selection: %s	
+Send Event	
 Separate Clusters	
 Set	
 Set Cluster	
@@ -773,6 +842,7 @@ Show
 Show All	
 Show Collision	
 Show Log	
+Show Set	
 Show Source Level	
 Show Tips	
 Show Trigger Volumes	
@@ -792,19 +862,26 @@ Simulate unavailable here
 Simulating (F6: stop)	
 Simulation stopped	
 Skate from the camera position; press again to return	
+Skate-Tricks	
 Skateability	
 Skater	
+Skater Comes Near	
+Skater Enters	
+Skater Touches It	
 Skater speed after the boost (1000 fast, 2500 launch)	
 Skater's own	
 Slope limit: normal y %.2f	
 Snap To	
 Snap scenery flush to neighbours	
 Snapshots	
+Sound	
 Space the selection evenly (3 or more)	
+Speed	
 Speed gain per frame (typical: 2-10%%)	
 Speed up the skater while grinding uphill	
 Splash and respawn at a restart	
 Split the chain after this point  (U)	
+Start shot	
 Starting...	
 Starts at %s	
 Starts off - a goal brings it in	
@@ -826,20 +903,26 @@ Teleport
 Teleport exit	
 Teleport the skater to a node	
 That level is open	
+That needs a trigger	
+That needs an object	
 The Content Browser on This Level: the level's scenery and objects, to place copies	
 The content tools aren't installed (editor-tools)	
 The import tools aren't installed: %s	
 The level tools aren't installed: %s	
+The objects to collect, by name	
 The other game's install folder	
 The screenshot stayed busy	
 The screenshot wasn't written - see the log	
+The script can't be written	
 The selection isn't in a group	
+Then Walk On	
 There only while the goal runs	
 This Level's Pieces	
 This level (ported from %s) is shared with THUGPRO. Changing spawns, crowns or flags makes it differ from other players' copies. Layouts are not used online.	
 This object type can't be copied	
 This point keeps its place	
 Tilt objects to the surface when surface snapping	
+To	
 To the name typed above	
 Toggle Perspective / Ortho	
 Toggle World / Local	
@@ -852,9 +935,12 @@ Trails cleared
 Transform	
 Transform pasted	
 Transform with the mouse released; X/Y/Z constrain, click or Enter applies	
+Trick Spot	
 Trick object	
 Trick object reverted	
+Trick to the Beat	
 Tricks count toward the cluster (graffiti, goals)	
+Tricktris	
 Trigger Volumes	
 Trigger script: %s	
 Triggers	
@@ -882,6 +968,7 @@ Unlink Point
 Unlink this point from the next	
 Unlinked	
 Unlit	
+Unlocked by	
 Unselectable	
 Unselectable / Selectable	
 Untested Only	
@@ -899,14 +986,18 @@ View mode: collision only
 View mode: edges only	
 View mode: textures without lighting	
 WASD Always Flies	
+Wait	
 Wall reverted	
 Water	
 Whole level	
 Width, height, depth	
+Win shot	
 Window	
 Wireframe	
 World-aligned box	
+Write Again	
 Write the camera position to the log	
+Written again from the blocks	
 Your own script changes stay.	
 after %s	
 also: %s%s	

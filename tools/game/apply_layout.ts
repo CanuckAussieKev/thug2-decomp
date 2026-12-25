@@ -74,10 +74,11 @@
 //     trigger (exit=1) gets the faces again facing in, so leaving it runs the node's TriggerScript again, as the game's
 //     per-frame leaving test does; (the feature map) a jump boost (boost: trigger_jump_boost speed=) and a breakable
 //     (break: Shatter + Kill of its piece, the piece's collision left out - `replaces` - so the skater goes into it as
-//     into THUG2's glass) the same way;
+//     into THUG2's glass) the same way; a gap end on a node (on=<node>: a rail point or a piece - EDSCRIPT2) has no
+//     box: its StartGap / EndGap go into that node's editor script below;
 //   (the feature map, tools/game/map_features.ts) a ledge point (type=Ledge): ClimbingNode, Type Ledge, HangLeft /
-//     HangRight; a speed-up (a point's speed=, a `railspeed` record): the node's TriggerScript ed_railspeed_<node> (its own
-//     script called first) and the editor's ed_RailSpeed / ed_RailSpeedLoop in the scripts; a `proxim` record: the node's
+//     HangRight; a speed-up (a point's speed=, a `railspeed` record) and the gap ends on a node: the node's TriggerScript
+//     ed_node_<node> - its one editor script (node_scripts): its own script called first, the speed-up, the gap ends - and the editor's ed_RailSpeed / ed_RailSpeedLoop in the scripts; a `proxim` record: the node's
 //     TriggerScript ed_proxim_<node> (if Inside {enter} else {exit}) and its sphere's Radius - a box is the game's alone
 //     (the game's box shape is a sector's): baked as a sphere around it, warned;
 //   (map3) faces (level_editor_faces.h): the collision object's faces' flags (by index - the .col's order is the game's);
@@ -1746,25 +1747,25 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
             `set ${set.name} (${members.length} members) ${set.startsOn ? "there at the start" : "made by its goal's create"}`,
         );
     }
-    // (the feature map) Rail speed-ups: each point's TriggerScript the editor's script, which calls its own first.
+    // (the feature map) Rail speed-ups and gap ends on a node: each node's TriggerScript the node's one editor script
+    // (node_scripts: its own script called first, then the speed-up, then the gap ends - made after the triggers).
     const mapScripts: [number, Buffer][] = [];
     const mapNames = new Map<number, string>();
+    const nodeParts = new Map<number, { speed: Buffer[]; gaps: Buffer[] }>();
+    const partsOf = (node: number) => {
+        const known = nodeParts.get(node);
+        if (known) return known;
+        const parts = { speed: [] as Buffer[], gaps: [] as Buffer[] };
+        nodeParts.set(node, parts);
+        return parts;
+    };
     const speedUps = [
         ...layout.points.filter((p) => p.speed > 0).map((p) => ({ name: checksum(p.name), rate: p.speed })),
         ...layout.railSpeeds,
     ];
     for (const s of speedUps) {
-        const i = nodeAt(s.name, "speed");
-        if (i < 0) continue;
-        const node = i < array.original ? array.edit(i) : array.nodes[i]!;
-        const own = lookUpName(array, node, K.triggerScript) ?? 0;
-        const script = MapFeatures.speedScriptName(s.name);
-        node.entries = node.entries.filter(([k]) => k?.value !== K.triggerScript);
-        node.entries.push([new Name(K.triggerScript), new Name(checksum(script))]);
-        array.remember("TriggerScript");
-        array.remember(script);
-        mapScripts.push([checksum(script), MapFeatures.speedBody(own, Math.fround(s.rate))]);
-        mapNames.set(checksum(script), script);
+        if (nodeAt(s.name, "speed") < 0) continue;
+        partsOf(s.name).speed = [MapFeatures.speedPart(Math.fround(s.rate))];
         report.push(`rail point ${label(s.name)}: a speed-up, +${(s.rate * 100).toFixed(1)}% a frame climbing it`);
     }
     if (speedUps.length) {
@@ -1936,6 +1937,13 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         }
         scripts.push([checksum(Triggers.scriptName(spec)), Triggers.body(spec)]);
         for (const [c, n] of Triggers.scriptNames(spec, true)) scriptNames.set(c, n);
+        if (spec.on) {
+            const on = Triggers.checksumOf(spec.on);
+            if (nodeAt(on, `trigger ${spec.name} on`) >= 0) {
+                partsOf(on).gaps.push(Triggers.body(spec));
+                report.push(`trigger ${spec.name}: on ${label(on)}'s TriggerScript (its own script called first)`);
+            }
+        }
         triggerCount++;
         const why = Triggers.problem(spec);
         if (why) warnings.push(`trigger ${spec.name} (${Triggers.KIND_NAMES[spec.kind]}): does nothing - ${why}`);
@@ -1948,7 +1956,22 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         );
         breaks(`trigger ${spec.name} (${spec.kind}${spec.gap ? `, gap ${spec.gap}` : ""}) added`);
     });
-    scripts.push(...mapScripts); // (the feature map's: speed-ups, proximity nodes)
+    // The nodes' editor scripts (speed-ups, gap ends on a node): one per node, its own script called first.
+    for (const [name, parts] of nodeParts) {
+        const i = array.index(name);
+        if (i < 0) continue;
+        const node = i < array.original ? array.edit(i) : array.nodes[i]!;
+        const own = lookUpName(array, node, K.triggerScript) ?? 0;
+        const script = MapFeatures.nodeScriptName(name);
+        if (own === checksum(script)) continue; // (baked again over its own output: there already)
+        node.entries = node.entries.filter(([k]) => k?.value !== K.triggerScript);
+        node.entries.push([new Name(K.triggerScript), new Name(checksum(script))]);
+        array.remember("TriggerScript");
+        array.remember(script);
+        mapScripts.push([checksum(script), MapFeatures.nodeScriptBody(own, [...parts.speed, ...parts.gaps])]);
+        mapNames.set(checksum(script), script);
+    }
+    scripts.push(...mapScripts); // (the feature map's: speed-ups, proximity nodes, the nodes' editor scripts)
     for (const [c, n] of mapNames) scriptNames.set(c, n);
     // (UX5: note pins - layout.notes - are editor only: nothing is baked of them and nothing is said)
     // (UX7: linked copies - layout.linkGroups - are baked as the plain copies their clone / copy records already are)
