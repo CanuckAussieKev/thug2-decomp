@@ -540,7 +540,10 @@ void SkaterPhysicsModule::check_side_feelers()
     }
     // Pushed off by the walls hit, the nearer the harder; turned along a wall it faces into.
     maths::Vec4& push = side_.normal_sum;
-    set_length(push, static_cast<float>((1.0 - side_.nearest) * side_.push));
+    // (x87 at the precision in force, 0x00505890-0x005058A5: 1 - nearest rounded, then times the push - at the game
+    // thread's 24 bits each a float's; round TWINTH15, it was worked in doubles: the THPS3 twin's rio K 4950, the push an
+    // ulp apart, THPS3.exe 0x004A1D53-0x004A1D68 being the same code)
+    set_length(push, static_cast<float>((maths::X87(1.0F) - side_.nearest) * side_.push));
     if (collision_events::get_on()) { // (not original: round TWINTH14)
         collision_events::note_step_field(this, "sf", "push:" + collision_events::bits_text(push));
     }
