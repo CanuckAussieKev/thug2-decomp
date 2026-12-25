@@ -1874,12 +1874,18 @@ constexpr double kFittingHalfWidth = 2.0;
 constexpr double kFittingHalfLength = 60.0;
 const Vec3 kEyeNear{70.0, 45.0, 0.0};
 
-std::vector<Triangle> fitting_triangles(double height)
+// (`cuts` quads along its length - a level's fitting is 8 to 43 small triangles; `aside`: moved along x)
+std::vector<Triangle> fitting_triangles(double height, int cuts = 1, double aside = 0.0)
 {
     const double w = kFittingHalfWidth;
-    const double l = kFittingHalfLength;
-    return {{.corners = {{{-w, height, -l}, {w, height, -l}, {w, height, l}}}},
-            {.corners = {{{-w, height, -l}, {w, height, l}, {-w, height, l}}}}};
+    std::vector<Triangle> out;
+    for (int k = 0; k < cuts; ++k) {
+        const double from = -kFittingHalfLength + (2.0 * kFittingHalfLength * k / cuts);
+        const double to = -kFittingHalfLength + (2.0 * kFittingHalfLength * (k + 1) / cuts);
+        out.push_back({.corners = {{{aside - w, height, from}, {aside + w, height, from}, {aside + w, height, to}}}});
+        out.push_back({.corners = {{{aside - w, height, from}, {aside + w, height, to}, {aside - w, height, to}}}});
+    }
+    return out;
 }
 
 struct NearBand {
@@ -1907,14 +1913,39 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
     // (a shade: an opaque strip hanging kShade of the height down from the fitting's near edge, longer than it - from a
     // point `beside` its foot the fitting's part x <= near edge - beside x kShade / (1 - kShade) is seen: a half shadow
     // 4 (1 - kShade) / kShade units wide, each pixel in it seeing its own share of the fitting)
+    // (`cuts`: the fitting's quads; `hidden`: a second fitting of its own kHiddenAside to the side behind a wall that
+    // hides all of it from every counted pixel - a lamp found by the candidates and never seen)
     struct Scene {
         double height;
         bool shaded;
+        int cuts = 1;
+        bool hidden = false;
+        // (the game's case - TR22's doorway wall, where the shading's ray reaches its light in 3 to 14 % of frames: the
+        // fitting ends at z = kSplitFittingEnd, a low wall stands across the floor at z = kSplitAt and kSplitLamps more
+        // fittings hang beyond it from z = kSplitLampsFrom. The counted pixels, this side between kSplitFrom and
+        // kSplitTo, see the far fitting and none of the near ones; the floor beyond the wall, in view over it, sees them
+        // all - so a record of the lights seen from the surroundings can't tell the two sides apart)
+        bool split = false;
     };
+    constexpr double kSplitFittingEnd = -20.0;
+    constexpr double kSplitFrom = 20.0;
+    constexpr double kSplitTo = 30.0;
+    constexpr double kSplitAt = 34.0;
+    constexpr double kSplitWall = 12.0; // (its height: the lamps hidden from every counted pixel, the floor beyond seen over it)
+    constexpr double kSplitLampsFrom = 44.0;
+    constexpr int kSplitLamps = 5;
+    constexpr uint32_t kBlock = 4; // (the split's pulse: blocks of kBlock x kBlock counted pixels)
+    constexpr double kHiddenAside = -38.0;
+    constexpr double kWallAt = -20.0;
+    constexpr double kWallHeight = 400.0;
     constexpr double kShade = 0.1;
     constexpr double kShadeHalfLength = 300.0;
-    constexpr std::array<Scene, 7> kScenes{{{50.0, false}, {20.0, false}, {5.0, false}, {1.0, false}, {0.1, false},
-                                            {20.0, true}, {5.0, true}}};
+    constexpr std::array<Scene, 14> kScenes{{{50.0, false}, {20.0, false}, {5.0, false}, {1.0, false}, {0.1, false},
+                                             {20.0, true}, {5.0, true},
+                                             {5.0, false, 20}, {20.0, true, 20}, {5.0, true, 20}, // (40 triangles)
+                                             {400.0, false, 20},                                  // (a lone lamp far off)
+                                             {20.0, false, 20, true}, {20.0, true, 20, true},
+                                             {20.0, false, 20, false, true}}};
     constexpr std::array<double, 6> kEdges{0.5, 4.0, 8.0, 16.0, 32.0, 64.0};
     static constexpr std::array<NearMode, 6> kModes{{{"no reuse", false, 0, false},
                                                      {"temporal", true, 0, false},
@@ -1931,32 +1962,64 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
     // (the whole check: three heights and a shaded one, the candidates alone and as shipped; --case near: all)
     for (const Scene& scene : kScenes) {
         const double height = scene.height;
-        if (!every && (height > 20.0 || height < 1.0 || (scene.shaded && height > 5.0))) {
+        if (!every && (height > 20.0 || height < 1.0 || (scene.shaded && height > 5.0) || (scene.cuts > 1 && !scene.shaded))) {
             continue;
         }
-        std::array<SceneMesh, 3> meshes{};
-        const std::vector<Triangle> fitting = fitting_triangles(height);
+        std::array<SceneMesh, 6 + kSplitLamps> meshes{};
+        std::vector<Triangle> fitting = fitting_triangles(height, scene.cuts);
+        if (scene.split) {
+            const double share = (kSplitFittingEnd + kFittingHalfLength) / (2.0 * kFittingHalfLength);
+            for (Triangle& triangle : fitting) {
+                for (Vec3& corner : triangle.corners) {
+                    corner = {x_of(corner), y_of(corner), -kFittingHalfLength + ((z_of(corner) + kFittingHalfLength) * share)};
+                }
+            }
+        }
+        const double wh = 300.0;
+        const std::vector<Triangle> wall{
+            {.corners = {{{kWallAt, 0.0, -wh}, {kWallAt, 0.0, wh}, {kWallAt, kWallHeight, wh}}}},
+            {.corners = {{{kWallAt, 0.0, -wh}, {kWallAt, kWallHeight, wh}, {kWallAt, kWallHeight, -wh}}}}};
         const double shade_foot = height * (1.0 - kShade);
         const double sx = kFittingHalfWidth;
         const std::vector<Triangle> shade{
             {.corners = {{{sx, shade_foot, -kShadeHalfLength}, {sx, shade_foot, kShadeHalfLength}, {sx, height, kShadeHalfLength}}}},
             {.corners = {{{sx, shade_foot, -kShadeHalfLength}, {sx, height, kShadeHalfLength}, {sx, height, -kShadeHalfLength}}}}};
         if (!make_mesh(gpu, floor_triangles(), false, &meshes.at(0)) || !make_mesh(gpu, fitting, true, &meshes.at(1)) ||
-            (scene.shaded && !make_mesh(gpu, shade, false, &meshes.at(2)))) {
+            (scene.shaded && !make_mesh(gpu, shade, false, &meshes.at(2))) ||
+            (scene.hidden && (!make_mesh(gpu, wall, false, &meshes.at(3)) ||
+                              !make_mesh(gpu, fitting_triangles(height, scene.cuts, kHiddenAside), true, &meshes.at(4)))) ||
+            (scene.split && !make_mesh(gpu,
+                                       {{.corners = {{{-wh, 0.0, kSplitAt}, {wh, 0.0, kSplitAt}, {wh, kSplitWall, kSplitAt}}}},
+                                        {.corners = {{{-wh, 0.0, kSplitAt}, {wh, kSplitWall, kSplitAt}, {-wh, kSplitWall, kSplitAt}}}}},
+                                       false, &meshes.at(5)))) {
             tally->check(false, "the scene made");
             for (SceneMesh& mesh : meshes) {
                 release_mesh(gpu, &mesh);
             }
             continue;
         }
+        bool split_made = true;
+        for (int k = 0; scene.split && k < kSplitLamps; ++k) {
+            // (each its own mesh - its own light -, kFittingHalfLength long along z, 15 apart)
+            std::vector<Triangle> lamp = fitting_triangles(height, scene.cuts, -30.0 + (15.0 * k));
+            for (Triangle& triangle : lamp) {
+                for (Vec3& corner : triangle.corners) {
+                    corner = {x_of(corner), y_of(corner), kSplitLampsFrom + ((z_of(corner) + kFittingHalfLength) * 0.5)};
+                }
+            }
+            split_made = make_mesh(gpu, lamp, true, &meshes.at(6 + static_cast<std::size_t>(k))) && split_made;
+        }
+        tally->check(split_made, "the fittings beyond the wall made");
         // (the fitting's part seen from a point `beside` its near edge's foot: up to this x)
         const auto seen_polygon = [&](double beside) {
             const double most = scene.shaded ? kFittingHalfWidth - (beside * kShade / (1.0 - kShade)) : kFittingHalfWidth;
+            const double far_end = scene.split ? kSplitFittingEnd : kFittingHalfLength;
             return std::array<Vec3, 4>{{{-kFittingHalfWidth, height, -kFittingHalfLength},
                                         {most, height, -kFittingHalfLength},
-                                        {most, height, kFittingHalfLength},
-                                        {-kFittingHalfWidth, height, kFittingHalfLength}}};
+                                        {most, height, far_end},
+                                        {-kFittingHalfWidth, height, far_end}}};
         };
+        std::vector<uint8_t> counted(static_cast<std::size_t>(kWidth) * kHeight, 0);
         std::vector<NearBand> bands;
         for (std::size_t b = 0; b + 1 < kEdges.size(); ++b) {
             bands.push_back({.from = core::at(kEdges, b), .to = core::at(kEdges, b + 1)});
@@ -1981,8 +2044,11 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
                         continue;
                     }
                 }
-                if (std::abs(z_of(at)) > kFittingHalfLength * 0.5) {
+                if (std::abs(z_of(at)) > kFittingHalfLength * 0.5 || (scene.split && (z_of(at) < kSplitFrom || z_of(at) > kSplitTo))) {
                     continue;
+                }
+                if (beside >= kEdges.front() && beside < kEdges.back()) {
+                    counted.at((static_cast<std::size_t>(y) * kWidth) + x) = 1;
                 }
                 for (NearBand& band : bands) {
                     if (beside >= band.from && beside < band.to) {
@@ -1993,13 +2059,32 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
                 }
             }
         }
+        // (the split's blocks: those wholly counted)
+        std::vector<std::size_t> blocks;
+        for (uint32_t y = 0; scene.split && y + kBlock <= kHeight; y += kBlock) {
+            for (uint32_t x = 0; x + kBlock <= kWidth; x += kBlock) {
+                bool whole = true;
+                for (uint32_t k = 0; k < kBlock * kBlock; ++k) {
+                    whole = whole && counted.at((static_cast<std::size_t>(y + (k / kBlock)) * kWidth) + x + (k % kBlock)) != 0;
+                }
+                if (whole) {
+                    blocks.push_back((static_cast<std::size_t>(y) * kWidth) + x);
+                }
+            }
+        }
+        std::vector<std::vector<double>> block_frames(blocks.size());
+        uint64_t lit = 0;
+        uint64_t tried = 0;
         std::string sizes;
         for (NearBand& band : bands) {
             band.exact /= static_cast<double>(std::max<std::size_t>(band.pixels.size(), 1));
             sizes += text::format(" %g-%g: %zu px, %.4g;", band.from, band.to, band.pixels.size(), band.exact);
         }
-        text::print("  the fitting %.4g units over the surface%s - bands by the distance from its edge (pixels, the exact light):%s\n",
-                    height, scene.shaded ? ", a shade at its near edge" : "", sizes.c_str());
+        text::print("  the fitting %.4g units over the surface, %d triangles%s%s - bands by the distance from its edge (pixels, the exact light):%s\n",
+                    height, 2 * scene.cuts, scene.shaded ? ", a shade at its near edge" : "",
+                    scene.hidden ? ", a second fitting wholly hidden behind a wall"
+                                 : scene.split ? ", ending 40 units before these pixels, five more beyond a low wall (hidden from them, seen from the floor beyond)" : "",
+                    sizes.c_str());
         for (std::size_t m = 0; m < kModes.size(); ++m) {
             const NearMode& mode = core::at(kModes, m);
             if (!every && m != 0 && m + 1 != kModes.size()) {
@@ -2008,6 +2093,11 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
             for (NearBand& band : bands) {
                 band.frames.clear();
             }
+            for (std::vector<double>& frames : block_frames) {
+                frames.clear();
+            }
+            lit = 0;
+            tried = 0;
             RunPlan plan;
             plan.batches = kBatches;
             plan.frames = kFrames;
@@ -2025,6 +2115,17 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
                         sum += i < image.last_light.size() ? static_cast<double>(core::at(image.last_light, i)) : 0.0;
                     }
                     band.frames.push_back(sum / static_cast<double>(std::max<std::size_t>(band.pixels.size(), 1)));
+                }
+                for (std::size_t b = 0; b < blocks.size(); ++b) {
+                    double sum = 0.0;
+                    for (uint32_t k = 0; k < kBlock * kBlock; ++k) {
+                        const std::size_t i = blocks.at(b) + (static_cast<std::size_t>(k / kBlock) * kWidth) + (k % kBlock);
+                        const double v = i < image.last_light.size() ? static_cast<double>(core::at(image.last_light, i)) : 0.0;
+                        sum += v;
+                        lit += v > 0.0 ? 1U : 0U;
+                        ++tried;
+                    }
+                    block_frames.at(b).push_back(sum / (kBlock * kBlock));
                 }
             };
             const std::span<const SceneMesh> everything(meshes);
@@ -2058,11 +2159,38 @@ void check_near_fitting(render::Gpu& gpu, Tally* tally, bool every)
                 // (asserted: every band of an open fitting from a unit's height up; under a shade the three nearest -
                 // further out a pixel sees a few percent of the fitting, and the light rays' end margin, a rim of about
                 // 0.05 units along the shade's top that isn't shadowed, is +3 % and more of that)
-                if ((!scene.shaded && height >= 1.0) || (scene.shaded && b < 3)) {
+                // (the split: the bands of 150 pixels and more - the two nearest hold 52 and 91 pixels lit in one frame in
+                // ten, and their long mean's own error is 2 to 4 %)
+                if ((!scene.shaded && !scene.split && height >= 1.0) || (scene.shaded && b < 3) || (scene.split && b >= 2)) {
                     worst = std::max(worst, std::abs(mean - band.exact) / exact);
                 }
                 line += text::format("  %+6.1f %% (%.1f, %.1f)", 100.0 * (mean - band.exact) / exact,
                                      100.0 * std::sqrt(frame_spread) / exact, 100.0 * std::sqrt(stretch_spread) / exact);
+            }
+            if (scene.split) {
+                // (the pulse: each block's kStretch-frame means' deviation over the block's own long mean, the blocks'
+                // mean of it - and the share of the pixels' frames with any light: the light ray reached its light)
+                double pulse = 0.0;
+                for (const std::vector<double>& frames : block_frames) {
+                    double mean = 0.0;
+                    for (const double v : frames) {
+                        mean += v / static_cast<double>(std::max<std::size_t>(frames.size(), 1));
+                    }
+                    double spread = 0.0;
+                    std::size_t stretches = 0;
+                    for (std::size_t at = 0; at + kStretch <= frames.size(); at += kStretch) {
+                        double stretch = 0.0;
+                        for (std::size_t k = 0; k < kStretch; ++k) {
+                            stretch += frames.at(at + k) / kStretch;
+                        }
+                        spread += (stretch - mean) * (stretch - mean);
+                        ++stretches;
+                    }
+                    pulse += std::sqrt(spread / static_cast<double>(std::max<std::size_t>(stretches, 1))) / std::max(mean, 1e-12);
+                }
+                line += text::format("  | %zu blocks of %u x %u: lit in %.1f %% of the pixels' frames, a block's %d-frame mean deviates %.1f %%",
+                                     blocks.size(), kBlock, kBlock, 100.0 * static_cast<double>(lit) / static_cast<double>(std::max<uint64_t>(tried, 1)),
+                                     kStretch, 100.0 * pulse / static_cast<double>(std::max<std::size_t>(blocks.size(), 1)));
             }
             if (scene.shaded || height >= 1.0) {
                 tally->check(got.not_finite == 0 && worst <= kNearAgreement,
