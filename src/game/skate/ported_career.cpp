@@ -4519,7 +4519,7 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
 
 namespace {
 
-constexpr int kTableEntries = 5;              // (0x00497BC0: each table 5 entries)
+constexpr std::size_t kTableEntries = 5;      // (0x00497BC0: each table 5 entries)
 constexpr int kTableDefault = 1000;           // (0x004975C0: an entry's value at first)
 constexpr const char* kNoInitials = "XXX";    // (0x005C4490: an entry's initials at first, a new entry's)
 constexpr const char* kDefaultInitials = "ABC"; // (0x005C455C: DefaultInitials)
