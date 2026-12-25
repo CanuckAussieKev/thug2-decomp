@@ -16,6 +16,7 @@
 #include "base/core/format.h"
 #include "base/core/str.h"
 #include "base/maths/random.h"
+#include "base/maths/x87.h"
 #include "engine/script/cell.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
@@ -151,10 +152,11 @@ bool cfunc_get_random_value(Struct* params, Context context)
     params->fetch_float(kA, &from, 0);
     params->fetch_float(kB, &to, 0);
     const int step = maths::rnd(resolution);
-    // x87 at 53 bits: step * (b - a), / (resolution - 1), + a, each rounded to double; then to float
-    double value = static_cast<double>(step) * (static_cast<double>(to) - static_cast<double>(from));
-    value /= static_cast<double>(resolution - 1);
-    value += static_cast<double>(from);
+    // (b - a) * step, / (resolution - 1), + a, each rounded as the game thread's x87 rounds it - at 24 bits once
+    // Direct3D's device is made (0x0044B962-0x0044B985; THUG.exe's 0x00522BF0 the same) - then stored as a float.
+    // (Round TWIN19: written at 53 bits it was 1 ULP off a car's random path speed - Car_Accel01's GetRandomValue.)
+    const maths::X87 span = maths::X87(to) - from;
+    const maths::X87 value = ((maths::X87(static_cast<double>(step)) * span) / static_cast<double>(resolution - 1)) + from;
     context.args()->push_float(checksums::Name{name}, static_cast<float>(value));
     return true;
 }
