@@ -64,7 +64,7 @@ The release runs these phases in order:
 until that much commit is free - for a machine shared with other sessions' games.
 
 Progress is kept in `out/release/<label>/state.json` and the logs are in the same folder. After a failure, fix the
-cause and run the release again. Repos already released are not released again, and `--from` reruns a phase.
+cause and run the release again. Repos already released are not released again, and `--from <phase>` runs from that phase on (the phases before it count as done - e.g. `--from reconvert` on a plan with no repos reconverts and checks only).
 
 ## cleanup
 - Unlinks the round's junctions, after checking that each points into the worktree or the clones (anything else is

@@ -311,7 +311,8 @@ function release(planFile: string, from: Phase | undefined): number {
     const state: State = fs.existsSync(stateFile)
         ? (JSON.parse(fs.readFileSync(stateFile, "utf8")) as State)
         : { repos: {}, done: [] };
-    if (from !== undefined) state.done = state.done.filter((p) => PHASES.indexOf(p) < PHASES.indexOf(from));
+    // --from: the phases before it count as done (run before, or not wanted), it and the ones after it run.
+    if (from !== undefined) state.done = PHASES.slice(0, PHASES.indexOf(from));
     const save = () => fs.writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\n`);
     const game = cfg.mainGame;
     const gameRoot = fs.existsSync(path.join(game, "Game")) ? path.join(game, "Game") : game;
