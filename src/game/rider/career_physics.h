@@ -749,7 +749,12 @@ enum class EngineDifference : uint8_t {
     // turn, 0x0055ED10's turn and the wall bounce call where THUG2 turns the velocity inline - its sine and cosine); THUG2's (0x00406080, 0x00406200, 0x004061A0, 0x00406460) sum x, z, y or z, y, x. At the 24-bit precision both
     // ran at, the last bits differ on a sloped normal: the velocity a float step apart, and the position after the
     // frame's move (the twin's 20261224-170303 from frame 206, 20261224-122207 from 147). maths::VectorSums::kXyz
-    // (base/maths/vec4.h).
+    // (base/maths/vec4.h). (Round TWIN16) The same library's matrix-vector products sum each component's terms row 0,
+    // 1, 2, then 3: 0x00402140 (a point times the matrix - the skitch's hook point 0x0044E330 through the car's
+    // matrix among its callers), 0x00415900 (the rotation part), 0x00438450 / 0x00451360 (a vector times a matrix),
+    // 0x00476A60 (a local offset), 0x004866B0 (the orthonormal inverse); THUG2's 0x0040AF60, 0x0040B090,
+    // 0x0041F470, 0x00434200, 0x0048A260, 0x00416DF0 sum 3, 1, 2, 0 and other orders (the skitching skater's
+    // position a float step apart: the twin's 20261224-122207 at frame 495). maths::rows_summed_in_order (mat4.h).
     kVectorSumsXyz,
     // (round TWIN15) The ground's friction (THUG.exe 0x0055D100) and rolling friction (0x0055D860) multiply the
     // friction's rate by 60.0 and the frame first - the slowing (rate x 60 x frame) x the squared length, the rolling

@@ -193,6 +193,13 @@ Mat4& create_perspective_matrix(Mat4& matrix, Perspective view);
 // The row vector `v` (all four components) times `m`.
 Vec4 operator*(const Vec4& v, const Mat4& matrix);
 
+// NOT ORIGINAL (round TWIN16) - THUG.exe's matrix-vector products, used under VectorSums::kXyz (vec4.h): each
+// component's terms summed row 0, 1, 2 (then 3 with `rows` 4), rounded once - 0x00402140 (Mat4::xform's counterpart),
+// 0x00415900 (rotate_vector's), 0x00438450 (operator*'s), 0x00451360 (Vec4::multiply_by's). THUG2's sum the rows in
+// other orders (3, 1, 2, 0 / 2, 1, 0 / ...); at the 24-bit precision both games ran at the last bits differ. With
+// `rows` 3, w is v.w.
+[[nodiscard]] Vec4 rows_summed_in_order(const Mat4& matrix, const Vec4& v, int rows);
+
 // Standard row-vector matrix product a * b, each element's four products summed in order (D3DXMatrixMultiply's
 // product; for rows 0 and 3 its last bit may differ from matrix_multiply's below). `out` may alias a or b.
 Mat4& get_multiply(Mat4& out, const Mat4& a, const Mat4& b);

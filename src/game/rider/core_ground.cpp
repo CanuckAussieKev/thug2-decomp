@@ -152,6 +152,9 @@ void SkaterPhysicsModule::do_ground_physics()
         }
         step = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
         get_skitch();
+        if (collision_events::get_on()) { // (not original: round TWIN16 - the twin's sk= note, the position after it)
+            collision_events::note_step_field(this, "sk", "pos:" + collision_events::bits_text(entity()->at_point()));
+        }
     }
     // Carried by what the skater rides on (not while skitching - that's the ride).
     if (objects::RideTracker* tracker = get_tracker(this)) {

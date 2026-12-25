@@ -131,6 +131,10 @@ public:
     [[nodiscard]] VmaAllocator allocator() const { return allocator_; }
     // Bytes and allocations live now (VMA's statistics), for the checks.
     [[nodiscard]] VmaTotalStatistics statistics() const;
+    // NOT ORIGINAL (round TWIN16) - what the allocator holds, by memory type: its blocks' and allocations' megabytes and
+    // the type's kind (device-local, host-visible, host-cached) - a host-visible type's blocks are committed in the
+    // process (its private bytes), write-combined unless host-cached.
+    [[nodiscard]] std::string type_usage_text() const;
     // NOT ORIGINAL - (round GD) what holds a device address a lost device's fault report names: the live buffer with a
     // device address (ray tracing's structures, scratch, instances, the geometry the shaders read) that contains it -
     // its owner, size, usage and offset -; (round GF) else one of the last kFreedKept such buffers destroyed that held
