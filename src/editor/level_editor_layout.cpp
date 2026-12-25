@@ -1319,6 +1319,9 @@ void tick()
 
 void on_node_array_added(uint32_t array)
 {
+    // (round EDCONTENT2: new things' animations and textures for any node array with ed_made nodes - a baked level's
+    // own as much as an edited copy's; a baked level loads with no edited copy asked for - level_editor_library.h)
+    library::load_assets_of_array(array);
     if ((layout_save().request_ == 0U) || copy_refused(layout_save().request_) != nullptr) {
         return;
     }
@@ -1328,7 +1331,6 @@ void on_node_array_added(uint32_t array)
     if (level == levels.end() || (level->second.node_array_ == 0U) || level->second.node_array_ != array) {
         return;
     }
-    library::load_assets_of_array(array); // (round EDCONTENT: its new things' animations and textures - level_editor_library.h)
     FileLoad file;
     std::string message;
     if (!read_for(path_for(level->second.scene), level->second.scene, &file, &message, "No saved layout")) {
@@ -1665,6 +1667,8 @@ bool put_back(const std::string& before, std::string* message)
 
 void on_level_load_asked(uint32_t load)
 {
+    // (round EDCONTENT2: every load - a baked level's new things need their assets as much as an edited copy's)
+    level_nodes::set_node_array_added_hook(&on_node_array_added);
     level_props::restore_structure();
     // (a load comes: Tick puts the copy in place once the level is up - never also a switch in place)
     layout_save().switch_ = 0;

@@ -95,7 +95,7 @@ void folder_body(float scale);
 // The automation channel's `fe editor make ...` (level_editor_shell.cpp).
 std::string automation(const std::vector<std::string>& words);
 // A node array the node manager just added (level_editor_layout.cpp's on_node_array_added): its nodes flagged ed_made
-// (an edited copy's new things) get their assets loaded before they're made.
+// (new things: an edited copy's, or a baked level's own) get their assets loaded before they're made.
 void load_assets_of_array(uint32_t array);
 
 } // namespace frontend::level_editor::library
