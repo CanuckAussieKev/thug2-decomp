@@ -590,6 +590,9 @@ void menu_bar(bool ready)
         if (ImGui::MenuItem(lang::tr("Import Level..."), nullptr, false, ready)) {
             import::open_window({});
         }
+        if (ImGui::MenuItem(lang::tr("Import Model..."), nullptr, false, ready)) {
+            import::open_model();
+        }
         if (ImGui::BeginMenu(lang::tr("Recent"), ready)) {
             recent_list(ready);
             ImGui::EndMenu();
@@ -1173,6 +1176,9 @@ void file_menu_top()
     if (ImGui::MenuItem(lang::tr("Import Level..."))) {
         import::open_window({});
     }
+    if (ImGui::MenuItem(lang::tr("Import Model..."))) {
+        import::open_model();
+    }
     if (ImGui::BeginMenu(lang::tr("Recent"))) {
         recent_list(true);
         ImGui::EndMenu();
@@ -1549,6 +1555,14 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         // (round EDMAKE4: the timeout's number is off `words` already - taking one more word away cut the name's last)
         import::automation_new_level(make_rules::words_from(words, 2));
         state.waiting = Waiting::kImport;
+    } else if ((verb == "newfrom" || verb == "importmodel") && words.size() > 2) {
+        // (round EDIMPORT: New Level from a park or a model; a model's parts as pieces - the file the rest of the line)
+        if (verb == "newfrom") {
+            import::automation_park_level(make_rules::words_from(words, 2));
+        } else {
+            import::automation_model_props(make_rules::words_from(words, 2));
+        }
+        state.waiting = Waiting::kImport;
     } else if (verb == "importrun" && words.size() > 2) {
         import::automation_import(std::vector<std::string>(words.begin() + 2, words.end()));
         state.waiting = Waiting::kImport;
@@ -1584,7 +1598,7 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         quit_now();
         return true;
     } else {
-        *result = "error: fe editor start | dialog [ok] | open <level> [edited | copy <key>] | play | playhere | twoplayers | skater <name> | stop | exit | import <folder> | newlevel <name> | "
+        *result = "error: fe editor start | dialog [ok] | open <level> [edited | copy <key>] | play | playhere | twoplayers | skater <name> | stop | exit | import <folder> | newlevel <name> | newfrom <park or model> | importmodel <model> | "
                   "importrun <level>... | prop <level> <piece> | drag ... | save | split <layout> | pick <view> <x> <y> | "
                   "actions [text] | action <id> | state | camera <x> <y> <z> <yaw> <pitch>";
         return true;

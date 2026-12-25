@@ -11,6 +11,10 @@ namespace sys::folder_dialog {
 
 // Asks for the dialog, starting in `start_folder` (UTF-8; empty: the system's choice). Nothing while one is up.
 THUG2_API void open(const std::string& start_folder);
+// (round EDIMPORT) The "open a file" dialog the same way: one file of the kind `kind` names ("Parks") with the
+// extensions `extensions` ("prk"; several: "obj;gltf;glb"). Its answer comes as the folder's does (Answer::folder the
+// file's path). The texts are copied.
+THUG2_API void open_file(const std::string& start_folder, const std::string& kind, const std::string& extensions);
 // Whether one is up.
 THUG2_API bool is_open();
 // The answer, once: true with the folder chosen (UTF-8), or with `folder` empty when the user cancelled (or the
