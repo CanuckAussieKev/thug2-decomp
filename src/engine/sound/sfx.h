@@ -1,7 +1,7 @@
 #pragma once
 
 // The sound effects manager (THUG's sound::AudioMixer over the PC DirectSound driver; 0x0047AC10-0x0047D41E): the
-// wave tables (sounds loaded from data\sounds\*.snd: permanent ones 0x006F4268 and level ones 0x006F5E68), the
+// wave tables (sounds loaded from data\sounds\*.snd: level ones 0x006F4268 and permanent ones 0x006F5E68 - FLAG_PERM sounds; the level table is emptied when a level goes, sweep_up), the
 // sounds playing (0x006F7A68: 48 slots, each on one of the driver's voices 0x006F85C8), the positional sounds
 // that follow objects (a list of 128 entries from 0x006F3668), volumes (VolumeRef: up to 5 channels) and the
 // listener.
@@ -348,7 +348,7 @@ void init_voices(AudioMixer* manager);
 // 0x0047CBD0: the music, the streams and every voice stopped.
 void stop_all_voices();
 // 0x0047CC10: stop_all_voices; the permanent waves freed.
-void free_permanent_waves();
+void free_level_waves();
 // 0x0047CC70: data\sounds\`path`.snd loaded into a new PcWave for the entry whose `wave` is `slot`.
 bool load_wave(const char* path, uint32_t checksum, SoundWaveSlot* entry, int load_type, int unused);
 // 0x0047CD70: the voice's volume, pan and frequency (3D: the buffer's position, the listener's orientation).

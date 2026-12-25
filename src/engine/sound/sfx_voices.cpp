@@ -89,8 +89,8 @@ constexpr uint32_t kDebugB = 0xD7BB618D;
 std::array<PlayingSound, kPlayingSoundCount>& get_playing() { return sound_state().playing_sounds(); }
 PositionalSound*& positional_head() { return sound_state().positional_head(); }
 int& positional_count() { return sound_state().positional_count(); }
-std::array<SoundWaveSlot, kWaveSlotCount>& permanent_waves() { return sound_state().permanent_waves(); }
-int& permanent_count() { return sound_state().permanent_count(); }
+std::array<SoundWaveSlot, kWaveSlotCount>& level_waves() { return sound_state().level_waves(); }
+int& level_count() { return sound_state().level_count(); }
 float& default_dropoff() { return sound_state().default_dropoff(); }
 bool quiet_misses() { return game_config::from_cd(); }
 // NOT ORIGINAL: [debug] sound_volumes (default 0) - "sound-volumes:" lines for the volumes an object's sound starts with.
@@ -736,19 +736,19 @@ void stop_all_voices()
 }
 
 // 0x0047CC10
-void free_permanent_waves()
+void free_level_waves()
 {
     stop_all_voices();
-    for (int i = 0; i < permanent_count(); ++i) {
-        if (PcWave* wave = core::at(permanent_waves(), i).wave) {
+    for (int i = 0; i < level_count(); ++i) {
+        if (PcWave* wave = core::at(level_waves(), i).wave) {
             if (wave->data) {
                 memory::Hub::dealloc(wave->data);
             }
             memory::Hub::dealloc(wave);
         }
-        core::at(permanent_waves(), i).wave = nullptr;
+        core::at(level_waves(), i).wave = nullptr;
     }
-    permanent_count() = 0;
+    level_count() = 0;
 }
 
 // 0x0047C870

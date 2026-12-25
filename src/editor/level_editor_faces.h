@@ -108,6 +108,8 @@ bool select_piece(uint32_t checksum, bool add);
 bool set_flag(render::FaceFlag bit, bool on);
 // Home with faces selected: they're put back as the level has them (one undo step). False: no faces selected.
 bool home_selection();
+// (round EDCONTENT) A piece's collision as loaded - the faces a FaceKey numbers (null: none the editor can edit).
+render::TriMeshSource* collision_of(uint32_t checksum);
 // The flags of a face now (as the skater meets it: a taken face's in its companion). False: no such face.
 bool get_take_in(FaceKey key, render::FaceFlag* flags);
 // Layouts: the faces changed now; records put in place (how many faces); everything put back; a new level (forgotten,

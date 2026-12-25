@@ -35,6 +35,8 @@
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_entities.h"
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_library.h"
+#include "editor/level_editor_surfaces.h"
 #include "editor/level_editor_lights.h"
 #include "editor/level_editor_grind_preview.h"
 #include "editor/level_editor_hud.h"
@@ -852,6 +854,8 @@ void prepare_all()
     ux8::
         prepare_all(); // (pies, quick sets, walk / follow / teleport, controller mode: their actions - level_editor_ux8.h)
     sets::prepare_all(); // (EDSETS: the sets' layout records - level_editor_sets.h)
+    surfaces::prepare_all(); // (EDCONTENT: face terrain and mesh surface records - level_editor_surfaces.h)
+    library::prepare_all();  // (EDCONTENT: new things' records - level_editor_library.h)
     script_file::prepare_all(); // (EDSCRIPT: the blocks' layout records - level_editor_script.h)
     organize::prepare_layers(); // (EDSETS2: Parent to Active / Clear Parent - level_editor_organize.h)
     ux9::prepare_all(); // (UX9: its actions and the ground pieces' layout records - level_editor_ux9.h)

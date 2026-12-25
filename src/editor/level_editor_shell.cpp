@@ -2,6 +2,8 @@
 // (level_editor_shell.h).
 
 #include "editor/level_editor_names.h"
+#include "editor/level_editor_library.h"
+#include "editor/level_editor_surfaces.h"
 #include "editor/level_editor_organize.h"
 #include "editor/level_editor_sets.h"
 #include "editor/level_editor_script.h"
@@ -1447,6 +1449,10 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = names::automation(rest); // (EDSETS: a node renamed - level_editor_names.h)
     } else if (verb == "select" || verb == "layer" || verb == "parent") {
         *result = organize::automation(rest); // (EDSETS2: mixed selections, layers, parents - level_editor_organize.h)
+    } else if (verb == "surface") {
+        *result = surfaces::automation(rest); // (EDCONTENT: terrain, materials, co-ordinates, colours - level_editor_surfaces.h)
+    } else if (verb == "make") {
+        *result = library::automation(rest); // (EDCONTENT: new things from the game's definitions - level_editor_library.h)
     } else if (verb == "camera") {
         *result = camera_command(words);
     } else {

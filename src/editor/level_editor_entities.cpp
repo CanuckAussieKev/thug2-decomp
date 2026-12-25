@@ -1,6 +1,7 @@
 // NOT ORIGINAL - the level editor's entities (ours). See level_editor_entities.h.
 
 #include "editor/level_editor_entities.h"
+#include "editor/level_editor_library.h"
 #include "editor/level_editor_counted.h"
 
 #include <algorithm>
@@ -25,6 +26,7 @@
 #include <utility>
 #include <array>
 
+#include "editor/level_editor_content_rules.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_ui.h"
 #include "base/core/checksums.h"
@@ -98,38 +100,6 @@ constexpr float kHalf = 0.5F; // half
 } // namespace
 
 // --- the pure parts -----------------------------------------------------------------------------------------------
-
-std::string set_stem(const std::string& name)
-{
-    size_t end = name.size();
-    while (end > 0 && (std::isdigit(static_cast<unsigned char>(core::at(name, end - 1))) != 0)) {
-        --end;
-    }
-    while (end > 0 && core::at(name, end - 1) == '_') {
-        --end;
-    }
-    return end == 0 ? name : name.substr(0, end);
-}
-
-V3 pin_anchor_point(const std::vector<V3>& places)
-{
-    if (places.empty()) {
-        return {.x = 0.0F, .y = 0.0F, .z = 0.0F};
-    }
-    float min_x = core::at(places, 0).x;
-    float max_x = core::at(places, 0).x;
-    float min_z = core::at(places, 0).z;
-    float max_z = core::at(places, 0).z;
-    float min_y = core::at(places, 0).y;
-    for (const V3& place : places) {
-        min_x = std::min(min_x, place.x);
-        max_x = std::max(max_x, place.x);
-        min_z = std::min(min_z, place.z);
-        max_z = std::max(max_z, place.z);
-        min_y = std::min(min_y, place.y);
-    }
-    return {.x = (min_x + max_x) * kHalf, .y = min_y, .z = (min_z + max_z) * kHalf};
-}
 
 V3 turn_box_extents(V3 extents, float turn)
 {
@@ -544,7 +514,7 @@ bool network_refused() { return layout::network_active() && layout::copy_play_re
 bool deleted_copy(const nodes::Elem& node)
 {
     static const uint32_t kCopies = checksums::hash_from_text("level_editor_copy_nodes");
-    return nodes::get_array_name(node) == kCopies && !object_edit::is_copy(node.name);
+    return nodes::get_array_name(node) == kCopies && !object_edit::is_copy(node.name) && !library::is_made(node.name);
 }
 
 // NOT ORIGINAL grouping - level_editor_entities.cpp's state (were globals). Made on first use, never destroyed
@@ -798,7 +768,10 @@ void update_sounds()
             found = entity_playback().playing_.end() - 1;
         }
         objects::EmitterNode* emitter = get_emitter(emitter_sound.name);
-        const sound::SoundWaveSlot* wave = sound::AudioMixer::fetch_wave_slot(emitter_sound.sound);
+        // (a sound the level doesn't load: loaded as the game's levels load it - level_editor_library.h, once a level)
+        const sound::SoundWaveSlot* wave = library::load_sound(emitter_sound.sound)
+                                               ? sound::AudioMixer::fetch_wave_slot(emitter_sound.sound)
+                                               : nullptr;
         if (!emitter || !emitter->active_ || !wave || audio_mixer->is_frozen()) {
             stop_playing(&*found);
             continue;
@@ -1151,7 +1124,7 @@ void build_palette()
                 .emplace_back(label, Source{.kind = SourceKind::kDupFrom, .names = {elem.name}});
         } else if ((cls == kLevelObject || cls == kGameObject) && structure->has_bare_flag(k_bouncy()) &&
                    live_object(elem.name)) {
-            sets[set_stem(nodes::caption(elem.name))].push_back(elem.name);
+            sets[content_rules::set_stem(nodes::caption(elem.name))].push_back(elem.name);
         } else if (cls == kParticleObject) {
             uint32_t type = 0;
             uint32_t texture = 0;
@@ -1475,7 +1448,7 @@ Placed get_place(int index, V3 at, float yaw)
         level_nodes::fetch_place(look_up_node_params(name), &point);
         places.push_back({.x = point.x, .y = point.y, .z = point.z});
     }
-    const V3 anchor = pin_anchor_point(places);
+    const V3 anchor = content_rules::pin_anchor_point(places);
     for (size_t i = 0; i < source.names.size(); ++i) {
         if (const objects::GameEntity* copy =
                 object_edit::make_copy(core::at(source.names, i), at + (core::at(places, i) - anchor))) {

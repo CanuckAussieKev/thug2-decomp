@@ -227,7 +227,7 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
     `hit <distance> instance <i> mesh <id> material <id> primitive <p> point <x y z>`, `miss`, or `no scene` (no ray
     tracing, or no frame built yet). `colprobe` takes the same arguments and casts the game's own collision feeler
     (static collision and movable objects, src/engine/render/probe_ray.h): `hit <distance> point <x y z> normal <x y z>
-    face <f> object <checksum>` or `miss`; in a level only. Both are read from the status file's `result`.
+    face <f> object <checksum> terrain <t>` (t: the face's terrain, an index into Terrain_Types) or `miss`; in a level only. Both are read from the status file's `result`.
   - **Goals and competitions:** in a level the status file's `goals` lists every goal of the level, a line each (its
     name or `0x<checksum>`, then only the words that hold: `competition`, `active`, `paused`, `won`, the time left,
     `clock` for the one the HUD's timer shows), and `competition` the competition under way (`run <n> place <p> judges
