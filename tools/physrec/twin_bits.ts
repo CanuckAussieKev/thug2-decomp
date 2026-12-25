@@ -60,18 +60,25 @@ export function readBitFrames(text: string): Map<number, BitFrame> {
     return frames;
 }
 
-// What differs in one frame, THUG1's against ours: "<field>: T1 <value> / ours <value>" lines.
-export function frameDifferences(thug1: BitFrame, ours: BitFrame): string[] {
+// (round TWINTH4) The original's label in the lines: T1 for THUG1's trace (and an older one, its header without game=),
+// else the game's name (THPS4, THPS3).
+export function originalLabel(text: string): string {
+    const game = /^# twin-trace \S+.* game=(\S+)/m.exec(text)?.[1];
+    return game === undefined || game === "THUG1" ? "T1" : game;
+}
+
+// What differs in one frame, the original's against ours: "<field>: T1 <value> / ours <value>" lines.
+export function frameDifferences(thug1: BitFrame, ours: BitFrame, label = "T1"): string[] {
     const out: string[] = [];
     for (const key of ROW_KEYS) {
         const a = thug1.rows.get(key);
         const b = ours.rows.get(key);
-        if (a !== b) out.push(`${key}: T1 ${a ?? "-"} / ours ${b ?? "-"}`);
+        if (a !== b) out.push(`${key}: ${label} ${a ?? "-"} / ours ${b ?? "-"}`);
     }
     for (const kind of NOTE_KINDS) {
         const a = thug1.notes.filter((n) => n.kind === kind);
         const b = ours.notes.filter((n) => n.kind === kind);
-        if (a.length !== b.length) out.push(`${kind}: T1 ${a.length} notes / ours ${b.length}`);
+        if (a.length !== b.length) out.push(`${kind}: ${label} ${a.length} notes / ours ${b.length}`);
         const count = Math.min(a.length, b.length);
         for (let i = 0; i < count; ++i) {
             const x = a[i]?.items ?? new Map<string, string>();
@@ -79,7 +86,7 @@ export function frameDifferences(thug1: BitFrame, ours: BitFrame): string[] {
             for (const [key, value] of x) {
                 const theirs = y.get(key);
                 if (theirs !== undefined && theirs !== value)
-                    out.push(`${kind}[${i}].${key}: T1 ${value} / ours ${theirs}`);
+                    out.push(`${kind}[${i}].${key}: ${label} ${value} / ours ${theirs}`);
             }
         }
     }
@@ -99,8 +106,11 @@ export function main(argv: string[] = process.argv.slice(2)): number {
     }
     let thug1: Map<number, BitFrame>;
     let ours: Map<number, BitFrame>;
+    let label: string;
     try {
-        thug1 = readBitFrames(fs.readFileSync(thug1Path, "utf8"));
+        const text = fs.readFileSync(thug1Path, "utf8");
+        label = originalLabel(text);
+        thug1 = readBitFrames(text);
         ours = readBitFrames(fs.readFileSync(oursPath, "utf8"));
     } catch (error) {
         print(`twin_bits: ${error instanceof Error ? error.message : String(error)}`);
@@ -116,7 +126,7 @@ export function main(argv: string[] = process.argv.slice(2)): number {
         const a = thug1.get(frame);
         const b = ours.get(frame);
         if (a === undefined || b === undefined) continue;
-        const diffs = frameDifferences(a, b);
+        const diffs = frameDifferences(a, b, label);
         if (diffs.length === 0) continue;
         first ??= frame;
         if (shown < max) {
