@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <sstream>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -60,6 +61,7 @@
 #include "base/core/no_destroy.h"
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/engine_parts.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/ui/screen_element.h"
 #include "engine/ui/screen_element_manager.h"
 #include "base/maths/vec4.h"
@@ -368,9 +370,21 @@ std::vector<Section> gather_sections(const TickCycle& frame, ShotFiles files, Bu
     const ViewPath& way = view_path();
     for (std::size_t i = way.noted > kPathViews ? way.noted - kPathViews : 0; i < way.noted; ++i) {
         const View& at = core::at(way.views, i % kPathViews);
-        path.fields.push_back({.key = std::to_string(at.frame), .value = vec(at.pos) + "  " + vec(at.forward, 4)});
+        path.fields.push_back({.key = std::to_string(at.frame), .value = vec(at.pos, 3) + "  " + vec(at.forward, 5)});
     }
     sections.push_back(path);
+
+    // (the lighting's experiment keys as they stand, a line each: the picture's own settings - rt_dev.h)
+    Section keys{.title = "rt dev", .fields = {}};
+    std::istringstream listed(render::rt::dev::command(""));
+    for (std::string line; std::getline(listed, line);) {
+        const std::size_t space = line.find(' ');
+        const std::size_t said = line.find(" - ");
+        if (space != std::string::npos && said != std::string::npos && space < said) {
+            keys.fields.push_back({.key = line.substr(0, space), .value = line.substr(space + 1, said - space - 1)});
+        }
+    }
+    sections.push_back(keys);
 
     // (the extensions' own sections: the level editor's while it runs)
     for (const ext::Description& added : ext::describe()) {

@@ -487,10 +487,13 @@ bool parse_camera(const CommandWords& words, OrderCode& command, std::string* er
     command.op = Op::kViewCam;
     if (count == 2 && get_lower(::core::at(tokens, 1)) == "off") {
         command.target = "off";
+    } else if (count == 3 && get_lower(::core::at(tokens, 1)) == "path") {
+        command.target = ::core::at(tokens, 2); // (round STORE: a screenshot's sidecar)
     } else if ((count != kCameraWordsFixed && count != kCameraWordsDrift && count != kCameraWordsTurn &&
                 count != kCameraWordsPath) ||
                !read_numbers(tokens, 1, &command.numbers)) {
-        return fail_with(error, "camera <x> <y> <z> <dx> <dy> <dz> [<drift x> <drift y> <drift z> [<turn> [<frames>]]] | camera off");
+        return fail_with(error, "camera <x> <y> <z> <dx> <dy> <dz> [<drift x> <drift y> <drift z> [<turn> [<frames>]]] | "
+                                "camera path <a screenshot's .txt> | camera off");
     } else if (::core::at(command.numbers, 3) == 0.0F && ::core::at(command.numbers, 4) == 0.0F &&
                ::core::at(command.numbers, kDirectionZIndex) == 0.0F) {
         return fail_with(error, "camera: the direction is zero");
