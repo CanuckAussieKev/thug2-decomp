@@ -859,6 +859,13 @@ enum class EngineDifference : uint8_t {
     // into a much larger one of the angle (the twin's THPS4 sch K 10399: the facing after the side feelers' turn).
     // turn_around_axis (below), with kTurnAngleInPlace.
     kTurnAngleDotXyz,
+    // (round TWINTH14) The side collision works as on the ground whatever the skater's state: THPS3.exe's 0x004A15E0
+    // (from the lateral hits 0x004A1520) tests no state - no return in a wall ride, no extra air reach, no wall ride
+    // tried and no push out of the wall in the air; THUG2's 0x0050A2C0 has those tests. The ground step runs on after
+    // the skater goes into the air (kGroundStepRunsOn), so THPS3's side collision then still takes the ground's way
+    // (a face more than 0.25 up: nothing), where ours pushed the skater out by a tenth of the overlap (the twin's foun
+    // K 3172: off the walkway's edge, x 0.47 apart). SkaterPhysicsModule::check_side_collision.
+    kSideCollisionAnyState,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
