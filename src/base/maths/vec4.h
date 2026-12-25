@@ -19,7 +19,9 @@ class Mat4;
 // (game/rider/career_physics.h kVectorSumsXyz); else THUG2's. set_length (THUG2's 0x0042BBF0, worked here at 53
 // bits) follows THUG.exe's 0x00434480 under kXyz too: the squared length summed x, y, z, its root and the scale each
 // stored as a float. The rest of the library sums alike in both games (len_of / magnitude_squared / make_unit x, y,
-// z; dot_vec; cross_vec).
+// z; dot_vec; cross_vec). Round TWIN16: the matrix-vector products too (Mat4::xform, rotate_vector, offset_local,
+// invert_orthonormal, operator*(Vec4, Mat4), Vec4::multiply_by) - under kXyz each component's terms summed row 0, 1, 2,
+// 3, as THUG.exe's (mat4.h rows_summed_in_order).
 enum class VectorSums : uint8_t {
     kThug2,
     kXyz,

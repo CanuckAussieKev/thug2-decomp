@@ -537,6 +537,9 @@ void relaunch_scripts_referring_to(uint32_t name)
 {
     for (Script* script = script_list_head(); script; script = script->following()) {
         if (script_refers_to(script, name)) {
+            // NOT ORIGINAL - said in the log (round TWIN17: which running scripts a redefinition began again)
+            get_log("script: %s begun again - it ran %s, whose code changed",
+                    find_checksum_name_or_unknown(script->script_title()), find_checksum_name_or_unknown(name));
             as_qb(script)->relaunch();
         }
     }

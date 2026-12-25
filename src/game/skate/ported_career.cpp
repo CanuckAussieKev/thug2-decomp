@@ -226,6 +226,7 @@ struct State {
     uint32_t career = 0;          // the active career, 0: none
     uint32_t shown = 0;           // (round CAREERUI2) the career whose menu is up before it begins (PortedCareer_ShowMenu)
     bool skater_only = false;     // (round PHYS6) begun by begin_skater_layer: no career mode, never saved
+    bool source_levels = false;   // (round TWIN18) begun by begin_skater_layer with its levels' source form
     bool replayed = false;        // (round PHYS20) its progress the physics replayer's (put_replay_progress): never saved
     bool own_stats = false;       // the active career has stats of its own (its entry's `stats`)
     // (round CAREERPHYSICS) the active career's stats - its stat_names' names - and the stat at each stat index (0:
@@ -1649,6 +1650,7 @@ void end_active()
         write_file();
     }
     s.skater_only = false;
+    s.source_levels = false;
     s.replayed = false;
     get_log("ported career %08x: ended - THUG2's progress back", s.career);
     story::end(); // (round T1STORY)
@@ -2607,7 +2609,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
-bool begin_skater_layer(uint32_t career)
+bool begin_skater_layer(uint32_t career, bool source_levels)
 {
     const script::StructPtr params = script::make_struct();
     params->put_name_key(checksums::Name{name_hash("career")}, career);
@@ -2616,8 +2618,16 @@ bool begin_skater_layer(uint32_t career)
         return false;
     }
     state().skater_only = true;
-    get_log("ported career %08x: its skater only - no career mode, not saved (the physics replayer)", career);
+    state().source_levels = source_levels;
+    get_log("ported career %08x: its skater only - no career mode, not saved (%s)", career,
+            source_levels ? "its levels in their source form" : "the physics replayer");
     return true;
+}
+
+bool plays_source_levels()
+{
+    const State& s = state();
+    return (goals::game_mode() != nullptr && mode_is_ported()) || (s.career != 0U && s.source_levels);
 }
 
 bool put_replay_progress(const ReplayProgress& progress)
@@ -2680,11 +2690,15 @@ bool cfunc_end(script::Struct* /*params*/, script::Context /*context*/)
 
 bool cfunc_save(script::Struct* /*params*/, script::Context /*context*/) { return write_file(); }
 
+// PortedCareer_Active [career=<id>] [source_levels]: whether a career (that one) is active - with source_levels, also
+// whether its levels play in their source form (round TWIN18: plays_source_levels).
 bool cfunc_active(script::Struct* params, script::Context /*context*/)
 {
+    static const uint32_t kSourceLevels = name_hash("source_levels");
     const uint32_t career = career_param(params);
     const uint32_t active = state().career;
-    return active != 0U && (career == 0U || career == active);
+    const bool is_active = active != 0U && (career == 0U || career == active);
+    return is_active && (!params->has_bare_flag(kSourceLevels) || plays_source_levels());
 }
 
 void open_flag(uint32_t flag)

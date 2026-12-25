@@ -7,6 +7,8 @@
 #include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
@@ -15,11 +17,13 @@
 #include "engine/objects/smtptr.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/career_physics.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/skitch.h"
 #include "game/rider/thaw_bmx.h"
 #include "engine/objects/movable_contact.h"
+#include "engine/objects/path_follower.h"
 #include "engine/objects/ride_tracker.h"
 #include "game/rider/skater_state.h"
 #include "game/skate/career_moves.h"
@@ -52,6 +56,26 @@ constexpr float kSkitchLostDistanceSqr = 32400.0F; // 0x0064BD28 (180 squared)
 int closest_tow_point(void* skitch, maths::Vec4* point, maths::Vec4* from)
 {
     return static_cast<objects::TowRideHandler*>(skitch)->get_nearest_hook_point(point, from);
+}
+
+// (not original: round TWIN17 - the twin's pf= note) the car the traced skater last skitched, and the skater: each
+// path-follower step of that car noted on the skater's K line (twin_thug1.cpp writes the same fields)
+const objects::GameEntity* g_noted_car = nullptr;
+SkaterPhysicsModule* g_noting_skater = nullptr;
+void note_car_path_step(const objects::PathFollower::TickNote& note)
+{
+    if (note.owner != g_noted_car || g_noting_skater == nullptr) {
+        return;
+    }
+    using collision_events::bits_text;
+    char phases[32];
+    std::snprintf(phases, sizeof(phases), "ph:%d>%d", note.phase_before, note.phase_after);
+    collision_events::note_step_field(
+        g_noting_skater, "pf",
+        std::string(phases) + ";d:" + bits_text(note.distance) +
+            ";dir:" + (note.direction != nullptr ? bits_text(*note.direction) : std::string("-")) +
+            ";along:" + bits_text(note.along_before) + ">" + bits_text(note.along) + ";len:" + bits_text(note.length) +
+            ";at:" + bits_text(*note.at) + ";h:" + bits_text(*note.heading));
 }
 
 } // namespace
@@ -181,6 +205,19 @@ void SkaterPhysicsModule::get_skitch()
     maths::Vec4 point;
     if (!static_cast<objects::TowRideHandler*>(skitch)->get_hook_point(&point, skitch_.point)) {
         return;
+    }
+    if (collision_events::get_on()) {
+        // (not original: round TWIN16 - the twin's sk= note: the hook point, the car's position and axes as float bits)
+        using collision_events::bits_text;
+        const maths::Mat4& axes = car->basis_frame();
+        collision_events::note_step_field(this, "sk",
+                                          "hook:" + bits_text(point) + ";car:" + bits_text(car->at_point()) +
+                                              ";r0:" + bits_text(core::at(axes.row, 0)) + ";r1:" +
+                                              bits_text(core::at(axes.row, 1)) + ";r2:" + bits_text(core::at(axes.row, 2)));
+        // (round TWIN17) the car's own path steps from now on (pf=)
+        g_noted_car = car;
+        g_noting_skater = this;
+        objects::PathFollower::set_tick_observer(&note_car_path_step);
     }
     objects::GameEntity* object = object_of(this);
     object->at_point().w = 0.0F;

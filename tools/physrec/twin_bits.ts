@@ -2,10 +2,12 @@
 // (tools/physrec/recorder/twin_thug1.cpp) against ours (src/devtools/twin.cpp), frame by frame - the frame-end rows
 // pb= / ub= / fb= (position, up, facing) and every step note, in the order each game wrote them: wa= (the wall-ahead
 // check), gc= (the ground check), fe= (the frame-end feeler), vb= (the velocity at a labelled point), gg= (the ground's
-// gravity flattened onto the floor). A note is ";"-separated "key:value" items; the n-th note of a kind is compared
-// with the other game's n-th, item by item (an item one game writes alone - extra diagnostics - is not compared).
-// Prints the frames that differ (at most --max, default 40), each item THUG1's / ours, and the first frame that
-// differs. The twin's frames 0 and 1 differ in their notes at the start: pass from 2.
+// gravity flattened onto the floor), sk= (round TWIN16: the skitch's hook point and the position after it), pf= (round TWIN17:
+// the skitched car's path-follower steps), dw= (round TWIN17: the deflection off a wall), rt= (round TWIN19: the rotate component's turn steps), sq= (round TWIN19: the skater's matrix before its finalize squares it up). A note is
+// ";"-separated "key:value" items; the n-th note of a kind is compared with the other game's n-th, item by item (an
+// item one game writes alone - extra diagnostics - is not compared). Prints the frames that differ (at most --max,
+// default 40), each item THUG1's / ours, and the first frame that differs. The twin's frames 0 and 1 differ in their
+// notes at the start: pass from 2.
 //
 //   node tools/physrec/twin_bits.ts <thug1.trace> <ours.trace> [from] [to] [--max N]
 //
@@ -17,7 +19,7 @@ import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib
 const USAGE = "usage: twin_bits.ts <thug1.trace> <ours.trace> [from] [to] [--max N]";
 
 export const ROW_KEYS = ["pb", "ub", "fb"] as const;
-export const NOTE_KINDS = ["wa", "gc", "fe", "vb", "gg"] as const;
+export const NOTE_KINDS = ["wa", "gc", "fe", "vb", "gg", "sk", "pf", "dw", "rt", "sq", "ar"] as const;
 
 export interface BitNote {
     kind: string;

@@ -134,6 +134,11 @@ void front_end_level_launched(uint32_t level);
 // skater is built from its game's parts; the roster's templates are made from its master_skater_list
 // (career_profile.h use_career_roster).
 [[nodiscard]] bool cas_set_in_use();
+// NOT ORIGINAL (round TWIN18) - the name a layer of the running career installs script `script`'s code under (its
+// skater, source, front-end or level layer: `<name>=<the career's script>` - install_skater_layer), i.e. the source
+// game's name of the career's copy of a source script (thug1_set_BloodOn -> BloodOn); 0 when no layer lends it. For
+// the twin's keyed random streams (devtools/twin.cpp), which name a consumer as the source game does.
+[[nodiscard]] uint32_t layer_name_of(uint32_t script);
 // (round T3CAS6) A skater's body type as its game's Create-a-Skater names it: its appearance's body_type={value=<type>}
 // (a ported THPS3 career's appearances carry THPS3's; THUG2's have none - 0). Noted by Rider::update_from_profile (by
 // skater number); ProfileEquals body_type=<type> - THPS3's scripts' test (its skate shop's idles, SkateShopDummyAI) -

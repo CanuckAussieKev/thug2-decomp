@@ -51,7 +51,8 @@ struct GameHooks {
     bool (*network_game)();
     // (added by the ported careers' levels, round CAREERSOURCE) Whether the game mode is a ported career (its
     // is_ported_career): a ported level's `_career` collision file - the source game's own, none of a compatibility
-    // profile's edits (port decision D-144) - is for those. False without a game mode installed.
+    // profile's edits (port decision D-144) - is for those. False without a game mode installed. (round TWIN18: also
+    // the THUG1 twin's free skate - game/skate/ported_career.h plays_source_levels.)
     bool (*ported_career)();
 };
 

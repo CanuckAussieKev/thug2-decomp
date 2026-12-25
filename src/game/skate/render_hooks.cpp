@@ -17,6 +17,7 @@
 #include "game/online/net_game_state.h"
 #include "game/skate/career.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
 
 namespace render {
@@ -41,13 +42,10 @@ bool career_mode()
     constexpr uint32_t kIsClassic = 0x5A2C589A;
     return goals::game_mode()->is_true(kIsCareer) || goals::game_mode()->is_true(kIsClassic);
 }
-// (round CAREERSOURCE) The game mode's is_ported_career (as GameModeEquals asks)
-bool ported_career()
-{
-    constexpr uint32_t kIsPortedCareer = 0xBC4F87B3; // is_ported_career
-    goals::MatchRules* mode = goals::game_mode();
-    return mode != nullptr && mode->is_true(kIsPortedCareer);
-}
+// (round CAREERSOURCE) Whether a ported level plays in its source form: the game mode's is_ported_career, or (round
+// TWIN18) the THUG1 twin's free skate - ported_career::plays_source_levels, the one answer the level's .qb dispatch
+// reads too.
+bool ported_career() { return ::ported_career::plays_source_levels(); }
 // InNetGame
 bool network_game() { return online::online_hub()->in_net_game(); }
 bool game_halted() { return modules::front_end_instance()->is_halted(); }

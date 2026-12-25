@@ -15,6 +15,7 @@
 #include "game/rider/vehicle_sound.h"
 #include "game/rider/core_fields.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/skater_state.h"
 #include "game/rider/skater_sound.h"
 #include "base/core/down_cast.h"
@@ -92,6 +93,15 @@ void RiderPhysicsCommit::tick_frame()
     state->floor_normal() = core->floor_normal();
 
     // The matrices: orthonormal again about up; the physics' own replaced by the object's if that needed repair.
+    // NOT ORIGINAL (round TWIN19) - the twin's sq= note: the matrix's rows before it is squared up (THUG.exe's wrapper of
+    // 0x00404C60 from 0x00570148 writes the same fields)
+    if (skater::collision_events::get_on()) {
+        const maths::Mat4& before = entity()->basis_frame();
+        skater::collision_events::note_step_field(core, "sq",
+                                                  skater::collision_events::bits_text(core::at(before.row, 0)) + "/" +
+                                                      skater::collision_events::bits_text(core::at(before.row, 1)) + "/" +
+                                                      skater::collision_events::bits_text(core::at(before.row, 2)));
+    }
     entity()->basis_frame().square_up_axes(1);
     maths::Mat4& physics_matrix = core->display_matrix();
     physics_matrix.square_up_axes(1);
