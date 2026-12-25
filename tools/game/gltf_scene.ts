@@ -31,9 +31,17 @@ const METRES = 0.0254;
 const MATCH = 2.0; // (light_file.h kLightTriangleMatch)
 
 type V3 = [number, number, number];
+interface Surface {
+    sector?: string;
+    fixture?: string;
+    material: string;
+    part?: number;
+    triangles?: V3[];
+}
 interface Light {
     id: string;
-    surface: { sector?: string; fixture?: string; material: string; part?: number; triangles?: V3[] };
+    surface?: Surface; // (a light of one surface)
+    surfaces?: Surface[]; // (of several)
     colour: { kelvin?: number; rgb?: V3 };
     flux_lm?: number;
     luminance_nits?: number;
@@ -209,11 +217,14 @@ export function exportScene(scn: string, tex: string, lightsPath: string, out: s
             placed.push({ name: `fixture:${f.id}:${part}`, sector, move });
         });
     }
-    const lightsOf = new Map<string, Light[]>();
-    for (const l of file.lights) {
-        const s = l.surface;
-        const key = `${s.fixture !== undefined ? `fixture:${s.fixture}:${s.part ?? 0}` : s.sector}|${s.material}`;
-        lightsOf.set(key, [...(lightsOf.get(key) ?? []), l]);
+    const lightsOf = new Map<string, { light: Light; surface: Surface }[]>();
+    for (const light of file.lights) {
+        for (const surface of light.surfaces ?? (light.surface ? [light.surface] : [])) {
+            const place =
+                surface.fixture !== undefined ? `fixture:${surface.fixture}:${surface.part ?? 0}` : surface.sector;
+            const key = `${place}|${surface.material}`;
+            lightsOf.set(key, [...(lightsOf.get(key) ?? []), { light, surface }]);
+        }
     }
     const plain = new Map<string, Group>();
     const lit = new Map<string, Group>();
@@ -247,7 +258,7 @@ export function exportScene(scn: string, tex: string, lightsPath: string, out: s
                     (l) =>
                         l.surface.triangles === undefined ||
                         l.surface.triangles.some((q) => Math.hypot(...minus(q, c)) <= MATCH),
-                );
+                )?.light;
                 const key = light ? light.id : id;
                 const into = light ? lit : plain;
                 let group = into.get(key);
