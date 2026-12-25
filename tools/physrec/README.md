@@ -215,7 +215,7 @@ career's skater layer (`-twin-career thps4`: THPS4's own physics and stats) and 
 (`-twin-original THPS4`). The original's trace is `<copy>\twin\twin-thps4.trace` (`game=THPS4` in its header -
 twin_compare.ts and twin_bits.ts label their output by it). (round TWINTH7) THPS4's K line has the ground check's and the frame-end feeler's
 gc= / fe= notes (THPS4.exe 0x004BBD40 at 0x004C05BB, 0x004C7D00 at 0x004C9B76; THUG1's and ours' keys - twin_bits.ts
-compares only the note kinds the original's trace writes). The traced commands' C lines come from the THPS sides too:
+compares only the note kinds the original's trace writes); (round TWINTH8) and the wall-ahead check's wa= (0x004BDA70 at 0x004C05A0). The traced commands' C lines come from the THPS sides too:
 their start-up has registered the commands before the recorder is in, so the wrapper goes into each registered symbol
 (THPS4: found by its function and name in memory; THPS3: its symbol table 0x0087D8F8 - Profile::command_slot). Both
 sides log the main loop's pass of each traced command outside the sim frames and of the skater's first update in a

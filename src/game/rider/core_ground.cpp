@@ -1,7 +1,9 @@
 // The skater's core physics component: the ground state's update.
 
 #include "base/maths/x87.h"
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <initializer_list>
 #include <string>
@@ -36,6 +38,14 @@ using namespace core_fields;
 namespace {
 constexpr float kBarelyMovingSpeed = 0.00001F; // (THPS3.exe 0x0058E9D8: kGroundBackwardsUndoesTurn)
 constexpr float kStepSlack = 0.1F;
+
+// (not original: round TWINTH8 - the twin's wa= note's hit object, as 8 hex digits)
+std::string hit_object_text(uint32_t name)
+{
+    std::array<char, 16> text{};
+    std::snprintf(text.data(), text.size(), "%08x", name);
+    return text.data();
+}
 
 constexpr uint32_t kGroundGravity = 0x6618A713;    // Physics_Ground_Gravity
 constexpr uint32_t kSkitchSpeedMatch = 0xDEF25B34; // skitch_speed_match
@@ -303,7 +313,9 @@ void SkaterPhysicsModule::move_on_ground(maths::Vec4 step)
                         ";start:" + bits_text(feelers_.probe_start) + ";end:" + bits_text(feelers_.probe_end) +
                         ";hit_at:" + bits_text(feelers_.feeler.contact_pos()) +
                         ";hit_n:" + bits_text(feelers_.feeler.surface_dir()) +
-                        ";skatable:" + std::to_string(static_cast<unsigned>(feelers_.hit_skatable)));
+                        ";skatable:" + std::to_string(static_cast<unsigned>(feelers_.hit_skatable)) +
+                        // (round TWINTH8: the hit object's name - 0 for the level's own collision - ours' alone)
+                        ";obj:" + hit_object_text(feelers_.feeler.hit().object_checksum_));
             }
         }
         collision_events::checkpoint(this, "wall-ahead-check"); // (not original)

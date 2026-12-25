@@ -161,10 +161,33 @@ void __fastcall t4_frame_end_feeler(uintptr_t skater, void* /*edx*/, int flag)
                             ";end:" + bits_text(skater + kT4FeelerEnd, 3) + ";hit_at:" + bits_text(skater + kT4FeelerHitAt, 3));
     }
 }
+// (round TWINTH8) The wall-ahead check (0x004BDA70, thiscall (skater), from the ground step 0x004BFE30 at 0x004C05A0,
+// between the step's move and the ground check): " wa=" with THUG1's side's and ours' keys (core_ground.cpp
+// move_on_ground) - the position before and after as float bits, the feeler's line (+0x3540 -> +0x3550: the last
+// position, 0x10 of the physics record, and the new one, each lifted by Skater_First_Forward_Collision_Height along the
+// up, the line's end on by Skater_First_Forward_Collision_Length along the move), its hit point and normal and the
+// skatable byte. Both the climb (onto the hit plus 0.1 of its normal) and the bounce (0x004BD370) run inside it.
+constexpr uintptr_t kT4WallAhead = 0x004BDA70;
+constexpr uintptr_t kT4WallAheadCall = 0x004C05A0;
+void __fastcall t4_wall_ahead(uintptr_t skater)
+{
+    const uintptr_t phys = read<uintptr_t>(skater + kT4Physics);
+    const std::string before = phys != 0 ? bits_text(phys, 3) : std::string();
+    reinterpret_cast<void(__fastcall*)(uintptr_t)>(kT4WallAhead)(skater);
+    if (phys != 0) {
+        t4_note(skater, " wa=pos:" + before + ">" + bits_text(phys, 3) + ";start:" + bits_text(skater + kT4FeelerStart, 3) +
+                            ";end:" + bits_text(skater + kT4FeelerEnd, 3) + ";hit_at:" + bits_text(skater + kT4FeelerHitAt, 3) +
+                            ";hit_n:" + bits_text(skater + kT4FeelerHitNormal, 3) +
+                            ";skatable:" + std::to_string(static_cast<unsigned>(read<uint8_t>(skater + kT4Skatable))));
+    }
+}
 bool t4_install_extras(const std::string& /*calls*/)
 {
-    bool ok = twin_side::redirect_call_at(kT4GroundCheckCall, kT4GroundCheck, reinterpret_cast<const void*>(&t4_ground_check),
-                                          "the ground check");
+    bool ok = twin_side::redirect_call_at(kT4WallAheadCall, kT4WallAhead, reinterpret_cast<const void*>(&t4_wall_ahead),
+                                          "the wall-ahead check");
+    ok = twin_side::redirect_call_at(kT4GroundCheckCall, kT4GroundCheck, reinterpret_cast<const void*>(&t4_ground_check),
+                                     "the ground check") &&
+         ok;
     ok = twin_side::redirect_call_at(kT4FrameEndFeelerCall, kT4FrameEndFeeler,
                                      reinterpret_cast<const void*>(&t4_frame_end_feeler), "the frame-end ground feeler") &&
          ok;
@@ -172,7 +195,7 @@ bool t4_install_extras(const std::string& /*calls*/)
 }
 
 // The K line: the physics state and the position, up and facing rows as float bits (ours' pb= / ub= / fb=), then the
-// frame's step notes (gc= fe=, round TWINTH7).
+// frame's step notes (gc= fe=, round TWINTH7; wa=, round TWINTH8).
 std::string t4_physics_line(uintptr_t skater)
 {
     const uintptr_t phys = read<uintptr_t>(skater + kT4Physics);
