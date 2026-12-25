@@ -663,7 +663,7 @@ function main(): number {
         } else print(`no ${flags}: THUG1's profile flags aren't copied into ours`);
     }
     // (round TWIN18) the source game's names of the converter's renamed scripts, for the keyed random streams
-    const names = sourceNamesText(path.join(game, `thug2-decomp-${values["skater-career"]}`));
+    const names = sourceNamesText(path.join(game, `thug2-decomp-${skaterCareer}`));
     if (names) {
         const out = path.join(game, "twin-names.txt");
         fs.writeFileSync(out, names);
