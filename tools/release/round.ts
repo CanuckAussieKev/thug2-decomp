@@ -301,6 +301,24 @@ interface State {
     engine?: boolean; // the root branch changes the engine (found before the merge)
 }
 
+// Nothing is written into a game folder while a game runs from it (the user may be playing): wait for it to close.
+function waitForGameClosed(game: string): void {
+    let said = false;
+    while (
+        ps(
+            [
+                "-Command",
+                `if (Get-Process | Where-Object { $_.Path -like '${path.win32.normalize(game)}\\*' }) { exit 0 } else { exit 1 }`,
+            ],
+            { allowFail: true },
+        ).status === 0
+    ) {
+        if (!said) print(`waiting for the game in ${game} to close`);
+        said = true;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
+    }
+}
+
 function release(planFile: string, from: Phase | undefined): number {
     const cfg = config();
     const coauthor = cfg.coauthor ?? COAUTHOR;
@@ -502,20 +520,7 @@ function release(planFile: string, from: Phase | undefined): number {
                     .join("\n")}`,
             );
         print("build ok");
-        let said = false;
-        while (
-            ps(
-                [
-                    "-Command",
-                    `if (Get-Process | Where-Object { $_.Path -like '${path.win32.normalize(game)}\\*' }) { exit 0 } else { exit 1 }`,
-                ],
-                { allowFail: true },
-            ).status === 0
-        ) {
-            if (!said) print("waiting for the main install's game to close");
-            said = true;
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
-        }
+        waitForGameClosed(game);
         const tag = `${plan.label.toLowerCase()}-${new Date().toISOString().slice(0, 10)}`;
         ps(
             [
@@ -546,6 +551,7 @@ function release(planFile: string, from: Phase | undefined): number {
         }
         const ns = requireNs();
         const lock = path.join(ROOT, "tools", "game", "game_lock.ps1");
+        waitForGameClosed(game);
         ps(["-File", lock, "-Action", "acquire", "-Owner", "lead-reconvert", "-Game", game, "-WaitMinutes", "30"]);
         try {
             let failed = 0;
