@@ -212,19 +212,25 @@ void goal_set_won(uint32_t goal_id, int medal);
 // translated into the career's .qb by the converter) call them - over the career's own records:
 //   PortedCareer_SetGoalWon name=<goal>     THPS3's SetGoal goal=GOAL_<x> (0x004BAF60): the level's goal set won
 //                                           (goal_set_won), no success run - THPS3's Got_ scripts show their own.
-//   PortedCareer_JustGotGoal name=<goal>    THPS3's JustGotGoal: won since the level was loaded (THPS3's CareerStartLevel
-//                                           notes the level's goals as its load script runs).
-//   PortedCareer_JustGotFlag flag=<f> / PortedCareer_JustGotLevelFlag flag=<n>: THPS3's JustGotFlag - set now and not
-//                                           when the level was loaded (a career flag by name / a level flag by number).
+//   PortedCareer_JustGotGoal name=<goal>    THPS3's JustGotGoal (0x004BB030): won since the level's goals and flags were
+//                                           last noted - (round T3CEND2) THPS3's CareerStartLevel (the load script) and
+//                                           RestartLevel (every run's start) both note them, 0x004BAEF0: level_restarted.
+//   PortedCareer_JustGotFlag flag=<f> / PortedCareer_JustGotLevelFlag flag=<n>: THPS3's JustGotFlag (0x004BB330) - set
+//                                           now and not when last noted (a career flag by name / a level flag by number).
 //   PortedCareer_SetScoreGoal score=<n> GoalScript=<script> name=<goal> / PortedCareer_ClearScoreGoals: THPS3's
 //                                           SetScoreGoal (0x00421630: a slot per goal number - score, script, goal) and
 //                                           ClearScoreGoals (0x004215C0: every slot's score 0). THPS3 tests them each
 //                                           time the run's total score changes (0x004360E4 -> 0x0049A420, career mode
 //                                           only): a slot whose score the change reached (old < score <= new) and whose
 //                                           goal isn't got sets the goal (SetGoal) and spawns its script.
-// level_launched: a level loaded (Skate::enter_stage) - the flags noted, the goals won since then forgotten, the score
-// goals cleared. tick_score_goals: once a frame (the skate module's logic task).
+// level_launched: a level loaded (Skate::enter_stage, after its load script - THPS3's CareerStartLevel 0x004205E0 ->
+// 0x004BAEF0) - the flags noted (level_restarted), the score goals cleared. tick_score_goals: once a frame (the skate
+// module's logic task).
 void level_launched();
+// (round T3CEND) level_restarted: the level restarted for a run (Skate::restart_level - THPS3's RestartLevel 0x00422400
+// -> 0x00438C60 -> 0x004BAEF0, which GameFlow_Startup runs at every load and retry). (round T3CEND2) THPS3's one note:
+// the career's flags noted and the goals won since forgotten - what every JustGotFlag / JustGotGoal compares with.
+void level_restarted();
 void tick_score_goals();
 bool cfunc_set_goal_won(script::Struct* params, script::Context context);
 bool cfunc_just_got_goal(script::Struct* params, script::Context context);
@@ -452,6 +458,49 @@ struct CareerShop {
 // (round CAREERUI) PortedCareer_RecordRun - the run just ended (classic's end of run, before its menus) kept in the level's
 // records (LevelRecords): each value the best so far. False without a career or a career level loaded.
 bool cfunc_record_run(script::Struct* params, script::Context context);
+// (round T3CEND2) THPS3's level records (records.qb, its records module 0x00497xxx), kept in the career's file with the
+// level's records (extras level_records <level>: `high_scores` / `best_combos` {rank_1..rank_5={initials value}} and
+// `longest_<grind|manual|lip|combo>_initials` beside LevelRecords' bests) - each level's two tables of five (the high
+// scores: the run's total; the best combos: its best combo's points), each entry's initials, and its four longest
+// (grind, manual, lip in hundredths of a second; combo in tricks) with their initials. A table starts as THPS3's
+// (0x004975C0: five of "XXX" 1000; a longest "XXX" 0); the career's initials (`initials` in extras) start as THPS3's
+// DefaultInitials "ABC" (0x00498110).
+//   PortedCareer_UpdateRecords - THPS3's UpdateRecords (0x00420860 -> 0x0043A8A0): the run's total and best combo into
+//     the level's tables (0x00497980: above the first entry with fewer, the rest moved down, its initials "XXX"; every
+//     entry's new mark cleared first), each longest kept when the run's is more (0x00497720: its initials left as they
+//     were, marked new), LevelRecords' bests as PortedCareer_RecordRun keeps them; saved. False without a career level.
+//   PortedCareer_NewRecord - THPS3's NewRecord (0x00425020: the records module's +0x49C, set by UpdateRecords): a table
+//     took the run or a longest was beaten.
+//   PortedCareer_GetInitials / PortedCareer_SetInitials string=<s> - THPS3's GetInitialsString (0x00424E50: `string`
+//     into the caller's params) / SetInitialsString (0x00424EF0: its first three characters kept).
+//   PortedCareer_UpdateInitials - THPS3's UpdateInitials (0x00424F80 -> 0x00497DE0): every entry marked new takes the
+//     career's initials; saved.
+bool cfunc_update_records(script::Struct* params, script::Context context);
+bool cfunc_new_record(script::Struct* params, script::Context context);
+bool cfunc_get_initials(script::Struct* params, script::Context context);
+bool cfunc_set_initials(script::Struct* params, script::Context context);
+bool cfunc_update_initials(script::Struct* params, script::Context context);
+// (round T3CEND2) What THPS3's statistics and level records screens showed (records.qb statistics_display /
+// records_display, their texts GetRecordText's - 0x0043AAA0): the run's statistics (label and value, in its order:
+// Total Score, High Score - the level's best after UpdateRecords -, Longest Grind / Manual / Lip "%3.2f secs", Longest
+// Combo "%d tricks", Best Combo "%s points in %d tricks"), the run's best combo's tricks (as its trick string showed
+// them), and the level's records - its high scores and best combos (rank, initials, the number with commas) and its
+// four longest (label, initials, value) - each with its new mark (THPS3 drew those in its second colour). None without a
+// career level loaded.
+struct RecordLine {
+    std::string label;
+    std::string initials;
+    std::string value;
+    bool fresh = false;
+};
+struct RunRecords {
+    std::vector<RecordLine> statistics;
+    std::vector<std::string> best_combo_tricks;
+    std::vector<RecordLine> high_scores;
+    std::vector<RecordLine> best_combos;
+    std::vector<RecordLine> longest;
+};
+[[nodiscard]] std::optional<RunRecords> run_records();
 // (round CAREERUI: PortedCareer_GetCash total - the cash ever earned, THPS4's GoalManager_GetCash total: its TOTAL CASH
 // and its secret skater's $100,000 - into `cash` instead of the money held; cfunc_get_cash)
 

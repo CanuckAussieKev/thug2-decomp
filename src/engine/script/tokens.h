@@ -24,6 +24,8 @@ using MutableTokens = core::Cursor<uint8_t>;
 // replaces them (they were freed without being forgotten).
 void note_code_block(std::span<const uint8_t> block);
 void forget_code_block(const void* block);
+// NOT ORIGINAL (round T3CEND4): the noted block starting at `block`, its bytes (empty when it isn't noted).
+std::span<const uint8_t> noted_code_block(const void* block);
 // NOT ORIGINAL: forget_code_block for a script's own code (cached, or a script value) - the stored randoms of its
 // Randoms go with it. The original leaves them, keyed by the freed address, for whatever code is allocated there next
 // to take over (which depends on the allocator); here a script's RandomNoRepeat / RandomPermute state lasts as long

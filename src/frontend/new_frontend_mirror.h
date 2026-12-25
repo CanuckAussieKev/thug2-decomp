@@ -46,9 +46,11 @@ enum class Kind : uint8_t {
     kLevelModels, // NOT ORIGINAL (round CASSETTE) - a ported career's level select of 3D models (THPS3's cassettes - the
                   // engine's game/skate/front_end_models.h): its own pad handlers, the 3D view left clear, the source
                   // screen's panel for the selected level (models_)
+    kRecords, // NOT ORIGINAL (round T3CEND2) - a ported career's end-of-run statistics and level records (THPS3's
+              // records.qb statistics_screen / Records_screen): its CONTINUE dialog drawn as their tables (records_)
 };
 const char* kind_name(Kind kind); // "dialog", "skaters", "list", "pause", "menu", "keyboard", "stats", "goals",
-                                  // "competition", "tricks", "message", "level models" ("" for None)
+                                  // "competition", "tricks", "message", "level models", "records" ("" for None)
 
 // (Kind::LevelModels - round CASSETTE) The selected level as THPS3's cassette menu's panel showed it in career mode
 // (THPS3.exe 0x00445480): its name; its stat points got (pips of 5) and its deck; a competition's best medal (1 gold -
@@ -165,6 +167,7 @@ struct ScreenText {
     float y = 0.0F;             // its top on the 640 x 480 layout
     float size = 0.0F;          // its height drawn there (the font's line times its scale)
     const void* block = nullptr; // the text block it is a line of (lines of one block are one paragraph; null none)
+    bool after_line_end = false; // (round T3CEND2) a block's line after a line end of its text: a new line, not a wrap
 };
 struct ScreenRead {
     bool found = false;
@@ -249,6 +252,25 @@ struct Row {
     std::vector<ComboPart> combo; // (Kind::Tricks: the row's key combo, empty none)
 };
 
+// (Kind::Records - round T3CEND2) What THPS3's statistics or level records screen showed (ported_career::run_records,
+// in the source's order): the run's statistics (label, value) and its best combo's tricks; the level's high scores and
+// best combos (rank, initials, value) and its four longest (label, initials, value) - each marked when the run made it.
+struct RecordRow {
+    std::string label;
+    std::string initials;
+    std::string value;
+    bool fresh = false;
+};
+struct RecordsPanel {
+    bool level_records = false; // (the level records screen, else the statistics)
+    std::string level;          // the level's name
+    std::vector<RecordRow> statistics;
+    std::vector<std::string> best_combo_tricks; // (raw: the game's escapes)
+    std::vector<RecordRow> high_scores;
+    std::vector<RecordRow> best_combos;
+    std::vector<RecordRow> longest;
+};
+
 struct View {
     Kind kind = Kind::kNone;
     const void* key = nullptr; // (the menu read: a change restarts the rows' animations)
@@ -311,6 +333,7 @@ struct View {
     // (Kind::Tricks: the columns' headings - the combo's, the trick's)
     std::vector<std::string> columns_;
     ModelsPanel models_; // (Kind::LevelModels)
+    RecordsPanel records_; // (Kind::Records)
 };
 
 // The colour a HSV the game stores (hue degrees, saturation / value percent) shows on the skater: the game's HSV -> RGB

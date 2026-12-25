@@ -647,6 +647,7 @@ void Skate::restart_level()
     if (((count_riders() != 0) || online::online_hub()->in_net_game()) && level_launched_) {
         career_->begin_level(-1);
         stubs::do_nothing(); // (a compiled-out call on the trick object manager)
+        ported_career::level_restarted(); // (NOT ORIGINAL, round T3CEND: a ported career's flags noted for the run)
     }
 }
 

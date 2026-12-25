@@ -99,6 +99,9 @@ constexpr auto kDenied = std::to_array<DeniedCommand>({
     {"PortedCareer_MarkSkaterWon", kFiles},
     {"PortedCareer_AwardMinigameCash", kFiles}, // (round T4MINI: a minigame's cash, saved with the career)
     {"PortedCareer_RecordRun", kFiles}, // (round CAREERUI: the level's records, saved with the career)
+    {"PortedCareer_UpdateRecords", kFiles}, // (round T3CEND2: THPS3's level records, saved with the career)
+    {"PortedCareer_SetInitials", kFiles},    // (round T3CEND2: the career's initials, saved with it)
+    {"PortedCareer_UpdateInitials", kFiles}, // (round T3CEND2: the new records' initials, saved)
     {"PortedCareer_LoadTexture", kMemory}, // (round GOALTRICKS 2: the career's screen pictures)
     {"PortedCareer_UnloadTexture", kMemory},
     {"PortedCareer_SaveCas", kFiles}, // (round T3LOAD: writes a saved skater file)
