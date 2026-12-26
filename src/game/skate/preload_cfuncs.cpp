@@ -195,10 +195,18 @@ void preselect_by_redraw(script::Struct* params)
     }
     level_nodes::end_node_walk();
     // (0x0051803C) num (at most the candidates) drawn from the whole list, again while the part drawn isn't allowed
-    // (none left: the original draws for ever - kept)
+    // (none left, the original draws for ever: NOT ORIGINAL - at most the parts still allowed, the same draws whenever
+    // the original finishes)
     int wanted = candidates;
     params->fetch_int_value(kNum, &wanted, 0);
     wanted = std::min(wanted, candidates);
+    int still_allowed = 0;
+    for (uint32_t i = 0; i < size; ++i) {
+        int allowed = 0;
+        get_element(list, i)->fetch_int_value(kPickPermitted, &allowed, 1);
+        still_allowed += allowed != 0 ? 1 : 0;
+    }
+    wanted = std::min(wanted, still_allowed);
     for (int index = 0; index < wanted; ++index) {
         int allowed = 0;
         script::Struct* option = nullptr;
