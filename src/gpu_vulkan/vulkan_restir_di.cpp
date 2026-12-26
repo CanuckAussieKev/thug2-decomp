@@ -159,6 +159,7 @@ constexpr uint32_t kCellCache = 1024;
 constexpr uint32_t kCellBlocks = 32;
 static_assert(kCellGroup / 8 <= kCellBlocks);
 static_assert(kGridSlots % kCellGroup == 0 && kGridSlots % kLightGridPicks == 0);
+static_assert(kGridSlots < (1U << 12U) && kListCapacity < (1U << 19U)); // (a slot's word: slot_entry, slot_held)
 // (round BUDGET) vec4s an entry in the bounds buffer: its bounds (2), its prepared record (3 - light_point_at) and its
 // presampled points (RTXDI's presampled light samples: each drawn uniformly on the triangle and its emission found there
 // once a frame - a candidate takes one, no texel read per pixel). (Round NOISE) 64, stratified 8 x 8 (PASS_BOUNDS): the
@@ -382,6 +383,11 @@ const uint RECORD_STRIDE = 3u + PRESAMPLED;
 // the records (corners, presampled points) after them
 uint record_at(uint e) { return 2u * pass.counts.x + RECORD_STRIDE * e; }
 layout(std430, set = 0, binding = 20) buffer Cells { uvec2 cells[]; };
+// (round LEANPICK) a slot's first word: its entry + 1 (0: none), and over it how many of the cell's slots the entry's piece
+// of a lamp holds (PASS_CELLS counts them once a slot - each candidate did, two searches of the cell's slots)
+const uint SLOT_HELD_SHIFT = 20u;
+uint slot_entry(uint word) { return word & ((1u << SLOT_HELD_SHIFT) - 1u); }
+uint slot_held(uint word) { return word >> SLOT_HELD_SHIFT; }
 // (round PIECES) an entry's piece of a lamp - its entries follow one another in the list: the first, the one past the last
 // (float bits), the sum of the list's pdfs over the piece's entries up to and with this one, that of the whole piece
 layout(std430, set = 0, binding = 28) readonly buffer Pieces { vec4 pieces[]; };
@@ -1087,6 +1093,34 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
     return lp.target > 0.0;
 }
 
+// (round LEANPICK) light_point for a candidate at the pixel's own point: the triangle from its prepared record, and its
+// emission read there only where the surface and the triangle face each other - and not at all on a triangle that glows
+// evenly (its record's second word w: every presampled point's emission the same to 1 / 64), whose presampled emission
+// stands for it. The target alone: the chosen sample's light is light_point's own, read at its point (PASS_SPATIAL).
+bool light_point_own(uint e, vec2 uv, Surface s, out LightPoint lp)
+{
+    if (e >= pass.counts.x || light_kind(light_entries[e].payload) != LIGHT_TRIANGLE) {
+        return light_point(e, uv, s, lp);
+    }
+    if (bounds[record_at(e) + 1u].w > 0.0) {
+        return light_point_at(e, uv, bounds[record_at(e) + 3u].yzw, s, lp);
+    }
+    if (!light_point_at(e, uv, vec3(1.0), s, lp)) {
+        return false;
+    }
+    uvec4 listed = emitter_entries[light_index(light_entries[e].payload)];
+    HitVertices tri;
+    vec3 emitted;
+    if (!hit_vertices(listed.x, listed.y, tri) ||
+        !hit_emission_of(listed.x, listed.y, instance_material(listed.x), path_triangle_point(uv.x, uv.y).yz, tri, emitted)) {
+        return false;
+    }
+    lp.emitted = max(emitted, vec3(0.0));
+    lp.light *= lp.emitted;
+    lp.target = light_target(s, lp.dir, lp.light);
+    return lp.target > 0.0;
+}
+
 // What of the light gets from it to the surface (the one light ray - vulkan_rt_scene.h ray_light). (Round RR4) A light
 // counts where it is in front of the shading normal (light_point: before, in front of the triangle too - a lamp low
 // behind a smooth mesh's triangle lit it triangle by triangle); whether it gets there is this ray's, which toward a
@@ -1276,7 +1310,7 @@ uint cell_slots_before(uint cell, uint name)
     uint high = pass.grid_cells.w;
     while (low < high) {
         uint middle = (low + high) / 2u;
-        if (cells[cell * pass.grid_cells.w + middle].x < name) {
+        if (slot_entry(cells[cell * pass.grid_cells.w + middle].x) < name) {
             low = middle + 1u;
         } else {
             high = middle;
@@ -1296,6 +1330,12 @@ float cell_real_share(uint cell, uint e)
     }
     uint held = cell_slots_before(cell, floatBitsToUint(piece.y) + 1u) - cell_slots_before(cell, floatBitsToUint(piece.x) + 1u);
     return float(held) / float(pass.grid_cells.w) * light_entries[e].pdf / piece.w;
+}
+// (round LEANPICK) the same from the slot the entry was drawn from: its piece's slots counted already (slot_held)
+float slot_real_share(uint held, uint e)
+{
+    float whole = pieces[e].w;
+    return whole > 0.0 ? float(held) / float(pass.grid_cells.w) * light_entries[e].pdf / whole : 0.0;
 }
 // A triangle of the piece entry `e` is in, by power.
 uint piece_pick(uint e, float u)
@@ -1356,6 +1396,7 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
         float pick = path_next(rng);
         bool evaluate = false;
         uint e = 0u;
+        uint held = 0u; // (round LEANPICK) its piece's slots in the cell, where a slot drew it
         float slot_weight = 1.0; // (x the list's pdf of the entry: the slot's weight over the list's)
         float cell_density = 0.0;  // (round LD5) the entry's density in the cell's slots (1 / their W) ...
         float guide_density = 0.0; // ... and in the guide table
@@ -1377,7 +1418,8 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
             } else if (cell != NO_CELL && k < candidates - by_power) {
                 uvec2 slot = cells[cell * pass.grid_cells.w + min(uint(u * float(pass.grid_cells.w)), pass.grid_cells.w - 1u)];
                 if (slot.x != 0u) {
-                    e = slot.x - 1u;
+                    e = slot_entry(slot.x) - 1u;
+                    held = slot_held(slot.x);
                     if (apart) {
                         e = piece_pick(e, path_next(rng));
                     }
@@ -1416,7 +1458,7 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
         }
         LightPoint lp;
         // (round DICE) an independent sample's point is the pixel's own, its emission read there (no point shared)
-        bool got = evaluate && (apart ? light_point(e, uv, s, lp) : light_point_at(e, uv, emitted, s, lp));
+        bool got = evaluate && (apart ? light_point_own(e, uv, s, lp) : light_point_at(e, uv, emitted, s, lp));
         g_candidates += got ? 1u : 0u;
         if (got && lp.pdf > 0.0) {
             float target = lp.target * visible_factor(e);
@@ -1425,7 +1467,7 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
             // area, the point's density on it the same for both)
             float drawn = 0.0;
             if (apart) {
-                float share = cell != NO_CELL ? cell_real_share(cell, e) : 0.0;
+                float share = held != 0u ? slot_real_share(held, e) : (cell != NO_CELL ? cell_real_share(cell, e) : 0.0);
                 drawn = float(candidates - guided - by_power) * share + float(guided) * guide_density +
                         float(by_power) * light_entries[e].pdf;
             }
@@ -1942,6 +1984,8 @@ void main()
                 // triangle evenly: its share of a lamp drawn in a few texels no longer swings with the draw (16 points
                 // drawn independently caught 0 - 4 of a lamp covering a tenth of its triangle - every pixel's light from
                 // it rose and fell together for as long as the reservoirs kept the samples)
+                vec3 least = vec3(1.0e30); // (round LEANPICK: whether it glows evenly - light_point_own)
+                vec3 most = vec3(0.0);
                 for (uint k = 0u; k < PRESAMPLED; ++k) {
                     vec2 cell = vec2(float(k % PRESAMPLED_SIDE), float(k / PRESAMPLED_SIDE));
                     vec2 uv = round(clamp((cell + vec2(path_next(rng), path_next(rng))) / float(PRESAMPLED_SIDE), 0.0, 1.0) *
@@ -1952,7 +1996,10 @@ void main()
                         emitted = vec3(0.0);
                     }
                     bounds[record_at(e) + 3u + k] = vec4(uintBitsToFloat(packUnorm2x16(uv)), max(emitted, vec3(0.0)));
+                    least = min(least, max(emitted, vec3(0.0)));
+                    most = max(most, emitted);
                 }
+                record[1].w = path_luma(most) > 0.0 && all(lessThanEqual(most - least, most / 64.0)) ? 1.0 : 0.0;
             }
         }
     } else if (kind == LIGHT_LAMP) {
@@ -1991,11 +2038,27 @@ const uint FLAG_COUNT = 128u;
 shared float g_prefix[CELL_CACHE];
 shared float g_block[CELL_BLOCKS + 1u];
 shared uint g_wanted;
+shared uint g_names[CELL_GROUP * SLOTS_EACH]; // (round LEANPICK) the cell's slots' entries + 1, in the list's order
 shared uvec2 g_visible[VISIBLE_SLOTS + VISIBLE_INBOX]; // (round LD5) the table's and the inbox's lights: key + 1, what it brought
 shared uint g_masks[2u * VISIBLE_WORDS + 2u]; // (the seen and hidden masks over the ring, then its counts' sums)
 shared float g_weights[VISIBLE_SLOTS];         // (the table lights' cell weights)
 shared uint g_map[VISIBLE_MAP_SLOTS + 1u];       // (the table's map: light + 1 a slot - one longer: its own array type)
 shared uint g_map_place[VISIBLE_MAP_SLOTS + 1u]; // (... and its place in the table)
+// The cell's slots before the first of entry `name` - 1 or a later one (cell_slots_before, over this cell's own).
+uint names_before(uint name)
+{
+    uint low = 0u;
+    uint high = CELL_GROUP * SLOTS_EACH;
+    while (low < high) {
+        uint middle = (low + high) / 2u;
+        if (g_names[middle] < name) {
+            low = middle + 1u;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
 void main()
 {
     uint slots = pass.grid_cells.w;
@@ -2134,8 +2197,17 @@ void main()
         barrier();
     }
     for (uint s = 0u; s < SLOTS_EACH; ++s) {
+        g_names[t + s * CELL_GROUP] = found[s].x;
+    }
+    barrier();
+    for (uint s = 0u; s < SLOTS_EACH; ++s) {
         uint k = t + s * CELL_GROUP;
-        cells[cell * slots + k] = found[s];
+        uint held = 0u;
+        if (found[s].x != 0u) {
+            vec4 piece = pieces[found[s].x - 1u];
+            held = piece.w > 0.0 ? names_before(floatBitsToUint(piece.y) + 1u) - names_before(floatBitsToUint(piece.x) + 1u) : 0u;
+        }
+        cells[cell * slots + k] = uvec2(found[s].x | (held << SLOT_HELD_SHIFT), found[s].y);
         // (round DO) every stride-th slot with a point, for the list's readers at any surface (vulkan_light_list.h
         // light_grid_reader_glsl) - from first_pick on: a systematic draw of the same CDF; the pick's pdf the slot's - its
         // list pdf over (W x the entry's), so light / pdf is the slot's contribution weight's estimate (a triangle's per
