@@ -14,6 +14,7 @@
 #include "engine/net/session_query.h"
 #include "engine/gfx/model.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
@@ -40,6 +41,8 @@
 #include <bit>
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr float kNearLodDistance = 50.0F;
 constexpr uint32_t kObjResetNoSuspendCount = 0xA0B7E09B; // Obj_ResetNoSuspendCount
@@ -139,7 +142,7 @@ void DormancyModule::publish_method_table()
 DormancyModule::DormancyModule()
 {
     set_kind_tag(kType);
-    const double distance = static_cast<double>(script::fetch_float(kDefaultSuspendDistance)) * maths::kInchesPerFoot;
+    const X87 distance = X87(script::fetch_float(kDefaultSuspendDistance)) * maths::kInchesPerFoot;
     suspend_distance_ = static_cast<float>(distance);
     suspend_distance_squared_ = static_cast<float>(distance * distance);
 }
@@ -206,7 +209,7 @@ void DormancyModule::configure_from_data(script::Struct* params)
             suspend_distance_ = script::fetch_float(kDefaultSuspendDistance);
         }
         never_suspend_ = false;
-        const double distance = static_cast<double>(suspend_distance_) * maths::kInchesPerFoot;
+        const X87 distance = X87(suspend_distance_) * maths::kInchesPerFoot;
         suspend_distance_ = static_cast<float>(distance);
         suspend_distance_squared_ = static_cast<float>(distance * distance);
     }
@@ -226,8 +229,8 @@ void DormancyModule::configure_from_data(script::Struct* params)
     params->fetch_float(core::at(kLodDist, 1), &core::at(lod, 1), 0);
     params->fetch_float(core::at(kLodDist, 2), &core::at(lod, 2), 0);
     params->fetch_float(core::at(kLodDist, 3), &core::at(lod, 3), 0);
-    const double first = static_cast<double>(core::at(lod, 0)) * maths::kInchesPerFoot;
-    const double second = static_cast<double>(core::at(lod, 1)) * maths::kInchesPerFoot;
+    const X87 first = X87(core::at(lod, 0)) * maths::kInchesPerFoot;
+    const X87 second = X87(core::at(lod, 1)) * maths::kInchesPerFoot;
     core::at(lod, 0) = static_cast<float>(first);
     core::at(lod, 1) = static_cast<float>(second);
     core::at(lod, 2) = core::at(lod, 2) * maths::kInchesPerFoot;
@@ -272,13 +275,13 @@ bool DormancyModule::wants_animating(float* distance_squared)
         *distance_squared = distance;
     }
     bool animate = true;
-    const double lod = core::at(lod_distances_, 0);
+    const X87 lod = core::at(lod_distances_, 0);
     if (distance > lod * lod) { // (not a number: as within)
         animate = false;
     } else {
         const float skip_every2 = script::fetch_float(0xDB120FB5);  // AnimLODInterleave2
-        const double skip_every4 = script::fetch_float(0x3271AA80); // AnimLODInterleave4
-        auto within2 = static_cast<float>(static_cast<double>(skip_every2) * skip_every2);
+        const X87 skip_every4 = script::fetch_float(0x3271AA80); // AnimLODInterleave4
+        auto within2 = static_cast<float>(X87(skip_every2) * skip_every2);
         if (distance > skip_every4 * skip_every4) {
             animate = (++interleave4_count() & 3) == 0;
         } else if (distance > within2) {
@@ -305,7 +308,7 @@ void DormancyModule::refresh_shown_state()
             core::down_cast<MeshInstanceModule>(mesh_instance_)->level_object()) {
             visible = true;
         } else {
-            const double lod = core::at(lod_distances_, 1);
+            const X87 lod = core::at(lod_distances_, 1);
             if (distance_squared_ < lod * lod) {
                 // In view: its bounding sphere where the object is.
                 maths::Vec4 sphere{};
@@ -410,10 +413,10 @@ void suspend_task(tasks::Task<SuspendTaskHolder>* /*task*/)
                     const maths::X87 distance_squared = ((dx * dx) + (dz * dz)) + (dy * dy);
                     component->set_far(distance_squared > maths::X87(component->suspend_distance_squared()));
                 } else {
-                    const double dx = static_cast<double>(pos.x) - at.x;
-                    const double dy = static_cast<double>(pos.y) - at.y;
-                    const double dz = static_cast<double>(pos.z) - at.z;
-                    const double distance_squared = ((dz * dz) + (dy * dy)) + (dx * dx);
+                    const X87 dx = X87(pos.x) - at.x;
+                    const X87 dy = X87(pos.y) - at.y;
+                    const X87 dz = X87(pos.z) - at.z;
+                    const X87 distance_squared = ((dz * dz) + (dy * dy)) + (dx * dx);
                     component->set_distance_squared(static_cast<float>(distance_squared));
                     component->set_far(distance_squared > component->suspend_distance_squared());
                 }

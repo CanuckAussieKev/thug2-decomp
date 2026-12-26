@@ -55,6 +55,8 @@
 
 namespace modules {
 
+using maths::X87;
+
 using namespace score_internal;
 
 namespace score_internal {
@@ -235,8 +237,8 @@ void PointTally::bank_combo_score()
         debug::printf("   total %d\n", pot_); // "   total %d\n"
     }
     if (script::fetch_int_value(kNewSpecial) != 0) {
-        const double points = static_cast<double>(pot_) * multiplier_;
-        auto counted = static_cast<double>(pot_special_);
+        const X87 points = X87(pot_) * multiplier_;
+        auto counted = X87(pot_special_);
         if (points > counted) {
             special_ += ftol(points - counted);
             if (special_ < 0) {
@@ -249,7 +251,7 @@ void PointTally::bank_combo_score()
             }
         }
     }
-    pot_score_ = ftol(static_cast<double>(pot_) * multiplier_);
+    pot_score_ = ftol(X87(pot_) * multiplier_);
     pot_special_ = pot_score_;
 }
 
@@ -286,29 +288,29 @@ void PointTally::place_balance_gauge(bool on, float lean, bool manual)
     }
     meter->write_hash_tag(kTagMode, manual ? kManual : kBalance);
     // The arrow between the two arrow positions the lean falls between.
-    const double size = std::fabs(static_cast<double>(lean));
-    const double steps = 1.0 / arrow_step_;
+    const X87 size = maths::x87fn::fabs(X87(lean));
+    const X87 steps = 1.0 / arrow_step_;
     const int index = ftol(steps * size);
-    const double part = size - (index * static_cast<double>(arrow_step_));
+    const X87 part = size - (index * X87(arrow_step_));
     const script::Pair& from = core::at(arrows_, index);
     const script::Pair& to = core::at(arrows_, index + 1);
-    meter_offset_.x() = static_cast<float>(((static_cast<double>(to.x()) - from.x()) * steps * part) + from.x());
-    meter_offset_.y() = static_cast<float>(((static_cast<double>(to.y()) - from.y()) * steps * part) + from.y());
-    meter_rotation_ = static_cast<float>(static_cast<double>(lean) * -kMeterLeanDegrees);
+    meter_offset_.x() = static_cast<float>(((X87(to.x()) - from.x()) * steps * part) + from.x());
+    meter_offset_.y() = static_cast<float>(((X87(to.y()) - from.y()) * steps * part) + from.y());
+    meter_rotation_ = static_cast<float>(X87(lean) * -kMeterLeanDegrees);
     auto* arrow = core::down_cast<frontend::ImageWidget>(meter->eldest().get_pull());
     const bool left = !(lean >= 0.0F); // (as the FPU compares: a NaN counts as below)
-    double x = 0.0;
-    double y = 0.0;
+    X87 x = 0.0;
+    X87 y = 0.0;
     if (manual) {
         meter->change_location(core::at(bars_, 1).x(), core::at(bars_, 1).y(), true);
         meter->set_sprite_rotation(-kManualMeterDegrees, true);
-        y = (static_cast<double>(meter->level_y()) * kHalf) + meter_offset_.y() + kManualMeterRaise;
-        x = (static_cast<double>(meter->span()) * kHalf) - kManualMeterInset;
+        y = (X87(meter->level_y()) * kHalf) + meter_offset_.y() + kManualMeterRaise;
+        x = (X87(meter->span()) * kHalf) - kManualMeterInset;
     } else {
         meter->change_location(core::at(bars_, 0).x(), core::at(bars_, 0).y(), true);
         meter->set_sprite_rotation(0.0F, true);
-        y = (static_cast<double>(meter->level_y()) * kHalf) + meter_offset_.y();
-        x = static_cast<double>(meter->span()) * kHalf;
+        y = (X87(meter->level_y()) * kHalf) + meter_offset_.y();
+        x = X87(meter->span()) * kHalf;
     }
     x = left ? x - meter_offset_.x() : x + meter_offset_.x();
     arrow->change_location(static_cast<float>(x), static_cast<float>(y), true);
@@ -353,7 +355,7 @@ void PointTally::tick_frame()
 {
     if (special_ != 0) {
         auto special = static_cast<float>(special_);
-        const double rate = special_active_ ? static_cast<double>(0.2F) : static_cast<double>(0.05F);
+        const X87 rate = special_active_ ? X87(0.2F) : X87(0.05F);
         special_ = ftol(special - (frame_clock::get_slomo_frame_seconds() * rate));
         if (special_ <= 0) {
             set_special_active(false);
@@ -382,7 +384,7 @@ void PointTally::tick_frame()
             skater ? kTheSpecialBarSprite + static_cast<uint32_t>(skater->get_skater_number()) : kTheSpecialBarSprite;
         bar = *frontend::UiTree::fetch_part(&found, id, 0);
     }
-    const double full = static_cast<double>(special_) * static_cast<double>(1.0F / 3000.0F); // (0x0064E334)
+    const X87 full = X87(special_) * X87(1.0F / 3000.0F); // (0x0064E334)
     auto size = static_cast<float>(full);
     if (full > 1.0) {
         size = 1.0F;
@@ -399,8 +401,8 @@ void PointTally::tick_frame()
     std::array<uint8_t, 4> rgba{};
     std::memcpy(rgba.data(), core::at(bar_colors_, 0).data(), 4);
     if (special_active_) {
-        const double flash = (std::cos(static_cast<double>(special_phase_)) + 1.0) * 0.5;
-        special_phase_ = static_cast<float>(static_cast<double>(special_rate_) + special_phase_);
+        const X87 flash = (maths::x87fn::cos(X87(special_phase_)) + 1.0) * 0.5;
+        special_phase_ = static_cast<float>(X87(special_rate_) + special_phase_);
         for (int channel = 0; channel < 4; ++channel) {
             const int from = core::at(core::at(bar_colors_, 1), channel);
             core::at(rgba, channel) =
@@ -447,17 +449,17 @@ void PointTally::raise_multiplier(const TrickSeen* seen, int kind, bool not_coun
         const int times = core::at(seen->ongoing_, kind);
         if (times >= degrade_start) {
             add_one = false;
-            const double added = 1.0 - ((times - degrade_start + 1) * 0.5);
+            const X87 added = 1.0 - ((times - degrade_start + 1) * 0.5);
             auto added_f = static_cast<float>(added);
             if (added > 0.0 && ((flags & kTrickNoMultiplier) == 0U)) {
-                multiplier_ = static_cast<float>(static_cast<double>(added_f) + multiplier_);
+                multiplier_ = static_cast<float>(X87(added_f) + multiplier_);
             }
         } else if ((flags & kTrickNoMultiplier) != 0U) {
             add_one = false;
         }
     }
     if (add_one) {
-        multiplier_ = static_cast<float>(static_cast<double>(multiplier_) + 1.0);
+        multiplier_ = static_cast<float>(X87(multiplier_) + 1.0);
     }
 }
 
@@ -490,7 +492,7 @@ void PointTally::fire_off(const char* text, ScoreFlash score_flash)
             debug::printf("Trick Limit (%d) Reached\n", kTrickLimit); // "Trick Limit (%d) Reached\n"
             newest_logged_trick()->points_held_ += score;
             if ((flags & kTrickNoMultiplier) == 0U) {
-                multiplier_ = static_cast<float>(static_cast<double>(multiplier_) + 1.0);
+                multiplier_ = static_cast<float>(X87(multiplier_) + 1.0);
             }
             bank_combo_score();
             return;
@@ -555,7 +557,7 @@ void PointTally::fire_off(const char* text, ScoreFlash score_flash)
         if (tricks_since_no_spin() > kMaxTricksSinceNoSpin) {
             newest_logged_trick()->points_held_ = 0;
             if (multiplier_ > 1.0F) {
-                multiplier_ = static_cast<float>(static_cast<double>(multiplier_) - 1.0);
+                multiplier_ = static_cast<float>(X87(multiplier_) - 1.0);
             }
         }
         if (points_held(skater)) {
@@ -685,7 +687,7 @@ void PointTally::land()
     online::Hub* net = online::online_hub();
     goals::MatchRules* mode = get_game_mode();
     bank_combo_score();
-    const int points = ftol(static_cast<double>(pot_) * multiplier_);
+    const int points = ftol(X87(pot_) * multiplier_);
     objects::Rider* skater = rider_for_slot(rider_no_);
     const bool by_clusters = script::fetch_int_value(kScoreByClusters) != 0;
     goals::get_objective_board()->land();
@@ -694,7 +696,7 @@ void PointTally::land()
     }
     core::down_cast<objects::MoveExecutor>(skater->fetch_module(kTrick))->set_trick_objects(false);
     if (script::fetch_int_value(kNewSpecial) == 0) {
-        special_ += ftol(static_cast<double>(pot_) * multiplier_);
+        special_ += ftol(X87(pot_) * multiplier_);
         if (special_ >= kSpecialMeterMax) {
             set_special_active(true);
             special_ = kSpecialMeterMax;
@@ -742,7 +744,7 @@ void PointTally::land()
     }
     if (tricks_ != 0) {
         pot_state_ = 1;
-        pot_shown_ = ftol(static_cast<double>(pot_) * multiplier_);
+        pot_shown_ = ftol(X87(pot_) * multiplier_);
         // (round CAREERHUD2) a ported career's own countdown (career_hud.h pot_countdown_frames - THPS3's
         // text_duration), else THUG2's
         pot_countdown_ = career_hud::pot_countdown_frames(kPotCountdownTicks);
@@ -783,7 +785,7 @@ void PointTally::get_bail(bool clear)
         pot_state_ = 0;
         if (!clear) {
             const objects::Rider* skater = rider_for_slot(rider_no_);
-            dispatch_score_pot(ftol(static_cast<double>(pot_) * multiplier_), 0.0F);
+            dispatch_score_pot(ftol(X87(pot_) * multiplier_), 0.0F);
             move_caption_wipeout(skater->get_skater_number());
         } else {
             dispatch_trick_sequence(true);

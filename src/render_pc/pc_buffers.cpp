@@ -14,10 +14,13 @@
 #include "render_pc/shader_slots.h"
 #include "render_pc/vertex_buffers.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/renderer.h"
 #include "render_pc/mesh_pass.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kPixelShaderConstantFloats = 16;
 constexpr int kBufferAlignSlack = 0x1F; // vertex buffers are laid out on 32 bytes
@@ -64,17 +67,17 @@ void MeshRef::set_pixel_shader_colored()
     const uint32_t bytes = material_->pass_count() << 4; // 16 a pass
     auto& saved = saved_pixel_shader_constants();
     std::memcpy(saved.data(), renderer().ps_constants().data(), bytes);
-    double red = 0.0;
-    double green = 0.0;
-    double blue = 0.0;
+    X87 red = 0.0;
+    X87 green = 0.0;
+    X87 blue = 0.0;
     if (renderer().instance_colour_on() != 0U) {
-        red = core::at(renderer().instance_colour(), 0) * static_cast<double>(1.0F / kColourScale);
-        green = core::at(renderer().instance_colour(), 1) * static_cast<double>(1.0F / kColourScale);
-        blue = core::at(renderer().instance_colour(), 2) * static_cast<double>(1.0F / kColourScale);
+        red = core::at(renderer().instance_colour(), 0) * X87(1.0F / kColourScale);
+        green = core::at(renderer().instance_colour(), 1) * X87(1.0F / kColourScale);
+        blue = core::at(renderer().instance_colour(), 2) * X87(1.0F / kColourScale);
     } else {
-        red = static_cast<double>(core::at(color_, 0)) + core::at(color_, 0);
-        green = static_cast<double>(core::at(color_, 1)) + core::at(color_, 1);
-        blue = static_cast<double>(core::at(color_, 2)) + core::at(color_, 2);
+        red = X87(core::at(color_, 0)) + core::at(color_, 0);
+        green = X87(core::at(color_, 1)) + core::at(color_, 1);
+        blue = X87(core::at(color_, 2)) + core::at(color_, 2);
     }
     // NOT ORIGINAL - (round ALBEDO) a device that takes the tint apart (Gpu::takes_pass_tint) gets the material's own
     // colours and the tint beside them - the passes it is on; Direct3D 9 the scaled colours, as the original
@@ -88,7 +91,7 @@ void MeshRef::set_pixel_shader_colored()
             tinted |= 1U << pass;
             continue;
         }
-        renderer().scale_pass_colour(pass, {.r = red, .g = green, .b = blue});
+        renderer().scale_pass_colour(pass, {.r = red.value(), .g = green.value(), .b = blue.value()});
     }
     renderer().set_pixel_shader_changed(1); // (the constants changed)
     set_pixel_shader_with_constants(pixel_shader_, material_->pass_count());

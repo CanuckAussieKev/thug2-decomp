@@ -10,6 +10,7 @@
 
 #include "wire/message_ids.h"
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "engine/memory/mem.h"
 #include "engine/lists/key_map.h"
 #include "base/maths/random.h"
@@ -31,6 +32,8 @@
 #include <gsl/assert>
 
 namespace surface_kind {
+
+using maths::X87;
 
 using script::Array;
 using script::Struct;
@@ -96,7 +99,7 @@ lists::KeyMap& get_terrain_actions() { return terrain_tables().terrain_actions_;
 sound::AudioMixer* sound_manager() { return sound::get_audio_mixer(); }
 
 // The original's _ftol (0x006236FC): truncated towards zero, the low 32 bits.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // `percent` of the range min..max (a range of 0 to 100 is the percentage itself).
 float scaled_percent(float percent, float max, float min)
@@ -104,7 +107,7 @@ float scaled_percent(float percent, float max, float min)
     if (min == 0.0F && max == kHundred) {
         return percent;
     }
-    return static_cast<float>(((static_cast<double>(max) - min) * percent * kPercent) + min);
+    return static_cast<float>(((X87(max) - min) * percent * kPercent) + min);
 }
 
 // The soundAction's sound loaded: permanent (load type 1), its load pitch and volume.
@@ -260,15 +263,15 @@ bool get_sound_info(Struct* sound_action, SoundInfo* info)
 }
 
 // 0x00444710 (maxVol is compared with 100 by its bits)
-double get_scaled_volume(const SoundInfo* info, float percent, bool clamp)
+X87 get_scaled_volume(const SoundInfo* info, float percent, bool clamp)
 {
-    double volume = 0.0;
+    X87 volume = 0.0;
     uint32_t max_bits = 0;
     std::memcpy(&max_bits, &info->max_vol_, 4);
     if (info->floor_loudness_ == 0.0F && max_bits == kHundredBits) {
         volume = percent;
     } else {
-        volume = ((static_cast<double>(info->max_vol_) - info->floor_loudness_) * percent * kPercent) +
+        volume = ((X87(info->max_vol_) - info->floor_loudness_) * percent * kPercent) +
                  info->floor_loudness_;
     }
     if (clamp && volume > info->max_vol_) {

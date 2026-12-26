@@ -14,6 +14,7 @@
 
 #include "engine/gfx/mesh_formats.h"
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/gfx/engine_scene_list.h"
@@ -41,6 +42,8 @@
 #include "engine/gfx/gpu.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kTextureCycleCount = 17; // the grass' animation textures
 constexpr int kTextureCycleModulus = 17;
@@ -163,10 +166,10 @@ bool make_animated_grass(PcGeom* /*geom*/, MeshRef* mesh)
         const float x = v.x;
         const float z = v.z;
         grass.set_floats<4>(i, mesh->uv_offset(),
-                            {static_cast<float>(static_cast<double>(x) * kGrassUvScale),
-                             static_cast<float>(static_cast<double>(z) * kGrassUvScale),
-                             static_cast<float>(static_cast<double>(x) * kGrassDetailUvScale),
-                             static_cast<float>(static_cast<double>(z) * kGrassDetailUvScale)});
+                            {static_cast<float>(X87(x) * kGrassUvScale),
+                             static_cast<float>(X87(z) * kGrassUvScale),
+                             static_cast<float>(X87(x) * kGrassDetailUvScale),
+                             static_cast<float>(X87(z) * kGrassDetailUvScale)});
     }
     return true;
 }
@@ -186,7 +189,7 @@ bool make_grass(PcGeom* geom, MeshRef* mesh)
         return false;
     }
     layers = std::min(layers, kMaxLayers);
-    auto step = static_cast<float>(std::bit_cast<float>(mesh_material->unknown14()) / static_cast<double>(layers));
+    auto step = static_cast<float>(std::bit_cast<float>(mesh_material->unknown14()) / X87(layers));
     for (int layer = 0; layer < layers; ++layer) {
         memory::Hub::get_pull()->enter_heap_scope(memory::bottom_up_heap());
         MeshRef* copy = mesh->replicate(false);
@@ -208,7 +211,7 @@ bool make_grass(PcGeom* geom, MeshRef* mesh)
         uint8_t* vertices = nullptr;
         copy->fetch_vertex_store(0)->get_lock(0, 0, &vertices, 0); // (not unlocked)
         const gpu::VertexWriter layer_vertices(vertices, copy->stride(), copy->vertex_count());
-        const double lift = static_cast<double>(layer + 1) * step;
+        const X87 lift = X87(layer + 1) * step;
         for (uint32_t i = 0; i < copy->vertex_count(); ++i) {
             auto v = layer_vertices.view().point<maths::Vec4>(i);
             v.y = static_cast<float>(lift + v.y);
@@ -216,8 +219,8 @@ bool make_grass(PcGeom* geom, MeshRef* mesh)
             const float x = v.x;
             const float z = v.z;
             layer_vertices.set_floats<2>(i, copy->uv_offset(),
-                                         {static_cast<float>(static_cast<double>(x) * kGrassCopyUvScale),
-                                          static_cast<float>(static_cast<double>(z) * kGrassCopyUvScale)});
+                                         {static_cast<float>(X87(x) * kGrassCopyUvScale),
+                                          static_cast<float>(X87(z) * kGrassCopyUvScale)});
         }
         geom->append_mesh(copy);
     }

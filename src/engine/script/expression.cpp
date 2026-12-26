@@ -15,8 +15,11 @@
 #include <gsl/pointers>
 #include <span>
 #include "base/core/span_copy.h"
+#include "base/maths/x87.h"
 
 namespace script {
+
+using maths::X87;
 
 
 namespace {
@@ -45,12 +48,12 @@ void set_result_type(QbValueKind type)
     set_value_kind(get_result(), type);
 }
 
-// Mixed integer / float arithmetic is done as the x87 does it: exactly, rounded to a float at the end.
-double as_double(int32_t value) { return static_cast<double>(value); }
-double as_double(float value) { return static_cast<double>(value); }
-float get_rounded(double value) { return static_cast<float>(value); }
+// Mixed integer / float arithmetic is done as the x87 does it: each operation rounded by the precision in force.
+X87 as_double(int32_t value) { return X87(value); }
+X87 as_double(float value) { return X87(value); }
+float get_rounded(X87 value) { return static_cast<float>(value); }
 
-void set_result_float(double value)
+void set_result_float(X87 value)
 {
     set_result_type(QbValueKind::kFloat);
     get_result().value.set_real(get_rounded(value));
@@ -185,8 +188,8 @@ void resolved_value(const Component* component, QbValueKind* type, Cell* value)
     }
 }
 
-double get_as_float(Cell value) { return value.real(); }
-double get_as_integer(Cell value) { return value.integer(); }
+X87 get_as_float(Cell value) { return value.real(); }
+X87 get_as_integer(Cell value) { return value.integer(); }
 
 // a < b: numbers by value; strings by length (!); structures: a is a subset of b.
 bool get_less(QbValueKind type_a, Cell a, QbValueKind type_b, Cell b)
@@ -801,7 +804,7 @@ void divide_values(ValueResolver& resolver, const Operands& operands)
             return;
         }
     } else if (type_b == QbValueKind::kFloat) {
-        if (std::fabs(operand_b->value.real()) < kEvalDivisorMinimum) {
+        if (maths::x87fn::fabs(operand_b->value.real()) < kEvalDivisorMinimum) {
             error("Float division by zero"); // "Float division by zero"
             return;
         }

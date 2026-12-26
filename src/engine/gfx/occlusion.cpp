@@ -1,7 +1,8 @@
 // Occlusion polygons and view culling: see occlusion.h. The plane maths follows the original's x87 code: some
-// intermediate values stay in double precision (in registers), the rest are rounded to floats where it stored them.
+// intermediate values stay in registers (maths::X87), the rest are rounded to floats where it stored them.
 
 #include "base/maths/view_transforms.h"
+#include "base/maths/x87.h"
 #include "base/core/within.h"
 #include "engine/gfx/occlusion.h"
 
@@ -21,6 +22,8 @@
 #include "base/maths/mat4.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kOccluderPolyCount = 512;
 constexpr std::size_t kOccluderCount = 8;
@@ -84,41 +87,41 @@ void get_qsort(void* base, uint32_t count, uint32_t size, int (*compare)(const v
 enum class LengthOrder : uint8_t { kXzy, kZyx }; // the order the squares are added in
 enum class DotOrder : uint8_t { kZyx, kXyz };    // ... and the products of the plane's distance
 
-// A plane through `point` with the normal (v x u) normalised, where u = u_end - origin (kept in double precision)
+// A plane through `point` with the normal (v x u) normalised, where u = u_end - origin (kept in registers)
 // and v = vEnd - origin (x and y rounded to floats, z kept).
 void set_plane(std::array<float, 4>& plane, std::span<const float> origin, std::span<const float> u_end,
                std::span<const float> v_end, LengthOrder length_order, bool exact_inverse_for_x,
                std::span<const float> point, DotOrder dot_order)
 {
-    const double u0 = static_cast<double>(core::at(u_end, 0)) - core::at(origin, 0);
-    const double u1 = static_cast<double>(core::at(u_end, 1)) - core::at(origin, 1);
-    const double u2 = static_cast<double>(core::at(u_end, 2)) - core::at(origin, 2);
-    auto v0 = static_cast<float>(static_cast<double>(core::at(v_end, 0)) - core::at(origin, 0));
-    auto v1 = static_cast<float>(static_cast<double>(core::at(v_end, 1)) - core::at(origin, 1));
-    const double v2 = static_cast<double>(core::at(v_end, 2)) - core::at(origin, 2);
+    const X87 u0 = X87(core::at(u_end, 0)) - core::at(origin, 0);
+    const X87 u1 = X87(core::at(u_end, 1)) - core::at(origin, 1);
+    const X87 u2 = X87(core::at(u_end, 2)) - core::at(origin, 2);
+    auto v0 = static_cast<float>(X87(core::at(v_end, 0)) - core::at(origin, 0));
+    auto v1 = static_cast<float>(X87(core::at(v_end, 1)) - core::at(origin, 1));
+    const X87 v2 = X87(core::at(v_end, 2)) - core::at(origin, 2);
     auto nx = static_cast<float>((v2 * u1) - (v1 * u2));
     auto ny = static_cast<float>((u2 * v0) - (v2 * u0));
     auto nz = static_cast<float>((v1 * u0) - (u1 * v0));
-    const double xx = static_cast<double>(nx) * nx;
-    const double yy = static_cast<double>(ny) * ny;
-    const double zz = static_cast<double>(nz) * nz;
-    const double length = std::sqrt(length_order == LengthOrder::kXzy ? (xx + zz) + yy : (zz + yy) + xx);
-    double x = nx;
+    const X87 xx = X87(nx) * nx;
+    const X87 yy = X87(ny) * ny;
+    const X87 zz = X87(nz) * nz;
+    const X87 length = maths::x87fn::sqrt(length_order == LengthOrder::kXzy ? (xx + zz) + yy : (zz + yy) + xx);
+    X87 x = nx;
     float y = ny;
     float z = nz;
     if (length > 0.0) {
-        const double inverse = 1.0 / static_cast<float>(length);
+        const X87 inverse = 1.0 / static_cast<float>(length);
         auto inverse_float = static_cast<float>(inverse);
-        x = (exact_inverse_for_x ? inverse : inverse_float) * static_cast<double>(nx);
-        y = static_cast<float>(static_cast<double>(inverse_float) * ny);
-        z = static_cast<float>(static_cast<double>(inverse_float) * nz);
+        x = (exact_inverse_for_x ? inverse : inverse_float) * X87(nx);
+        y = static_cast<float>(X87(inverse_float) * ny);
+        z = static_cast<float>(X87(inverse_float) * nz);
     }
-    const double distance =
+    const X87 distance =
         dot_order == DotOrder::kZyx
-            ? ((static_cast<double>(z) * core::at(point, 2)) + (static_cast<double>(y) * core::at(point, 1))) +
+            ? ((X87(z) * core::at(point, 2)) + (X87(y) * core::at(point, 1))) +
                   (x * core::at(point, 0))
-            : ((x * core::at(point, 0)) + (static_cast<double>(y) * core::at(point, 1))) +
-                  (static_cast<double>(z) * core::at(point, 2));
+            : ((x * core::at(point, 0)) + (X87(y) * core::at(point, 1))) +
+                  (X87(z) * core::at(point, 2));
     core::at(plane, 0) = static_cast<float>(x);
     core::at(plane, 1) = y;
     core::at(plane, 2) = z;
@@ -130,16 +133,16 @@ void set_plane(std::array<float, 4>& plane, std::span<const float> origin, std::
 // simulation's (SimulationView).
 bool inside_frustum(const std::array<float, 4>& view, float radius, float near_z, const ViewShape& shape)
 {
-    if (static_cast<double>(radius) - core::at(view, 2) < near_z) {
+    if (X87(radius) - core::at(view, 2) < near_z) {
         return false;
     }
-    const double side_z = static_cast<double>(shape.sin_x_) * core::at(view, 2);
-    const double side_x = static_cast<double>(shape.cos_x_) * core::at(view, 0);
+    const X87 side_z = X87(shape.sin_x_) * core::at(view, 2);
+    const X87 side_x = X87(shape.cos_x_) * core::at(view, 0);
     if (side_z - side_x > radius || radius < side_z + side_x) {
         return false;
     }
-    const double vertical_z = static_cast<double>(shape.sin_y_) * core::at(view, 2);
-    const double vertical_y = static_cast<double>(shape.cos_y_) * core::at(view, 1);
+    const X87 vertical_z = X87(shape.sin_y_) * core::at(view, 2);
+    const X87 vertical_y = X87(shape.cos_y_) * core::at(view, 1);
     return !(vertical_y + vertical_z > radius || radius < vertical_z - vertical_y);
 }
 
@@ -277,16 +280,16 @@ void insert_occluder_poly(const maths::Vec4* p0, const maths::Vec4* p1, const ma
         core::at(core::at(poly.corners, i), 2) = core::at(corners, i)->z;
         core::at(core::at(poly.corners, i), 3) = core::at(corners, i)->w;
     }
-    // The normal: (p1 - p0) x (p3 - p0), the first component of p3 - p0 kept in double precision.
-    const double a0 = static_cast<double>(p3->x) - p0->x;
-    auto a1 = static_cast<float>(static_cast<double>(p3->y) - p0->y);
-    auto a2 = static_cast<float>(static_cast<double>(p3->z) - p0->z);
-    auto b0 = static_cast<float>(static_cast<double>(p1->x) - p0->x);
-    auto b1 = static_cast<float>(static_cast<double>(p1->y) - p0->y);
-    auto b2 = static_cast<float>(static_cast<double>(p1->z) - p0->z);
-    core::at(poly.normal, 0) = static_cast<float>((static_cast<double>(b1) * a2) - (static_cast<double>(b2) * a1));
-    core::at(poly.normal, 1) = static_cast<float>((b2 * a0) - (static_cast<double>(a2) * b0));
-    core::at(poly.normal, 2) = static_cast<float>((static_cast<double>(b0) * a1) - (b1 * a0));
+    // The normal: (p1 - p0) x (p3 - p0), the first component of p3 - p0 kept in registers.
+    const X87 a0 = X87(p3->x) - p0->x;
+    auto a1 = static_cast<float>(X87(p3->y) - p0->y);
+    auto a2 = static_cast<float>(X87(p3->z) - p0->z);
+    auto b0 = static_cast<float>(X87(p1->x) - p0->x);
+    auto b1 = static_cast<float>(X87(p1->y) - p0->y);
+    auto b2 = static_cast<float>(X87(p1->z) - p0->z);
+    core::at(poly.normal, 0) = static_cast<float>((X87(b1) * a2) - (X87(b2) * a1));
+    core::at(poly.normal, 1) = static_cast<float>((b2 * a0) - (X87(a2) * b0));
+    core::at(poly.normal, 2) = static_cast<float>((X87(b0) * a1) - (b1 * a0));
     core::at(poly.normal, 3) = 0.0F;
     maths::Vec4 normal = {
         .x = core::at(poly.normal, 0), .y = core::at(poly.normal, 1), .z = core::at(poly.normal, 2), .w = 0.0F};
@@ -312,10 +315,10 @@ void collect_occluders(const maths::Vec4* eye, int frame)
         const std::span<const float> p2 = core::at(poly.corners, 2);
         const std::span<const float> p3 = core::at(poly.corners, 3);
         // Which side of the polygon the eye is on decides the corners' order.
-        const double facing =
-            (((static_cast<double>(core::at(eye_position, 2)) - core::at(p0, 2)) * core::at(poly.normal, 2)) +
-             ((static_cast<double>(core::at(eye_position, 1)) - core::at(p0, 1)) * core::at(poly.normal, 1))) +
-            ((static_cast<double>(core::at(eye_position, 0)) - core::at(p0, 0)) * core::at(poly.normal, 0));
+        const X87 facing =
+            (((X87(core::at(eye_position, 2)) - core::at(p0, 2)) * core::at(poly.normal, 2)) +
+             ((X87(core::at(eye_position, 1)) - core::at(p0, 1)) * core::at(poly.normal, 1))) +
+            ((X87(core::at(eye_position, 0)) - core::at(p0, 0)) * core::at(poly.normal, 0));
         if (facing >= 0.0) {
             set_plane(core::at(occluder.planes, 0), p0, p2, p3, L::kXzy, false, p0, D::kZyx);
             set_plane(core::at(occluder.planes, 1), eye_position, p0, p1, L::kXzy, false, eye_position, D::kXyz);
@@ -346,13 +349,13 @@ bool sphere_occluded(const maths::Vec4* centre, SphereTest sphere_test)
     if (occlusion_off()) { // (NOT ORIGINAL: the level editor's switch)
         return false;
     }
-    double x = centre->x;
-    double y = centre->y;
-    double z = centre->z;
+    X87 x = centre->x;
+    X87 y = centre->y;
+    X87 z = centre->z;
     if (const auto world = world_transform(); !world.empty()) {
-        x = static_cast<double>(core::at(world, maths::kMatTx)) + centre->x;
-        y = static_cast<double>(core::at(world, maths::kMatTy)) + centre->y;
-        z = static_cast<double>(core::at(world, maths::kMatTz)) + centre->z;
+        x = X87(core::at(world, maths::kMatTx)) + centre->x;
+        y = X87(core::at(world, maths::kMatTy)) + centre->y;
+        z = X87(core::at(world, maths::kMatTz)) + centre->z;
     }
     const float limit = -radius;
     for (uint32_t i = 0; i < occluder_count(); ++i) {
@@ -360,7 +363,7 @@ bool sphere_occluded(const maths::Vec4* centre, SphereTest sphere_test)
         int plane = 0;
         for (; plane < kFrustumPlanes; ++plane) {
             const std::array<float, 4>& plane_coefficients = core::at(occluder.planes, plane);
-            const double distance = (((z * core::at(plane_coefficients, 2)) + (x * core::at(plane_coefficients, 0))) +
+            const X87 distance = (((z * core::at(plane_coefficients, 2)) + (x * core::at(plane_coefficients, 0))) +
                                      (y * core::at(plane_coefficients, 1))) -
                                     core::at(plane_coefficients, 3);
             if (distance >= limit) { // (not a number counts as behind)
@@ -413,7 +416,7 @@ bool sphere_in_view(const maths::Vec4* centre, float radius)
     }
     std::array<float, 4> view{};
     xform(view.data(), point, view_matrix_data());
-    view_setup().set_last_sphere_distance(static_cast<float>(-static_cast<double>(core::at(view, 2)) - radius));
+    view_setup().set_last_sphere_distance(static_cast<float>(-X87(core::at(view, 2)) - radius));
     return inside_frustum(view, radius);
 }
 
@@ -436,9 +439,9 @@ bool beyond_clip_distance(const void* bounds)
     }
     std::array<float, 4> view{};
     xform(view.data(), point, view_matrix_data());
-    const double distance = std::sqrt(((static_cast<double>(core::at(view, 2)) * core::at(view, 2)) +
-                                       (static_cast<double>(core::at(view, 1)) * core::at(view, 1))) +
-                                      (static_cast<double>(core::at(view, 0)) * core::at(view, 0)));
+    const X87 distance = maths::x87fn::sqrt(((X87(core::at(view, 2)) * core::at(view, 2)) +
+                                       (X87(core::at(view, 1)) * core::at(view, 1))) +
+                                      (X87(core::at(view, 0)) * core::at(view, 0)));
     return distance - radius > far_clip();
 }
 

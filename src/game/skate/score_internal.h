@@ -19,6 +19,7 @@
 #include "game/rider/rider.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "game/online/net_game_state.h"
 
 namespace modules::score_internal {
@@ -52,7 +53,7 @@ inline int get_reduction(int repeats) { return repeats < kRepeatsReduced ? core:
 inline int spin_multiplier(int spin) { return spin < kSpinMultiplierCount ? core::at(kSpinMultiplier, spin) : kMaxSpinMultiplier; }
 
 // The C runtime's _ftol (0x006236FC): truncated toward zero, the low 32 bits of the 64-bit result.
-inline int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+inline int ftol(maths::X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 inline goals::MatchRules* get_game_mode() { return goals::game_mode(); }
 inline objects::TrickSpotHub* get_trick_objects() { return objects::trick_spot_hub(); }

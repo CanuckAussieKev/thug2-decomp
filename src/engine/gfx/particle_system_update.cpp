@@ -1,7 +1,7 @@
 // The engine's flexible particle systems: emission, the member functions scripts reach through the flexible particle
 // component, and the update (see particle_system.h). From the disassembly of 0x00496FE0-0x0049778E,
-// 0x00497B00-0x0049868F, 0x004987F0-0x00498F7D and 0x00499EE0-0x0049A080. The x87 code is followed at 53 bits: what
-// it keeps on its stack is a double here, what it stores to memory a float.
+// 0x00497B00-0x0049868F, 0x004987F0-0x00498F7D and 0x00499EE0-0x0049A080. The x87 code is followed as it rounds: what
+// it keeps on its stack is a maths::X87 here (rounded by the precision in force), what it stores to memory a float.
 
 #include "engine/gfx/particle_system.h"
 
@@ -17,6 +17,7 @@
 #include "engine/gfx/engine.h"
 #include "engine/gfx/viewport.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "engine/render/probe_ray.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cscript.h"
@@ -31,6 +32,8 @@
 
 namespace render {
 
+using maths::X87;
+
 constexpr uint32_t kFloatOneBits = 0x3F800000; // 1.0f
 constexpr int kSystemFlagCircular = 8;         // the emitter emits round a circle
 constexpr double kGroundProbeDepth = 4800.0;   // how far below a particle the ground is looked for
@@ -44,18 +47,18 @@ constexpr float kFarAway = 1024.0F;                              // where a remo
 
 int get_rand() { return crt::get_rand(); } // (the game's C runtime's)
 // _ftol: truncated to a 64-bit integer, its low half.
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 // A random number in [-1, 1].
 float random_signed()
 {
-    const double v = static_cast<double>(get_rand()) * kRandomUnit;
+    const X87 v = X87(get_rand()) * kRandomUnit;
     return static_cast<float>(v + v - 1.0);
 }
 // min + (max - min) times a random fraction.
-double random_between(float min, float max)
+X87 random_between(float min, float max)
 {
-    const double unit = static_cast<double>(get_rand()) * kRandomUnit;
-    return (unit * (static_cast<double>(max) - min)) + min;
+    const X87 unit = X87(get_rand()) * kRandomUnit;
+    return (unit * (X87(max) - min)) + min;
 }
 
 void* viewport_camera(int viewport) { return fetch_live_camera(viewport); }
@@ -185,10 +188,10 @@ void EmitterInstance::get_emit(int count)
         float offset_a = random_signed();
         float offset_b = random_signed();
         float offset_c = random_signed();
-        const double spread = static_cast<double>(angle_spread_) * 0.25F * maths::kPi;
-        const double x = offset_a * spread;
-        const double y = spread * offset_b;
-        const double z = 1.0 - ((x * x) + (y * y));
+        const X87 spread = X87(angle_spread_) * 0.25F * maths::kPi;
+        const X87 x = offset_a * spread;
+        const X87 y = spread * offset_b;
+        const X87 z = 1.0 - ((x * x) + (y * y));
         auto zx = static_cast<float>(core::at(matrix.row, 2).x * z);
         auto zy = static_cast<float>(core::at(matrix.row, 2).y * z);
         auto zz = static_cast<float>(core::at(matrix.row, 2).z * z);
@@ -197,13 +200,13 @@ void EmitterInstance::get_emit(int count)
         auto yz = static_cast<float>(core::at(matrix.row, 1).z * y);
         auto xx = static_cast<float>(core::at(matrix.row, 0).x * x);
         auto xy = static_cast<float>(core::at(matrix.row, 0).y * x);
-        const double xz = x * core::at(matrix.row, 0).z;
-        auto sum_y = static_cast<float>(static_cast<double>(xy) + yy);
+        const X87 xz = x * core::at(matrix.row, 0).z;
+        auto sum_y = static_cast<float>(X87(xy) + yy);
         auto sum_z = static_cast<float>(xz + yz);
-        auto dir_x = static_cast<float>((static_cast<double>(xx) + yx) + zx);
-        auto dir_y = static_cast<float>(static_cast<double>(sum_y) + zy);
-        auto dir_z = static_cast<float>(static_cast<double>(sum_z) + zz);
-        const double speed = random_between(core::at(speed_, 0), core::at(speed_, 1));
+        auto dir_x = static_cast<float>((X87(xx) + yx) + zx);
+        auto dir_y = static_cast<float>(X87(sum_y) + zy);
+        auto dir_z = static_cast<float>(X87(sum_z) + zz);
+        const X87 speed = random_between(core::at(speed_, 0), core::at(speed_, 1));
         const std::array<float, 3> velocity = {{static_cast<float>(dir_x * speed), static_cast<float>(dir_y * speed),
                                    static_cast<float>(dir_z * speed)}};
         // the position in the emit box (a new random point with the random spread; on its circle when circular)
@@ -213,42 +216,42 @@ void EmitterInstance::get_emit(int count)
             offset_c = random_signed();
         }
         if (circular_emit_) {
-            const double normaliser = 1.0 / std::sqrt((static_cast<double>(offset_b) * offset_b) +
-                                                      (static_cast<double>(offset_a) * offset_a));
-            offset_a = static_cast<float>(std::fabs(offset_a) * normaliser * offset_a);
-            offset_b = static_cast<float>(std::fabs(offset_b) * normaliser * offset_b);
+            const X87 normaliser = 1.0 / maths::x87fn::sqrt((X87(offset_b) * offset_b) +
+                                                      (X87(offset_a) * offset_a));
+            offset_a = static_cast<float>(maths::x87fn::fabs(offset_a) * normaliser * offset_a);
+            offset_b = static_cast<float>(maths::x87fn::fabs(offset_b) * normaliser * offset_b);
         }
-        const double ax = static_cast<double>(offset_a) * core::at(emit_range_, 0);
-        const double by = static_cast<double>(offset_b) * core::at(emit_range_, 1);
-        const double cz = static_cast<double>(offset_c) * core::at(emit_range_, 2);
+        const X87 ax = X87(offset_a) * core::at(emit_range_, 0);
+        const X87 by = X87(offset_b) * core::at(emit_range_, 1);
+        const X87 cz = X87(offset_c) * core::at(emit_range_, 2);
         auto czx = static_cast<float>(core::at(matrix.row, 2).x * cz);
         auto czy = static_cast<float>(core::at(matrix.row, 2).y * cz);
         auto czz = static_cast<float>(core::at(matrix.row, 2).z * cz);
         auto byx = static_cast<float>(core::at(matrix.row, 1).x * by);
         auto byy = static_cast<float>(core::at(matrix.row, 1).y * by);
-        const double byz = by * core::at(matrix.row, 1).z;
+        const X87 byz = by * core::at(matrix.row, 1).z;
         auto axz = static_cast<float>(core::at(matrix.row, 0).z * ax);
         auto px = static_cast<float>((core::at(matrix.row, 0).x * ax) + byx);
         auto py = static_cast<float>((core::at(matrix.row, 0).y * ax) + byy);
-        const double pz = static_cast<double>(axz) + byz;
-        auto pos_x = static_cast<float>(static_cast<double>(px) + czx);
-        auto pos_y = static_cast<float>(static_cast<double>(py) + czy);
+        const X87 pz = X87(axz) + byz;
+        auto pos_x = static_cast<float>(X87(px) + czx);
+        auto pos_y = static_cast<float>(X87(py) + czy);
         auto pos_z = static_cast<float>(pz + czz);
         if (fill_path_) { // somewhere along the way it came
-            auto dx = static_cast<float>(static_cast<double>(last_pos_.x) - at_point_.x);
-            auto dy = static_cast<float>(static_cast<double>(last_pos_.y) - at_point_.y);
-            const double dz53 = static_cast<double>(last_pos_.z) - at_point_.z;
+            auto dx = static_cast<float>(X87(last_pos_.x) - at_point_.x);
+            auto dy = static_cast<float>(X87(last_pos_.y) - at_point_.y);
+            const X87 dz53 = X87(last_pos_.z) - at_point_.z;
             auto dz = static_cast<float>(dz53);
-            const double length = ((dz53 * dz) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dx) * dx);
+            const X87 length = ((dz53 * dz) + (X87(dy) * dy)) + (X87(dx) * dx);
             if (!(length == 0.0)) {
-                const double random_unit = static_cast<double>(get_rand()) * kRandomUnit;
-                const double u = (random_unit + random_unit - 1.0 + 1.0) * 0.5;
+                const X87 random_unit = X87(get_rand()) * kRandomUnit;
+                const X87 u = (random_unit + random_unit - 1.0 + 1.0) * 0.5;
                 auto fx = static_cast<float>(dx * u);
                 auto fy = static_cast<float>(dy * u);
-                const double fz = u * dz;
+                const X87 fz = u * dz;
                 auto new_z = static_cast<float>(fz + pos_z);
-                pos_x = static_cast<float>(static_cast<double>(fx) + pos_x);
-                pos_y = static_cast<float>(static_cast<double>(fy) + pos_y);
+                pos_x = static_cast<float>(X87(fx) + pos_x);
+                pos_y = static_cast<float>(X87(fy) + pos_y);
                 pos_z = new_z;
             }
         }
@@ -264,9 +267,9 @@ void EmitterInstance::get_emit(int count)
         for (int step = 0; step < get_num_vertex_lists(); ++step) {
             const std::span<float, 3> pos = position_of(this, i, step);
             if (emitter_independent_) {
-                auto world_z = static_cast<float>(static_cast<double>(pos_z) + at_point_.z);
-                auto world_y = static_cast<float>(static_cast<double>(pos_y) + at_point_.y);
-                core::at(pos, 0) = static_cast<float>(static_cast<double>(pos_x) + at_point_.x);
+                auto world_z = static_cast<float>(X87(pos_z) + at_point_.z);
+                auto world_y = static_cast<float>(X87(pos_y) + at_point_.y);
+                core::at(pos, 0) = static_cast<float>(X87(pos_x) + at_point_.x);
                 core::at(pos, 1) = world_y;
                 core::at(pos, 2) = world_z;
             } else {
@@ -339,7 +342,7 @@ bool EmitterInstance::invoke_method_by_name(uint32_t name, script::Struct* param
         const float x = angles.x;
         const float y = angles.y;
         const float z = angles.z;
-        change_spin({.x = static_cast<float>(static_cast<double>(kDegrees) * x), .y = static_cast<float>(static_cast<double>(y) * kDegrees), .z = static_cast<float>(static_cast<double>(z) * kDegrees)});
+        change_spin({.x = static_cast<float>(X87(kDegrees) * x), .y = static_cast<float>(X87(y) * kDegrees), .z = static_cast<float>(X87(z) * kDegrees)});
         break;
     }
     case kSetPos: {
@@ -484,10 +487,10 @@ void EmitterInstance::update_ground_brightness(bool movables)
 {
     ProbeRay feeler;
     const float y = at_point_.y;
-    feeler.line().start = {.x = at_point_.x, .y = static_cast<float>(static_cast<double>(y) + 1.0), .z = at_point_.z, .w = at_point_.w};
-    feeler.line().end = {.x = at_point_.x, .y = static_cast<float>(static_cast<double>(y) - kGroundProbeDepth), .z = at_point_.z, .w = at_point_.w};
+    feeler.line().start = {.x = at_point_.x, .y = static_cast<float>(X87(y) + 1.0), .z = at_point_.z, .w = at_point_.w};
+    feeler.line().end = {.x = at_point_.x, .y = static_cast<float>(X87(y) - kGroundProbeDepth), .z = at_point_.z, .w = at_point_.w};
     if (feeler.get_hit_shape(movables, false) != 0) {
-        const auto value = static_cast<double>(feeler.get_hit_vertex_value());
+        const auto value = X87(feeler.get_hit_vertex_value());
         brightness_ = static_cast<float>(value + value);
     }
 }
@@ -539,7 +542,7 @@ void EmitterInstance::tick_frame(float time, bool skip)
         if (emit_rate_ == 0.0F) { // out of view and not emitting: the particles only age
             for (int i = 0; i < particle_count_; ++i) {
                 FlexibleParticle& particle = core::at(particle_list_, i);
-                const double age = static_cast<double>(time) + particle.age;
+                const X87 age = X87(time) + particle.age;
                 particle.age = static_cast<float>(age);
                 if (age > particle.lifetime) {
                     remove_particle(i, true);
@@ -550,11 +553,11 @@ void EmitterInstance::tick_frame(float time, bool skip)
         }
     }
     if (!(emit_rate_ == 0.0F)) {
-        const double owed = static_cast<double>(time) + emit_owed_;
+        const X87 owed = X87(time) + emit_owed_;
         emit_owed_ = static_cast<float>(owed);
         const int count = truncate(owed * emit_rate_);
         if (count != 0) {
-            emit_owed_ = static_cast<float>(owed - (static_cast<double>(count) / emit_rate_));
+            emit_owed_ = static_cast<float>(owed - (X87(count) / emit_rate_));
             get_emit(count);
         }
     }
@@ -567,13 +570,13 @@ void EmitterInstance::tick_frame(float time, bool skip)
     if (update_brightness_) {
         update_ground_brightness(false);
     }
-    auto dt = static_cast<float>(static_cast<double>(view_setup().frame_time_scale()) * time);
+    auto dt = static_cast<float>(X87(view_setup().frame_time_scale()) * time);
     for (int i = 0; i < particle_count_; ++i) {
         FlexibleParticle& particle = core::at(particle_list_, i);
-        particle.age = static_cast<float>(static_cast<double>(time) + particle.age);
+        particle.age = static_cast<float>(X87(time) + particle.age);
         for (int k = 0; k < 3; ++k) {
             core::at(particle.velocity, k) = static_cast<float>(
-                (static_cast<double>(dt) * core::at(particle.force, k)) + core::at(particle.velocity, k));
+                (X87(dt) * core::at(particle.force, k)) + core::at(particle.velocity, k));
         }
         for (int step = get_num_vertex_lists() - 1; step > 0; --step) { // the history moves on a step
             const std::span<const float, 3> from = position_of(this, i, step - 1);
@@ -585,7 +588,7 @@ void EmitterInstance::tick_frame(float time, bool skip)
         const std::span<float, 3> pos = position_of(this, i, 0);
         for (int k = 0; k < 3; ++k) {
             core::at(pos, k) =
-                static_cast<float>((static_cast<double>(dt) * core::at(particle.velocity, k)) + core::at(pos, k));
+                static_cast<float>((X87(dt) * core::at(particle.velocity, k)) + core::at(pos, k));
         }
     }
     for (int i = 0; i < particle_count_; ++i) { // the expired
@@ -607,19 +610,19 @@ void EmitterInstance::tick_frame(float time, bool skip)
 // 0x00499EE0
 uint32_t* ModelParticles::lerp_colour(uint32_t* out, const colour::Bytes& from, const colour::Bytes& to, float blend)
 {
-    const double green = static_cast<double>(core::at(colour_scale(), 1)) * brightness();
-    auto blue = static_cast<float>(static_cast<double>(core::at(colour_scale(), 2)) * brightness());
+    const X87 green = X87(core::at(colour_scale(), 1)) * brightness();
+    auto blue = static_cast<float>(X87(core::at(colour_scale(), 2)) * brightness());
     auto lerp = [&](int channel) {
         return static_cast<uint8_t>(
-            truncate(static_cast<double>(core::at(to, channel) - core::at(from, channel)) * blend) +
+            truncate(X87(core::at(to, channel) - core::at(from, channel)) * blend) +
             core::at(from, channel));
     };
     const uint8_t red_byte = lerp(0);
     const uint8_t green_byte = lerp(1);
     const uint8_t offset_b = lerp(2);
     const uint8_t offset_a = lerp(3);
-    const double red = static_cast<double>(core::at(colour_scale(), 0)) * brightness();
-    auto clamp = [](double value) {
+    const X87 red = X87(core::at(colour_scale(), 0)) * brightness();
+    auto clamp = [](X87 value) {
         if (value < 0.0) {
             value = 0.0;
         } else if (value > kByteMax) {
@@ -628,7 +631,7 @@ uint32_t* ModelParticles::lerp_colour(uint32_t* out, const colour::Bytes& from, 
         return static_cast<uint8_t>(truncate(value));
     };
     std::array<uint8_t, 4> bytes = {
-        {clamp(red * red_byte), clamp(green * green_byte), clamp(static_cast<double>(offset_b) * blue), offset_a}};
+        {clamp(red * red_byte), clamp(green * green_byte), clamp(X87(offset_b) * blue), offset_a}};
     std::memcpy(out, bytes.data(), 4);
     return out;
 }

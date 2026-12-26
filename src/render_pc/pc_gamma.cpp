@@ -8,10 +8,13 @@
 #include <array>
 
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/no_destroy.h"
 #include "engine/gfx/gpu.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kRampEntries = 768; // three channels of 256
 constexpr float kGammaOffset = 0.5F;
@@ -51,9 +54,9 @@ float clamp01(float value)
 // 0x004D06A0
 std::array<float, 3> get_device_gamma()
 {
-    return {{static_cast<float>((static_cast<double>(core::at(gammas(), 0)) - kGammaOffset) * kGammaScale),
-             static_cast<float>((static_cast<double>(core::at(gammas(), 1)) - kGammaOffset) * kGammaScale),
-             static_cast<float>((static_cast<double>(core::at(gammas(), 2)) - kGammaOffset) * kGammaScale)}};
+    return {{static_cast<float>((X87(core::at(gammas(), 0)) - kGammaOffset) * kGammaScale),
+             static_cast<float>((X87(core::at(gammas(), 1)) - kGammaOffset) * kGammaScale),
+             static_cast<float>((X87(core::at(gammas(), 2)) - kGammaOffset) * kGammaScale)}};
 }
 
 // 0x004D06F0
@@ -61,13 +64,13 @@ void build_gamma_ramp()
 {
     std::array<float, 3> exponent{};
     for (int k = 0; k < 3; ++k) {
-        core::at(exponent, k) = static_cast<float>(1.0F / static_cast<double>(core::at(gammas(), k)));
+        core::at(exponent, k) = static_cast<float>(1.0F / X87(core::at(gammas(), k)));
     }
     for (int i = 0; i < kRampChannelSize; ++i) {
         auto level = static_cast<float>(i) * (1.0F / kRampLevels);
         for (int k = 0; k < 3; ++k) {
             core::at(get_ramp(), (kRampChannelSize * k) + i) = static_cast<uint16_t>(
-                static_cast<int>(std::pow(static_cast<double>(level), core::at(exponent, k)) * kRampMax));
+                static_cast<int>(maths::x87fn::pow(X87(level), core::at(exponent, k)) * kRampMax));
         }
     }
 }
@@ -78,9 +81,9 @@ void set_device_gamma(float red, float green, float b)
     red = clamp01(red);
     green = clamp01(green);
     b = clamp01(b);
-    core::at(gammas(), 0) = static_cast<float>(static_cast<double>(red) + red + kGammaOffset);
-    core::at(gammas(), 1) = static_cast<float>(static_cast<double>(green) + green + kGammaOffset);
-    core::at(gammas(), 2) = static_cast<float>(static_cast<double>(b) + b + kGammaOffset);
+    core::at(gammas(), 0) = static_cast<float>(X87(red) + red + kGammaOffset);
+    core::at(gammas(), 1) = static_cast<float>(X87(green) + green + kGammaOffset);
+    core::at(gammas(), 2) = static_cast<float>(X87(b) + b + kGammaOffset);
     build_gamma_ramp();
     GpuGammaRamp ramp{}; // (red, green, blue: the table's three runs)
     static_assert(sizeof(ramp) == sizeof(pc_gamma_state().gamma_ramp_));

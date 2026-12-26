@@ -17,9 +17,12 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "formats/park_map_format.h"
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -124,23 +127,23 @@ void ParkLayout::generate_node_array()
         }
         maths::Vec4 point;
         point.x =
-            static_cast<float>(((pos.x - kParkCenterCell) * static_cast<double>(kGridPitch)) + (kGridPitch * kHalf));
-        point.y = static_cast<float>(pos.y * static_cast<double>(kGridStepUp));
-        point.z = static_cast<float>(((pos.z - kParkCenterCell) * static_cast<double>(kGridStepAlong)) +
+            static_cast<float>(((pos.x - kParkCenterCell) * X87(kGridPitch)) + (kGridPitch * kHalf));
+        point.y = static_cast<float>(pos.y * X87(kGridStepUp));
+        point.z = static_cast<float>(((pos.z - kParkCenterCell) * X87(kGridStepAlong)) +
                                      (kGridStepAlong * kHalf));
         point.w = 1.0F;
         render::ProbeRay feeler;
-        const maths::Vec4 start = {.x = point.x, .y = static_cast<float>(static_cast<double>(point.y) + 10000.0), .z = point.z,
-                                   .w = static_cast<float>(static_cast<double>(point.w) + 1.0)};
+        const maths::Vec4 start = {.x = point.x, .y = static_cast<float>(X87(point.y) + 10000.0), .z = point.z,
+                                   .w = static_cast<float>(X87(point.w) + 1.0)};
         feeler.change_origin(&start);
-        const maths::Vec4 end = {.x = point.x, .y = static_cast<float>(static_cast<double>(point.y) - 1000.0), .z = point.z,
-                                 .w = static_cast<float>(static_cast<double>(point.w) + 1.0)};
+        const maths::Vec4 end = {.x = point.x, .y = static_cast<float>(X87(point.y) - 1000.0), .z = point.z,
+                                 .w = static_cast<float>(X87(point.w) + 1.0)};
         feeler.change_finish(&end);
         if (feeler.get_hit_shape(true, false) != 0) {
             if (i >= 2 && i <= kLastExtraRestart) {
                 point.y = feeler.contact_pos().y;
             } else {
-                point.y = static_cast<float>(static_cast<double>(feeler.contact_pos().y) + kGridStepUp);
+                point.y = static_cast<float>(X87(feeler.contact_pos().y) + kGridStepUp);
             }
         }
         builder_->plant_restart_point(&point, 0, &pos,

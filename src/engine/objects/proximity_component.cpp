@@ -9,6 +9,7 @@
 #include "engine/objects/proximity_component.h"
 
 #include "base/maths/shape_tests.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/entity.h"
 #include "engine/script/cscript.h"
@@ -23,6 +24,8 @@
 #include "base/core/no_destroy.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr float kMillisecondsPerSecond = 1000.0F;
@@ -41,7 +44,7 @@ constexpr uint32_t kDelay = 0x9D02737D;    // (its name unknown): seconds
 GameEntity* get_skater() { return proximity_skater(); }
 float skater_radius() { return kProximitySkaterRadius; }
 
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 } // namespace
 
@@ -75,15 +78,15 @@ void ProximityComponent::tick_frame()
     bool within = false;
     if (active_) {
         const maths::Vec4& at = entity()->at_point();
-        const double dx = static_cast<double>(skater->at_point().x) - at.x;
-        const double dy = static_cast<double>(skater->at_point().y) - at.y;
-        const double dz = static_cast<double>(skater->at_point().z) - at.z;
-        const double reach = static_cast<double>(skater_radius()) + outer_radius_;
+        const X87 dx = X87(skater->at_point().x) - at.x;
+        const X87 dy = X87(skater->at_point().y) - at.y;
+        const X87 dz = X87(skater->at_point().z) - at.z;
+        const X87 reach = X87(skater_radius()) + outer_radius_;
         if (!(reach * reach < ((dz * dz) + (dy * dy)) + (dx * dx))) {
             maths::Seg line{};
             const maths::Vec4& head = skater->at_point();
             line.start = head;
-            line.end = {.x = head.x, .y = static_cast<float>(static_cast<double>(head.y) + skater_radius()), .z = head.z, .w = head.w};
+            line.end = {.x = head.x, .y = static_cast<float>(X87(head.y) + skater_radius()), .z = head.z, .w = head.w};
             maths::Capsule capsule(line, 0.0F);
             if (is_within_ == 0) {
                 capsule.radius = inner_radius_;
@@ -126,7 +129,7 @@ bool ProximityComponent::proximity_set_active(script::Struct* params, script::Sc
         float delay = 0.0F;
         if (params->fetch_float(kDelay, &delay, 0)) {
             const int now = frame_clock::game_clock_elapsed();
-            reactivate_time_ = now + (clock_offset() - truncate(static_cast<double>(delay) * -kMillisecondsPerSecond));
+            reactivate_time_ = now + (clock_offset() - truncate(X87(delay) * -kMillisecondsPerSecond));
         } else {
             reactivate_time_ = 0;
         }

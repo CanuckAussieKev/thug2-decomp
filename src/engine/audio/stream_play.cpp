@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "engine/sound/sfx.h"
 #include "engine/sys/game_config.h"
 #include "engine/media/movie.h"
@@ -25,6 +26,8 @@
 #include "engine/objects/jump_log.h"
 
 namespace audio {
+
+using maths::X87;
 
 namespace {
 constexpr size_t kStreamBufferBytes = 0x14000;   // each stream's buffer
@@ -67,7 +70,7 @@ void release_sound_manager() { sound::release_manager(); }
 float sound_volume() { return sound::fetch_master_loudness(); }
 
 // The C runtime's _ftol (0x006236FC): truncation, the low 32 bits of the 64-bit result.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 constexpr float kPercent = 0.01F;
 constexpr float kFifth = 0.2F;
@@ -233,7 +236,7 @@ void sync_music_to_time(float seconds)
     WaitForSingleObject(stream_lock(), INFINITE);
     media::MovieHeader* bink = music_slot().bink()->bink(); // (a WadStream, or a paused Bink stream, would crash here)
     const int frame =
-        ftol(static_cast<double>(bink->frame_rate_) * seconds / static_cast<double>(bink->frame_rate_div_));
+        ftol(X87(bink->frame_rate_) * seconds / X87(bink->frame_rate_div_));
     uint32_t off = bink->frame_num_ - static_cast<uint32_t>(frame);
     if (static_cast<int>(off) < 0) {
         off = 0U - off;
@@ -258,13 +261,13 @@ bool change_stream_loudness(const StreamGain* volume, int slot_index)
             // Five channels; the slot's volume is their mean (the last added unrounded, as the original's x87
             // still held it).
             std::array<float, kSurroundLanes> level{};
-            double last = 0;
+            X87 last = 0;
             for (int i = 0; i < kSurroundLanes; ++i) {
-                const double scaled = static_cast<double>(sound_volume()) * core::at(volume->level, i) * kPercent;
+                const X87 scaled = X87(sound_volume()) * core::at(volume->level, i) * kPercent;
                 core::at(level, i) = static_cast<float>(scaled);
                 last = scaled;
             }
-            const double sum = last + core::at(level, 3) + core::at(level, 2) + core::at(level, 1) + core::at(level, 0);
+            const X87 sum = last + core::at(level, 3) + core::at(level, 2) + core::at(level, 1) + core::at(level, 0);
             slot.set_volume(static_cast<float>(sum * kFifth));
             if (slot.wad()) {
                 slot.wad()->set_channel_volumes(core::at(level, 0), core::at(level, 1), core::at(level, 2), core::at(level, 3), core::at(level, 4));
@@ -278,8 +281,8 @@ bool change_stream_loudness(const StreamGain* volume, int slot_index)
         case 3: {
             // Left and right (the original has this twice: through StreamSlot::set_volume_and_pan for 1, inline
             // for 0 and 3).
-            auto left = static_cast<float>(static_cast<double>(sound_volume()) * core::at(volume->level, 0) * kPercent);
-            auto right = static_cast<float>(static_cast<double>(sound_volume()) * core::at(volume->level, 1) * kPercent);
+            auto left = static_cast<float>(X87(sound_volume()) * core::at(volume->level, 0) * kPercent);
+            auto right = static_cast<float>(X87(sound_volume()) * core::at(volume->level, 1) * kPercent);
             slot.set_volume(left);
             slot.set_volume_and_pan(left, right);
             break;

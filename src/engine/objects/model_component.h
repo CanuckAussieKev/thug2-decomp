@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "base/maths/x87.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/entity.h"
@@ -41,7 +42,7 @@ struct ModelSpin {
 // 0x00420590: its angle now (degrees; 0 when off; unrounded, as the original leaves it in ST0). Past its period:
 // switched off (0), or held at base + range. The time is the game clock's (slow motion counted), or the real one
 // (kModelSpinRealTime).
-double bearing(ModelSpin& spin);
+maths::X87 bearing(ModelSpin& spin);
 constexpr std::size_t kModelSpinBytes = 0x18;
 static_assert(sizeof(ModelSpin) == kModelSpinBytes, "layout must match the original");
 

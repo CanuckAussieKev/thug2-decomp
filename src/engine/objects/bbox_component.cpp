@@ -1,6 +1,6 @@
 // The bounding box component (GameObjects::CbBoxComponent): Obj_ObjectInRadius, Obj_ObjectInRadiusOfNode and
 // Obj_ObjectInRect. From the disassembly of 0x0041A810-0x0041B274. The x87 roundings are kept: values the original
-// stores are rounded to float, the ones it keeps on the FPU stack are worked in double.
+// stores are rounded to float, the ones it keeps on the FPU stack are worked as maths::X87.
 
 #include "engine/objects/bbox_component.h"
 
@@ -11,6 +11,7 @@
 
 #include "engine/memory/arena_alloc.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/shape_tests.h"
 #include "engine/objects/entity_hub.h"
 #include "engine/script/nodes.h"
@@ -26,6 +27,8 @@
 #include "base/core/down_cast.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr float kDefaultHalfExtent = 10.0F; // a new box reaches this far each way
@@ -72,9 +75,9 @@ bool is_near(const GameEntity* object, const GameEntity* self, float reach_squar
         y = point->y;
         z = point->z;
     }
-    const double dx = static_cast<double>(object->at_point().x) - x;
-    const double dy = static_cast<double>(object->at_point().y) - y;
-    const double dz = static_cast<double>(object->at_point().z) - z;
+    const X87 dx = X87(object->at_point().x) - x;
+    const X87 dy = X87(object->at_point().y) - y;
+    const X87 dz = X87(object->at_point().z) - z;
     return (dz * dz) + (dy * dy) + (dx * dx) < reach_squared;
 }
 
@@ -162,20 +165,20 @@ void CbBoxComponent::compute_rect(Rect2* rect)
 }
 
 // 0x0041A8B0
-double rect_radius_sqr(CbBoxComponent::Rect2* rect)
+X87 rect_radius_sqr(CbBoxComponent::Rect2* rect)
 {
     if (rect->radius_computed_) {
         return rect->reach_squared_;
     }
-    float size = std::fabs(rect->separation_);
-    size = std::max(size, std::fabs(rect->level_y_));
-    size = std::max(size, std::fabs(rect->span_));
-    float offset = std::fabs(rect->shift_.z);
-    offset = std::max(offset, std::fabs(rect->shift_.y));
-    offset = std::max(offset, std::fabs(rect->shift_.x));
+    float size = maths::x87fn::fabs(rect->separation_);
+    size = std::max(size, maths::x87fn::fabs(rect->level_y_));
+    size = std::max(size, maths::x87fn::fabs(rect->span_));
+    float offset = maths::x87fn::fabs(rect->shift_.z);
+    offset = std::max(offset, maths::x87fn::fabs(rect->shift_.y));
+    offset = std::max(offset, maths::x87fn::fabs(rect->shift_.x));
     rect->radius_computed_ = true;
-    const double sum = static_cast<double>(size) + offset;
-    const double square = sum * sum;
+    const X87 sum = X87(size) + offset;
+    const X87 square = sum * sum;
     rect->reach_squared_ = static_cast<float>(square);
     return square;
 }
@@ -189,18 +192,18 @@ bool CbBoxComponent::is_in_rect(GameEntity* object, Rect2* rect)
     compute_rect(rect);
     // From the box's middle (rounded where the original stores: x, the middle's z, the sum).
     const maths::Vec4& self = entity()->at_point();
-    auto dx = static_cast<float>((static_cast<double>(offset_x) + object->at_point().x) - self.x);
-    const double dy = (static_cast<double>(offset_y) + object->at_point().y) - self.y;
-    auto middle_z = static_cast<float>(static_cast<double>(offset_z) + object->at_point().z);
-    const double dz = static_cast<double>(middle_z) - self.z;
-    auto distance_sqr = static_cast<float>((dz * dz) + (dy * dy) + (static_cast<double>(dx) * dx));
+    auto dx = static_cast<float>((X87(offset_x) + object->at_point().x) - self.x);
+    const X87 dy = (X87(offset_y) + object->at_point().y) - self.y;
+    auto middle_z = static_cast<float>(X87(offset_z) + object->at_point().z);
+    const X87 dz = X87(middle_z) - self.z;
+    auto distance_sqr = static_cast<float>((dz * dz) + (dy * dy) + (X87(dx) * dx));
     if (rect_radius_sqr(rect) < distance_sqr) {
         return false;
     }
     // The middle of its box in the box's frame.
     maths::Vec4 point = object->at_point();
     auto* query = core::down_cast<CbBoxComponent>(object->fetch_module(kType));
-    point.y = static_cast<float>(((static_cast<double>(query->box_max_.y) - query->box_min_.y) * kHalf) + point.y);
+    point.y = static_cast<float>(((X87(query->box_max_.y) - query->box_min_.y) * kHalf) + point.y);
     point.x = point.x - self.x;
     point.y = point.y - self.y;
     point.z = point.z - self.z;
@@ -279,7 +282,7 @@ bool CbBoxComponent::query_objects(script::Struct* params, script::Script* scrip
         if (!params->fetch_float(kRadius, &reach_squared, 0)) {
             return false;
         }
-        const double radius = static_cast<double>(reach_squared) * kTwelveInchScale;
+        const X87 radius = X87(reach_squared) * kTwelveInchScale;
         reach_squared = static_cast<float>(radius * radius);
     }
     uint32_t type = 0;

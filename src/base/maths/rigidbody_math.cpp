@@ -1,6 +1,6 @@
 // Two maths helpers the rigid body's code sits next to: Vec4::set_length (vec4.h) and QuatRotation::fetch_mat (quat_rotation.h).
-// set_length's x87 work is maths::X87 (rounded by the precision in force); fetch_mat's is at 53 bits: what the original
-// keeps on the FPU stack is a double here, what it stores a float.
+// Their x87 work is maths::X87 (rounded by the precision in force - the game thread's 24 bits): what the original
+// keeps on the FPU stack is an X87 here, what it stores a float.
 
 #include <cmath>
 #include <span>
@@ -13,8 +13,8 @@ namespace maths {
 
 namespace {
 
-double get_wide(float value) { return value; }
-float get_narrow(double value) { return static_cast<float>(value); }
+X87 get_wide(float value) { return value; }
+float get_narrow(X87 value) { return static_cast<float>(value); }
 
 } // namespace
 
@@ -54,20 +54,20 @@ Vec4* Vec4::set_length(float length)
 // others rounded (as the original keeps them).
 Mat4* QuatRotation::fetch_mat(Mat4* out) const
 {
-    const double length_sqr = (((get_wide(x) * x) + (get_wide(y) * y)) + (get_wide(z) * z)) + (get_wide(w) * w);
-    const double scale = length_sqr > 0.0 ? 2.0 / length_sqr : 0.0;
-    const double xs = scale * x;
+    const X87 length_sqr = (((get_wide(x) * x) + (get_wide(y) * y)) + (get_wide(z) * z)) + (get_wide(w) * w);
+    const X87 scale = length_sqr > 0.0 ? 2.0 / length_sqr : 0.0;
+    const X87 xs = scale * x;
     const float ys = get_narrow(scale * y);
     const float zs = get_narrow(scale * z);
     const float wx = get_narrow(xs * w);
     const float wy = get_narrow(get_wide(ys) * w);
     const float wz = get_narrow(get_wide(zs) * w);
-    const double xx = xs * x;
-    const double xy = get_wide(ys) * x;
-    const double xz = get_wide(zs) * x;
+    const X87 xx = xs * x;
+    const X87 xy = get_wide(ys) * x;
+    const X87 xz = get_wide(zs) * x;
     const float yy = get_narrow(get_wide(ys) * y);
     const float yz = get_narrow(get_wide(zs) * y);
-    const double zz = get_wide(zs) * z;
+    const X87 zz = get_wide(zs) * z;
 
     const std::span<float, 16> elements = out->floats();
     core::at(elements, 0) = get_narrow(1.0 - (yy + zz));

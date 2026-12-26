@@ -19,6 +19,7 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/quat_rotation.h"
 #include "base/maths/random.h"
 #include "engine/objects/compositemgr.h"
@@ -41,6 +42,8 @@
 #include "base/maths/vec4.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr float kGravity = 386.3999938964844F;    // inches a second squared
 constexpr int kBoxContacts = 8;                   // contact points of a box, plane and cylinder body
@@ -174,8 +177,8 @@ gsl::owner<ObjectModule*> BodyDynamicsModule::fabricate() { return new BodyDynam
 
 // 0x0042E3F0
 BodyDynamicsModule::BodyDynamicsModule()
-    : skater_push_{.assent_cos = static_cast<float>(std::cos(kAssent)),
-                   .assent_sin = static_cast<float>(std::sin(kAssent))}
+    : skater_push_{.assent_cos = static_cast<float>(maths::x87fn::cos(kAssent)),
+                   .assent_sin = static_cast<float>(maths::x87fn::sin(kAssent))}
 {
     // (shape_.capsule is constructed first, as a member)
     orientation_ = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
@@ -258,12 +261,12 @@ void BodyDynamicsModule::set_cylinder(CylinderShape cylinder)
         const float radius = upper ? top_radius : bottom_radius;
         for (int i = edges; i != 0;) {
             --i;
-            const double angle = static_cast<double>(i) * kAlmostTwoPi / static_cast<double>(edges);
+            const X87 angle = X87(i) * kAlmostTwoPi / X87(edges);
             auto rounded = static_cast<float>(angle);
             core::at(contact_run(),
-                     written++) = {.x = static_cast<float>(std::cos(angle) * radius),
+                     written++) = {.x = static_cast<float>(maths::x87fn::cos(angle) * radius),
                                    .y = upper ? half_height : -half_height,
-                                   .z = static_cast<float>(std::sin(static_cast<double>(rounded)) * radius),
+                                   .z = static_cast<float>(maths::x87fn::sin(X87(rounded)) * radius),
                                    .w = 1.0F};
         }
     }
@@ -380,20 +383,20 @@ float BodyDynamicsModule::shape_extent() const
     float extent = 0.0F;
     for (int i = shape_.contact_count; i != 0;) {
         const maths::Vec4& point = core::at(contact_run(), --i);
-        const double x = point.x;
-        const double y = point.y;
-        const double z = point.z;
-        auto length = static_cast<float>(std::sqrt(((z * z) + (x * x)) + (y * y)));
+        const X87 x = point.x;
+        const X87 y = point.y;
+        const X87 z = point.z;
+        auto length = static_cast<float>(maths::x87fn::sqrt(((z * z) + (x * x)) + (y * y)));
         if (!(extent > length)) {
             extent = length;
         }
     }
     for (int i = shape_.sphere_count; i != 0;) {
         const Sphere& sphere = core::at(sphere_run(), --i);
-        const double x = sphere.center.x;
-        const double y = sphere.center.y;
-        const double z = sphere.center.z;
-        auto length = static_cast<float>(std::sqrt(((z * z) + (x * x)) + (y * y)) + sphere.radius);
+        const X87 x = sphere.center.x;
+        const X87 y = sphere.center.y;
+        const X87 z = sphere.center.z;
+        auto length = static_cast<float>(maths::x87fn::sqrt(((z * z) + (x * x)) + (y * y)) + sphere.radius);
         if (!(extent > length)) {
             extent = length;
         }
@@ -409,22 +412,22 @@ void BodyDynamicsModule::turn_shape(script::Struct* params) const
     maths::Mat4 turn;
     turn.init_from_angles(angles);
     auto element = [&turn](int row_index, int column) {
-        return static_cast<double>(core::at(turn.row, row_index)[column]);
+        return X87(core::at(turn.row, row_index)[column]);
     };
     for (int i = shape_.contact_count; i != 0;) {
         maths::Vec4& point = core::at(contact_run(), --i);
-        const double x = point.x;
-        const double y = point.y;
-        const double z = point.z;
+        const X87 x = point.x;
+        const X87 y = point.y;
+        const X87 z = point.z;
         point.z = static_cast<float>(((element(0, 2) * x) + (element(1, 2) * y)) + (element(2, 2) * z));
         point.x = static_cast<float>(((element(0, 0) * x) + (element(1, 0) * y)) + (element(2, 0) * z));
         point.y = static_cast<float>(((element(0, 1) * x) + (element(1, 1) * y)) + (element(2, 1) * z));
     }
     for (int i = shape_.sphere_count; i != 0;) {
         maths::Vec4& point = core::at(sphere_run(), --i).center;
-        const double x = point.x;
-        const double y = point.y;
-        const double z = point.z;
+        const X87 x = point.x;
+        const X87 y = point.y;
+        const X87 z = point.z;
         point.z = static_cast<float>(((element(1, 2) * y) + (element(2, 2) * z)) + (element(0, 2) * x));
         point.x = static_cast<float>(((element(1, 0) * y) + (element(2, 0) * z)) + (element(0, 0) * x));
         point.y = static_cast<float>(((element(1, 1) * y) + (element(2, 1) * z)) + (element(0, 1) * x));
@@ -590,9 +593,9 @@ void BodyDynamicsModule::configure_from_data(script::Struct* params)
     if (params->has_entry_named(kSkaterCollisionAssent)) {                       // skater_collision_assent (degrees)
         float degrees = 0.0F;
         params->fetch_float(kSkaterCollisionAssent, &degrees, 0);
-        const double radians = static_cast<double>(degrees) * kRadiansPerDegree;
-        skater_push_.assent_cos = static_cast<float>(std::cos(radians));
-        skater_push_.assent_sin = static_cast<float>(std::sin(radians));
+        const X87 radians = X87(degrees) * kRadiansPerDegree;
+        skater_push_.assent_cos = static_cast<float>(maths::x87fn::cos(radians));
+        skater_push_.assent_sin = static_cast<float>(maths::x87fn::sin(radians));
     }
     params->fetch_float(kPusherQuietTime, &push_cooldown_time_, 0);
     params->read_hash_value(kCollideScript, &callbacks_.collide, 0); // CollideScript
@@ -652,7 +655,7 @@ void BodyDynamicsModule::configure_from_data(script::Struct* params)
             center = {
                 .x = center.x + point.x, .y = center.y + point.y, .z = center.z + point.z, .w = center.w + point.w};
         }
-        const double share = 1.0 / static_cast<double>(shape_.contact_count + shape_.sphere_count);
+        const X87 share = 1.0 / X87(shape_.contact_count + shape_.sphere_count);
         center = {.x = static_cast<float>(center.x * share), .y = static_cast<float>(center.y * share),
                   .z = static_cast<float>(center.z * share), .w = static_cast<float>(center.w * share)};
     }
@@ -678,7 +681,7 @@ void BodyDynamicsModule::configure_from_data(script::Struct* params)
     if (!params->fetch_float(kMassOverMoment, &mass_over_moment_, 0)) {
         const float extent = shape_extent();
         if (extent > kBigShape) {
-            const double scale = static_cast<double>(extent) * kShapeScale;
+            const X87 scale = X87(extent) * kShapeScale;
             mass_over_moment_ = static_cast<float>(mass_over_moment_ / (scale * scale));
         }
     }
@@ -691,34 +694,34 @@ void BodyDynamicsModule::configure_from_data(script::Struct* params)
     radius_ = 0.0F;
     for (int i = shape_.contact_count; i != 0;) {
         const maths::Vec4& point = core::at(contact_run(), --i);
-        const double x = point.x;
-        const double y = point.y;
-        const double z = point.z;
-        const double length_squared = ((z * z) + (x * x)) + (y * y);
+        const X87 x = point.x;
+        const X87 y = point.y;
+        const X87 z = point.z;
+        const X87 length_squared = ((z * z) + (x * x)) + (y * y);
         if (length_squared > radius_) {
             radius_ = static_cast<float>(length_squared);
         }
     }
     for (int i = shape_.sphere_count; i != 0;) {
         const Sphere& sphere = core::at(sphere_run(), --i);
-        const double x = sphere.center.x;
-        const double y = sphere.center.y;
-        const double z = sphere.center.z;
-        const double reach = std::sqrt(((z * z) + (x * x)) + (y * y)) + sphere.radius;
+        const X87 x = sphere.center.x;
+        const X87 y = sphere.center.y;
+        const X87 z = sphere.center.z;
+        const X87 reach = maths::x87fn::sqrt(((z * z) + (x * x)) + (y * y)) + sphere.radius;
         if (reach * reach > radius_) {
             radius_ = static_cast<float>(reach * reach);
         }
     }
     push_cooldown_ = 0.0F;
-    radius_ = static_cast<float>(std::sqrt(static_cast<double>(radius_)) + 1.0F);
+    radius_ = static_cast<float>(maths::x87fn::sqrt(X87(radius_)) + 1.0F);
 
     // The position is the centre of mass: moved by the (turned) model offset.
-    auto entry = [this](int row, int column) { return static_cast<double>(core::at(basis_frame_.row, row)[column]); };
-    const double ox = model_offset_.x;
-    const double oy = model_offset_.y;
-    const double oz = model_offset_.z;
-    const double tx = ((entry(2, 0) * oz) + (entry(1, 0) * oy)) + (ox * entry(0, 0));
-    const double ty = ((entry(2, 1) * oz) + (entry(1, 1) * oy)) + (entry(0, 1) * ox);
+    auto entry = [this](int row, int column) { return X87(core::at(basis_frame_.row, row)[column]); };
+    const X87 ox = model_offset_.x;
+    const X87 oy = model_offset_.y;
+    const X87 oz = model_offset_.z;
+    const X87 tx = ((entry(2, 0) * oz) + (entry(1, 0) * oy)) + (ox * entry(0, 0));
+    const X87 ty = ((entry(2, 1) * oz) + (entry(1, 1) * oy)) + (entry(0, 1) * ox);
     auto tz = static_cast<float>(((entry(2, 2) * oz) + (entry(1, 2) * oy)) + (entry(0, 2) * ox));
     const float tw = model_offset_.w;
     at_point_.x = static_cast<float>(at_point_.x - tx);
@@ -828,18 +831,18 @@ bool BodyDynamicsModule::rigidbody_match_velocity_to(script::Struct* params, scr
     const bool adjust = params->has_bare_flag(0x8ACE8A0F); // ApplyRandomAdjustment
     vel_ = other->vel();
     if (adjust) {
-        const double factor = maths::plus_or_minus_exact(0.4000000059604645F) + 1.0F;
+        const X87 factor = maths::plus_or_minus_exact(0.4000000059604645F) + 1.0F;
         vel_ = {.x = static_cast<float>(factor * vel_.x), .y = static_cast<float>(factor * vel_.y),
                 .z = static_cast<float>(factor * vel_.z), .w = static_cast<float>(factor * vel_.w)};
     }
     entity()->vel() = vel_;
-    if (cur_phase_ == BodyDynamicsModule::State::kAsleep && std::fabs(vel_.y) < 1.0F) {
+    if (cur_phase_ == BodyDynamicsModule::State::kAsleep && maths::x87fn::fabs(vel_.y) < 1.0F) {
         vel_.y = 1.0F;
     }
     if (auto* body = core::down_cast<BodyDynamicsModule>(other->fetch_module(kType))) {
         rot_vel_ = body->rot_vel_;
         if (adjust) {
-            const double factor = maths::plus_or_minus_exact(0.4000000059604645F);
+            const X87 factor = maths::plus_or_minus_exact(0.4000000059604645F);
             rot_vel_ = {.x = static_cast<float>(factor * rot_vel_.x), .y = static_cast<float>(factor * rot_vel_.y),
                         .z = static_cast<float>(factor * rot_vel_.z), .w = static_cast<float>(factor * rot_vel_.w)};
         }

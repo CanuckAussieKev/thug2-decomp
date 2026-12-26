@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <array>
 
+#include "base/maths/x87.h"
 #include "engine/memory/arena_alloc.h"
 #include "engine/gfx/anim_blend.h"
 #include <gsl/pointers>
@@ -69,7 +70,7 @@ struct AnimTimeline {
     // NOT ORIGINAL: the wrap is bounded - the original's loop for up to kExactWraps turns (its result), then the
     // remainder arithmetically; a time no wrap can bring into range (a reversed range, an infinite time, a range too
     // small to subtract) holds the time. Either logs an ERROR once per timeline (the original spun forever).
-    double next_time();
+    maths::X87 next_time();
     // 0x004816B0: `seconds` (in frames) added to the current time, then wrapped / held as a step of no time does.
     void advance_clock(float frames);
 
@@ -95,7 +96,7 @@ struct AnimTimeline {
 private:
     // NOT ORIGINAL: next_time's wrap of `*time` back into the range (forwards: while above the end, less a range;
     // backwards: while below the start, plus one) - false when no wrap can (the time is to be held).
-    bool wrap_time(double* time, bool backwards);
+    bool wrap_time(maths::X87* time, bool backwards);
     void log_wrap_fault(const char* what, double time);
 
     memory::ListNode list_link_{}; // +0x00 (data = this; the original's node size: the fields keep their offsets)

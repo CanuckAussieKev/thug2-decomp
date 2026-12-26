@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "render_pc/render_state.h"
 #include "engine/gfx/screen.h"
 #include "platform/platform_config.h"
@@ -21,6 +22,8 @@
 #include "engine/gfx/engine_parts.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kQuadIndexCount = 6;
 constexpr uint32_t kAlphaMask = 0xFF000000U;
@@ -55,7 +58,7 @@ using Vector4 = maths::Vec4;
 void spin_around_z(Vector4& v, float angle) { v.rotate_about_z(angle); }
 
 // The original's _ftol (0x006236FC): truncated towards zero, as a 64-bit integer.
-int64_t get_truncated(double value) { return static_cast<int64_t>(value); }
+int64_t get_truncated(X87 value) { return static_cast<int64_t>(value); }
 
 // A sprite's left and right edges (in the layout, or on the screen).
 struct SpriteEdges {
@@ -78,7 +81,7 @@ void stretch_upright_sides(SpriteEdges layout, SpriteEdges& screen, float screen
 // A turned sprite's sides in the widescreen front end: its left side is its two leftmost corners in the layout, the
 // right side the two rightmost; each side reaching past its layout edge goes to the screen's edge (only when the
 // sprite overlaps the layout).
-void stretch_turned_sides(std::array<Vertex, 4>& vertices, const std::array<double, 4>& layout_x, float screen_right)
+void stretch_turned_sides(std::array<Vertex, 4>& vertices, const std::array<X87, 4>& layout_x, float screen_right)
 {
     std::array<int, 4> order = {{0, 1, 2, 3}};
     for (int outer = 0; outer < 4; ++outer) {
@@ -134,8 +137,8 @@ void QuadSprite::draw()
     float u1 = 0.0F;
     float v_bottom = 0.0F;
     if (texture) {
-        u1 = static_cast<float>(static_cast<double>(texture->image_width_) / texture->width);
-        v_bottom = static_cast<float>(1.0 - (static_cast<double>(texture->image_height_) / texture->height));
+        u1 = static_cast<float>(X87(texture->image_width_) / texture->width);
+        v_bottom = static_cast<float>(1.0 - (X87(texture->image_height_) / texture->height));
     } else {
         u1 = 1.0F;
         v_bottom = 0.0F;
@@ -167,11 +170,11 @@ void QuadSprite::draw()
         u1 = static_cast<float>(static_cast<uint16_t>(get_truncated(old)));
     }
 
-    // The corners from the hot spot, in layout units (the left one kept at double precision, as the original does).
-    const double left = -(static_cast<double>(scale_x) * hot_x_);
-    auto top = static_cast<float>(-(static_cast<double>(scale_y) * hot_y_));
-    auto right = static_cast<float>((static_cast<double>(width) * scale_x) + left);
-    auto bottom = static_cast<float>((static_cast<double>(height) * scale_y) + top);
+    // The corners from the hot spot, in layout units (the left one kept in a register, as the original does).
+    const X87 left = -(X87(scale_x) * hot_x_);
+    auto top = static_cast<float>(-(X87(scale_y) * hot_y_));
+    auto right = static_cast<float>((X87(width) * scale_x) + left);
+    auto bottom = static_cast<float>((X87(height) * scale_y) + top);
 
     const uint32_t argb = (color_ & 0xFF00FF00) | ((color_ & 0xFF) << 16) | ((color_ >> 16) & 0xFF);
     if ((argb & kAlphaMask) == 0U) {
@@ -183,9 +186,9 @@ void QuadSprite::draw()
     std::array<Vertex, 4> vertices{}; // top left, bottom left, top right, bottom right
     if (rotation == 0.0F) {
         auto x0 = static_cast<float>(left + x);
-        auto y0 = static_cast<float>(static_cast<double>(top) + y);
-        auto x1 = static_cast<float>(static_cast<double>(right) + x);
-        double y1 = static_cast<double>(bottom) + y;
+        auto y0 = static_cast<float>(X87(top) + y);
+        auto x1 = static_cast<float>(X87(right) + x);
+        X87 y1 = X87(bottom) + y;
         const float layout_x0 = x0;
         const float layout_x1 = x1;
         // As wide as the layout or wider: the whole back buffer's width (the same for heights).
@@ -193,9 +196,9 @@ void QuadSprite::draw()
             x0 = 0.0F;
             x1 = screen_right;
         } else {
-            x0 = static_cast<float>((static_cast<double>(renderer().display_factor_x()) * x0) +
+            x0 = static_cast<float>((X87(renderer().display_factor_x()) * x0) +
                                     renderer().screen_offset_x());
-            x1 = static_cast<float>((static_cast<double>(renderer().display_factor_x()) * x1) +
+            x1 = static_cast<float>((X87(renderer().display_factor_x()) * x1) +
                                     renderer().screen_offset_x());
         }
         if (y0 <= 0.0F && y1 >= kLayoutHeight) {
@@ -204,7 +207,7 @@ void QuadSprite::draw()
         } else {
             // (an edge exactly at 0 isn't moved by the offset - the original's)
             if (y0 != 0.0F) {
-                y0 = static_cast<float>((static_cast<double>(renderer().display_factor_y()) * y0) +
+                y0 = static_cast<float>((X87(renderer().display_factor_y()) * y0) +
                                         renderer().screen_offset_y());
             }
             if (y1 != 0.0) {
@@ -234,18 +237,18 @@ void QuadSprite::draw()
         }
         // Still (nearly) upright or on its side: within 0.01 radians of a multiple of 90 degrees. (The menus' bottom
         // band is turned by pi + 0.001, so its corners don't line up exactly.)
-        const double quarter_turns = static_cast<double>(rotation) / 1.5707963267948966;
-        const bool upright = std::fabs(quarter_turns - std::round(quarter_turns)) * 1.5707963267948966 <= 0.01;
-        const double offset_x = renderer().screen_offset_x();
+        const X87 quarter_turns = X87(rotation) / 1.5707963267948966;
+        const bool upright = maths::x87fn::fabs(quarter_turns - X87(std::round(quarter_turns.value()))) * 1.5707963267948966 <= 0.01;
+        const X87 offset_x = renderer().screen_offset_x();
         auto offset_y = static_cast<float>(renderer().screen_offset_y());
-        std::array<double, 4> layout_x{};
+        std::array<X87, 4> layout_x{};
         for (int i = 0; i < 4; ++i) {
             // (truncated to whole pixels, unlike the upright ones)
-            core::at(layout_x, i) = static_cast<double>(core::at(corners, i).x) + x;
+            core::at(layout_x, i) = X87(core::at(corners, i).x) + x;
             core::at(vertices, i).x = static_cast<float>(static_cast<int32_t>(
                 get_truncated((core::at(layout_x, i) * renderer().display_factor_x()) + offset_x)));
             core::at(vertices, i).y = static_cast<float>(static_cast<int32_t>(get_truncated(
-                ((static_cast<double>(core::at(corners, i).y) + y) * renderer().display_factor_y()) + offset_y)));
+                ((X87(core::at(corners, i).y) + y) * renderer().display_factor_y()) + offset_y)));
         }
         if (front_end_widescreen && upright) {
             // The sprite's left side is its two leftmost corners in the layout, the right side the two rightmost
@@ -258,10 +261,10 @@ void QuadSprite::draw()
     // that reaches past the 4:3 layout's left or right edge, with the screen x it gets.
     static build_info::LiveInt debug_sprites{"features", "debug_sprites", 0}; // (round CS: read again after the game writes the settings file - build_info::LiveInt)
     if (debug_sprites.on() && front_end_widescreen) {
-        double reach_left = left + x;
-        double reach_right = static_cast<double>(right) + x;
+        X87 reach_left = left + x;
+        X87 reach_right = X87(right) + x;
         if (rotation != 0.0F) {
-            reach_left = std::fabs(static_cast<double>(left)) + std::fabs(static_cast<double>(right));
+            reach_left = maths::x87fn::fabs(X87(left)) + maths::x87fn::fabs(X87(right));
             reach_right = x + reach_left; // (rotated: anything whose extent could cross an edge)
             reach_left = x - reach_left;
         }

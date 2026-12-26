@@ -19,6 +19,7 @@
 #include <string_view>
 
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/gpu_handles.h"
 #include "base/core/checksums.h"
 #include "engine/ext/extension.h"
@@ -51,6 +52,8 @@
 #include "base/maths/vec2.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr float kLayoutWidth = 640.0F;
 constexpr float kLayoutHeight = 480.0F;
@@ -201,16 +204,16 @@ void draw_movie_frame(GpuTexture* texture, maths::Vec2 at, maths::Size size, flo
 
     // (x87: alpha * 255 truncated; each corner is position + size * the screen scale, rounded once)
     const uint32_t color =
-        static_cast<uint32_t>(static_cast<int>(static_cast<double>(alpha) * kFloat255)) << 24 | 0x808080;
+        static_cast<uint32_t>(static_cast<int>(X87(alpha) * kFloat255)) << 24 | 0x808080;
     std::array<MovieVertex, 4> vertices{};
     core::at(vertices, 0) = {.x = x, .y = y, .z = 0.0F, .w = 1.0F, .color = color, .u = 0.0F, .v = 0.0F};
     core::at(vertices, 1) = core::at(vertices, 0);
     core::at(vertices, 1).x =
-        static_cast<float>((static_cast<double>(movie_sizes().movie_back_buffer_width_) * width) + x);
+        static_cast<float>((X87(movie_sizes().movie_back_buffer_width_) * width) + x);
     core::at(vertices, 1).u = 1.0F;
     core::at(vertices, 2) = core::at(vertices, 0);
     core::at(vertices, 2).y =
-        static_cast<float>((static_cast<double>(movie_sizes().movie_back_buffer_height_) * height) + y);
+        static_cast<float>((X87(movie_sizes().movie_back_buffer_height_) * height) + y);
     core::at(vertices, 2).v = 1.0F;
     core::at(vertices, 3) = core::at(vertices, 1);
     core::at(vertices, 3).y = core::at(vertices, 2).y;
@@ -277,8 +280,8 @@ GpuTexture* begin_movie(uint32_t width, uint32_t height)
     get_sampler_state(0, kMinFilter, &get_saved_min_filter());
     set_sampler_state(0, kMinFilter, 2); // linear
     // (x87: unsigned to float through FILD and +2^32)
-    movie_sizes().movie_picture_width_ = static_cast<float>(static_cast<double>(width));
-    movie_sizes().movie_picture_height_ = static_cast<float>(static_cast<double>(height));
+    movie_sizes().movie_picture_width_ = static_cast<float>(X87(width));
+    movie_sizes().movie_picture_height_ = static_cast<float>(X87(height));
     movie_sizes().movie_back_buffer_width_ = static_cast<float>(renderer().back_buffer_width()); // the back buffer
     movie_sizes().movie_back_buffer_height_ = static_cast<float>(renderer().back_buffer_height());
     GpuTexture* texture = nullptr;
@@ -441,7 +444,7 @@ void play_movie_file(const char* name)
         std::array<uint16_t, 4> seen_up = {};
         media::movie().set_sound_on_off(engine_parts().current_movie(), 1);
         video_set_loudness(engine_parts().current_movie(), 0,
-                           static_cast<int>(static_cast<double>(volume) * kOnePercent // 0.01
+                           static_cast<int>(X87(volume) * kOnePercent // 0.01
                                             * kFloat16384));                           // 16384
         int frames = 0;
         for (;;) {

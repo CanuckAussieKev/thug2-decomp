@@ -1,4 +1,4 @@
-// The PC weather: see pc_weather.h. The maths follows the original's x87 code: double precision where it keeps
+// The PC weather: see pc_weather.h. The maths follows the original's x87 code: maths::X87 where it keeps
 // values in registers, floats where it stores them.
 
 #include "render_pc/pc_weather.h"
@@ -22,6 +22,7 @@
 #include "render_pc/bitmap_texture.h"
 #include "engine/gfx/texture_dict.h"
 #include "base/maths/random.h"
+#include "base/maths/x87.h"
 #include "base/maths/shape_tests.h"
 #include "base/maths/vec4.h"
 #include "engine/render/probe_ray.h"
@@ -37,6 +38,8 @@
 #include "base/maths/trig.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kWeatherRowCount = 302;
 constexpr std::size_t kWeatherColumnBytes = 0x11828;
@@ -119,7 +122,7 @@ PcWeatherState& pc_weather_state()
 
 constexpr int kNoGround = 800000; // (a cell's height when the cast hit nothing)
 
-int ftol(double value) { return static_cast<int>(value); } // (the game's _ftol)
+int ftol(X87 value) { return static_cast<int>(value); } // (the game's _ftol)
 uint32_t get_argb(std::span<const uint8_t, 4> rgba)
 {
     return static_cast<uint32_t>(core::at(rgba, 3)) << kByte3Shift | static_cast<uint32_t>(core::at(rgba, 0)) << kByte2Shift |
@@ -167,7 +170,7 @@ int ground_height_at(ProbeRay& feeler, maths::Vec4 at)
     at.y = -kProbeHeight;
     feeler.change_finish(&at);
     const int height = (feeler.get_hit_shape(false, false) != 0)
-                           ? ftol(static_cast<double>(feeler.contact_pos().y) * 16.0F)
+                           ? ftol(X87(feeler.contact_pos().y) * 16.0F)
                            : kNoGround;
     return height;
 }
@@ -226,9 +229,9 @@ void PcWeather::tick_frame(float /*frame_seconds*/)
     float& due = rain_on() ? rain_due_ : snow_due_;
     const int slots_per_frame = kDropSlotCount / frames; // (whole slots: no more than the slots free up)
     auto most = static_cast<float>(slots_per_frame);
-    const double amount = rate > most ? most : rate;
+    const X87 amount = rate > most ? most : rate;
     const float before = due;
-    const double total = amount + due;
+    const X87 total = amount + due;
     due = static_cast<float>(total);
     const int count = ftol(total) - ftol(before);
     for (int i = 0; i < count; ++i) {
@@ -299,8 +302,8 @@ void PcWeather::render_rain(maths::Vec2 centre)
     if (drops() == 0) {
         return;
     }
-    const int cell_x = ftol((static_cast<double>(x) - origin_x_) * (1.0F / 128.0F));
-    const int cell_z = ftol((static_cast<double>(z) - origin_z_) * (1.0F / 128.0F));
+    const int cell_x = ftol((X87(x) - origin_x_) * (1.0F / 128.0F));
+    const int cell_z = ftol((X87(z) - origin_z_) * (1.0F / 128.0F));
     const int min_x = cell_x - 16;
     const int max_x = cell_x + 16;
     const int min_z = cell_z - 16;
@@ -324,21 +327,21 @@ void PcWeather::render_rain(maths::Vec2 centre)
     gpu().set_stage_state(0, GpuStageState::kAlphaOp, gpu_value::kOpSelectArg2);
     set_vertex_format(kFvfXyz | kFvfDiffuse);
     // (in 16ths of a unit)
-    const int base_x = ftol(static_cast<double>(origin_x_) * 16.0F);
-    const int base_z = ftol(static_cast<double>(origin_z_) * 16.0F);
-    const int length = ftol(static_cast<double>(rain_length()) * 16.0F);
+    const int base_x = ftol(X87(origin_x_) * 16.0F);
+    const int base_z = ftol(X87(origin_z_) * 16.0F);
+    const int length = ftol(X87(rain_length()) * 16.0F);
     std::array<int, kFrameTableSize> fall{};
     std::array<int, kFrameTableSize> spread{};
     {
-        const double frames_f = rain_frames();
-        const double height = rain_height();
+        const X87 frames_f = rain_frames();
+        const X87 height = rain_height();
         int frame = 0;
         for (int i = kSlotLastFrame - rain_frames(); i < kFrameTableEntries; ++i, ++frame) {
             core::at(fall, i) = ftol((height - (frame / frames_f * height)) * kHeightFixedScale);
         }
     }
     for (int i = 0; i < kFrameTableEntries; ++i) {
-        core::at(spread, i) = ftol(static_cast<double>(i) * kRainSpreadWidth * (1.0F / kByteMaxFloat));
+        core::at(spread, i) = ftol(X87(i) * kRainSpreadWidth * (1.0F / kByteMaxFloat));
     }
     std::array<float, 0x7F8 + 8> lines{};
     core::Cursor<float> out(lines); // (at the start whenever nothing is used: the original's null stands for it)
@@ -401,8 +404,8 @@ void PcWeather::render_snow(maths::Vec2 centre)
     if (drops() == 0) {
         return;
     }
-    const int cell_x = ftol((static_cast<double>(x) - origin_x_) * (1.0F / 128.0F));
-    const int cell_z = ftol((static_cast<double>(z) - origin_z_) * (1.0F / 128.0F));
+    const int cell_x = ftol((X87(x) - origin_x_) * (1.0F / 128.0F));
+    const int cell_z = ftol((X87(z) - origin_z_) * (1.0F / 128.0F));
     const int min_x = cell_x - 16;
     const int max_x = cell_x + 16;
     const int min_z = cell_z - 16;
@@ -442,19 +445,19 @@ void PcWeather::render_snow(maths::Vec2 centre)
     std::array<float, kFrameTableSize> spread{};
     std::array<float, kFrameTableSize> sway{};
     {
-        const double frames_f = snow_frames();
-        const double height = snow_height();
+        const X87 frames_f = snow_frames();
+        const X87 height = snow_height();
         int frame = 0;
         for (int i = kSlotLastFrame - snow_frames(); i < kFrameTableEntries; ++i, ++frame) {
             core::at(fall, i) = static_cast<float>(height - (frame / frames_f * height));
         }
     }
     for (int i = 0; i < kFrameTableEntries; ++i) {
-        core::at(spread, i) = static_cast<float>(static_cast<double>(i) * kSnowSpreadWidth * (1.0F / kByteMaxFloat));
+        core::at(spread, i) = static_cast<float>(X87(i) * kSnowSpreadWidth * (1.0F / kByteMaxFloat));
     }
     for (int i = 0; i < kFrameTableEntries; ++i) {
         core::at(sway, i) = static_cast<float>(
-            std::sin(static_cast<double>(i) * (1.0F / kSwayCycleLength) * maths::kTwoPi) * kSwayAmplitude);
+            maths::x87fn::sin(X87(i) * (1.0F / kSwayCycleLength) * maths::kTwoPi) * kSwayAmplitude);
     }
     const uint32_t colour = get_argb(snow_colour());
     std::array<float, kSnowBatchLimit + 4> points{};
@@ -466,13 +469,13 @@ void PcWeather::render_snow(maths::Vec2 centre)
         if (row.first == kEmptyRow) {
             continue;
         }
-        auto column_x = static_cast<float>((static_cast<double>(min_x) * kSnowCellSize) + base_x);
+        auto column_x = static_cast<float>((X87(min_x) * kSnowCellSize) + base_x);
         const int cell_row = (row_index & 0xF) << 4;
         int height_at = row.offset - row.first + min_x;
-        auto row_z = static_cast<float>((static_cast<double>(row_index) * kSnowCellSize) + base_z);
+        auto row_z = static_cast<float>((X87(row_index) * kSnowCellSize) + base_z);
         for (int gx = min_x; gx <= max_x; ++gx, ++height_at) {
             const int column = clamp_column(core::at(rows, row_index), gx);
-            column_x = static_cast<float>(static_cast<double>(column_x) + kSnowCellSize);
+            column_x = static_cast<float>(X87(column_x) + kSnowCellSize);
             int cell = (column & kGridWrapMask) + cell_row;
             auto ground = static_cast<float>(core::at(heights, core::at(columns, height_at)) >> 4);
             for (int k = 0; k < 4; ++k, cell += kCellColumnStride) {
@@ -482,9 +485,9 @@ void PcWeather::render_snow(maths::Vec2 centre)
                 }
                 const int zb = core::at(offset_z_, cell);
                 const int xb = core::at(offset_x_, cell);
-                auto px = static_cast<float>(static_cast<double>(core::at(sway, (at + zb) & kByteMask)) + core::at(spread, xb) + column_x);
-                auto py = static_cast<float>(static_cast<double>(core::at(fall, at)) + snow_size() + ground);
-                auto pz = static_cast<float>(static_cast<double>(core::at(sway, (xb + at) & kByteMask)) + core::at(spread, zb) + row_z);
+                auto px = static_cast<float>(X87(core::at(sway, (at + zb) & kByteMask)) + core::at(spread, xb) + column_x);
+                auto py = static_cast<float>(X87(core::at(fall, at)) + snow_size() + ground);
+                auto pz = static_cast<float>(X87(core::at(sway, (xb + at) & kByteMask)) + core::at(spread, zb) + row_z);
                 out[0] = px, out[1] = py, out[2] = pz;
                 out[3] = std::bit_cast<float>(colour);
                 used += 4;
@@ -511,28 +514,28 @@ void PcWeather::render_snow(maths::Vec2 centre)
 void PcWeather::add_splash(float x, float z, const std::array<float, 3>& camera)
 {
     const float before = splash_due_;
-    const double total = static_cast<double>(splash_rate()) + splash_due_;
+    const X87 total = X87(splash_rate()) + splash_due_;
     splash_due_ = static_cast<float>(total);
     if (ftol(total) - ftol(before) != 0) {
         // A cast down at a random place before the camera (along its heading up to 2048 out, across by up to
         // 2048 either side - alternately - nearer in), its landing the splash's. (The camera: the original's
         // renderer's, drawing the viewport's world - the viewport's own camera.)
         ProbeRay feeler;
-        maths::Vec4 heading = {.x = static_cast<float>(static_cast<double>(x) - core::at(camera, 0)),
+        maths::Vec4 heading = {.x = static_cast<float>(X87(x) - core::at(camera, 0)),
                                .y = 0.0F,
-                               .z = static_cast<float>(static_cast<double>(z) - core::at(camera, 2)),
+                               .z = static_cast<float>(X87(z) - core::at(camera, 2)),
                                .w = 1.0F};
         maths::Vec4 at = {.x = core::at(camera, 0), .y = kProbeHeight, .z = core::at(camera, 2), .w = 1.0F};
         heading.make_unit();
         auto along = static_cast<float>(maths::rnd(kRandomRange) * (1.0 / kRandomUnit));
-        const double out = static_cast<double>(along) * 2048.0F;
+        const X87 out = X87(along) * 2048.0F;
         at.x = static_cast<float>((heading.x * out) + at.x);
         at.y = static_cast<float>(at.y + (heading.y * out));
         at.z = static_cast<float>(at.z + (heading.z * out));
         at.w = static_cast<float>(at.w + (heading.w * out));
-        double side = (1.0 - (maths::rnd(kRandomRange) * (1.0 / kRandomUnit))) * along;
+        X87 side = (1.0 - (maths::rnd(kRandomRange) * (1.0 / kRandomUnit))) * along;
         side *= ((next_splash_ & 1) != 0) ? kSplashRadius : -kSplashRadius;
-        auto across = static_cast<float>(-static_cast<double>(heading.x)); // (stored, as the original)
+        auto across = static_cast<float>(-X87(heading.x)); // (stored, as the original)
         at.x = static_cast<float>((heading.z * side) + at.x);
         at.y = static_cast<float>(at.y + (side * 0.0F));
         at.z = static_cast<float>(at.z + (across * side));
@@ -542,7 +545,7 @@ void PcWeather::add_splash(float x, float z, const std::array<float, 3>& camera)
         feeler.change_finish(&at);
         const float landing = (feeler.get_hit_shape(false, false) != 0) ? feeler.contact_pos().y : 50000.0F;
         core::at(splash_x_, next_splash_) = at.x;
-        core::at(splash_y_, next_splash_) = static_cast<float>(static_cast<double>(landing) + kSplashLift);
+        core::at(splash_y_, next_splash_) = static_cast<float>(X87(landing) + kSplashLift);
         core::at(splash_z_, next_splash_) = at.z;
         core::at(splash_frames_, next_splash_) = splash_life();
         next_splash_ = (next_splash_ + 1) % kSplashCount;
@@ -590,7 +593,7 @@ void PcWeather::render_splashes()
         if (frames == 0) {
             continue;
         }
-        const double half = static_cast<double>(splash_size()) * 0.5F;
+        const X87 half = X87(splash_size()) * 0.5F;
         auto x0 = static_cast<float>(core::at(splash_x_, i) - half);
         auto x1 = static_cast<float>(half + core::at(splash_x_, i));
         auto z0 = static_cast<float>(core::at(splash_z_, i) - half);

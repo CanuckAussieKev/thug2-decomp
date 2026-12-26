@@ -14,6 +14,7 @@
 
 #include "base/core/dbg.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "engine/render/probe_ray.h"
 #include "engine/objects/anim_blender.h"
 #include "engine/objects/motion_path.h"
@@ -32,6 +33,8 @@
 #include "base/maths/maths.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr double kNearSkaterDistance = 30.0;
 constexpr float kHalfTurnDegrees = 180.0F;
@@ -74,14 +77,14 @@ constexpr float kToDegrees = 57.2957763671875F;     // 0x00645468
 // The quarter an angle falls in (0-4; 4 is ahead again), as the original's x87 sum and _ftol2.
 int get_quarter(float angle)
 {
-    double value = static_cast<double>(angle) + kQuarterTurn;
+    X87 value = X87(angle) + kQuarterTurn;
     if (value < 0.0) {
         value += kFullTurn;
     }
     // _ftol2 converts to 64 bits and the low half is used: not a number or out of range (the integer
     // indefinite, 0x8000000000000000) gives 0 - ahead.
-    const double quarters = value * kToQuarters;
-    if (!(std::fabs(quarters) < maths::kExactDoubleLimit)) {
+    const X87 quarters = value * kToQuarters;
+    if (!(maths::x87fn::fabs(quarters) < maths::kExactDoubleLimit)) {
         return 0;
     }
     return static_cast<int>(static_cast<uint32_t>(static_cast<uint64_t>(static_cast<int64_t>(quarters))));
@@ -194,44 +197,44 @@ float ObstacleDodgeModule::side_away_from_skater()
     // The skater's heading (its at row) flat and normalised; across it (x up), as the original's cross product
     // with (0, 1, 0) - the zero terms multiplied out.
     const maths::Vec4& at = core::at(skater->basis_frame().row, 2);
-    double x = at.x;
-    double z = at.z;
-    double y = 0.0;
-    auto length = static_cast<float>(std::sqrt((z * z) + (x * x)));
+    X87 x = at.x;
+    X87 z = at.z;
+    X87 y = 0.0;
+    auto length = static_cast<float>(maths::x87fn::sqrt((z * z) + (x * x)));
     if (length > 0.0F) {
-        const double exact_inverse = 1.0 / length; // (x by the unrounded inverse, z and y by the rounded one)
+        const X87 exact_inverse = 1.0 / length; // (x by the unrounded inverse, z and y by the rounded one)
         auto inverse = static_cast<float>(exact_inverse);
         x *= exact_inverse;
-        y = static_cast<double>(inverse) * 0.0F;
+        y = X87(inverse) * 0.0F;
         z *= inverse;
     }
-    const double zero_y = y * 0.0F;
+    const X87 zero_y = y * 0.0F;
     auto side_x = static_cast<float>(zero_y - z);
     auto side_y = static_cast<float>((z * 0.0F) - (x * 0.0F));
     auto side_z = static_cast<float>(x - zero_y);
     maths::Vec4 side = {.x = side_x, .y = side_y, .z = side_z, .w = 0.0F};
     // Which of the object's two sides is further from the skater (the first one's x and y unrounded).
     const maths::Vec4& pos = entity()->at_point();
-    const double a_x = static_cast<double>(side_x) + pos.x;
-    const double a_y = static_cast<double>(side_y) + pos.y;
+    const X87 a_x = X87(side_x) + pos.x;
+    const X87 a_y = X87(side_y) + pos.y;
     const float a_z = side_z + pos.z;
     const float b_x = pos.x - side_x;
     const float b_y = pos.y - side_y;
     const float b_z = pos.z - side_z;
     const maths::Vec4& skater_pos = skater->at_point();
     auto d1x = static_cast<float>(skater_pos.x - a_x);
-    const double d1y = skater_pos.y - a_y;
-    const double d1z = static_cast<double>(skater_pos.z) - a_z;
-    const double d2x = static_cast<double>(skater_pos.x) - b_x;
-    const double d2y = static_cast<double>(skater_pos.y) - b_y;
-    const double d2z = static_cast<double>(skater_pos.z) - b_z;
-    const double first = ((d1z * d1z) + (d1y * d1y)) + (static_cast<double>(d1x) * d1x);
-    const double second = ((d2z * d2z) + (d2y * d2y)) + (d2x * d2x);
+    const X87 d1y = skater_pos.y - a_y;
+    const X87 d1z = X87(skater_pos.z) - a_z;
+    const X87 d2x = X87(skater_pos.x) - b_x;
+    const X87 d2y = X87(skater_pos.y) - b_y;
+    const X87 d2z = X87(skater_pos.z) - b_z;
+    const X87 first = ((d1z * d1z) + (d1y * d1y)) + (X87(d1x) * d1x);
+    const X87 second = ((d2z * d2z) + (d2y * d2y)) + (d2x * d2x);
     if (first < second) {
         side.x = -side_x;
         side.z = -side_z;
     }
-    return static_cast<float>(static_cast<double>(angle_in_plane(entity()->display_matrix(), side)) * kToDegrees);
+    return static_cast<float>(X87(angle_in_plane(entity()->display_matrix(), side)) * kToDegrees);
 }
 
 // 0x004E3A40
@@ -242,7 +245,7 @@ bool ObstacleDodgeModule::try_jump(const maths::Mat4& start, maths::Mat4& out, J
     const auto max_distance = jump_reach.max_distance_;
     out = start;
     maths::Mat4 turn{};
-    d3dx_multiply(out, maths::make_yaw_matrix(turn, static_cast<float>(static_cast<double>(angle) * kToRadians)), out);
+    d3dx_multiply(out, maths::make_yaw_matrix(turn, static_cast<float>(X87(angle) * kToRadians)), out);
     const maths::Vec4 probe = {.x = 0.0F, .y = 10.0F, .z = distance + 15.0F, .w = 1.0F};
     maths::Vec4 probe_end;
     xform(out, probe_end, probe);
@@ -254,17 +257,17 @@ bool ObstacleDodgeModule::try_jump(const maths::Mat4& start, maths::Mat4& out, J
     xform(out, end, landing);
     core::at(out.row, 3) = end;
     const maths::Vec4& skater_pos = local_skater()->at_point();
-    const double dx = static_cast<double>(end.x) - skater_pos.x;
-    const double dy = static_cast<double>(end.y) - skater_pos.y;
-    const double dz = static_cast<double>(end.z) - skater_pos.z;
-    const double from_skater = std::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
+    const X87 dx = X87(end.x) - skater_pos.x;
+    const X87 dy = X87(end.y) - skater_pos.y;
+    const X87 dz = X87(end.z) - skater_pos.z;
+    const X87 from_skater = maths::x87fn::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
     if (from_skater < kNearSkaterDistance) {
-        debug::printf("Too close to skater %f!\n", from_skater);
+        debug::printf("Too close to skater %f!\n", from_skater.value());
         return false;
     }
-    const double hx = static_cast<double>(end.x) - herd_point_.x;
-    const double hz = static_cast<double>(end.z) - herd_point_.z;
-    return !(std::sqrt((hz * hz) + (hx * hx)) >= max_distance); // (not a number: within, as the original's FCOMP)
+    const X87 hx = X87(end.x) - herd_point_.x;
+    const X87 hz = X87(end.z) - herd_point_.z;
+    return !(maths::x87fn::sqrt((hz * hz) + (hx * hx)) >= max_distance); // (not a number: within, as the original's FCOMP)
 }
 
 // 0x004E3340
@@ -315,11 +318,11 @@ bool ObstacleDodgeModule::get_jump(script::Struct* params, script::Script* /*scr
     const float side = side_away_from_skater();
     bool found = try_jump(start, end, {.angle = side, .distance = avoid_distance(side, params), .max_distance_ = max_distance});
     if (!found) {
-        auto other = static_cast<float>(static_cast<double>(side) + kHalfTurnDegrees);
+        auto other = static_cast<float>(X87(side) + kHalfTurnDegrees);
         found = try_jump(start, end, {.angle = other, .distance = avoid_distance(other, params), .max_distance_ = max_distance});
     }
     if (!found) {
-        auto back = static_cast<float>(static_cast<double>(side) - kQuarterTurnDegrees);
+        auto back = static_cast<float>(X87(side) - kQuarterTurnDegrees);
         found = try_jump(start, end, {.angle = back, .distance = avoid_distance(back, params), .max_distance_ = max_distance});
     }
     if (!found) {

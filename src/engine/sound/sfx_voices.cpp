@@ -28,6 +28,7 @@
 #include "engine/file/file_system.h"
 #include "engine/gfx/view_cam.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/sound_component.h"
 #include "engine/audio/audio_device.h"
@@ -50,6 +51,8 @@
 #include "platform/run_log.h"
 
 namespace sound {
+
+using maths::X87;
 
 namespace {
 constexpr size_t kVoiceCount = 48;
@@ -145,9 +148,9 @@ void* viewport_camera(int viewport) { return render::obtain_active_lens(viewport
 const maths::Vec4* viewer_location(void* camera) { return static_cast<gfx::ViewCam*>(camera)->fetch_location(); }
 const maths::Mat4* cam_orientation(void* camera) { return static_cast<gfx::ViewCam*>(camera)->fetch_mat(); }
 // The objects' sound parts: the "object" the sound manager is given is the object's sound component.
-double get_extent(void* extent, const maths::Vec4* from)
+X87 get_extent(void* extent, const maths::Vec4* from)
 {
-    return static_cast<double>(maths::get_distance(*static_cast<const maths::Vec4*>(extent), *from));
+    return X87(maths::get_distance(*static_cast<const maths::Vec4*>(extent), *from));
 }
 bool object_sound_extent(objects::AudioEmitterModule* object, void* camera, void* out)
 {
@@ -172,7 +175,7 @@ void note_sound_update(objects::AudioEmitterModule* /*object*/, PlaybackProps* p
 const maths::Vec4* object_position(objects::AudioEmitterModule* object) { return &object->at_point(); }
 
 // The CRT's _ftol (0x006236FC): truncation, the low 32 bits of the 64-bit result.
-int ftol(double x) { return static_cast<int>(static_cast<int64_t>(x)); }
+int ftol(X87 x) { return static_cast<int>(static_cast<int64_t>(x)); }
 
 void get_report_missing()
 {
@@ -233,21 +236,21 @@ void AudioMixer::doppler_shift(float* pitch, const maths::Vec4* position, const 
     const float py = camera_at->y - previous->y;
     const float pz = camera_at->z - previous->z;
     const maths::Vec4* listener = viewer_location(camera);
-    const double nx = static_cast<double>(listener->x) - position->x;
-    const double ny = static_cast<double>(listener->y) - position->y;
-    const double nz = static_cast<double>(listener->z) - position->z;
-    const double now = std::sqrt((nz * nz) + (ny * ny) + (nx * nx));
-    const double before =
-        std::sqrt((static_cast<double>(pz) * pz) + (static_cast<double>(py) * py) + (static_cast<double>(px) * px));
+    const X87 nx = X87(listener->x) - position->x;
+    const X87 ny = X87(listener->y) - position->y;
+    const X87 nz = X87(listener->z) - position->z;
+    const X87 now = maths::x87fn::sqrt((nz * nz) + (ny * ny) + (nx * nx));
+    const X87 before =
+        maths::x87fn::sqrt((X87(pz) * pz) + (X87(py) * py) + (X87(px) * px));
     auto change = static_cast<float>(now - before);
     auto speed =
-        static_cast<float>(std::fabs(static_cast<double>(change)) * (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond));
-    const double limit = frame_clock::get_slomo_frame_seconds() * 60.0F * 360.0F;
+        static_cast<float>(maths::x87fn::fabs(X87(change)) * (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond));
+    const X87 limit = frame_clock::get_slomo_frame_seconds() * 60.0F * 360.0F;
     if (limit < speed) { // (equal or unordered: shifted)
         return;
     }
-    const double pitch_now = *pitch;
-    *pitch = static_cast<float>(pitch_now - (change * pitch_now / (static_cast<double>(frame_seconds) * kPitchSettleDivisor)));
+    const X87 pitch_now = *pitch;
+    *pitch = static_cast<float>(pitch_now - (change * pitch_now / (X87(frame_seconds) * kPitchSettleDivisor)));
 }
 
 // 0x0047BA00
@@ -377,52 +380,52 @@ bool AudioMixer::fetch_loudness(VolumeRef* volume, const maths::Vec4* position, 
         }
     }
     const maths::Vec4* listener = viewer_location(camera);
-    const double dx = static_cast<double>(listener->x) - position->x;
-    const double dy = static_cast<double>(listener->y) - position->y;
-    const double dz = static_cast<double>(listener->z) - position->z;
-    auto distance = static_cast<float>(std::sqrt((dz * dz) + (dy * dy) + (dx * dx)));
+    const X87 dx = X87(listener->x) - position->x;
+    const X87 dy = X87(listener->y) - position->y;
+    const X87 dz = X87(listener->z) - position->z;
+    auto distance = static_cast<float>(maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx)));
     if (extent) {
         dropoff = static_cast<float>(get_extent(extent, viewer_location(camera)) + distance);
     } else if (dropoff == 0.0F) {
         dropoff = default_dropoff();
     }
     if (!(distance < dropoff) && !std::isnan(distance) && !std::isnan(dropoff)) { // (unordered: on, as nearer)
-        return static_cast<double>(distance) * kRangeSlack <= dropoff;
+        return X87(distance) * kRangeSlack <= dropoff;
     }
-    auto falloff_blend = static_cast<float>(static_cast<double>(distance) / dropoff);
+    auto falloff_blend = static_cast<float>(X87(distance) / dropoff);
     float level = 0.0F;
     switch (falloff) {
     case 0:
         level = static_cast<float>(
-            ((1.0F - (static_cast<double>(falloff_blend) * falloff_blend)) + ((1.0F - static_cast<double>(falloff_blend)) * kFalloffBlendWeight)) *
+            ((1.0F - (X87(falloff_blend) * falloff_blend)) + ((1.0F - X87(falloff_blend)) * kFalloffBlendWeight)) *
             kFalloffBlendNorm * 100.0F);
         break;
     case 1:
-        level = static_cast<float>((1.0F - static_cast<double>(falloff_blend)) * 100.0F);
+        level = static_cast<float>((1.0F - X87(falloff_blend)) * 100.0F);
         break;
     case 2: {
-        const double left = 1.0F - static_cast<double>(falloff_blend);
+        const X87 left = 1.0F - X87(falloff_blend);
         level = static_cast<float>(left * left * 100.0F);
         break;
     }
     case 3:
-        level = static_cast<float>(std::sqrt(1.0F - static_cast<double>(falloff_blend)) * 100.0F);
+        level = static_cast<float>(maths::x87fn::sqrt(1.0F - X87(falloff_blend)) * 100.0F);
         break;
     default:
         break;
     }
     volume->set_kind_tag(VolumeRef::kType3d);
-    const float magnitude = std::fabs(level);
-    if (std::fabs(volume->find_peak_channel()) < magnitude) {
+    const float magnitude = maths::x87fn::fabs(level);
+    if (maths::x87fn::fabs(volume->find_peak_channel()) < magnitude) {
         // which way the sound is: in front of the camera, to its side
         maths::Vec4 to_sound = *position - *viewer_location(camera);
         to_sound.make_unit();
         const maths::Vec4 front = -core::at(cam_orientation(camera)->row, 0);
-        const double facing = (static_cast<double>(front.z) * to_sound.z) +
-                              (static_cast<double>(front.y) * to_sound.y) + (static_cast<double>(front.x) * to_sound.x);
-        const double side = (facing + 1.0F) * 0.5F;
+        const X87 facing = (X87(front.z) * to_sound.z) +
+                              (X87(front.y) * to_sound.y) + (X87(front.x) * to_sound.x);
+        const X87 side = (facing + 1.0F) * 0.5F;
         auto right = static_cast<float>((1.0F - (side * side)) * level);
-        const double left = (1.0F - ((1.0F - side) * (1.0F - side))) * level;
+        const X87 left = (1.0F - ((1.0F - side) * (1.0F - side))) * level;
         if (volume->kind_tag() == VolumeRef::kTypePositional) {
             // (never: the type was just set to 3D)
             bool louder = false;
@@ -436,9 +439,9 @@ bool AudioMixer::fetch_loudness(VolumeRef* volume, const maths::Vec4* position, 
             }
             if (louder) {
                 const maths::Vec4 behind = -core::at(cam_orientation(camera)->row, 2);
-                const double ahead = (static_cast<double>(behind.z) * to_sound.z) +
-                                     (static_cast<double>(behind.y) * to_sound.y) +
-                                     (static_cast<double>(behind.x) * to_sound.x);
+                const X87 ahead = (X87(behind.z) * to_sound.z) +
+                                     (X87(behind.y) * to_sound.y) +
+                                     (X87(behind.x) * to_sound.x);
                 if (ahead < 0.0) {
                     core::at(volume->lanes(), 0) = core::at(volume->lanes(), 0) * -1.0F;
                 }
@@ -532,7 +535,7 @@ bool AudioMixer::update_positional_sound(objects::AudioEmitterModule* object, Pl
     if (object_sound_extent(object, camera, extent_data.data())) {
         extent = extent_data.data();
     } else if (sound->unknown38 <= time) {
-        if (static_cast<double>(dropoff) + kDropoffMargin <= distance) {
+        if (X87(dropoff) + kDropoffMargin <= distance) {
             // well out of range: stopped (a looping one kept by the object to start again)
             if (sound->entry->looping) {
                 keep_looping_sound(object, props, time);
@@ -861,7 +864,7 @@ void apply_voice_settings(int index, VolumeRef* volume, float pitch)
             output().orient_listener(get_listener(), {.x = front.x, .y = front.y, .z = front.z});
             const maths::Vec4 heard = -core::at(cam_orientation(camera)->row, 2);
             const maths::Vec4 seen = -core::at(cam_orientation(viewport)->row, 2);
-            const auto angle = static_cast<double>(maths::read_turn_angle(heard, seen));
+            const auto angle = X87(maths::read_turn_angle(heard, seen));
             relative.rotate_about_y(static_cast<float>(angle * kRadiansPerDegree));
         } else {
             const maths::Vec4 front = -core::at(cam_orientation(camera)->row, 2);
@@ -871,9 +874,9 @@ void apply_voice_settings(int index, VolumeRef* volume, float pitch)
         output().place_buffer_3d(voice.buffer_3d_, {.max_distance = range, .min_distance = kMinDistance3d},
                                  {.x = relative.x, .y = relative.y, .z = relative.z});
         int attenuation = -kSilentAttenuation;
-        const double level = static_cast<double>(voice_volume()) * 0.0099999998F;
+        const X87 level = X87(voice_volume()) * 0.0099999998F;
         if (level > 0.0) {
-            attenuation = ftol(std::log(level) * kTenOverLn2) * kHundredthsOfDecibel;
+            attenuation = ftol(maths::x87fn::log(level) * kTenOverLn2) * kHundredthsOfDecibel;
             if (attenuation < -kSilentAttenuation) {
                 attenuation = -kSilentAttenuation;
             } else if (attenuation > 0) {
@@ -893,19 +896,19 @@ void apply_voice_settings(int index, VolumeRef* volume, float pitch)
     const float left = core::at(volume->lanes(), 0);
     const float right = core::at(volume->lanes(), 1);
     if (left > 0.0F || right > 0.0F) {
-        double louder = 0.0;
-        double ratio = 0.0;
+        X87 louder = 0.0;
+        X87 ratio = 0.0;
         if (!(left < right)) {
             louder = left;
-            ratio = static_cast<double>(left) / right;
+            ratio = X87(left) / right;
         } else {
             louder = right;
-            ratio = static_cast<double>(right) / left;
+            ratio = X87(right) / left;
         }
-        pan = ftol(std::log10(ratio) * kPanScale);
-        const double level = louder * voice_volume() * 0.0099999998F;
+        pan = ftol(maths::x87fn::log10(ratio) * kPanScale);
+        const X87 level = louder * voice_volume() * 0.0099999998F;
         if (level > 0.0) {
-            attenuation = ftol(std::log10(level * kPercentScale) * kLevelDecibelScale);
+            attenuation = ftol(maths::x87fn::log10(level * kPercentScale) * kLevelDecibelScale);
             if (attenuation < -kSilentAttenuation) {
                 attenuation = -kSilentAttenuation;
             } else if (attenuation > 0) {
@@ -922,7 +925,7 @@ void apply_voice_settings(int index, VolumeRef* volume, float pitch)
     if (pitch == 100.0F) {
         frequency = voice.base_frequency_;
     } else {
-        frequency = ftol(static_cast<double>(static_cast<uint32_t>(voice.base_frequency_)) * pitch * kPercentScale);
+        frequency = ftol(X87(static_cast<uint32_t>(voice.base_frequency_)) * pitch * kPercentScale);
         if (frequency > kMaxFrequency) {
             frequency = kMaxFrequency;
         } else if (frequency < kMinFrequency) {

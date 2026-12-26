@@ -9,6 +9,7 @@
 #include <span>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "engine/pad_input/input_hub.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/sys/game_clock.h"
@@ -18,6 +19,8 @@
 #include "base/maths/trig.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr int kStickCentre = 0x80;                 // a stick byte at rest
@@ -61,7 +64,7 @@ constexpr int kPressedAbove = 0x40;
 int get_clock() { return frame_clock::game_clock_elapsed() + stored_clock_offset(); }
 
 // frame_clock::GetTime as the original compares it: unsigned, as a float would hold it.
-double get_now() { return static_cast<double>(frame_clock::get_time()); }
+X87 get_now() { return X87(frame_clock::get_time()); }
 
 constexpr float float_from_bits(uint32_t bits) noexcept { return std::bit_cast<float>(bits); }
 
@@ -82,7 +85,7 @@ void scale_stick(uint8_t byte, float* out)
         value = -kStickMax;
     }
     const int moved = value + (value > 0 ? -50 : 50);
-    *out = static_cast<float>(moved * static_cast<double>(kStickUnit));
+    *out = static_cast<float>(moved * X87(kStickUnit));
 }
 
 // The button value of a pressure byte: any pressure counts as full.
@@ -95,7 +98,7 @@ void update_lock(uint32_t& lock, float length, bool in_quarter)
     if (lock == 0) {
         return;
     }
-    if (length != 0.0F && in_quarter && get_now() <= static_cast<double>(lock)) {
+    if (length != 0.0F && in_quarter && get_now() <= X87(lock)) {
         return;
     }
     lock = 0;
@@ -117,7 +120,7 @@ void ControlButton::tick_frame(int pressure)
 {
     if (locked_until_ != 0.0F) {
         // (compared as the original: a NaN lock keeps holding presses off)
-        if (pressure > kPressedAbove && !(get_now() > static_cast<double>(locked_until_))) {
+        if (pressure > kPressedAbove && !(get_now() > X87(locked_until_))) {
             return;
         }
         locked_until_ = 0.0F;
@@ -269,19 +272,19 @@ void PadSnapshot::tick_frame(const pad_input::Payload* payload)
         core::at(stick_, i) = static_cast<float>(core::at(data, kDataStickStart + i) - kStickCentre);
     }
 
-    double x = core::at(stick_, 0);
-    double y = core::at(stick_, 1);
-    core::at(polar_, 0).length = static_cast<float>(std::sqrt((x * x) + (y * y)));
-    core::at(polar_, 0).angle = static_cast<float>(std::atan2(static_cast<double>(core::at(stick_, 0)), -static_cast<double>(core::at(stick_, 1))));
+    X87 x = core::at(stick_, 0);
+    X87 y = core::at(stick_, 1);
+    core::at(polar_, 0).length = static_cast<float>(maths::x87fn::sqrt((x * x) + (y * y)));
+    core::at(polar_, 0).angle = static_cast<float>(maths::x87fn::atan2(X87(core::at(stick_, 0)), -X87(core::at(stick_, 1))));
 
     x = core::at(stick_, 2);
     y = core::at(stick_, 3);
-    const double length = std::sqrt((y * y) + (x * x));
+    const X87 length = maths::x87fn::sqrt((y * y) + (x * x));
     core::at(polar_, 1).length = static_cast<float>(length);
     // (compared unrounded, as the original's)
     if (length > kMinStickLength) {
         core::at(polar_, 1).angle =
-            static_cast<float>(std::atan2(static_cast<double>(core::at(stick_, 2)), -static_cast<double>(core::at(stick_, 3))));
+            static_cast<float>(maths::x87fn::atan2(X87(core::at(stick_, 2)), -X87(core::at(stick_, 3))));
     } else {
         // the d-pad stands in for a centred stick
         const auto up = static_cast<uint8_t>(core::at(data, 6) != 0);
@@ -297,9 +300,9 @@ void PadSnapshot::tick_frame(const pad_input::Payload* payload)
         }
     }
 
-    const double angle = std::fabs(static_cast<double>(core::at(polar_, 1).angle));
+    const X87 angle = maths::x87fn::fabs(X87(core::at(polar_, 1).angle));
     update_lock(core::at(lock_, 0), core::at(polar_, 1).length, angle < kQuarterPi);
-    update_lock(core::at(lock_, 1), core::at(polar_, 1).length, static_cast<double>(maths::kPi) - angle < kQuarterPi);
+    update_lock(core::at(lock_, 1), core::at(polar_, 1).length, X87(maths::kPi) - angle < kQuarterPi);
     // NOT ORIGINAL - THAW's BMX (the feature on): THAW's pad's eight stick buttons (its 0x596CA0), beside the pad -
     // game/rider/thaw_bmx.h. Original behaviour: none.
     if (game_hooks().bike.switched_on()) {
@@ -378,26 +381,26 @@ float d_pad_angle(uint8_t up, uint8_t down, uint8_t left, uint8_t right)
 }
 
 // 0x0046C370
-double stick_length(maths::Vec2 stick, float angle)
+X87 stick_length(maths::Vec2 stick, float angle)
 {
     const auto x = stick.x;
     const auto y = stick.y;
-    const double nx = x / static_cast<double>(x > 0.0F ? 127.0F : 128.0F);
-    const double ny = y / static_cast<double>(y > 0.0F ? 127.0F : 128.0F);
+    const X87 nx = x / X87(x > 0.0F ? 127.0F : 128.0F);
+    const X87 ny = y / X87(y > 0.0F ? 127.0F : 128.0F);
     // the angle brought into the quarter around up / down, then around left / right
-    const double angle_d = angle;
-    double to_gate = 0.0;
-    if (angle_d > -static_cast<double>(kQuarterPi) && angle_d < kQuarterPi) {
+    const X87 angle_d = angle;
+    X87 to_gate = 0.0;
+    if (angle_d > -X87(kQuarterPi) && angle_d < kQuarterPi) {
         to_gate = angle_d;
     } else if (angle_d > kQuarterPi && angle_d < kThreeQuarterPi) {
         to_gate = angle_d - kHalfPi;
-    } else if (std::fabs(angle_d) > kThreeQuarterPi) {
-        to_gate = std::fabs(angle_d) - maths::kPi;
+    } else if (maths::x87fn::fabs(angle_d) > kThreeQuarterPi) {
+        to_gate = maths::x87fn::fabs(angle_d) - maths::kPi;
     } else {
         to_gate = angle_d + kHalfPi;
     }
-    const double length = std::sqrt((ny * ny) + (nx * nx)) * std::fabs(std::cos(to_gate)) *
-                          static_cast<double>(float_from_bits(0x3F969696));
+    const X87 length = maths::x87fn::sqrt((ny * ny) + (nx * nx)) * maths::x87fn::fabs(maths::x87fn::cos(to_gate)) *
+                          X87(float_from_bits(0x3F969696));
     return length > 1.0 ? 1.0 : length; // (unrounded: the original leaves it in ST0)
 }
 

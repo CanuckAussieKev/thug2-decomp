@@ -14,11 +14,14 @@
 #include "engine/gfx/viewport_list.h"
 #include "engine/gfx/viewport.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "render_pc/pc_texture.h"
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/gpu.h"
 
 namespace render {
+
+using maths::X87;
 
 namespace {
 
@@ -41,8 +44,8 @@ void draw_flash(const Flash* flash)
 {
     // The viewport (fractions of the screen) the flash belongs to.
     const ViewRegion* view = fetch_current_view(flash->viewport);
-    const double width = renderer().back_buffer_width();
-    const double height = renderer().back_buffer_height();
+    const X87 width = renderer().back_buffer_width();
+    const X87 height = renderer().back_buffer_height();
     // (x87: each product is rounded once, each sum to float)
     auto left = static_cast<float>(width * view->pos_x());
     auto top = static_cast<float>(height * view->y());

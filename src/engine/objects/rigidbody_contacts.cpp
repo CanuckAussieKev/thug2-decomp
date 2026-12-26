@@ -1,11 +1,13 @@
 // The rigid body component's contacts with the world (engine/objects/rigidbody_component.h): find_contacts.
 //
-// The original's arithmetic is x87 code at 53-bit precision: what it keeps on the FPU stack is a double here, what
-// it stores to memory a float - each value rounded where the original rounds it, and sums keep its grouping.
+// The original's arithmetic is x87 code: what it keeps on the FPU stack is a maths::X87 here (each operation
+// rounded by the precision in force - the game thread's 24 bits), what it stores to memory a float - each value
+// rounded where the original rounds it, and sums keep its grouping.
 
 #include <cmath>
 #include <cstdint>
 #include "base/maths/shape_tests.h"
+#include "base/maths/x87.h"
 #include "engine/render/coll_cache.h"
 #include "engine/render/coll_sphere.h"
 #include "engine/render/probe_ray.h"
@@ -15,10 +17,12 @@
 
 namespace objects {
 
+using maths::X87;
+
 namespace {
 
-double get_wide(float value) { return value; }
-float get_narrow(double value) { return static_cast<float>(value); }
+X87 get_wide(float value) { return value; }
+float get_narrow(X87 value) { return static_cast<float>(value); }
 
 // The rigid bodies' collision cache (0x006939E0), refilled for each body's box before it looks.
 render::HitMeshCache* body_cache() { return &*objects_shared().rigid_body_cache(); }
@@ -63,8 +67,8 @@ bool BodyDynamicsModule::find_contacts()
                 continue;
             }
             const maths::Seg& line = feeler.line();
-            const double dz = get_wide(line.end.z) - line.start.z;
-            const double dy = get_wide(line.end.y) - line.start.y;
+            const X87 dz = get_wide(line.end.z) - line.start.z;
+            const X87 dy = get_wide(line.end.y) - line.start.y;
             const float dx = get_narrow(get_wide(line.end.x) - line.start.x);
             const float rest = get_narrow(1.0 - feeler.reach());
             contact.offset = point;
@@ -72,7 +76,7 @@ bool BodyDynamicsModule::find_contacts()
             contact.scaled = false;
             const float az = get_narrow(dz * rest);
             contact.impulse = 0.0F;
-            const double depth = (((dy * rest) * contact.normal.y) + (get_wide(az) * contact.normal.z)) +
+            const X87 depth = (((dy * rest) * contact.normal.y) + (get_wide(az) * contact.normal.z)) +
                                  ((get_wide(dx) * rest) * contact.normal.x);
             contact.depth = get_narrow(depth);
             contact.active = depth <= 0.0;
@@ -99,26 +103,26 @@ bool BodyDynamicsModule::find_contacts()
             const render::SphereHit& hit = core::at(feeler.hits().hits, k);
             Contact& contact = core::at(get_contacts(), contacts_hit_);
             const maths::Vec4& ball_centre = feeler.bound_ball().centre;
-            const double ox = get_wide(hit.point.x) - at_point_.x;
-            const double oy = get_wide(hit.point.y) - at_point_.y;
+            const X87 ox = get_wide(hit.point.x) - at_point_.x;
+            const X87 oy = get_wide(hit.point.y) - at_point_.y;
             contact.offset.z = get_narrow(get_wide(hit.point.z) - at_point_.z);
             contact.offset.w = get_narrow(get_wide(hit.point.w) - at_point_.w);
             contact.offset.x = get_narrow(ox);
             contact.offset.y = get_narrow(oy);
-            const double nx = get_wide(hit.point.x) - ball_centre.x;
-            const double ny = get_wide(hit.point.y) - ball_centre.y;
+            const X87 nx = get_wide(hit.point.x) - ball_centre.x;
+            const X87 ny = get_wide(hit.point.y) - ball_centre.y;
             contact.normal.z = get_narrow(get_wide(hit.point.z) - ball_centre.z);
             contact.normal.w = get_narrow(get_wide(hit.point.w) - ball_centre.w);
             contact.normal.x = get_narrow(nx);
             contact.normal.y = get_narrow(ny);
             maths::Vec4& normal = contact.normal;
-            const float length = get_narrow(std::sqrt(
+            const float length = get_narrow(maths::x87fn::sqrt(
                 ((get_wide(normal.x) * normal.x) + (get_wide(normal.y) * normal.y)) + (get_wide(normal.z) * normal.z)));
             if (length == 0.0F) {
                 normal = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 1.0F};
             } else {
                 // (towards the centre: the hit point less the centre, reversed)
-                const double inverse = 1.0 / -get_wide(length);
+                const X87 inverse = 1.0 / -get_wide(length);
                 normal = {.x = get_narrow(inverse * normal.x),
                           .y = get_narrow(inverse * normal.y),
                           .z = get_narrow(inverse * normal.z),
@@ -137,7 +141,7 @@ bool BodyDynamicsModule::find_contacts()
             }
             contact.scaled = false;
             contact.impulse = 0.0F;
-            const double depth = get_wide(length) - sphere.radius;
+            const X87 depth = get_wide(length) - sphere.radius;
             contact.depth = get_narrow(depth);
             contact.active = depth <= 0.0;
             contact.friction = static_cast<int8_t>(j);

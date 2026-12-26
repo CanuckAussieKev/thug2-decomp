@@ -36,6 +36,8 @@
 
 namespace gfx {
 
+using maths::X87;
+
 constexpr double kSixteenth = 0.0625;
 constexpr double kSixteen = 16.0; // the phase is the fraction of a cycle, kept in sixteenths and scaled back
 
@@ -71,7 +73,7 @@ float seconds_per_frame() { return ::objects::kAnimMoviesSecondsPerFrame; } // 1
 float two_pi() { return frontend::kTwoPi; }
 
 // The original's _ftol (0x006236FC): truncated towards zero.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The base controller.
 void base_init(AnimDriver* driver, Struct* params) { driver->AnimDriver::configure_from_data(params); }
@@ -415,7 +417,7 @@ int WobbleDriver::invoke_method_by_name(uint32_t name, script::Struct* params, s
             }
             const AnimTimeline* timeline = timeline_ptr();
             aim_point_ = static_cast<float>(
-                ((static_cast<double>(timeline->finish()) - timeline->outset()) * fraction) + timeline->outset());
+                ((X87(timeline->finish()) - timeline->outset()) * fraction) + timeline->outset());
         }
         return 1;
     }
@@ -450,27 +452,27 @@ float WobbleDriver::wobble_time()
     float target = aim_point_;
     const float k1 = k1_;
     const float k2 = k2_;
-    const double scale = (std::fabs(target - ((static_cast<double>(timeline->outset()) + timeline->finish()) * 0.5)) *
-                          ((static_cast<double>(spaz_factor_) - 1.0) /
-                           ((static_cast<double>(timeline->finish()) - timeline->outset()) * 0.5))) +
+    const X87 scale = (maths::x87fn::fabs(target - ((X87(timeline->outset()) + timeline->finish()) * 0.5)) *
+                          ((X87(spaz_factor_) - 1.0) /
+                           ((X87(timeline->finish()) - timeline->outset()) * 0.5))) +
                          1.0;
     auto amplitude_a = static_cast<float>(scale * amp_a_);
     auto amplitude_b = static_cast<float>(scale * amp_b_);
-    if (static_cast<double>(target) - amplitude_a - amplitude_b < timeline->outset()) {
-        target = static_cast<float>(static_cast<double>(amplitude_b) + amplitude_a + timeline->outset());
+    if (X87(target) - amplitude_a - amplitude_b < timeline->outset()) {
+        target = static_cast<float>(X87(amplitude_b) + amplitude_a + timeline->outset());
     }
-    if (static_cast<double>(target) + amplitude_b + amplitude_a > timeline->finish()) {
-        target = static_cast<float>(static_cast<double>(timeline->finish()) - amplitude_a - amplitude_b);
+    if (X87(target) + amplitude_b + amplitude_a > timeline->finish()) {
+        target = static_cast<float>(X87(timeline->finish()) - amplitude_a - amplitude_b);
     }
 
-    double cycles = static_cast<double>(get_clock()) * k1;
-    double phase = (cycles - (static_cast<double>(get_truncated(cycles)) * kSixteenth * kSixteen)) * two_pi();
-    auto amplitude = static_cast<float>((std::sin(phase) * amplitude_b) + amplitude_a);
-    cycles = static_cast<double>(get_clock()) * k2;
-    phase = (cycles - (static_cast<double>(get_truncated(cycles)) * kSixteenth * kSixteen)) * two_pi();
-    double time = (std::sin(phase) * amplitude) + target;
-    time = std::max<double>(time, timeline->outset());
-    time = std::min<double>(time, timeline->finish());
+    X87 cycles = X87(get_clock()) * k1;
+    X87 phase = (cycles - (X87(get_truncated(cycles)) * kSixteenth * kSixteen)) * two_pi();
+    auto amplitude = static_cast<float>((maths::x87fn::sin(phase) * amplitude_b) + amplitude_a);
+    cycles = X87(get_clock()) * k2;
+    phase = (cycles - (X87(get_truncated(cycles)) * kSixteenth * kSixteen)) * two_pi();
+    X87 time = (maths::x87fn::sin(phase) * amplitude) + target;
+    time = std::max<X87>(time, timeline->outset());
+    time = std::min<X87>(time, timeline->finish());
     return static_cast<float>(time);
 }
 
@@ -577,17 +579,17 @@ int PartialClipDriver::invoke_method_by_name(uint32_t name, script::Struct* para
         // the timeline stepped once by `frames` (its speed held at 0 meanwhile)
         float frames = 0.0F; // (missing: the original's is whatever its argument slot held)
         params->fetch_float(kFrames, &frames, 1);
-        auto speed = static_cast<float>(static_cast<double>(partial_->speed()) * frames_per_second());
+        auto speed = static_cast<float>(X87(partial_->speed()) * frames_per_second());
         partial_->set_speed(0.0F);
-        partial_->set_ongoing(static_cast<float>(static_cast<double>(frames) + partial_->ongoing()));
+        partial_->set_ongoing(static_cast<float>(X87(frames) + partial_->ongoing()));
         partial_->tick_frame();
-        partial_->set_speed(static_cast<float>(static_cast<double>(speed) * seconds_per_frame()));
+        partial_->set_speed(static_cast<float>(X87(speed) * seconds_per_frame()));
         return 1;
     }
     case kSetSpeed: {
         float speed = 0.0F;
         params->fetch_float(kSpeed, &speed, 1);
-        partial_->set_speed(static_cast<float>(static_cast<double>(speed) * seconds_per_frame()));
+        partial_->set_speed(static_cast<float>(X87(speed) * seconds_per_frame()));
         return 1;
     }
     case kInvalidateCache:

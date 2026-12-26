@@ -1,5 +1,5 @@
 // The PC texture and texture dictionary: see pc_texture.h. The colour conversions follow the original's x87 code:
-// double precision where it keeps values in registers, floats where it stores them.
+// maths::X87 where it keeps values in registers, floats where it stores them.
 
 #include "render_pc/pc_texture.h"
 #include "engine/gfx/hsv_colour.h"
@@ -14,6 +14,7 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/arena_alloc.h"
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "engine/memory/mem.h"
 #include "engine/file/file_load.h"
 #include "render_pc/bitmap_texture.h"
@@ -43,6 +44,8 @@
 #include <gsl/assert>
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kPathBytes = 0x100;
 constexpr int kDepth8 = 8;
@@ -511,7 +514,7 @@ uint32_t sample_at(std::span<const uint32_t> image, maths::PixelSize size, Sampl
                     fy);
 }
 
-int ftol(double value) { return static_cast<int>(value); } // (the game's _ftol: towards zero)
+int ftol(X87 value) { return static_cast<int>(value); } // (the game's _ftol: towards zero)
 
 } // namespace
 
@@ -522,9 +525,9 @@ void resize_image(std::span<const uint32_t> from, ImageSize16 from_size, std::sp
     const auto into_height = into_size.height;
     const auto from_width = from_size.width;
     const auto from_height = from_size.height;
-    const int x_step = ftol(static_cast<double>(static_cast<int>(from_width)) / static_cast<int>(into_width) * 1024.0F);
+    const int x_step = ftol(X87(static_cast<int>(from_width)) / static_cast<int>(into_width) * 1024.0F);
     const int y_step =
-        ftol(static_cast<double>(static_cast<int>(from_height)) / static_cast<int>(into_height) * 1024.0F);
+        ftol(X87(static_cast<int>(from_height)) / static_cast<int>(into_height) * 1024.0F);
     size_t written = 0;
     int y = 0;
     for (int row = into_height; row > 0; --row, y += y_step) {
@@ -543,8 +546,8 @@ void resize_image(std::span<const uint32_t> from, ImageSize16 from_size, std::sp
 void zoom_image(std::span<const uint32_t> from, uint16_t width, uint16_t height, std::span<uint32_t> into, float x_zoom,
                 float y_zoom)
 {
-    const int x_step = ftol(1.0F / static_cast<double>(x_zoom) * 1024.0F);
-    const int y_step = ftol(1.0F / static_cast<double>(y_zoom) * 1024.0F);
+    const int x_step = ftol(1.0F / X87(x_zoom) * 1024.0F);
+    const int y_step = ftol(1.0F / X87(y_zoom) * 1024.0F);
     const int x_start = ((0x400 - x_step) * static_cast<int>(width)) >> 1; // (about the centre)
     int y = ((kSubpixelOne - y_step) * static_cast<int>(height)) >> 1;
     const int x_max = (width * 1024) - 1024;
@@ -736,10 +739,10 @@ bool PcTexture::spin_by(float angle, maths::Vec2 centre)
     const uint32_t width = get_texture()->width;
     const uint32_t height = get_texture()->height;
     if (centre_x < 0.0F) { // (below 0: the middle)
-        centre_x = static_cast<float>((static_cast<double>(width) - 1.0F) * kHalf);
+        centre_x = static_cast<float>((X87(width) - 1.0F) * kHalf);
     }
     if (centre_y < 0.0F) {
-        centre_y = static_cast<float>((static_cast<double>(height) - 1.0F) * kHalf);
+        centre_y = static_cast<float>((X87(height) - 1.0F) * kHalf);
     }
     std::array<float, 4> rotation{};
     maths::create_rotate_2d(rotation, -angle);
@@ -752,23 +755,23 @@ bool PcTexture::spin_by(float angle, maths::Vec2 centre)
     const int y_max = static_cast<int>((height * 1024) - 1024);
     const int x_max = static_cast<int>((width * 1024) - 1024);
     // the image's axes turned (each a float, as the original stores them), in 1024ths
-    auto xx = static_cast<float>((static_cast<double>(core::at(rotation, 2)) * 0.0F) + core::at(rotation, 0));
-    auto xy = static_cast<float>((static_cast<double>(core::at(rotation, 3)) * 0.0F) + core::at(rotation, 1));
-    auto yx = static_cast<float>((static_cast<double>(core::at(rotation, 0)) * 0.0F) + core::at(rotation, 2));
-    auto yy = static_cast<float>((static_cast<double>(core::at(rotation, 1)) * 0.0F) + core::at(rotation, 3));
-    const int xx_step = ftol(static_cast<double>(xx) * 1024.0F);
-    const int xy_step = ftol(static_cast<double>(xy) * 1024.0F);
-    const int yx_step = ftol(static_cast<double>(yx) * 1024.0F);
-    const int yy_step = ftol(static_cast<double>(yy) * 1024.0F);
+    auto xx = static_cast<float>((X87(core::at(rotation, 2)) * 0.0F) + core::at(rotation, 0));
+    auto xy = static_cast<float>((X87(core::at(rotation, 3)) * 0.0F) + core::at(rotation, 1));
+    auto yx = static_cast<float>((X87(core::at(rotation, 0)) * 0.0F) + core::at(rotation, 2));
+    auto yy = static_cast<float>((X87(core::at(rotation, 1)) * 0.0F) + core::at(rotation, 3));
+    const int xx_step = ftol(X87(xx) * 1024.0F);
+    const int xy_step = ftol(X87(xy) * 1024.0F);
+    const int yx_step = ftol(X87(yx) * 1024.0F);
+    const int yy_step = ftol(X87(yy) * 1024.0F);
     // where the top left comes from: the centre moved back through the turn
-    const double nx = -static_cast<double>(centre_x);
-    const double ny = -static_cast<double>(centre_y);
+    const X87 nx = -X87(centre_x);
+    const X87 ny = -X87(centre_y);
     auto ox = static_cast<float>((core::at(rotation, 2) * ny) + (nx * core::at(rotation, 0)));
     auto oy = static_cast<float>((ny * core::at(rotation, 3)) + (core::at(rotation, 1) * nx));
-    const double origin_coord_x = static_cast<double>(ox) + centre_x; // (kept in the register, unrounded)
-    auto origin_coord_y = static_cast<float>(static_cast<double>(oy) + centre_y);
+    const X87 origin_coord_x = X87(ox) + centre_x; // (kept in the register, unrounded)
+    auto origin_coord_y = static_cast<float>(X87(oy) + centre_y);
     int row_x = ftol(origin_coord_x * kSubpixelScale);
-    int row_y = ftol(static_cast<double>(origin_coord_y) * kSubpixelScale);
+    int row_y = ftol(X87(origin_coord_y) * kSubpixelScale);
     core::Cursor<uint32_t> out(rotated);
     for (uint32_t row = height; row != 0U; --row, row_x += yx_step, row_y += yy_step) {
         int x = row_x;
@@ -948,21 +951,21 @@ bool PcTexture::shift_hue_sat_value(HsvShift shift, bool cumulative)
         float pixel_hue = core::at(hsv, 0);
         float pixel_saturation = core::at(hsv, 1);
         float v = core::at(hsv, 2);
-        const double turned = static_cast<double>(pixel_hue) + hue;
+        const X87 turned = X87(pixel_hue) + hue;
         pixel_hue = static_cast<float>(turned);
         if (!(turned <= kHueFull)) {
-            pixel_hue = static_cast<float>(static_cast<double>(pixel_hue) - kHueFull);
+            pixel_hue = static_cast<float>(X87(pixel_hue) - kHueFull);
         }
-        double scaled = static_cast<double>(pixel_saturation) * saturation;
+        X87 scaled = X87(pixel_saturation) * saturation;
         pixel_saturation = scaled < 1.0F ? static_cast<float>(scaled) : 1.0F;
-        scaled = static_cast<double>(v) * value;
+        scaled = X87(v) * value;
         v = scaled < 1.0F ? static_cast<float>(scaled) : 1.0F;
         std::array<float, 3> rgb{};
         hsv_to_rgb({{pixel_hue, pixel_saturation, v}}, &rgb);
         colour::Bytes pixel = colour::bytes_of(core::at(into, i));
         for (int k = 0; k < 3; ++k) {
             core::at(pixel, k) =
-                static_cast<uint8_t>(ftol((static_cast<double>(core::at(rgb, k)) * kByteMaxFloat) + kHalf));
+                static_cast<uint8_t>(ftol((X87(core::at(rgb, k)) * kByteMaxFloat) + kHalf));
         }
         core::at(into, i) = colour::packed_of(pixel);
     }
@@ -1589,26 +1592,26 @@ void rgb_to_hsv(const std::array<float, 3>& rgb, std::array<float, 3>* hsv)
     float high = green > blue ? green : blue;
     high = std::max(high, red);
     *v = high;
-    auto delta = static_cast<float>(static_cast<double>(high) - low);
+    auto delta = static_cast<float>(X87(high) - low);
     if (high == 0.0F) {
         *saturation_out = 0.0F;
         *hue_out = -1.0F;
         return;
     }
-    *saturation_out = static_cast<float>(static_cast<double>(delta) / high);
+    *saturation_out = static_cast<float>(X87(delta) / high);
     if (delta == 0.0F) {
         return;
     }
-    double hue = 0.0;
+    X87 hue = 0.0;
     if (red == high) {
-        hue = (static_cast<double>(green) - blue) / delta;
+        hue = (X87(green) - blue) / delta;
     } else if (green == high) {
-        hue = ((static_cast<double>(blue) - red) / delta) + kHueSectorGreenBlue;
+        hue = ((X87(blue) - red) / delta) + kHueSectorGreenBlue;
     } else {
-        hue = ((static_cast<double>(red) - green) / delta) + kHueSectorBlueRed;
+        hue = ((X87(red) - green) / delta) + kHueSectorBlueRed;
     }
     *hue_out = static_cast<float>(hue);
-    const double degrees = static_cast<double>(*hue_out) * 60.0F;
+    const X87 degrees = X87(*hue_out) * 60.0F;
     *hue_out = static_cast<float>(degrees);
     if (degrees < 0.0) {
         *hue_out = static_cast<float>(degrees + kHueFull);

@@ -25,6 +25,7 @@
 #include "base/core/checked_index.h"
 #include "engine/script/degree_ratio.h"
 #include "base/maths/rect.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec2.h"
 #include "base/core/checksums.h"
 #include "base/maths/vec4.h"
@@ -33,6 +34,8 @@
 #include "platform/run_log.h"
 
 namespace frontend {
+
+using maths::X87;
 
 namespace {
 
@@ -77,7 +80,7 @@ float rotation_offset()
 float convert_to_degrees() { return ::commands::kScriptRadiansToDegrees; }
 
 // The original's _ftol (0x006236FC): truncated towards zero.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 void launch_event(uint32_t type, uint32_t target)
 {
@@ -110,18 +113,18 @@ void manager_destroy_element(void* manager, uint32_t id, int recurse, int unknow
 void top_left_dims_first(const UiWidget* widget, ElementState* state)
 {
     state->top = static_cast<float>(
-        state->y - ((static_cast<double>(widget->just_y()) + 1.0) * widget->level_y() * state->scale_y_ * kHalf));
+        state->y - ((X87(widget->just_y()) + 1.0) * widget->level_y() * state->scale_y_ * kHalf));
     state->left = static_cast<float>(
-        state->x - ((static_cast<double>(widget->just_x()) + 1.0) * widget->span() * state->scale_x_ * kHalf));
+        state->x - ((X87(widget->just_x()) + 1.0) * widget->span() * state->scale_x_ * kHalf));
 }
 void top_left_scale_first(const UiWidget* widget, ElementState* state, maths::Size size)
 {
-    const auto width = static_cast<double>(size.width);
-    const auto height = static_cast<double>(size.height);
+    const auto width = X87(size.width);
+    const auto height = X87(size.height);
     state->top = static_cast<float>(state->y -
-                                    ((static_cast<double>(widget->just_y()) + 1.0) * state->scale_y_ * height * kHalf));
+                                    ((X87(widget->just_y()) + 1.0) * state->scale_y_ * height * kHalf));
     state->left = static_cast<float>(state->x -
-                                     ((static_cast<double>(widget->just_x()) + 1.0) * state->scale_x_ * width * kHalf));
+                                     ((X87(widget->just_x()) + 1.0) * state->scale_x_ * width * kHalf));
 }
 
 uint32_t get_rgba(const uint8_t* bytes)
@@ -134,10 +137,10 @@ void set_rgba_bytes(uint8_t* bytes, uint32_t value) { std::memcpy(bytes, &value,
 
 // x87 FSIN / FCOS of a parent's angle and the rotated, scaled offset of a child's point: the parent's top left
 // plus (px cos - py sin, px sin + py cos), px / py scaled by the parent's summed scale.
-maths::Vec2 get_rotated(const UiWidget* parent, maths::Vec2 at, double cosine, double sine)
+maths::Vec2 get_rotated(const UiWidget* parent, maths::Vec2 at, X87 cosine, X87 sine)
 {
-    const double py = static_cast<double>(parent->summed().scale_y_) * at.y;
-    const double px = static_cast<double>(parent->summed().scale_x_) * at.x;
+    const X87 py = X87(parent->summed().scale_y_) * at.y;
+    const X87 px = X87(parent->summed().scale_x_) * at.x;
     const float parent_top = parent->summed().top;
     return {.x = static_cast<float>((px * cosine) - (py * sine) + parent->summed().left),
             .y = static_cast<float>((px * sine) + (py * cosine) + parent_top)};
@@ -203,10 +206,10 @@ int UiWidget::fetch_rank() const { return rank_; }
 bool UiWidget::manager_uses_priorities() const { return frontend::manager_uses_priorities(park_owner()); }
 
 // 0x004A87A0
-double UiWidget::get_layout_width() const { return static_cast<double>(span_) * summed_.base_scale_x_; }
+X87 UiWidget::get_layout_width() const { return X87(span_) * summed_.base_scale_x_; }
 
 // 0x004A87B0
-double UiWidget::get_layout_height() const { return static_cast<double>(level_y_) * summed_.base_scale_y_; }
+X87 UiWidget::get_layout_height() const { return X87(level_y_) * summed_.base_scale_y_; }
 
 // 0x004A8F00
 bool UiWidget::input_suppressed() const
@@ -318,8 +321,8 @@ void UiWidget::change_alignment(float x, float y)
     if (x == just_x_ && y == just_y_) {
         return;
     }
-    const double dx = (static_cast<double>(x) - just_x_) * shown_.scale_x_ * span_ * 0.5;
-    const double dy = (static_cast<double>(y) - just_y_) * shown_.scale_y_ * level_y_ * 0.5;
+    const X87 dx = (X87(x) - just_x_) * shown_.scale_x_ * span_ * 0.5;
+    const X87 dy = (X87(y) - just_y_) * shown_.scale_y_ * level_y_ * 0.5;
     const float shown_y = shown_.y;
     shown_.x = static_cast<float>(dx + shown_.x);
     shown_.y = static_cast<float>(shown_y + dy);
@@ -330,9 +333,9 @@ void UiWidget::change_alignment(float x, float y)
     just_y_ = y;
     object_flags() |= kDirty;
     aim_point_.top =
-        static_cast<float>(aim_point_.y - ((static_cast<double>(y) + 1.0) * aim_point_.scale_y_ * level_y_ * kHalf));
+        static_cast<float>(aim_point_.y - ((X87(y) + 1.0) * aim_point_.scale_y_ * level_y_ * kHalf));
     aim_point_.left =
-        static_cast<float>(aim_point_.x - ((static_cast<double>(x) + 1.0) * aim_point_.scale_x_ * span_ * kHalf));
+        static_cast<float>(aim_point_.x - ((X87(x) + 1.0) * aim_point_.scale_x_ * span_ * kHalf));
 }
 
 // 0x004A94A0
@@ -341,8 +344,8 @@ void UiWidget::change_scale(float x, float y, bool relative, bool now)
     const bool same = x == aim_point_.scale_x_ && y == aim_point_.scale_y_;
     if (!same || relative) {
         if (relative) {
-            x = static_cast<float>(static_cast<double>(x) * aim_point_.base_scale_x_);
-            y = static_cast<float>(static_cast<double>(y) * aim_point_.base_scale_y_);
+            x = static_cast<float>(X87(x) * aim_point_.base_scale_x_);
+            y = static_cast<float>(X87(y) * aim_point_.base_scale_y_);
         } else {
             aim_point_.base_scale_x_ = x;
             aim_point_.base_scale_y_ = y;
@@ -375,7 +378,7 @@ void UiWidget::change_opacity(float alpha, bool now)
 // 0x004A8800 (the angle is compared unrounded, stored as a float)
 void UiWidget::change_spin(float degrees, bool now)
 {
-    const double radians = (static_cast<double>(degrees) * get_degrees()) + rotation_offset();
+    const X87 radians = (X87(degrees) * get_degrees()) + rotation_offset();
     if (radians != aim_point_.angle) {
         aim_point_.angle = static_cast<float>(radians);
         object_flags() |= kDirty;
@@ -422,7 +425,7 @@ void UiWidget::change_draw_depth(float z)
     ElementPtr child;
     child.assign_value(eldest_.get_pull());
     if (child) {
-        auto next = static_cast<float>(static_cast<double>(z) + 1.0);
+        auto next = static_cast<float>(X87(z) + 1.0);
         while (child) {
             child->change_draw_depth(next);
             child.assign_value(child->following_.get_pull());
@@ -579,7 +582,7 @@ void UiWidget::change_owner(const ElementPtr* parent, int /*unused*/)
         if (new_parent->has_priority()) {
             set_children_priority(new_parent->rank_);
         }
-        change_draw_depth(static_cast<float>(static_cast<double>(parent->get_pull()->z_priority_) + 1.0));
+        change_draw_depth(static_cast<float>(X87(parent->get_pull()->z_priority_) + 1.0));
     } else {
         change_draw_depth(0.0F);
     }
@@ -627,7 +630,7 @@ void UiWidget::update_layout()
         if (morph_length_ != 0) {
             auto elapsed = static_cast<uint32_t>(now - morph_start_);
             auto length = static_cast<uint32_t>(morph_length_);
-            auto fraction = static_cast<float>(static_cast<double>(elapsed) / static_cast<double>(length));
+            auto fraction = static_cast<float>(X87(elapsed) / X87(length));
             if (elapsed >= length) {
                 fraction = 1.0F;
                 morph_length_ = 0;
@@ -635,14 +638,14 @@ void UiWidget::update_layout()
             float curve = 0.0F;
             switch ((object_flags() >> kMorphCurveShift) & 3) {
             case 1: // ease out
-                curve = static_cast<float>((static_cast<double>(fraction) + fraction) -
-                                           (static_cast<double>(fraction) * fraction));
+                curve = static_cast<float>((X87(fraction) + fraction) -
+                                           (X87(fraction) * fraction));
                 break;
             case 2: // fast in
-                curve = static_cast<float>(static_cast<double>(fraction) * fraction);
+                curve = static_cast<float>(X87(fraction) * fraction);
                 break;
             case 3: // gentle
-                curve = static_cast<float>((kSmoothstepThree - (static_cast<double>(fraction) + fraction)) * fraction *
+                curve = static_cast<float>((kSmoothstepThree - (X87(fraction) + fraction)) * fraction *
                                            fraction);
                 break;
             default:
@@ -650,27 +653,27 @@ void UiWidget::update_layout()
                 break;
             }
             // what's left of the move this frame: the curve's for the position, the time's for the rest
-            const double eased = (static_cast<double>(curve) - morph_curve_done_) / (1.0 - morph_curve_done_);
-            auto kt = static_cast<float>((static_cast<double>(fraction) - morph_done_) / (1.0 - morph_done_));
+            const X87 eased = (X87(curve) - morph_curve_done_) / (1.0 - morph_curve_done_);
+            auto kt = static_cast<float>((X87(fraction) - morph_done_) / (1.0 - morph_done_));
             ElementState& state = shown_;
             const float shown_y = state.y;
-            state.x = static_cast<float>(((static_cast<double>(aim_point_.x) - state.x) * eased) + state.x);
-            state.y = static_cast<float>(((static_cast<double>(aim_point_.y) - shown_y) * eased) + shown_y);
+            state.x = static_cast<float>(((X87(aim_point_.x) - state.x) * eased) + state.x);
+            state.y = static_cast<float>(((X87(aim_point_.y) - shown_y) * eased) + shown_y);
             const float shown_scale_y = state.scale_y_;
             state.scale_x_ =
-                static_cast<float>(((static_cast<double>(aim_point_.scale_x_) - state.scale_x_) * kt) + state.scale_x_);
+                static_cast<float>(((X87(aim_point_.scale_x_) - state.scale_x_) * kt) + state.scale_x_);
             state.scale_y_ =
-                static_cast<float>(((static_cast<double>(aim_point_.scale_y_) - shown_scale_y) * kt) + shown_scale_y);
+                static_cast<float>(((X87(aim_point_.scale_y_) - shown_scale_y) * kt) + shown_scale_y);
             state.angle =
-                static_cast<float>(((static_cast<double>(aim_point_.angle) - state.angle) * kt) + state.angle);
+                static_cast<float>(((X87(aim_point_.angle) - state.angle) * kt) + state.angle);
             state.alpha =
-                static_cast<float>(((static_cast<double>(aim_point_.alpha) - state.alpha) * kt) + state.alpha);
+                static_cast<float>(((X87(aim_point_.alpha) - state.alpha) * kt) + state.alpha);
             place_top_left(&state);
             std::array<uint8_t, 4> rgba{};
             for (int i = 0; i < 4; ++i) {
                 const int from = core::at(state.rgba, i);
                 core::at(rgba, i) = static_cast<uint8_t>(get_truncated(
-                    (static_cast<double>(core::at(aim_point_.rgba, i) - from) * kt) + static_cast<double>(from)));
+                    (X87(core::at(aim_point_.rgba, i) - from) * kt) + X87(from)));
             }
             std::memcpy(state.rgba.data(), rgba.data(), 4);
             morph_curve_done_ = curve;
@@ -688,17 +691,17 @@ void UiWidget::update_layout()
     object_flags() &= ~kChildrenDirty;
     if (changed) {
         if (parent && ((object_flags() & (kPos3d | kOwnPlace)) == 0U)) {
-            summed_.scale_x_ = static_cast<float>(static_cast<double>(parent->summed_.scale_x_) * shown_.scale_x_);
-            summed_.scale_y_ = static_cast<float>(static_cast<double>(parent->summed_.scale_y_) * shown_.scale_y_);
+            summed_.scale_x_ = static_cast<float>(X87(parent->summed_.scale_x_) * shown_.scale_x_);
+            summed_.scale_y_ = static_cast<float>(X87(parent->summed_.scale_y_) * shown_.scale_y_);
             parent = container_.get_pull();
-            summed_.angle = static_cast<float>(static_cast<double>(shown_.angle) + parent->summed_.angle);
-            const double cosine = std::cos(static_cast<double>(parent->summed_.angle));
-            const double sine = std::sin(static_cast<double>(parent->summed_.angle));
+            summed_.angle = static_cast<float>(X87(shown_.angle) + parent->summed_.angle);
+            const X87 cosine = maths::x87fn::cos(X87(parent->summed_.angle));
+            const X87 sine = maths::x87fn::sin(X87(parent->summed_.angle));
             const maths::Vec2 centre = get_rotated(parent, {.x = shown_.x, .y = shown_.y}, cosine, sine);
             summed_.x = centre.x;
             summed_.y = centre.y;
             parent = container_.get_pull();
-            summed_.alpha = static_cast<float>(static_cast<double>(parent->summed_.alpha) * shown_.alpha);
+            summed_.alpha = static_cast<float>(X87(parent->summed_.alpha) * shown_.alpha);
             const maths::Vec2 top_left = get_rotated(parent, {.x = shown_.left, .y = shown_.top}, cosine, sine);
             summed_.left = top_left.x;
             summed_.top = top_left.y;
@@ -732,13 +735,13 @@ bool UiWidget::read_position_param(script::Struct* params, maths::Vec2* at)
     if (params->read_sub_struct(kPos, &pos, 0)) {
         pos->fetch_pair(0, &pair, true);
         if (pos->has_bare_flag(kRelative)) {
-            *x = static_cast<float>(static_cast<double>(pair.x()) + aim_point_.x);
-            *y = static_cast<float>(static_cast<double>(pair.y()) + aim_point_.y);
+            *x = static_cast<float>(X87(pair.x()) + aim_point_.x);
+            *y = static_cast<float>(X87(pair.y()) + aim_point_.y);
             return true;
         }
         if (pos->has_bare_flag(kProportional)) {
-            *x = static_cast<float>(static_cast<double>(pair.x()) * container_->span_);
-            *y = static_cast<float>(static_cast<double>(pair.y()) * container_->level_y_);
+            *x = static_cast<float>(X87(pair.x()) * container_->span_);
+            *y = static_cast<float>(X87(pair.y()) * container_->level_y_);
         }
         return true;
     }
@@ -852,7 +855,7 @@ void UiWidget::change_traits(script::Struct* params)
     }
     float degrees = 0.0F;
     if (params->fetch_float(kRotAngle, &degrees, 0)) {
-        const double radians = static_cast<double>(degrees) * get_degrees();
+        const X87 radians = X87(degrees) * get_degrees();
         object_flags() |= kDirty;
         shown_.angle = static_cast<float>(radians);
         aim_point_.angle = static_cast<float>(radians);
@@ -915,7 +918,7 @@ bool UiWidget::invoke_method_by_name(uint32_t name, script::Struct* params, scri
     if (name == kDoMorph) {
         float seconds = 0.0F;
         if (params->fetch_float(kTime, &seconds, 0)) {
-            script::host().lull(script, get_truncated(static_cast<double>(seconds) * kMillisecondsPerSecond));
+            script::host().lull(script, get_truncated(X87(seconds) * kMillisecondsPerSecond));
         }
         blend_towards(params);
         return true;
@@ -972,7 +975,7 @@ void UiWidget::get_properties(script::Struct* out)
         out->insert_pair(checksums::Name{kScale}, {.x = scale_x, .y = scale_y});
     }
     out->insert_pair(checksums::Name{kPos}, {.x = shown_.x, .y = shown_.y});
-    out->push_float(checksums::Name{kRotAngle}, static_cast<float>(static_cast<double>(shown_.angle) * convert_to_degrees()));
+    out->push_float(checksums::Name{kRotAngle}, static_cast<float>(X87(shown_.angle) * convert_to_degrees()));
     out->put_int(checksums::Name{kInputLocked}, input_suppressed() ? 1 : 0);
 }
 
@@ -1013,14 +1016,14 @@ void UiWidget::blend_towards(script::Struct* params)
     }
     float degrees = 0.0F;
     if (params->fetch_float(kRotAngle, &degrees, 0)) {
-        const double radians = (static_cast<double>(degrees) * get_degrees()) + rotation_offset();
+        const X87 radians = (X87(degrees) * get_degrees()) + rotation_offset();
         if (radians != aim_point_.angle) {
             aim_point_.angle = static_cast<float>(radians);
             object_flags() |= kDirty;
         }
     }
     float seconds = 0.0F;
-    const int ms = params->fetch_float(kTime, &seconds, 0) ? get_truncated(static_cast<double>(seconds) * 1000.0F) : 0;
+    const int ms = params->fetch_float(kTime, &seconds, 0) ? get_truncated(X87(seconds) * 1000.0F) : 0;
     start_morph(ms);
     object_flags() &= ~kMorphCurve;
     uint32_t anim = 0;

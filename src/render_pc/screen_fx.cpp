@@ -15,6 +15,7 @@
 #include "render_pc/render_state.h"
 #include "render_pc/shader_slots.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/packed_colour.h"
 #include "base/core/no_destroy.h"
 #include "engine/gfx/renderer.h"
@@ -25,6 +26,8 @@
 #include "render_pc/graphics_options_d3d.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr float kBlurWeightEdge = 0.16666667F; // the blur's four taps: weights and offsets
 constexpr float kBlurWeightMiddle = 0.33333334F;
@@ -70,7 +73,7 @@ void count_draw(int triangles)
 }
 
 // An unsigned size as the x87 loads it (FILD, plus 2^32 when the top bit is set).
-double as_unsigned(uint32_t value) { return static_cast<double>(value); }
+X87 as_unsigned(uint32_t value) { return X87(value); }
 
 void set_target(GpuTexture* texture, GpuSurface* depth)
 {
@@ -103,7 +106,7 @@ float tap_weight(int tap) { return core::at(screen_fx_state().blur_tap_weights_,
 // A grey of 0-255 at half alpha: 0x80 then the value three times (from _ftol: a bigger value spills over).
 uint32_t tap_colour(float weight)
 {
-    auto w = static_cast<uint32_t>(static_cast<int64_t>(static_cast<double>(weight) * kBlurWeightScale)); // 0x00647B2C
+    auto w = static_cast<uint32_t>(static_cast<int64_t>(X87(weight) * kBlurWeightScale)); // 0x00647B2C
     return (((w | kBytePadBits) << kByte1Shift | w) << kByte1Shift) | w;
 }
 
@@ -139,11 +142,11 @@ void draw_screen_quad(uint32_t blend, void* target, void* source, maths::Vec2 uv
             set_pixel_shader(get_shader(kPixelShader950), nullptr);
         }
         set_vertex_format(kFvfXyzRhw | kFvfDiffuse | kFvfTex1);
-        auto right = static_cast<float>(static_cast<double>(du) + 1.0);
-        auto u0 = static_cast<float>(static_cast<double>(half_x) + du);
-        auto v0 = static_cast<float>(static_cast<double>(half_y) + dv);
-        auto u1 = static_cast<float>(static_cast<double>(right) + half_x);
-        auto v1 = static_cast<float>((static_cast<double>(dv) + 1.0) + half_y);
+        auto right = static_cast<float>(X87(du) + 1.0);
+        auto u0 = static_cast<float>(X87(half_x) + du);
+        auto v0 = static_cast<float>(X87(half_y) + dv);
+        auto u1 = static_cast<float>(X87(right) + half_x);
+        auto v1 = static_cast<float>((X87(dv) + 1.0) + half_y);
         std::array<TexturedVertex, 4> quad = {{
             {.x = 0.0F, .y = 0.0F, .z = 0.0F, .rhw = 1.0F, .colour = colour, .u = u0, .v = v0},
             {.x = width, .y = 0.0F, .z = 0.0F, .rhw = 1.0F, .colour = colour, .u = u1, .v = v0},
@@ -288,8 +291,8 @@ void get_bloom()
         GpuTexture* blurred = (pass != 0) ? screen_copy(kScreenCopyBlurA) : screen_copy(3);
         GpuSize desc;
         gpu().texture_level_size(current_screen_copy(), 0, &desc);
-        const double half_x = 0.5 / as_unsigned(desc.width);
-        const double half_y = 0.5 / as_unsigned(desc.height);
+        const X87 half_x = 0.5 / as_unsigned(desc.width);
+        const X87 half_y = 0.5 / as_unsigned(desc.height);
         const uint32_t alpha = (pass != 0) ? effects_state().bloom_alpha_second() : effects_state().bloom_alpha_first();
         auto half_x_float = static_cast<float>(half_x);
         auto half_y_float = static_cast<float>(half_y);
@@ -306,14 +309,14 @@ void get_bloom()
              .rhw = 1.0F,
              .colour = colour,
              .u = half_x_float,
-             .v = static_cast<float>(static_cast<double>(half_y_float) + 1.0)},
+             .v = static_cast<float>(X87(half_y_float) + 1.0)},
             {.x = width,
-             .y = static_cast<float>(static_cast<double>(height) - half_y_float),
+             .y = static_cast<float>(X87(height) - half_y_float),
              .z = 1.0F,
              .rhw = 1.0F,
              .colour = colour,
              .u = static_cast<float>(half_x + 1.0),
-             .v = static_cast<float>(static_cast<double>(half_y_float) + 1.0)},
+             .v = static_cast<float>(X87(half_y_float) + 1.0)},
         }};
         set_texture(0, nullptr);
         set_texture(0, blurred);

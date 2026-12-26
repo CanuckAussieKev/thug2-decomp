@@ -27,10 +27,13 @@
 #include "base/core/checked_index.h"
 #include "game/park_editing/park_editing_state.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include <gsl/pointers>
 #include <gsl/assert>
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -563,39 +566,39 @@ bool ParkLayout::register_gap_entry(GapDetails* gap)
         pos = meta->cell_footprint();
         const CellBox footprint = meta->cell_footprint();
         const float length = gap->fetch_magnitude(half);
-        const double w = cell_size_x();
-        const double cell_length = cell_size_z();
-        const double y = static_cast<double>(footprint.y) * cell_size_y();
+        const X87 w = cell_size_x();
+        const X87 cell_length = cell_size_z();
+        const X87 y = X87(footprint.y) * cell_size_y();
         int along_x = 0;
         float x = at.x;
-        double z = at.z;
+        X87 z = at.z;
         switch (core::at(gap->quarter_turns(), half)) {
         case 0:
             along_x = 1;
-            x = static_cast<float>(((static_cast<double>(footprint.w + footprint.x) * w) - (w * kHalf)) - 1.0);
-            z = ((static_cast<double>(footprint.z - core::at(gap->reach_right(), half)) * cell_length) +
+            x = static_cast<float>(((X87(footprint.w + footprint.x) * w) - (w * kHalf)) - 1.0);
+            z = ((X87(footprint.z - core::at(gap->reach_right(), half)) * cell_length) +
                  (length * kHalf)) -
                 cell_length;
             at.y = static_cast<float>(y);
             break;
         case 1:
             x = static_cast<float>(
-                ((static_cast<double>(footprint.x - core::at(gap->reach_right(), half)) * w) + (length * kHalf)) - w);
-            z = ((static_cast<double>(footprint.z) * cell_length) - (cell_length * kHalf)) + 1.0;
+                ((X87(footprint.x - core::at(gap->reach_right(), half)) * w) + (length * kHalf)) - w);
+            z = ((X87(footprint.z) * cell_length) - (cell_length * kHalf)) + 1.0;
             at.y = static_cast<float>(y);
             break;
         case 2:
             along_x = 1;
-            x = static_cast<float>(((static_cast<double>(footprint.x) * w) - (w * kHalf)) + 1.0);
-            z = ((static_cast<double>(footprint.z - core::at(gap->reach_left(), half)) * cell_length) +
+            x = static_cast<float>(((X87(footprint.x) * w) - (w * kHalf)) + 1.0);
+            z = ((X87(footprint.z - core::at(gap->reach_left(), half)) * cell_length) +
                  (length * kHalf)) -
                 cell_length;
             at.y = static_cast<float>(y);
             break;
         case 3:
             x = static_cast<float>(
-                ((static_cast<double>(footprint.x - core::at(gap->reach_left(), half)) * w) + (length * kHalf)) - w);
-            z = ((static_cast<double>(footprint.l + footprint.z) * cell_length) - (cell_length * kHalf)) - 1.0;
+                ((X87(footprint.x - core::at(gap->reach_left(), half)) * w) + (length * kHalf)) - w);
+            z = ((X87(footprint.l + footprint.z) * cell_length) - (cell_length * kHalf)) - 1.0;
             at.y = static_cast<float>(y);
             break;
         default:

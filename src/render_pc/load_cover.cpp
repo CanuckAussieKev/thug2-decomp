@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "base/core/no_destroy.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/level_cover.h"
@@ -396,7 +397,7 @@ void draw_cover()
     own.bar_time = now;
     const bool melting = own.opacity < 1.0F; // (the picture alone)
     if (own.bar && !melting) {
-        draw_progress_bar(moved + screen_2d().elapsed_seconds());
+        draw_progress_bar(maths::X87(moved) + screen_2d().elapsed_seconds());
     }
     if (!melting) {
         gfx::loading_console::draw_panel();

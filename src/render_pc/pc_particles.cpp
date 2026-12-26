@@ -10,6 +10,7 @@
 #include <span>
 
 #include "base/core/cursor.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/gfx/surface_material.h"
@@ -37,6 +38,8 @@
 #include "base/core/raw_view.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr uint32_t kParticleSeedB = 0x12B9B0A1;
 constexpr uint32_t kParticleSeedC = 0x0AA2FB3F;
@@ -72,7 +75,7 @@ constexpr float kRandomScale = 1.0F / 16384.0F; // 0x006487C8
 int get_rand() { return crt::get_rand(); } // (the game's C runtime's)
 
 // _ftol: truncated to a 64-bit integer, its low half.
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The materials' code (0x004D1A90-0x004D3390).
 gsl::owner<MaterialRef*> construct_material(void* memory) { return new (memory) MaterialRef; }
@@ -97,10 +100,10 @@ void random_step(uint32_t& a, uint32_t& b, uint32_t& seed_c)
     seed_c = seed_c + static_cast<uint32_t>(static_cast<int32_t>(a) >> 3) - kBrightnessBias;
 }
 // The number a step makes: 1 to 2 (a's low 16 bits, their top 14).
-double random_scale(uint32_t a)
+X87 random_scale(uint32_t a)
 {
     const int value = static_cast<int32_t>((a & 0xFFFF) << 14) >> 16;
-    return (static_cast<double>(value) * kRandomScale) + 1.0F;
+    return (X87(value) * kRandomScale) + 1.0F;
 }
 
 ParticleBurst* get_next(const PcParticleSystem* system, ParticleBurst* burst)
@@ -114,89 +117,89 @@ ParticleBurst* get_next(const PcParticleSystem* system, ParticleBurst* burst)
 // last), with the original's roundings. Two copies of it (the spread's and the path's) keep different products
 // unrounded; `spread_rounding` picks the spread's.
 struct Fit {
-    double bx; // (unrounded: the path uses it so)
+    X87 bx; // (unrounded: the path uses it so)
     float by, bz, bw;
     std::array<float, 4> c;
 };
 Fit get_fit(std::span<const float, 4> p0, std::span<const float, 4> p1, std::span<const float, 4> p2, float end, float mid, bool use_mid, bool spread_rounding)
 {
     Fit fit{};
-    const double dx2 = static_cast<double>(core::at(p2, 0)) - core::at(p0, 0);
-    const double dy2 = static_cast<double>(core::at(p2, 1)) - core::at(p0, 1);
-    auto z2 = static_cast<float>(static_cast<double>(core::at(p2, 2)) - core::at(p0, 2));
-    auto w2 = static_cast<float>(static_cast<double>(core::at(p2, 3)) - core::at(p0, 3));
+    const X87 dx2 = X87(core::at(p2, 0)) - core::at(p0, 0);
+    const X87 dy2 = X87(core::at(p2, 1)) - core::at(p0, 1);
+    auto z2 = static_cast<float>(X87(core::at(p2, 2)) - core::at(p0, 2));
+    auto w2 = static_cast<float>(X87(core::at(p2, 3)) - core::at(p0, 3));
     if (!use_mid) {
-        auto inverse = static_cast<float>(1.0F / static_cast<double>(end));
+        auto inverse = static_cast<float>(1.0F / X87(end));
         fit.bx = dx2 * inverse;
-        fit.by = static_cast<float>(static_cast<double>(static_cast<float>(dy2)) * inverse);
-        fit.bz = static_cast<float>(static_cast<double>(z2) * inverse);
-        fit.bw = static_cast<float>(static_cast<double>(w2) * inverse);
+        fit.by = static_cast<float>(X87(static_cast<float>(dy2)) * inverse);
+        fit.bz = static_cast<float>(X87(z2) * inverse);
+        fit.bw = static_cast<float>(X87(w2) * inverse);
         return fit;
     }
     auto dx2f = static_cast<float>(dx2);
     auto dy2f = static_cast<float>(dy2);
-    auto mid2 = static_cast<float>(static_cast<double>(mid) * mid);
+    auto mid2 = static_cast<float>(X87(mid) * mid);
     auto dx2_mid2 = static_cast<float>(dx2 * mid2);
-    const double dy2_mid2 = dy2 * mid2;
-    const double z2_mid2 = static_cast<double>(z2) * mid2;
-    auto w2_mid2 = static_cast<float>(static_cast<double>(w2) * mid2);
-    const double dx1 = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
-    const double dy1 = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
-    auto z1 = static_cast<float>(static_cast<double>(core::at(p1, 2)) - core::at(p0, 2));
-    auto w1 = static_cast<float>(static_cast<double>(core::at(p1, 3)) - core::at(p0, 3));
+    const X87 dy2_mid2 = dy2 * mid2;
+    const X87 z2_mid2 = X87(z2) * mid2;
+    auto w2_mid2 = static_cast<float>(X87(w2) * mid2);
+    const X87 dx1 = X87(core::at(p1, 0)) - core::at(p0, 0);
+    const X87 dy1 = X87(core::at(p1, 1)) - core::at(p0, 1);
+    auto z1 = static_cast<float>(X87(core::at(p1, 2)) - core::at(p0, 2));
+    auto w1 = static_cast<float>(X87(core::at(p1, 3)) - core::at(p0, 3));
     auto dx1f = static_cast<float>(dx1);
     auto dy1f = static_cast<float>(dy1);
-    auto end2 = static_cast<float>(static_cast<double>(end) * end);
+    auto end2 = static_cast<float>(X87(end) * end);
     auto dx1_end2 = static_cast<float>(dx1 * end2);
-    const double dy1_end2 = dy1 * end2;
-    auto z1_end2 = static_cast<float>(static_cast<double>(z1) * end2);
-    auto w1_end2 = static_cast<float>(static_cast<double>(w1) * end2);
-    auto ax = static_cast<float>(static_cast<double>(dx1_end2) - dx2_mid2);
+    const X87 dy1_end2 = dy1 * end2;
+    auto z1_end2 = static_cast<float>(X87(z1) * end2);
+    auto w1_end2 = static_cast<float>(X87(w1) * end2);
+    auto ax = static_cast<float>(X87(dx1_end2) - dx2_mid2);
     auto ay = static_cast<float>(dy1_end2 - dy2_mid2);
-    const double az = static_cast<double>(z1_end2) - z2_mid2;
-    auto aw = static_cast<float>(static_cast<double>(w1_end2) - w2_mid2);
-    auto inverse = static_cast<float>(1.0F / ((static_cast<double>(end) - mid) * end * mid));
-    fit.bx = static_cast<double>(ax) * inverse;
-    fit.by = static_cast<float>(static_cast<double>(ay) * inverse);
+    const X87 az = X87(z1_end2) - z2_mid2;
+    auto aw = static_cast<float>(X87(w1_end2) - w2_mid2);
+    auto inverse = static_cast<float>(1.0F / ((X87(end) - mid) * end * mid));
+    fit.bx = X87(ax) * inverse;
+    fit.by = static_cast<float>(X87(ay) * inverse);
     fit.bz = static_cast<float>(az * inverse);
-    fit.bw = static_cast<float>(static_cast<double>(aw) * inverse);
-    auto dx1_end = static_cast<float>(static_cast<double>(dx1f) * end);
-    const double dy1_end = static_cast<double>(dy1f) * end;
-    const double z1_end = static_cast<double>(z1) * end;
-    auto w1_end = static_cast<float>(static_cast<double>(w1) * end);
-    auto dx2_mid = static_cast<float>(static_cast<double>(dx2f) * mid);
-    auto w2_mid = static_cast<float>(static_cast<double>(w2) * mid);
-    const auto cx = static_cast<float>(static_cast<double>(dx2_mid) - dx1_end);
+    fit.bw = static_cast<float>(X87(aw) * inverse);
+    auto dx1_end = static_cast<float>(X87(dx1f) * end);
+    const X87 dy1_end = X87(dy1f) * end;
+    const X87 z1_end = X87(z1) * end;
+    auto w1_end = static_cast<float>(X87(w1) * end);
+    auto dx2_mid = static_cast<float>(X87(dx2f) * mid);
+    auto w2_mid = static_cast<float>(X87(w2) * mid);
+    const auto cx = static_cast<float>(X87(dx2_mid) - dx1_end);
     float cy = 0.0F;
-    double cz = 0.0;
+    X87 cz = 0.0;
     if (spread_rounding) {
-        cy = static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(dy2f) * mid)) - dy1_end);
-        cz = (static_cast<double>(z2) * mid) - z1_end;
+        cy = static_cast<float>(X87(static_cast<float>(X87(dy2f) * mid)) - dy1_end);
+        cz = (X87(z2) * mid) - z1_end;
     } else {
-        cy = static_cast<float>((static_cast<double>(dy2f) * mid) - dy1_end);
-        cz = static_cast<double>(static_cast<float>(static_cast<double>(z2) * mid)) - z1_end;
+        cy = static_cast<float>((X87(dy2f) * mid) - dy1_end);
+        cz = X87(static_cast<float>(X87(z2) * mid)) - z1_end;
     }
-    auto cw = static_cast<float>(static_cast<double>(w2_mid) - w1_end);
-    core::at(fit.c, 0) = static_cast<float>(static_cast<double>(cx) * inverse);
-    core::at(fit.c, 1) = static_cast<float>(static_cast<double>(cy) * inverse);
+    auto cw = static_cast<float>(X87(w2_mid) - w1_end);
+    core::at(fit.c, 0) = static_cast<float>(X87(cx) * inverse);
+    core::at(fit.c, 1) = static_cast<float>(X87(cy) * inverse);
     core::at(fit.c, 2) = static_cast<float>(cz * inverse);
-    core::at(fit.c, 3) = static_cast<float>(static_cast<double>(cw) * inverse);
+    core::at(fit.c, 3) = static_cast<float>(X87(cw) * inverse);
     return fit;
 }
 
 float get_mid_time(const PcParticleSystem* system)
 {
-    return static_cast<float>(static_cast<double>(system->args().mid_percent()) * system->args().lifetime() * kPercentToFraction);
+    return static_cast<float>(X87(system->args().mid_percent()) * system->args().lifetime() * kPercentToFraction);
 }
 
 // The camera's across and up directions from the view matrix's third column (a, b, c): r = (a, b, c) x (0, 1, 0)
 // and u = r x (a, b, c), each normalised when it has a length.
 void camera_axes(std::span<float, 3> right, std::span<float, 3> u)
 {
-    const double row0_z = core::at(renderer().view_matrix().row, 0).z;
-    const double row1_z = core::at(renderer().view_matrix().row, 1).z;
-    const double row2_z = core::at(renderer().view_matrix().row, 2).z;
-    const double b0 = row1_z * 0.0F;
+    const X87 row0_z = core::at(renderer().view_matrix().row, 0).z;
+    const X87 row1_z = core::at(renderer().view_matrix().row, 1).z;
+    const X87 row2_z = core::at(renderer().view_matrix().row, 2).z;
+    const X87 b0 = row1_z * 0.0F;
     core::at(right, 0) = static_cast<float>(b0 - row2_z);
     core::at(right, 1) = static_cast<float>((row2_z * 0.0F) - (row0_z * 0.0F));
     core::at(right, 2) = static_cast<float>(row0_z - b0);
@@ -204,11 +207,11 @@ void camera_axes(std::span<float, 3> right, std::span<float, 3> u)
     core::at(u, 1) = static_cast<float>((core::at(right, 2) * row0_z) - (row2_z * core::at(right, 0)));
     core::at(u, 2) = static_cast<float>((row1_z * core::at(right, 0)) - (core::at(right, 1) * row0_z));
     for (const std::span<float, 3> w : {right, u}) {
-        const double length = std::sqrt((static_cast<double>(core::at(w, 0)) * core::at(w, 0)) +
-                                        (static_cast<double>(core::at(w, 2)) * core::at(w, 2)) +
-                                        (static_cast<double>(core::at(w, 1)) * core::at(w, 1)));
+        const X87 length = maths::x87fn::sqrt((X87(core::at(w, 0)) * core::at(w, 0)) +
+                                        (X87(core::at(w, 2)) * core::at(w, 2)) +
+                                        (X87(core::at(w, 1)) * core::at(w, 1)));
         if (length > 0.0F) {
-            const double inverse = 1.0F / length;
+            const X87 inverse = 1.0F / length;
             for (int i = 0; i < 3; ++i) {
                 core::at(w, i) = static_cast<float>(core::at(w, i) * inverse);
             }
@@ -257,7 +260,7 @@ gsl::owner<Sparkle*> PcParticleManager::create_system() { return new PcParticleS
 // 0x004BC250
 void PcParticleSystem::initialise()
 {
-    args().rate() = static_cast<float>(static_cast<double>(args().rate()) * kBurstRateScale); // (0x0064A4EC)
+    args().rate() = static_cast<float>(X87(args().rate()) * kBurstRateScale); // (0x0064A4EC)
     capacity = kBurstCapacity;
     live = 0;
     bursts = static_cast<ParticleBurst*>(memory::alloc(kBurstArrayBytes));
@@ -276,7 +279,7 @@ void PcParticleSystem::initialise()
         core::at(core::at(material->pass_color(), 0), k) = kParticleGrey;
     }
     core::at(core::at(material->pass_color(), 0), 3) =
-        static_cast<float>(static_cast<double>(args().alpha_cut_off()) * (1.0F / kAlphaCutOffScale));
+        static_cast<float>(X87(args().alpha_cut_off()) * (1.0F / kAlphaCutOffScale));
     core::at(material->address_modes(), 0) = kClampBothWays;
     core::at(material->unknownc0(), 0) = kClampBothWays;
     core::at(material->blend_modes(), 0) = blend_mode_from_name(args().blend_mode());
@@ -314,8 +317,8 @@ void PcParticleSystem::update_path()
     // Less 1.5 times the spread: its x and w products unrounded, its y and z rounded first.
     // (1.5 spreads, rounded to a float on the axes the original stored it for)
     auto offset_of = [](float spread_value, bool rounded) {
-        const double offset = static_cast<double>(spread_value) * 1.5F;
-        return rounded ? static_cast<double>(static_cast<float>(offset)) : offset;
+        const X87 offset = X87(spread_value) * 1.5F;
+        return rounded ? X87(static_cast<float>(offset)) : offset;
     };
     path.a = {.x = static_cast<float>(core::at(start, 0) - offset_of(spread.a.x, false)),
               .y = static_cast<float>(core::at(start, 1) - offset_of(spread.a.y, true)),
@@ -363,7 +366,7 @@ void PcParticleSystem::start_or_stop_burst()
         ++live;
         newest = get_next(this, newest);
         newest->rate = args().rate();
-        newest->period = static_cast<float>(1.0F / static_cast<double>(args().rate()));
+        newest->period = static_cast<float>(1.0F / X87(args().rate()));
         newest->age = 0.0F;
         newest->count = 0;
         core::at(newest->seed, 0) = static_cast<uint32_t>(get_rand());
@@ -381,7 +384,7 @@ bool PcParticleSystem::age_out_oldest()
 {
     ParticleBurst* first = oldest;
     if (first->age > args().lifetime()) {
-        const int gone = truncate(((static_cast<double>(first->age) - args().lifetime()) * first->rate) + 1.0F);
+        const int gone = truncate(((X87(first->age) - args().lifetime()) * first->rate) + 1.0F);
         first->count -= gone;
         if (oldest->count <= 0 && (live != 1 || !emitting)) {
             --live;
@@ -391,7 +394,7 @@ bool PcParticleSystem::age_out_oldest()
             }
         } else {
             ParticleBurst* burst = oldest;
-            burst->age = static_cast<float>(burst->age - (static_cast<double>(gone) * burst->period));
+            burst->age = static_cast<float>(burst->age - (X87(gone) * burst->period));
             get_skip(*oldest, gone);
         }
     }
@@ -416,7 +419,7 @@ void PcParticleSystem::advance_bursts(bool advance)
         }
     }
     if (emitting) {
-        newest->count = truncate((static_cast<double>(newest->age) * newest->rate) + 1.0F);
+        newest->count = truncate((X87(newest->age) * newest->rate) + 1.0F);
     }
     age_out_oldest();
 }
@@ -447,7 +450,7 @@ void PcParticleSystem::draw()
     for (int i = 0; i < 3; ++i) {
         for (int k = 0; k < 4; ++k) {
             core::at(core::at(colour_table, i), k) = static_cast<float>(
-                static_cast<double>(core::at(core::at(args().shade(), i), k)) * (1.0F / kByteMaxFloat));
+                X87(core::at(core::at(args().shade(), i), k)) * (1.0F / kByteMaxFloat));
         }
     }
 
@@ -458,7 +461,7 @@ void PcParticleSystem::draw()
             place = 0;
         }
         const ParticleBurst* burst = &core::at(ring, place);
-        auto colour_mid = static_cast<float>(static_cast<double>(args().colour_mid_percent()) * kPercentToFraction * args().lifetime());
+        auto colour_mid = static_cast<float>(X87(args().colour_mid_percent()) * kPercentToFraction * args().lifetime());
         float age = burst->age;
         random_a() = core::at(burst->seed, 0);
         random_b() = core::at(burst->seed, 1);
@@ -476,18 +479,18 @@ void PcParticleSystem::draw()
             room = std::min<uint32_t>(room, kMaxRoom);
             uint32_t quads = 0;
             if (index < burst->count) {
-                double age_now = age;
+                X87 age_now = age;
                 for (;;) {
                     auto t2 = static_cast<float>(age_now * age_now);
                     uint32_t seed_a = random_a();
                     uint32_t bb = random_b();
                     uint32_t seed_c = random_c();
                     random_step(seed_a, bb, seed_c);
-                    const double s1 = random_scale(seed_a);
+                    const X87 s1 = random_scale(seed_a);
                     random_step(seed_a, bb, seed_c);
                     auto s2 = static_cast<float>(random_scale(seed_a));
                     random_step(seed_a, bb, seed_c);
-                    const double s3 = random_scale(seed_a);
+                    const X87 s3 = random_scale(seed_a);
                     random_step(seed_a, bb, seed_c);
                     auto s4 = static_cast<float>(random_scale(seed_a));
                     random_a() = seed_a;
@@ -497,10 +500,10 @@ void PcParticleSystem::draw()
                     // The colour: start to end, or through the mid.
                     const std::array<float, 4>* from = &core::at(colour_table, 0);
                     const std::array<float, 4>* to = &core::at(colour_table, 2);
-                    double fraction = 0.0;
+                    X87 fraction = 0.0;
                     if (args().colour_use_mid()) {
                         if (age_now > colour_mid) {
-                            fraction = (age_now - colour_mid) / (static_cast<double>(args().lifetime()) - colour_mid);
+                            fraction = (age_now - colour_mid) / (X87(args().lifetime()) - colour_mid);
                             from = &core::at(colour_table, 1);
                         } else {
                             fraction = age_now / colour_mid;
@@ -511,7 +514,7 @@ void PcParticleSystem::draw()
                     }
                     auto channel = [&](int component) {
                         return static_cast<uint32_t>(truncate(
-                                   (((static_cast<double>(core::at(*to, component)) - core::at(*from, component)) *
+                                   (((X87(core::at(*to, component)) - core::at(*from, component)) *
                                      fraction) +
                                     core::at(*from, component)) *
                                    kByteMaxFloat)) &
@@ -525,70 +528,70 @@ void PcParticleSystem::draw()
 
                     // The spread at t, times its random numbers.
                     auto spread_x = static_cast<float>(
-                        static_cast<double>(static_cast<float>((age_now * spread.b.x) + spread.a.x)) +
-                        (static_cast<double>(t2) * spread.c.x));
-                    const double spread_y =
-                        (age_now * spread.b.y) + spread.a.y + (t2 * static_cast<double>(spread.c.y));
-                    const double spread_z =
-                        static_cast<double>(static_cast<float>(
-                            static_cast<double>(static_cast<float>(age_now * spread.b.z)) + spread.a.z)) +
-                        static_cast<float>(t2 * static_cast<double>(spread.c.z));
+                        X87(static_cast<float>((age_now * spread.b.x) + spread.a.x)) +
+                        (X87(t2) * spread.c.x));
+                    const X87 spread_y =
+                        (age_now * spread.b.y) + spread.a.y + (t2 * X87(spread.c.y));
+                    const X87 spread_z =
+                        X87(static_cast<float>(
+                            X87(static_cast<float>(age_now * spread.b.z)) + spread.a.z)) +
+                        static_cast<float>(t2 * X87(spread.c.z));
                     auto spread_w = static_cast<float>(
-                        static_cast<double>(static_cast<float>(
-                            static_cast<double>(static_cast<float>(age_now * spread.b.w)) + spread.a.w)) +
-                        static_cast<float>(t2 * static_cast<double>(spread.c.w)));
+                        X87(static_cast<float>(
+                            X87(static_cast<float>(age_now * spread.b.w)) + spread.a.w)) +
+                        static_cast<float>(t2 * X87(spread.c.w)));
                     auto offset_x = static_cast<float>(spread_x * s1);
                     auto offset_y = static_cast<float>(spread_y * s2);
-                    const double offset_z = spread_z * s3;
-                    const double offset_w = static_cast<double>(spread_w) * s4;
+                    const X87 offset_z = spread_z * s3;
+                    const X87 offset_w = X87(spread_w) * s4;
                     // The path at t.
                     auto path_x =
-                        static_cast<float>(static_cast<double>(static_cast<float>((age_now * path.b.x) + path.a.x)) +
-                                           (static_cast<double>(t2) * path.c.x));
-                    const double path_y = (age_now * path.b.y) + path.a.y + (t2 * static_cast<double>(path.c.y));
-                    const double path_z = static_cast<double>(static_cast<float>(
-                                              static_cast<double>(static_cast<float>(age_now * path.b.z)) + path.a.z)) +
-                                          static_cast<float>(t2 * static_cast<double>(path.c.z));
+                        static_cast<float>(X87(static_cast<float>((age_now * path.b.x) + path.a.x)) +
+                                           (X87(t2) * path.c.x));
+                    const X87 path_y = (age_now * path.b.y) + path.a.y + (t2 * X87(path.c.y));
+                    const X87 path_z = X87(static_cast<float>(
+                                              X87(static_cast<float>(age_now * path.b.z)) + path.a.z)) +
+                                          static_cast<float>(t2 * X87(path.c.z));
                     auto path_w = static_cast<float>(
-                        static_cast<double>(static_cast<float>(
-                            static_cast<double>(static_cast<float>(age_now * path.b.w)) + path.a.w)) +
-                        static_cast<float>(t2 * static_cast<double>(path.c.w)));
-                    auto centre_x = static_cast<float>(static_cast<double>(path_x) + offset_x);
+                        X87(static_cast<float>(
+                            X87(static_cast<float>(age_now * path.b.w)) + path.a.w)) +
+                        static_cast<float>(t2 * X87(path.c.w)));
+                    auto centre_x = static_cast<float>(X87(path_x) + offset_x);
                     auto centre_y = static_cast<float>(path_y + offset_y);
                     auto centre_z = static_cast<float>(path_z + offset_z);
-                    const double size = static_cast<double>(path_w) + offset_w;
+                    const X87 size = X87(path_w) + offset_w;
 
                     // The quad: (centre - r - ... ) corners, its texture 0..1.
-                    const double across_x = core::at(right, 0) * size;
+                    const X87 across_x = core::at(right, 0) * size;
                     auto across_y = static_cast<float>(core::at(right, 1) * size);
                     auto across_z = static_cast<float>(core::at(right, 2) * size);
                     auto up_x = static_cast<float>(core::at(u, 0) * size);
                     auto up_y = static_cast<float>(core::at(u, 1) * size);
                     auto up_z = static_cast<float>(core::at(u, 2) * size);
                     auto left_x = static_cast<float>(centre_x - across_x);
-                    auto left_y = static_cast<float>(static_cast<double>(centre_y) - across_y);
-                    auto left_z = static_cast<float>(static_cast<double>(centre_z) - across_z);
-                    vertex[0] = {.x = static_cast<float>(static_cast<double>(up_x) + left_x),
-                                 .y = static_cast<float>(static_cast<double>(up_y) + left_y),
-                                 .z = static_cast<float>(static_cast<double>(up_z) + left_z),
+                    auto left_y = static_cast<float>(X87(centre_y) - across_y);
+                    auto left_z = static_cast<float>(X87(centre_z) - across_z);
+                    vertex[0] = {.x = static_cast<float>(X87(up_x) + left_x),
+                                 .y = static_cast<float>(X87(up_y) + left_y),
+                                 .z = static_cast<float>(X87(up_z) + left_z),
                                  .colour = colour,
                                  .u = 0.0F,
                                  .v = 0.0F};
-                    vertex[1] = {.x = static_cast<float>(static_cast<double>(centre_x) + up_x + across_x),
-                                 .y = static_cast<float>(static_cast<double>(centre_y) + up_y + across_y),
-                                 .z = static_cast<float>(static_cast<double>(centre_z) + up_z + across_z),
+                    vertex[1] = {.x = static_cast<float>(X87(centre_x) + up_x + across_x),
+                                 .y = static_cast<float>(X87(centre_y) + up_y + across_y),
+                                 .z = static_cast<float>(X87(centre_z) + up_z + across_z),
                                  .colour = colour,
                                  .u = 1.0F,
                                  .v = 0.0F};
-                    vertex[2] = {.x = static_cast<float>(static_cast<double>(centre_x) + across_x - up_x),
-                                 .y = static_cast<float>(static_cast<double>(centre_y) + across_y - up_y),
-                                 .z = static_cast<float>(static_cast<double>(centre_z) + across_z - up_z),
+                    vertex[2] = {.x = static_cast<float>(X87(centre_x) + across_x - up_x),
+                                 .y = static_cast<float>(X87(centre_y) + across_y - up_y),
+                                 .z = static_cast<float>(X87(centre_z) + across_z - up_z),
                                  .colour = colour,
                                  .u = 1.0F,
                                  .v = 1.0F};
-                    vertex[3] = {.x = static_cast<float>(static_cast<double>(left_x) - up_x),
-                                 .y = static_cast<float>(static_cast<double>(left_y) - up_y),
-                                 .z = static_cast<float>(static_cast<double>(left_z) - up_z),
+                    vertex[3] = {.x = static_cast<float>(X87(left_x) - up_x),
+                                 .y = static_cast<float>(X87(left_y) - up_y),
+                                 .z = static_cast<float>(X87(left_z) - up_z),
                                  .colour = colour,
                                  .u = 0.0F,
                                  .v = 1.0F};

@@ -17,6 +17,7 @@
 #include "render_pc/view_mode.h"
 #include "render_pc/shader_slots.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/no_destroy.h"
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/gpu.h"
@@ -27,6 +28,8 @@
 #include "engine/gfx/engine_parts.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr uint32_t kLowHalfMask = 0xFFFF;
 constexpr uint32_t kHighHalfMask = 0xFFFF0000;
@@ -150,7 +153,7 @@ constexpr float kDepthBiasUnit = std::bit_cast<float>(0xB60637BDU); // 0x0064AAA
 constexpr float k255 = 255.0F;                                      // 0x00646B88
 
 // The CRT's _ftol (0x006236FC): truncation, as a 64-bit integer.
-int64_t ftol(double value) { return static_cast<int64_t>(value); }
+int64_t ftol(X87 value) { return static_cast<int64_t>(value); }
 
 // A sampler's address modes (u in the low half, v in the high one), each set when it changed.
 void change_address_mode(RenderStateId state, uint32_t value)
@@ -296,8 +299,8 @@ void change_phase(RenderStateId state, uint32_t value)
     case RenderStateId::kDepthBias:
         if (value != renderer().depth_bias()) {
             gfx.set_depth_bias(value);
-            // (unsigned, scaled; x87 at double precision, stored as a float)
-            auto bias = static_cast<float>(static_cast<double>(value) * kDepthBiasUnit);
+            // (unsigned, scaled; x87 register, stored as a float)
+            auto bias = static_cast<float>(X87(value) * kDepthBiasUnit);
             render::set_render_state(GpuRenderState::kDepthBias, std::bit_cast<uint32_t>(bias));
         }
         return;
@@ -548,9 +551,9 @@ void set_fixed_function_stages_for_material(void* shader, const MaterialRef* mat
         return;
     }
     const std::array<float, 4>& color = core::at(material->pass_color(), 0); // (the first pass's colour)
-    const uint32_t red = static_cast<uint8_t>(ftol(static_cast<double>(std::get<0>(color)) * k255));
-    const uint32_t green = static_cast<uint8_t>(ftol(static_cast<double>(std::get<1>(color)) * k255));
-    const uint32_t blue = static_cast<uint8_t>(ftol(static_cast<double>(std::get<2>(color)) * k255));
+    const uint32_t red = static_cast<uint8_t>(ftol(X87(std::get<0>(color)) * k255));
+    const uint32_t green = static_cast<uint8_t>(ftol(X87(std::get<1>(color)) * k255));
+    const uint32_t blue = static_cast<uint8_t>(ftol(X87(std::get<2>(color)) * k255));
     set_fixed_function_stages(shader, (((red | kBytePadBits) << kByte1Shift | green) << kByte1Shift) | blue);
 }
 

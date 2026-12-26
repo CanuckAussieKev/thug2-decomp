@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "game/online/gamenet_manager.h"
 #include "game/online/hub_roster.h"
 #include "engine/net/net_app.h"
@@ -41,6 +42,8 @@
 #include "wire/message_ids.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr std::size_t kNameBytes = 0x20;
@@ -85,7 +88,7 @@ const char* const kUnbindFireballTricks = "unbind_fireball_tricks"; // "unbind_f
 const char* const kDrivingRadiusBoost = "driving_radius_boost";     // "driving_radius_boost"
 
 // a - b as the original's x87 code rounds it when it stores it.
-float get_difference(float a, float b) { return static_cast<float>(static_cast<double>(a) - b); }
+float get_difference(float a, float b) { return static_cast<float>(X87(a) - b); }
 
 // --- the network game manager (0x007CCE14), its players and the game mode ---
 void* get_game_mode() { return static_cast<void*>(goals::game_mode()); }
@@ -151,10 +154,10 @@ void knock_down_walking(ObjectModule* walk, GameEntity* other)
 }
 
 // A vector's length as 0x004023C0 leaves it on the x87 stack (x, y, then z; unrounded).
-double length_of(const maths::Vec4& v)
+X87 length_of(const maths::Vec4& v)
 {
-    return std::sqrt((static_cast<double>(v.x) * v.x) + (static_cast<double>(v.y) * v.y) +
-                     (static_cast<double>(v.z) * v.z));
+    return maths::x87fn::sqrt((X87(v.x) * v.x) + (X87(v.y) * v.y) +
+                     (X87(v.z) * v.z));
 }
 
 // The knock-back velocity both handlers give: the unit direction away from the other times 300, then 1.5, each
@@ -337,7 +340,7 @@ RiderFrameLog::RiderFrameLog()
 void RiderFrameLog::get_frame_movement(maths::Vec4* out)
 {
     const maths::Vec4& vel = entity()->vel();
-    const double frame = frame_clock::get_frame_seconds();
+    const X87 frame = frame_clock::get_frame_seconds();
     auto rounded = static_cast<float>(frame);
     out->x = rounded * vel.x;
     out->y = rounded * vel.y;
@@ -349,7 +352,7 @@ void RiderFrameLog::get_frame_movement(maths::Vec4* out)
 void RiderFrameLog::fetch_place(maths::Vec4* out) { *out = entity()->at_point(); }
 
 // 0x0051A020
-double RiderFrameLog::get_collision_reach(bool driving)
+X87 RiderFrameLog::get_collision_reach(bool driving)
 {
     const float reach = script::fetch_float((entity()->is_local_skater() != 0U) ? 0x0D24273BU : 0x25F78481U);
     if (!driving) {
@@ -359,7 +362,7 @@ double RiderFrameLog::get_collision_reach(bool driving)
 }
 
 // 0x0051A080
-double RiderFrameLog::fetch_hit_radius(bool my_driving, bool their_driving)
+X87 RiderFrameLog::fetch_hit_radius(bool my_driving, bool their_driving)
 {
     uint32_t name = 0;
     if (entity()->is_local_skater() != 0U) {
@@ -372,7 +375,7 @@ double RiderFrameLog::fetch_hit_radius(bool my_driving, bool their_driving)
     if (their_driving) {
         drivers = static_cast<float>(drivers + 1.0);
     }
-    return ((script::fetch_float(kDrivingRadiusBoostFactor) * static_cast<double>(drivers)) + 1.0) * radius;
+    return ((script::fetch_float(kDrivingRadiusBoostFactor) * X87(drivers)) + 1.0) * radius;
 }
 
 // 0x0051A150
@@ -381,9 +384,9 @@ bool RiderFrameLog::is_near_local_skater()
     const GameEntity* local = local_skater();
     const maths::Vec4& pos = entity()->at_point();
     const float dx = get_difference(pos.x, local->at_point().x);
-    const double dy = static_cast<double>(pos.y) - local->at_point().y;
-    const double dz = static_cast<double>(pos.z) - local->at_point().z;
-    const double distance = std::sqrt(((dz * dz) + (dy * dy)) + (static_cast<double>(dx) * dx));
+    const X87 dy = X87(pos.y) - local->at_point().y;
+    const X87 dz = X87(pos.z) - local->at_point().z;
+    const X87 distance = maths::x87fn::sqrt(((dz * dz) + (dy * dy)) + (X87(dx) * dx));
     return distance < kNearbyDistance; // 0x0064EC40
 }
 
@@ -541,22 +544,22 @@ int RiderFrameLog::handle_hit_messages(net::InboundMsgCtx* context)
         if (online::PlayerRecord* player = find_player_slot_by_obj(static_cast<int8_t>(hit.object_id))) {
             GameEntity* other = player_object(player);
             // Away from the other skater (straight along x and z if they're on top of each other).
-            const double dx = static_cast<double>(skater->at_point().x) - other->at_point().x;
+            const X87 dx = X87(skater->at_point().x) - other->at_point().x;
             const float dy = get_difference(skater->at_point().y, other->at_point().y);
             const float dz = get_difference(skater->at_point().z, other->at_point().z);
             const float dw = get_difference(skater->at_point().w, other->at_point().w);
-            const double length =
-                std::sqrt(((dx * dx) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dz) * dz));
-            double x = 1.0;
-            double y = 0.0;
-            double z = 1.0;
-            double w = 1.0;
+            const X87 length =
+                maths::x87fn::sqrt(((dx * dx) + (X87(dy) * dy)) + (X87(dz) * dz));
+            X87 x = 1.0;
+            X87 y = 0.0;
+            X87 z = 1.0;
+            X87 w = 1.0;
             if (!(length < kTooClose)) {
                 auto inverse = static_cast<float>(1.0 / length);
                 x = dx * inverse;
-                y = static_cast<double>(inverse) * dy;
-                z = static_cast<double>(inverse) * dz;
-                w = static_cast<double>(inverse) * dw;
+                y = X87(inverse) * dy;
+                z = X87(inverse) * dz;
+                w = X87(inverse) * dw;
             }
             auto wk = static_cast<float>(w * kKnockBack);
             auto zk = static_cast<float>(z * kKnockBack);
@@ -636,18 +639,18 @@ int RiderFrameLog::handle_collision_messages(net::InboundMsgCtx* context)
         ObjectModule* control = skater->fetch_module(kSkaterPhysicsControl);
         if (core::down_cast<RiderBoardPhysics>(control)->pose()->in_vehicle() == 0U) {
             GameEntity* other = player_object(player);
-            const double dw = static_cast<double>(skater->at_point().w) - other->at_point().w;
-            const double dz = static_cast<double>(skater->at_point().z) - other->at_point().z;
-            const double dy = static_cast<double>(skater->at_point().y) - other->at_point().y;
+            const X87 dw = X87(skater->at_point().w) - other->at_point().w;
+            const X87 dz = X87(skater->at_point().z) - other->at_point().z;
+            const X87 dy = X87(skater->at_point().y) - other->at_point().y;
             std::array<float, 4> away = {{get_difference(skater->at_point().x, other->at_point().x), static_cast<float>(dy),
                              static_cast<float>(dz), static_cast<float>(dw)}};
-            const double length =
-                std::sqrt(((static_cast<double>(core::at(away, 0)) * core::at(away, 0)) + (dy * dy)) + (dz * dz));
-            double w = 0.0;
-            double z = 0.0;
+            const X87 length =
+                maths::x87fn::sqrt(((X87(core::at(away, 0)) * core::at(away, 0)) + (dy * dy)) + (dz * dz));
+            X87 w = 0.0;
+            X87 z = 0.0;
             if (!(length < kTooClose)) {
                 // (0x00423650: each component times 1 / the length rounded to a float)
-                const double inverse = 1.0 / static_cast<float>(length);
+                const X87 inverse = 1.0 / static_cast<float>(length);
                 for (float& component : away) {
                     component = static_cast<float>(inverse * component);
                 }
@@ -659,7 +662,7 @@ int RiderFrameLog::handle_collision_messages(net::InboundMsgCtx* context)
                 z = 1.0;
                 w = 1.0;
             }
-            const double wk = w * kKnockBack; // (kept unrounded)
+            const X87 wk = w * kKnockBack; // (kept unrounded)
             auto zk = static_cast<float>(z * kKnockBack);
             const float yk = core::at(away, 1) * kKnockBack;
             const float xk = core::at(away, 0) * kKnockBack;

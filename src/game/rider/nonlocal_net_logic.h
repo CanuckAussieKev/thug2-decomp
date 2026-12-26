@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/entity.h"
 #include <gsl/pointers>
 #include <array>
@@ -62,7 +63,7 @@ public:
     void settle_onto_floor();
     // 0x00514D10: the velocity and the matrix turned (about y) towards `dir` by Wall_Bounce_Angle_Multiplier times
     // the angle between it and the right row (folded to at most pi / 2): that turn into `turn`; the angle returned.
-    double turn_towards(maths::Vec4 dir, float* turn);
+    maths::X87 turn_towards(maths::Vec4 dir, float* turn);
     // 0x00514E20: a wall met while extrapolating (`normal`, `point`): turned along it (slowed past
     // Wall_Bounce_Dont_Slow_Angle), put back at the point (Skater_First_Forward_Collision_Height up the up row, 6
     // out along the normal); if a feeler ahead (Skater_First_Forward_Collision_Length) hits again within 240, turned

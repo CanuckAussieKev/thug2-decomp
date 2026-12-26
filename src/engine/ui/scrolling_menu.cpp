@@ -14,9 +14,12 @@
 #include "engine/ui/screen_element.h"
 #include "base/core/down_cast.h"
 #include "base/maths/rect.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec2.h"
 
 namespace frontend {
+
+using maths::X87;
 
 namespace {
 
@@ -76,7 +79,7 @@ void WindowedList::find_menu()
     float space = -1.0F;
     if ((core::down_cast<MenuBase>(menu_)->get_regular_space(&space) != 0) && num_items_to_show_ >= 0) {
         regular_space_ = space;
-        window_length_ = static_cast<float>(static_cast<double>(num_items_to_show_) * space);
+        window_length_ = static_cast<float>(X87(num_items_to_show_) * space);
     } else {
         num_items_to_show_ = -1;
         window_length_ = vertical_ ? level_y() : span();
@@ -89,17 +92,17 @@ maths::Box WindowedList::item_place(ElementPtr* item)
     const maths::Vec2 location = item->get_pull()->fetch_location();
     float x = location.x;
     float y = location.y;
-    x = static_cast<float>(static_cast<double>(menu_->shown().scale_x_) * x);
-    y = static_cast<float>(static_cast<double>(menu_->shown().scale_y_) * y);
-    const auto w = static_cast<float>(static_cast<double>(menu_->shown().scale_x_) * item->get_pull()->span() *
+    x = static_cast<float>(X87(menu_->shown().scale_x_) * x);
+    y = static_cast<float>(X87(menu_->shown().scale_y_) * y);
+    const auto w = static_cast<float>(X87(menu_->shown().scale_x_) * item->get_pull()->span() *
                                       item->get_pull()->shown().scale_x_);
-    const auto item_height = static_cast<float>(static_cast<double>(menu_->shown().scale_y_) *
+    const auto item_height = static_cast<float>(X87(menu_->shown().scale_y_) *
                                                 item->get_pull()->level_y() * item->get_pull()->shown().scale_y_);
     const maths::Vec2 align = item->get_pull()->fetch_alignment();
     const float align_h = align.x;
     const float align_v = align.y;
-    x = static_cast<float>(x - ((static_cast<double>(align_h) + 1.0) * w * kHalf));
-    y = static_cast<float>(y - ((static_cast<double>(align_v) + 1.0) * item_height * kHalf));
+    x = static_cast<float>(x - ((X87(align_h) + 1.0) * w * kHalf));
+    y = static_cast<float>(y - ((X87(align_v) + 1.0) * item_height * kHalf));
     return {.at = {.x = x, .y = y}, .size = {.width = w, .height = item_height}};
 }
 
@@ -124,7 +127,7 @@ void WindowedList::change_traits(script::Struct* params)
         last.assign_value(menu_->fetch_youngest());
         const maths::Box box = item_place(&last);
         rearrange_ = true;
-        window_start_ = static_cast<float>(static_cast<double>(box.at.y) + box.size.height - window_length_);
+        window_start_ = static_cast<float>(X87(box.at.y) + box.size.height - window_length_);
     } else if (params->has_bare_flag(kRearrange)) {
         rearrange_ = true;
     }
@@ -225,10 +228,10 @@ void WindowedList::tick_frame()
         const int half = num_items_to_show_ / 2;
         const int above = (num_items_to_show_ - 1) / 2; // (whole items)
         if (index >= half) {
-            before = static_cast<float>(static_cast<double>(above) * regular_space_);
+            before = static_cast<float>(X87(above) * regular_space_);
         }
         if (index < count - half) {
-            after = static_cast<float>(static_cast<double>(half) * regular_space_);
+            after = static_cast<float>(X87(half) * regular_space_);
         }
     }
     menu_->change_alignment(-1.0F, -1.0F);
@@ -241,23 +244,23 @@ void WindowedList::tick_frame()
     float length = vertical_ ? selected_box.size.height : selected_box.size.width;
     if (!(regular_space_ < 0.0F)) {
         length = regular_space_;
-        place = static_cast<float>(static_cast<double>(index) * regular_space_);
+        place = static_cast<float>(X87(index) * regular_space_);
     }
-    if (static_cast<double>(before) + window_start_ > place) {
+    if (X87(before) + window_start_ > place) {
         // scroll back (by scroll_speed), not past the item's margin
-        const double start = static_cast<double>(window_start_) - scroll_speed_;
+        const X87 start = X87(window_start_) - scroll_speed_;
         window_start_ = static_cast<float>(start);
         if (start < place) {
-            window_start_ = static_cast<float>(static_cast<double>(place) - before);
+            window_start_ = static_cast<float>(X87(place) - before);
         }
         rearrange_ = true;
     } else {
-        auto end = static_cast<float>(static_cast<double>(place) + length);
-        if (static_cast<double>(window_length_) + window_start_ - after < end) {
-            const double start = static_cast<double>(scroll_speed_) + window_start_;
+        auto end = static_cast<float>(X87(place) + length);
+        if (X87(window_length_) + window_start_ - after < end) {
+            const X87 start = X87(scroll_speed_) + window_start_;
             window_start_ = static_cast<float>(start);
             if (start + window_length_ > end) {
-                window_start_ = static_cast<float>(static_cast<double>(end) - window_length_ + after);
+                window_start_ = static_cast<float>(X87(end) - window_length_ + after);
             }
             rearrange_ = true;
         }
@@ -281,10 +284,10 @@ void WindowedList::tick_frame()
         length = vertical_ ? box.size.height : box.size.width;
         if (!(regular_space_ < 0.0F)) {
             length = regular_space_;
-            place = static_cast<float>(static_cast<double>(index) * regular_space_);
+            place = static_cast<float>(X87(index) * regular_space_);
         }
-        const bool inside = !(place < window_start_) && !(static_cast<double>(window_length_) + window_start_ <
-                                                          static_cast<double>(place) + length);
+        const bool inside = !(place < window_start_) && !(X87(window_length_) + window_start_ <
+                                                          X87(place) + length);
         item->change_opacity(inside ? 1.0F : 0.0F, true);
         item.assign_value(item->following().get_pull());
         ++index;

@@ -95,7 +95,8 @@ struct AngleLimit {
 // compares it before rounding).
 inline float acos_f(AngleLimit in, bool* above_limit)
 {
-    const double angle = std::acos(in.value);
+    // (round PRECISION2: the C runtime's acos, x87.h - its steps rounded by the precision in force)
+    const X87 angle = maths::acos(X87(in.value));
     *above_limit = angle > in.limit;
     return static_cast<float>(angle);
 }
@@ -110,11 +111,12 @@ struct Inverses {
 // and 1 / cos, -1 / cos.
 inline float neg_asin_cos(AngleLimit in, bool* above, Inverses* inverses)
 {
-    const double angle = -std::asin(in.value);
-    const double cosine = std::cos(angle);
-    *above = std::fabs(cosine) > in.limit;
-    inverses->inverse = 1.0 / cosine;
-    inverses->negative = -1.0 / cosine;
+    // (round PRECISION2: the C runtime's asin and the FDIVs as the x87 rounds them, x87.h; 0x00404AF5-0x00404B28)
+    const X87 angle = -maths::asin(X87(in.value));
+    const X87 cosine = maths::cos(angle);
+    *above = maths::fabs(cosine) > in.limit;
+    inverses->inverse = (X87(1.0) / cosine).value();
+    inverses->negative = (X87(-1.0) / cosine).value();
     return static_cast<float>(angle);
 }
 
@@ -128,5 +130,8 @@ inline int64_t truncate_to_i64(double value)
     }
     return static_cast<int64_t>(value);
 }
+
+// The same for an x87 register's value (FISTTP of ST0).
+inline int64_t truncate_to_i64(X87 value) { return truncate_to_i64(value.value()); }
 
 } // namespace maths

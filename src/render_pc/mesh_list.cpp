@@ -2,6 +2,7 @@
 
 #include "render_pc/mesh_list.h"
 #include "base/core/layout_32bit.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/mesh_records.h"
 #include "engine/gfx/gpu.h"
 
@@ -26,6 +27,8 @@
 #include <gsl/pointers>
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kPassFlagTransparent = 0x40; // a material whose first pass has this flag is drawn with the transparent meshes
 constexpr int kIndexStoreBytes = 0x18;
@@ -174,16 +177,16 @@ void SceneRef::destroy_body()
 // 0x004DE340
 void SceneRef::update_sphere()
 {
-    const double half_x = (static_cast<double>(bounds_.max.x) - bounds_.min.x) * 0.5;
-    const double half_y = (static_cast<double>(bounds_.max.y) - bounds_.min.y) * 0.5; // (kept in double precision)
-    auto size_z = static_cast<float>(static_cast<double>(bounds_.max.z) - bounds_.min.z);
+    const X87 half_x = (X87(bounds_.max.x) - bounds_.min.x) * 0.5;
+    const X87 half_y = (X87(bounds_.max.y) - bounds_.min.y) * 0.5; // (kept in a register)
+    auto size_z = static_cast<float>(X87(bounds_.max.z) - bounds_.min.z);
     auto half_x_float = static_cast<float>(half_x);
-    const double half_z = static_cast<double>(size_z) * 0.5;
-    core::at(centre_, 0) = static_cast<float>(static_cast<double>(half_x_float) + bounds_.min.x);
+    const X87 half_z = X87(size_z) * 0.5;
+    core::at(centre_, 0) = static_cast<float>(X87(half_x_float) + bounds_.min.x);
     core::at(centre_, 1) = static_cast<float>(half_y + bounds_.min.y);
     core::at(centre_, 2) = static_cast<float>(half_z + bounds_.min.z);
     radius_ = static_cast<float>(
-        std::sqrt(((half_z * half_z) + (half_y * half_y)) + (static_cast<double>(half_x_float) * half_x_float)));
+        maths::x87fn::sqrt(((half_z * half_z) + (half_y * half_y)) + (X87(half_x_float) * half_x_float)));
 }
 
 // 0x004DE3E0

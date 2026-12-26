@@ -7,6 +7,7 @@
 #include <initializer_list>
 
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/memory/task_list.h"
@@ -38,6 +39,8 @@
 #include "base/core/checksums.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr uint32_t kSkaterStateModule = 0x43686585; // SkaterState (jump_log: only a skater's pad is logged)
 constexpr int kSourceLineInputTime = 0x94;           // the source line the original reports the message from
@@ -115,7 +118,7 @@ constexpr auto kEventButtons = std::to_array<EventButton>({
 });
 
 // The original's _ftol (0x006236FC): truncated towards zero, the low 32 bits of the 64-bit result.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The input manager (0x00696D40): its controller servers (the device, the handler list, the data), and a player's
 // controller (0x0044E630).
@@ -351,11 +354,11 @@ void PadInputModule::lock_button(checksums::Name button_name, float seconds, boo
     const uint32_t name = button_name.value();
     ControlButton* button = pad_primary_.read_button(name);
     const uint32_t now = frame_clock::get_time();
-    auto time = static_cast<double>(static_cast<int32_t>(now));
+    auto time = X87(static_cast<int32_t>(now));
     if (static_cast<int32_t>(now) < 0) {
         time += kTwoTo32;
     }
-    button->set_locked_until(static_cast<float>(get_truncated(time + (static_cast<double>(seconds) * kMilliseconds))));
+    button->set_locked_until(static_cast<float>(get_truncated(time + (X87(seconds) * kMilliseconds))));
     if (release) {
         button->set_held_down(0);
         button->reset_activation();
@@ -472,11 +475,11 @@ int PadInputModule::held_longer_than(script::Struct* params, script::Script* /*s
     std::memcpy(&time, static_cast<const void*>(&params),
                 sizeof(time)); // (the original's slot for it: the params argument)
     params->fetch_float(0U, &time, 1);
-    double scaled = time;
+    X87 scaled = time;
     if (params->has_bare_flag(kSeconds) || params->has_bare_flag(kSecond)) {
-        scaled = static_cast<double>(time) * kMilliseconds;
+        scaled = X87(time) * kMilliseconds;
     } else if (params->has_bare_flag(kFrames) || params->has_bare_flag(kFrame)) {
-        scaled = static_cast<double>(time) * kFrameMilliseconds;
+        scaled = X87(time) * kFrameMilliseconds;
     }
     auto milliseconds = static_cast<uint32_t>(get_truncated(scaled));
     const ControlButton* button = pad_primary_.read_button(name);

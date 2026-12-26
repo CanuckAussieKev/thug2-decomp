@@ -5,6 +5,7 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "engine/render/probe_ray.h"
 #include "engine/objects/ride_tracker.h"
 #include "engine/objects/smtptr.h"
@@ -17,6 +18,8 @@
 
 namespace objects {
 
+using maths::X87;
+
 namespace {
 constexpr int kMaxTries = 10;
 
@@ -24,7 +27,7 @@ constexpr float kFeelerTop = 400.0F;  // 0x00646288
 constexpr float kFeelerBottom = 6.0F; // 0x00646284
 constexpr float kNudge = 0.1F;        // 0x00645D74 (as the float it is)
 
-float get_sum(float a, double b) { return static_cast<float>(static_cast<double>(a) + b); }
+float get_sum(float a, X87 b) { return static_cast<float>(X87(a) + b); }
 
 } // namespace
 
@@ -56,7 +59,7 @@ GameEntity* MovingSurfaceModule::find_contact(const maths::Vec4* point, maths::V
             *hit = down.contact_pos();
             return down.get_hit_object();
         }
-        down.line().start = {.x = down.contact_pos().x, .y = get_sum(down.contact_pos().y, -static_cast<double>(kNudge)),
+        down.line().start = {.x = down.contact_pos().x, .y = get_sum(down.contact_pos().y, -X87(kNudge)),
                             .z = down.contact_pos().z, .w = down.contact_pos().w};
         if (++tries == kMaxTries) {
             return nullptr;
@@ -78,15 +81,15 @@ GameEntity* MovingSurfaceModule::find_contact_ahead(maths::Vec4* pos, const math
         return object;
     }
     // (two frames of the object's velocity ahead: x through the unrounded product, the others rounded first)
-    const double frame = frame_clock::get_slomo_frame_seconds();
+    const X87 frame = frame_clock::get_slomo_frame_seconds();
     const maths::Vec4& vel = object->vel();
-    const double x = frame * vel.x;
+    const X87 x = frame * vel.x;
     auto y = static_cast<float>(frame * vel.y);
     auto z = static_cast<float>(frame * vel.z);
     auto w = static_cast<float>(frame * vel.w);
-    const maths::Vec4 ahead = {.x = get_sum(pos->x, x + x), .y = get_sum(pos->y, static_cast<double>(y) + y),
-                               .z = get_sum(pos->z, static_cast<double>(z) + z),
-                               .w = get_sum(pos->w, static_cast<double>(w) + w)};
+    const maths::Vec4 ahead = {.x = get_sum(pos->x, x + x), .y = get_sum(pos->y, X87(y) + y),
+                               .z = get_sum(pos->z, X87(z) + z),
+                               .w = get_sum(pos->w, X87(w) + w)};
     if (!find_contact(&ahead, &other)) {
         *pos = ahead;
         return object;
@@ -195,8 +198,8 @@ void MovingSurfaceModule::update_contact_point()
     inverse = object->basis_frame();
     const maths::Vec4& pos = entity()->at_point();
     contact_point_ = {
-        .x = static_cast<float>(static_cast<double>(pos.x) - at.x), .y = static_cast<float>(static_cast<double>(pos.y) - at.y),
-        .z = static_cast<float>(static_cast<double>(pos.z) - at.z), .w = static_cast<float>(static_cast<double>(pos.w) - at.w)};
+        .x = static_cast<float>(X87(pos.x) - at.x), .y = static_cast<float>(X87(pos.y) - at.y),
+        .z = static_cast<float>(X87(pos.z) - at.z), .w = static_cast<float>(X87(pos.w) - at.w)};
     inverse.upend();
     maths::Vec4 local;
     inverse.rotate_vector(local, contact_point_);

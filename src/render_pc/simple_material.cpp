@@ -18,12 +18,15 @@
 #include "render_pc/shader_slots.h"
 #include "platform/crt.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "render_pc/pc_texture.h"
 #include "engine/gfx/engine_parts.h"
 #include <gsl/pointers>
 #include <gsl/assert>
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kPassFlagLit = 0x40;
 constexpr int kAlphaShift = 24;
@@ -116,7 +119,7 @@ SimpleMaterial::SimpleMaterial(uint32_t /*unused0*/, uint32_t /*unused1*/, Mater
     core::at(core::at(material->pass_color(), 0), 1) = kPassGrey;
     core::at(core::at(material->pass_color(), 0), 2) = kPassGrey;
     core::at(core::at(material->pass_color(), 0), 3) =
-        static_cast<float>(static_cast<double>(fixed_alpha) * (1.0 / kHalfByte)); // 0x0064A2FC
+        static_cast<float>(X87(fixed_alpha) * (1.0 / kHalfByte)); // 0x0064A2FC
     core::at(material->address_modes(), 0) = 0;
     core::at(material->mip_lod_bias(), 0) = 0;
     material->set_alpha_ref(1);

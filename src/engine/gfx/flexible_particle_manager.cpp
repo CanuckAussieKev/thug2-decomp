@@ -17,6 +17,7 @@
 #include "engine/gfx/particle_system.h"
 #include "engine/gfx/viewport.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/script/param_struct.h"
 #include "engine/objects/movie_manager.h"
 #include "platform/crt.h"
@@ -27,6 +28,8 @@
 #include "base/core/checksums.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kEmitterSystemSlots = 256;
 constexpr uint32_t kSystemFlagLive = 0x10000U;
@@ -55,7 +58,7 @@ EmitterInstance* first_system(memory::ListNode* head) { return head ? system_of(
 EmitterInstance* next_system(EmitterInstance* system) { return system_of(system->list_link().next()); }
 
 // _ftol: truncated to a 64-bit integer, its low half.
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 } // namespace
 
@@ -77,7 +80,7 @@ FlexibleParticleManager::FlexibleParticleManager()
     const float rate = script::fetch_float(kFrameRateSymbol);
     // (0 gives 60; anything else, NaN too, 60 / it)
     view_setup().set_frame_time_scale(rate == 0.0F ? kFramesPerSecond
-                                                   : static_cast<float>(kFramesPerSecond / static_cast<double>(rate)));
+                                                   : static_cast<float>(kFramesPerSecond / X87(rate)));
 }
 
 // 0x0049AA10
@@ -125,16 +128,16 @@ int FlexibleParticleManager::compare_distance(const void* a, const void* b)
     const maths::Vec4& at = *camera->fetch_location();
     const EmitterInstance* first = *static_cast<EmitterInstance* const*>(a);
     const EmitterInstance* second = *static_cast<EmitterInstance* const*>(b);
-    // (the original keeps some differences as floats and others at 53 bits)
-    auto x1 = static_cast<float>(static_cast<double>(first->at_point().x) - at.x);
-    auto y1 = static_cast<float>(static_cast<double>(first->at_point().y) - at.y);
-    auto z1 = static_cast<float>(static_cast<double>(first->at_point().z) - at.z);
-    auto x2 = static_cast<float>(static_cast<double>(second->at_point().x) - at.x);
-    const double y2 = static_cast<double>(second->at_point().y) - at.y;
-    const double z2 = static_cast<double>(second->at_point().z) - at.z;
-    const double distance2 = ((z2 * z2) + (y2 * y2)) + (static_cast<double>(x2) * x2);
-    const double distance1 =
-        ((static_cast<double>(z1) * z1) + (static_cast<double>(y1) * y1)) + (static_cast<double>(x1) * x1);
+    // (the original keeps some differences as floats and others in registers)
+    auto x1 = static_cast<float>(X87(first->at_point().x) - at.x);
+    auto y1 = static_cast<float>(X87(first->at_point().y) - at.y);
+    auto z1 = static_cast<float>(X87(first->at_point().z) - at.z);
+    auto x2 = static_cast<float>(X87(second->at_point().x) - at.x);
+    const X87 y2 = X87(second->at_point().y) - at.y;
+    const X87 z2 = X87(second->at_point().z) - at.z;
+    const X87 distance2 = ((z2 * z2) + (y2 * y2)) + (X87(x2) * x2);
+    const X87 distance1 =
+        ((X87(z1) * z1) + (X87(y1) * y1)) + (X87(x1) * x1);
     const int order = truncate(distance2 - distance1);
     if (order != 0) {
         return order;

@@ -13,6 +13,7 @@
 #include "engine/gfx/anim_controller.h"
 #include "engine/gfx/rig.h"
 #include "base/maths/quat_rotation.h"
+#include "base/maths/x87.h"
 #include "base/maths/trig.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
@@ -25,6 +26,8 @@
 #include "base/maths/vec4.h"
 
 namespace gfx {
+
+using maths::X87;
 
 namespace {
 
@@ -63,10 +66,10 @@ float epsilon() { return objects::kFloatZero; }
 // reciprocal unrounded).
 void normalize_xzy(float& x, float& y, float& z)
 {
-    const double length =
-        std::sqrt(((static_cast<double>(x) * x) + (static_cast<double>(z) * z)) + (static_cast<double>(y) * y));
+    const X87 length =
+        maths::x87fn::sqrt(((X87(x) * x) + (X87(z) * z)) + (X87(y) * y));
     if (length > epsilon()) {
-        const double inverse = 1.0 / length;
+        const X87 inverse = 1.0 / length;
         x = static_cast<float>(x * inverse);
         y = static_cast<float>(y * inverse);
         z = static_cast<float>(z * inverse);
@@ -131,22 +134,22 @@ maths::Vec4* clamped_vector(maths::Vec4* out, const maths::Vec4* v, const maths:
 // precision into its two products)
 maths::QuatRotation* angles_to_quat(maths::QuatRotation* out, const maths::Vec4* angles)
 {
-    const double half_z = angles->z * 0.5;
-    const double half_y = angles->y * 0.5;
-    const double half_x = angles->x * 0.5;
-    auto cos_z = static_cast<float>(std::cos(half_z));
-    auto cos_y = static_cast<float>(std::cos(half_y));
-    auto cos_x = static_cast<float>(std::cos(half_x));
+    const X87 half_z = angles->z * 0.5;
+    const X87 half_y = angles->y * 0.5;
+    const X87 half_x = angles->x * 0.5;
+    auto cos_z = static_cast<float>(maths::x87fn::cos(half_z));
+    auto cos_y = static_cast<float>(maths::x87fn::cos(half_y));
+    auto cos_x = static_cast<float>(maths::x87fn::cos(half_x));
     const float sin_z = maths::runtime32::sin(static_cast<float>(half_z));
     const float sin_x = maths::runtime32::sin(static_cast<float>(half_x));
-    auto cycz = static_cast<float>(static_cast<double>(cos_y) * cos_z);
-    auto szsy = static_cast<float>(std::sin(half_y) * sin_z);
-    auto sycz = static_cast<float>(std::sin(half_y) * cos_z);
-    auto szcy = static_cast<float>(static_cast<double>(sin_z) * cos_y);
-    const double w = (static_cast<double>(szsy) * sin_x) + (static_cast<double>(cycz) * cos_x);
-    const double x = (static_cast<double>(cycz) * sin_x) - (static_cast<double>(szsy) * cos_x);
-    const double y = (static_cast<double>(szcy) * sin_x) + (static_cast<double>(sycz) * cos_x);
-    const double z = (static_cast<double>(szcy) * cos_x) - (static_cast<double>(sycz) * sin_x);
+    auto cycz = static_cast<float>(X87(cos_y) * cos_z);
+    auto szsy = static_cast<float>(maths::x87fn::sin(half_y) * sin_z);
+    auto sycz = static_cast<float>(maths::x87fn::sin(half_y) * cos_z);
+    auto szcy = static_cast<float>(X87(sin_z) * cos_y);
+    const X87 w = (X87(szsy) * sin_x) + (X87(cycz) * cos_x);
+    const X87 x = (X87(cycz) * sin_x) - (X87(szsy) * cos_x);
+    const X87 y = (X87(szcy) * sin_x) + (X87(sycz) * cos_x);
+    const X87 z = (X87(szcy) * cos_x) - (X87(sycz) * sin_x);
     out->x = static_cast<float>(x);
     out->y = static_cast<float>(y);
     out->z = static_cast<float>(z);
@@ -157,20 +160,20 @@ maths::QuatRotation* angles_to_quat(maths::QuatRotation* out, const maths::Vec4*
 // 0x00488020
 maths::Vec4* quat_to_euler(maths::Vec4* out, const maths::QuatRotation* quat)
 {
-    const double asin_argument =
-        -(((static_cast<double>(quat->x) * quat->z) - (static_cast<double>(quat->w) * quat->y)) * 2.0);
-    const double y = std::asin(asin_argument);
+    const X87 asin_argument =
+        -(((X87(quat->x) * quat->z) - (X87(quat->w) * quat->y)) * 2.0);
+    const X87 y = maths::x87fn::asin(asin_argument);
     const float ww = quat->w * quat->w;
     const float xx = quat->x * quat->x;
     const float yy = quat->y * quat->y;
     const float zz = quat->z * quat->z;
-    const double z_num = ((static_cast<double>(quat->w) * quat->z) + (static_cast<double>(quat->y) * quat->x)) * 2.0;
-    const double z_den = ((static_cast<double>(xx) + ww) - yy) - zz;
-    auto z = static_cast<float>(std::atan2(z_num, z_den));
+    const X87 z_num = ((X87(quat->w) * quat->z) + (X87(quat->y) * quat->x)) * 2.0;
+    const X87 z_den = ((X87(xx) + ww) - yy) - zz;
+    auto z = static_cast<float>(maths::x87fn::atan2(z_num, z_den));
     out->w = 1.0F;
-    const double x_num = ((static_cast<double>(quat->w) * quat->x) + (static_cast<double>(quat->y) * quat->z)) * 2.0;
-    const double x_den = ((static_cast<double>(ww) - xx) - yy) + zz;
-    out->x = static_cast<float>(std::atan2(x_num, x_den));
+    const X87 x_num = ((X87(quat->w) * quat->x) + (X87(quat->y) * quat->z)) * 2.0;
+    const X87 x_den = ((X87(ww) - xx) - yy) + zz;
+    out->x = static_cast<float>(maths::x87fn::atan2(x_num, x_den));
     out->y = static_cast<float>(y);
     out->z = z;
     return out;
@@ -240,13 +243,13 @@ bool BoneLookAt::get_apply(std::span<maths::QuatRotation> rotations)
         float dz = bone.look_goal_.z - pos.z;
         normalize_xzy(dx, dy, dz);
         maths::QuatRotation& pose = core::at(rotations, index);
-        const double dot =
-            ((static_cast<double>(dx) * at.x) + (static_cast<double>(dz) * at.z)) + (static_cast<double>(dy) * at.y);
-        auto angle = static_cast<float>(std::acos(dot));
+        const X87 dot =
+            ((X87(dx) * at.x) + (X87(dz) * at.z)) + (X87(dy) * at.y);
+        auto angle = static_cast<float>(maths::x87fn::acos(dot));
         maths::Vec4 axis;
-        axis.x = static_cast<float>((static_cast<double>(dy) * at.z) - (static_cast<double>(dz) * at.y));
-        axis.y = static_cast<float>((static_cast<double>(dz) * at.x) - (static_cast<double>(at.z) * dx));
-        axis.z = static_cast<float>((static_cast<double>(at.y) * dx) - (static_cast<double>(dy) * at.x));
+        axis.x = static_cast<float>((X87(dy) * at.z) - (X87(dz) * at.y));
+        axis.y = static_cast<float>((X87(dz) * at.x) - (X87(at.z) * dx));
+        axis.z = static_cast<float>((X87(at.y) * dx) - (X87(dy) * at.x));
         axis.w = 0.0F;
         normalize_xzy(axis.x, axis.y, axis.z);
         // The axis turned to the bone's own way of looking
@@ -260,17 +263,17 @@ bool BoneLookAt::get_apply(std::span<maths::QuatRotation> rotations)
                 if (axis_code < 0) {
                     sign = -sign;
                 }
-                const double quarter = sign * static_cast<double>(kQuarterTurn);
-                const double sine = std::sin(quarter);
-                const double cosine = std::cos(quarter);
+                const X87 quarter = sign * X87(kQuarterTurn);
+                const X87 sine = maths::x87fn::sin(quarter);
+                const X87 cosine = maths::x87fn::cos(quarter);
                 if (which <= 1) {
-                    const double old_y = axis.y;
+                    const X87 old_y = axis.y;
                     axis.y = static_cast<float>((old_y * cosine) - (axis.z * sine));
                     axis.z = static_cast<float>((old_y * sine) + (axis.z * cosine));
                 } else {
                     auto sin_f = static_cast<float>(sine);
-                    const double old_x = axis.x;
-                    axis.x = static_cast<float>((cosine * old_x) - (static_cast<double>(axis.y) * sin_f));
+                    const X87 old_x = axis.x;
+                    axis.x = static_cast<float>((cosine * old_x) - (X87(axis.y) * sin_f));
                     axis.y = static_cast<float>((sin_f * old_x) + (axis.y * cosine));
                 }
             }
@@ -314,11 +317,11 @@ bool BoneLookAt::get_apply(std::span<maths::QuatRotation> rotations)
         pose = rotation;
         pose.make_unit(1.0F);
         maths::QuatRotation& last = bone.orientation_turn_;
-        const double closeness = (((static_cast<double>(pose.z) * last.z) + (static_cast<double>(last.x) * pose.x)) +
-                                  (static_cast<double>(pose.w) * last.w)) +
-                                 (static_cast<double>(pose.y) * last.y);
+        const X87 closeness = (((X87(pose.z) * last.z) + (X87(last.x) * pose.x)) +
+                                  (X87(pose.w) * last.w)) +
+                                 (X87(pose.y) * last.y);
         if (closeness < kEaseBelow) {
-            auto blend = static_cast<float>(std::fabs(closeness) * kEaseFactor);
+            auto blend = static_cast<float>(maths::x87fn::fabs(closeness) * kEaseFactor);
             std::array<float, 4> eased{};
             interpolate_rotation(eased, std::span<const float, 4>(last.data(), 4), std::span<float, 4>(pose.data(), 4),
                                  blend);

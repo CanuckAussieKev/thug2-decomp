@@ -25,10 +25,13 @@
 #include "engine/gfx/tod_manager.h"
 #include "engine/objects/anim_movies.h"
 #include "base/maths/vec2.h"
+#include "base/maths/x87.h"
 #include "base/maths/rect.h"
 #include <gsl/pointers>
 
 namespace frontend {
+
+using maths::X87;
 
 namespace {
 
@@ -72,7 +75,7 @@ float get_half() { return ::gfx::kHalf; }
 float get_one() { return ::objects::kAnimMoviesOne; }
 
 // The original's _ftol (0x006236FC): truncated towards zero.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // A capital's size in a font (the lines' height): "AAA" (0x0064A260).
 const char* sizing_text() { return "AAA"; }
@@ -145,7 +148,7 @@ void ParagraphWidget::change_typeface(uint32_t font)
     maths::Size measured{.width = 0.0F, .height = 0.0F};
     read_string_param(get_font(font), sizing_text(), &measured);
     const float height = measured.height;
-    const int line_height = get_truncated(static_cast<double>(height) * internal_scale_);
+    const int line_height = get_truncated(X87(height) * internal_scale_);
     line_capacity_ = held_lines(get_truncated(level_y()) / line_height);
     object_flags() |= kVisibleNow;
 }
@@ -179,15 +182,15 @@ void ParagraphWidget::add_words(const char* text)
         maths::Size measured{.width = 0.0F, .height = 0.0F};
         read_string_param(font, word.data(), &measured);
         float width = measured.width;
-        width = static_cast<float>(static_cast<double>(width) * internal_scale_);
-        const bool full = line_width_ > 0.0F && static_cast<double>(width) + line_width_ > span();
+        width = static_cast<float>(X87(width) * internal_scale_);
+        const bool full = line_width_ > 0.0F && X87(width) + line_width_ > span();
         bool new_line = full || previous == 1;
         if (soft_line_ends_) {
             // NOT ORIGINAL (round T3TUT2) - THPS3's text box (THPS3.exe 0x004C8270): a line end ("|" there, "\n" here)
             // is only a place a line may end, and a line only ends at one - once the line has run past the width. Both
             // are remembered until the line ends: a word that runs past the width after a line end, or the first word
             // after a line end once one has run past it, starts the next line. No other word wraps.
-            soft_overflow_ = soft_overflow_ || static_cast<double>(width) + line_width_ > span();
+            soft_overflow_ = soft_overflow_ || X87(width) + line_width_ > span();
             soft_mark_ = soft_mark_ || previous == 1;
             new_line = soft_overflow_ && soft_mark_;
             if (new_line) {
@@ -214,7 +217,7 @@ void ParagraphWidget::add_words(const char* text)
         }
         text::copy_into(line_buffer(lines_, line_).subspan(static_cast<std::size_t>(line_length_)), word.data());
         line_length_ += static_cast<int>(std::strlen(word.data()));
-        line_width_ = static_cast<float>(static_cast<double>(width) + line_width_);
+        line_width_ = static_cast<float>(X87(width) + line_width_);
         previous = result;
     }
 }
@@ -272,8 +275,8 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
             maths::Size measured{.width = 0.0F, .height = 0.0F};
             read_string_param(get_font(font_name_), sizing_text(), &measured);
             const float height = measured.height;
-            const double line_height = static_cast<double>(line_spacing_) * internal_scale_ * height;
-            const double total = static_cast<double>(num_lines_) * line_height;
+            const X87 line_height = X87(line_spacing_) * internal_scale_ * height;
+            const X87 total = X87(num_lines_) * line_height;
             set_level_y(static_cast<float>(total));
             const int max_lines = get_truncated(total) / get_truncated(line_height);
             line_length_ = 0;
@@ -319,7 +322,7 @@ void ParagraphWidget::change_caption(std::span<const char* const> texts)
         line->object_flags() |= kVisibleNow;
         line->change_caption(line_buffer(lines_, first).data());
         line->change_scale(internal_scale_, internal_scale_, false, false);
-        lines_height_ = static_cast<float>((static_cast<double>(line->level_y()) * internal_scale_ * line_spacing_) +
+        lines_height_ = static_cast<float>((X87(line->level_y()) * internal_scale_ * line_spacing_) +
                                            lines_height_);
         if (++first >= line_capacity_) {
             first = 0;
@@ -410,7 +413,7 @@ bool ParagraphWidget::join_onto(const char* text, bool enforce_max_width, bool l
         maths::Size measured{.width = 0.0F, .height = 0.0F};
         read_string_param(font, word.data(), &measured);
         float width = measured.width;
-        width = static_cast<float>(static_cast<double>(width) * internal_scale_);
+        width = static_cast<float>(X87(width) * internal_scale_);
         if (width > span()) {
             memory::dealloc(joined);
             return false;
@@ -552,8 +555,8 @@ void ParagraphWidget::blend_towards(Struct* params)
             // each line's blur displaced towards the block's middle by how far its middle is from it
             SmearEffect::Settings settings = *target;
             const float y =
-                static_cast<float>((static_cast<double>(child->level_y()) * get_half()) + child->fetch_location().y);
-            const double offset = (static_cast<double>(level_y()) * get_half()) - y;
+                static_cast<float>((X87(child->level_y()) * get_half()) + child->fetch_location().y);
+            const X87 offset = (X87(level_y()) * get_half()) - y;
             core::at(settings.max_displacement_, 1) = static_cast<float>(
                 (offset * core::at(target->bottom_scales_, 1)) - offset + core::at(settings.max_displacement_, 1));
             as_text(child.get_pull())->blur()->set_target(&settings, ms);
@@ -569,8 +572,8 @@ void ParagraphWidget::tick_frame()
     if ((object_flags() & kVisibleNow) == 0U) {
         return;
     }
-    auto y = static_cast<float>((static_cast<double>(level_y()) - lines_height_) *
-                                (static_cast<double>(inner_align_v_) + get_one()) * get_half());
+    auto y = static_cast<float>((X87(level_y()) - lines_height_) *
+                                (X87(inner_align_v_) + get_one()) * get_half());
     ElementPtr child;
     child.assign_value(line_from(eldest().get_pull()));
     for (int i = 0; i < rows_filled_; ++i) {
@@ -578,9 +581,9 @@ void ParagraphWidget::tick_frame()
         uint32_t rgba = 0;
         std::memcpy(&rgba, shown().rgba.data(), 4);
         child->change_rgba(rgba, true);
-        auto x = static_cast<float>((static_cast<double>(inner_align_h_) + get_one()) * span() * get_half());
+        auto x = static_cast<float>((X87(inner_align_h_) + get_one()) * span() * get_half());
         child->change_location(x, y, false);
-        y = static_cast<float>((static_cast<double>(child->level_y()) * internal_scale_ * line_spacing_) + y);
+        y = static_cast<float>((X87(child->level_y()) * internal_scale_ * line_spacing_) + y);
         child.assign_value(line_from(child->following().get_pull()));
     }
     update_lines();

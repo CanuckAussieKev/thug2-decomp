@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include "base/maths/maths.h"
+#include "base/maths/x87.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "game/skate/profile_manager.h"
@@ -24,6 +25,8 @@
 #include "base/core/checksums.h"
 
 namespace commands {
+
+using maths::X87;
 
 constexpr std::size_t kPaletteBytes = 0x400; // 256 entries of four bytes
 constexpr int kWorkspaceAlignment = 0x20;
@@ -86,7 +89,7 @@ gsl::owner<render::BitmapTexture*> alloc_pc_texture(uint32_t name, int width, in
 }
 
 // The C runtime's _ftol (0x006236FC): truncated to a 64-bit integer, the low half kept.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 modules::Skate* get_skate() { return modules::Skate::sole(); }
 
@@ -140,7 +143,7 @@ bool cfunc_generate_cag_texture(script::Struct* params, script::Context /*contex
         }
         float rot = 0.0F;
         info->fetch_float(kRot, &rot, 1);
-        auto radians = static_cast<float>(static_cast<double>(rot) * kDegreeToRadianRatio); // pi / 180
+        auto radians = static_cast<float>(X87(rot) * kDegreeToRadianRatio); // pi / 180
         workspace->spin_by(radians, {.x = -1.0F, .y = -1.0F});
         float x = 0.0F;
         info->fetch_float(kPosX, &x, 1);
@@ -225,10 +228,10 @@ bool cfunc_get_2d_pos_from_2d_vec(script::Struct* params, script::Context contex
     bool negate_y = false;
     if (theta > kAngleQuarter && theta < kAngleHalf) {
         negate_x = true;
-        theta = static_cast<float>(kAngleQuarterD - (static_cast<double>(theta) - kAngleQuarterD));
+        theta = static_cast<float>(kAngleQuarterD - (X87(theta) - kAngleQuarterD));
     } else if (theta > kAngleHalf && theta < kAngleThreeQuarters) {
         negate_x = true;
-        theta = static_cast<float>(static_cast<double>(theta) - kAngleHalfD);
+        theta = static_cast<float>(X87(theta) - kAngleHalfD);
         negate_y = true;
     } else if (theta > kAngleThreeQuarters && theta < kAngleFull) {
         theta = static_cast<float>(kAngleFullD - theta);
@@ -251,9 +254,9 @@ bool cfunc_get_2d_pos_from_2d_vec(script::Struct* params, script::Context contex
         y = magnitude;
         negate_y = true;
     } else {
-        auto radians = static_cast<float>(static_cast<double>(theta) * kDegreeToRadianRatio); // pi / 180
-        y = static_cast<float>(static_cast<double>(maths::fast_sin(radians)) * magnitude);
-        x = static_cast<float>(static_cast<double>(maths::fast_cos(radians)) * magnitude);
+        auto radians = static_cast<float>(X87(theta) * kDegreeToRadianRatio); // pi / 180
+        y = static_cast<float>(X87(maths::fast_sin(radians)) * magnitude);
+        x = static_cast<float>(X87(maths::fast_cos(radians)) * magnitude);
     }
     if (negate_x) {
         x = x * -1.0F;
