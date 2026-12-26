@@ -1432,6 +1432,44 @@ void polled(input::PortPoll& poll)
     store_word(s.shared->latest_seq, s.shared->latest_seq + 1);
 }
 
+} // namespace
+
+bool choose_career_skater(const std::string& career, const std::string& skater, bool source_levels, std::string* why)
+{
+    if (!career.empty()) {
+        // (round TWIN18) `source_levels`, the twin's: with its levels in their source form
+        // (ported_career::plays_source_levels): the source game's free skate plays its levels as written, so ours plays
+        // the career's form of them - the career .qb and nodes, the `_career` collision and scene - not free skate's (a
+        // compatibility profile's edits, THUG2's ped AI: port decision D-144). The career mode itself (its goals, intros,
+        // saves) stays off.
+        if (!ported_career::begin_skater_layer(checksums::hash_from_text(career.c_str()), source_levels)) {
+            *why = "career " + career + "'s skater layer didn't begin";
+            return false;
+        }
+        get_log("twin: career %s's skater layer in free skate (its skater scripts, tricks and roster; its levels in "
+                "%s)",
+                career.c_str(), source_levels ? "their source form" : "their free-skate form");
+    }
+    if (!skater.empty()) {
+        const uint32_t name = checksums::hash_from_text(skater.c_str());
+        const script::StructPtr record = script::make_struct();
+        const script::StructPtr skaters = script::make_struct();
+        const script::StructPtr given = script::make_struct();
+        skaters->put_sub_struct(name, given.get());
+        record->put_name_key(checksums::Name{checksums::hash_from_text("skater")}, name);
+        record->put_sub_struct(checksums::hash_from_text("skaters"), skaters.get());
+        career_profile::overlay_bindings(record.get());
+        if (career_profile::current_skater() != name) {
+            *why = "the skater " + skater + " isn't one of the roster's";
+            return false;
+        }
+        career_profile::refresh_skater();
+    }
+    return true;
+}
+
+namespace {
+
 // (round T1SKATER) The twin's own level start (-twin-level): once the main menu has run kMenuSettleFrames, the career's
 // skater layer begun (-twin-career; the physics replayer's free skate start - devtools/physrec.cpp), its roster's skater
 // chosen (-twin-skater, as a recorded skater is put: career_profile::overlay_bindings), then the level in free skate as
@@ -1450,36 +1488,14 @@ void menu_tick(modules::FrontEnd* front_end)
     }
     s.level_started = true;
     const Options& o = s.options;
-    if (!o.career.empty()) {
-        // (round TWIN18) with its levels in their source form (ported_career::plays_source_levels): the source game's
-        // free skate plays its levels as written, so ours plays the career's form of them - the career .qb and nodes,
-        // the `_career` collision and scene - not free skate's (a compatibility profile's edits, THUG2's ped AI: port
-        // decision D-144). The career mode itself (its goals, intros, saves) stays off.
-        if (!ported_career::begin_skater_layer(checksums::hash_from_text(o.career.c_str()), true)) {
-            get_log("twin: ERROR - career %s's skater layer didn't begin - the level isn't started", o.career.c_str());
-            return;
-        }
-        get_log("twin: career %s's skater layer in free skate (its skater scripts, tricks and roster; its levels in "
-                "their source form)",
-                o.career.c_str());
+    std::string why;
+    if (!choose_career_skater(o.career, o.skater, true, &why)) {
+        get_log("twin: ERROR - %s - the level isn't started", why.c_str());
+        return;
     }
     if (!o.skater.empty()) {
-        const uint32_t skater = checksums::hash_from_text(o.skater.c_str());
-        const script::StructPtr record = script::make_struct();
-        const script::StructPtr skaters = script::make_struct();
-        const script::StructPtr given = script::make_struct();
-        skaters->put_sub_struct(skater, given.get());
-        record->put_name_key(checksums::Name{checksums::hash_from_text("skater")}, skater);
-        record->put_sub_struct(checksums::hash_from_text("skaters"), skaters.get());
-        career_profile::overlay_bindings(record.get());
-        if (career_profile::current_skater() != skater) {
-            get_log("twin: ERROR - the skater %s isn't one of the roster's - the level isn't started", o.skater.c_str());
-            return;
-        }
-        career_profile::refresh_skater();
         get_log("twin: the skater %s chosen (%s's side chooses the same)", o.skater.c_str(), o.original.c_str());
     }
-    std::string why;
     if (!frontend::begin_level::read_in(o.level.c_str(), &why)) {
         get_log("twin: ERROR - the level %s didn't start (%s)", o.level.c_str(), why.c_str());
     }

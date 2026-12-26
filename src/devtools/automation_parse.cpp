@@ -459,6 +459,46 @@ bool parse_level(const CommandWords& words, OrderCode& command, std::string* err
     return true;
 }
 
+// (round TWINSPOT) still <frames>
+bool parse_still(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    const std::vector<std::string>& tokens = *words.tokens;
+    command.op = Op::kStill;
+    if (tokens.size() != 2 || !read_count(::core::at(tokens, 1), 0, kMaxStallFrames, &command.frames)) {
+        return fail_with(error, "still <frames>");
+    }
+    return true;
+}
+
+// (round TWINSPOT) still_object <id> <x> <y> <z>; objects
+bool parse_still_object(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    const std::vector<std::string>& tokens = *words.tokens;
+    command.op = Op::kStillObject;
+    if (tokens.size() != 5 || !read_numbers(tokens, 2, &command.numbers)) {
+        return fail_with(error, "still_object <id> <x> <y> <z>");
+    }
+    command.target = ::core::at(tokens, 1);
+    return true;
+}
+bool parse_objects(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    command.op = Op::kObjects;
+    return words.tokens->size() == 1 || fail_with(error, "objects");
+}
+
+// (round TWINSPOT) skater <career> <name>
+bool parse_skater(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    const std::vector<std::string>& tokens = *words.tokens;
+    command.op = Op::kSkater;
+    if (tokens.size() != 3 || !is_identifier(::core::at(tokens, 1)) || !is_identifier(::core::at(tokens, 2))) {
+        return fail_with(error, "skater <career> <name>");
+    }
+    command.target = ::core::at(tokens, 1) + " " + ::core::at(tokens, 2);
+    return true;
+}
+
 bool parse_teleport(const CommandWords& command_words, OrderCode& command, std::string* error)
 {
     const std::vector<std::string>& tokens = *command_words.tokens;
@@ -496,9 +536,49 @@ bool parse_teleport(const CommandWords& command_words, OrderCode& command, std::
     return true;
 }
 
+// (round TWINSPOT) camera ... [fov <degrees>] [up <x> <y> <z>] - taken off the end, as params named "fov" / "up"
+// (another game's camera matched: its field of view drawn, its roll). False: malformed.
+bool take_camera_options(std::vector<std::string>* tokens, OrderCode& command)
+{
+    for (bool more = true; more;) {
+        more = false;
+        const size_t n = tokens->size();
+        if (n >= 3 && get_lower(::core::at(*tokens, n - 2)) == "fov") {
+            const std::string& value = tokens->back();
+            if (!is_float(value) && !is_integer(value)) {
+                return false;
+            }
+            const auto degrees = static_cast<float>(text::to_double(value.c_str()));
+            if (!(degrees > 0.0F && degrees < 180.0F)) {
+                return false;
+            }
+            command.params.push_back({.kind = Param::Kind::kFloat, .name = "fov", .text = "", .integer = 0, .real = degrees});
+            tokens->resize(n - 2);
+            more = true;
+        } else if (n >= 5 && get_lower(::core::at(*tokens, n - 4)) == "up") {
+            std::vector<float> up;
+            const std::vector<std::string> last(tokens->end() - 3, tokens->end());
+            if (!read_numbers(last, 0, &up) || up.size() != 3) {
+                return false;
+            }
+            for (size_t i = 0; i < 3; ++i) {
+                command.params.push_back(
+                    {.kind = Param::Kind::kFloat, .name = "up", .text = "", .integer = 0, .real = ::core::at(up, i)});
+            }
+            tokens->resize(n - 4);
+            more = true;
+        }
+    }
+    return true;
+}
+
 bool parse_camera(const CommandWords& words, OrderCode& command, std::string* error)
 {
-    const std::vector<std::string>& tokens = *words.tokens;
+    std::vector<std::string> kept = *words.tokens;
+    if (!take_camera_options(&kept, command)) {
+        return fail_with(error, "camera ... [fov <degrees, 0-180>] [up <x> <y> <z>]");
+    }
+    const std::vector<std::string>& tokens = kept;
     const size_t count = tokens.size();
     command.op = Op::kViewCam;
     if (count == 2 && get_lower(::core::at(tokens, 1)) == "off") {
@@ -508,8 +588,8 @@ bool parse_camera(const CommandWords& words, OrderCode& command, std::string* er
     } else if ((count != kCameraWordsFixed && count != kCameraWordsDrift && count != kCameraWordsTurn &&
                 count != kCameraWordsPath) ||
                !read_numbers(tokens, 1, &command.numbers)) {
-        return fail_with(error, "camera <x> <y> <z> <dx> <dy> <dz> [<drift x> <drift y> <drift z> [<turn> [<frames>]]] | "
-                                "camera path <a screenshot's .txt> | camera off");
+        return fail_with(error, "camera <x> <y> <z> <dx> <dy> <dz> [<drift x> <drift y> <drift z> [<turn> [<frames>]]] "
+                                "[fov <degrees>] [up <x> <y> <z>] | camera path <a screenshot's .txt> | camera off");
     } else if (::core::at(command.numbers, 3) == 0.0F && ::core::at(command.numbers, 4) == 0.0F &&
                ::core::at(command.numbers, kDirectionZIndex) == 0.0F) {
         return fail_with(error, "camera: the direction is zero");
@@ -689,8 +769,20 @@ bool parse_bail(const CommandWords& words, OrderCode& command, std::string* erro
 bool parse_screenshot(const CommandWords& words, OrderCode& command, std::string* error)
 {
     command.op = Op::kScreenshot;
+    // (round TWINSPOT) `screenshot <path>`: the PNG written there (its folder made), no sidecar
+    if (words.tokens->size() > 1) {
+        command.target = get_rest(*words.line);
+        return !command.target.empty() || fail_with(error, "screenshot [<path of the PNG>]");
+    }
+    return true;
+}
+
+// (round TWINSPOT) where: the skater and the drawn camera (test_view::where_text) as the result
+bool parse_where(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    command.op = Op::kWhere;
     if (words.tokens->size() != 1) {
-        return fail_with(error, "screenshot takes nothing");
+        return fail_with(error, "where takes nothing");
     }
     return true;
 }
@@ -753,7 +845,9 @@ constexpr auto kCommandParsers = std::to_array<CommandParser>({
     {.keyword = "run", .parse = parse_run},
     {.keyword = "choose", .parse = parse_choose},
     {.keyword = "focus", .parse = parse_choose},
-    {.keyword = "hold", .parse = parse_hold},
+    {.keyword = "still", .parse = parse_still},
+    {.keyword = "still_object", .parse = parse_still_object},
+    {.keyword = "objects", .parse = parse_objects},
     {.keyword = "stick", .parse = parse_stick},
     {.keyword = "press", .parse = parse_press},
     {.keyword = "score", .parse = parse_score},
@@ -774,6 +868,9 @@ constexpr auto kCommandParsers = std::to_array<CommandParser>({
     {.keyword = "console", .parse = parse_console},
     {.keyword = "crash", .parse = parse_crash},
     {.keyword = "screenshot", .parse = parse_screenshot},
+    {.keyword = "where", .parse = parse_where},
+    {.keyword = "skater", .parse = parse_skater},
+    {.keyword = "hold", .parse = parse_hold},
     {.keyword = "clip", .parse = parse_clip},
     {.keyword = "quit", .parse = parse_quit},
     {.keyword = "host_lan", .parse = parse_lan},

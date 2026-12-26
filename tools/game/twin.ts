@@ -47,6 +47,28 @@ import * as path from "node:path";
 import * as qb from "thug2-level-converter-core/level_port/qb.ts";
 import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
 import { clearAutomationFiles, launchExeOrError, resolveGameFolder, runningGames } from "./edit_level.ts";
+import {
+    Channel,
+    cameraCommand,
+    compareObjects,
+    differences,
+    differencesText,
+    iniSection,
+    type OriginalRecord,
+    overLimits,
+    pairPicture,
+    parseObjects,
+    parseSpots,
+    parseTods,
+    parseWhere,
+    pngSize,
+    recorderSpotsText,
+    replaceIniSection,
+    type Spot,
+    settledFile,
+    sha256,
+    todSuffix,
+} from "./twin_spots.ts";
 import { ensureWorkspaceMuted, isWorkspace, setIniValue } from "./workspace_ini.ts";
 
 const USAGE = `usage: twin.ts [--game-side thug1|thps4|thps3] [--original COPY] [--original-source FOLDER] [--original-level LOAD]
@@ -56,8 +78,11 @@ const USAGE = `usage: twin.ts [--game-side thug1|thps4|thps3] [--original COPY] 
   [--monitor N] [--size WxH] [--no-layout] [--shots FOLDER] [--shot-seconds S] [--shot-distance D] [--no-shots]
   [--thug1-sound] [--thug1-twin-ini k=v,k=v] [--recorder FOLDER] [--skater NAME] [--skater-career ID] [--thug2-skater]
   [--objects]
+  [--spots FILE | --ours-only RUN] [--out FOLDER] [--tod LIST] [--settle-frames N] [--graphics-from INI]
+  [--hold-frames N] [--lift UNITS]
 
-Start an original game (THUG1, THPS4 or THPS3) and ours side by side, one pad for both, each writing a trace.`;
+Start an original game (THUG1, THPS4 or THPS3) and ours side by side, one pad for both, each writing a trace.
+--spots / --ours-only: spot pictures instead (tools/game/twin_spots.ts) - the original, then ours, one at a time.`;
 
 // (round TWINTH4) The original games a twin can run: each one's exe (its PartyMod build, as the user's install has it),
 // the copy it runs from and the install that copy is made from, the levels both start in (ours' name, the original's
@@ -501,7 +526,354 @@ export function padsPath(
     return path.join(game, "twin-pads", `${stamp}.pads`);
 }
 
-function main(): number {
+// --- (round TWINSPOT) spot pictures (tools/game/twin_spots.ts) ---
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const exeRunsFrom = (folder: string, exe: string) =>
+    runningGames().some((p) => p !== null && path.resolve(p).toLowerCase() === path.join(folder, exe).toLowerCase());
+function processAlive(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (e) {
+        return (e as NodeJS.ErrnoException).code === "EPERM"; // (not ours to signal: there all the same)
+    }
+}
+function stampNow(): string {
+    const now = new Date();
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+}
+// The original's own process (the injector starts it and leaves): found by its exe's path.
+function originalPid(copy: string, exe: string): number | null {
+    const script =
+        `Get-Process -Name '${exe.replace(/\.exe$/i, "")}' -ErrorAction SilentlyContinue | ` +
+        `Where-Object { $_.Path -eq '${path.join(copy, exe).replace(/'/g, "''")}' } | ForEach-Object { $_.Id }; exit 0`;
+    const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+        encoding: "utf8",
+    });
+    const id = Number(out.trim().split(/\s+/)[0]);
+    return Number.isFinite(id) && id > 0 ? id : null;
+}
+
+async function runSpots(o: {
+    side: GameSide;
+    values: Record<string, string | boolean | undefined>;
+    exe: string;
+    game: string;
+    copy: string;
+    source: string;
+    level: string;
+    originalLevel: string;
+    skater: string;
+    career: string;
+    inject: string;
+    asked: { width: number; height: number };
+}): Promise<number> {
+    const v = o.values as Record<string, string | undefined>;
+    const tods = parseTods(v.tod);
+    const settle = Number(v["settle-frames"]);
+    if (!(settle >= 1 && settle <= 3600)) exitWith(`--settle-frames ${v["settle-frames"]}: 1 to 3600`);
+    const oursOnly = v["ours-only"] ? path.resolve(v["ours-only"]) : null;
+    const run = oursOnly ?? path.resolve(v.out ?? path.join(o.game, "twin-spots", stampNow()));
+    const out = oursOnly ? path.resolve(v.out ?? path.join(oursOnly, `ours-${stampNow()}`)) : run;
+    const originalDir = path.join(run, "original");
+    let spots: Spot[];
+    if (oursOnly) {
+        if (!fs.existsSync(path.join(oursOnly, "spots.json")))
+            exitWith(`--ours-only ${oursOnly}: no spots.json (not a spot run)`);
+        spots = JSON.parse(fs.readFileSync(path.join(oursOnly, "spots.json"), "utf8")) as Spot[];
+    } else {
+        spots = parseSpots(fs.readFileSync(path.resolve(v.spots!), "utf8"));
+    }
+    fs.mkdirSync(out, { recursive: true });
+    const report: string[] = [];
+    const say = (line: string) => {
+        print(line);
+        report.push(line);
+    };
+    say(
+        `spots: ${spots.length} (${spots.map((s) => s.name).join(", ")}) - ${o.side.name} ${o.originalLevel}, ours ${o.level}; out ${out}`,
+    );
+    // (the windows: the same client size, the original's on the left half's place, ours' on the right's; a workspace's
+    // on its second monitor, behind)
+    const workspace = isWorkspace(o.game);
+    const monitors = readMonitors();
+    const index =
+        v.monitor !== undefined
+            ? Number(v.monitor) - 1
+            : workspace && monitors.length > 1
+              ? monitors.findIndex((m) => !m.primary)
+              : monitors.findIndex((m) => m.primary);
+    const monitor = monitors[index];
+    if (!monitor) exitWith(`--monitor ${v.monitor}: 1 to ${monitors.length}`);
+    const layout = sideBySide(monitor, o.asked.width / o.asked.height, o.asked);
+    if (exeRunsFrom(o.game, path.basename(o.exe)) || exeRunsFrom(o.copy, o.side.exe))
+        exitWith("a game already runs from one of the folders - not started");
+
+    // 1. the original
+    if (!oursOnly) {
+        fs.mkdirSync(originalDir, { recursive: true });
+        fs.writeFileSync(path.join(run, "spots.json"), `${JSON.stringify(spots, null, 1)}\n`);
+        fs.writeFileSync(path.join(originalDir, "spots.txt"), recorderSpotsText(spots));
+        if (!fs.existsSync(path.join(o.copy, o.side.exe))) {
+            if (!fs.existsSync(path.join(o.source, o.side.exe))) exitWith(`no ${o.side.exe} in ${o.source}`);
+            print(`copying ${o.source} to ${o.copy} (once)...`);
+            fs.cpSync(o.source, o.copy, { recursive: true });
+        }
+        const partymod = path.join(o.copy, "partymod.ini");
+        const partymodBefore = fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : null;
+        fs.writeFileSync(
+            partymod,
+            // (PlayIntro=0: its intro movies play through DirectShow, not PlayMovie - skip_movies can't skip them, and
+            // the game makes no frame until they end)
+            setIniValue(
+                windowedPartymod(
+                    fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : "",
+                    o.asked.width,
+                    o.asked.height,
+                ),
+                "Miscellaneous",
+                "PlayIntro",
+                "0",
+            ),
+        );
+        const ini = path.join(o.copy, "physrec-spots.ini");
+        fs.writeFileSync(
+            ini,
+            [
+                `; written by tools/game/twin.ts --spots - ${o.side.name}'s spot pictures (tools/physrec/recorder/twin_spots.h)`,
+                "[physrec]",
+                `out_dir=${path.join(o.copy, "twin")}`,
+                `level=${o.originalLevel}`,
+                "game_type=freeskate",
+                ...(o.skater ? [`skater=${o.skater}`] : []),
+                "record=hotkey",
+                "mute=1",
+                "window_display=0",
+                "skip_movies=1",
+                "",
+                "[spots]",
+                "on=1",
+                `file=${path.join(originalDir, "spots.txt")}`,
+                `out=${originalDir}`,
+                `lift=${v.lift}`,
+                `hold_frames=${v["hold-frames"]}`,
+                `window_rect=${rectText(layout.thug1)}`,
+                `window_behind=${workspace ? 1 : 0}`,
+                "quit=1",
+                "",
+            ].join("\r\n"),
+        );
+        for (const f of ["done.txt", "refused.txt"]) fs.rmSync(path.join(originalDir, f), { force: true });
+        startDetached(
+            o.inject,
+            [path.join(o.copy, o.side.exe), "--ini", ini, ...(o.side.atEntry ? ["--at-entry"] : [])],
+            o.copy,
+            {
+                SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN: workspace ? "1" : "0",
+            },
+        );
+        say(`${o.side.name}: started with the recorder's spots (${ini})`);
+        let pid: number | null = null;
+        for (let i = 0; i < 60 && pid === null; ++i) {
+            await sleep(500);
+            pid = originalPid(o.copy, o.side.exe);
+        }
+        if (pid === null) exitWith(`${o.side.name} didn't start`);
+        const deadline = Date.now() + (180 + 30 * spots.length) * 1000;
+        while (processAlive(pid) && Date.now() < deadline) await sleep(1000);
+        // (the copy's partymod.ini as it was: the twin sessions keep their own settings)
+        if (!processAlive(pid) && partymodBefore !== null) fs.writeFileSync(partymod, partymodBefore);
+        if (processAlive(pid)) {
+            process.kill(pid);
+            exitWith(
+                `${o.side.name} didn't finish its spots in time - closed; its log: ${path.join(o.copy, "twin", "physrec_hook.log")}`,
+            );
+        }
+        const refused = path.join(originalDir, "refused.txt");
+        if (fs.existsSync(refused)) exitWith(`REFUSED: ${fs.readFileSync(refused, "utf8").trim()}`);
+        if (!fs.existsSync(path.join(originalDir, "done.txt")))
+            exitWith(
+                `${o.side.name} closed before its spots were done - its log: ${path.join(o.copy, "twin", "physrec_hook.log")}`,
+            );
+        // (this run's part of the recorder's log - it appends)
+        const hookLog = fs.readFileSync(path.join(o.copy, "twin", "physrec_hook.log"), "utf8");
+        fs.writeFileSync(
+            path.join(originalDir, "physrec_hook.log"),
+            hookLog.slice(Math.max(0, hookLog.lastIndexOf("--- physrec_hook loaded"))),
+        );
+        say(`${o.side.name}: ${fs.readFileSync(path.join(originalDir, "done.txt"), "utf8").trim()}`);
+    }
+    const originals = new Map<string, OriginalRecord>();
+    for (const s of spots) {
+        const file = path.join(originalDir, `${s.name}_original.json`);
+        if (!fs.existsSync(file)) {
+            say(`${s.name}: FAILED - no record from ${o.side.name}`);
+            continue;
+        }
+        const rec = JSON.parse(fs.readFileSync(file, "utf8")) as OriginalRecord;
+        if (!rec.ok || !rec.camera) {
+            say(`${s.name}: FAILED in ${o.side.name} - ${rec.failed ?? "no camera"} - skipped`);
+            continue;
+        }
+        originals.set(s.name, rec);
+    }
+    if (!originals.size) {
+        fs.writeFileSync(path.join(out, "report.txt"), `${report.join("\r\n")}\r\n`);
+        exitWith("no spot made a picture in the original - nothing for ours");
+    }
+
+    // 2. ours
+    const ourIni = path.join(o.game, "thug2-decomp.ini");
+    if (v["graphics-from"]) {
+        if (!workspace) exitWith("--graphics-from: only into a workspace (its game lock restores the ini)");
+        const from = fs.readFileSync(path.resolve(v["graphics-from"]), "utf8");
+        fs.writeFileSync(
+            ourIni,
+            replaceIniSection(fs.readFileSync(ourIni, "utf8"), "Graphics", iniSection(from, "Graphics")),
+        );
+        say(`ours: [Graphics] from ${path.resolve(v["graphics-from"])}`);
+    }
+    if (workspace && ensureWorkspaceMuted(o.game)) say("a workspace: [features] mute_audio=1");
+    const graphics = iniSection(fs.readFileSync(ourIni, "utf8"), "Graphics");
+    clearAutomationFiles(o.game);
+    // (the same skater as the original's: its game's ported career's skater layer and roster skater, chosen in the
+    // front end before the level - `skater`, devtools/twin.h choose_career_skater; --thug2-skater: the save's skater)
+    const sameSkater = !v["thug2-skater"];
+    if (sameSkater && (!o.career || !o.skater))
+        exitWith(
+            `ours has no ${o.side.name} skater to match the original's (the side's profile names no career / skater) - --thug2-skater takes the save's`,
+        );
+    const ourArgs = [...(sameSkater ? [] : ["-level", o.level]), "-window-rect", rectText(layout.ours)];
+    const ourPid = Number(startDetached(o.exe, ourArgs, o.game, {}));
+    say(`ours: started ${o.exe} ${ourArgs.join(" ")} (pid ${ourPid})`);
+    const channel = new Channel(o.game, () => processAlive(ourPid));
+    let good = 0;
+    let bad = 0;
+    try {
+        if (sameSkater) {
+            await channel.run("waitfor ready", 300);
+            say(`ours: ${await channel.run(`skater ${o.career} ${o.skater}`)} (${o.side.name}'s skater: ${o.skater})`);
+            await channel.run(`level ${o.level}`, 300);
+        }
+        await channel.run(`waitfor level ${o.level}`, 300);
+        await channel.run("wait 120", 120);
+        await channel.run("console hud off");
+        const lights = await channel.run("console lights");
+        const lightLevel = /lights: level ([0-9a-f]{8})/i.exec(lights)?.[1];
+        const lightFile = lightLevel
+            ? path.join(o.game, "thug2-decomp-lights", `${lightLevel.toLowerCase()}.json`)
+            : "";
+        const lightHash = lightFile && fs.existsSync(lightFile) ? sha256(lightFile) : "";
+        say(`ours: ${lights.trim()}${lightHash ? ` - ${lightFile} sha256 ${lightHash}` : " - no light file found"}`);
+        for (const s of spots) {
+            const orig = originals.get(s.name);
+            if (!orig?.camera) continue;
+            await channel.run("console measure off");
+            await channel.run("camera off");
+            // (where the original's skater stood once landed - the original is the truth; the world frozen at once, so
+            // ours doesn't roll off it)
+            const [x, y, z] = orig.skater.pos;
+            const teleport = `teleport ${x} ${y} ${z} ${orig.skater.heading ?? s.heading} board`;
+            // (then held there as the original's was - its position put back, no velocity, its own update running so
+            // it comes to its idle - and the world frozen; the hold written with the teleport: the channel runs the next
+            // line the frame after, waiting for the status file between them let it roll on for several frames)
+            const holdFrames = Number(v["hold-frames"]);
+            await channel.runAll([teleport, `still ${holdFrames + 30}`]);
+            // (the original's moving objects - by id, its node's checksum - held where they were in its picture, those
+            // ours has too; the skater's own id, 0, left out)
+            const oursObjects = parseObjects(await channel.run("objects"));
+            const holds = (orig.objects ?? [])
+                .filter(([id]) => id !== 0 && oursObjects.has(id))
+                .map(([id, ox, oy, oz]) => `still_object ${id} ${ox} ${oy} ${oz}`);
+            if (holds.length) await channel.runAll(holds);
+            await channel.run(`wait ${holdFrames}`, holdFrames / 10 + 60);
+            // (the world frozen, the holds ended - and the objects put at the original's points once more: an object on a
+            // path took its path's point at its last update, and in the frozen world nothing moves it from there)
+            await channel.runAll(["console measure on", "still 0", ...holds]);
+            await channel.run(cameraCommand(orig.camera));
+            for (const tod of tods) {
+                if (tod) await channel.run(`console rt tod ${tod}`);
+                await channel.run(`wait ${settle}`, settle / 10 + 120);
+                const where = parseWhere(await channel.run("where"));
+                const stem = `${s.name}${todSuffix(tod)}`;
+                const oursPng = path.join(out, `${stem}_ours.png`);
+                fs.rmSync(oursPng, { force: true });
+                await channel.run(`screenshot ${oursPng}`);
+                if (!(await settledFile(oursPng))) throw new Error(`${stem}: our picture wasn't written`);
+                const d = differences(orig, where);
+                const objectsCompared = compareObjects(
+                    orig.objects ?? [],
+                    parseObjects(await channel.run("objects")),
+                    [0],
+                );
+                const origPng = path.join(originalDir, orig.picture!);
+                const sizes = { original: pngSize(origPng), ours: pngSize(oursPng) };
+                const problems = d ? overLimits(d) : ["ours' skater or camera not read"];
+                if (sizes.original.width !== sizes.ours.width || sizes.original.height !== sizes.ours.height)
+                    problems.push(
+                        `picture sizes ${sizes.original.width}x${sizes.original.height} / ${sizes.ours.width}x${sizes.ours.height}`,
+                    );
+                const folder = problems.length ? path.join(out, "bad") : out;
+                fs.mkdirSync(folder, { recursive: true });
+                if (problems.length) fs.renameSync(oursPng, path.join(folder, path.basename(oursPng)));
+                const oursAt = path.join(folder, path.basename(oursPng));
+                fs.copyFileSync(origPng, path.join(folder, `${stem}_original.png`));
+                pairPicture(origPng, oursAt, path.join(folder, `${stem}_pair.png`));
+                const record = {
+                    spot: s,
+                    tod: tod || "the level's",
+                    ok: problems.length === 0,
+                    problems,
+                    original: {
+                        game: orig.game,
+                        skater: orig.skater,
+                        character: o.skater,
+                        camera: orig.camera,
+                        display: orig.display,
+                        moving: orig.moving,
+                        picture: sizes.original,
+                    },
+                    ours: {
+                        skater: where.skater,
+                        character: sameSkater ? `${o.career} ${o.skater}` : "the save's skater",
+                        camera: where.camera,
+                        build: where.build,
+                        tod: tod || "level",
+                        graphics,
+                        light_file: lightFile,
+                        light_file_sha256: lightHash,
+                        lights,
+                        settle_frames: settle,
+                        picture: sizes.ours,
+                    },
+                    differences: d,
+                    objects: objectsCompared,
+                };
+                fs.writeFileSync(path.join(folder, `${stem}.json`), `${JSON.stringify(record, null, 1)}\n`);
+                say(
+                    `${stem}: ${problems.length ? `BAD - ${problems.join("; ")}` : "ok"} - ${d ? differencesText(d) : ""}; objects: ${objectsCompared.both} in both (${objectsCompared.apart.length} more than 1 unit apart${objectsCompared.apart.length ? `: ${objectsCompared.apart.map((a) => `${a.id} ${a.units}`).join(", ")}` : ""}), ${objectsCompared.original_only.length} only the original's, ${objectsCompared.ours_only.length} only ours'`,
+                );
+                if (problems.length) ++bad;
+                else ++good;
+            }
+        }
+        await channel.run("console measure off");
+        await channel.run("quit", 30).catch(() => "");
+    } catch (e) {
+        say(`ours: STOPPED - ${e instanceof Error ? e.message : String(e)}`);
+        if (processAlive(ourPid)) process.kill(ourPid);
+        ++bad;
+    }
+    for (let i = 0; i < 30 && processAlive(ourPid); ++i) await sleep(1000);
+    if (processAlive(ourPid)) process.kill(ourPid);
+    fs.copyFileSync(path.join(o.game, "thug2-decomp.log"), path.join(out, "thug2-decomp.log"));
+    say(`pairs: ${good} good, ${bad} bad or failed; ${out}`);
+    fs.writeFileSync(path.join(out, "report.txt"), `${report.join("\r\n")}\r\n`);
+    return bad ? 1 : 0;
+}
+
+function main(): number | Promise<number> {
     const { values } = parseCli(USAGE, {
         options: {
             game: { type: "string", default: "C:\\Games\\THUG2" },
@@ -537,6 +909,14 @@ function main(): number {
             "thug2-skater": { type: "boolean" },
             "thug1-twin-ini": { type: "string" },
             objects: { type: "boolean" },
+            spots: { type: "string" },
+            "ours-only": { type: "string" },
+            out: { type: "string" },
+            tod: { type: "string" },
+            "settle-frames": { type: "string", default: "300" },
+            "graphics-from": { type: "string" },
+            "hold-frames": { type: "string", default: "120" },
+            lift: { type: "string", default: "12" },
         },
     });
     const side = GAME_SIDES[values["game-side"]];
@@ -574,6 +954,23 @@ function main(): number {
     const thug1 = path.resolve(originalCopy);
     const source = path.resolve(originalSource);
     if (thug1.toLowerCase() === source.toLowerCase()) exitWith(`--original must be a copy, not ${name}'s own folder`);
+    if (values.spots !== undefined || values["ours-only"] !== undefined) {
+        // (round TWINSPOT) spot pictures: no twin session - the original's run, then ours'
+        return runSpots({
+            side,
+            values,
+            exe: found.exe,
+            game,
+            copy: thug1,
+            source,
+            level,
+            originalLevel,
+            skater,
+            career: skaterCareer,
+            inject,
+            asked: size ? { width: Number(size[1]), height: Number(size[2]) } : { width: 1280, height: 720 },
+        });
+    }
     const running = runningGames();
     const from = (folder: string) =>
         running.some((p) => p === null || path.dirname(path.resolve(p)).toLowerCase() === folder.toLowerCase());

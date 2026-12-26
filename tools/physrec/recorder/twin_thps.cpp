@@ -580,6 +580,112 @@ void t3_object_lines()
         object_list_lines(read<uintptr_t>(skate + 0x78 + 0x0C), 0x58, 0x18);
     }
 }
+// (round TWINSPOT) The objects as the O lines walk them (id, position) - the spots' records.
+std::vector<std::pair<uint32_t, twin_side::Vec3>> object_list(uintptr_t first_node, uint32_t id_at, uint32_t position_at)
+{
+    std::vector<std::pair<uint32_t, twin_side::Vec3>> out;
+    uintptr_t node = first_node;
+    for (int count = 0; node != 0 && count < 4096; ++count) {
+        const uintptr_t object = read<uintptr_t>(node + 4);
+        if (object == 0xFFFFFFFFU || object == 0) {
+            break;
+        }
+        out.emplace_back(read<uint32_t>(object + id_at), vec_at(object + position_at));
+        node = read<uintptr_t>(node + 0xC);
+    }
+    return out;
+}
+std::vector<std::pair<uint32_t, twin_side::Vec3>> t3_spot_objects()
+{
+    const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
+    return skate != 0 ? object_list(read<uintptr_t>(skate + 0x78 + 0x0C), 0x58, 0x18)
+                      : std::vector<std::pair<uint32_t, twin_side::Vec3>>{};
+}
+// (round TWINSPOT) The spot pictures' pieces (twin_spots.h).
+// The drawn camera: the viewport list 0x008E1E78 (made by 0x0042D4D0; its viewport n at +0x6C + 4n - 0x004309C0),
+// a viewport's RenderWare camera at +0x10 and that camera's frame at the camera's +0x04 (ResetCamera 0x0041ACA0 puts
+// each viewport's [[+0x10] +0x04] to the identity through 0x0055ADE0, which writes a frame's modelling matrix +0x10..
+// +0x4C and its flags +0x1C and links it into the root's (+0xA0) dirty list - RenderWare's RwFrame). The frame's
+// world matrix (+0x50: right, up +0x60, at +0x70 - the way it looks -, position +0x80) is what the last frame was drawn
+// from; the camera's view window (+0x68 / +0x6C: the tangents of half the horizontal / vertical angle) its field of
+// view.
+constexpr uintptr_t kT3Viewports = 0x008E1E78;
+constexpr uint32_t kT3FirstViewport = 0x6C;
+constexpr uint32_t kT3ViewportCamera = 0x10;
+constexpr uint32_t kT3CameraFrame = 0x04;
+constexpr uint32_t kT3CameraViewWindow = 0x68;
+constexpr uint32_t kT3FrameWorld = 0x50;
+bool t3_spot_camera(twin_side::SpotCamera* out)
+{
+    const uintptr_t viewport = read<uintptr_t>(read<uintptr_t>(kT3Viewports) + kT3FirstViewport);
+    const uintptr_t camera = read<uintptr_t>(viewport + kT3ViewportCamera);
+    const uintptr_t frame = read<uintptr_t>(camera + kT3CameraFrame);
+    if (viewport == 0 || camera == 0 || frame == 0) {
+        return false;
+    }
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        // (once: the camera's words +0x14..+0x93 - the view window's place checked against them)
+        std::string words;
+        for (uint32_t at = 0x14; at < 0x94; at += 4) {
+            char text[32];
+            std::snprintf(text, sizeof(text), " +%02X=%g", at, static_cast<double>(read<float>(camera + at)));
+            words += text;
+        }
+        twin_side::log("spots: THPS3's camera 0x%08X (viewport 0x%08X, frame 0x%08X):%s", static_cast<unsigned>(camera),
+                       static_cast<unsigned>(viewport), static_cast<unsigned>(frame), words.c_str());
+    }
+    out->up = vec_at(frame + kT3FrameWorld + 0x10);
+    out->fwd = vec_at(frame + kT3FrameWorld + 0x20);
+    out->pos = vec_at(frame + kT3FrameWorld + 0x30);
+    out->tan_x = read<float>(camera + kT3CameraViewWindow);
+    out->tan_y = read<float>(camera + kT3CameraViewWindow + 4);
+    return out->tan_x > 0.0F && out->tan_y > 0.0F;
+}
+// The world held: PauseGame's (0x0041E910) own call, the front end 0x008E1FB0's pause 0x00449EB0 (thiscall (front end,
+// bool), RET 4): the skate module's objects, every skater, the scripts, the game clock, the panel - and no menu (the
+// pause menu is a script of its own). Its first bytes checked first.
+constexpr uintptr_t kT3FrontEnd = 0x008E1FB0;
+constexpr uintptr_t kT3PauseGame = 0x00449EB0;
+bool t3_spot_freeze(bool on)
+{
+    static const uint8_t kHead[] = {0x6A, 0xFF, 0x68, 0x40, 0xFA, 0x57, 0x00};
+    uint8_t head[sizeof(kHead)] = {};
+    const uintptr_t front_end = read<uintptr_t>(kT3FrontEnd);
+    if (front_end == 0 || !twin_side::read_bytes(kT3PauseGame, head, sizeof(head)) ||
+        std::memcmp(head, kHead, sizeof(kHead)) != 0) {
+        twin_side::log("spots: THPS3's pause 0x%08X isn't as known (or no front end) - the world not held",
+                       static_cast<unsigned>(kT3PauseGame));
+        return false;
+    }
+    reinterpret_cast<void(__fastcall*)(uintptr_t, void*, int)>(kT3PauseGame)(front_end, nullptr, on ? 1 : 0);
+    return read<uint8_t>(front_end + 0x49) == (on ? 1 : 0); // (its paused byte, 0x00449FFB)
+}
+// The HUD: TogglePanel (0x004221C0) sets the panel 0x008E1FC4's +0x54 (shown) and +0x5D (1) through 0x0045AE80 - while
+// +0x54 is clear the panel draws only its messages (the score, trick text and meters put away: 0x0045ACA0).
+constexpr uintptr_t kT3Panel = 0x008E1FC4;
+bool t3_spot_hud(bool shown)
+{
+    const uintptr_t panel = read<uintptr_t>(kT3Panel);
+    if (panel == 0) {
+        return false;
+    }
+    const uint8_t bytes[2] = {static_cast<uint8_t>(shown ? 1 : 0), 1};
+    return twin_side::write_code(panel + 0x54, &bytes[0], 1) && twin_side::write_code(panel + 0x5D, &bytes[1], 1);
+}
+// THPS3's own gamma / brightness: none on the PC - its ApplyChangeGamma (0x004259F0) is MOV AL, 1 / RET (checked), and
+// neither THPS3.exe nor PartyMod's DLL names a gamma ramp; the frames are drawn as they are.
+std::string t3_spot_display()
+{
+    uint8_t head[3] = {};
+    twin_side::read_bytes(0x004259F0, head, sizeof(head));
+    const bool stub = head[0] == 0xB0 && head[1] == 0x01 && head[2] == 0xC3;
+    return stub ? "THPS3 has no gamma or brightness setting: ApplyChangeGamma (0x004259F0) returns at once (MOV AL,1; RET), "
+                  "no gamma ramp is set by THPS3.exe or partymod.dll - frames drawn as they are"
+                : "THPS3's ApplyChangeGamma (0x004259F0) isn't the known stub here - its gamma unknown";
+}
+
 uint32_t t3_level()
 {
     const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
@@ -960,6 +1066,23 @@ twin_side::Profile thps3()
     p.stats = &t3_stats;
     p.command_slot = &t3_command_slot;
     p.object_lines = &t3_object_lines;
+    // (round TWINSPOT) the spot pictures: thps3.fields' pos / t3.old_pos / mat / t3.disp_mat / vel / state / t3.paused
+    p.spots.skater = {.pos = 0x18,
+                      .old_pos = 0x28,
+                      .mat = 0x354,
+                      .disp_mat = 0x83F8,
+                      .vel = 0x334,
+                      .state = 0x8498,
+                      .paused = 0xC0,
+                      .ground_state = 0};
+    p.spots.camera = &t3_spot_camera;
+    p.spots.put_camera = nullptr; // (not found yet: a spot of its own camera is refused - twin_spots.cpp missing_piece)
+    p.spots.freeze = &t3_spot_freeze;
+    p.spots.hud = &t3_spot_hud;
+    p.spots.display = &t3_spot_display;
+    p.spots.objects = &t3_spot_objects;
+    p.spots.moving = "THPS3's own pause (PauseGame 0x0041E910 -> 0x00449EB0) holds the objects, skaters, scripts, the "
+                     "game clock and the panel; what still moves under it shows between two runs' pictures";
     return p;
 }
 
