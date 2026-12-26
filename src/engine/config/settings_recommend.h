@@ -85,7 +85,7 @@ struct Output {
 const std::vector<Output>& outputs();
 
 // (class, band) -> the preset (graphics_preset's choice: "original", "high", "ultra") and the quality mode
-// (upscale_quality's: "dlaa", "quality", "balanced", "performance", "ultra"; null: no upscaling).
+// (upscale_quality's: "quality", "balanced", "performance", "ultra"; null: no upscaling).
 struct Plan {
     GpuClass gpu_class = GpuClass::kEntry;
     const char* output = nullptr;

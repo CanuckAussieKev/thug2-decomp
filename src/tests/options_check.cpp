@@ -256,7 +256,8 @@ bool exclusive(const config::Setting& setting)
     }
     constexpr std::array kStyleKnobs = {"rt_style_", "rt_fisheye_", "rt_cel_"};
     // (round SKATERLIGHT: msaa out under ray tracing - the upscaler anti-aliases at full size in its place)
-    constexpr std::array kOthers = {"AntiAliasing",      "msaa",        "upscale_quality",          "ray_reconstruction",
+    constexpr std::array kOthers = {"AntiAliasing",      "msaa",        "upscale_quality",          "dlaa",
+                                    "ray_reconstruction",
                                     "upscale_sharpness", "fsr_version", "frame_generation_provider"};
     return std::ranges::any_of(kStyleKnobs, [&key](const char* each) { return key.starts_with(each); }) ||
            std::ranges::any_of(kOthers, [&key](const char* each) { return key == each; });
@@ -1021,25 +1022,35 @@ void check_machines()
 // The choices' needs, the forces and the conflicts, one by one.
 void check_forces_and_conflicts()
 {
-    // frame generation turns the upscaler on at native size when none is asked for
+    // frame generation turns the upscaler on, at its quality step, when none is asked for
     const config::Resolution fg = resolve(rtx50(), {{"frame_generation", "2x"}});
     expect(fg.value("upscaler") == "auto" && fg.at("upscaler").forced && fg.at("upscaler").reason == t::kOnForFrameGeneration,
            "frame generation: the upscaler on");
-    expect(fg.value("upscale_quality") == "dlaa" && fg.at("upscale_quality").forced, "frame generation: at native size");
+    expect(fg.value("upscale_quality") == "quality" && !fg.at("upscale_quality").forced, "frame generation: never DLAA by itself");
+    // DLAA: its own switch - the only thing that gives it, whatever upscale_quality asks for
+    const config::Resolution dlaa = resolve(rtx50(), {{"upscaler", "dlss"}, {"dlaa", "1"}, {"upscale_quality", "balanced"}});
+    expect(dlaa.value("upscale_quality") == "dlaa" && dlaa.at("upscale_quality").forced &&
+               dlaa.at("upscale_quality").reason == t::kDlaaIsOn,
+           "dlaa=1: full size");
+    const config::Resolution asked = resolve(rtx50(), {{"upscaler", "dlss"}, {"upscale_quality", "dlaa"}});
+    expect(asked.value("upscale_quality") == "quality" && asked.at("upscale_quality").reason == t::kNeedsDlaaSwitch,
+           "upscale_quality=dlaa without the switch: Quality, said so");
+    const config::Resolution no_upscaler = resolve(rtx50(), {{"upscaler", "off"}, {"dlaa", "1"}});
+    expect(no_upscaler.value("upscaler") == "off" && !no_upscaler.at("dlaa").in_effect, "dlaa without an upscaler: out of effect");
     const config::Resolution fg_dlss = resolve(rtx50(), {{"frame_generation", "2x"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}});
     expect(!fg_dlss.at("upscaler").forced && fg_dlss.value("upscale_quality") == "balanced",
            "frame generation with an upscaler asked for: as asked");
     // (round SKATERLIGHT) multisampling under ray tracing: a ray-traced view is lit per pixel on single-sampled targets -
-    // msaa (and the original's AntiAliasing) out, the upscaler on at full size in its place; without ray tracing as asked
+    // msaa (and the original's AntiAliasing) out, the upscaler on in its place; without ray tracing as asked
     const config::Resolution rt_msaa = resolve(rtx50(), {{"ray_tracing", "1"}, {"msaa", "2"}});
     expect(!rt_msaa.at("msaa").in_effect && rt_msaa.at("msaa").reason == t::kMsaaUnderRayTracing,
            "ray tracing: msaa out of effect");
     expect(rt_msaa.value("upscaler") == "auto" && rt_msaa.at("upscaler").forced &&
-               rt_msaa.at("upscaler").reason == t::kOnForRayTracedAa && rt_msaa.value("upscale_quality") == "dlaa",
-           "ray tracing with msaa asked: the upscaler at full size");
+               rt_msaa.at("upscaler").reason == t::kOnForRayTracedAa && rt_msaa.value("upscale_quality") == "quality",
+           "ray tracing with msaa asked: the upscaler at Quality");
     const config::Resolution rt_aa = resolve(rtx50(), {{"ray_tracing", "1"}, {"AntiAliasing", "1"}});
-    expect(!rt_aa.on("AntiAliasing") && rt_aa.value("upscaler") == "auto" && rt_aa.value("upscale_quality") == "dlaa",
-           "ray tracing with AntiAliasing asked: the upscaler at full size");
+    expect(!rt_aa.on("AntiAliasing") && rt_aa.value("upscaler") == "auto" && rt_aa.value("upscale_quality") == "quality",
+           "ray tracing with AntiAliasing asked: the upscaler at Quality");
     const config::Resolution rt_no_aa = resolve(rtx50(), {{"ray_tracing", "1"}});
     expect(rt_no_aa.value("upscaler") == "off" && !rt_no_aa.at("upscaler").forced,
            "ray tracing without anti-aliasing asked: no upscaler forced");
@@ -1581,7 +1592,7 @@ void check_guided()
     const config::Capabilities caps = rtx50();
     expect(options::guided_choices(GuidedStep::kLook, caps).size() == 2, "step 1 offers Classic and Enhanced");
     expect(options::guided_choices(GuidedStep::kQuality, caps).size() == 4, "step 2 offers Low to Ultra");
-    expect(options::guided_choices(GuidedStep::kUpscaling, caps).size() == 5, "step 3 offers five upscaling modes");
+    expect(options::guided_choices(GuidedStep::kUpscaling, caps).size() == 4, "step 3 offers four upscaling modes (no DLAA)");
     int marked = 0;
     for (const options::GuidedChoice& choice : options::guided_choices(GuidedStep::kQuality, caps)) {
         marked += choice.recommended ? 1 : 0;
@@ -1599,11 +1610,12 @@ void check_guided()
     expect(options::guided_writes(GuidedStep::kLook, 1, {}, caps).empty(), "step 1 Enhanced writes nothing yet");
     const auto high = options::guided_writes(GuidedStep::kQuality, 2, {}, caps);
     expect(std::ranges::any_of(high, [&](const auto& w) { return key_of(w) == "level_lighting" && w.second == "high"; }), "step 2 High writes every group's level");
-    const auto boost = options::guided_writes(GuidedStep::kUpscaling, 2, {}, caps);
+    const auto boost = options::guided_writes(GuidedStep::kUpscaling, 1, {}, caps);
     expect(std::ranges::any_of(boost, [&](const auto& w) { return key_of(w) == "upscaler" && w.second == "dlss"; }) &&
-               std::ranges::any_of(boost, [&](const auto& w) { return key_of(w) == "upscale_quality" && w.second == "quality"; }),
-           "step 3 Quality on an RTX: DLSS at Quality");
-    const auto fsr = options::guided_writes(GuidedStep::kUpscaling, 2, {}, amd());
+               std::ranges::any_of(boost, [&](const auto& w) { return key_of(w) == "upscale_quality" && w.second == "quality"; }) &&
+               std::ranges::any_of(boost, [&](const auto& w) { return key_of(w) == "dlaa" && w.second == "0"; }),
+           "step 3 Quality on an RTX: DLSS at Quality, DLAA off");
+    const auto fsr = options::guided_writes(GuidedStep::kUpscaling, 1, {}, amd());
     expect(std::ranges::any_of(fsr, [&](const auto& w) { return key_of(w) == "upscaler" && w.second == "fsr"; }), "step 3 on an AMD: FSR");
     const auto off = options::guided_writes(GuidedStep::kUpscaling, 0, {{config::ini_slot("Graphics", "upscaler"), "dlss"}}, caps);
     expect(std::ranges::any_of(off, [&](const auto& w) { return key_of(w) == "upscaler" && w.second == "off"; }), "step 3 Off writes the upscaler off");
@@ -1667,7 +1679,7 @@ void check_recommendations()
         {.what = "an RTX 5090 at 1080p 240 Hz",
          .machine = fake(rtx50(), "NVIDIA GeForce RTX 5090", 32607, 1920, 1080, 240),
          .gpu_class = GpuClass::kTop,
-         .expected = {{"graphics_preset", "ultra"}, {"upscale_quality", "dlaa"}, {"max_fps", "120"}}},
+         .expected = {{"graphics_preset", "ultra"}, {"upscale_quality", "quality"}, {"max_fps", "120"}}},
         {.what = "an RTX 3080 (10 GB) at 1440p",
          .machine = fake(rtx40(), "NVIDIA GeForce RTX 3080", k10Gb, 2560, 1440, 165),
          .gpu_class = GpuClass::kMid,

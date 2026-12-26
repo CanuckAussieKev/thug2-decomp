@@ -73,7 +73,8 @@ start-up one to a reason.
   the frame pacing, anisotropy and msaa, the distance scales.
 - The upscaler and frame generation need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX; DLSS frame generation an
   RTX 40 / 50, its 3x / 4x an RTX 50 (FSR's makes 2x).
-- Frame generation with no upscaler: the upscaler on (`auto`) at native size (`dlaa`). DLSS frame generation: Reflex
+- Frame generation with no upscaler: the upscaler on (`auto`) at its quality step. DLAA is its own switch
+  (`dlaa`): nothing else turns it on, and while it is on `upscale_quality` is out of the player's hands. DLSS frame generation: Reflex
   on. A sun other than the level's (`rt_sun_source`) or a running time of day: the relit mode on - and its knobs in
   effect with it. `OnlineGameName=thugpro`: `thugpro_peer` on.
 - The time of day's sun replaces `rt_sun_source=game`; a fixed direction beats the clock (a conflict). Online the time

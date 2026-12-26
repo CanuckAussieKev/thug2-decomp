@@ -11,8 +11,12 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <numeric>
 #include <span>
 #include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 #include <volk.h>
 
@@ -23,6 +27,7 @@
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_coverage.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_light_list.h"
 #include "engine/gfx/rt_lights.h"
@@ -31,6 +36,7 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_debug_view.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_frames.h"
 #include "gpu_vulkan/vulkan_front_layer.h"
 #include "gpu_vulkan/vulkan_layer_tiles.h"
@@ -44,6 +50,7 @@
 #include "gpu_vulkan/vulkan_rt_scene.h"
 #include "gpu_vulkan/vulkan_surface_light.h"
 #include "gpu_vulkan/vulkan_upscale.h"
+#include "gpu_vulkan/vulkan_view_matrix.h"
 #include "engine/gfx/rt_emission_map.h"
 #include "platform/frame_profile.h"
 #include "platform/run_log.h"
@@ -87,7 +94,8 @@ constexpr uint32_t kBindingSplat = 24;       // (round SUBPIX) the emitters' spl
 constexpr uint32_t kBindingLayer = 25;       // (round SUBPIX) Ray Reconstruction's transparency layer (rgba16f)
 constexpr uint32_t kBindingMotion = 26;      // (round U1 LAYERS) the view's motion (vulkan_motion.h: rgba16f)
 constexpr uint32_t kBindingVisible = 27;     // (round LD5) the light grid's visible lights (kVisibleStride words a cell)
-constexpr uint32_t kBindingCount = 28;
+constexpr uint32_t kBindingPieces = 28;      // (round PIECES) the entries' pieces (kPieceFloats a entry)
+constexpr uint32_t kBindingCount = 29;
 constexpr uint32_t kMaterialSet = 1;
 
 constexpr uint32_t kGroupSide = 8;
@@ -118,12 +126,14 @@ constexpr uint32_t kInitialCandidates = 8;
 constexpr uint32_t kSpatialNeighbours = 2;
 constexpr uint32_t kMostSpatial = 4;
 // (round U1 LAYERS) The temporal reuse's history: at most 2 x a frame's candidates (RTXDI's maxHistoryLength - its default
-// 20 - set to 2). With our denoiser's 64-frame history behind it, a reservoir kept for 20 frames (and shared with its
+// 20 - set to 2) - (round RR1) where our denoiser is behind the layer; 20 where it isn't (vulkan_restir_di.h
+// restir_di_history: the game's views by it; the check's passes keep this one).
+// With our denoiser's 64-frame history behind it, a reservoir kept for 20 frames (and shared with its
 // spatial neighbours) is an error correlated over 20 frames and a patch of pixels: the denoiser can't average it out and
 // shows it as patches drifting with the camera held. Measured (BA's net and floor, the camera held, native ours, 100
 // frames; 64 x 64 blocks' temporal std): the net 0.105 - 0.123 -> 0.048 (as layer 1 the old front layer's cap - 8 x its 2
 // candidates - gave 0.047), the opaque floor 0.148 - 0.239 -> 0.104 - 0.112. Unbiased either way (RIS's weights).
-constexpr uint32_t kHistoryCap = 2;
+constexpr uint32_t kHistoryCap = kRestirHistoryDenoised;
 constexpr float kSpatialRadius = 24.0F;
 constexpr float kNormalAgreement = 0.9F;
 constexpr float kPlaneShare = 0.02F;
@@ -200,7 +210,22 @@ constexpr uint32_t kVisibleBits = 512;
 constexpr uint32_t kVisibleSlots = 16;
 constexpr uint32_t kVisibleInbox = 32; // (this frame's finds a cell, by a hash of their key - kVisibleGlsl visible_record)
 constexpr uint32_t kGuidedCandidates = 2;
+constexpr std::size_t kPieceFloats = 4; // (round PIECES)
 constexpr float kHiddenWeight = 0.0078125F;
+// (round PICKS) Independent light samples in place of the reuse: a pixel takes N samples a frame, each resampled from its own
+// candidates and shaded by its own ray, and nothing from its neighbours or its last frames - an error lives one frame, so what
+// averages after this pass (Ray Reconstruction) can average it. What makes few samples enough is where they are drawn: half
+// the candidates from the cell's table of the lights its rays reached (above) - learning the lights' visibility from the
+// samples themselves, as the published online methods do (Donikian et al. 2006, "Accurate direct illumination using iterative
+// adaptive sampling"; Vevoda et al. 2018, "Bayesian online regression for adaptive direct illumination sampling"; MegaLights).
+// 0: the reuse (ReSTIR DI), as before.
+constexpr uint32_t kIndependentSamples = 0;
+// (round FRESH) ... where Ray Reconstruction cleans the picture: it gathers over the frames itself, and samples that share
+// nothing with their neighbours or the frame before are the noise it is made for - reused ones err together over a region
+// and for many frames, which it keeps as light coming and going (blocks of 220 flickering, camera still: Training 11 -> 1,
+// Barcelona at night 26-36 -> 12, the Foundry 34-45 -> 10; no dearer). Our own denoiser needs the reuse.
+constexpr uint32_t kReconstructedSamples = 1;
+constexpr uint32_t kMostIndependentSamples = 8;
 // (a cell's words - kVisibleGlsl: the seen mask, the hidden-and-not-seen mask, its guide table's count, its weights' sum,
 // the share of its rays that reached their light and that share the frame before, the hidden mask as it was the frame
 // before; the ring a frame the seen and the hidden masks and the rays that reached and were blocked, and the ring's frames
@@ -235,6 +260,14 @@ constexpr uint32_t kFlagCount = 128U;
 constexpr uint32_t kFlagLayerDepth = 256U;
 // (round LD5) the visible lights guide the candidates and targets (kVisibleKeep; off only in the check's comparison)
 constexpr uint32_t kFlagGuide = 512U;
+// (round FLICK1 - rt_dev.h di_own_points) each candidate's point on its triangle the pixel's own, not one of the frame's
+// presampled points every pixel shares (its emission still a presampled point's)
+constexpr uint32_t kFlagOwnPoints = 1024U;
+constexpr uint32_t kFlagKeptEmission = 4096U; // (rt_dev.h di_kept_emission)
+constexpr uint32_t kFlagUnshadowed = 8192U; // (rt_dev.h di_unshadowed)
+constexpr uint32_t kFlagHiddenEmptied = 32768U; // (rt_dev.h di_hidden 1)
+constexpr uint32_t kFlagHiddenReset = 65536U;   // (di_hidden 2)
+constexpr uint32_t kFlagRayParallel = 2048U; // (rt_dev.h di_ray_parallel)
 struct CountName {
     const char* define; // DI_COUNT_<define> in the shaders
     const char* text;   // in the log
@@ -273,8 +306,8 @@ struct RestirBlock {
     std::array<int32_t, 4> rect{};         // the view: x, y, width, height (target pixels)
     std::array<uint32_t, 4> counts{};      // x the list's entries, y lamps, z the frame's number, w flags
     std::array<uint32_t, 4> params{};      // x initial candidates, y spatial neighbours, z M's cap, w the seed
-    std::array<float, 4> tune{};           // x spatial radius, y least normal agreement, z most plane share, w -
-    std::array<float, 4> force{};          // x roughness, y F0, z the albedo's scale (the check's material)
+    std::array<float, 4> tune{};           // x spatial radius, y least normal agreement, z most plane share, w the guided candidates
+    std::array<float, 4> force{};          // x roughness, y F0, z the albedo's scale (the check's material); w the independent samples
     std::array<uint32_t, 4> instances{};   // xy the instances' device address, z instances, w triangles
     std::array<uint32_t, 4> list{};        // x the scan's capacity
     std::array<float, 4> grid{};           // (round PT4c) the light grid: xyz its corner, w a cell's side
@@ -349,6 +382,9 @@ const uint RECORD_STRIDE = 3u + PRESAMPLED;
 // the records (corners, presampled points) after them
 uint record_at(uint e) { return 2u * pass.counts.x + RECORD_STRIDE * e; }
 layout(std430, set = 0, binding = 20) buffer Cells { uvec2 cells[]; };
+// (round PIECES) an entry's piece of a lamp - its entries follow one another in the list: the first, the one past the last
+// (float bits), the sum of the list's pdfs over the piece's entries up to and with this one, that of the whole piece
+layout(std430, set = 0, binding = 28) readonly buffer Pieces { vec4 pieces[]; };
 const uvec2 sky_alias[1] = uvec2[1](uvec2(0u)); // (the light list's sky isn't sampled here)
 #define LIST_INSTANCE_ADDRESS pass.instances.xy
 #define LIST_INSTANCES pass.instances.z
@@ -467,6 +503,12 @@ const uint FLAG_NO_SPECULAR = 64u;
 const uint FLAG_COUNT = 128u; // (round PERF6) the frame's counts kept (frame_profile - di_counts below)
 const uint FLAG_LAYER_DEPTH = 256u; // (round U2) layer 1: the triangle at the layer's depth (primary)
 const uint FLAG_GUIDE = 512u; // (round LD5) the visible lights guide the candidates and targets
+const uint FLAG_KEPT_EMISSION = 4096u; // (round FLICK1 - rt_dev.h di_kept_emission)
+const uint FLAG_RAY_PARALLEL = 2048u; // (round FLICK1 - rt_dev.h di_ray_parallel) the light ray as it was
+const uint FLAG_UNSHADOWED = 8192u; // (round FLICK1 - rt_dev.h di_unshadowed)
+const uint FLAG_HIDDEN_EMPTIED = 32768u; // (round FLICK1 - rt_dev.h di_hidden 1)
+const uint FLAG_HIDDEN_RESET = 65536u;   // (di_hidden 2)
+const uint FLAG_OWN_POINTS = 1024u; // (round FLICK1) a candidate's point the pixel's own
 const uint MOST_SPATIAL = 4u;
 // (round PERF6) What the passes did this frame, with frame_profile on (read with the pass's time - collect_timing): each
 // invocation's own counts summed over its subgroup, one atomic a subgroup. The counts take no random numbers and change
@@ -518,7 +560,9 @@ vec3 oct_decode(vec2 e)
 }
 
 // A pixel's surface: where it is, its shading normal (toward the eye) and its triangle's, whether it is an object's,
-// its albedo (linear) - (round BR) and its material's F0 and roughness (its lights' specular is this pass's too).
+// its albedo (linear) - (round BR) and its material's F0 and roughness (its lights' specular is this pass's too);
+// (round RR4) its smooth surface's height over the triangle there (rt_brdf.h smooth_lift - where a light ray toward a
+// direction below the triangle's plane starts), kept with `valid` in one number: 1 + the height, 0 no surface.
 struct Surface {
     vec3 at;
     vec3 n;
@@ -528,14 +572,15 @@ struct Surface {
     float rough;
     bool valid;
     bool object;
+    float lift;
 };
 Surface no_surface()
 {
-    return Surface(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), 1.0, false, false);
+    return Surface(vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), 1.0, false, false, 0.0);
 }
 void put_surface(uint i, Surface s)
 {
-    now_at[i] = vec4(s.at, s.valid ? 1.0 : 0.0);
+    now_at[i] = vec4(s.at, s.valid ? 1.0 + s.lift : 0.0);
     now_more[i] = uvec4(packSnorm2x16(oct_encode(s.n)), packSnorm2x16(oct_encode(s.ng)),
                         packUnorm4x8(vec4(sqrt(clamp(s.albedo, 0.0, 1.0)), clamp(s.rough, 0.0, 1.0))),
                         (s.object ? 1u : 0u) | (packUnorm4x8(vec4(sqrt(clamp(s.f0, 0.0, 1.0)), 0.0)) << 8));
@@ -545,6 +590,7 @@ Surface surface_of(vec4 at, uvec4 more)
     Surface s;
     s.at = at.xyz;
     s.valid = at.w > 0.5;
+    s.lift = max(at.w - 1.0, 0.0);
     s.n = oct_decode(unpackSnorm2x16(more.x));
     s.ng = oct_decode(unpackSnorm2x16(more.y));
     vec4 a = unpackUnorm4x8(more.z);
@@ -605,22 +651,26 @@ Surface depth_surface(ivec2 p, vec3 here, vec3 dir)
     }
     // (round BR) a diffuser alone - F0 0: no specular. Its material isn't known (the shading's own would be put back on the
     // specular over a guessed one's E: the skater pale, his outline white).
-    return Surface(here, n, n, vec3(0.0), vec3(0.0), 1.0, true, false);
+    return Surface(here, n, n, vec3(0.0), vec3(0.0), 1.0, true, false, 0.0);
 }
 #endif
 
 // (round OM - vulkan_restir_di.h SharedPrimary) The view's primary surface for ReSTIR GI: 5 x vec4 a pixel - at + valid,
 // shading normal + roughness, triangle normal + flags (1 object, 2 metal), albedo, F0 - the material as the hit surface
-// has it (not the check's). (Round NOBIAS3) The albedo row's w: which surface it is (kSharedPrimary*).
+// has it (not the check's). (Round NOBIAS3) The albedo row's w: which surface it is (kSharedPrimary*). (Round RR4) The
+// first row's w: 0 no surface, else 1 + the smooth surface's height over the triangle (Surface's lift).
 const float PRIMARY_NONE = 0.0;
 const float PRIMARY_TRACED = 1.0;
 const float PRIMARY_DEPTH = 2.0;
 // (round U1 LAYERS) a pixel's rows: the five above, then where its point was the frame before (xyz; w 1: moved by the
-// view's motion - PASS_PRIMARY)
-const uint SHARED_ROWS = 6u;
+// view's motion - PASS_PRIMARY); (round RR4) then which triangle it is - its instance and primitive (their bits) and the
+// point's barycentrics on it (a traced surface's: PRIMARY_TRACED)
+// (SHARED_ROWS: vulkan_restir_di.h kSharedSurfaceRows)
 layout(buffer_reference, buffer_reference_align = 16, scalar) writeonly buffer SharedSurfaces { vec4 rows[]; };
 // (round ALBEDO - `pt frames ... inputs`' di_material) the traced primary's material id + 1 (0: none) in the F0 row's w
 uint g_primary_material = 0u;
+uvec2 g_primary_triangle = uvec2(0u); // (round RR4) the traced primary's instance and primitive, its barycentrics
+vec2 g_primary_bary = vec2(0.0);
 Surface shared_primary(ivec2 p, Surface s, bool metal, vec3 f0, float rough, float kind)
 {
     if (pass.surfaces.z != 0u) {
@@ -628,11 +678,12 @@ Surface shared_primary(ivec2 p, Surface s, bool metal, vec3 f0, float rough, flo
         uint at = (uint(local.y) * uint(pass.rect.z) + uint(local.x)) * SHARED_ROWS;
         SharedSurfaces rows = SharedSurfaces(pass.surfaces.xy);
         uint flags = (s.object ? 1u : 0u) | (metal ? 2u : 0u);
-        rows.rows[at] = vec4(s.at, s.valid ? 1.0 : 0.0);
+        rows.rows[at] = vec4(s.at, s.valid ? 1.0 + s.lift : 0.0);
         rows.rows[at + 1u] = vec4(s.n, rough);
         rows.rows[at + 2u] = vec4(s.ng, uintBitsToFloat(flags));
         rows.rows[at + 3u] = vec4(s.albedo, kind);
         rows.rows[at + 4u] = vec4(f0, float(g_primary_material));
+        rows.rows[at + 6u] = vec4(uintBitsToFloat(g_primary_triangle.x), uintBitsToFloat(g_primary_triangle.y), g_primary_bary);
     }
     return s;
 }
@@ -762,6 +813,7 @@ Surface primary(ivec2 p)
     Surface s;
     s.at = h.position;
     s.ng = h.normal;
+    s.lift = h.lift;
     s.n = dot(h.shading_normal, -dir) > 0.0 ? h.shading_normal : h.normal;
     // (round U2) where the surface carries a body's waves (water_surface_normal: its instance's water row), its shading
     // normal is their facet there - every ray's water (water_surface_facet): GI's specular sample follows the waves
@@ -770,21 +822,16 @@ Surface primary(ivec2 p)
         s.n = water_surface_facet(instance, h.position, h.normal, dir);
     }
     s.albedo = h.base_colour;
-#ifdef CHECK
-    s.f0 = vec3(pass.force.y); // (the check's material)
-    s.rough = pass.force.x;
-#else
+    // (the albedo, the material's F0 and roughness as the surface has them: a check's material is put on them by who
+    // reads the rows - primary_found, ReSTIR GI's shared_surface)
     s.f0 = h.material.f0;
     s.rough = h.material.roughness;
-#endif
     s.object = (geometry_record(instance).instance_flags & HIT_INSTANCE_OBJECT) != 0u;
     s.valid = true;
-    // (GI's: the albedo, the material's F0 and roughness as the surface has them - it puts its check's on them itself)
-    Surface written = s;
-    written.albedo = h.base_colour;
     g_primary_material = id + 1u;
-    shared_primary(p, written, h.kind == HIT_KIND_METAL, h.material.f0, h.material.roughness, PRIMARY_TRACED);
-    return s;
+    g_primary_triangle = uvec2(instance, primitive);
+    g_primary_bary = bary;
+    return shared_primary(p, s, h.kind == HIT_KIND_METAL, h.material.f0, h.material.roughness, PRIMARY_TRACED);
 }
 
 // (round PERF6) The pixel's surface as PASS_PRIMARY found it, from the shared rows it wrote (full precision: the same
@@ -800,6 +847,7 @@ Surface primary_found(ivec2 local)
     Surface s;
     s.at = a.xyz;
     s.valid = a.w > 0.5;
+    s.lift = max(a.w - 1.0, 0.0);
     s.n = n.xyz;
     s.rough = n.w;
     s.ng = ng.xyz;
@@ -867,7 +915,6 @@ void main()
         return;
     }
     Surface s = primary(pass.rect.xy + local);
-    put_surface(uint(local.y * pass.rect.z + local.x), s);
     if (pass.surfaces.z != 0u) {
         vec3 then = s.at;
         bool moved = false;
@@ -956,7 +1003,7 @@ bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
         vec3 dir = to / d;
         float cos_here = dot(s.n, dir);
         float cos_there = emitter_cos(emitter_faces(listed.x, listed.y), across, -dir); // (round EMIT; LD3: its light's)
-        if (!(cos_here > 0.0) || dot(s.ng, dir) <= 0.0 || !(cos_there > 0.0)) {
+        if (!(cos_here > 0.0) || !(cos_there > 0.0)) {
             return false;
         }
         float g = cos_here * cos_there / (PATH_PI * d2);
@@ -982,7 +1029,7 @@ bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
         vec3 to = from - s.at;
         float d = length(to);
         vec3 dir = to / max(d, 1.0e-6);
-        if (dot(dir, s.ng) <= 0.0 || !(dot(s.n, dir) > 1.0e-4)) {
+        if (!(dot(s.n, dir) > 1.0e-4)) {
             return false;
         }
         lp.light = max(light.colour.rgb, vec3(0.0)) * g;
@@ -1030,7 +1077,7 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
     float cos_here = dot(s.n, dir);
     // (round EMIT: the triangle's faces - emitter_faces, round LD3: its light's - in its record's first word w)
     float cos_there = emitter_cos(bounds[record_at(e)].w, across, -dir);
-    if (!(cos_here > 0.0) || dot(s.ng, dir) <= 0.0 || !(cos_there > 0.0)) {
+    if (!(cos_here > 0.0) || !(cos_there > 0.0)) {
         return false;
     }
     lp.emitted = max(emitted, vec3(0.0));
@@ -1042,10 +1089,35 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
     return lp.target > 0.0;
 }
 
-// What of the light gets from it to the surface (the one light ray - vulkan_rt_scene.h ray_light).
+// What of the light gets from it to the surface (the one light ray - vulkan_rt_scene.h ray_light). (Round RR4) A light
+// counts where it is in front of the shading normal (light_point: before, in front of the triangle too - a lamp low
+// behind a smooth mesh's triangle lit it triangle by triangle); whether it gets there is this ray's, which toward a
+// light below the triangle's plane starts on the smooth surface (rt_brdf.h smooth_lift, brdf_ray_toward): a rounded
+// body's own triangles don't stop it, a hollow's and a flat surface's do.
+vec3 seen_ray(Surface s, LightPoint lp)
+{
+    // (round FLICK1) The ray ends at the light's point - `reach` along lp.dir from the surface's point, where the sample
+    // is measured from - wherever it starts: off the surface by the rays' offset, and on the smooth surface where that
+    // applies. Before, the offset start kept the point's direction and length: the ray ran parallel to the true one and
+    // ended the offset beyond the light's own plane wherever that plane was nearer than about 1000 offsets (20 units)
+    // - through the lamp's own triangle, the lamp hiding itself. A wall 5 units from a fitting had 1 - 37 % of its
+    // light, from the few points near the fitting's edge whose ray missed it (the check's near case).
+    vec3 start = s.at + s.ng * ray_offset(s.at);
+    vec3 to = s.at + lp.dir * lp.reach - start;
+    float reach = length(to);
+    vec3 dir = reach > 0.0 ? to / reach : lp.dir;
+    if ((pass.counts.w & FLAG_RAY_PARALLEL) != 0u) {
+        dir = lp.dir;
+        reach = lp.reach;
+    }
+    vec3 from = brdf_ray_toward(start, s.ng, s.lift, dir, reach);
+    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, from, s.ng, dir, reach);
+}
+// (round FLICK1 - rt_dev.h di_unshadowed) the shading's answer: every light point seen when asked (the held sample's
+// visibility taken out, to tell it from its weight's walk)
 vec3 seen(Surface s, LightPoint lp)
 {
-    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, s.at + s.ng * ray_offset(s.at), s.ng, lp.dir, lp.reach);
+    return (pass.counts.w & FLAG_UNSHADOWED) != 0u ? vec3(1.0) : seen_ray(s, lp);
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
 
@@ -1190,13 +1262,64 @@ Reservoir no_reservoir(float m) { return Reservoir(0u, vec2(0.0), 0.0, m, vec3(0
 vec2 kept_uv(vec2 uv) { return round(clamp(uv, 0.0, 1.0) * 65535.0) / 65535.0; }
 float good(float x) { return isnan(x) || isinf(x) ? 0.0 : x; }
 
-#ifdef PASS_TEMPORAL
+#if defined(PASS_TEMPORAL) || defined(PASS_SPATIAL)
 // (round BUDGET) The pixel's initial candidates (round PERF6's PASS_CANDIDATES, now in the temporal pass again - neither
 // traces a ray: the picks no longer go through memory): `kept` the pick's entry + 1, point, the weights' sum and its
 // target, `rng` the pixel's random state after them, `kept_light` the pick's emission.
-void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_after, out vec3 kept_light)
+// (round DICE) The share of a cell's slots an entry really has this frame. The slots are one systematic draw in the list's
+// order, so an entry's are one run: its ends by binary search. A slot's own weight (the cell's total over the entry's) is
+// the share the draw has on average - read by every pixel of the cell, a frame whose draw gave a light one slot more than
+// its share lit the whole cell that much too bright. With the real share, and one candidate always from the list by power
+// (its pdf exact, no light missing from it), a frame's draw decides how well its lights are picked, not how bright they
+// are (Veach and Guibas 1995's balance heuristic over the techniques).
+uint cell_slots_before(uint cell, uint name)
 {
-    uint rng = path_sequence_start(uint(local.x), uint(local.y), pass.counts.z, pass.params.w);
+    uint low = 0u;
+    uint high = pass.grid_cells.w;
+    while (low < high) {
+        uint middle = (low + high) / 2u;
+        if (cells[cell * pass.grid_cells.w + middle].x < name) {
+            low = middle + 1u;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+// (round PIECES) What is counted is the entry's piece of a lamp, not the triangle: a list of 2,459 triangles leaves most out
+// of 512 slots each frame, and one left out is found by the pick by power alone, as rarely as its power is small - bright
+// when it is (Training: the patches' swing 2.5 x). A pixel takes the slot's piece and draws its own triangle in it by power:
+// the entry's density is its piece's real share x its part of the piece.
+float cell_real_share(uint cell, uint e)
+{
+    vec4 piece = pieces[e];
+    if (!(piece.w > 0.0)) {
+        return 0.0;
+    }
+    uint held = cell_slots_before(cell, floatBitsToUint(piece.y) + 1u) - cell_slots_before(cell, floatBitsToUint(piece.x) + 1u);
+    return float(held) / float(pass.grid_cells.w) * light_entries[e].pdf / piece.w;
+}
+// A triangle of the piece entry `e` is in, by power.
+uint piece_pick(uint e, float u)
+{
+    vec4 piece = pieces[e];
+    uint low = floatBitsToUint(piece.x);
+    uint high = floatBitsToUint(piece.y) - 1u;
+    float at = u * piece.w;
+    while (low < high) {
+        uint middle = (low + high) / 2u;
+        if (pieces[middle].z > at) {
+            high = middle;
+        } else {
+            low = middle + 1u;
+        }
+    }
+    return light_entries[low].pdf > 0.0 ? low : e;
+}
+// (round PICKS) `turn`: which of the pixel's independent samples (kIndependentSamples) - each its own random sequence.
+void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out uint rng_after, out vec3 kept_light)
+{
+    uint rng = path_sequence_start(uint(local.x), uint(local.y), pass.counts.z, pass.params.w + turn * 0x632BE5ABu);
     // 1. the initial candidates, resampled toward the target - (round PT4c) from the pixel's cell of the light grid (its
     // point moved by up to half a cell first: no cell edges in the picture), each slot a light with its unbiased
     // contribution weight; outside the grid from the whole list by power
@@ -1217,7 +1340,7 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
     visible_use(here);
     uint guide = here != NO_CELL ? visible_base(here) + VISIBLE_GUIDE : 0u;
     uint guide_count = g_visible_cell != NO_CELL ? visible_words[visible_base(here) + VISIBLE_COUNT] : 0u;
-    uint guided = guide_count > 0u ? min(GUIDED_CANDIDATES, candidates - 1u) : 0u;
+    uint guided = guide_count > 0u ? min(uint(pass.tune.w), candidates - 1u) : 0u;
     // (the slots' cell's box and weights' sum - an entry's density there its weight over the sum, as the slots' W says)
     vec3 low = vec3(0.0);
     vec3 high = vec3(0.0);
@@ -1226,6 +1349,9 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
         cell_box(cell, low, high);
         cell_total = uintBitsToFloat(visible_words[visible_base(cell) + VISIBLE_TOTAL]);
     }
+    // (round DICE) independent samples: the last candidate from the list by power, every density the technique's real one
+    bool apart = pass.force.w > 0.0;
+    uint by_power = !apart ? 0u : (cell == NO_CELL ? candidates - guided : min(1u, candidates - guided));
     for (uint k = 0u; k < candidates; ++k) {
         float u = path_next(rng);
         vec2 uv = kept_uv(vec2(path_next(rng), path_next(rng)));
@@ -1250,10 +1376,13 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
                     guide_density = uintBitsToFloat(visible_words[guide + 4u * j + 1u]);
                     evaluate = true;
                 }
-            } else if (cell != NO_CELL) {
+            } else if (cell != NO_CELL && k < candidates - by_power) {
                 uvec2 slot = cells[cell * pass.grid_cells.w + min(uint(u * float(pass.grid_cells.w)), pass.grid_cells.w - 1u)];
                 if (slot.x != 0u) {
                     e = slot.x - 1u;
+                    if (apart) {
+                        e = piece_pick(e, path_next(rng));
+                    }
                     slot_weight = uintBitsToFloat(slot.y) * light_entries[e].pdf;
                     evaluate = true;
                     cell_density = 1.0 / uintBitsToFloat(slot.y);
@@ -1280,20 +1409,30 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
         // (round BUDGET) a triangle's point one of its presampled ones (PASS_BOUNDS: each drawn uniformly on it, as the
         // point here was - the same pdf), its emission found there once for every pixel
         vec3 emitted = vec3(0.0);
-        if (evaluate && e < count && light_kind(light_entries[e].payload) == LIGHT_TRIANGLE) {
+        if (!apart && evaluate && e < count && light_kind(light_entries[e].payload) == LIGHT_TRIANGLE) {
             vec4 presampled = bounds[record_at(e) + 3u + min(uint(uv.x * float(PRESAMPLED)), PRESAMPLED - 1u)];
-            uv = unpackUnorm2x16(floatBitsToUint(presampled.x));
+            if ((pass.counts.w & FLAG_OWN_POINTS) == 0u) {
+                uv = unpackUnorm2x16(floatBitsToUint(presampled.x));
+            }
             emitted = presampled.yzw;
         }
         LightPoint lp;
-        bool got = evaluate && light_point_at(e, uv, emitted, s, lp);
+        // (round DICE) an independent sample's point is the pixel's own, its emission read there (no point shared)
+        bool got = evaluate && (apart ? light_point(e, uv, s, lp) : light_point_at(e, uv, emitted, s, lp));
         g_candidates += got ? 1u : 0u;
         if (got && lp.pdf > 0.0) {
             float target = lp.target * visible_factor(e);
             // (round LD5 - with a guide table: the balance heuristic's weight, candidates / the sum over both techniques
             // of count x density, in place of the one technique's 1 / density; the list's pdf over lp.pdf is the triangle's
             // area, the point's density on it the same for both)
-            float w = guided == 0u ? good(target / lp.pdf * slot_weight)
+            float drawn = 0.0;
+            if (apart) {
+                float share = cell != NO_CELL ? cell_real_share(cell, e) : 0.0;
+                drawn = float(candidates - guided - by_power) * share + float(guided) * guide_density +
+                        float(by_power) * light_entries[e].pdf;
+            }
+            float w = apart ? good(target / lp.pdf * light_entries[e].pdf * float(candidates) / max(drawn, 1.0e-30))
+                      : guided == 0u ? good(target / lp.pdf * slot_weight)
                                    : good(target / lp.pdf * light_entries[e].pdf * float(candidates) /
                                           (float(candidates - guided) * cell_density + float(guided) * guide_density));
             wsum += w;
@@ -1310,13 +1449,14 @@ void initial_candidates(ivec2 local, Surface s, out uvec4 kept, out uint rng_aft
     kept_light = picked_light;
     g_pixel = 1u;
 }
+#endif
 
+#ifdef PASS_TEMPORAL
 // The pixel's reservoir after the initial candidates (initial_candidates' pick) and the temporal reuse; `weight` its sample's
 // contribution (target x W - what the boiling filter compares).
-Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
+Reservoir temporal_reservoir(ivec2 local, uint i, Surface s, out float weight)
 {
     weight = 0.0;
-    Surface s = primary_found(local); // (round PERF6: PASS_PRIMARY's)
     float cap = float(pass.params.z);
     if (!s.valid) {
         return no_reservoir(0.0);
@@ -1324,7 +1464,7 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight)
     uvec4 kept;
     uint rng;
     vec3 kept_light;
-    initial_candidates(local, s, kept, rng, kept_light);
+    initial_candidates(local, 0u, s, kept, rng, kept_light);
     uint candidates = pass.params.x;
     Reservoir r = Reservoir(kept.x, unpackUnorm2x16(kept.y), 0.0, float(candidates), kept_light);
     float wsum = uintBitsToFloat(kept.z);
@@ -1421,7 +1561,12 @@ void main()
     float weight = 0.0;
     Reservoir r = no_reservoir(0.0);
     if (inside) {
-        r = temporal_reservoir(local, i, weight);
+        // (round PERF6) the pixel's surface as the view's primary pass found it - (round RR4) kept here for this frame's
+        // spatial pass and the next frame's history (the primary pass is the view's, not this light's: it writes its rows
+        // alone)
+        Surface s = primary_found(local);
+        put_surface(i, s);
+        r = temporal_reservoir(local, i, s, weight);
     }
     if ((pass.counts.w & FLAG_COUNT) != 0u) { // (round PERF6)
         count_one(DI_COUNT_PIXELS, g_pixel); // (round BUDGET: the candidates' counts - their pass is this one)
@@ -1444,6 +1589,32 @@ void main()
 #endif
 
 #ifdef PASS_SPATIAL
+// One light sample as the pixel's light: `exact` its light point, `through` what its ray let past, `W` its contribution weight.
+void shade_sample(Surface s, LightPoint exact, vec3 through, float W, out vec3 lamps, out vec3 specular, out vec3 full)
+{
+    lamps = exact.light * through * W;
+    full = vec3(0.0);
+    // (round BR) the light's specular reflection: the same sample through the material's specular lobe, over
+    // its specular albedo E (the shading puts its own E back - ReSTIR GI's convention). The lights' specular
+    // is this pass's as their diffuse light is: sampled on the light, not found by a reflected ray (an
+    // emitter's small bright face met by chance - ReSTIR GI's sparkle under Ray Reconstruction).
+    vec3 v = normalize(pass.eye.xyz - s.at);
+    float facing = max(dot(s.n, exact.dir), 1.0e-4);
+    vec3 incoming = exact.light / facing * through * W;
+    vec3 e = brdf_specular_albedo(s.f0, max(dot(s.n, v), 1.0e-4), s.rough);
+    // (round U2) not in a lobe its own ray owns (path_lobe_owns_emission: ReSTIR GI's specular sample meets
+    // the lamp there)
+    specular = max(s.f0.r, max(s.f0.g, s.f0.b)) <= 0.0 || path_lobe_owns_emission(s.rough)
+                   ? vec3(0.0)
+                   : brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) /
+                         max(e, vec3(1.0e-4));
+#ifdef CHECK
+    // (the check: the diffuse light on the material plus the specular as the shading takes it - E x it)
+    BrdfMaterial m = brdf_material(s.albedo * pass.force.z, vec3(pass.force.y), pass.force.x);
+    full = brdf_direct(m, s.n, v, exact.dir, incoming) -
+           brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) + e * specular;
+#endif
+}
 void put_result(ivec2 p, uint i, vec3 lamps, vec3 on_albedo, vec3 specular, vec3 full)
 {
 #ifdef CHECK
@@ -1591,6 +1762,10 @@ void main()
         // instead it was ~1.5 x too bright (the history then holds only seen samples).
         LightPoint exact;
         bool shown = light_point(taken[chosen].entry - 1u, taken[chosen].uv, s, exact); // (its own light: the texel's)
+        if (shown && (pass.counts.w & FLAG_KEPT_EMISSION) != 0u) {
+            exact.light = chosen_point.light;
+            exact.emitted = chosen_point.emitted;
+        }
         vec3 through = shown ? seen(s, chosen_point) : vec3(0.0);
         tried = shown;
         reached = seen_at_all(through);
@@ -1616,27 +1791,7 @@ void main()
         }
         if (seen_at_all(through)) {
             if (r.W > 0.0) {
-                lamps = exact.light * through * r.W;
-                // (round BR) the light's specular reflection: the same sample through the material's specular lobe, over
-                // its specular albedo E (the shading puts its own E back - ReSTIR GI's convention). The lights' specular
-                // is this pass's as their diffuse light is: sampled on the light, not found by a reflected ray (an
-                // emitter's small bright face met by chance - ReSTIR GI's sparkle under Ray Reconstruction).
-                vec3 v = normalize(pass.eye.xyz - s.at);
-                float facing = max(dot(s.n, exact.dir), 1.0e-4);
-                vec3 incoming = exact.light / facing * through * r.W;
-                vec3 e = brdf_specular_albedo(s.f0, max(dot(s.n, v), 1.0e-4), s.rough);
-                // (round U2) not in a lobe its own ray owns (path_lobe_owns_emission: ReSTIR GI's specular sample meets
-                // the lamp there)
-                specular = max(s.f0.r, max(s.f0.g, s.f0.b)) <= 0.0 || path_lobe_owns_emission(s.rough)
-                               ? vec3(0.0)
-                               : brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) /
-                                     max(e, vec3(1.0e-4));
-#ifdef CHECK
-                // (the check: the diffuse light on the material plus the specular as the shading takes it - E x it)
-                BrdfMaterial m = brdf_material(s.albedo * pass.force.z, vec3(pass.force.y), pass.force.x);
-                full = brdf_direct(m, s.n, v, exact.dir, incoming) -
-                       brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, exact.dir, incoming) + e * specular;
-#endif
+                shade_sample(s, exact, through, r.W, lamps, specular, full);
             }
         }
     }
@@ -1647,6 +1802,45 @@ void main()
         float brought = path_luma(lamps);
         visible_record(here, r.entry - 1u, reached, isnan(brought) || isinf(brought) ? 0.0 : brought);
     }
+    // (round PICKS - kIndependentSamples) the pixel's further samples: each its own candidates, light and ray, nothing taken
+    // from another pixel or frame but what the cell has learned of its lights; the pixel's light their mean
+    uint samples = uint(abs(pass.force.w));
+    for (uint k = 1u; k < samples; ++k) {
+        uvec4 kept;
+        uint unused;
+        vec3 kept_light;
+        initial_candidates(local, k, s, kept, unused, kept_light);
+        float target_k = uintBitsToFloat(kept.w);
+        LightPoint point;
+        LightPoint exact;
+        vec2 uv = unpackUnorm2x16(kept.y);
+        if (kept.x == 0u || !(target_k > 0.0) || !light_point_at(kept.x - 1u, uv, kept_light, s, point) ||
+            !light_point(kept.x - 1u, uv, s, exact)) {
+            continue;
+        }
+        vec3 through = seen(s, point);
+        count_ray(point.reach);
+        bool got = seen_at_all(through);
+        vec3 lamps_k = vec3(0.0);
+        if (got) {
+            vec3 specular_k;
+            vec3 full_k;
+            float W = good(uintBitsToFloat(kept.z) / (float(pass.params.x) * target_k));
+            shade_sample(s, exact, through, W, lamps_k, specular_k, full_k);
+            lamps += lamps_k;
+            specular += specular_k;
+            full += full_k;
+        }
+        if (here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u && turn == pass.counts.z % 4u) {
+            float brought = path_luma(lamps_k);
+            visible_record(here, kept.x - 1u, got, isnan(brought) || isinf(brought) ? 0.0 : brought);
+        }
+    }
+    if (samples > 1u) {
+        lamps /= float(samples);
+        specular /= float(samples);
+        full /= float(samples);
+    }
     if (any(isnan(lamps)) || any(isinf(lamps)) || any(isnan(specular)) || any(isinf(specular)) || any(isnan(full)) ||
         any(isinf(full))) {
         atomicAdd(bad_samples, 1u);
@@ -1655,8 +1849,19 @@ void main()
         full = vec3(0.0);
         r.W = 0.0;
     }
+    // (round FLICK1 - rt_dev.h di_hidden, a diagnosis: both forms are biased, as round NOISE found) what becomes of a kept
+    // sample the ray found hidden: 1 emptied with its M kept, 2 emptied and its M with it
+    if (tried && !reached && (pass.counts.w & FLAG_HIDDEN_EMPTIED) != 0u) {
+        r = no_reservoir(r.M);
+    }
+    if (tried && !reached && (pass.counts.w & FLAG_HIDDEN_RESET) != 0u) {
+        r = no_reservoir(0.0);
+    }
     res_b[2u * i] = words_of(r);
-    res_b[2u * i + 1u] = more_words_of(r);
+    // (round FLICK1 - di_probe reads it; nothing else does) the spare word: 2 the ray reached the kept sample, 1 it didn't
+    uvec4 more = more_words_of(r);
+    more.w = tried ? (reached ? 2u : 1u) : 0u;
+    res_b[2u * i + 1u] = more;
     if ((pass.counts.w & FLAG_COUNT) != 0u) { // (round PERF6)
         count_one(DI_COUNT_SPATIAL_RAYS, g_rays);
         count_one(DI_COUNT_LONG_RAYS, g_long_rays);
@@ -2293,7 +2498,65 @@ void main()
 }
 )";
 
-enum class Shader : uint8_t { kScan, kPrimary, kTemporal, kSpatial, kBounds, kCells, kPool, kSplat, kSplatAdd };
+enum class Shader : uint8_t { kScan, kPrimary, kTemporal, kSpatial, kBounds, kCells, kPool, kSplat, kSplatAdd, kProbe };
+
+// (round RETHINK0 - engine/gfx/rt_dev.h ray_probe) The ray test pass: after a layer's spatial pass, each pixel's surface
+// and final reservoir read, the reservoir written to the other buffer (dead until the next frame's temporal pass), and
+// one ray toward the reservoir's light in PROBE_MODE's way - what a ray costs here, a part at a time (the profile's
+// "an experiment's test pass"; its rays and those stopped counted in the counters' spare words). It changes no light.
+constexpr uint32_t kProbeModes = 6;
+constexpr const char* kProbeBody = R"(
+void main()
+{
+    ivec2 local;
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
+        return;
+    }
+    uint i = uint(local.y * pass.rect.z + local.x);
+    Surface s = surface_of(now_at[i], now_more[i]);
+    uvec4 kept = res_b[2u * i];
+    uvec4 kept_more = res_b[2u * i + 1u];
+    Reservoir r = reservoir_of(kept, kept_more);
+    uint rays = 0u;
+    uint stopped = 0u;
+#if PROBE_MODE >= 2
+    LightPoint lp;
+    if (s.valid && r.entry != 0u && light_point(r.entry - 1u, r.uv, s, lp)) {
+        vec3 origin = s.at + s.ng * ray_offset(s.at);
+        uint mask = s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS;
+        rays = 1u;
+#if PROBE_MODE == 2
+        stopped = lp.reach * (origin.x + float(mask)) == 12345.0 ? 1u : 0u;
+#elif PROBE_MODE == 3
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, u_scene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                              mask & ~RAY_SEEN_THROUGH & 0xFFu, origin, 0.0, lp.dir, lp.reach);
+        while (rayQueryProceedEXT(query)) {
+        }
+        stopped = rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 1u : 0u;
+#elif PROBE_MODE == 4
+        stopped = ray_blocked(mask & ~RAY_SEEN_THROUGH, origin, lp.dir, lp.reach) ? 1u : 0u;
+#elif PROBE_MODE == 5
+        stopped = seen_at_all(seen_ray(s, lp)) ? 0u : 1u;
+#else
+        stopped = seen_at_all(seen_through(mask, origin, lp.dir, lp.reach)) ? 0u : 1u;
+#endif
+    }
+#endif
+    res_a[2u * i] = kept;
+    res_a[2u * i + 1u] = kept_more;
+    uint all_rays = subgroupAdd(rays);
+    uint all_stopped = subgroupAdd(stopped);
+    if (subgroupElect()) {
+        if (all_rays != 0u) {
+            atomicAdd(counter_spare[1], all_rays);
+        }
+        if (all_stopped != 0u) {
+            atomicAdd(counter_spare[2], all_stopped);
+        }
+    }
+}
+)";
 
 // (round LD5) The visible lights' numbers for the shaders (kVisibleKeep).
 std::string visible_defines()
@@ -2305,17 +2568,19 @@ std::string visible_defines()
            line("VISIBLE_SLOTS", kVisibleSlots) + line("VISIBLE_INBOX", kVisibleInbox) + line("VISIBLE_KEEP", kVisibleKeep) + line("VISIBLE_RING", kVisibleRing) +
            line("VISIBLE_RING_FRAMES", kVisibleRingFrames) + line("VISIBLE_INBOX_AT", kVisibleInboxAt) +
            line("VISIBLE_GUIDE", kVisibleGuide) + line("VISIBLE_MAP", kVisibleMap) +
-           line("VISIBLE_MAP_SLOTS", kVisibleMapSlots) + line("GUIDED_CANDIDATES", kGuidedCandidates) +
+           line("VISIBLE_MAP_SLOTS", kVisibleMapSlots) +
            line("VISIBLE_WORDS", kVisibleMaskWords) + line("VISIBLE_SHIFT", kVisibleShift) +
            "const float HIDDEN_WEIGHT = " + text::format("%.9g", static_cast<double>(kHiddenWeight)) + ";\n";
 }
 
-std::string shader_source(Shader which, bool check)
+// `probe_mode`: Shader::kProbe's PROBE_MODE.
+std::string shader_source(Shader which, bool check, uint32_t probe_mode = 0)
 {
     std::string source = "#version 460\n#extension GL_EXT_ray_query : require\n";
     // (round PERF6) the frame's counts (kCountNames)
     source += "#extension GL_KHR_shader_subgroup_basic : require\n#extension GL_KHR_shader_subgroup_arithmetic : require\n";
     source += "#define DI_COUNTS " + std::to_string(kDiCounts) + "u\n";
+    source += "#define SHARED_ROWS " + std::to_string(kSharedSurfaceRows) + "u\n";
     source += "#define PRESAMPLED_POINTS " + std::to_string(kPresampled) + "u\n"; // (round BUDGET)
     source += "#define PRESAMPLED_POINTS_SIDE " + std::to_string(kPresampledSide) + "u\n"; // (round NOISE)
     for (std::size_t k = 0; k < kCountNames.size(); ++k) {
@@ -2336,6 +2601,7 @@ std::string shader_source(Shader which, bool check)
     case Shader::kSplatAdd: source += "#define PASS_SPLAT_ADD\n"; break;
     case Shader::kScan: break;
     case Shader::kPool: break;
+    case Shader::kProbe: source += "#define PROBE_MODE " + std::to_string(probe_mode) + "\n"; break;
     }
     source += "layout(set = 0, binding = 0) uniform accelerationStructureEXT u_scene;\n";
     source += "#define THUG2_MATERIAL_SET 1\n";
@@ -2395,7 +2661,24 @@ std::string shader_source(Shader which, bool check)
         source += visible_defines();  // (round LD5)
         source += kVisibleGlsl;
         source += kRestirBody;
+        if (which == Shader::kProbe) {
+            source += kProbeBody;
+        }
     }
+    return source;
+}
+
+// (round RETHINK0 - rt_dev.h di_shade_ray 0) The spatial pass with its light ray not traced: the chosen light taken as
+// seen (an experiment's pipeline: the pass's cost without its ray; the picture is then unshadowed).
+std::string spatial_source_without_ray()
+{
+    std::string source = shader_source(Shader::kSpatial, false);
+    const std::string traced = "vec3 through = shown ? seen(s, chosen_point) : vec3(0.0);";
+    const std::size_t at = source.find(traced);
+    if (at == std::string::npos) {
+        return {};
+    }
+    source.replace(at, traced.size(), "vec3 through = shown ? vec3(1.0) : vec3(0.0);");
     return source;
 }
 
@@ -2456,40 +2739,8 @@ bool invert(Matrix m, Matrix* inverse)
 }
 
 // (pixel x, pixel y, depth, 1) -> world (column vectors) for the view (the shadows' and the lamps' passes' mapping).
-bool pixel_to_world(const rt::ViewDrawn& view, Matrix* out)
-{
-    Matrix view_m{};
-    Matrix projection{};
-    for (std::size_t row = 0; row < kMatrixSide; ++row) {
-        for (std::size_t column = 0; column < kMatrixSide; ++column) {
-            core::at(core::at(view_m, row), column) = core::at(core::at(view.camera.view, row), column);
-            core::at(core::at(projection, row), column) = core::at(core::at(view.camera.projection, row), column);
-        }
-    }
-    const Matrix row_vectors = multiply(view_m, projection); // (D3D's: clip = world x view x projection)
-    Matrix clip_from_world{};
-    for (std::size_t row = 0; row < kMatrixSide; ++row) {
-        for (std::size_t column = 0; column < kMatrixSide; ++column) {
-            core::at(core::at(clip_from_world, row), column) = core::at(core::at(row_vectors, column), row);
-        }
-    }
-    Matrix world_from_clip{};
-    if (!invert(clip_from_world, &world_from_clip)) {
-        return false;
-    }
-    const double x = core::at(view.rect, 0);
-    const double y = core::at(view.rect, 1);
-    const double width = std::max(1U, core::at(view.rect, 2));
-    const double height = std::max(1U, core::at(view.rect, 3));
-    const double near_z = core::at(view.depth_range, 0);
-    const double depth_span = std::max(1e-6, static_cast<double>(core::at(view.depth_range, 1)) - near_z);
-    const Matrix clip_from_pixel{{{2.0 / width, 0.0, 0.0, (-2.0 * x / width) - 1.0},
-                                  {0.0, -2.0 / height, 0.0, (2.0 * y / height) + 1.0},
-                                  {0.0, 0.0, 1.0 / depth_span, -near_z / depth_span},
-                                  {0.0, 0.0, 0.0, 1.0}}};
-    *out = multiply(world_from_clip, clip_from_pixel);
-    return true;
-}
+// (round PIX) the one mapping every pass whose shaders take pixel p's point at p + 0.5 reads (vulkan_view_matrix.h)
+bool pixel_to_world(const rt::ViewDrawn& view, Matrix* out) { return view_matrix::pixel_to_world(view, out); }
 
 std::array<float, 16> column_major(const Matrix& m)
 {
@@ -2539,12 +2790,33 @@ struct DiLayer {
     std::array<DeviceBuffer, 2> at{};
     std::array<DeviceBuffer, 2> more{};
     DeviceBuffer shared;
-    SharedPrimary shared_view;
     bool history = false;       // last frame's reservoirs and surfaces are this view's
     uint64_t history_layout = 0;
     bool history_check = false; // (made by the check's variant)
 };
 
+// (round RR4 - vulkan_restir_di.h view_primary_surfaces) The view the primary surfaces were last found for: its frame, its
+// own rectangle and camera, the variant - and what was found: the rectangle inside its images, each layer's rows.
+struct PrimaryView {
+    uint64_t serial = 0; // (0: none found)
+    bool check = false;
+    std::array<uint32_t, 4> asked{};
+    std::array<float, 3> eye{};
+    std::array<float, 16> to_world{};
+    std::array<int32_t, 4> rect{};
+    std::array<uint64_t, 2> address{}; // (a layer's rows' device address; 0: the view has no such layer)
+};
+
+// (round KEEPLIT) Which instance a place of the record is, whatever its place: its mesh and which of that mesh's instances
+// it is, in the record's order.
+struct Named {
+    uint64_t mesh = 0;
+    uint32_t turn = 0;
+    bool operator==(const Named&) const = default;
+};
+struct NamedHash {
+    std::size_t operator()(const Named& name) const { return static_cast<std::size_t>(((name.mesh * 0x9E3779B97F4A7C15ULL) ^ (name.mesh >> 29U) ^ name.turn) * 0xBF58476D1CE4E5B9ULL); }
+};
 struct RestirState {
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -2553,6 +2825,10 @@ struct RestirState {
     std::array<VkPipeline, 2> primary{};  // (round PERF6) the game's, the check's
     std::array<VkPipeline, 2> temporal{}; // the game's, the check's
     std::array<VkPipeline, 2> spatial{};
+    // (round RETHINK0) the experiments' pipelines, made when first asked for (rt_dev.h)
+    std::array<VkPipeline, kProbeModes + 1> probe{};
+    VkPipeline spatial_without_ray = VK_NULL_HANDLE;
+    float dev_restart = 0.0F;
     VkPipeline bounds_pass = VK_NULL_HANDLE; // (round PT4c) the light grid's
     VkPipeline cells_pass = VK_NULL_HANDLE;
     VkPipeline pool_pass = VK_NULL_HANDLE; // (round PF) the presampled pool's
@@ -2580,7 +2856,9 @@ struct RestirState {
     // the emitting triangles: the list in use and the one a scan fills, read back without a wait
     std::array<DeviceBuffer, 2> emitters{};
     int list_now = -1;
-    DeviceBuffer membership;
+    DeviceBuffer membership;     // (the scan's own)
+    DeviceBuffer membership_now; // (round KEEPLIT) the list in use's: each instance's run of its slots
+    std::array<bool, 2> renamed{}; // (... whose emitters and slots rename_list wrote)
     // per triangle its place in a list + 1: one for each list buffer, so a scan in flight fills the idle one's while the
     // list in use keeps its own (each names its own list's places)
     std::array<DeviceBuffer, 2> slots{};
@@ -2592,12 +2870,34 @@ struct RestirState {
     uint64_t list_structure = 0;
     uint64_t scan_structure = 0;
     uint64_t scan_serial = 0; // its submission (0: none in flight)
+    uint32_t list_drops = 0;  // (round FLICK1) the list's drops and scans logged so far (kListDropsLogged at most)
     int scan_buffer = 0;
     std::vector<float> triangle_powers;
+    std::vector<uint32_t> triangle_pieces; // (round PIECES) the piece of a lamp each belongs to
+    // (round KEEPLIT) the listed triangles by their instances' names, and the instances the list's (the scan's) places are
+    std::vector<Named> triangle_names;
+    std::vector<uint32_t> triangle_primitives;
+    std::vector<Named> list_names;
+    std::vector<uint32_t> list_triangles;
+    std::vector<uint32_t> list_firsts;
+    std::vector<Named> scan_names;
+    std::vector<uint32_t> scan_triangles;
+    std::vector<uint32_t> scan_firsts;
+    uint64_t power_changes = 0; // (times rename_list took a power away)
+    uint64_t power_key = 0;     // (what the lamps are and send - the same after a scan that finds them unchanged)
+    uint32_t piece_count = 0;
+    // (round FLICK1 - rt_dev.h di_probe) the probe: a window of layer 0's kept reservoirs copied each frame, logged at the end
+    DeviceBuffer dev_probe;
+    float dev_probe_asked = 0.0F;
+    uint32_t dev_probe_frames = 0; // (the series' length; 0: none going on)
+    uint32_t dev_probe_taken = 0;
+    uint64_t dev_probe_serial = 0; // (the last copy's frame)
+    std::array<uint32_t, 2> dev_probe_at{};
     uint32_t candidates = 0;
     uint64_t lists = 0;
     // the alias table and the lamps (made again when their power changes)
     DeviceBuffer lights;
+    DeviceBuffer pieces; // (round PIECES - pieces_of)
     DeviceBuffer lamps;
     uint64_t table_key = 0;
     uint32_t entries = 0;
@@ -2612,6 +2912,14 @@ struct RestirState {
     DeviceBuffer sums;
     DeviceBuffer counters;
     uint64_t frames = 0;
+    // (round RR4) the view whose primary surfaces were found last, the camera they were found with (now_*) and the one
+    // before it (prev_*: what this view's passes reproject into - the primary pass's own and the light's after it)
+    PrimaryView primary_view;
+    uint64_t primary_passes = 0;
+    std::array<float, 16> now_to_pixel{};
+    std::array<float, 16> now_to_world{};
+    std::array<float, 3> now_forward{};
+    std::array<float, 3> now_eye{};
     std::array<float, 16> prev_to_pixel{};
     std::array<float, 16> prev_to_world{}; // (round U1 LAYERS - the view's motion: the last view's pixels to the world)
     std::array<float, 3> prev_forward{};
@@ -2632,12 +2940,6 @@ RestirState& restir_state()
 {
     static RestirState made;
     return made;
-}
-
-bool& shared_primary_on()
-{
-    static bool on = true;
-    return on;
 }
 
 bool first_report(Backend& state, uint64_t what) { return state.reported.insert(what).second; }
@@ -2777,12 +3079,6 @@ bool ensure_pipelines(Backend& state, bool check, std::string* error)
         }
     }
     const std::size_t variant = check ? 1U : 0U;
-    if (core::at(own.primary, variant) == VK_NULL_HANDLE) {
-        core::at(own.primary, variant) = make_compute(device, own.layout, shader_source(Shader::kPrimary, check), error);
-        if (core::at(own.primary, variant) == VK_NULL_HANDLE) {
-            return false;
-        }
-    }
     if (core::at(own.temporal, variant) == VK_NULL_HANDLE) {
         core::at(own.temporal, variant) = make_compute(device, own.layout, shader_source(Shader::kTemporal, check), error);
         if (core::at(own.temporal, variant) == VK_NULL_HANDLE) {
@@ -2793,6 +3089,21 @@ bool ensure_pipelines(Backend& state, bool check, std::string* error)
         core::at(own.spatial, variant) = make_compute(device, own.layout, shader_source(Shader::kSpatial, check), error);
     }
     return core::at(own.spatial, variant) != VK_NULL_HANDLE;
+}
+
+// (round RR4) The primary surfaces' pass alone (the view's, whether or not a lamp is lit by ReSTIR there): the layout and
+// its variant - the game's or the check's.
+bool ensure_primary_pipeline(Backend& state, bool check, std::string* error)
+{
+    RestirState& own = restir_state();
+    if (!ensure_scan(state, error)) {
+        return false;
+    }
+    VkPipeline& pipeline = core::at(own.primary, check ? 1U : 0U);
+    if (pipeline == VK_NULL_HANDLE) {
+        pipeline = make_compute(state.context.device(), own.layout, shader_source(Shader::kPrimary, check), error);
+    }
+    return pipeline != VK_NULL_HANDLE;
 }
 
 bool ensure_buffer(Backend& state, DeviceBuffer* buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, BufferPlace place)
@@ -2857,6 +3168,20 @@ uint64_t world_key_of(uint64_t structure, const SceneLighting& lighting)
     return mix(mix(structure, lighting.cut), lighting.store_emission);
 }
 
+std::vector<Named> names_of(const rt::FrameRecord& record)
+{
+    std::unordered_map<uint64_t, uint32_t> turns;
+    std::vector<Named> names;
+    names.reserve(record.instances.size());
+    for (const rt::Instance& instance : record.instances) {
+        names.push_back({.mesh = static_cast<uint64_t>(instance.mesh), .turn = turns[static_cast<uint64_t>(instance.mesh)]++});
+    }
+    return names;
+}
+
+// (round KEEPLIT) An emitter of the list whose instance is gone: a triangle no mesh has (hit_vertices finds none).
+constexpr uint32_t kNoPrimitive = 0x3FFFFFFFU;
+
 // The scan of the frame's world recorded (its list into the buffer not in use, read back into read_back).
 bool record_scan(Backend& state, RestirState& own, VkCommandBuffer commands, const SceneView& scene, uint64_t key,
                  uint64_t structure)
@@ -2879,6 +3204,12 @@ bool record_scan(Backend& state, RestirState& own, VkCommandBuffer commands, con
                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     const VkDeviceSize list_bytes =
         (kEmitterHeaderWords + (static_cast<VkDeviceSize>(kEmitterEntryWords) * kListCapacity)) * sizeof(uint32_t);
+    if (core::at(own.renamed, static_cast<std::size_t>(into))) {
+        // (round KEEPLIT: rename_list's buffers are the processor's and only as long as their list)
+        retire_buffer(state, &list);
+        retire_buffer(state, &slots);
+        core::at(own.renamed, static_cast<std::size_t>(into)) = false;
+    }
     if (!ensure_buffer(state, &list, list_bytes, storage, BufferPlace::kDevice) ||
         !ensure_buffer(state, &slots, std::max<VkDeviceSize>(total, 1) * sizeof(uint32_t), storage,
                        BufferPlace::kDevice) ||
@@ -2949,9 +3280,130 @@ bool record_scan(Backend& state, RestirState& own, VkCommandBuffer commands, con
             VK_ACCESS_HOST_READ_BIT);
     own.scan_key = key;
     own.scan_structure = structure;
+    own.scan_names = names_of(rt::frame_record());
+    own.scan_triangles = std::move(triangles);
+    own.scan_firsts = std::move(firsts);
     own.scan_serial = state.frames.serial();
     own.scan_buffer = into;
     return true;
+}
+
+// (Round FLICK1 - rt_dev.h di_probe) The probe's series read: kProbeSide x kProbeSide pixels' kept reservoirs (after the
+// shading's ray dropped a hidden sample), a frame after another. What the log says of them: how often a pixel holds a
+// sample at all, how long it holds the same light and how long it holds none, and a few pixels' whole series ('.': none;
+// a letter a light, the next letter at each new one; a capital where the shading's ray found it hidden).
+constexpr uint32_t kProbeSide = 8;
+constexpr uint32_t kProbeMostFrames = 512;
+constexpr VkDeviceSize kProbeCellBytes = 32;
+void log_di_probe(const RestirState& own)
+{
+    const auto* words = static_cast<const uint32_t*>(own.dev_probe.mapped);
+    const uint32_t frames = own.dev_probe_taken;
+    if (words == nullptr || frames == 0) {
+        return;
+    }
+    constexpr std::size_t kCellWords = kProbeCellBytes / sizeof(uint32_t);
+    constexpr std::size_t kPixels = static_cast<std::size_t>(kProbeSide) * kProbeSide;
+    const std::span<const uint32_t> all(words, static_cast<std::size_t>(frames) * kPixels * kCellWords);
+    const auto word = [&](uint32_t frame, std::size_t pixel, std::size_t k) {
+        return core::at(all, (((static_cast<std::size_t>(frame) * kPixels) + pixel) * kCellWords) + k);
+    };
+    uint64_t holding = 0;
+    uint64_t held_runs = 0;
+    uint64_t empty_runs = 0;
+    uint64_t empty_frames = 0;
+    uint64_t long_held = 0; // (frames in runs of the same light of 8 frames and more)
+    uint64_t long_empty = 0;
+    uint64_t point_same = 0; // (frames holding the very point of the frame before)
+    uint64_t hidden = 0;     // (frames whose held sample the shading's ray found hidden)
+    uint64_t dark_runs = 0;  // (runs of frames with no seen sample: none held, or a hidden one)
+    uint64_t dark_frames = 0;
+    uint64_t long_dark = 0;
+    double weight_sum = 0.0;
+    double count_sum = 0.0;
+    for (std::size_t pixel = 0; pixel < kPixels; ++pixel) {
+        uint32_t run = 0;
+        uint32_t before = 0xFFFFFFFFU;
+        const auto close = [&] {
+            if (run == 0) {
+                return;
+            }
+            (before == 0 ? empty_runs : held_runs) += 1;
+            if (run >= 8) {
+                (before == 0 ? long_empty : long_held) += run;
+            }
+        };
+        uint32_t dark = 0;
+        const auto close_dark = [&] {
+            dark_runs += dark > 0 ? 1U : 0U;
+            long_dark += dark >= 8 ? dark : 0U;
+            dark = 0;
+        };
+        for (uint32_t frame = 0; frame < frames; ++frame) {
+            const uint32_t entry = word(frame, pixel, 0);
+            const bool lit = entry != 0 && word(frame, pixel, 7) == 2;
+            hidden += entry != 0 && word(frame, pixel, 7) == 1 ? 1U : 0U;
+            if (lit) {
+                close_dark();
+            } else {
+                ++dark;
+                ++dark_frames;
+            }
+            holding += entry != 0 ? 1U : 0U;
+            empty_frames += entry == 0 ? 1U : 0U;
+            if (entry != 0) {
+                weight_sum += static_cast<double>(std::bit_cast<float>(word(frame, pixel, 2)));
+                point_same += frame > 0 && entry == word(frame - 1, pixel, 0) && word(frame, pixel, 1) == word(frame - 1, pixel, 1) ? 1U : 0U;
+            }
+            count_sum += static_cast<double>(std::bit_cast<float>(word(frame, pixel, 3)));
+            if (entry != before) {
+                close();
+                run = 0;
+                before = entry;
+            }
+            ++run;
+        }
+        close();
+        close_dark();
+    }
+    const double total = static_cast<double>(frames) * static_cast<double>(kPixels);
+    get_log("restir di probe: %ux%u pixels from %u,%u over %u frames: a sample held in %.1f %% of the pixel-frames (the very point of the "
+            "frame before in %.1f %%), M %.1f on average; the same light held %.1f frames on average (%.0f %% of the held frames in "
+            "runs of 8+), none held %.1f frames on average (%.0f %% of the empty frames in runs of 8+)",
+            kProbeSide, kProbeSide, std::get<0>(own.dev_probe_at), std::get<1>(own.dev_probe_at), frames, 100.0 * static_cast<double>(holding) / total,
+            100.0 * static_cast<double>(point_same) / total, count_sum / total,
+            static_cast<double>(holding) / static_cast<double>(std::max<uint64_t>(held_runs, 1)),
+            100.0 * static_cast<double>(long_held) / static_cast<double>(std::max<uint64_t>(holding, 1)),
+            static_cast<double>(empty_frames) / static_cast<double>(std::max<uint64_t>(empty_runs, 1)),
+            100.0 * static_cast<double>(long_empty) / static_cast<double>(std::max<uint64_t>(empty_frames, 1)));
+    get_log("restir di probe: the held sample hidden in %.1f %% of the pixel-frames; no seen sample (none, or a hidden one) in %.1f %%, "
+            "in runs of %.1f frames on average, %.0f %% of those frames in runs of 8+",
+            100.0 * static_cast<double>(hidden) / total, 100.0 * static_cast<double>(dark_frames) / total,
+            static_cast<double>(dark_frames) / static_cast<double>(std::max<uint64_t>(dark_runs, 1)),
+            100.0 * static_cast<double>(long_dark) / static_cast<double>(std::max<uint64_t>(dark_frames, 1)));
+    for (const std::size_t pixel : {std::size_t{0}, std::size_t{27}, std::size_t{36}, std::size_t{63}}) {
+        std::string line;
+        std::string weights;
+        uint32_t letter = 0;
+        uint32_t before = 0;
+        const uint32_t shown = std::min(frames, 160U);
+        for (uint32_t frame = 0; frame < shown; ++frame) {
+            const uint32_t entry = word(frame, pixel, 0);
+            if (entry == 0) {
+                line += '.';
+            } else {
+                letter += entry != before && before != 0 ? 1U : 0U;
+                line += static_cast<char>((word(frame, pixel, 7) == 1 ? 'A' : 'a') + static_cast<char>(letter % 26U));
+                before = entry;
+            }
+            if (frame < 48) {
+                weights += text::format(" %.3g/%.0f", static_cast<double>(std::bit_cast<float>(word(frame, pixel, 2))),
+                                        static_cast<double>(std::bit_cast<float>(word(frame, pixel, 3))));
+            }
+        }
+        get_log("restir di probe: pixel %zu,%zu: %s", pixel % kProbeSide, pixel / kProbeSide, line.c_str());
+        get_log("restir di probe: pixel %zu,%zu W/M:%s", pixel % kProbeSide, pixel / kProbeSide, weights.c_str());
+    }
 }
 
 // A finished scan's list taken into use (its submission has run): the triangles' powers read.
@@ -2967,13 +3419,27 @@ void adopt_scan(Backend& state, RestirState& own)
     const uint32_t listed = std::min(core::at(all, 0), kListCapacity);
     own.candidates = core::at(all, 1);
     own.triangle_powers.resize(listed);
+    own.triangle_pieces.resize(listed);
+    own.triangle_names.resize(listed);
+    own.triangle_primitives.resize(listed);
     for (std::size_t i = 0; i < listed; ++i) {
         core::at(own.triangle_powers, i) =
             std::bit_cast<float>(core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 2));
+        // (round KEEPLIT: the instance by its name, not its place - the piece the same whatever comes and goes before it)
+        const uint32_t place = core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords));
+        const Named name = place < own.scan_names.size() ? core::at(own.scan_names, place) : Named{};
+        core::at(own.triangle_names, i) = name;
+        core::at(own.triangle_primitives, i) = core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 1);
+        core::at(own.triangle_pieces, i) = static_cast<uint32_t>(
+            NamedHash{}(name) ^ (core::at(all, kEmitterHeaderWords + (i * kEmitterEntryWords) + 3) * 0x9E3779B1ULL));
     }
     own.list_now = own.scan_buffer;
     own.list_key = own.scan_key;
     own.list_structure = own.scan_structure;
+    own.list_names = std::move(own.scan_names);
+    own.list_triangles = std::move(own.scan_triangles);
+    own.list_firsts = std::move(own.scan_firsts);
+    upload_buffer(state, &own.membership_now, own.list_firsts.data(), own.list_firsts.size() * sizeof(uint32_t), kAddressed);
     own.scan_serial = 0;
     own.table_key = 0; // (made again with the new triangles)
     ++own.lists;
@@ -2982,11 +3448,118 @@ void adopt_scan(Backend& state, RestirState& own)
     }
 }
 
+// (round PIECES) Each entry's piece (the shaders' `pieces`): the triangles of one piece follow one another in `entries`;
+// every other entry is a piece of its own. `count`: the triangles' pieces.
+std::vector<std::array<float, kPieceFloats>> pieces_of(std::span<const rt::lights::AliasEntry> entries,
+                                                       std::span<const uint32_t> triangle_pieces, uint32_t* count)
+{
+    const auto same = [&](std::size_t a, std::size_t b) {
+        const uint32_t p = core::at(entries, a).payload;
+        const uint32_t q = core::at(entries, b).payload;
+        return rt::lights::kind_of(p) == rt::lights::LightKind::kTriangle &&
+               rt::lights::kind_of(q) == rt::lights::LightKind::kTriangle &&
+               core::at(triangle_pieces, rt::lights::index_of(p)) == core::at(triangle_pieces, rt::lights::index_of(q));
+    };
+    std::vector<std::array<float, kPieceFloats>> out(entries.size());
+    *count = 0;
+    for (std::size_t first = 0; first < entries.size();) {
+        std::size_t end = first;
+        float sum = 0.0F;
+        for (; end < entries.size() && (end == first || same(first, end)); ++end) {
+            sum += core::at(entries, end).pdf;
+            core::at(core::at(out, end), 2) = sum;
+        }
+        for (std::size_t i = first; i < end; ++i) {
+            core::at(core::at(out, i), 0) = std::bit_cast<float>(static_cast<uint32_t>(first));
+            core::at(core::at(out, i), 1) = std::bit_cast<float>(static_cast<uint32_t>(end));
+            core::at(core::at(out, i), 3) = sum;
+        }
+        *count += rt::lights::kind_of(core::at(entries, first).payload) == rt::lights::LightKind::kTriangle ? 1U : 0U;
+        first = end;
+    }
+    return out;
+}
+
+// (round KEEPLIT) The list in use named for this frame's record: the world's instances changed (an object came, went or was
+// drawn another way), so its places name others - each of its triangles' instances found again by its name. Before, the
+// list was dropped until a scan of the new world had come back, 2 - 12 frames in which no lamp's surface lit anything:
+// every object that came or went switched the whole level's light off and on (the Foundry: dozens of times a minute).
+// A triangle whose instance is gone (or whose mesh now has other triangles) keeps its place in the list, its power 0;
+// what is new waits for the next scan. False: a buffer couldn't be made.
+bool rename_list(Backend& state, RestirState& own, const rt::FrameRecord& record, uint64_t structure)
+{
+    std::vector<uint32_t> triangles;
+    scene_instance_triangles(state, &triangles);
+    const std::vector<Named> names = names_of(record);
+    std::unordered_map<Named, uint32_t, NamedHash> before; // (where each instance was)
+    before.reserve(own.list_names.size());
+    for (std::size_t i = 0; i < own.list_names.size(); ++i) {
+        before.emplace(core::at(own.list_names, i), static_cast<uint32_t>(i));
+    }
+    // each instance's run in the list's `slots` (each reader's bounds: firsts[instance + 1] - firsts[instance]) - the runs are
+    // in the scan's order, so the slots are laid again in this record's
+    std::vector<uint32_t> firsts(triangles.size() + 1, 0);
+    std::unordered_map<Named, uint32_t, NamedHash> places;
+    places.reserve(names.size());
+    uint64_t total = 0;
+    for (std::size_t i = 0; i < triangles.size(); ++i) {
+        core::at(firsts, i) = static_cast<uint32_t>(total);
+        total += core::at(triangles, i);
+        const auto was = i < names.size() ? before.find(core::at(names, i)) : before.end();
+        if (was != before.end() && was->second < own.list_triangles.size() &&
+            core::at(own.list_triangles, was->second) == core::at(triangles, i)) {
+            places.emplace(core::at(names, i), static_cast<uint32_t>(i));
+        }
+    }
+    total = std::min<uint64_t>(total, kNoPrimitive);
+    firsts.back() = static_cast<uint32_t>(total);
+    const std::size_t listed = own.triangle_powers.size();
+    std::vector<uint32_t> entries(kEmitterHeaderWords + (listed * kEmitterEntryWords), 0U);
+    core::at(entries, 0) = static_cast<uint32_t>(listed);
+    core::at(entries, 1) = own.candidates;
+    std::vector<uint32_t> slots(static_cast<std::size_t>(std::max<uint64_t>(total, 1)), 0U);
+    std::size_t gone = 0;
+    for (std::size_t i = 0; i < listed; ++i) {
+        const auto place = places.find(core::at(own.triangle_names, i));
+        const std::size_t at = kEmitterHeaderWords + (i * kEmitterEntryWords);
+        const uint32_t primitive = core::at(own.triangle_primitives, i);
+        if (place == places.end()) {
+            gone += core::at(own.triangle_powers, i) > 0.0F ? 1U : 0U;
+            core::at(own.triangle_powers, i) = 0.0F;
+            core::at(entries, at + 1) = kNoPrimitive;
+            continue;
+        }
+        core::at(entries, at) = place->second;
+        core::at(entries, at + 1) = primitive;
+        core::at(entries, at + 2) = std::bit_cast<uint32_t>(core::at(own.triangle_powers, i));
+        const std::size_t slot = static_cast<std::size_t>(core::at(firsts, place->second)) + primitive;
+        if (slot < slots.size()) {
+            core::at(slots, slot) = static_cast<uint32_t>(i) + 1U;
+        }
+    }
+    const auto now = static_cast<std::size_t>(own.list_now);
+    if (!upload_buffer(state, &core::at(own.emitters, now), entries.data(), entries.size() * sizeof(uint32_t), kAddressed) ||
+        !upload_buffer(state, &core::at(own.slots, now), slots.data(), slots.size() * sizeof(uint32_t), kAddressed) ||
+        !upload_buffer(state, &own.membership_now, firsts.data(), firsts.size() * sizeof(uint32_t), kAddressed)) {
+        return false;
+    }
+    core::at(own.renamed, now) = true;
+    own.list_names = names;
+    own.list_triangles = std::move(triangles);
+    own.list_firsts = std::move(firsts);
+    own.list_structure = structure;
+    if (gone > 0) {
+        own.table_key = 0; // (their power gone from the table)
+        ++own.power_changes;
+    }
+    return true;
+}
+
 // The alias table over the list's triangles and the lamps (the local group, by power - rt_light_list.h) and the lamps'
 // records, uploaded when they change.
 bool update_table(Backend& state, RestirState& own, const std::vector<rt::Emitter>& lamps)
 {
-    uint64_t key = mix(kFnvBasis, own.lists);
+    uint64_t key = mix(mix(kFnvBasis, own.lists), own.power_changes);
     std::vector<float> records;
     records.reserve(std::max<std::size_t>(lamps.size(), 1) * kLampRecordFloats);
     for (const rt::Emitter& lamp : lamps) {
@@ -3001,11 +3574,29 @@ bool update_table(Backend& state, RestirState& own, const std::vector<rt::Emitte
         return true;
     }
     rt::lights::LightSet set;
-    set.triangle_powers = own.list_now >= 0 ? own.triangle_powers : std::vector<float>{};
+    // (round PIECES) the triangles in the order of their pieces: a piece's entries follow one another
+    std::vector<uint32_t> order(own.list_now >= 0 ? own.triangle_powers.size() : 0);
+    std::iota(order.begin(), order.end(), 0U);
+    // ((round KEEPLIT) and in one order whatever order the scan listed them in: the same triangles are the same entries)
+    const auto rank = [&own](uint32_t i) {
+        const Named& name = core::at(own.triangle_names, i);
+        return std::tuple(core::at(own.triangle_pieces, i), name.mesh, name.turn, core::at(own.triangle_primitives, i));
+    };
+    std::ranges::sort(order, {}, rank);
+    set.triangle_powers.reserve(order.size());
+    for (const uint32_t i : order) {
+        set.triangle_powers.push_back(core::at(own.triangle_powers, i));
+    }
     set.lamps = lamps;
-    const rt::lights::LightList list = rt::lights::build_light_list(set, rt::lights::LightWeights::kPower);
+    rt::lights::LightList list = rt::lights::build_light_list(set, rt::lights::LightWeights::kPower);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        core::at(list.table.entries, rt::lights::kFirstTriangleEntry + i).payload =
+            rt::lights::payload_of(rt::lights::LightKind::kTriangle, core::at(order, i));
+    }
+    const std::vector<std::array<float, kPieceFloats>> pieces = pieces_of(list.table.entries, own.triangle_pieces, &own.piece_count);
     if (!upload_buffer(state, &own.lights, list.table.entries.data(),
                        list.table.entries.size() * sizeof(rt::lights::AliasEntry)) ||
+        !upload_buffer(state, &own.pieces, pieces.data(), pieces.size() * sizeof(pieces.front())) ||
         !upload_buffer(state, &own.lamps, records.data(), records.size() * sizeof(float),
                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)) {
         return false;
@@ -3014,7 +3605,22 @@ bool update_table(Backend& state, RestirState& own, const std::vector<rt::Emitte
     own.power = list.table.total;
     own.lamp_count = static_cast<uint32_t>(lamps.size());
     own.table_key = key;
-    own.layout_key = mix(mix(mix(kFnvBasis, own.lists), set.triangle_powers.size()), lamps.size());
+    // (round KEEPLIT) what the entries are: by the triangles themselves, not by which scan listed them - a scan that finds
+    // the same lamps keeps every reservoir, record and cell that names one
+    uint64_t layout = kFnvBasis;
+    for (const uint32_t i : order) {
+        const Named& name = core::at(own.triangle_names, i);
+        layout = mix(mix(mix(layout, name.mesh), name.turn), core::at(own.triangle_primitives, i));
+    }
+    own.layout_key = mix(mix(layout, order.size()), lamps.size());
+    uint64_t powers = own.layout_key; // (... and what each sends)
+    for (const uint32_t i : order) {
+        powers = mix(powers, std::bit_cast<uint32_t>(core::at(own.triangle_powers, i)));
+    }
+    for (const float value : records) {
+        powers = mix(powers, std::bit_cast<uint32_t>(value));
+    }
+    own.power_key = powers;
     ++own.timing.tables;
     return true;
 }
@@ -3089,6 +3695,12 @@ void note_counts(Backend& state, RestirState& own, uint32_t slot, uint64_t seria
             text += text::format("%s%s %.0f", k == 0 ? "" : ", ", core::at(kCountNames, k).text, core::at(timing.usual_counts, k));
         }
         get_log("restir counts a pass (usual, %.2f ms): %s", timing.usual_ms, text.c_str());
+        if (rt::dev::on(rt::dev::Key::kRayProbe)) { // (round RETHINK0: the ray test pass's own, this pass's)
+            std::array<uint32_t, 4> head{};
+            std::memcpy(head.data(), all.subspan(slot * kCountersBytes, sizeof(head)).data(), sizeof(head));
+            get_log("restir ray test pass (mode %u): %u rays, %u stopped", rt::dev::count(rt::dev::Key::kRayProbe, 0),
+                    core::at(head, 2), core::at(head, 3));
+        }
     }
 }
 
@@ -3117,10 +3729,10 @@ void collect_timing(Backend& state, RestirState& own, uint32_t slot, bool check)
     if (++timing.measured >= (check ? kCheckTimingReport : kTimingReport)) {
         own.last_ms = timing.sum_ms / timing.measured;
         if (!check) {
-            get_log("restir: %.3f ms a frame on the device over the last %u (%ux%u; %u emitting triangles of %u emitting at a "
-                    "corner, %u lamps)",
+            get_log("restir: %.3f ms a frame on the device over the last %u (%ux%u; %u emitting triangles in %u pieces of %u "
+                    "emitting at a corner, %u lamps)",
                     own.last_ms, timing.measured, own.timed_width, own.timed_height,
-                    static_cast<uint32_t>(own.triangle_powers.size()), own.candidates, own.lamp_count);
+                    static_cast<uint32_t>(own.triangle_powers.size()), own.piece_count, own.candidates, own.lamp_count);
         }
         timing.sum_ms = 0.0;
         timing.measured = 0;
@@ -3146,6 +3758,8 @@ bool wanted(Backend& state)
     // (round GRIT: ReSTIR with or without Ray Reconstruction - one lighting path; round LD2: the lamps pass's tier gone)
     return surface_inputs(state) != nullptr;
 }
+
+constexpr uint32_t kListDropsLogged = 400;
 
 // The local lights kept up for this frame (see restir_local_lights): a finished scan taken into use, a new one recorded when
 // the world or its lamps' own surfaces changed, the alias table and the lamps' records made again when their power
@@ -3177,17 +3791,29 @@ bool keep_local_lights(Backend& state, RestirState& own, VkCommandBuffer command
     // of the same triangles under an older emission is taken in (its powers a little old until the next scan's): the list
     // never empties while only the emission under its triangles changes - the relit store's first light is written over
     // seconds, and a gap of a scan's frames without a list took every emitting surface's light (BO's street lamps) away.
+    const uint64_t scanned_at = own.scan_serial;
     if (own.scan_serial != 0 && state.frames.completed() >= own.scan_serial) {
-        if (own.scan_structure == structure) {
-            adopt_scan(state, own);
-        } else {
-            own.scan_serial = 0; // (the world changed while it ran: scanned again)
+        adopt_scan(state, own); // (round KEEPLIT: of an older world too - renamed below)
+        if (own.list_drops < kListDropsLogged) {
+            ++own.list_drops;
+            get_log("restir: submission %llu: a scan taken into use (%zu emitting triangles, recorded at submission %llu)",
+                    static_cast<unsigned long long>(state.frames.serial()), own.triangle_powers.size(),
+                    static_cast<unsigned long long>(scanned_at));
         }
     }
     if (own.list_now >= 0 && own.list_structure != structure) {
-        own.list_now = -1; // (its places name another world's triangles: none until the new scan is in)
-        own.triangle_powers.clear();
-        own.table_key = 0;
+        const bool kept = !rt::dev::on(rt::dev::Key::kDiDropList) && rename_list(state, own, record, structure);
+        if (own.list_drops < kListDropsLogged) {
+            ++own.list_drops;
+            get_log("restir: submission %llu: the world's instances changed (%zu in the record): the emitters' list %s",
+                    static_cast<unsigned long long>(state.frames.serial()), record.instances.size(),
+                    kept ? "kept, its instances named again" : "dropped");
+        }
+        if (!kept) {
+            own.list_now = -1;
+            own.triangle_powers.clear();
+            own.table_key = 0;
+        }
     }
     if (own.scan_serial == 0 && own.list_key != world_key) {
         barrier(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -3209,8 +3835,8 @@ bool keep_local_lights(Backend& state, RestirState& own, VkCommandBuffer command
         !upload_buffer(state, &core::at(own.emitters, 0), empty_list.data(), sizeof(empty_list), kAddressed)) {
         return false;
     }
-    if (own.membership.buffer == VK_NULL_HANDLE &&
-        !upload_buffer(state, &own.membership, empty_list.data(), sizeof(empty_list), kAddressed)) {
+    if (own.membership_now.buffer == VK_NULL_HANDLE &&
+        !upload_buffer(state, &own.membership_now, empty_list.data(), sizeof(empty_list), kAddressed)) {
         return false;
     }
     if (core::at(own.slots, 0).buffer == VK_NULL_HANDLE &&
@@ -3262,7 +3888,7 @@ bool keep_light_pool(Backend& state, RestirState& own, VkCommandBuffer commands,
     const VkDescriptorBufferInfo geometry_info{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes};
     const VkDescriptorBufferInfo block_info{.buffer = span->buffer, .offset = span->offset, .range = sizeof(RestirBlock)};
     const std::array<VkDescriptorBufferInfo, 6> buffers{whole(own.lights), whole(list),       whole(own.lamps),
-                                                        whole(own.membership), whole(core::at(own.slots, static_cast<std::size_t>(std::max(own.list_now, 0)))),
+                                                        whole(own.membership_now), whole(core::at(own.slots, static_cast<std::size_t>(std::max(own.list_now, 0)))),
                                                         whole(own.light_pool)};
     const std::array<uint32_t, 6> buffer_bindings{kBindingLights,     kBindingEmitters, kBindingLamps,
                                                   kBindingMembership, kBindingSlots,    kBindingLightPool};
@@ -3330,7 +3956,7 @@ bool restir_local_lights(Backend& state, VkCommandBuffer commands, const SceneLi
                                                                                                     : VK_NULL_HANDLE;
     out->emitters = list.buffer;
     out->lamps = own.lamps.buffer;
-    out->membership = own.membership.buffer;
+    out->membership = own.membership_now.buffer;
     out->slots = core::at(own.slots, static_cast<std::size_t>(std::max(own.list_now, 0))).buffer;
     out->table = own.lights.buffer;
     out->entries = own.entries;
@@ -3338,6 +3964,7 @@ bool restir_local_lights(Backend& state, VkCommandBuffer commands, const SceneLi
     out->lamp_list = own.local_lamps;
     out->key = own.table_key;
     out->layout_key = own.layout_key;
+    out->power_key = own.power_key;
     return true;
 }
 
@@ -3509,10 +4136,13 @@ bool read_restir_primary(Backend& state, RestirPrimaryReadback* out)
     *out = RestirPrimaryReadback{};
     RestirState& own = restir_state();
     const DeviceBuffer& shared = core::at(own.layers, 0).shared;
-    if (shared.buffer == VK_NULL_HANDLE || own.width == 0 || own.height == 0 || !finish_work(state)) {
+    const auto width = static_cast<uint32_t>(core::at(own.primary_view.rect, 2));
+    const auto height = static_cast<uint32_t>(core::at(own.primary_view.rect, 3));
+    if (shared.buffer == VK_NULL_HANDLE || core::at(own.primary_view.address, 0) == 0 || width == 0 || height == 0 ||
+        !finish_work(state)) {
         return false;
     }
-    const std::size_t pixels = static_cast<std::size_t>(own.width) * own.height;
+    const std::size_t pixels = static_cast<std::size_t>(width) * height;
     constexpr std::size_t kRowFloats = kSharedSurfaceBytes / sizeof(float);
     constexpr std::size_t kAlbedoRow = 3; // (at, normal, triangle normal, albedo + kind, F0)
     std::vector<uint8_t> bytes;
@@ -3520,8 +4150,8 @@ bool read_restir_primary(Backend& state, RestirPrimaryReadback* out)
         bytes.size() < pixels * kSharedSurfaceBytes) {
         return false;
     }
-    out->width = own.width;
-    out->height = own.height;
+    out->width = width;
+    out->height = height;
     constexpr std::size_t kMaterialFloat = (4 * 4) + 3; // (the F0 row's w)
     out->albedo_kind.resize(pixels);
     out->material.resize(pixels);
@@ -3553,14 +4183,306 @@ RestirStats restir_stats()
 
 bool restir_lit_view(const Backend& /*state*/) { return restir_state().lit_view; }
 
+namespace {
+constexpr uint64_t kReportPrimary = 0x52450006U; // (round RR4)
+
+// (round PERF6) Whether the frame's counts are kept (frame_profile on): read back with the pass's time.
+bool counting_frame(Backend& state, RestirState& own, bool check)
+{
+    return !check && frame_profile::on() && ensure_timing(state, own) &&
+           ensure_buffer(state, &own.timing.counts, kTimingSlots * kCountersBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                         BufferPlace::kReadBack);
+}
+
+// The view's rectangle inside an image of its target's size.
+std::array<uint32_t, 4> rect_inside(const rt::ViewDrawn& view, const Image* sized)
+{
+    std::array<uint32_t, 4> rect = view.rect;
+    if (sized != nullptr) {
+        const Extent extent{.width = sized->extent.width, .height = sized->extent.height};
+        core::at(rect, 0) = std::min(core::at(rect, 0), extent.width);
+        core::at(rect, 1) = std::min(core::at(rect, 1), extent.height);
+        core::at(rect, 2) = std::min(core::at(rect, 2), extent.width - core::at(rect, 0));
+        core::at(rect, 3) = std::min(core::at(rect, 3), extent.height - core::at(rect, 1));
+    }
+    return rect;
+}
+
+// (round U1 LAYERS - the skater's temporal reuse) The view's motion, where a draw wrote it this frame at the inputs' size
+// (layer 0's surfaces: the prepass's draws write it - vulkan_motion.h); null: none.
+Image* view_motion(Backend& state, const SurfaceInputs* inputs, bool check)
+{
+    const MotionVectors& motion = state.motion;
+    return !check && inputs != nullptr && motion.active && motion.frame == state.frame &&
+                   motion.image.image != VK_NULL_HANDLE && motion.image.extent.width == inputs->depth->extent.width &&
+                   motion.image.extent.height == inputs->depth->extent.height
+               ? &state.motion.image
+               : nullptr;
+}
+
+// (round RR4 - vulkan_restir_di.h view_primary_surfaces) The view's primary surfaces found - once: a second call for the
+// same view in the same frame finds them made. Each layer the view has (layer 0: a view lit per surface, or the check's;
+// layer 1: its front layer) gets its rows from the primary pass, recorded here; the camera this view was found with
+// becomes the next one's "before". False: none (no ray tracing, no scene, no inputs, or the pass couldn't be made).
+bool find_primary_surfaces(Backend& state, RestirState& own, const rt::ViewDrawn& view, bool check)
+{
+    PrimaryView& found = own.primary_view;
+    const uint64_t serial = state.frames.serial();
+    Matrix to_world{};
+    if (!pixel_to_world(view, &to_world)) {
+        return false;
+    }
+    const std::array<float, 16> columns = column_major(to_world);
+    if (found.serial == serial && found.check == check && found.asked == view.rect && found.eye == view.camera.position &&
+        found.to_world == columns) {
+        return true;
+    }
+    found = PrimaryView{};
+    LayerOne one;
+    const bool layer_one = !check && front_layer_one(state, &one);
+    const SurfaceInputs* const inputs = check ? nullptr : surface_inputs(state);
+    const bool layer_zero = check || (inputs != nullptr && inputs->depth != nullptr && inputs->lamps != nullptr);
+    if (own.failed || (!layer_zero && !layer_one) || !ray_tracing_running(state) || rt::ray_tracing() == nullptr) {
+        return false;
+    }
+    const SceneView scene = current_scene(state);
+    if (scene.tlas == VK_NULL_HANDLE || scene.geometry == VK_NULL_HANDLE || scene.instances_address == 0 ||
+        !state.materials.ready() || state.materials.descriptor_set() == VK_NULL_HANDLE) {
+        return false;
+    }
+    std::string error;
+    if (!ensure_primary_pipeline(state, check, &error)) {
+        own.failed = true;
+        if (first_report(state, kReportPrimary)) {
+            get_log("restir: the primary surfaces' pass couldn't be made (%s) - nothing lit by rays", error.c_str());
+        }
+        return false;
+    }
+    if (own.material_layout != state.materials.layout()) {
+        return false;
+    }
+    const Image* const sized = inputs != nullptr ? inputs->depth : (layer_one ? one.inputs.depth : nullptr);
+    const std::array<uint32_t, 4> rect = rect_inside(view, sized);
+    const uint32_t width = core::at(rect, 2);
+    const uint32_t height = core::at(rect, 3);
+    if (width == 0 || height == 0) {
+        return false;
+    }
+    const std::size_t pixels = static_cast<std::size_t>(width) * height;
+    const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                       VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    const std::array<bool, 2> has{layer_zero, layer_one};
+    std::array<LayerTiles, 2> tiles{};
+    bool made = ensure_buffer(state, &own.counters, kCountersBytes, storage, BufferPlace::kDevice) &&
+                (!layer_zero || all_tiles(state, width, height, &core::at(tiles, 0)));
+    if (layer_one) {
+        core::at(tiles, 1) = one.tiles;
+    }
+    for (std::size_t k = 0; k < own.layers.size() && made; ++k) {
+        if (core::at(has, k)) {
+            made = ensure_buffer(state, &core::at(own.layers, k).shared, pixels * kSharedSurfaceBytes,
+                                 storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
+        }
+    }
+    if (!made) {
+        if (first_report(state, kReportBuffers)) {
+            get_log("restir: the primary surfaces (%ux%u) couldn't be made - nothing lit by rays", width, height);
+        }
+        return false;
+    }
+    const bool counting = counting_frame(state, own, check);
+    Image* const motion_image = view_motion(state, inputs, check);
+
+    // the camera before this one: the last view found
+    own.prev_to_pixel = own.now_to_pixel;
+    own.prev_to_world = own.now_to_world;
+    own.prev_eye = own.now_eye;
+    own.prev_forward = own.now_forward;
+    Matrix to_pixel{};
+    if (invert(to_world, &to_pixel)) {
+        own.now_to_pixel = column_major(to_pixel);
+    }
+    own.now_to_world = columns;
+    own.now_eye = view.camera.position;
+    // (the view's forward: its matrix's third column - a point's depth in the view, the clip w the motion's draws wrote)
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        core::at(own.now_forward, axis) = core::at(core::at(view.camera.view, axis), 2);
+    }
+
+    RestirBlock block;
+    block.to_world = columns;
+    block.prev_to_pixel = own.prev_to_pixel;
+    block.prev_to_world = own.prev_to_world;
+    block.eye = {core::at(view.camera.position, 0), core::at(view.camera.position, 1), core::at(view.camera.position, 2),
+                 rt::frame_pre_exposure()};
+    block.prev_eye = {core::at(own.prev_eye, 0), core::at(own.prev_eye, 1), core::at(own.prev_eye, 2), 0.0F};
+    block.rect = {static_cast<int32_t>(core::at(rect, 0)), static_cast<int32_t>(core::at(rect, 1)),
+                  static_cast<int32_t>(width), static_cast<int32_t>(height)};
+    // (round BAKEALB - ray cones: the raster's level bias and anisotropy, as vulkan_draws.cpp samples the game's textures)
+    block.cone = {upscale_texture_lod_bias(),
+                  static_cast<float>(std::max(1, graphics_options::device_anisotropy(
+                                                     graphics_options::get_pull().anisotropy, state.sampler_limits.anisotropy,
+                                                     static_cast<uint32_t>(state.sampler_limits.max_anisotropy)))),
+                  // (round SKIN - rt_coverage.h) the seed of a blended surface's threshold at a pixel ((round RR2) -1: a half)
+                  check ? -1.0F : rt::coverage_seed(serial, state.motion.active && state.motion.resolve), 0.0F};
+    block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
+                       static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};
+
+    VkCommandBuffer commands = outside_pass(state);
+    if (counting) {
+        // (the frame's counts start here: this pass's - the camera rays' candidates - are the first of them)
+        vkCmdFillBuffer(commands, own.counters.buffer, 4 * sizeof(uint32_t), kDiCounts * sizeof(uint32_t), 0);
+    }
+    barrier(commands,
+            VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+            VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+                VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+            VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+    std::vector<Image*> images_used;
+    const std::array<const SurfaceInputs*, 2> layer_inputs_of{inputs, layer_one ? &one.inputs : nullptr};
+    for (const SurfaceInputs* layer_inputs : layer_inputs_of) {
+        if (layer_inputs != nullptr) {
+            images_used.push_back(layer_inputs->depth);
+        }
+    }
+    // (the view's motion where it has one; else - and for layer 1 - the layer's lamps input in its place: an image of
+    // its format, never read - prev_forward.w 0)
+    for (std::size_t k = 0; k < layer_inputs_of.size(); ++k) {
+        const SurfaceInputs* const layer_inputs = core::at(layer_inputs_of, k);
+        if (layer_inputs != nullptr && layer_inputs->lamps != nullptr && (k != 0 || motion_image == nullptr)) {
+            images_used.push_back(layer_inputs->lamps);
+        }
+    }
+    if (motion_image != nullptr) {
+        images_used.push_back(motion_image);
+    }
+    for (Image* image : images_used) {
+        Memory::transition(commands, image, VK_IMAGE_LAYOUT_GENERAL, true);
+    }
+    const VkWriteDescriptorSetAccelerationStructureKHR scene_info{
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
+        .pNext = nullptr,
+        .accelerationStructureCount = 1,
+        .pAccelerationStructures = &scene.tlas};
+    const VkDescriptorSet material_set = state.materials.descriptor_set();
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, kMaterialSet, 1, &material_set, 0, nullptr);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.primary, check ? 1U : 0U));
+    for (std::size_t k = 0; k < own.layers.size(); ++k) {
+        if (!core::at(has, k)) {
+            continue;
+        }
+        const SurfaceInputs* const layer_inputs = core::at(layer_inputs_of, k);
+        const VkBufferDeviceAddressInfo address_info{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+                                                     .pNext = nullptr,
+                                                     .buffer = core::at(own.layers, k).shared.buffer};
+        const VkDeviceAddress address = vkGetBufferDeviceAddress(state.context.device(), &address_info);
+        RestirBlock layer_block = block;
+        layer_block.counts = {0U, 0U, 0U, (k == 1 ? kFlagLayerDepth : 0U) | (counting && k == 0 ? kFlagCount : 0U)};
+        layer_block.tiles = {static_cast<uint32_t>(core::at(tiles, k).address & 0xFFFFFFFFULL),
+                             static_cast<uint32_t>(core::at(tiles, k).address >> 32U), static_cast<uint32_t>(k), 0U};
+        core::at(layer_block.prev_forward, 3) = k == 0 && motion_image != nullptr ? 1.0F : 0.0F;
+        layer_block.shared = {static_cast<uint32_t>(address & 0xFFFFFFFFULL), static_cast<uint32_t>(address >> 32U), 1U, 0U};
+        std::array<uint8_t, sizeof(RestirBlock)> block_bytes{};
+        std::memcpy(block_bytes.data(), &layer_block, sizeof(layer_block));
+        const std::optional<RingSpan> block_span = state.ring.copy(block_bytes, kUniformAlignment);
+        if (!block_span) {
+            state.bound = BoundState{};
+            return false;
+        }
+        // what the pass reads: the scene and its tables, its block, the layer's depth and the view's motion (the game's),
+        // the counters
+        const VkDescriptorBufferInfo geometry_info{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes};
+        const VkDescriptorBufferInfo block_info{
+            .buffer = block_span->buffer, .offset = block_span->offset, .range = sizeof(RestirBlock)};
+        const VkDescriptorBufferInfo counters_info{.buffer = own.counters.buffer, .offset = 0, .range = VK_WHOLE_SIZE};
+        std::array<VkDescriptorImageInfo, 2> image_infos{};
+        std::vector<VkWriteDescriptorSet> writes;
+        const auto add = [&writes](uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo* buffer,
+                                   const VkDescriptorImageInfo* image, const void* next) {
+            VkWriteDescriptorSet one_write{};
+            one_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            one_write.pNext = next;
+            one_write.dstBinding = binding;
+            one_write.descriptorCount = 1;
+            one_write.descriptorType = type;
+            one_write.pBufferInfo = buffer;
+            one_write.pImageInfo = image;
+            writes.push_back(one_write);
+        };
+        add(kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr, nullptr, &scene_info);
+        add(kBindingGeometry, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &geometry_info, nullptr, nullptr);
+        add(kBindingBlock, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &block_info, nullptr, nullptr);
+        add(kBindingCounters, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &counters_info, nullptr, nullptr);
+        if (layer_inputs != nullptr) {
+            core::at(image_infos, 0) = {.sampler = VK_NULL_HANDLE, .imageView = layer_inputs->depth->view,
+                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+            core::at(image_infos, 1) = {.sampler = VK_NULL_HANDLE,
+                                        .imageView = k == 0 && motion_image != nullptr ? motion_image->view
+                                                                                       : layer_inputs->lamps->view,
+                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+            add(kBindingDepth, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(image_infos, 0), nullptr);
+            add(kBindingMotion, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, nullptr, &core::at(image_infos, 1), nullptr);
+        }
+        vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
+                                  static_cast<uint32_t>(writes.size()), writes.data());
+        {
+            // (round PERF6) the primary surfaces in their own pass (the camera rays)
+            const FrameStep step(state.frames, commands, gpu_markers::section::of_layer(gpu_markers::section::kDiPrimary, k));
+            dispatch_layer(commands, core::at(tiles, k));
+        }
+        core::at(found.address, k) = address;
+    }
+    barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+    state.bound = BoundState{};
+    for (Image* image : images_used) {
+        image->used = serial;
+    }
+    found.serial = serial;
+    found.check = check;
+    found.asked = view.rect;
+    found.eye = view.camera.position;
+    found.to_world = columns;
+    found.rect = block.rect;
+    if (++own.primary_passes == 1) {
+        get_log("restir: the view's primary surfaces found once a frame - %ux%u, read by every pass that needs the surface "
+                "under a pixel",
+                width, height);
+    }
+    return true;
+}
+} // namespace
+
+SharedPrimary view_primary_surfaces(Backend& state, const rt::ViewDrawn& view, uint32_t layer, bool check)
+{
+    RestirState& own = restir_state();
+    if (!find_primary_surfaces(state, own, view, check) || core::at(own.primary_view.address, layer) == 0) {
+        return SharedPrimary{};
+    }
+    const PrimaryView& found = own.primary_view;
+    return SharedPrimary{.address = core::at(found.address, layer),
+                         .serial = found.serial,
+                         .rect = found.rect,
+                         .to_world = found.to_world,
+                         .eye = found.eye,
+                         .check = found.check};
+}
+
+uint64_t view_primary_passes() { return restir_state().primary_passes; }
+
 bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
 {
     RestirState& own = restir_state();
     own.lit_view = false;
-    for (DiLayer& layer : own.layers) {
-        layer.shared_view = SharedPrimary{}; // (round OM: none for this view until its first pass is recorded)
-    }
     const bool check = own.overrides.on;
+    // (round RETHINK0 - rt_dev.h restart) an experiment's fresh start: the frames after it the same on every run
+    if (const float asked = rt::dev::value(rt::dev::Key::kRestart); !check && asked != own.dev_restart) {
+        own.dev_restart = asked;
+        restart_light_sequence_locked(state);
+    }
     // (round U1 LAYERS) the layers it lights: layer 0 where the direct light is ReSTIR's (else the lamps pass lights the
     // opaque surfaces - tier B), layer 1 wherever the view has one (vulkan_front_layer.h - ReSTIR is its only light)
     LayerOne one;
@@ -3588,6 +4510,14 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     if (own.material_layout != state.materials.layout()) {
         return false;
     }
+    // (round RR4) the view's primary surfaces - found by whichever pass asked first this frame (the sun's, by day)
+    if (!find_primary_surfaces(state, own, view, check)) {
+        return false;
+    }
+    const PrimaryView& primary = own.primary_view;
+    if ((layer_zero && core::at(primary.address, 0) == 0) || (layer_one && core::at(primary.address, 1) == 0)) {
+        return false;
+    }
     // the view's rectangle and its images (each layer's inputs: layer 0's the view's, layer 1's the front layer's)
     const SurfaceInputs* const inputs = check || !layer_zero ? nullptr : surface_inputs(state);
     if (layer_zero && !check &&
@@ -3595,14 +4525,11 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
          inputs->specular == nullptr)) {
         return false;
     }
-    const Image* const sized = inputs != nullptr ? inputs->lamps : (layer_one ? one.inputs.lamps : nullptr);
-    std::array<uint32_t, 4> rect = view.rect;
-    if (sized != nullptr) {
-        const Extent extent{.width = sized->extent.width, .height = sized->extent.height};
-        core::at(rect, 0) = std::min(core::at(rect, 0), extent.width);
-        core::at(rect, 1) = std::min(core::at(rect, 1), extent.height);
-        core::at(rect, 2) = std::min(core::at(rect, 2), extent.width - core::at(rect, 0));
-        core::at(rect, 3) = std::min(core::at(rect, 3), extent.height - core::at(rect, 1));
+    const std::array<uint32_t, 4> rect =
+        rect_inside(view, inputs != nullptr ? inputs->lamps : (layer_one ? one.inputs.lamps : nullptr));
+    if (primary.rect != std::array<int32_t, 4>{static_cast<int32_t>(core::at(rect, 0)), static_cast<int32_t>(core::at(rect, 1)),
+                                               static_cast<int32_t>(core::at(rect, 2)), static_cast<int32_t>(core::at(rect, 3))}) {
+        return false; // (the inputs' images are all the target's size: never)
     }
     const uint32_t width = core::at(rect, 2);
     const uint32_t height = core::at(rect, 3);
@@ -3677,12 +4604,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
             made = ensure_buffer(state, &core::at(layer.at, h), pixels * 16, storage, BufferPlace::kDevice) &&
                    ensure_buffer(state, &core::at(layer.more, h), pixels * 16, storage, BufferPlace::kDevice);
         }
-        // (round OM) the shared primary surface, read by ReSTIR GI through its address - (round PERF6) and by this view's
-        // temporal pass (PASS_PRIMARY writes it): made whether or not GI may read it
-        made = made && ensure_buffer(state, &layer.shared, pixels * kSharedSurfaceBytes,
-                                     storage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, BufferPlace::kDevice);
     }
-    const bool sharing = shared_primary_on() && made;
     // (round U1 LAYERS) the layers' tile lists: layer 0 every tile of the view, layer 1 the front layer's
     std::array<LayerTiles, 2> tiles{};
     made = made && (!layer_zero || all_tiles(state, width, height, &core::at(tiles, 0)));
@@ -3706,18 +4628,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     }
 
     // (round PERF6) the frame's counts with frame_profile on, read back with the pass's time
-    const bool counting = !check && frame_profile::on() && ensure_timing(state, own) &&
-                          ensure_buffer(state, &own.timing.counts, kTimingSlots * kCountersBytes,
-                                        VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferPlace::kReadBack);
-    // (round U1 LAYERS - the skater's temporal reuse) the view's motion, where a draw wrote it this frame at this size
-    // (layer 0's surfaces: the prepass's draws write it - vulkan_motion.h)
-    const MotionVectors& motion = state.motion;
-    Image* const motion_image = !check && inputs != nullptr && motion.active && motion.frame == state.frame &&
-                                        motion.image.image != VK_NULL_HANDLE &&
-                                        motion.image.extent.width == inputs->lamps->extent.width &&
-                                        motion.image.extent.height == inputs->lamps->extent.height
-                                    ? &state.motion.image
-                                    : nullptr;
+    const bool counting = counting_frame(state, own, check);
+    Image* const motion_image = view_motion(state, inputs, check);
 
     // the block (each layer's from it)
     ++own.frames;
@@ -3732,26 +4644,45 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     block.prev_eye = {core::at(own.prev_eye, 0), core::at(own.prev_eye, 1), core::at(own.prev_eye, 2), 0.0F};
     block.rect = {static_cast<int32_t>(core::at(rect, 0)), static_cast<int32_t>(core::at(rect, 1)),
                   static_cast<int32_t>(width), static_cast<int32_t>(height)};
-    const uint32_t candidates =
-        check && own.overrides.candidates > 0 ? own.overrides.candidates : kInitialCandidates;
-    const uint32_t spatial = check && own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours;
+    // (round RETHINK0 - the game's passes: an experiment's numbers, rt_dev.h; without one each is the pass's own)
+    namespace dev = rt::dev;
+    const uint32_t candidates = check ? (own.overrides.candidates > 0 ? own.overrides.candidates : kInitialCandidates)
+                                      : std::clamp(dev::count(dev::Key::kDiCandidates, kInitialCandidates), 1U, 64U);
+    const uint32_t spatial_asked = check ? (own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours)
+                                   : dev::count(dev::Key::kDiSpatial, kSpatialNeighbours);
     const uint32_t seed = check ? own.overrides.seed : 0x2545F491U;
-    block.params = {candidates, std::min(spatial, kMostSpatial), kHistoryCap * candidates, seed};
-    block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, 0.0F};
-    block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale, check ? 1.0F : 0.0F};
+    // (round PICKS) the independent samples a pixel (0: the reuse), and the candidates each draws from the visible lights' table
+    const uint32_t samples_usual = ray_reconstruction_active() ? kReconstructedSamples : kIndependentSamples;
+    const uint32_t samples = std::min(check ? own.overrides.samples : dev::count(dev::Key::kDiSamples, samples_usual),
+                                      kMostIndependentSamples);
+    const uint32_t guided_usual = samples > 0 ? candidates / 2 : kGuidedCandidates;
+    const uint32_t guided = check ? guided_usual : dev::count(dev::Key::kDiGuided, guided_usual);
+    // (round RR1) a layer's history by what cleans its light after this pass (restir_di_history) - each layer's below
+    const auto history_cap = [&state, check](std::size_t layer) {
+        return check ? kHistoryCap
+                     : std::max(dev::count(dev::Key::kDiHistory,
+                                           restir_di_history(denoiser_takes_view(state, static_cast<uint32_t>(layer)))),
+                                1U);
+    };
+    const uint32_t spatial = samples > 0 ? 0U : spatial_asked;
+    block.params = {candidates, std::min(spatial, kMostSpatial), history_cap(0) * candidates, seed};
+    block.tune = {kSpatialRadius, kNormalAgreement, kPlaneShare, static_cast<float>(guided)};
+    block.force = {own.overrides.roughness, own.overrides.f0, own.overrides.albedo_scale,
+                   // (round DICE - rt_dev.h di_real_odds: below 0 the shared picks as before it, the proof's other side)
+                   static_cast<float>(samples) * (check || dev::on(dev::Key::kDiRealOdds) ? 1.0F : -1.0F)};
     // (round BAKEALB - ray cones: the raster's level bias and anisotropy, as vulkan_draws.cpp samples the game's textures)
     block.cone = {upscale_texture_lod_bias(),
                   static_cast<float>(std::max(1, graphics_options::device_anisotropy(
                                                      graphics_options::get_pull().anisotropy, state.sampler_limits.anisotropy,
                                                      static_cast<uint32_t>(state.sampler_limits.max_anisotropy)))),
-                  // (round SKIN - rt_coverage.h) the frame's seed for a blended surface's coverage at a pixel
+                  // (round SKIN - rt_coverage.h) the seed of a blended surface's threshold at a pixel ((round RR2) -1: a half)
                   check ? -1.0F : rt::coverage_seed(state.frames.serial(), state.motion.active && state.motion.resolve), 0.0F};
     block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
                        static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};
     block.list = {kListCapacity, 0U, 0U, 0U};
     // (round PT4c) the light grid round the camera, its corner on a cell's boundary (cells keep their place in the world
     // while the camera moves within one)
-    const bool grid = lights && (!check || own.overrides.grid) && own.entries > 0;
+    const bool grid = lights && (check ? own.overrides.grid : dev::on(dev::Key::kDiGrid)) && own.entries > 0;
     for (std::size_t axis = 0; axis < 3; ++axis) {
         const uint32_t across = axis == 1 ? kGridUp : kGridAcross;
         const float corner = std::floor(core::at(view.camera.position, axis) / kGridSide) - static_cast<float>(across / 2);
@@ -3781,8 +4712,8 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         vkCmdFillBuffer(commands, own.counters.buffer, 0, VK_WHOLE_SIZE, 0);
         own.restart = false;
     }
-    if (counting) {
-        vkCmdFillBuffer(commands, own.counters.buffer, 4 * sizeof(uint32_t), kDiCounts * sizeof(uint32_t), 0);
+    if (!check && rt::dev::on(rt::dev::Key::kRayProbe)) { // (round RETHINK0: the ray test pass's counts, each frame's own)
+        vkCmdFillBuffer(commands, own.counters.buffer, sizeof(uint32_t), 3 * sizeof(uint32_t), 0);
     }
     if (splatting) {
         vkCmdFillBuffer(commands, own.splat.buffer, 0, VK_WHOLE_SIZE, 0); // (round SUBPIX)
@@ -3834,7 +4765,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     const VkDescriptorBufferInfo splat_info = whole(own.splat);
     // A layer's bindings pushed (its block, buffers and images).
     const auto bind = [&](const RingSpan& block_span, const DiLayer& layer, const SurfaceInputs* layer_inputs, bool motion) {
-        const std::array<VkDescriptorBufferInfo, 17> buffers{
+        const std::array<VkDescriptorBufferInfo, 18> buffers{
             VkDescriptorBufferInfo{.buffer = scene.geometry, .offset = 0, .range = scene.geometry_bytes},
             VkDescriptorBufferInfo{.buffer = block_span.buffer, .offset = block_span.offset, .range = sizeof(RestirBlock)},
             whole(own.lights),
@@ -3851,13 +4782,14 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
             whole(own.bounds),
             whole(own.cells),
             whole(own.grid_picks),
-            whole(own.visible)};
-        constexpr std::array<uint32_t, 17> kBufferBindings{kBindingGeometry,    kBindingBlock,      kBindingLights,
+            whole(own.visible),
+            whole(own.pieces)};
+        constexpr std::array<uint32_t, 18> kBufferBindings{kBindingGeometry,    kBindingBlock,      kBindingLights,
                                                            kBindingEmitters,    kBindingLamps,      kBindingReservoirsA,
                                                            kBindingReservoirsB, kBindingNowAt,      kBindingNowMore,
                                                            kBindingBeforeAt,    kBindingBeforeMore, kBindingSums,
                                                            kBindingCounters,    kBindingBounds,     kBindingCells,
-                                                           kBindingGridPicks,   kBindingVisible};
+                                                           kBindingGridPicks,   kBindingVisible,    kBindingPieces};
         std::array<VkDescriptorImageInfo, 5> images{};
         if (layer_inputs != nullptr) {
             const auto info = [](const Image* image) {
@@ -3903,6 +4835,31 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
                                   static_cast<uint32_t>(writes.size()), writes.data());
     };
+    // (round RETHINK0) the experiments' pipelines (rt_dev.h): the spatial pass without its ray, the ray test pass
+    VkPipeline spatial_pipeline = core::at(own.spatial, variant);
+    VkPipeline probe_pipeline = VK_NULL_HANDLE;
+    if (!check) {
+        std::string why;
+        if (!dev::on(dev::Key::kDiShadeRay)) {
+            if (own.spatial_without_ray == VK_NULL_HANDLE) {
+                if (const std::string source = spatial_source_without_ray(); !source.empty()) {
+                    own.spatial_without_ray = make_compute(state.context.device(), own.layout, source, &why);
+                }
+            }
+            spatial_pipeline = own.spatial_without_ray != VK_NULL_HANDLE ? own.spatial_without_ray : spatial_pipeline;
+        }
+        if (const uint32_t mode = std::min(dev::count(dev::Key::kRayProbe, 0), kProbeModes); mode != 0) {
+            VkPipeline& probe = core::at(own.probe, mode);
+            if (probe == VK_NULL_HANDLE) {
+                probe = make_compute(state.context.device(), own.layout, shader_source(Shader::kProbe, false, mode), &why);
+                if (probe == VK_NULL_HANDLE) {
+                    get_log("restir: the ray test pass (mode %u) couldn't be made: %s", mode, why.c_str());
+                    dev::set(dev::Key::kRayProbe, 0.0F);
+                }
+            }
+            probe_pipeline = probe;
+        }
+    }
     const auto step_barrier = [commands](bool last) {
         barrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                 last ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -3942,27 +4899,34 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         }
         DiLayer& layer = core::at(own.layers, k);
         const SurfaceInputs* const layer_inputs = k == 0 ? inputs : &one.inputs;
-        const bool history = layer.history && invertible && layer.history_layout == own.layout_key &&
-                             layer.history_check == check && (!check || own.overrides.temporal);
+        const bool history = samples == 0 && layer.history && invertible && layer.history_layout == own.layout_key &&
+                             layer.history_check == check &&
+                             (check ? own.overrides.temporal : dev::on(dev::Key::kDiTemporal));
         history_used = history_used || history;
         // (round FA - the debug views: layer 1 is the `front` term's)
         const uint32_t terms = k == 1 && (debug_terms() & debug_term::kFront) == 0U ? kFlagNoDiffuse | kFlagNoSpecular : 0U;
         const uint32_t flags = (history ? kFlagTemporal : 0U) | (spatial > 0 ? kFlagSpatial : 0U) |
                                (check && own.accumulate ? kFlagAccumulate : 0U) |
-                               (!check || own.overrides.permutation ? kFlagPermute : 0U) |
-                               (!check || own.overrides.boiling_filter ? kFlagBoiling : 0U) | debug_flags(check) | terms |
-                               (counting && k == 0 ? kFlagCount : 0U) | (k == 1 ? kFlagLayerDepth : 0U) |
-                               (!check || own.overrides.guide ? kFlagGuide : 0U);
+                               ((check ? own.overrides.permutation : dev::on(dev::Key::kDiPermute)) ? kFlagPermute : 0U) |
+                               ((check ? own.overrides.boiling_filter : dev::on(dev::Key::kDiBoiling)) && samples == 0 ? kFlagBoiling : 0U) |
+                               debug_flags(check) | terms | (counting && k == 0 ? kFlagCount : 0U) |
+                               (k == 1 ? kFlagLayerDepth : 0U) |
+                               ((check ? own.overrides.guide : dev::on(dev::Key::kDiGuide)) ? kFlagGuide : 0U) |
+                               (!check && dev::on(dev::Key::kDiOwnPoints) ? kFlagOwnPoints : 0U) |
+                               (!check && dev::on(dev::Key::kDiRayParallel) ? kFlagRayParallel : 0U) |
+                               (!check && dev::on(dev::Key::kDiKeptEmission) ? kFlagKeptEmission : 0U) |
+                               (!check && dev::on(dev::Key::kDiUnshadowed) ? kFlagUnshadowed : 0U) |
+                               (!check && dev::count(dev::Key::kDiHidden, 0) == 1 ? kFlagHiddenEmptied : 0U) |
+                               (!check && dev::count(dev::Key::kDiHidden, 0) == 2 ? kFlagHiddenReset : 0U);
         RestirBlock layer_block = block;
         layer_block.counts = {own.entries, own.lamp_count, static_cast<uint32_t>(own.frames), flags};
         // (each layer its own random sequences: a pixel's two layers draw apart)
         core::at(layer_block.params, 3) = seed ^ (k == 0 ? 0U : 0x4C415931U);
+        core::at(layer_block.params, 2) = history_cap(k) * candidates; // (round RR1)
         layer_block.tiles = {static_cast<uint32_t>(core::at(tiles, k).address & 0xFFFFFFFFULL),
                              static_cast<uint32_t>(core::at(tiles, k).address >> 32U), static_cast<uint32_t>(k), 0U};
         core::at(layer_block.prev_forward, 3) = k == 0 && motion_image != nullptr ? 1.0F : 0.0F;
-        const VkBufferDeviceAddressInfo address_info{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .pNext = nullptr, .buffer = layer.shared.buffer};
-        const VkDeviceAddress shared_address = vkGetBufferDeviceAddress(state.context.device(), &address_info);
+        const uint64_t shared_address = core::at(primary.address, k);
         layer_block.shared = {static_cast<uint32_t>(shared_address & 0xFFFFFFFFULL),
                               static_cast<uint32_t>(shared_address >> 32U), 1U, 0U};
         std::array<uint8_t, sizeof(RestirBlock)> block_bytes{};
@@ -3971,34 +4935,29 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         if (!block_span) {
             return false;
         }
-        if (sharing) { // (round OM: what ReSTIR GI's passes of this view may read)
-            layer.shared_view = {.address = shared_address,
-                                 .serial = state.frames.serial(),
-                                 .rect = layer_block.rect,
-                                 .to_world = layer_block.to_world,
-                                 .eye = {core::at(layer_block.eye, 0), core::at(layer_block.eye, 1),
-                                         core::at(layer_block.eye, 2)},
-                                 .check = check};
-        }
         bind(*block_span, layer, layer_inputs, k == 0);
         const LayerTiles& layer_tiles = core::at(tiles, k);
-        {
-            // (round PERF6) the primary surfaces in their own pass (the camera rays), then the candidates and the reuse
-            const FrameStep step(state.frames, commands, gpu_markers::section::kDiPrimary);
-            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.primary, variant));
-            dispatch_layer(commands, layer_tiles);
-            step_barrier(!lights);
-        }
+        // (round PERF6: the primary surfaces are found in their own pass - round RR4: the view's, find_primary_surfaces;
+        // here the candidates and the reuse)
         if (lights) {
             {
-                const FrameStep step(state.frames, commands, gpu_markers::section::kDiTemporal); // (round PF)
+                const FrameStep step(state.frames, commands,
+                                     gpu_markers::section::of_layer(gpu_markers::section::kDiTemporal, k)); // (round PF)
                 vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.temporal, variant));
                 dispatch_layer(commands, layer_tiles);
                 step_barrier(false);
             }
             {
-                const FrameStep step(state.frames, commands, gpu_markers::section::kDiSpatial);
-                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.spatial, variant));
+                const FrameStep step(state.frames, commands,
+                                     gpu_markers::section::of_layer(gpu_markers::section::kDiSpatial, k));
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, spatial_pipeline);
+                dispatch_layer(commands, layer_tiles);
+                step_barrier(true);
+            }
+            if (probe_pipeline != VK_NULL_HANDLE) { // (round RETHINK0: the ray test pass)
+                const FrameStep step(state.frames, commands,
+                                     gpu_markers::section::of_layer(gpu_markers::section::kDevProbe, k));
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, probe_pipeline);
                 dispatch_layer(commands, layer_tiles);
                 step_barrier(true);
             }
@@ -4059,14 +5018,39 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
     for (Image* image : images_used) {
         image->used = serial;
     }
-    if (invertible) {
-        own.prev_to_pixel = column_major(to_pixel);
-    }
-    own.prev_to_world = block.to_world;
-    own.prev_eye = view.camera.position;
-    // (the view's forward: its matrix's third column - a point's depth in the view, the clip w the motion's draws wrote)
-    for (std::size_t axis = 0; axis < 3; ++axis) {
-        core::at(own.prev_forward, axis) = core::at(core::at(view.camera.view, axis), 2);
+    // (round FLICK1 - rt_dev.h di_probe) the probe: layer 0's kept reservoirs in a window copied each frame of the series
+    if (!check && layer_zero && lights) {
+        constexpr uint64_t kProbeWait = 8;
+        const float asked = dev::value(dev::Key::kDiProbe);
+        if (own.dev_probe_frames != 0 && own.dev_probe_taken == own.dev_probe_frames) {
+            if (serial >= own.dev_probe_serial + kProbeWait) {
+                vmaInvalidateAllocation(state.memory.allocator(), own.dev_probe.allocation, 0, VK_WHOLE_SIZE);
+                log_di_probe(own);
+                own.dev_probe_frames = 0;
+            }
+        } else if (own.dev_probe_frames == 0 && asked != own.dev_probe_asked && width >= kProbeSide && height >= kProbeSide &&
+                   ensure_buffer(state, &own.dev_probe, VkDeviceSize{kProbeMostFrames} * kProbeSide * kProbeSide * kProbeCellBytes,
+                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferPlace::kReadBack)) {
+            own.dev_probe_asked = asked;
+            own.dev_probe_frames = std::clamp(static_cast<uint32_t>(std::max(asked, 0.0F)), 0U, kProbeMostFrames);
+            own.dev_probe_taken = 0;
+            own.dev_probe_at = {std::min(static_cast<uint32_t>(std::max(dev::value(dev::Key::kDiProbeX), 0.0F)), width - kProbeSide),
+                                std::min(static_cast<uint32_t>(std::max(dev::value(dev::Key::kDiProbeY), 0.0F)), height - kProbeSide)};
+        }
+        if (own.dev_probe_frames != 0 && own.dev_probe_taken < own.dev_probe_frames) {
+            std::array<VkBufferCopy, kProbeSide> rows{};
+            for (uint32_t row = 0; row < kProbeSide; ++row) {
+                core::at(rows, row) = VkBufferCopy{
+                    .srcOffset = ((VkDeviceSize{std::get<1>(own.dev_probe_at) + row} * width) + std::get<0>(own.dev_probe_at)) * kProbeCellBytes,
+                    .dstOffset = ((VkDeviceSize{own.dev_probe_taken} * kProbeSide * kProbeSide) + (VkDeviceSize{row} * kProbeSide)) * kProbeCellBytes,
+                    .size = VkDeviceSize{kProbeSide} * kProbeCellBytes};
+            }
+            vkCmdCopyBuffer(commands, core::at(own.layers, 0).reservoirs_b.buffer, own.dev_probe.buffer, kProbeSide, rows.data());
+            barrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                    VK_ACCESS_HOST_READ_BIT);
+            ++own.dev_probe_taken;
+            own.dev_probe_serial = serial;
+        }
     }
     ++own.passes;
     own.lit_view = !check && layer_zero;
@@ -4127,14 +5111,6 @@ bool restir_splat_into_layer(Backend& state, Image* layer)
     return true;
 }
 
-SharedPrimary restir_shared_primary(const Backend& state, uint32_t layer)
-{
-    const SharedPrimary& shared = core::at(restir_state().layers, layer).shared_view;
-    return shared.serial == state.frames.serial() ? shared : SharedPrimary{};
-}
-
-void set_restir_shared_primary(bool on) { shared_primary_on() = on; }
-
 void install_restir_di() { rt::add_view_listener(&listener()); }
 
 void uninstall_restir_di() { rt::remove_view_listener(&listener()); }
@@ -4151,6 +5127,16 @@ void release_restir_di(Backend& state)
             }
         }
     }
+    for (VkPipeline& pipeline : own.probe) {
+        if (pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+        }
+    }
+    if (own.spatial_without_ray != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device, own.spatial_without_ray, nullptr);
+        own.spatial_without_ray = VK_NULL_HANDLE;
+    }
     for (VkPipeline pipeline : {own.scan, own.bounds_pass, own.cells_pass, own.pool_pass, own.splat_pass, own.splat_add_pass}) {
         if (pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(device, pipeline, nullptr);
@@ -4165,9 +5151,9 @@ void release_restir_di(Backend& state)
     if (own.timing.pool != VK_NULL_HANDLE) {
         vkDestroyQueryPool(device, own.timing.pool, nullptr);
     }
-    for (DeviceBuffer* buffer : {&core::at(own.emitters, 0), &core::at(own.emitters, 1), &own.membership, &core::at(own.slots, 0),
+    for (DeviceBuffer* buffer : {&core::at(own.emitters, 0), &core::at(own.emitters, 1), &own.membership, &own.membership_now, &core::at(own.slots, 0),
                                  &core::at(own.slots, 1),
-                                 &own.read_back, &own.lights, &own.lamps,
+                                 &own.read_back, &own.lights, &own.pieces, &own.lamps,
                                  &own.sums, &own.counters, &own.bounds, &own.cells, &own.grid_picks, &own.visible, &own.light_pool, &own.timing.counts, &own.splat}) {
         state.memory.destroy_buffer(buffer);
     }

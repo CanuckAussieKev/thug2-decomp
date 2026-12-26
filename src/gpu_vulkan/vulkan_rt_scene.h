@@ -102,7 +102,7 @@ void scene_instance_triangles(const Backend& state, std::vector<uint32_t>* out);
 // frame (its rayQueryGetIntersectionInstanceIdEXT), the buffers it was built from as device addresses (read by
 // GL_EXT_buffer_reference) and the vertex's layout - a strip's corners are the scene's own 32-bit list (triangle i of
 // the strip is primitive i, its odd ones turned back round, as the BLAS has them). Written by the processor at
-// begin_frame (the buffers' current memory, which the frame's submission then keeps); 68 bytes, scalar layout.
+// begin_frame (the buffers' current memory, which the frame's submission then keeps); 104 bytes, scalar layout.
 struct GeometryRecord {
     std::array<uint32_t, 2> vertex_address{}; // the vertex buffer's start (low, high word)
     std::array<uint32_t, 2> index_address{};  // the index buffer's start (0: not indexed - corner = primitive x 3 + k)
@@ -133,8 +133,12 @@ struct GeometryRecord {
     // (round WAVES) its water body's waves (rt::WaterSurface: kWaterSurfaceFloats floats, the frame's own buffer - with
     // kGeometryWater)
     std::array<uint32_t, 2> water_address{};
+    // (round RAMP1) the shading normals of a mesh without normals in its vertices (rt::Geometry::normal_stream: three
+    // floats a vertex from its start - with kGeometryNormalStream) and the vertices the stream holds
+    std::array<uint32_t, 2> normal_address{};
+    uint32_t normal_vertices = 0;
 };
-inline constexpr std::size_t kGeometryRecordBytes = 92;
+inline constexpr std::size_t kGeometryRecordBytes = 104;
 static_assert(sizeof(GeometryRecord) == kGeometryRecordBytes);
 // (round PACE - the frame's constants, out of the rows) What a geometry table holds before its first record: the frame's
 // values every record's reader shares - `light_exposure`, what a light stream's light is multiplied by where it is read
@@ -160,6 +164,8 @@ inline constexpr uint32_t kGeometryNormal = 1U << 4; // (added for the skater's 
 inline constexpr uint32_t kGeometryLight = 1U << 5;  // (added by the light energy audit) the light stream
 inline constexpr uint32_t kGeometryObjectLight = 1U << 6; // (the objects' shadows) its object's lights
 inline constexpr uint32_t kGeometryWater = 1U << 7;       // (round WAVES) its water body's waves
+// (bits 8 - 11: the texture coordinate sets - kGeometryUvSetsShift)
+inline constexpr uint32_t kGeometryNormalStream = 1U << 12; // (round RAMP1) its normals a stream of their own
 // (round WAVES) A water body's waves as the shaders read them: rt::WaterSurface's slopes, speeds, sea (four each), the
 // wind's way (two), the rain's share and a zero; (round MIST) then the waves' clock (the frame record's water_seconds),
 // 1 when the ripple texture is in the material table's kWaterRipplesSlot, the rain's rings' cell (0: no rain) and a zero.

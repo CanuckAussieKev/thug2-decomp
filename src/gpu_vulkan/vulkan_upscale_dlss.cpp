@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
+#include "engine/gfx/rt_dev.h"
 #include "gpu_vulkan/ff_uniforms.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
@@ -655,6 +656,16 @@ public:
             options.colorBuffersHDR = sl::Boolean::eTrue;
             options.preExposure = frame.pre_exposure; // (round S2: the frame's - its history taken at it)
             options.normalRoughnessMode = sl::DLSSDNormalRoughnessMode::ePacked;
+            // (round RETHINK0) an experiment's preset for every mode (rt_dev.h; 0: the SDK's default)
+            if (const uint32_t preset = rt::dev::count(rt::dev::Key::kRrPreset, 0); preset != 0) {
+                const auto chosen = static_cast<sl::DLSSDPreset>(preset);
+                options.dlaaPreset = chosen;
+                options.qualityPreset = chosen;
+                options.balancedPreset = chosen;
+                options.performancePreset = chosen;
+                options.ultraPerformancePreset = chosen;
+                options.ultraQualityPreset = chosen;
+            }
             options.worldToCameraView = as_sl(view);
             options.cameraViewToWorld = as_sl(to_world);
             set = calls.dlssd_options(viewport, options);

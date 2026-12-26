@@ -138,6 +138,7 @@ add_library(thug2_engine STATIC
     gfx/rt_world_paint.cpp
     gfx/fisheye_lens.cpp
     gfx/smooth_tess.cpp
+    gfx/shade_normals.cpp
     gfx/texture_mapping.cpp
     gfx/facade_relief.cpp
     gfx/rt_sun.cpp
@@ -147,6 +148,7 @@ add_library(thug2_engine STATIC
     gfx/rt_apart.cpp
     gfx/rt_poses.cpp
     gfx/rt_light_census.cpp
+    gfx/rt_dev.cpp
     gfx/day_clock.cpp
     gfx/level_cover.cpp
     gfx/surface_maps.cpp

@@ -31,6 +31,12 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   not), the objects the goal's deactivate hook creates at the win (they stand in THPS4's success shot too), and the
   scripts the camera's script keys start (round WINCAM: London's success shots are made by them) - exit 1 also when one
   THPS4 defines is missing from the converted level.
+- `node tools/game/lights_check.ts before --game <folder> [--level <name>]` / `after --log <thug2-decomp.log>` - whether a
+  game folder has the levels' light files (`data/lights`). `run_game.ps1` asks before it starts a game - a folder that
+  lacks one (with `-Level`, that level's) is not started (exit 2; `-NoLightFiles` starts it anyway) - and names a level
+  the log says had none after the run: such a level is lit by the sun and the sky alone, its pictures and timings are
+  not the game's. `game_lock.ps1` release removes `thug2-decomp-lights` when it wasn't there at the acquire: install the
+  files again under each lock (`deploy_build.ps1`, or `lights_draft.ts install --game <folder>`).
 - `node tools/game/lights_sync.ts status|pull --game <folder> [--into data/lights] [--dry-run]` (round LD4b) - a game
   folder's saved light files (the editor writes every edit at once) brought back into the repo's `data/lights`, three-way
   against what `lights_draft.ts install` put there (`.installed.json` and the base copy in `.installed\`): a file changed
@@ -82,6 +88,31 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   level and looking up, behind a wall, above the roofs), each captured as the picture and as `rt_debug_view sky_seen`;
   `count <Screenshots\<tag>>` the painted pixels a pose and by pose kind: taken at a crack, taken behind a blended
   surface, and left where round REMASTER3's rule took them.
+- `node tools/game/variant_error.ts plan|analyse <spot> --variants <file.json> ...` (round RETHINK0) - variants of the
+  lighting compared at a spot in one session, still and moving, against the path-traced reference: each variant is a
+  set of settings (`console set`) and of the lighting's experiment switches (`console rt dev <key> <value> ...` -
+  src/engine/gfx/rt_dev.h: reuse cut or shortened, a clamp off, a test pass on; `rt dev` lists them, none set draws the
+  frame as it is). The tables give the light ratio (bias), the error of the frames' mean and of one frame (fine and
+  broad), the flicker a 16 x 16 tile with the camera held, and - the pan replayed - the bias and the noise in motion;
+  `--sheets` writes 1:1 crops side by side (reference and variants), each variant's frames of the pan in a row, and
+  whole-frame maps a tile a point (flicker, noise between replays, bias). A measured frame of another display's size:
+  `[debug] window_any_size=1` with a borderless window.
+- `node tools/game/pass_segments.ts <game.log>[=<gpu.csv>]...` (round RETHINK0) - the device's time a pass for each
+  segment of a bench session: the scenario marks its segments with `echo seg <name>` (switches changed between them,
+  the baseline repeated), `[debug] frame_profile=1` logs the passes every 300 frames, and the table gives each
+  segment's mean and its difference from the baseline. A watcher's gpu.csv (time, load, memory, temperature, clock,
+  power, the marks so far, other programs on the GPU) leaves out the segments another program shared.
+- `node tools/game/region_flicker.ts reduce|table|compare|pan|memory|raw ...` (round FLICK1) - light that turns on and
+  off as a player sees it: regions of the DISPLAYED picture (16 - 128 px blocks, tone-mapped captures: `capture <n>
+  <folder>` with a still camera and the lights constant) whose mean pulses over tenths of a second to seconds. `reduce
+  <series> <out.json> [--heatmap png] [--strip png]` each block's mean, swing and pulses (a pulse: the smoothed mean
+  leaves its median by 3 levels and 3 % and comes back), a heat map and a strip of the worst block's frames; `table`
+  prints reduced series; `compare <base.json> <other.json>...` the others' swing over the base's pulsing blocks (one
+  switch at a time in the same launch); `pan <series> <out.json> --turn <degrees a frame>` the same along a slow pan;
+  `memory <series>...` how long a pixel's outlier lasts; `raw <pt frames ... inputs folder> --crop x,y,w,h` the tail
+  of the denoiser's input (the share of light in samples over 10 x / 100 x the mean).
+- `motion_noise.ts <captureA> <captureB>`: a moving camera's flicker, from two captures of the same `camera` path
+  (what both show is the movement; what differs is the renderer's chance).
 - `node tools/game/motion_error.ts plan|analyse|compare|motion ...` (round MV) - the picture's error while the camera
   moves, against the path-traced reference. `plan <p1|p2|p3> [--seeds N] --out <file>` writes a session's automation
   commands for one of the user's BO night spots: `console measure on` (the world frozen, every frame drawn once), per

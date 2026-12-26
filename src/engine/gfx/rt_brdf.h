@@ -215,6 +215,64 @@ inline constexpr float kNormalDroppedCosine = 0.087F; // cos 85 degrees
     return Vec3{side * n.x, side * n.y, side * n.z};
 }
 
+// (round RR4 - the smooth surface against its triangles) A mesh's vertex normals describe a smooth surface; its triangles
+// are flat, and between the two lies a wedge of directions above the shading normal's plane and below the triangle's.
+// A light is in front of a surface when it is in front of its shading normal - that alone; what stands between is the
+// light ray's to find, and toward a direction below the triangle's plane the ray starts on the smooth surface, not on
+// the flat triangle under it (Hanika 2021, "Hacking the Shadow Terminator", Ray Tracing Gems II ch. 4: the point
+// projected onto each corner's tangent plane - the plane through the corner across its normal - where it lies below
+// it, the three blended by the point's weights; the surface Phong tessellation makes, Boubekeur and Alexa 2008).
+// smooth_lift is that point's height over the triangle's plane: a surface keeps this one number (the point's part along
+// the triangle is left out - from the height alone a coarse sphere's, a cylinder's and a curved sheet's wedge rays
+// clear the mesh as from the point itself: brdf_check). 0 on a flat-shaded triangle (its corners' tangent planes are its
+// own) and where the normals describe a hollow (the point above every tangent plane: a ray below the triangle there
+// meets the triangle itself - a sheet lets nothing through). The corners' normals are taken as the shading normal takes
+// them (shading_normal: one lying in the surface is no smoothing of it).
+// Before, every ray pass also asked for the light to be in front of the triangle: the light of a lamp behind a
+// triangle's plane but in front of the smooth normal was cut triangle by triangle - hard dark triangles across a
+// character's clothes wherever a lamp stood low behind them (the same cut the first sun shadows had: "No faceted shading
+// on characters").
+// (round RAMP1) The lift's bound: how far over its triangle a light ray may start, in units (about inches) - what
+// stands nearer the triangle than this may lose its contact shadow there, so the bound is small; normals that describe
+// more than it - a coarse dome's from its file, a wide strip's of a curve - are taken that far and no further.
+inline constexpr float kMostLift = 6.0F;
+// (the bound in effect: kMostLift unless [debug] rt_lift_bound names another before the first shader is made - the
+// before / after of the bound itself, a restart each; 0 there is no bound, the lift as round RR4 had it)
+[[nodiscard]] inline float& lift_bound()
+{
+    static float bound = kMostLift;
+    return bound;
+}
+// (the height the normals describe, without the bound: what the audits measure)
+[[nodiscard]] inline float smooth_height(const Vec3& p, const Vec3& face, const std::array<Vec3, 3>& corners,
+                                         const std::array<Vec3, 3>& normals, const std::array<float, 3>& weights)
+{
+    float lift = 0.0F;
+    for (std::size_t k = 0; k < 3; ++k) {
+        const Vec3 raw = normalise(core::at(normals, k));
+        const float side = dot(raw, face) < 0.0F ? -1.0F : 1.0F;
+        const Vec3 n = shading_normal(Vec3{side * raw.x, side * raw.y, side * raw.z}, face);
+        const Vec3& corner = core::at(corners, k);
+        const float below = std::max(dot(Vec3{corner.x - p.x, corner.y - p.y, corner.z - p.z}, n), 0.0F);
+        lift += core::at(weights, k) * below * dot(n, face);
+    }
+    return std::max(lift, 0.0F);
+}
+[[nodiscard]] inline float smooth_lift(const Vec3& p, const Vec3& face, const std::array<Vec3, 3>& corners,
+                                       const std::array<Vec3, 3>& normals, const std::array<float, 3>& weights)
+{
+    return std::min(smooth_height(p, face, corners, normals, weights), lift_bound());
+}
+// Where a light ray from a surface starts: `start` (the point, clear of its triangle) for a direction above the
+// triangle's plane - nothing changes for those rays -, lifted to the smooth surface for one below it.
+[[nodiscard]] inline Vec3 ray_start(const Vec3& start, const Vec3& face, float lift, const Vec3& direction)
+{
+    if (dot(face, direction) > 0.0F) {
+        return start;
+    }
+    return Vec3{start.x + (face.x * lift), start.y + (face.y * lift), start.z + (face.z * lift)};
+}
+
 // The radiance toward `v` from one directional light (toward `l`, `light` as above) on a surface of normal `n`.
 [[nodiscard]] inline Rgb direct(const Material& m, const Vec3& n, const Vec3& v, const Vec3& l, const Rgb& light)
 {
@@ -410,6 +468,41 @@ vec3 brdf_shading_normal(vec3 vertex_n, vec3 face)
     vec3 n = mix(face, side * vertex_n, keep);
     return dot(n, n) > 0.0 ? side * normalize(n) : face;
 }
+// (round RR4 - smooth_lift above) the smooth surface's height over a triangle's point `p` (`w` its weights on the
+// corners a, b, c; their normals in the world, any length; `face` the triangle's unit normal on the side seen)
+float brdf_smooth_corner(vec3 p, vec3 face, vec3 corner, vec3 corner_n, float weight)
+{
+    float l = length(corner_n);
+    if (!(l > 1.0e-12) || isnan(l)) {
+        return 0.0;
+    }
+    vec3 n = corner_n / l;
+    n = brdf_shading_normal(dot(n, face) < 0.0 ? -n : n, face);
+    return weight * max(dot(corner - p, n), 0.0) * dot(n, face);
+}
+float brdf_smooth_lift(vec3 p, vec3 face, vec3 a, vec3 b, vec3 c, vec3 w, vec3 na, vec3 nb, vec3 nc)
+{
+    return clamp(brdf_smooth_corner(p, face, a, na, w.x) + brdf_smooth_corner(p, face, b, nb, w.y) +
+                 brdf_smooth_corner(p, face, c, nc, w.z), 0.0, BRDF_MOST_LIFT);
+}
+// (ray_start above) where a light ray from a surface starts - toward a direction kept (a distant light's, a lobe's
+// sample), and toward a point `reach` along `dir` from `start` (a lamp's, a surface's: the lifted ray ends at the same
+// point - its direction and length from where it starts)
+vec3 brdf_ray_start(vec3 start, vec3 face, float lift, vec3 dir) { return dot(face, dir) > 0.0 ? start : start + face * lift; }
+vec3 brdf_ray_toward(vec3 start, vec3 face, float lift, inout vec3 dir, inout float reach)
+{
+    if (dot(face, dir) > 0.0 || !(lift > 0.0)) {
+        return start;
+    }
+    vec3 from = start + face * lift;
+    vec3 to = start + dir * reach - from;
+    float d = length(to);
+    if (d > 0.0) {
+        dir = to / d;
+        reach = d;
+    }
+    return from;
+}
 float brdf_hair_gaussian(float width, float x) { return exp(-0.5 * x * x / (width * width)) / (sqrt(2.0 * BRDF_PI) * width); }
 vec3 brdf_hair_direct(vec3 colour, float roughness, vec3 t, vec3 v, vec3 l, vec3 light)
 {
@@ -455,6 +548,9 @@ vec3 brdf_hair_direct(vec3 colour, float roughness, vec3 t, vec3 v, vec3 l, vec3
             out += number.data();
         }
         out += ");\n";
+        std::array<char, 64> bound{};
+        std::snprintf(bound.data(), bound.size(), "const float BRDF_MOST_LIFT = %.4f;\n", static_cast<double>(lift_bound()));
+        out += bound.data(); // (lift_bound: the terminator's lift, one number for both languages)
         out += kBrdfGlsl;
         return out;
     }();

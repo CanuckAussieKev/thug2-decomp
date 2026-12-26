@@ -1299,6 +1299,8 @@ public:
         const std::scoped_lock lock(state.mutex);
         set_cel_source_locked(state, source);
     }
+    // NOT ORIGINAL - (round RAMP1) the meshes' shading normals are read: by the draws lit per pixel and by the rays.
+    [[nodiscard]] bool takes_normal_streams() const override { return true; }
     // NOT ORIGINAL - (round LS) the pipelines the device has made (vulkan_pipeline_count.h).
     [[nodiscard]] uint64_t pipelines_made() const override { return vulkan::pipelines_made(); }
     // NOT ORIGINAL - (round QUITNET) their time (vulkan_pipeline_count.h, vulkan_rt_glsl.h)

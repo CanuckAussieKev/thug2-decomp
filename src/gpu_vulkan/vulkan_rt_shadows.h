@@ -73,6 +73,11 @@ void rt_shadows_set_scene_locked(VkAccelerationStructureKHR tlas);
 // can't be read; the reason logged once).
 bool record_rt_shadow_pass(Backend& state, const rt::ViewDrawn& view);
 
+// (round RR4) The disc's samples a pixel a frame: `setting` is rt_shadow_rays (1: the disc's centre alone, no cone);
+// `denoised` whether Ray Reconstruction denoises the view; `frames_since_cut` the frames drawn since the last cut
+// (frame_blend::cuts). One sample where Ray Reconstruction has frames to average, the setting's elsewhere.
+[[nodiscard]] uint32_t rt_sun_samples(uint32_t setting, bool denoised, uint64_t frames_since_cut);
+
 // The passes recorded (for the check and the log).
 [[nodiscard]] uint64_t rt_shadow_passes();
 

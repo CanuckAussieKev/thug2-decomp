@@ -118,6 +118,8 @@ struct GeometryRecord {
     uint light_vertices;
     uint emission_slot;
     uvec2 water_address;
+    uvec2 normal_address;
+    uint normal_vertices;
 };
 // (round BIND) THUG2_GEOMETRY_ADDRESS (a uvec2 expression) and THUG2_GEOMETRY_COUNT: the table read by its device address
 // (a pass with no binding for it - the forward pass's draws), else its binding.
@@ -148,11 +150,12 @@ const uint GEOMETRY_NORMAL = 16u;
 const uint GEOMETRY_LIGHT = 32u;
 const uint GEOMETRY_OBJECT_LIGHT = 64u;
 const uint GEOMETRY_WATER = 128u;
+const uint GEOMETRY_NORMAL_STREAM = 4096u;
 GeometryRecord geometry_record(uint instance)
 {
     if (instance >= GEOMETRY_RECORD_COUNT) {
         return GeometryRecord(uvec2(0u), uvec2(0u), 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, uvec2(0u), uvec2(0u), 0u, 0u,
-                              0u, 0u, uvec2(0u));
+                              0u, 0u, uvec2(0u), uvec2(0u), 0u);
     }
     return geometry_records[instance];
 }
@@ -247,19 +250,54 @@ vec2 hit_uv_set(uint instance, uint primitive, vec2 barycentrics, uint set)
     }
     return uv;
 }
-bool hit_normal(uint instance, uint primitive, vec2 barycentrics, out vec3 normal)
+// (round RR4) a triangle's corners' normals as the mesh has them (its own space) - false: the mesh has none
+bool hit_corner_normals(uint instance, uint primitive, out vec3 normals[3])
 {
     GeometryRecord g = geometry_record(instance);
-    normal = vec3(0.0);
+    normals[0] = vec3(0.0);
+    normals[1] = vec3(0.0);
+    normals[2] = vec3(0.0);
     uvec3 corners;
-    if ((g.flags & GEOMETRY_NORMAL) == 0u || !geometry_triangle(g, primitive, corners)) {
+    if ((g.flags & (GEOMETRY_NORMAL | GEOMETRY_NORMAL_STREAM)) == 0u || !geometry_triangle(g, primitive, corners)) {
+        return false;
+    }
+    // (round RAMP1) a mesh without normals in its vertices: the ones its geometry describes, from their own stream (a
+    // corner past it, or one in no group - a zero normal: the mesh has none there, the triangle's own is used)
+    if ((g.flags & GEOMETRY_NORMAL) == 0u) {
+        if (!all(lessThan(corners, uvec3(g.normal_vertices)))) {
+            return false;
+        }
+        for (uint k = 0u; k < 3u; ++k) {
+            uint at = corners[k] * 12u;
+            normals[k] = vec3(uintBitsToFloat(geometry_word(g.normal_address, at)),
+                              uintBitsToFloat(geometry_word(g.normal_address, at + 4u)),
+                              uintBitsToFloat(geometry_word(g.normal_address, at + 8u)));
+            if (dot(normals[k], normals[k]) < 0.25) {
+                normals[0] = vec3(0.0);
+                normals[1] = vec3(0.0);
+                normals[2] = vec3(0.0);
+                return false;
+            }
+        }
+        return true;
+    }
+    for (uint k = 0u; k < 3u; ++k) {
+        uint corner = corners[k];
+        normals[k] = vec3(geometry_float(g, corner, g.normal_offset), geometry_float(g, corner, g.normal_offset + 4u),
+                          geometry_float(g, corner, g.normal_offset + 8u));
+    }
+    return true;
+}
+bool hit_normal(uint instance, uint primitive, vec2 barycentrics, out vec3 normal)
+{
+    vec3 normals[3];
+    normal = vec3(0.0);
+    if (!hit_corner_normals(instance, primitive, normals)) {
         return false;
     }
     float weights[3] = float[3](1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
     for (uint k = 0u; k < 3u; ++k) {
-        uint corner = corners[k];
-        normal += vec3(geometry_float(g, corner, g.normal_offset), geometry_float(g, corner, g.normal_offset + 4u),
-                       geometry_float(g, corner, g.normal_offset + 8u)) * weights[k];
+        normal += normals[k] * weights[k];
     }
     return true;
 }
@@ -436,8 +474,8 @@ struct FrameScene {
 // (round PERSIST) The buffers a geometry row names by address - its vertices, indices and light stream (null: none) - and
 // the version of each it took (Buffer::current then): held again for each frame that reads the row.
 struct RowSources {
-    std::array<Buffer*, 3> buffers{};
-    std::array<std::size_t, 3> versions{};
+    std::array<Buffer*, 4> buffers{}; // (round RAMP1: and its normals' stream)
+    std::array<std::size_t, 4> versions{};
 };
 
 // The probe's compute pass (made on first use).
@@ -1782,6 +1820,19 @@ GeometryRecord geometry_record_of(Backend& state, const Scene& made, const rt::I
         geometry.normal_offset + (3 * kFloatBytes) <= geometry.vertex_stride) {
         row.normal_offset = geometry.normal_offset;
         row.flags |= kGeometryNormal;
+    }
+    // (round RAMP1) a mesh without normals in its vertices: its stream of them (render_pc/mesh_normals.h)
+    if ((row.flags & kGeometryNormal) == 0U && geometry.normal_stream != nullptr) {
+        Buffer* const normals = live_buffer(state, object(geometry.normal_stream));
+        if (normals != nullptr) {
+            constexpr VkDeviceSize kNormalBytes = VkDeviceSize{3} * kFloatBytes;
+            BufferVersion& normal_version = current_version(normals);
+            hold(normal_version);
+            named(3, normals);
+            row.normal_address = address_words(address_of(made.device, normal_version.memory));
+            row.normal_vertices = static_cast<uint32_t>(normal_version.memory.bytes / kNormalBytes);
+            row.flags |= kGeometryNormalStream;
+        }
     }
     if (mesh->list_indices.buffer != VK_NULL_HANDLE) {
         row.index_address = address_words(address_of(made.device, mesh->list_indices));
@@ -3289,8 +3340,9 @@ vec3 hit_blend_transmittance(HitBlend b, float cos_theta)
 
 // (round CW) The surface the per-surface lighting's prepass keeps at a pixel (vulkan_surface_light.h, step 1): an opaque or
 // cut-out one where its alpha test passes, a blended one (HIT_COVERAGE / HIT_GLASS - an alpha blend) where its coverage is
-// above the prepass's threshold at the pixel (round SKIN - ray_drawn_least: its kLightDepthHalf, stochastic coverage under a
-// temporal resolve, else at least half opaque); never a filter or an added one (no depth of theirs is kept). The
+// above the prepass's threshold at the pixel (ray_drawn_least - its kLightDepthHalf: (round RR2) above a half, the
+// surface is the pixel's; round SKIN's stochastic coverage only under the comparison switch); never a filter or an added
+// one (no depth of theirs is kept). The
 // light inputs are made for that surface, so a pass that finds the pixel's surface by a camera ray takes this test and
 // every drawn instance (RAY_DRAWN: the seen-through ones too). With the opaque kinds alone, a blended layer the prepass
 // kept - a road's painted crosswalk, 0.8 units over the asphalt - was missed: the ray found the asphalt under it, and the
@@ -3306,8 +3358,8 @@ const uint RAY_INSTANCE_OBJECT = 32u; // (rt::kObject)
 // (round DECAL) a layer lies on a surface facing as it does: |cos| between the two faces at least this (~25 degrees)
 const float RAY_LAYER_FACING = 0.9;
 // (round SKIN - engine/gfx/rt_coverage.h) the least coverage of a blended surface the prepass kept at the pixel a camera
-// ray is traced for: the raster's threshold there (coverage_least - its pixel and the frame's seed), set by the pass
-// before its camera_surface; a half (the alpha test without a temporal resolve) otherwise
+// ray is traced for: the raster's threshold there (coverage_least - (round RR2) a half; under the comparison switch its
+// pixel and the frame's seed), set by the pass before its camera_surface
 float ray_drawn_least = 0.5 - 1.0e-6;
 bool drawn_kept(uint instance, uint primitive, uint id, vec2 barycentrics)
 {
@@ -3954,6 +4006,7 @@ struct HitSurface {
     uint origin;
     float area;
     bool hidden;
+    float lift; // (round RR4 - rt_brdf.h smooth_lift) the smooth surface's height over the triangle at the point
 };
 // (round PT4b) The light a surface's store sends at a point: its emission x (round SUBPIX - one emission map) the mesh's
 // emission map at `uv`, level `lod` (engine/gfx/rt_emission_map.h: the lamp texels' linear colour, each level the mean
@@ -4096,6 +4149,7 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
     s.origin = HIT_BAKED_WORLD;
     s.area = 0.0;
     s.hidden = false;
+    s.lift = 0.0;
     HitVertices v;
     if (!hit_vertices(instance, primitive, v)) {
         return false;
@@ -4114,14 +4168,20 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
     }
     s.normal = n;
     s.shading_normal = n;
-    vec3 vertex_normal;
-    if (hit_normal(instance, primitive, barycentrics, vertex_normal)) {
-        vec3 smooth_n = transpose(inverse(mat3(object_to_world))) * vertex_normal;
+    vec3 corner_normals[3];
+    if (hit_corner_normals(instance, primitive, corner_normals)) {
+        mat3 normal_to_world = transpose(inverse(mat3(object_to_world)));
+        vec3 smooth_n = normal_to_world *
+                        (corner_normals[0] * w0 + corner_normals[1] * barycentrics.x + corner_normals[2] * barycentrics.y);
         float smooth_length = length(smooth_n);
         if (smooth_length > 1e-12 && !any(isnan(smooth_n))) {
             smooth_n /= smooth_length;
             // (round POP - rt_brdf.h shading_normal: a vertex normal far from its face is no smoothing of it)
             s.shading_normal = brdf_shading_normal(dot(smooth_n, n) < 0.0 ? -smooth_n : smooth_n, n);
+            // (round RR4 - rt_brdf.h smooth_lift) where a light ray below the triangle's plane starts from here
+            s.lift = brdf_smooth_lift(s.position, n, a, b, c, vec3(w0, barycentrics.x, barycentrics.y),
+                                      normal_to_world * corner_normals[0], normal_to_world * corner_normals[1],
+                                      normal_to_world * corner_normals[2]);
         }
     }
     Material surface = material(id);
@@ -4354,6 +4414,10 @@ void rt_scene_buffer_released_locked(Backend& state, const Buffer* buffer)
         }
     }
     for (auto& [id, mesh] : made.meshes) {
+        // (round RAMP1) its normals' stream gone: the mesh stays, shaded by its triangles
+        if (mesh.geometry.normal_stream != nullptr && object(mesh.geometry.normal_stream) == buffer) {
+            mesh.geometry.normal_stream = nullptr;
+        }
         if (object(mesh.geometry.vertices) != buffer && object(mesh.geometry.indices) != buffer) {
             continue;
         }

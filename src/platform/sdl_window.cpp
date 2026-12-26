@@ -70,6 +70,13 @@ SdlWindowState& sdl_window_state()
 // desktop's).
 void enforce_max_resolution()
 {
+    // NOT ORIGINAL (round RETHINK0) - [debug] window_any_size=1: a borderless window keeps the size asked for, whatever
+    // the displays can show (the part past the display's edge isn't seen) - a frame of the player's size measured on a
+    // smaller display.
+    if (sdl_window_state().windowed_ && sdl_window_state().borderless_ &&
+        build_info::fetch_flag("debug", "window_any_size", false)) {
+        return;
+    }
     DEVMODEA mode;
     bool width_fits = false;
     bool height_fits = false;

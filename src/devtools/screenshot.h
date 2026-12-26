@@ -13,7 +13,7 @@
 // presented, the level editor's panels included - as a PNG in <game folder>\Screenshots\, named
 // thug2_YYYY-MM-DD_HH-MM-SS.png (_2, _3 ... when taken), with a sidecar .txt of the same name: when, the exe and the
 // DLL's commit, the screen size, where the game is (front end / level: its load script and scene, the game mode,
-// paused, loading), the skater's position and heading, the camera, the level editor's state when it runs, and the
+// paused, loading), the skater's position and heading, the camera and its way over the last 600 views, the level editor's state when it runs, and the
 // log's last 20 lines. "Screenshot saved: <name>" shows for 2 seconds (the editor's message line in the editor, a
 // panel message elsewhere) and the full path is logged.
 //

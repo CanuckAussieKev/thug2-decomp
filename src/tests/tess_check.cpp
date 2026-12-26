@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -46,6 +47,7 @@
 #include "engine/gfx/water_tess.h"
 #include "formats/scene_format.h"
 #include "tests/no_error_dialogs.h"
+#include "tests/tess_check_normals.h"
 
 namespace {
 
@@ -1546,6 +1548,20 @@ int main(int argc, char** argv)
         }
         return read ? 0 : 1;
     }
+    // (round RAMP1) `--normals <a level's folder>...`: the shading normals' audit over the levels' scenes
+    if (args.size() > 2 && std::string_view(core::at(args, 1)) == "--normals") {
+        // (`--gap <units>` first: the curves' bound tried)
+        std::vector<std::filesystem::path> folders;
+        float gap = 0.0F;
+        for (std::size_t i = 2; i < args.size(); ++i) {
+            if (std::string_view(core::at(args, i)) == "--gap" && i + 1 < args.size()) {
+                gap = std::strtof(core::at(args, ++i), nullptr);
+            } else {
+                folders.emplace_back(core::at(args, i));
+            }
+        }
+        return tests::audit_shade_normals(folders, gap) ? 0 : 1;
+    }
     check_strip();
     check_cylinder();
     check_rail();
@@ -1554,6 +1570,7 @@ int main(int argc, char** argv)
     check_smooth();
     check_water_grid();
     check_texture_placing();
+    failures() += tests::check_shade_normals(); // (round RAMP1: tess_check_normals.h)
     if (failures() != 0) {
         std::printf("%d check(s) failed\n", failures());
         return 1;

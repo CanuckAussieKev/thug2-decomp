@@ -36,6 +36,7 @@
 #include "render_pc/outline_draw.h"
 #include "engine/gfx/engine_parts.h"
 #include "base/maths/vec4.h"
+#include "render_pc/mesh_normals.h"
 #include "render_pc/rt_record.h"
 #include "render_pc/rt_light_world.h"
 #include "render_pc/water_bodies.h"
@@ -90,13 +91,20 @@ static_assert(sizeof(SkinVertex) == kSkinVertexBytes, "layout must match the ori
 
 // Not original (round LD2) - the lit world's light store for the draws from `vb` (rt_light_world.h: its flags and
 // emission; none: the draws keep their vertex colour), named while ray tracing lights the level.
-void set_cel_source(VertexBuffer* vb)
+// (round RAMP1) ... and the shading normals of a mesh without normals (mesh_normals.h: `first_indices` its first level
+// of detail's index buffer), named whether or not the level is relit.
+void set_cel_source(VertexBuffer* vb, const IndexBufferData* first_indices)
 {
+    GpuVertexBuffer* const normals = mesh_normals::stream_of(first_indices);
     if (rt::cel_world().relit) {
         gpu().set_cel_source({.vertices = vb->buffer(),
                               .offset = vb->arena_offset(),
                               .stream = rt_light_world::light_store(vb),
-                              .emission = rt_light_world::emission_map(vb)});
+                              .emission = rt_light_world::emission_map(vb),
+                              .normals = normals});
+    } else if (normals != nullptr || mesh_normals::on()) {
+        // (not relit: the normals alone - or none, so the last mesh's are not left named)
+        gpu().set_cel_source({.vertices = vb->buffer(), .offset = vb->arena_offset(), .normals = normals});
     }
 }
 
@@ -486,7 +494,7 @@ void MeshRef::render()
         }
         gpu().set_motion_source(motion);
     }
-    set_cel_source(vb); // (not original: cel shading's stream)
+    set_cel_source(vb, core::at(index_buffers_, 0)); // (not original: cel shading's stream, the shading normals)
     const int level = lod_level();
     gpu().set_indices(index_buffer_at(this, level)->buffer());
     const uint32_t primitives = index_count_at(this, level) - 2U;

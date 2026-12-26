@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -678,17 +679,43 @@ void check_shine_masks()
            "water: its whole share, no masks");
 }
 
-// (round SKIN - rt_coverage.h) A blended surface that writes depth, as the prepass keeps it: without a temporal resolve
-// at least half opaque (an alpha test); under one each pixel keeps it in a frame with the probability of its alpha - over
-// the cycle's frames the kept share is its alpha at every pixel (the resolve's blend - the path tracer's surface by its
-// coverage), and over a block of pixels in one frame too (the pattern spreads: no frame drops a whole region).
+// (round SKIN - rt_coverage.h) A blended surface that writes depth, as the prepass keeps it: (round RR2) the pixel's
+// surface where it is at least half opaque, whatever the frame - no chance in it, with or without a temporal resolve.
+// The comparison's rule (round SKIN's, rt dev coverage_by_chance): each pixel keeps it in a frame with the probability of
+// its alpha - over the cycle's frames the kept share is its alpha at every pixel, and over a block of pixels in one
+// frame too (the pattern spreads: no frame drops a whole region).
 void check_coverage()
 {
     expect(rt::coverage_kept(0.5F, 3, 7, -1.0F) && !rt::coverage_kept(0.49F, 3, 7, -1.0F) &&
                rt::coverage_kept(1.0F, 0, 0, -1.0F) && !rt::coverage_kept(0.0F, 0, 0, -1.0F),
-           "no temporal resolve: kept where at least half opaque");
-    expect(rt::coverage_seed(129, false) < 0.0F && rt::coverage_seed(129, true) == 1.0F,
-           "the seed: -1 without a temporal resolve, the frame within the cycle with one");
+           "the rule: kept where at least half opaque");
+    expect(rt::coverage_seed(129, false, false) < 0.0F && rt::coverage_seed(129, true, false) < 0.0F &&
+               rt::coverage_seed(129, false, true) < 0.0F && rt::coverage_seed(129, true, true) == 1.0F,
+           "the seed: -1 (the half) always, but the comparison's under a temporal resolve - the frame within the cycle");
+    // (round RR2) the rule's threshold is the same at every pixel in every frame: nothing a moving picture can show
+    bool fixed = true;
+    for (uint32_t frame = 0; frame < rt::kCoverageFrames; ++frame) {
+        const float seed = rt::coverage_seed(frame, true, false);
+        fixed = fixed && rt::coverage_least(frame * 5, frame * 11, seed) == rt::coverage_least(0, 0, -1.0F) &&
+                rt::coverage_kept(0.9F, frame * 5, frame * 11, seed) && !rt::coverage_kept(0.4F, frame * 5, frame * 11, seed);
+    }
+    expect(fixed && rt::kCoverageWhole < 2.0F * (127.0F / 255.0F) * (254.0F / 255.0F) && rt::kCoverageWhole > 252.0F / 255.0F,
+           "the rule: one threshold at every pixel of every frame (alpha 0.9 always the pixel's surface, 0.4 never); the "
+           "whole from two 8-bit steps under one (a vertex alpha 0x7F x a texel 254 is whole, 252 of 255 is not)");
+    // (round RR2) the roulette on a small share's light: traced with the probability share / kCoverageRouletteShare and
+    // counted the other way round - the same light on average, every share from it up always traced; the shaders' constant
+    // the processor's
+    bool roulette = rt::kCoverageRouletteShare > 0.0F && rt::kCoverageRouletteShare <= rt::kCoverageHalf &&
+                    rt::kCoverageBesideReach >= 1.0F &&
+                    std::string_view(rt::kCoverageGlsl).find("COVERAGE_ROULETTE = 0.25;") != std::string_view::npos &&
+                    rt::kCoverageRouletteShare == 0.25F;
+    for (const float share : {0.004F, 0.02F, 0.1F, 0.25F, 0.4F, 0.5F}) {
+        const float chance = std::min(1.0F, share / rt::kCoverageRouletteShare);
+        roulette = roulette && std::abs((chance * (share / chance)) - share) < 1.0e-6F &&
+                   (share < rt::kCoverageRouletteShare) == (chance < 1.0F);
+    }
+    expect(roulette, "(round RR2) the roulette on a small share of a pixel: chance x count = the share for 0.004 ... 0.5, "
+                     "always traced from a quarter up; its share within the half, the edge rule's reach a pixel or more");
     double worst_pixel = 0.0;
     double worst_block = 0.0;
     bool ends = true;
@@ -720,8 +747,8 @@ void check_coverage()
     std::printf("  coverage: the kept share's worst error per pixel over %u frames %.3f, per 16 x 16 block in a frame %.3f\n",
                 rt::kCoverageFrames, worst_pixel, worst_block);
     expect(worst_pixel <= 0.1 && worst_block <= 0.05 && ends,
-           "a temporal resolve: each pixel kept with the probability of its alpha (per pixel over the cycle, per block in a "
-           "frame); alpha 1 always, 0 never");
+           "the comparison's rule: each pixel kept with the probability of its alpha (per pixel over the cycle, per block "
+           "in a frame); alpha 1 always, 0 never");
 }
 
 // (round HEADS - rt_surface_class.h baked_shadow_mesh) The bake's shadow drawn as geometry, which the relit level hides:

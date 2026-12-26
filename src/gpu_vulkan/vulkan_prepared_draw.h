@@ -79,6 +79,7 @@ struct PreparedDraw {
     VkBuffer previous_buffer = VK_NULL_HANDLE;
     VkDeviceSize previous_offset = 0;
     VkBuffer stream = VK_NULL_HANDLE; // (the relit light store's / cel shading's stream at binding 2; none: not bound)
+    VkBuffer normals = VK_NULL_HANDLE; // (round RAMP1: the mesh's shading normals at binding 3; none: not bound)
     std::array<Image*, kPreparedImages> sampled{};
     uint64_t serial = 0; // the submission it was prepared in: its ring blocks and transitions hold only in that one
 };
@@ -98,6 +99,9 @@ struct Emission {
     // (round EQUAL - vulkan_surface_light.h LaidDepthMode) over its own prepass's depth: depth compare EQUAL, no depth
     // write (the pipeline given: its key with FragmentKey::depth kDepthLaid - the test declared before the shader)
     bool depth_laid = false;
+    // (round RR2 - engine/gfx/rt_coverage.h) a blended depth-writing draw's part a half or under, drawn over what was
+    // shaded behind it: its own depth test, no depth write (the pipeline given: FragmentKey::depth kDepthUnder)
+    bool depth_kept = false;
 };
 // Its commands recorded in the stream (the pass on the device's targets opened when it isn't). The caller holds the lock.
 void emit_draw(Backend& state, const PreparedDraw& draw, const Emission& how = {});
@@ -145,5 +149,7 @@ void forget_draw_translations();
 [[nodiscard]] VkPipeline* translation_depth_pipeline(bool coverage);
 // (round EQUAL) Likewise the pipeline of its shading over the laid depth (its key with FragmentKey::depth kDepthLaid).
 [[nodiscard]] VkPipeline* translation_laid_pipeline();
+// (round RR2) Likewise the pipeline of its part a half or under (vulkan_surface_light.cpp under_pipeline).
+[[nodiscard]] VkPipeline* translation_under_pipeline();
 
 } // namespace render::vulkan

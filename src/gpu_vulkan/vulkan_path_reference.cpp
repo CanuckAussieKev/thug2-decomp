@@ -487,7 +487,10 @@ vec3 medium_through(vec3 p, vec3 dir, float reach, bool distant)
 // One light picked from the list by its power (the alias table) and sampled from `p`: its direction, the light it sends
 // per the pick's and the direction's pdf (an analytic lamp's: its light on a surface facing it), the direction's pdf for
 // MIS (0 for an analytic lamp: no ray meets it), how far its light ray goes. At a surface (`ng` not zero: its triangle's
-// normal, n the shading normal) a light behind it is culled before anything is traced; at a point of the medium nothing.
+// normal, n the shading normal) a light behind the shading normal is culled before anything is traced ((round RR4) one
+// in front of it and behind the triangle's plane is the light ray's to answer, from the smooth surface - sample_light;
+// before, culled too: the reference showed a smooth mesh's triangles at its terminator as the renderer did); at a point
+// of the medium nothing.
 struct LightSample {
     vec3 dir;
     vec3 light;
@@ -524,7 +527,7 @@ bool light_sample(vec3 p, vec3 n, vec3 ng, inout uint rng, out LightSample ls)
     bool surface = dot(ng, ng) > 0.0;
     if (kind == LIGHT_DISC) {
         vec3 dir = path_to_world(pass.sun.xyz, path_cone_direction(pass.sun.w, u1, u2));
-        if (surface && dot(dir, ng) <= 0.0) {
+        if (surface && dot(dir, n) <= 0.0) {
             return false;
         }
         ls.dir = dir;
@@ -535,7 +538,7 @@ bool light_sample(vec3 p, vec3 n, vec3 ng, inout uint rng, out LightSample ls)
     if (kind == LIGHT_SKY) {
         uint cell;
         vec3 dir = sky_sample(u1, u2, u3, u4, cell);
-        if (surface && (dot(dir, ng) <= 0.0 || dot(dir, n) <= 0.0)) {
+        if (surface && dot(dir, n) <= 0.0) {
             return false;
         }
         vec3 radiance = sky_cells[cell].rgb;
@@ -564,7 +567,7 @@ bool light_sample(vec3 p, vec3 n, vec3 ng, inout uint rng, out LightSample ls)
             return false;
         }
         vec3 dir = to / d;
-        if (surface && dot(dir, ng) <= 0.0) {
+        if (surface && dot(dir, n) <= 0.0) {
             return false;
         }
         // (round BIAS) the sampled point's own surface - its emission there - and the light ray to it (ray_light: nothing
@@ -603,7 +606,7 @@ bool light_sample(vec3 p, vec3 n, vec3 ng, inout uint rng, out LightSample ls)
     float d = length(to);
     vec3 dir = to / max(d, 1e-6);
     float facing = dot(facing_normal, dir);
-    if (!(facing > 1.0e-4) || (surface && dot(dir, ng) <= 0.0)) {
+    if (!(facing > 1.0e-4)) {
         return false;
     }
     ls.dir = dir;
@@ -625,21 +628,25 @@ vec3 light_through(vec3 p, LightSample ls)
 }
 
 // One light sampled from a surface point `p` (normal n, the triangle's ng, toward the eye v): its light x the BSDF x N.L
-// / its pdf, the MIS weight against the BSDF's pdf in the MIS strategy.
-vec3 sample_light(vec3 p, vec3 n, vec3 ng, vec3 v, BrdfMaterial m, inout uint rng)
+// / its pdf, the MIS weight against the BSDF's pdf in the MIS strategy. (Round RR4 - rt_brdf.h smooth_lift) Its ray
+// toward a light below the triangle's plane starts on the smooth surface, `lift` over the point - the renderer's rule
+// (vulkan_light_list.h light_sample, ReSTIR DI's seen): one definition of where a smooth mesh's light ends.
+vec3 sample_light(vec3 p, vec3 n, vec3 ng, float lift, vec3 v, BrdfMaterial m, inout uint rng)
 {
     LightSample ls;
     if (!light_sample(p, n, ng, rng, ls)) {
         return vec3(0.0);
     }
+    LightSample ray = ls;
+    vec3 from = ls.distant ? brdf_ray_start(p, ng, lift, ray.dir) : brdf_ray_toward(p, ng, lift, ray.dir, ray.reach);
     if (ls.lamp) {
-        return brdf_direct(m, n, v, ls.dir, ls.light * light_through(p, ls));
+        return brdf_direct(m, n, v, ls.dir, ls.light * light_through(from, ray));
     }
     vec3 f = path_bsdf_cosine(m, n, v, ls.dir);
     if (max(f.r, max(f.g, f.b)) <= 0.0) {
         return vec3(0.0);
     }
-    f *= light_through(p, ls);
+    f *= light_through(from, ray);
     float w = pass.frame.w == STRATEGY_MIS ? path_power_heuristic(ls.pdf, path_bsdf_pdf(m, n, v, ls.dir)) : 1.0;
     return f * ls.light * w;
 }
@@ -923,19 +930,19 @@ vec3 trace_path(vec3 origin, vec3 dir, inout uint rng)
         BrdfMaterial m = surface_material(s);
         vec3 p = s.position + ng * ray_offset(s.position);
         if (strategy != STRATEGY_BSDF) {
-            radiance += weight * sample_light(p, n, ng, v, m, rng);
+            radiance += weight * sample_light(p, n, ng, s.lift, v, m, rng);
         }
         float u0 = path_next(rng);
         float u1 = path_next(rng);
         float u2 = path_next(rng);
         vec3 l;
         float pdf;
-        if (!path_sample_bsdf(m, n, v, u0, u1, u2, l, pdf) || dot(l, ng) <= 0.0) {
+        if (!path_sample_bsdf(m, n, v, u0, u1, u2, l, pdf) || !(dot(l, n) > 0.0)) {
             break;
         }
         weight *= path_bsdf_cosine(m, n, v, l) / pdf;
         last_pdf = pdf;
-        origin = p;
+        origin = brdf_ray_start(p, ng, s.lift, l); // (round RR4: below the triangle's plane, from the smooth surface)
         dir = l;
         if (depth + 1u >= ROULETTE_FROM) {
             float keep = clamp(max(weight.r, max(weight.g, weight.b)), ROULETTE_LEAST, ROULETTE_MOST);
@@ -1450,11 +1457,14 @@ bool rays_of(const rt::ViewDrawn& view, const std::array<uint32_t, 4>& rect, Ray
     for (std::size_t axis = 0; axis < 3; ++axis) {
         const double eye = core::at(view.camera.position, axis);
         core::at(out->eye, axis) = static_cast<float>(eye);
-        core::at(out->corner, axis) = static_cast<float>(core::at(top_left, axis) - eye);
-        core::at(out->across, axis) =
-            static_cast<float>((core::at(top_right, axis) - core::at(top_left, axis)) / width);
-        core::at(out->down, axis) =
-            static_cast<float>((core::at(bottom_left, axis) - core::at(top_left, axis)) / height);
+        const double across = (core::at(top_right, axis) - core::at(top_left, axis)) / width;
+        const double down = (core::at(bottom_left, axis) - core::at(top_left, axis)) / height;
+        // (round PIX - vulkan_view_matrix.h pixel_to_world) pixel p's film is the square round the point the game's draws
+        // show in it: Direct3D 9's point p (the Gpu moves every draw half a pixel), so the square is p - 0.5 ... p + 0.5.
+        // Before, p ... p + 1: the reference half a pixel right of and below the drawn picture.
+        core::at(out->corner, axis) = static_cast<float>(core::at(top_left, axis) - eye - (0.5 * (across + down)));
+        core::at(out->across, axis) = static_cast<float>(across);
+        core::at(out->down, axis) = static_cast<float>(down);
     }
     return true;
 }

@@ -343,9 +343,8 @@ std::vector<uint16_t> smooth_body(scene_format::MeshBody* body, uint32_t fvf, co
     }
     // (the new vertices replace the body's: the first level of detail's strip too; the others keep the original
     // vertices, still first)
-    if (made != nullptr) { // (round LV: each new vertex's sources among the original ones)
-        made->clear();
-        made->reserve(result.made.size());
+    if (made != nullptr) { // (round LV: each new vertex's sources among the vertices it was given - added to the list)
+        made->reserve(made->size() + result.made.size());
         for (const tess::Result::Made& one : result.made) {
             made->push_back({.from = one.from, .weight = one.weight, .count = static_cast<uint8_t>(one.from.size())});
         }

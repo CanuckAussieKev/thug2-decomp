@@ -67,6 +67,7 @@ constexpr std::size_t kPipelineCacheBytes = 40U << 20U;
 constexpr uint64_t kFnvOffset = 0xCBF29CE484222325ULL;
 constexpr uint64_t kFnvPrime = 0x100000001B3ULL;
 constexpr double kSlowPipelineSeconds = 0.008; // a pipeline (its shaders compiled and made) slower than this: logged
+constexpr double kSlowAheadSeconds = 2.0; // (round RR2: a worker's pipeline named in the log past this)
 constexpr std::size_t kMostSpirvWords = 1U << 20U; // (a sanity limit for the file's entries)
 
 uint64_t fnv1a(std::span<const uint8_t> bytes)
@@ -945,19 +946,26 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
         const bool cel_words = (key.shaders.vertex.surface & kVertexCelStream) != 0U;
         const bool relit_colour = (key.shaders.vertex.surface & kVertexRelitColour) != 0U;
         const bool cel_input = cel_words || relit_colour;
-        std::array<VkVertexInputBindingDescription, 3> bindings{{
-            {.binding = 0, .stride = layout.bytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
-            {.binding = 1, .stride = layout.bytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
-            {.binding = kCelStreamBinding, .stride = rt::kStoreBytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
-        }};
-        uint32_t binding_count = motion_input ? 2U : 1U;
-        if (cel_input) {
-            if (!motion_input) {
-                core::at(bindings, 1) = core::at(bindings, 2); // (the descriptions needn't be in order of binding)
-            }
-            ++binding_count;
+        // (round RAMP1: a mesh's shading normals at binding 3 - three floats a vertex, at the normal's location, which a
+        // vertex format without a normal leaves free)
+        const bool normal_input = (key.shaders.vertex.surface & kVertexNormalStream) != 0U &&
+                                  (key.shaders.vertex.fvf & kFvfNormal) == 0U;
+        constexpr uint32_t kNormalBytes = 12;
+        std::array<VkVertexInputBindingDescription, 4> bindings{};
+        uint32_t binding_count = 0; // (the descriptions needn't be in order of binding)
+        core::at(bindings, binding_count++) = {.binding = 0, .stride = layout.bytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX};
+        if (motion_input) {
+            core::at(bindings, binding_count++) = {.binding = 1, .stride = layout.bytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX};
         }
-        std::array<VkVertexInputAttributeDescription, kMostAttributes + 7> attributes{};
+        if (cel_input) {
+            core::at(bindings, binding_count++) = {
+                .binding = kCelStreamBinding, .stride = rt::kStoreBytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX};
+        }
+        if (normal_input) {
+            core::at(bindings, binding_count++) = {
+                .binding = kNormalStreamBinding, .stride = kNormalBytes, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX};
+        }
+        std::array<VkVertexInputAttributeDescription, kMostAttributes + 8> attributes{};
         std::copy_n(layout.attributes.begin(), layout.count, attributes.begin());
         uint32_t attribute_count = layout.count;
         if (motion_input) {
@@ -981,6 +989,12 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
                                                        .binding = kCelStreamBinding,
                                                        .format = VK_FORMAT_B8G8R8A8_UNORM,
                                                        .offset = rt::kStoreFlagsWord * 4};
+        }
+        if (normal_input) {
+            core::at(attributes, attribute_count++) = {.location = kNormalLocation,
+                                                       .binding = kNormalStreamBinding,
+                                                       .format = VK_FORMAT_R32G32B32_SFLOAT,
+                                                       .offset = 0};
         }
         const VkPipelineVertexInputStateCreateInfo input{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
@@ -1183,6 +1197,12 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
         get_log("vulkan: a pipeline took %.0f ms to make (%s; %u made so far)", seconds * 1000.0,
                 describe(key.shaders.fragment).c_str(), so_far);
     }
+    // (round RR2) ... and a worker's that took seconds: its draws kept their fallback that long (the device's compile of a
+    // traced fragment shader the disk cache doesn't hold yet)
+    if (!drawing && seconds > kSlowAheadSeconds) {
+        get_log("vulkan: a pipeline made ahead took %.1f s (%s; %u made so far)", seconds,
+                describe(key.shaders.fragment).c_str(), so_far);
+    }
     return made;
 }
 
@@ -1261,7 +1281,14 @@ VkPipeline Pipelines::ready_or_made_ahead(const PipelineKey& key)
         }
     }
     std::string error;
-    return made_or_make(key, &error); // (made: taken over)
+    const VkPipeline made = made_or_make(key, &error); // (made: taken over)
+    if (made == VK_NULL_HANDLE) {
+        // (round RR2) said once a key: before, a pipeline the workers couldn't make was only counted (refused) - its
+        // draws kept their fallback for good without a word
+        get_log("vulkan: a pipeline made ahead couldn't be made (%s) - its draws keep their fallback: %s / %s", error.c_str(),
+                describe(key.shaders.vertex).c_str(), describe(key.shaders.fragment).c_str());
+    }
+    return made;
 }
 
 void Pipelines::record(const PipelineKey& key)

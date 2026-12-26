@@ -31,6 +31,11 @@
 //     jitter: in the colour with its material in the albedo guide its pixels move within 2 x the floor's alone; --rr-net
 //     prints its deviation, sharpness and mean by route - in the transparency layer as drawn or resolved over the jitter,
 //     in the colour with the albedo guide blended or the floor's, with its reactive share - over a still and a noisy floor.
+//   - (round RR1) The one decision about who denoises a view's light (vulkan_upscale.h ray_reconstruction_active, read
+//     inside the view by a listener; vulkan_denoise.h denoiser_takes_layer): the rule's table; FSR, and DLSS without Ray
+//     Reconstruction, with denoiser=ours, on the provider's first view (drawn before the scale), on a view drawn whole
+//     while the scale is asked (a split view), after the upscaler is turned off: not Ray Reconstruction's - our
+//     denoiser's under auto. DLSS with Ray Reconstruction on its own view: Ray Reconstruction's, under auto and rr.
 //   thug2_vulkan_upscale_check [--device N] [--display N] [--no-validation] [--dlss] [--rr-probe] [--rr-net] [--quality ...]
 //                              [--save <folder>] (the round trip's pictures as .ppm)
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan or no upscaler for it.
@@ -67,8 +72,10 @@
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_context.h"
+#include "gpu_vulkan/vulkan_denoise.h"
 #include "gpu_vulkan/vulkan_loader.h"
 #include "gpu_vulkan/vulkan_memory.h"
+#include "gpu_vulkan/vulkan_restir_di.h"
 #include "gpu_vulkan/vulkan_rt_sky.h"
 #include "gpu_vulkan/vulkan_upscale.h"
 #include "platform/run_log.h"
@@ -567,6 +574,36 @@ struct Drawn {
     Matrix projection{}; // jittered
 };
 
+// (round RR1) What the passes inside a view are told about Ray Reconstruction (vulkan_upscale.h
+// ray_reconstruction_active), read where ReSTIR GI and the denoiser ask: at opaque_drawn.
+struct ViewProbe {
+    int views = 0;
+    bool reconstructs = false; // (the last view's answer)
+};
+ViewProbe& view_probe()
+{
+    static ViewProbe probe;
+    return probe;
+}
+class ProbeListener final : public render::rt::ViewListener {
+public:
+    [[nodiscard]] int order() const override { return render::rt::ViewOrder::kDenoise; }
+    void opaque_drawn(const render::rt::ViewDrawn& /*view*/) override
+    {
+        render::vulkan::Backend& state = render::vulkan::backend();
+        const std::scoped_lock lock(state.mutex);
+        ++view_probe().views;
+        view_probe().reconstructs = render::vulkan::ray_reconstruction_active();
+    }
+};
+// (a split view's stand-in: the next frames drawn whole and unjittered whatever scale is asked - as render_pc draws a
+// view that isn't the frame's one viewport)
+bool& draw_whole()
+{
+    static bool whole = false;
+    return whole;
+}
+
 Drawn draw_frame(render::Gpu& gpu, const Targets& targets, SceneKind kind, const Pose& pose, const Buffers& buffers,
                  bool skin_moved)
 {
@@ -576,7 +613,10 @@ Drawn draw_frame(render::Gpu& gpu, const Targets& targets, SceneKind kind, const
     gpu.set_viewport({.x = 0, .y = 0, .width = targets.width, .height = targets.height, .min_z = 0.0F, .max_z = 1.0F});
     gpu.clear(0, nullptr, value::kClearTarget | value::kClearDepth | value::kClearStencil, kSkyColour, 1.0F, 0);
     const std::array<uint32_t, 4> output{0, 0, targets.width, targets.height};
-    const render::rt::ViewScale scale = render::rt::view_scale();
+    render::rt::ViewScale scale = render::rt::view_scale();
+    if (draw_whole()) {
+        scale = {};
+    }
     Drawn drawn;
     drawn.rect = scale.on ? render::rt::scaled_rect(output, scale.scale) : output;
     drawn.jitter = scale.on ? scale.jitter : std::array<float, 2>{};
@@ -604,6 +644,7 @@ Drawn draw_frame(render::Gpu& gpu, const Targets& targets, SceneKind kind, const
     view.rect = drawn.rect;
     view.output_rect = output;
     view.jitter = drawn.jitter;
+    view.scaled = scale.on; // (as render_pc: the frame's one viewport, drawn as the scale asked)
     view.depth_range = {0.0F, 1.0F};
     render::rt::view_begins(view);
     common_states(gpu);
@@ -1961,6 +2002,90 @@ void check_reconstruction_layer(render::vulkan::Backend& state, Tally* tally)
                               whole.layer_at, whole.layer_ghost));
 }
 
+// (round RR1) Who denoises a view's light: the rule, and the decision it reads as the frames are really drawn.
+void check_denoiser_choice(render::Gpu& gpu, const Options& options, const Targets& targets, const Buffers& buffers,
+                           render::vulkan::UpscaleSettings settings, Tally* tally)
+{
+    namespace vk = render::vulkan;
+    using vk::Denoiser;
+    // the rule (layer 0: the opaque surfaces; layer 1: the front layer)
+    tally->check(vk::denoiser_takes_layer(Denoiser::kAuto, false, 0) && !vk::denoiser_takes_layer(Denoiser::kAuto, true, 0) &&
+                     vk::denoiser_takes_layer(Denoiser::kAuto, true, 0, true),
+                 "the rule, auto: ours where Ray Reconstruction doesn't denoise the view, not where it does (an "
+                 "experiment's switch aside)");
+    tally->check(vk::denoiser_takes_layer(Denoiser::kOurs, false, 0) && vk::denoiser_takes_layer(Denoiser::kOurs, true, 0) &&
+                     !vk::denoiser_takes_layer(Denoiser::kRr, false, 0) && !vk::denoiser_takes_layer(Denoiser::kRr, true, 0) &&
+                     !vk::denoiser_takes_layer(Denoiser::kRr, true, 0, true),
+                 "the rule, ours: always; rr: never");
+    bool front = true;
+    for (const Denoiser setting : {Denoiser::kAuto, Denoiser::kRr, Denoiser::kOurs}) {
+        front = front && vk::denoiser_takes_layer(setting, false, 1) && vk::denoiser_takes_layer(setting, true, 1);
+    }
+    tally->check(front, "the rule: the front layer is our denoiser's under every setting");
+    // (ReSTIR DI's history follows the same decision: the long average is taken once - vulkan_restir_di.h)
+    tally->check(vk::restir_di_history(vk::denoiser_takes_layer(Denoiser::kAuto, true, 0)) == vk::kRestirHistoryAlone &&
+                     vk::restir_di_history(vk::denoiser_takes_layer(Denoiser::kAuto, false, 0)) == vk::kRestirHistoryDenoised &&
+                     vk::restir_di_history(vk::denoiser_takes_layer(Denoiser::kAuto, true, 1)) == vk::kRestirHistoryDenoised &&
+                     vk::restir_di_history(vk::denoiser_takes_layer(Denoiser::kRr, false, 0)) == vk::kRestirHistoryAlone &&
+                     vk::kRestirHistoryAlone > vk::kRestirHistoryDenoised,
+                 "the rule: ReSTIR DI's reservoirs keep the long history where our denoiser isn't behind the layer, the "
+                 "short one where it is");
+    // the decision, read inside the views
+    ProbeListener probe;
+    render::rt::add_view_listener(&probe);
+    const auto frames = [&](int count) {
+        for (int frame = 0; frame < count; ++frame) {
+            draw_frame(gpu, targets, SceneKind::kBars, kBefore, buffers, false);
+        }
+        return view_probe().reconstructs;
+    };
+    const auto recent = [] {
+        vk::Backend& state = vk::backend();
+        const std::scoped_lock lock(state.mutex);
+        return vk::ray_reconstruction_recent(state);
+    };
+    constexpr int kSettled = 4;
+    settings.ray_reconstruction = true;
+    settings.denoiser = Denoiser::kAuto;
+    const bool reconstructing = options.dlss && vk::ray_reconstruction_ready();
+    vk::set_upscale_settings(settings);
+    const bool first = frames(1);
+    const bool settled = frames(kSettled);
+    const uint64_t passes = vk::upscale_passes();
+    const char* name = vk::upscale_provider_name();
+    if (reconstructing) {
+        tally->check(!first, "DLSS with Ray Reconstruction, the provider's first view (drawn before the scale): not Ray "
+                             "Reconstruction's");
+        tally->check(settled && recent() && passes > 0, "... its views after: Ray Reconstruction's (auto: ReSTIR's light "
+                                                        "goes to it, ours stands aside)");
+        // a view drawn whole while the scale is asked: a split view
+        draw_whole() = true;
+        const bool split = frames(kSettled);
+        tally->check(!split && vk::upscale_passes() == passes,
+                     "a view drawn whole while the scale is asked (a split view): not upscaled, not Ray Reconstruction's");
+        draw_whole() = false;
+        tally->check(frames(2), "... and the frame's one viewport after it: Ray Reconstruction's again");
+        settings.denoiser = Denoiser::kRr;
+        vk::set_upscale_settings(settings);
+        tally->check(!frames(1) && frames(kSettled), "denoiser=rr: Ray Reconstruction's (from the second view)");
+        settings.denoiser = Denoiser::kOurs;
+        vk::set_upscale_settings(settings);
+        tally->check(!frames(kSettled) && !recent() && vk::upscale_passes() > passes,
+                     "denoiser=ours: DLSS upscales, no view is Ray Reconstruction's");
+        settings.denoiser = Denoiser::kAuto;
+        settings.ray_reconstruction = false;
+        vk::set_upscale_settings(settings);
+        tally->check(!frames(kSettled) && !recent(), "DLSS with ray_reconstruction=0: no view is Ray Reconstruction's");
+    } else {
+        tally->check(!first && !settled && !recent() && passes > 0,
+                     text::format("%s with ray_reconstruction=1 asked: it upscales, no view is Ray Reconstruction's",
+                                  name != nullptr ? name : "no provider"));
+    }
+    vk::set_upscale_settings({});
+    tally->check(!frames(2) && !recent(), "the upscaler turned off: no view is Ray Reconstruction's");
+    render::rt::remove_view_listener(&probe);
+}
+
 enum class Opened : uint8_t { kYes, kNoDevice };
 
 Opened open_device(const Options& options, SDL_Window* window, const render::vulkan::UpscaleSettings& settings)
@@ -2032,6 +2157,7 @@ int run(const Options& options, SDL_Window* window)
         } else {
             check_motion(gpu, targets, buffers, &tally);
             check_round_trip(gpu, options, targets, buffers, settings, &tally);
+            check_denoiser_choice(gpu, options, targets, buffers, settings, &tally); // (round RR1)
             if (options.dlss && render::vulkan::ray_reconstruction_ready()) {
                 render::vulkan::set_upscale_settings(settings); // (the quality the provider reads)
                 if (options.rr_probe) {

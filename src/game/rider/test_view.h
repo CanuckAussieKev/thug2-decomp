@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "base/core/api.h"
 
@@ -55,18 +56,26 @@ void standing_rows(float heading_degrees, Vec3* right, Vec3* up, Vec3* at);
 // heading grows); `move_frames`: the move lasts that many frames, then the camera holds its last pose (0: it moves for
 // ever). The pose is a function of the frames since the lock (the main loop's passes - frame_loop::frames_run), never
 // of the clock: the same poses frame for frame on every run, the game paused or not.
+// Where a hold puts the camera on a frame: the position and the view direction (its length kept).
+struct CameraPose {
+    Vec3 position;
+    Vec3 direction;
+};
+// `path`: (round STORE) a recorded way instead (a screenshot's [camera path] - read_camera_path): a pose a frame since the
+// lock, the last one held; the numbers above are then its first pose's.
 struct CameraHold {
     Vec3 position{};
     Vec3 direction{};
     Vec3 drift = {.x = 0.0F, .y = 0.0F, .z = 0.0F};
     float turn_degrees = 0.0F;
     uint32_t move_frames = 0;
+    std::vector<CameraPose> path{};
 };
-// Where `hold` puts the camera `frames` frames after its lock: the position and the view direction (its length kept).
-struct CameraPose {
-    Vec3 position;
-    Vec3 direction;
-};
+// A sidecar's text's [camera path] section, a line a view - "<game frame>:  <position>  <direction>": a pose a game frame
+// from the first line's to the last's (a frame without a line: the pose before it). Empty: no such section, or no
+// pose in it.
+[[nodiscard]] std::vector<CameraPose> read_camera_path(const std::string& sidecar);
+// Where `hold` puts the camera `frames` frames after its lock.
 [[nodiscard]] CameraPose camera_pose_at(const CameraHold& hold, uint32_t frames);
 
 // --- the game ---------------------------------------------------------------------------------------------------

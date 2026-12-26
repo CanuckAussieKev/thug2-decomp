@@ -23,6 +23,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_path.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/sys/frame_blend.h"
@@ -68,6 +69,7 @@ constexpr uint64_t kReportMultisampled = 0x75C0'0001ULL;
 constexpr uint64_t kReportTargets = 0x75C0'0002ULL;
 constexpr uint64_t kReportFailed = 0x75C0'0003ULL;
 constexpr uint64_t kReportFirst = 0x75C0'0004ULL;
+constexpr uint64_t kReportMean = 0x75C0'0005ULL; // (round FLICK1)
 
 // The preparation pass (vulkan_upscale.h step 4): per pixel of the drawn rectangle.
 constexpr const char* kPrepareSource = R"(#version 460
@@ -183,6 +185,35 @@ void main()
 }
 )";
 
+// (round FLICK1 - rt_dev.h rr_input_mean) The upscaler's floor measured: its colour replaced by that colour's own mean
+// over the frames of the same jitter phase (in light: over the frame's pre-exposure, and multiplied back), `most` frames
+// of each, then held. A still view and a frozen world only: every frame the upscaler is given the converged picture for
+// exactly the jitter it is told, its guides as they are - what then still pulses isn't the samples' noise.
+constexpr const char* kMeanSource = R"(#version 460
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, rgba16f) uniform image2D colour_io;
+layout(set = 0, binding = 1, rgba32f) uniform image2D mean_io;
+layout(push_constant) uniform Pass {
+    vec4 terms; // x: the frames this phase holds; y: the most it takes; z: the frame's pre-exposure
+} pass;
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, imageSize(mean_io)))) {
+        return;
+    }
+    vec4 colour = imageLoad(colour_io, pixel);
+    vec4 held = pass.terms.x > 0.0 ? imageLoad(mean_io, pixel) : vec4(0.0);
+    if (pass.terms.x < pass.terms.y) {
+        held += vec4(colour.rgb / pass.terms.z, 1.0);
+        imageStore(mean_io, pixel, held);
+    }
+    imageStore(colour_io, pixel, vec4(held.rgb / held.a * pass.terms.z, colour.a));
+}
+)";
+constexpr uint32_t kMeanPhases = 32; // (the jitter's phases at most: 8 x the output over the drawn, squared - 18 at Quality)
+
 struct PrepareConstants {
     Float4x4 to_before{};
     Float4 size{};
@@ -228,9 +259,26 @@ struct UpscaleState {
     UpscaleJitterTerms jitter_terms;
     // the view being drawn
     bool view_on = false;
+    // (round RR1) ... and Ray Reconstruction takes it: begin_upscaled_view's decision, what ray_reconstruction_active
+    // answers until the next view begins
+    bool view_reconstructs = false;
+    uint64_t reconstructed_serial = 0; // (the frame Ray Reconstruction last ran in: ray_reconstruction_recent)
     float lod_bias = 0.0F; // (round GRIT) its textures' level-of-detail bias (upscale_texture_lod_bias)
     Extent last_render{};
     Extent last_output{};
+    // (round FLICK1 - rr_input_mean) the colour's mean a jitter phase
+    struct InputMean {
+        VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
+        VkPipelineLayout layout = VK_NULL_HANDLE;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        bool failed = false;
+        std::array<Image, kMeanPhases> phases;
+        std::array<std::array<float, 2>, kMeanPhases> jitters{};
+        std::array<uint32_t, kMeanPhases> held{};
+        uint32_t used = 0;
+        float asked = 0.0F;
+        Extent size{};
+    } mean;
     uint32_t jitter_index = 0;
     bool reset = true;
     uint64_t cuts_seen = 0; // (round NOISE) frame_blend::cuts() at the last view upscaled
@@ -405,6 +453,151 @@ bool ensure_prepare(Backend& state, std::string* error)
         return false;
     }
     return true;
+}
+
+void full_barrier(VkCommandBuffer commands);
+
+bool ensure_mean(Backend& state, std::string* error)
+{
+    UpscaleState::InputMean& mean = upscale().mean;
+    if (mean.pipeline != VK_NULL_HANDLE) {
+        return true;
+    }
+    if (mean.failed) {
+        return false;
+    }
+    mean.failed = true;
+    const VkDevice device = state.context.device();
+    std::array<VkDescriptorSetLayoutBinding, 2> bindings{};
+    for (uint32_t binding = 0; binding < bindings.size(); ++binding) {
+        core::at(bindings, binding) = {.binding = binding,
+                                       .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                       .descriptorCount = 1,
+                                       .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+                                       .pImmutableSamplers = nullptr};
+    }
+    const VkDescriptorSetLayoutCreateInfo set_info{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                                   .pNext = nullptr,
+                                                   .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                                   .bindingCount = static_cast<uint32_t>(bindings.size()),
+                                                   .pBindings = bindings.data()};
+    const VkPushConstantRange constants{.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT, .offset = 0, .size = sizeof(Float4)};
+    if (vkCreateDescriptorSetLayout(device, &set_info, nullptr, &mean.set_layout) != VK_SUCCESS) {
+        *error = "the mean's descriptor layout";
+        return false;
+    }
+    const VkPipelineLayoutCreateInfo layout_info{.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                                 .pNext = nullptr,
+                                                 .flags = 0,
+                                                 .setLayoutCount = 1,
+                                                 .pSetLayouts = &mean.set_layout,
+                                                 .pushConstantRangeCount = 1,
+                                                 .pPushConstantRanges = &constants};
+    if (vkCreatePipelineLayout(device, &layout_info, nullptr, &mean.layout) != VK_SUCCESS) {
+        *error = "the mean's pipeline layout";
+        return false;
+    }
+    const VkShaderModule module = make_module(device, kMeanSource, error);
+    if (module == VK_NULL_HANDLE) {
+        return false;
+    }
+    const VkComputePipelineCreateInfo info{.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                           .pNext = nullptr,
+                                           .flags = 0,
+                                           .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                     .pNext = nullptr,
+                                                     .flags = 0,
+                                                     .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                     .module = module,
+                                                     .pName = "main",
+                                                     .pSpecializationInfo = nullptr},
+                                           .layout = mean.layout,
+                                           .basePipelineHandle = VK_NULL_HANDLE,
+                                           .basePipelineIndex = -1};
+    const VkResult made = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &mean.pipeline);
+    vkDestroyShaderModule(device, module, nullptr);
+    if (made != VK_SUCCESS) {
+        mean.pipeline = VK_NULL_HANDLE;
+        *error = "the mean's pipeline";
+        return false;
+    }
+    mean.failed = false;
+    return true;
+}
+
+// (round FLICK1 - rt_dev.h rr_input_mean) The colour the provider is about to be given replaced by its phase's mean.
+void mean_input(Backend& state, VkCommandBuffer commands, Extent render, const std::array<float, 2>& jitter)
+{
+    UpscaleState& own = upscale();
+    UpscaleState::InputMean& mean = own.mean;
+    const float asked = rt::dev::value(rt::dev::Key::kRrInputMean);
+    if (asked != mean.asked || render.width != mean.size.width || render.height != mean.size.height) {
+        mean.asked = asked;
+        mean.size = render;
+        mean.used = 0; // (a new measurement: every phase from nothing)
+    }
+    if (asked <= 0.0F) {
+        return;
+    }
+    std::string error;
+    if (!ensure_mean(state, &error)) {
+        if (first_report(state, kReportMean)) {
+            get_log("vulkan: upscaler: rr_input_mean's pass couldn't be made (%s)", error.c_str());
+        }
+        return;
+    }
+    constexpr float kSame = 1.0F / 1024.0F; // (pixels: the same phase's jitter)
+    uint32_t phase = 0;
+    while (phase < mean.used && (std::abs(core::at(core::at(mean.jitters, phase), 0) - core::at(jitter, 0)) > kSame ||
+                                 std::abs(core::at(core::at(mean.jitters, phase), 1) - core::at(jitter, 1)) > kSame)) {
+        ++phase;
+    }
+    if (phase == mean.used) {
+        if (mean.used == kMeanPhases) {
+            return; // (more phases than held: the frame's own colour)
+        }
+        core::at(mean.jitters, phase) = jitter;
+        core::at(mean.held, phase) = 0;
+        ++mean.used;
+        if (mean.used == 1) {
+            get_log("vulkan: upscaler: rr_input_mean %g - the colour's mean a jitter phase from now", static_cast<double>(asked));
+        }
+    }
+    Image& image = core::at(mean.phases, phase);
+    if (!ensure_image(state, &image, VK_FORMAT_R32G32B32A32_SFLOAT, render,
+                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)) {
+        return;
+    }
+    Memory::transition(commands, &image, VK_IMAGE_LAYOUT_GENERAL);
+    image.used = state.frames.serial();
+    const float pre = rt::frame_pre_exposure();
+    const Float4 terms{static_cast<float>(core::at(mean.held, phase)), asked, pre > 0.0F ? pre : 1.0F, 0.0F};
+    const std::array<VkDescriptorImageInfo, 2> images{{
+        {.sampler = VK_NULL_HANDLE, .imageView = own.colour.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
+        {.sampler = VK_NULL_HANDLE, .imageView = image.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
+    }};
+    std::array<VkWriteDescriptorSet, 2> writes{};
+    for (uint32_t binding = 0; binding < writes.size(); ++binding) {
+        VkWriteDescriptorSet& write = core::at(writes, binding);
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstBinding = binding;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        write.pImageInfo = &core::at(images, binding);
+    }
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, mean.pipeline);
+    vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, mean.layout, 0,
+                              static_cast<uint32_t>(writes.size()), writes.data());
+    vkCmdPushConstants(commands, mean.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(terms), &terms);
+    vkCmdDispatch(commands, (render.width + kGroupSide - 1) / kGroupSide, (render.height + kGroupSide - 1) / kGroupSide, 1);
+    full_barrier(commands);
+    if (static_cast<float>(core::at(mean.held, phase)) < asked) {
+        ++core::at(mean.held, phase);
+        if (static_cast<float>(core::at(mean.held, phase)) >= asked && phase + 1 == mean.used) {
+            get_log("vulkan: upscaler: rr_input_mean - %u jitter phases, the last now holds its %g frames", mean.used,
+                    static_cast<double>(asked));
+        }
+    }
 }
 
 // The provider for the settings, made the first time a view asks (the device's vendor decides `auto`); kept while the
@@ -770,6 +963,55 @@ void copy_rect(VkCommandBuffer commands, const Image& from, const std::array<uin
     vkCmdCopyImage(commands, from.image, from.layout, to.image, to.layout, 1, &region);
 }
 
+// (round RR1) Whether the upscaler takes the view as it is drawn now - one test for begin_upscaled_view (which decides
+// with it whether the view is Ray Reconstruction's: ray_reconstruction_active) and record_upscale (which acts on it):
+// its targets can be read and written, and the view was drawn at the quality's size.
+enum class Taken : uint8_t {
+    kYes,
+    kTargets, // no samplable depth of the colour's size, or no copies
+    kEmpty,   // nothing of the view inside the target
+    kSize,    // drawn at another size than the quality's (before the scale was taken up)
+};
+Taken view_taken(Backend& state, const UpscaleState& own, const rt::ViewDrawn& view, Extent* render_out, Extent* output_out)
+{
+    const Image* const colour = image_of(core::at(state.targets, 0));
+    const Image* const depth = image_of(state.depth);
+    constexpr VkImageUsageFlags kCopies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (colour == nullptr || depth == nullptr || (colour->usage & kCopies) != kCopies ||
+        (depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) == 0 || depth->view == VK_NULL_HANDLE ||
+        depth->extent.width < colour->extent.width || depth->extent.height < colour->extent.height) {
+        return Taken::kTargets;
+    }
+    const std::array<uint32_t, 4>& drawn = view.rect;
+    const std::array<uint32_t, 4>& shown = view.output_rect;
+    const Extent render{.width = std::min(core::at(drawn, 2), colour->extent.width - std::min(core::at(drawn, 0), colour->extent.width)),
+                        .height = std::min(core::at(drawn, 3), colour->extent.height - std::min(core::at(drawn, 1), colour->extent.height))};
+    const Extent output{.width = std::min(core::at(shown, 2), colour->extent.width - std::min(core::at(shown, 0), colour->extent.width)),
+                        .height = std::min(core::at(shown, 3), colour->extent.height - std::min(core::at(shown, 1), colour->extent.height))};
+    if (render.width == 0 || render.height == 0 || output.width == 0 || output.height == 0 ||
+        render.width > output.width || render.height > output.height) {
+        return Taken::kEmpty;
+    }
+    // A frame drawn before the scale was taken up (the provider's first: the viewport was set already) is shown as
+    // drawn - a provider is only given its quality's size.
+    const std::array<uint32_t, 4> expected =
+        rt::scaled_rect({0, 0, output.width, output.height}, upscale_ratio(own.settings.quality));
+    if (render.width != core::at(expected, 2) || render.height != core::at(expected, 3)) {
+        return Taken::kSize;
+    }
+    *render_out = render;
+    *output_out = output;
+    return Taken::kYes;
+}
+
+void report_targets(Backend& state)
+{
+    if (first_report(state, kReportTargets)) {
+        get_log("vulkan: upscaler: the view's targets can't be read or written (no samplable depth of the "
+                "colour's size, or no copies) - not upscaled there");
+    }
+}
+
 // The upscaler's view listener.
 class UpscaleListener final : public rt::ViewListener {
 public:
@@ -1045,6 +1287,8 @@ void set_upscale_settings(const UpscaleSettings& settings)
         own.reset = true;
         own.jitter_index = 0;
         own.failed = false;
+        own.view_on = false;
+        own.view_reconstructs = false; // (round RR1: no view is Ray Reconstruction's until one begins as its)
     }
     rt::set_view_scale({});
     if (settings.upscaler != Upscaler::kOff) {
@@ -1125,11 +1369,19 @@ void begin_upscaled_view(Backend& state, const rt::ViewDrawn& view)
     MotionVectors& motion = state.motion;
     motion.active = false;
     own.view_on = false;
+    own.view_reconstructs = false; // (round RR1: decided below, once the view is known to be the upscaler's)
     if (own.settings.upscaler == Upscaler::kOff || own.failed) {
         return;
     }
     const Image* const colour = image_of(core::at(state.targets, 0));
     if (colour == nullptr || colour->attachment_view == VK_NULL_HANDLE) {
+        return;
+    }
+    // (round RR1) A view render_pc drew whole though the scale is asked - one of a split screen's, an editor's split
+    // view, a picture (rt_scene.h ViewDrawn::scaled) - is no upscaler's: shown as drawn, its light cleaned by our own
+    // denoiser. (Before: at 100 % such views were all given to the one provider, whose history and motion are one
+    // view's; below 100 % they were never upscaled while the passes still took Ray Reconstruction to denoise them.)
+    if (!view.scaled && rt::view_scale().on) {
         return;
     }
     if (colour->samples != VK_SAMPLE_COUNT_1_BIT) {
@@ -1145,12 +1397,33 @@ void begin_upscaled_view(Backend& state, const rt::ViewDrawn& view)
         publish_scale(false);
         return;
     }
+    if (!view.scaled) {
+        publish_scale(true); // (the provider's first view: drawn before the scale was asked - scaled from the next frame)
+        return;
+    }
+    // (round RR1) the test record_upscale acts on, made here first: a view it won't take isn't begun as the upscaler's
+    {
+        Extent render{};
+        Extent shown{};
+        const Taken taken = view_taken(state, own, view, &render, &shown);
+        if (taken != Taken::kYes) {
+            if (taken == Taken::kTargets) {
+                report_targets(state);
+            } else if (taken == Taken::kSize) {
+                publish_scale(true);
+            }
+            return;
+        }
+    }
     // the motion vectors (vulkan_motion.h)
     if (!begin_motion(state, view, *colour, output)) {
         return;
     }
     motion.resolve = true; // (round DENOISE2: the one temporal resolve - vulkan_motion.h)
     own.view_on = true;
+    // (round RR1) THE decision every pass reads (ray_reconstruction_active): this view's light goes to Ray Reconstruction -
+    // the provider is DLSS made with it, and the view is one it is given this frame
+    own.view_reconstructs = own.reconstruct;
     // (round GRIT) the textures' level of detail for the output's pixels: log2(drawn / output) - NVIDIA's DLSS
     // Programming Guide's mip bias (-0.58 at Quality's 2/3; 0 at DLAA). The draws' derivatives are the drawn pixels';
     // the upscaler puts several frames' jittered samples into each output pixel, so the texture detail the output can
@@ -1187,36 +1460,24 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
     }
     Image* const colour = image_of(core::at(state.targets, 0));
     Image* const depth = image_of(state.depth);
-    constexpr VkImageUsageFlags kCopies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (colour == nullptr || depth == nullptr || core::at(state.targets, 0) != motion.target ||
-        (colour->usage & kCopies) != kCopies || (depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) == 0 ||
-        depth->view == VK_NULL_HANDLE || depth->extent.width < colour->extent.width ||
-        depth->extent.height < colour->extent.height) {
-        if (first_report(state, kReportTargets)) {
-            get_log("vulkan: upscaler: the view's targets can't be read or written (no samplable depth of the "
-                    "colour's size, or no copies) - not upscaled there");
-        }
-        return false;
-    }
     const std::array<uint32_t, 4>& drawn = view.rect;
     const std::array<uint32_t, 4>& shown = view.output_rect;
-    const Extent render{.width = std::min(core::at(drawn, 2), colour->extent.width - std::min(core::at(drawn, 0), colour->extent.width)),
-                        .height = std::min(core::at(drawn, 3), colour->extent.height - std::min(core::at(drawn, 1), colour->extent.height))};
-    const Extent output{.width = std::min(core::at(shown, 2), colour->extent.width - std::min(core::at(shown, 0), colour->extent.width)),
-                        .height = std::min(core::at(shown, 3), colour->extent.height - std::min(core::at(shown, 1), colour->extent.height))};
-    if (render.width == 0 || render.height == 0 || output.width == 0 || output.height == 0 ||
-        render.width > output.width || render.height > output.height) {
+    Extent render{};
+    Extent output{};
+    // (round RR1: the test begin_upscaled_view made, again - the targets may have changed since; and they are still the
+    // ones the view's motion was begun on)
+    const Taken taken = core::at(state.targets, 0) != motion.target ? Taken::kTargets
+                                                                     : view_taken(state, own, view, &render, &output);
+    if (taken == Taken::kTargets) {
+        report_targets(state);
         return false;
     }
-    // A frame drawn before the scale was taken up (the provider's first: the viewport was set already) is shown as
-    // drawn - a provider is only given its quality's size.
-    {
-        const std::array<uint32_t, 4> expected =
-            rt::scaled_rect({0, 0, output.width, output.height}, upscale_ratio(own.settings.quality));
-        if (render.width != core::at(expected, 2) || render.height != core::at(expected, 3)) {
-            publish_scale(true);
-            return false;
-        }
+    if (taken == Taken::kEmpty) {
+        return false;
+    }
+    if (taken == Taken::kSize) {
+        publish_scale(true);
+        return false;
     }
     std::string error;
     constexpr VkImageUsageFlags kWorkUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
@@ -1349,6 +1610,7 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
                   depth_resting == VK_IMAGE_LAYOUT_UNDEFINED ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
                                                              : depth_resting,
                   false);
+    mean_input(state, commands, render, view.jitter); // (round FLICK1 - rt dev rr_input_mean; nothing when 0)
     // 3. the provider
     UpscaleFrame frame;
     frame.commands = commands;
@@ -1474,6 +1736,9 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
     own.reset = false;
     own.last_render = render;
     own.last_output = output;
+    if (own.reconstruct) {
+        own.reconstructed_serial = serial; // (round RR1)
+    }
     ++own.passes;
     ++own.jitter_index;
     publish_scale(true);
@@ -1547,8 +1812,19 @@ UpscaleJitterTerms upscale_jitter_terms()
 
 bool ray_reconstruction_active()
 {
+    // (round RR1) the view's own answer (begin_upscaled_view), not the provider's alone: a view Ray Reconstruction isn't
+    // given - a split view, a picture, one drawn before the scale was taken up, one whose targets it can't read - is not
+    // denoised by it, whatever the provider could do
     const UpscaleState& own = upscale();
-    return own.provider != nullptr && own.reconstruct && !own.failed;
+    return own.view_reconstructs && own.provider != nullptr && own.reconstruct && !own.failed;
+}
+
+bool ray_reconstruction_recent(const Backend& state)
+{
+    constexpr uint64_t kRecent = 8; // (frames - the denoiser's own name's rule, vulkan_denoise.cpp)
+    const UpscaleState& own = upscale();
+    return own.provider != nullptr && own.reconstruct && !own.failed && own.reconstructed_serial != 0 &&
+           own.reconstructed_serial + kRecent >= state.frames.serial();
 }
 
 void release_upscale(Backend& state)
@@ -1574,6 +1850,27 @@ void release_upscale(Backend& state)
             vkDestroySampler(device, own.sampler, nullptr);
         }
     }
+    if (device != nullptr) {
+        if (own.mean.pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, own.mean.pipeline, nullptr);
+        }
+        if (own.mean.layout != VK_NULL_HANDLE) {
+            vkDestroyPipelineLayout(device, own.mean.layout, nullptr);
+        }
+        if (own.mean.set_layout != VK_NULL_HANDLE) {
+            vkDestroyDescriptorSetLayout(device, own.mean.set_layout, nullptr);
+        }
+    }
+    if (state.memory.ready()) {
+        for (Image& image : own.mean.phases) {
+            state.memory.destroy_image(&image);
+        }
+    }
+    own.mean.pipeline = VK_NULL_HANDLE;
+    own.mean.layout = VK_NULL_HANDLE;
+    own.mean.set_layout = VK_NULL_HANDLE;
+    own.mean.used = 0;
+    own.mean.failed = false;
     own.prepare = VK_NULL_HANDLE;
     own.layout = VK_NULL_HANDLE;
     own.set_layout = VK_NULL_HANDLE;
@@ -1592,6 +1889,8 @@ void release_upscale(Backend& state)
     own.probe.waiting = false;
     state.motion = MotionVectors{};
     own.view_on = false;
+    own.view_reconstructs = false;
+    own.reconstructed_serial = 0;
     own.reset = true;
     own.failed = false;
 }

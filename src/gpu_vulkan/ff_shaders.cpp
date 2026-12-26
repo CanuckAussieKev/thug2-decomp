@@ -126,6 +126,9 @@ void vertex_declarations(std::string& out, const VertexKey& key)
     add(out, {"layout(location = ", num(kPositionLocation), ") in ", pre_transformed ? "vec4" : "vec3", " a_position;"});
     if ((key.fvf & kFvfNormal) != 0U) {
         add(out, {"layout(location = ", num(kNormalLocation), ") in vec3 a_normal;"});
+    } else if ((key.surface & kVertexNormalStream) != 0U) {
+        // (NOT ORIGINAL - round RAMP1) the mesh's shading normal from its own stream: the surface's alone
+        add(out, {"layout(location = ", num(kNormalLocation), ") in vec3 a_shade_normal;"});
     }
     if ((key.fvf & kFvfDiffuse) != 0U) {
         add(out, {"layout(location = ", num(kDiffuseLocation), ") in vec4 a_diffuse;"});
@@ -491,8 +494,10 @@ layout(set = 1, binding = 7) uniform sampler2D light_layer_map;
 layout(set = 1, binding = 6) uniform sampler2D light_specular_map;
 bool light_at = false;    // the fragment is on the surface the inputs were made for
 bool light_exact = false; // ... at its very depth (the surface the prepass kept - Ray Reconstruction's guides)
+ivec2 light_pixel;        // the pixel whose inputs the fragment reads: its own (round RR2: or light_find_beside's)
 void light_find()
 {
+    light_pixel = ivec2(gl_FragCoord.xy);
     float z = texelFetch(light_depth_map, ivec2(gl_FragCoord.xy), 0).r;
     light_exact = z < 1.0 && abs(gl_FragCoord.z - z) <= max(1.0e-6, (1.0 - z) * 0.01);
     light_at = light_exact;
@@ -515,11 +520,45 @@ void light_find()
 #endif
 }
 bool light_here() { return light_at; }
+#ifdef LIGHT_BESIDE
+// (NOT ORIGINAL - round RR2, engine/gfx/rt_coverage.h) A blended surface's fragment a half or under (its second
+// emission: the pixel's surface is the one behind it) beside the part of its own surface the prepass kept: the soft edge
+// of a cut-out. Its light is that part's - the inputs of the pixel where its alpha passes the half along the alpha's
+// steepest rise across the screen, one pixel on, if the prepass's surface there lies in this fragment's plane (its depth
+// carried there by its own screen steps - affine across a triangle - against the prepass's, the inputs' own 1 % test)
+// and it is within LIGHT_BESIDE pixels. A depth-matched neighbour's light, as an upsampling of light made at fewer
+// pixels takes it (joint bilateral upsampling's rule). Where none is found the fragment traces its own light as every
+// see-through fragment does. Measured (Slam City Jam's hall, 2048 x 1152): 0.4 ms of the shading pass (6.6 -> 6.2;
+// rt dev coverage_beside 0 is the comparison) - the edges are thin lines of fragments; most of that pass's 3.8 ms of
+// own rays are whole sheets between a quarter and a half opaque, which have no kept part to take light from.
+void light_find_beside(float alpha, vec2 alpha_step, vec2 depth_step)
+{
+    float rise = dot(alpha_step, alpha_step);
+    if (light_at || !(u.coverage.w > 0.5) || !(alpha > 0.0) || !(rise > 0.0)) {
+        return;
+    }
+    float slope = sqrt(rise);
+    float reach = (LIGHT_BESIDE_HALF - alpha) / slope + 1.0;
+    if (!(reach <= LIGHT_BESIDE)) {
+        return;
+    }
+    ivec2 pixel = ivec2(floor(gl_FragCoord.xy + alpha_step * (reach / slope)));
+    if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, textureSize(light_depth_map, 0)))) {
+        return;
+    }
+    float z = texelFetch(light_depth_map, pixel, 0).r;
+    float own = gl_FragCoord.z + dot(depth_step, vec2(pixel) + 0.5 - gl_FragCoord.xy);
+    if (z < 1.0 && abs(own - z) <= max(1.0e-6, (1.0 - z) * 0.01)) {
+        light_at = true;
+        light_pixel = pixel;
+    }
+}
+#endif
 vec4 light_in_now()
 {
-    return light_here() ? texelFetch(light_visibility_map, ivec2(gl_FragCoord.xy), 0) : vec4(-1.0, 0.0, 1.0, 0.0);
+    return light_here() ? texelFetch(light_visibility_map, light_pixel, 0) : vec4(-1.0, 0.0, 1.0, 0.0);
 }
-vec3 light_lamps_now() { return light_here() ? texelFetch(light_lamps_map, ivec2(gl_FragCoord.xy), 0).rgb : vec3(0.0); }
+vec3 light_lamps_now() { return light_here() ? texelFetch(light_lamps_map, light_pixel, 0).rgb : vec3(0.0); }
 // (round DB) the decals' material layers over the surface (the deferred decal's DBuffer - vulkan_surface_light.h): the
 // albedo's (albedo x a + rgb) and the roughness's and F0's (roughness x a + r, F0 x a + g); none: (0, 0, 0, 1)
 #ifdef LIGHT_LAYER_WRITE
@@ -527,16 +566,16 @@ vec3 light_lamps_now() { return light_here() ? texelFetch(light_lamps_map, ivec2
 vec4 light_decals_now() { return vec4(0.0, 0.0, 0.0, 1.0); }
 vec4 light_layer_now() { return vec4(0.0, 0.0, 0.0, 1.0); }
 #else
-vec4 light_decals_now() { return light_here() ? texelFetch(light_decals_map, ivec2(gl_FragCoord.xy), 0) : vec4(0.0, 0.0, 0.0, 1.0); }
-vec4 light_layer_now() { return light_here() ? texelFetch(light_layer_map, ivec2(gl_FragCoord.xy), 0) : vec4(0.0, 0.0, 0.0, 1.0); }
+vec4 light_decals_now() { return light_here() ? texelFetch(light_decals_map, light_pixel, 0) : vec4(0.0, 0.0, 0.0, 1.0); }
+vec4 light_layer_now() { return light_here() ? texelFetch(light_layer_map, light_pixel, 0) : vec4(0.0, 0.0, 0.0, 1.0); }
 #endif
 vec3 light_lamps_on_now()
 {
-    return light_here() ? texelFetch(light_lamps_on_map, ivec2(gl_FragCoord.xy), 0).rgb : vec3(0.0);
+    return light_here() ? texelFetch(light_lamps_on_map, light_pixel, 0).rgb : vec3(0.0);
 }
 // (path tracing, stage 5 - ReSTIR GI) the environment's specular light over the specular albedo, where it was traced (its
 // indirect visibility then 0: the store's environment - diffuse and specular - has no weight there); 0 elsewhere
-vec3 light_specular_now() { return light_here() ? texelFetch(light_specular_map, ivec2(gl_FragCoord.xy), 0).rgb : vec3(0.0); }
+vec3 light_specular_now() { return light_here() ? texelFetch(light_specular_map, light_pixel, 0).rgb : vec3(0.0); }
 )";
 // (round V - Ray Reconstruction's guides, kLightGuides) The surface's material where it is the one the inputs were made
 // for, written once the fragment is kept (after its alpha test): its albedo and specular albedo (display-encoded 8 bits,
@@ -769,6 +808,14 @@ bool surface_sun_key(const FragmentKey& key)
 {
     return (key.surface & kSurfaceSunTraced) != 0U && (key.surface & kSurfaceCel) == 0U;
 }
+// (round RR2 - engine/gfx/rt_coverage.h) A key whose fragments trace what is behind them: the shaded draw of an
+// alpha-blended surface that writes depth, lit by the light model with the inputs (its first emission - not its part a
+// half or under), with the forward rays' declarations.
+bool surface_behind_key(const FragmentKey& key)
+{
+    return (key.light & kLightDepthHalf) != 0U && (key.depth & kDepthUnder) == 0U && surface_sun_key(key) &&
+           (key.light & kLightInputs) != 0U && (key.light & kLightDepthOnly) == 0U && key.water == 0U;
+}
 
 // (NOT ORIGINAL - round VEIL) The local lights - the level's lamps and emitting surfaces - on such a fragment (a second
 // see-through layer, a strand card behind another; every see-through fragment of a view without a front layer, where
@@ -995,6 +1042,94 @@ vec3 surface_indirect_traced(vec3 eye, vec3 eye_normal)
         }
     }
     return light * uintBitsToFloat(SURFACE_LOCAL.frame.y);
+}
+// (NOT ORIGINAL - round RR2, engine/gfx/rt_coverage.h) What lies behind a fragment along the eye's own ray - what
+// shows through an alpha-blended surface that is its pixel's surface (kept by the prepass above a half) by the rest of
+// the pixel, 1 - alpha. One ray on from just behind the fragment to the next surface the camera would see there - the
+// camera rays' kinds and test (vulkan_rt_scene.cpp RAY_DRAWN, drawn_kept: what the prepass keeps - a cut-out by its
+// alpha, another blended surface above a half), the light store's hidden ones passed. Its answer:
+//   2 - that surface lies within the layer lift of the fragment (RAY_LAYER_LIFT - the layer rule, round DB: paint on
+//       its asphalt, a marking, a sheet laid on a floor): the two are one surface - `m` its material, which the caller
+//       lays under its own by the same share before the light model runs (the decals' composite: one surface lit once,
+//       by the pixel's own light inputs - no second light estimate);
+//   1 - it is further away: `light` the light it sends the eye - its own emission (the eye sees it) and its direct
+//       light (hit_lit_direct: the light list's sample - sky, emitters, lamps - and the key light's own ray); the list's
+//       sky where the ray leaves the world. Pre-exposed; the caller blends it under its own light;
+//   0 - nothing known (ReSTIR GI didn't light the view - no list, no cache): the surface covers its pixel wholly, as
+//       the fixed half did before round SKIN.
+// Compromises (named):
+// - no bounce light on the surface behind (direct light only at the hit - as the first ray-traced reflections lit their
+//   hits). The only bounce a hit can take is the radiance cache's cell, and a cell is not a picture: the ray is the eye's,
+//   a pixel wide, so the cell's own error shows by 1 - alpha - measured, every way of reading it (the path ended at a
+//   trusted cell, hit_lit's bounce, only cells with their full sample count, the bounce traced on from the others) left
+//   bright blobs a cell wide under Slam City Jam's lobby floor and behind Barcelona's scaffold net at night, which the
+//   reference doesn't have; with the direct light alone the lobby floor is 54.4 of 255 against the reference's 53.0
+//   (with the cache's bounce 54.7, with nothing behind 58.8);
+// - one sample a fragment a frame, no history (the temporal resolve averages it - as the fragments' lamps and bounce);
+// - the surface met is taken whole (a second sheet behind the first hides what is behind it); no fog between the two.
+int surface_behind_traced(vec3 eye, float share, out vec3 light, out BrdfMaterial m)
+{
+    light = vec3(0.0);
+    m = brdf_material(vec3(0.0), vec3(0.04), 1.0);
+    if (!SURFACE_GI_LIT) {
+        return 0;
+    }
+    vec4 p4 = vec4(eye, 1.0);
+    vec3 at = vec3(dot(s.eye_to_world[0], p4), dot(s.eye_to_world[1], p4), dot(s.eye_to_world[2], p4));
+    vec3 r = vec3(dot(s.eye_to_world[0].xyz, eye), dot(s.eye_to_world[1].xyz, eye), dot(s.eye_to_world[2].xyz, eye));
+    if (!(dot(r, r) > 1.0e-12)) {
+        return 0;
+    }
+    r = normalize(r);
+    float exposure = uintBitsToFloat(SURFACE_LOCAL.frame.y);
+    uint rng = path_sequence_start(uint(gl_FragCoord.x), uint(gl_FragCoord.y), SURFACE_LOCAL.frame.x, 0x42484E44u);
+    vec3 origin = at + r * local_light_offset(at);
+    HitSurface h;
+    bool met = false;
+    // (the loop only finds the surface - lit once after it: a device's compiler unrolls it, and the light's code is large)
+    for (uint skipped = 0u; skipped <= 4u && !met; ++skipped) {
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, RAY_DRAWN, origin, 0.0, r, LL_REACH);
+        while (rayQueryProceedEXT(query)) {
+            if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
+                drawn_kept(rayQueryGetIntersectionInstanceIdEXT(query, false),
+                            rayQueryGetIntersectionPrimitiveIndexEXT(query, false),
+                            rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
+                            rayQueryGetIntersectionBarycentricsEXT(query, false))) {
+                rayQueryConfirmIntersectionEXT(query);
+            }
+        }
+        if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
+            light = good3(sky_radiance(r)) * exposure;
+            return 1;
+        }
+        if (!hit_surface(rayQueryGetIntersectionInstanceIdEXT(query, true),
+                         rayQueryGetIntersectionPrimitiveIndexEXT(query, true),
+                         rayQueryGetIntersectionInstanceCustomIndexEXT(query, true),
+                         rayQueryGetIntersectionBarycentricsEXT(query, true),
+                         rayQueryGetIntersectionObjectToWorldEXT(query, true), r, h)) {
+            return 1;
+        }
+        met = !h.hidden;
+        origin = h.position + r * local_light_offset(h.position);
+    }
+    if (!met) {
+        return 1;
+    }
+    vec3 ng = dot(h.normal, -r) >= 0.0 ? h.normal : -h.normal;
+    if (abs(dot(h.position - at, ng)) <= RAY_LAYER_LIFT) {
+        m = h.material;
+        return 2;
+    }
+    // (its emission as it is; its direct light's rays by Russian roulette on the share where that experiment is on -
+    // kCoverageRouletteShare, u.coverage.y 2)
+    float chance = u.coverage.y > 1.5 ? min(1.0, share / COVERAGE_ROULETTE) : 1.0;
+    vec3 lit = good3(max(h.emitted, vec3(0.0)));
+    if (path_next(rng) < chance) {
+        lit += hit_lit_direct(h, r, rng, false) / chance;
+    }
+    light = lit * exposure;
+    return 1;
 }
 )";
 
@@ -1655,7 +1790,11 @@ std::string surface_rays_kept(const FragmentKey& key)
                 core::at(kAlphaTests, core::to_underlying(key.alpha_test)) + " u.alpha_reference.x";
     }
     if ((key.light & kLightDepthHalf) != 0U) {
-        kept += " && " + alpha + " > coverage_least(uvec2(gl_FragCoord.xy), u.coverage.x)";
+        // (round RR2 - rt_coverage.h) its first emission the pixels it keeps; its second (kDepthUnder) the rest, under the
+        // rule alone (u.coverage.y; the comparison's rule draws nothing there)
+        kept += (key.depth & kDepthUnder) != 0U
+                    ? " && u.coverage.y > 0.5 && !(" + alpha + " > coverage_least(uvec2(gl_FragCoord.xy), u.coverage.x))"
+                    : " && " + alpha + " > coverage_least(uvec2(gl_FragCoord.xy), u.coverage.x)";
     }
     return "(" + kept + ")";
 }
@@ -1728,9 +1867,32 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     }
     // the environment's specular: the light store's estimate, or the reflections pass's traced one (params.y)
     add(out, {"    float surface_env = s.params.y > 0.0 ? smoothstep(0.75 * s.params.y, s.params.y, surface_rough) : 1.0;"});
+    if (surface_behind_key(key)) {
+        // (NOT ORIGINAL - round RR2, engine/gfx/rt_coverage.h: kSurfaceIndirectGlsl surface_behind_traced) the pixel's
+        // surface by more than a half and less than the whole (kCoverageWhole) traces what is behind it - only the
+        // fragments that stay (surface_rays_kept), and not under the comparison's rule (u.coverage.y) or with the ray
+        // switched off (u.coverage.z - rt dev coverage_behind 0: what the rays cost). A surface it lies
+        // on (2): that surface's material under its own by the rest of the pixel - one surface, lit once below; one
+        // further away (1): its light, blended under this one's at the end of main.
+        add(out, {"    int behind_kind = 0;\n    vec3 behind_light = vec3(0.0);\n"
+                  "    if (u.coverage.y > 0.5 && u.coverage.z > 0.5 && clamp(colour.a, 0.0, 1.0) < COVERAGE_WHOLE && ", surface_rays_kept(key),
+                  ") {\n        BrdfMaterial behind_m;\n"
+                  "        behind_kind = surface_behind_traced(surface_eye, 1.0 - clamp(colour.a, 0.0, 1.0), behind_light, "
+                  "behind_m);\n"
+                  "        if (behind_kind == 2) {\n            float behind_a = clamp(colour.a, 0.0, 1.0);\n"
+                  "            surface_m.albedo = mix(behind_m.albedo, surface_m.albedo, behind_a);\n"
+                  "            surface_m.f0 = mix(behind_m.f0, surface_m.f0, behind_a);\n"
+                  "            surface_m.roughness = mix(behind_m.roughness, surface_m.roughness, behind_a);\n"
+                  "        }\n    }"});
+    }
     // (NOT ORIGINAL - round V: the surface's light inputs at its pixel - kLightInputsGlsl; without them the vertex's own:
     // the sun's visibility as the store has it, nothing occluded, no lamps beyond the store's)
     const bool inputs = (key.light & kLightInputs) != 0U;
+    if (inputs && (key.depth & kDepthUnder) != 0U) {
+        // (round RR2) a part a half or under beside its surface's kept part reads that part's inputs (light_find_beside)
+        add(out, {"    light_find_beside(clamp(colour.a, 0.0, 1.0), vec2(dFdx(colour.a), dFdy(colour.a)), "
+                  "vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z)));"});
+    }
     add(out, {inputs ? "    vec4 surface_li = light_in_now();\n    vec3 surface_lamps = light_lamps_now();\n"
                        "    vec3 surface_specular_in = light_specular_now();"
                      : "    vec4 surface_li = vec4(-1.0, 0.0, 1.0, 0.0);\n    vec3 surface_lamps = vec3(0.0);\n"
@@ -1751,11 +1913,27 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // (round DEPTH) the weight of the environment's specular estimate (the store's / the probe's) where it isn't the
     // diffuse's: < 0 the same as the diffuse's (surface_li.b)
     add(out, {"    float surface_spec_w = -1.0;"});
-    if (surface_sun_key(key) && inputs) {
+    // (round RR2) ... not a covering surface's own part (surface_behind_key: the prepass's surface, the inputs its own;
+    // where a view has none, the store's light as before that round) - its rays are the one behind it, and a device takes
+    // three times as long over a shader with both (28 s a pipeline against 9 s, measured)
+    if (surface_sun_key(key) && inputs && !surface_behind_key(key)) {
         // (round GPU2) the fragment's rays only where it is neither the inputs' surface nor the front layer's and it will
         // leave something in the picture (surface_rays_kept: its alpha test, its coverage, an alpha blend's zero alpha) -
         // one branch over the three lights' rays (the same calls, in the same order)
-        add(out, {"    if (!light_here()", front ? " && !light_front_at" : "", " && ", surface_rays_kept(key), ") {"});
+        const bool under = (key.depth & kDepthUnder) != 0U;
+        if (under) {
+            // (round RR2 - engine/gfx/rt_coverage.h kCoverageRouletteShare) a blended surface's part a half or under
+            // that traces its own light: by Russian roulette on its share of the pixel, its alpha - main scales the
+            // fragment's colour by coverage_counts (0: nothing of its own this frame, what is behind dimmed all the same)
+            add(out, {"    if (u.coverage.y > 1.5 && !light_here()) {\n"
+                      "        float coverage_chance = min(1.0, clamp(colour.a, 0.0, 1.0) / COVERAGE_ROULETTE);\n"
+                      "        uint coverage_rng = path_sequence_start(uint(gl_FragCoord.x), uint(gl_FragCoord.y), "
+                      "SURFACE_LOCAL.frame.x, 0x554E4452u);\n"
+                      "        coverage_counts = path_next(coverage_rng) < coverage_chance ? 1.0 / coverage_chance : 0.0;\n"
+                      "    }"});
+        }
+        add(out, {"    if (!light_here()", front ? " && !light_front_at" : "", " && ", surface_rays_kept(key),
+                  under ? " && coverage_counts > 0.0" : "", ") {"});
         if ((key.surface & kSurfaceLit) != 0U) {
             add(out, {"        if (v_surface_base.w < -0.5 && dot(s.light_toward[0].xyz, s.light_toward[0].xyz) > 0.0) {\n"
                       "            surface_traced = surface_sun_traced(surface_eye, surface_geo, s.light_toward[0].xyz, "
@@ -1956,7 +2134,9 @@ void fragment_declarations(std::string& out, const FragmentKey& key, uint32_t sa
     add(out, {"layout(set = 0, binding = ", num(kFragmentUniformsBinding), ", std140) uniform FragmentUniforms {"});
     add(out, {"    vec4 constant[8];\n    vec4 texture_factor;\n    vec4 fog_colour;\n    vec4 fog;\n"
               "    vec4 alpha_reference;\n    vec4 pass_tint;\n    vec4 coverage;\n} u;"});
-    if ((key.light & kLightDepthHalf) != 0U) {
+    // (round RR2: not a key with the forward rays' declarations - surface_traced_declarations: the rays' own text has it,
+    // vulkan_rt_scene.cpp cutout_rays_glsl)
+    if ((key.light & kLightDepthHalf) != 0U && !surface_sun_key(key)) {
         add(out, {rt::kCoverageGlsl}); // (NOT ORIGINAL - round SKIN: a kept blended draw's coverage, rt_coverage.h)
     }
     // (round F - a linear, scene-referred frame: fragment_linear_output) the frame's transfer; whether this draw writes
@@ -2055,6 +2235,10 @@ void fragment_declarations(std::string& out, const FragmentKey& key, uint32_t sa
         }
         if (layer_write(key)) {
             add(out, {"#define LIGHT_LAYER_WRITE"}); // (round DECAL: the decals' inputs written, not read)
+        }
+        if ((key.depth & kDepthUnder) != 0U) { // (round RR2: light_find_beside - a soft edge lit by its kept part)
+            add(out, {"#define LIGHT_BESIDE ", num(rt::kCoverageBesideReach), "\n#define LIGHT_BESIDE_HALF ",
+                      num(rt::kCoverageHalf)});
         }
         add(out, {kLightInputsGlsl}); // (NOT ORIGINAL - round V: the surface's light inputs)
     }
@@ -2584,7 +2768,11 @@ std::string vertex_shader_glsl(const VertexKey& key)
     vertex_normal(out, key);
     vertex_lighting(out, key);
     if ((key.surface & ~kVertexColourBits) != 0) { // (the vertex colour's source alone hands nothing on)
-        add(out, {"    v_surface_normal = normal;\n    v_surface_eye = eye.xyz;"}); // (NOT ORIGINAL - rt_pbr)
+        // (NOT ORIGINAL - rt_pbr; round RAMP1: a mesh without normals hands on its stream's - into camera space as a
+        // vertex's own would be; the fixed-function light above keeps its zero normal)
+        const bool streamed = (key.surface & kVertexNormalStream) != 0U && (key.fvf & kFvfNormal) == 0U;
+        add(out, {"    v_surface_normal = ", streamed ? "mat3(u.normal_matrix) * a_shade_normal" : "normal",
+                  ";\n    v_surface_eye = eye.xyz;"});
     }
     if ((key.surface & kVertexCelStream) != 0U) { // (the store handed on)
         // (round L: the emission decoded and x the frame's pre-exposure - the one place the draws apply it)
@@ -2634,6 +2822,9 @@ std::string fragment_shader_glsl(const FragmentKey& key)
     }
     if ((key.light & (kLightInputs | kLightShare)) != 0U) {
         add(out, {"    light_find();"}); // (NOT ORIGINAL - round V / DB: before any branch - its derivatives)
+        if ((key.depth & kDepthUnder) != 0U) {
+            add(out, {"    float coverage_counts = 1.0;"}); // (round RR2: the roulette's weight - surface_lighting)
+        }
         if (layer_write(key)) {
             add(out, {"    layer_write_m = brdf_material(vec3(0.0), vec3(0.04), 1.0);"}); // (round DECAL)
         }
@@ -2681,23 +2872,42 @@ std::string fragment_shader_glsl(const FragmentKey& key)
             add(out, {"    guide_albedo = colour.rgb;"}); // (its light not separated: the colour lit, as before round V)
         }
     }
+    if (surface_behind_key(key) && surface_light_out(key)) {
+        // (NOT ORIGINAL - round RR2, engine/gfx/rt_coverage.h) the pixel's surface by more than a half and less than the
+        // whole: what is behind it, further away than a layer, shows by the rest - its light (surface_lighting's
+        // behind_light) blended under the surface's own here (its alpha then 1, below: nothing of the target's shows)
+        add(out, {"    if (behind_kind == 1) {\n        float behind_a = clamp(colour.a, 0.0, 1.0);\n"
+                  "        colour.rgb = colour.rgb * behind_a + behind_light * (1.0 - behind_a);\n    }"});
+    }
     fragment_fog(out, key);
     fragment_alpha_test(out, key);
     if ((key.light & kLightDepthHalf) != 0U) {
         // (NOT ORIGINAL - round V: a blended draw's prepass keeps only its mostly opaque part - its translucent edges
         // don't hide what was drawn behind them; vulkan_surface_light.h)
-        // (round SKIN - engine/gfx/rt_coverage.h: its coverage stochastic under a temporal resolve, else a half) Its
+        // (round SKIN - engine/gfx/rt_coverage.h) Its
         // prepass and its shaded draw keep the same pixels: the shaded one is that surface there, wholly - opaque, lit
         // with its own light inputs - and nothing elsewhere, where the surface behind it was shaded. Before, its shaded
         // draw was blended over a pixel its prepass had hidden from the shading (what the target held there), and its
         // fragments under half opaque had no light inputs.
-        add(out, {"    if (!(colour.a > coverage_least(uvec2(gl_FragCoord.xy), u.coverage.x))) discard;"});
-        if ((key.light & kLightDepthOnly) == 0U) {
-            add(out, {"    colour.a = 1.0;"});
+        // (round RR2) The threshold a half, no chance in it: above it the surface is the pixel's (what is behind it
+        // traced, above); its part a half or under is its second emission's (kDepthUnder) - blended over the shaded
+        // surface behind by its alpha, its light its own rays' (the branch of surface_rays_kept), nothing above a half.
+        if ((key.depth & kDepthUnder) != 0U) {
+            add(out, {"    if (!(u.coverage.y > 0.5) || colour.a > coverage_least(uvec2(gl_FragCoord.xy), u.coverage.x)) "
+                      "discard;"});
+            if ((key.light & (kLightInputs | kLightShare)) != 0U) {
+                add(out, {"    colour.rgb *= coverage_counts;"}); // (the roulette's weight: surface_lighting's)
+            }
+        } else {
+            add(out, {"    if (!(colour.a > coverage_least(uvec2(gl_FragCoord.xy), u.coverage.x))) discard;"});
+            if ((key.light & kLightDepthOnly) == 0U) {
+                add(out, {"    colour.a = 1.0;"});
+            }
         }
     }
+    // (round RR2: not a blended surface's part a half or under - kDepthUnder: the pixel's surface is the one behind it)
     if ((key.light & kLightGuides) != 0U && (key.light & (kLightInputs | kLightShare)) != 0U &&
-        (key.light & kLightFront) == 0U) {
+        (key.light & kLightFront) == 0U && (key.depth & kDepthUnder) == 0U) {
         add(out, {"    light_write_guides();"}); // (round V: once kept)
     }
     if ((key.light & kLightDepthOnly) != 0U && (key.light & kLightFront) != 0U) {
