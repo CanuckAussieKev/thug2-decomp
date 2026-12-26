@@ -148,7 +148,7 @@ struct NewFrontendDrawState {
     float condense_ = 1.0F;
     float bold_ = 0.0F;
     float wear_ = 0.0F;
-    std::array<int, kTileCount> tile_rects_{-1, -1, -1}; // (the atlas' custom rects of the surfaces' tiles)
+    std::array<int, kTileCount> tile_rects_{-1, -1}; // (the atlas' custom rects of the surfaces' tiles)
     std::array<TileUv, kTileCount> tiles_{};
     std::string bitmaps_; // (round UISKATER: the bitmap fonts built in - built_bitmaps)
 };
@@ -579,7 +579,7 @@ namespace {
 
 // --- the surfaces (round GAMEUI): tiles made here into the fonts' atlas, and the display face's wear ---
 
-constexpr std::array<int, kTileCount> kTileTexels = {128, 64, 128}; // grain, halftone, noise
+constexpr std::array<int, kTileCount> kTileTexels = {128, 64}; // grain, halftone
 constexpr int kHalftoneCell = 16;                                    // (texels between two dots)
 constexpr float kHalftoneDot = 0.36F;                                // (a dot's radius, in cells)
 
@@ -612,8 +612,7 @@ float value_noise(float x, float y, uint32_t seed)
 }
 
 // A tile's alpha at texel (x, y) (white texels: the drawing colours them). Grain: grip tape's grit - sparse sharp
-// specks of a few sizes over a faint mottle; halftone: a staggered grid of round dots, soft-edged; noise: even
-// per-texel noise (a film's).
+// specks of a few sizes over a faint mottle; halftone: a staggered grid of round dots, soft-edged.
 uint8_t tile_alpha(Tile tile, int x, int y)
 {
     const auto ux = static_cast<uint32_t>(x);
@@ -638,9 +637,6 @@ uint8_t tile_alpha(Tile tile, int x, int y)
         alpha = std::clamp((kHalftoneDot - distance) * static_cast<float>(kHalftoneCell) * 0.9F, 0.0F, 1.0F);
         break;
     }
-    case Tile::kNoise:
-        alpha = hash01(ux, uy, 21U);
-        break;
     }
     return static_cast<uint8_t>(std::clamp(alpha, 0.0F, 1.0F) * 255.0F);
 }
