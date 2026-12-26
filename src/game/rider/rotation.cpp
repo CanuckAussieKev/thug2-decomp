@@ -16,6 +16,7 @@
 #include "base/maths/vec4.h"
 #include "engine/objects/control_pad.h"
 #include "game/rider/career_physics.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/controls.h"
 #include "game/rider/rider.h"
 #include "game/rider/thaw_bmx.h"
@@ -306,6 +307,7 @@ void SkaterPhysicsModule::face_ramp(float& speed)
 // 0x00507120
 void SkaterPhysicsModule::break_vert(bool force)
 {
+    const collision_events::RowsNoteAtExit note(this, "break"); // (not original: round TWINTH13, the twin's mx= note)
     objects::GameEntity* object = entity();
     objects::PadSnapshot* pad = &input_->pad_primary();
     // The two buttons: both (PartyMod's PS2 controls: either - its JNZs at 0x00507184 / 0x005071AE).

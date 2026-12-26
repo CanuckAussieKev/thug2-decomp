@@ -7,6 +7,7 @@
 #include "base/maths/x87.h"
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 #include "base/core/checksums.h"
 #include "base/maths/mat4.h"
@@ -17,6 +18,7 @@
 #include "engine/script/param_struct.h"
 #include "game/skate/career.h"
 #include "game/rider/career_physics.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/manual_balance.h"
@@ -220,9 +222,12 @@ float SkaterPhysicsModule::deflect_from_wall(const maths::Vec4* normal, float* t
         return 0.0F;
     }
     const maths::Vec4& side = core::at(entity()->basis_frame().row, 0);
-    auto cosine =
-        static_cast<float>((maths::X87(side.z) * normal->z) + (maths::X87(side.y) * normal->y) +
-                           (maths::X87(normal->x) * side.x));
+    // (NOT ORIGINAL, round TWIN17: x, y, z under maths::VectorSums::kXyz - THUG.exe 0x0055ED25-0x0055ED3A, kVectorSumsXyz)
+    const bool xyz = maths::vector_sums() == maths::VectorSums::kXyz;
+    auto cosine = static_cast<float>(
+        xyz ? ((maths::X87(side.x) * normal->x) + (maths::X87(side.y) * normal->y)) + (maths::X87(side.z) * normal->z)
+            : (maths::X87(side.z) * normal->z) + (maths::X87(side.y) * normal->y) + (maths::X87(normal->x) * side.x));
+    const maths::Vec4 side_before = side; // (not original: the twin's dw= note)
     if (cosine > 1.0F) {
         cosine = 1.0F;
     } else if (cosine < -1.0F) {
@@ -235,7 +240,13 @@ float SkaterPhysicsModule::deflect_from_wall(const maths::Vec4* normal, float* t
     }
     const maths::X87 amount = maths::X87(skater::career_physics::fetch_float(kWallBounceMultiplier)) * angle * scale;
     *turn = static_cast<float>(amount);
-    turn_velocity(entity()->vel(), amount); // (by the unrounded turn)
+    // (NOT ORIGINAL, round TWINTH13: the sine stored as a float in a career whose game did so - career_physics.h
+    // kWallDeflectFloatSine)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kWallDeflectFloatSine)) {
+        turn_velocity_float_sine(entity()->vel(), amount);
+    } else {
+        turn_velocity(entity()->vel(), amount); // (by the unrounded turn)
+    }
     // (NOT ORIGINAL, round T3DIFFS1: the physics matrix turned and copied whole to the display in a career whose game
     // did so, kDeflectCopiesDisplay.)
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kDeflectCopiesDisplay)) {
@@ -243,6 +254,16 @@ float SkaterPhysicsModule::deflect_from_wall(const maths::Vec4* normal, float* t
         ground_.display_matrix = entity()->basis_frame();
     } else {
         turn_matrices(*turn);
+    }
+    if (collision_events::get_on()) {
+        // (not original: round TWIN17 - the twin's dw= note: the side before, the normal, the turn, the angle, the facing
+        // and velocity after; twin_thug1.cpp wraps THUG.exe's 0x0055ED10 the same way)
+        using collision_events::bits_text;
+        collision_events::note_step_field(this, "dw",
+                                          "side:" + bits_text(side_before) + ";n:" + bits_text(*normal) +
+                                              ";turn:" + bits_text(*turn) + ";angle:" + bits_text(angle) + ";f:" +
+                                              bits_text(core::at(entity()->basis_frame().row, 2)) +
+                                              ";v:" + bits_text(entity()->vel()));
     }
     return angle;
 }
@@ -267,7 +288,8 @@ bool SkaterPhysicsModule::turn_down_slope()
     const maths::X87 turn = maths::X87(tuning_float_lookup(kSlowTurnOnSlopes, object)) * frame_.length * sign;
     auto step = static_cast<float>(turn);
     if (maths::x87fn::fabs(maths::X87(angle)) < maths::x87fn::fabs(turn)) {
-        step = angle;
+        // (NOT ORIGINAL, round TWINTH14: through the rate in a career whose game took it so - kTurnLastStepThroughRate)
+        step = skater::career_physics::last_turn_step(angle, frame_.length);
     }
     turn_matrices(step);
     return true;
@@ -376,7 +398,11 @@ void SkaterPhysicsModule::rotate_in_acid_drop()
         progress = 1.0F;
     }
     // Eased: 3t^2 - 2t^3.
-    auto eased = static_cast<float>((progress - kAcidDropEase) * progress * progress * kAcidDropEaseScale);
+    // (NOT ORIGINAL, round TWIN19: in a career whose game multiplied it the other way round - THUG.exe 0x0055F86C:
+    // (-2 x t) x t x (t - 1.5), the doubles -2.0 and 1.5 - kAcidDropEaseScaleFirst.)
+    auto eased = skater::career_physics::differs(skater::career_physics::EngineDifference::kAcidDropEaseScaleFirst)
+                     ? static_cast<float>(((-2.0 * progress) * progress) * (progress - 1.5))
+                     : static_cast<float>((progress - kAcidDropEase) * progress * progress * kAcidDropEaseScale);
     maths::Mat4 slerped{};
     drop_.slerp.fetch_mat(slerped, eased);
     // The change since the last frame's matrix applied to the skater's.

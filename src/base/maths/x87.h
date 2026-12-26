@@ -162,8 +162,19 @@ private:
 // sqrt((1 + x) x (1 - x)) over x, the add, subtract, multiply and square root rounded by the precision in force (its
 // control word keeps the precision bits, 0x0062A185 - at 24 bits each is a float's). Past 1 or -1: NaN; at 1, 0, at
 // -1, pi (as FPATAN of 0 over x).
+// NOT ORIGINAL (round TWIN17) - with set_acos_in_double on, the C runtime's acos as THUG.exe's has it instead (0x005F88D0):
+// its SSE2 path (0x00602A70) whenever the SSE and x87 exceptions are masked - the x87's precision bits are not
+// tested (0x005F88F8: AND 0x7F) - so it is the double's acos whatever precision the x87 runs at (here the standard
+// library's, also worked in doubles). A ported THUG1 career sets it (game/rider/career_physics.h kAcosInDouble).
+namespace x87_detail {
+inline bool acos_in_double = false;
+} // namespace x87_detail
+inline void set_acos_in_double(bool on) noexcept { x87_detail::acos_in_double = on; }
 [[nodiscard]] inline X87 acos(X87 v) noexcept
 {
+    if (x87_detail::acos_in_double) {
+        return X87(std::acos(v.value()));
+    }
     const X87 one = 1.0;
     return X87(std::atan2(sqrt((one + v) * (one - v)).value(), v.value()));
 }

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "editor/level_editor_sets.h"
+#include "editor/level_editor_cameras.h"
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor_goals.h"
 #include "editor/level_editor_hud.h"
@@ -56,6 +57,12 @@ int& new_type()
 {
     static int new_type{0};
     return new_type;
+}
+
+int& new_script_type()
+{
+    static int new_script_type{1};
+    return new_script_type;
 }
 
 // A text field: typed, applied when let go (Enter or leaving it); its buffer follows `value` while it isn't edited.
@@ -182,7 +189,8 @@ void goal_number_fields(GoalEdit& edit)
     if (int_field("Time limit##goal", &edited.time, 1.0F, kMinTimeLimit, kMaxTimeLimit, "%d s", &done)) {
         changed = true;
     }
-    if (edited.type == KindTag::kHighScore || edited.type == KindTag::kHighCombo) {
+    const bool score_shown = edited.script == ScriptType::kNone || edited.script == ScriptType::kScore;
+    if (score_shown && (edited.type == KindTag::kHighScore || edited.type == KindTag::kHighCombo)) {
         if (int_field(edited.type == KindTag::kHighScore ? "High score##goal" : "High combo##goal", &edited.score,
                       kScoreDragSpeed, kMinHighScore, kMaxHighScore, "%d", &done)) {
             changed = true;
@@ -223,7 +231,7 @@ void goal_gap_fields(GoalEdit& edit)
     bool& done = edit.done;
     bool& changed = edit.changed;
     const std::string& key = edit.key;
-    if (edited.type == KindTag::kGap) {
+    if (edited.type == KindTag::kGap || edited.script == ScriptType::kGaps) {
         ImGui::TextUnformatted("Gaps");
         std::vector<std::string> gaps = get_level_gaps();
         const std::vector<std::string> level_gaps = gaps;
@@ -259,9 +267,105 @@ void goal_gap_fields(GoalEdit& edit)
             }
         }
         ImGui::EndChild();
-        if (text_field("Required trick##goal", key + "trick", &edited.trick, kTrickFieldLimit, false)) {
+        if (edited.script == ScriptType::kNone &&
+            text_field("Required trick##goal", key + "trick", &edited.trick, kTrickFieldLimit, false)) {
             changed = done = true;
         }
+    }
+}
+
+// A choice among `names` ("" for none, shown as `none`).
+bool pick_name(const char* label, std::string* value, const std::vector<std::string>& names, const char* none)
+{
+    bool changed = false;
+    ImGui::SetNextItemWidth(kFieldWidth * ImGui::GetFontSize() / ui_layout::kReferenceFontSize);
+    if (ImGui::BeginCombo(label, value->empty() ? none : value->c_str())) {
+        if (ImGui::Selectable(none, value->empty())) {
+            changed = !value->empty();
+            value->clear();
+        }
+        for (const std::string& name : names) {
+            if (ImGui::Selectable(name.c_str(), name == *value)) {
+                changed = name != *value;
+                *value = name;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+// (EDSCRIPT) A script goal's own fields: its count, the objects to collect, the trick spot's set, its pro's look,
+// reward, the goal that unlocks it, the camera shots at its start and win.
+void goal_script_fields(GoalEdit& edit)
+{
+    Goal& edited = edit.edited;
+    if (edited.script == ScriptType::kNone) {
+        return;
+    }
+    bool& done = edit.done;
+    bool& changed = edit.changed;
+    const std::string& key = edit.key;
+    ImGui::PushFont(edit.mono);
+    if (edited.script == ScriptType::kCounter &&
+        int_field(lang::tr("Count##goal"), &edited.count, kCountDragSpeed, 1, kMaxCount, "%d", &done)) {
+        changed = true;
+    }
+    if (int_field(lang::tr("Reward##goal"), &edited.reward, kScoreDragSpeed, 0, kMaxHighScore, "%d", &done)) {
+        changed = true;
+    }
+    ImGui::PopFont();
+    if (edited.script == ScriptType::kCollect) {
+        std::string list;
+        for (const std::string& name : edited.collect) {
+            list += (list.empty() ? "" : ", ") + name;
+        }
+        if (text_field(lang::tr("Objects##goal"), key + "collect", &list, kMessageFieldLimit, false)) {
+            edited.collect.clear();
+            std::string word;
+            for (const char c : list + ",") {
+                if (c == ',' || c == ' ') {
+                    if (!word.empty()) {
+                        edited.collect.push_back(word);
+                    }
+                    word.clear();
+                } else {
+                    word += c;
+                }
+            }
+            changed = done = true;
+        }
+        if (ImGui::IsItemHovered()) {
+            gui::tooltip("%s", lang::tr("The objects to collect, by name"));
+        }
+    }
+    if (edited.script == ScriptType::kTrickSpot && pick_name(lang::tr("Pieces##goal"), &edited.trick_set, sets::set_names(), lang::tr("(no set)"))) {
+        changed = done = true;
+    }
+    if (text_field(lang::tr("Pro look##goal"), key + "profile", &edited.profile, kPedFieldLimit, false)) {
+        changed = done = true;
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip("%s", lang::tr("A ped profile (blank: a random skater)"));
+    }
+    std::vector<std::string> others;
+    for (const Goal& goal : get_all()) {
+        if (goal.script != ScriptType::kNone && goal.id != edited.id) {
+            others.push_back(goal.id);
+        }
+    }
+    if (pick_name(lang::tr("Unlocked by##goal"), &edited.unlocked_by, others, lang::tr("(open)"))) {
+        changed = done = true;
+    }
+    std::vector<std::string> shots;
+    for (const cameras::ViewCam& camera : cameras::get_all()) {
+        shots.push_back(camera.name);
+    }
+    if (pick_name(lang::tr("Start shot##goal"), &edited.start_cam, shots, lang::tr("(none)"))) {
+        changed = done = true;
+    }
+    if (pick_name(lang::tr("Win shot##goal"), &edited.win_cam, shots, lang::tr("(none)"))) {
+        changed = done = true;
     }
 }
 
@@ -319,6 +423,7 @@ void current_settings(const Goal& goal, ImFont* mono)
     goal_control_field(edit);
     goal_gap_fields(edit);
     goal_trick_fields(edit);
+    goal_script_fields(edit);
     if (edit.changed) {
         get_apply(edit.edited, edit.done);
     } else if (edit.done) {
@@ -347,7 +452,9 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
     if (!ImGui::CollapsingHeader("Goal###goal", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
-    gui::text_wrapped("%s - %s (%s)", goal.name.c_str(), type_title(goal.type), point_label(goal.type, point).c_str());
+    gui::text_wrapped("%s - %s (%s)", goal.name.c_str(),
+                      goal.script != ScriptType::kNone ? lang::tr(script_type_title(goal.script)) : lang::tr(type_title(goal.type)),
+                      point_label(goal.type, point).c_str());
     std::string why;
     if (get_complete(goal, &why)) {
         gui::text_colored(kCompleteColour, "Complete");
@@ -430,17 +537,19 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
     current_settings(goal, mono);
     ImGui::Spacing();
     const std::string goal_id = goal.id;
-    if (ImGui::Button("Copy to Create-a-Goal##goal")) {
-        get_queue([goal_id] {
-            std::string message;
-            export_goal(goal_id, &message);
-            hud::get_message(message, hud::kLongMessageSeconds);
-        });
+    if (goal.script == ScriptType::kNone) {
+        if (ImGui::Button("Copy to Create-a-Goal##goal")) {
+            get_queue([goal_id] {
+                std::string message;
+                export_goal(goal_id, &message);
+                hud::get_message(message, hud::kLongMessageSeconds);
+            });
+        }
+        if (ImGui::IsItemHovered()) {
+            gui::tooltip("Copy to the game's Create-a-Goal list");
+        }
+        ImGui::SameLine();
     }
-    if (ImGui::IsItemHovered()) {
-        gui::tooltip("Copy to the game's Create-a-Goal list");
-    }
-    ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, ui_theme::kDangerButtonColour);
     if (ImGui::Button("Delete goal##goal")) {
         get_queue([goal_id] { drop_out(goal_id); });
@@ -459,9 +568,9 @@ void list_section(ImFont* mono, ImFont* small_font)
     gui::text_disabled("Goals for this level, saved with the layout");
     ImGui::PopFont();
     ImGui::SetNextItemWidth(kWideFieldWidth * ImGui::GetFontSize() / ui_layout::kReferenceFontSize);
-    if (ImGui::BeginCombo("##goaltype", type_title(static_cast<KindTag>(new_type())))) {
+    if (ImGui::BeginCombo("##goaltype", lang::tr(type_title(static_cast<KindTag>(new_type()))))) {
         for (int type_index = 0; type_index < kTypes; ++type_index) {
-            if (ImGui::Selectable(type_title(static_cast<KindTag>(type_index)), type_index == new_type())) {
+            if (ImGui::Selectable(lang::tr(type_title(static_cast<KindTag>(type_index))), type_index == new_type())) {
                 new_type() = type_index;
             }
         }
@@ -469,21 +578,40 @@ void list_section(ImFont* mono, ImFont* small_font)
     }
     ImGui::SameLine();
     const std::vector<Goal> all = get_all();
-    if (static_cast<int>(all.size()) >= kMaxGoals) {
+    const auto created = std::ranges::count_if(all, [](const Goal& goal) { return goal.script == ScriptType::kNone; });
+    if (created >= kMaxGoals) {
         ImGui::BeginDisabled();
     }
     if (ImGui::Button("New goal")) {
         auto type = static_cast<KindTag>(new_type());
         get_queue([type] { fabricate(type); });
     }
-    if (static_cast<int>(all.size()) >= kMaxGoals) {
+    if (created >= kMaxGoals) {
         ImGui::EndDisabled();
     }
     if (ImGui::IsItemHovered()) {
         gui::tooltip("Add at view center");
     }
+    // (EDSCRIPT) script goals: any number, added by the level's script file - level_editor_script.h
+    ImGui::SetNextItemWidth(kWideFieldWidth * ImGui::GetFontSize() / ui_layout::kReferenceFontSize);
+    if (ImGui::BeginCombo("##scriptgoaltype", lang::tr(script_type_title(static_cast<ScriptType>(new_script_type()))))) {
+        for (int type_index = 1; type_index < kScriptTypes; ++type_index) {
+            if (ImGui::Selectable(lang::tr(script_type_title(static_cast<ScriptType>(type_index))), type_index == new_script_type())) {
+                new_script_type() = type_index;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(lang::tr("New script goal"))) {
+        auto type = static_cast<ScriptType>(new_script_type());
+        get_queue([type] { fabricate_script(type); });
+    }
+    if (ImGui::IsItemHovered()) {
+        gui::tooltip("%s", lang::tr("Goals of any number, run by the level's script"));
+    }
     if (all.empty()) {
-        gui::text_disabled("No goals (max 10)");
+        gui::text_disabled("No goals (Create-a-Goal: max 10)");
     }
     ImGui::PushFont(mono);
     for (const Goal& goal : all) {

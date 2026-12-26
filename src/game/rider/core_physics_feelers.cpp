@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <array>
+#include <string>
 
 #include "base/maths/maths.h"
 #include "base/core/enum_ops.h"
@@ -23,6 +24,7 @@
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/career_physics.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/core_physics.h"
 #include "game/rider/core_physics_fields.h"
 #include "game/rider/flip_and_rotate.h"
@@ -526,19 +528,37 @@ void SkaterPhysicsModule::check_side_feelers()
             end.w = static_cast<float>(base.w - w);
         }
         check_side_feeler(&start, &end, side);
+        if (collision_events::get_on()) { // (not original: round TWINTH14 - the twin's sf= notes)
+            collision_events::note_step_field(this, "sf",
+                                              "side:" + std::to_string(side) +
+                                                  ";sum:" + collision_events::bits_text(side_.normal_sum) +
+                                                  ";near:" + collision_events::bits_text(side_.nearest));
+        }
     }
     if (side_.nearest == 1.0F) { // (nothing hit: still 1)
         return;
     }
     // Pushed off by the walls hit, the nearer the harder; turned along a wall it faces into.
     maths::Vec4& push = side_.normal_sum;
-    set_length(push, static_cast<float>((1.0 - side_.nearest) * side_.push));
+    // (x87 at the precision in force, 0x00505890-0x005058A5: 1 - nearest rounded, then times the push - at the game
+    // thread's 24 bits each a float's; round TWINTH15, it was worked in doubles: the THPS3 twin's rio K 4950, the push an
+    // ulp apart, THPS3.exe 0x004A1D53-0x004A1D68 being the same code)
+    set_length(push, static_cast<float>((maths::X87(1.0F) - side_.nearest) * side_.push));
+    if (collision_events::get_on()) { // (not original: round TWINTH14)
+        collision_events::note_step_field(this, "sf", "push:" + collision_events::bits_text(push));
+    }
     maths::Vec4& velocity = entity()->vel();
     velocity.x = push.x + velocity.x;
     velocity.y = push.y + velocity.y;
     velocity.z = push.z + velocity.z;
     velocity.w = push.w + velocity.w;
+    const maths::Vec4 pushed = entity()->vel(); // (not original: round TWINTH14 - for the note)
     entity()->vel().align_to_plane(ground_.floor_normal);
+    if (collision_events::get_on()) { // (not original: round TWINTH14)
+        collision_events::note_step_field(this, "sf",
+                                          "pv:" + collision_events::bits_text(pushed) +
+                                              ";al:" + collision_events::bits_text(entity()->vel()));
+    }
     object = object_of(this);
     const maths::Vec4& forward = core::at(object->basis_frame().row, 2);
     const maths::Vec4& normal = feelers_.feeler.surface_dir();
@@ -553,13 +573,22 @@ void SkaterPhysicsModule::check_side_feelers()
     // kTurnAngleAcosUnclamped: NaN, the sign +1 and the whole turn.)
     auto angle = static_cast<float>(skater::career_physics::turn_around_axis(
         core::at(entity()->basis_frame().row, 2), along, core::at(entity()->basis_frame().row, 1)));
+    if (collision_events::get_on()) { // (not original: round TWINTH14)
+        collision_events::note_step_field(this, "sf", "angle:" + collision_events::bits_text(angle));
+    }
     const maths::X87 turn = maths::X87(maths::get_sign(angle)) * side_.turn * frame_.length;
     auto step = static_cast<float>(turn);
     if (maths::x87fn::fabs(maths::X87(angle)) < maths::x87fn::fabs(turn)) {
-        step = angle;
+        // (NOT ORIGINAL, round TWINTH14: through the rate in a career whose game took it so - kTurnLastStepThroughRate)
+        step = skater::career_physics::last_turn_step(angle, frame_.length);
     }
     entity()->basis_frame().yaw_locally(step);
     ground_.display_matrix.yaw_locally(step);
+    if (collision_events::get_on()) { // (not original: round TWINTH14)
+        collision_events::note_step_field(this, "sf",
+                                          "step:" + collision_events::bits_text(step) + ";facing:" +
+                                              collision_events::bits_text(core::at(entity()->basis_frame().row, 2)));
+    }
 }
 
 // 0x005054A0

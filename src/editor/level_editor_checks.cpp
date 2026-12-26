@@ -27,6 +27,7 @@
 
 #include "base/core/enum_ops.h"
 #include "editor/level_editor.h"
+#include "editor/level_editor_script.h"
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_clusters.h"
 #include "editor/level_editor_entities.h"
@@ -145,6 +146,8 @@ const char* rule_name(Rule rule)
         return "Gap name twice";
     case Rule::kHiddenTarget:
         return "Target hidden";
+    case Rule::kScript:
+        return "Script";
     }
     return "?";
 }
@@ -686,14 +689,6 @@ void check_collision(std::vector<Issue>* out)
             issue.has_pos_ = true;
             issue.pos = (min + max) * kHalf;
         }
-        if (shared_collision::cut_short(sector_state.checksum)) {
-            Issue cut = issue;
-            cut.rule = Rule::kCollisionLeft;
-            cut.severity = Severity::kWarning;
-            cut.text = get_name(sector_state.checksum) + ": collision too big to move whole - " +
-                       std::to_string(shared_collision::kMostFaces) + " faces moved, the rest left behind";
-            append_one(out, cut, "cut");
-        }
         if (sector_state.hidden) {
             if (companion && companion->live_now()) {
                 issue.rule = Rule::kHiddenCollision;
@@ -900,6 +895,20 @@ void check_goals(std::vector<Issue>* out)
         issue.severity = Severity::kWarning;
         issue.text = "Goal " + (goal.name.empty() ? goal.id : goal.name) + " won't play: " + why;
         append_one(out, issue, goal.id);
+    }
+}
+
+// (EDSCRIPT) The script file's problems: a compile error with its line, a region edited by hand, a block that can't
+// work - level_editor_script.h.
+void check_scripts(std::vector<Issue>* out)
+{
+    for (const script_file::Problem& problem : script_file::problems()) {
+        Issue issue;
+        issue.rule = Rule::kScript;
+        issue.severity = problem.error ? Severity::kError : Severity::kWarning;
+        issue.text = problem.text;
+        issue.node = problem.node.empty() ? 0U : checksums::hash_from_text(problem.node.c_str());
+        append_one(out, issue, problem.text);
     }
 }
 
@@ -1120,6 +1129,7 @@ void get_run()
         check_limits(&issues);
         check_triggers(&issues, world);
         check_goals(&issues);
+        check_scripts(&issues);
         check_links(&issues);
         check_gap_names_and_targets(&issues);
         check_online(&issues);

@@ -369,6 +369,36 @@ uint32_t get_duplicate(uint32_t source, uint32_t wanted)
     return made;
 }
 
+uint32_t sector_for_object(uint32_t source, uint32_t name)
+{
+    if (name == 0U) {
+        return 0;
+    }
+    if (find_sector(name, nullptr) != nullptr) {
+        return name; // (made already - a copy made again by undo / redo or a layout, or a sector of that name)
+    }
+    render::WorldScene* scene = nullptr;
+    if (find_sector(source, &scene) == nullptr) {
+        get_log("level editor: no sector %08X to draw %08X with", source, name);
+        return 0;
+    }
+    // (as get_duplicate copies a piece; in the scene the source is in - the level's, or a pack's)
+    const uint32_t made = scene->clone_sector_named(source, scene, 0, true, name);
+    render::WorldCell* copy = (made == name) ? lookup_sector(scene, made) : nullptr;
+    if (copy == nullptr) {
+        get_log("level editor: the sector %08X for %08X not made", source, name);
+        return 0;
+    }
+    // (the object draws a copy of its geometry where it stands: the sector itself off, as ParseNodeArray leaves a level
+    // object's sector - node_object_cfuncs.cpp parse_node)
+    change_live(copy, false);
+    mark_dirty(scene);
+    if (debug_enabled()) {
+        get_log("level editor: sector %08X made of %08X for its object", made, source);
+    }
+    return made;
+}
+
 bool placement_now(uint32_t checksum, Placement* placement)
 {
     render::WorldCell* sector = find_sector(checksum, nullptr);

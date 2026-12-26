@@ -5,21 +5,25 @@
 #include "editor/level_editor_log_panel.h"
 #include "editor/level_editor_ui_rules.h"
 #include "editor/level_editor_counted.h"
+#include "editor/level_editor_content.h"
 
 #include <windows.h>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "base/core/checked_index.h"
+#include "base/core/checksums.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_level_props.h"
@@ -27,6 +31,7 @@
 #include "editor/level_editor_ui_theme.h"
 #include "editor/level_editor_ux3.h"
 #include "engine/file/disk.h"
+#include "engine/script/param_struct.h"
 #include "engine/script/load.h"
 #include "imgui.h"
 #include "platform/child_process.h"
@@ -66,6 +71,19 @@ constexpr std::size_t kLevelFields = 7;
 constexpr std::size_t kGameFields = 4;
 // The new level tool's line: "made <load script> <level> <title>" (import_levels.ts new).
 constexpr std::size_t kMadeFields = 4;
+// (round EDIMPORT) The park tool's line of what the level leaves behind: "left <2 gaps, 5 goals>" (import_levels.ts park).
+constexpr std::string_view kLeftLine = "left\t";
+// The parks New Level offers: the player's saved ones (Save\<name>.PRK) and the game's premade ones
+// (Data\CustomParks\custom<n>.prk, named by the script list premade_parks_info as the park editor names them).
+constexpr const char* kSavedParks = "Save";
+constexpr const char* kPremadeParks = R"(Data\CustomParks)";
+constexpr std::string_view kPremadePrefix = "custom";
+constexpr std::string_view kParkExtension = ".prk";
+// (round EDIMPORT) The models Import Model and New Level read (import_levels.ts mesh: glTF 2.0 and Wavefront OBJ), as
+// the file dialog's filter; the tool's line for models made into pieces: "models <name> <pieces> <title>".
+constexpr const char* kModelExtensions = "gltf;glb;obj";
+constexpr const char* kStartExtensions = "prk;gltf;glb;obj";
+constexpr std::string_view kModelsLine = "models\t";
 constexpr std::size_t kNewTitleSize = 64;
 constexpr float kNewWindowWidth = 420.0F;
 constexpr const char* kIniSection = "editor";
@@ -79,6 +97,12 @@ constexpr auto kLoadingArtGames = std::to_array<const char*>({"thps2", "thps3", 
 
 enum class Phase : uint8_t { kIdle, kListing, kConverting, kBuilding, kExporting, kFailed, kDone, kChecking, kMaking };
 enum class Waiting : uint8_t { kNone, kList, kImport, kNew };
+
+// What New Level starts from besides an empty lot: a park (.prk) or a model (.gltf / .glb / .obj).
+struct Park {
+    std::string path; // (UTF-8)
+    std::string title;
+};
 
 struct Level {
     std::string id;
@@ -114,6 +138,9 @@ struct ImportState {
     std::array<char, kNewTitleSize> new_title{};
     std::string made_load;
     std::string made_title;
+    std::string made_left; // (round EDIMPORT: what of a park the level leaves behind - the park tool's left line)
+    std::vector<Park> parks; // (New Level's parks: listed when the window opens)
+    int park = -1;           // the one picked (-1: an empty lot)
     int child = 0;
     Phase phase = Phase::kIdle;
     Waiting waiting = Waiting::kNone;
@@ -127,6 +154,8 @@ struct ImportState {
     bool raised_limits = false; // "Limits DLL installed" ([editor] retail_raised_limits)
     bool check_wanted = false;  // the budget checker is to run (once nothing else does)
     bool dialog_retail = false; // the folder dialog open is the retail folder's
+    bool dialog_park = false;   // the file dialog open is New Level's park or model
+    bool dialog_model = false;  // the file dialog open is Import Model's
     bool new_open = false;      // (the New Level window)
     bool new_appearing = false;
 };
@@ -183,6 +212,56 @@ std::string without_last_slash(std::string folder)
         folder.pop_back();
     }
     return folder;
+}
+
+// (round EDIMPORT) A path's parts: its folder (no slash at the end), its file name, the name without its extension, and
+// its extension (from the dot; empty when it has none).
+std::string folder_of(const std::string& path)
+{
+    const std::size_t slash = path.find_last_of("\\/");
+    return slash == std::string::npos ? std::string() : path.substr(0, slash);
+}
+std::string file_of(const std::string& path)
+{
+    const std::size_t slash = path.find_last_of("\\/");
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+std::string extension_of(const std::string& path)
+{
+    const std::string file = file_of(path);
+    const std::size_t dot = file.rfind('.');
+    return dot == std::string::npos || dot == 0 ? std::string() : file.substr(dot);
+}
+std::string stem_of(const std::string& path)
+{
+    const std::string file = file_of(path);
+    return file.substr(0, file.size() - extension_of(file).size());
+}
+
+// The files of a folder whose names `pattern` matches (the file system's wildcards), by name.
+std::vector<std::string> files_in(const std::string& folder, const char* pattern)
+{
+    struct Names final : fs::FoundVisitor {
+        std::vector<std::string> names;
+        bool found(const fs::Found& file) override
+        {
+            if (!file.folder && file.name != nullptr) {
+                names.emplace_back(file.name);
+            }
+            return true;
+        }
+    } names;
+    fs::disk().list((folder + "\\" + pattern).c_str(), names);
+    return std::move(names.names);
+}
+
+// New Level's Name field set to `title` (cut to fit).
+void pick_title(const std::string& title)
+{
+    std::array<char, kNewTitleSize>& field = import_state().new_title;
+    const std::size_t length = std::min(title.size(), field.size() - 1);
+    std::copy_n(title.begin(), length, field.begin());
+    core::at(field, length) = '\0';
 }
 
 std::string in_tools(const char* name) { return tools_folder() + "\\" + name; }
@@ -392,6 +471,134 @@ void start_new_level(const std::string& title)
     start_step(Phase::kMaking, {"new", title, "--thug2", output_folder()});
 }
 
+// (round EDIMPORT) New Level from a park: the park made into a level (import_levels.ts park - its pieces from the game
+// folder's files), then the level list, then the level opened, as an empty lot's. `title` empty: the park's own name.
+bool is_park(const std::string& file) { return lowered(extension_of(file)) == kParkExtension; }
+
+void start_park_level(const std::string& park, const std::string& title)
+{
+    ImportState& state = import_state();
+    state.message.clear();
+    state.failed = false;
+    state.made_load.clear();
+    state.made_left.clear();
+    state.made_title = title.empty() ? stem_of(park) : title;
+    add_line("> Making " + state.made_title + " from " + park);
+    get_log("level editor: making a level from %s in %s", park.c_str(), output_folder().c_str());
+    // (a park: from the game's own park pieces; a model: its own geometry and pictures)
+    std::vector<std::string> arguments =
+        is_park(park) ? std::vector<std::string>{"park", park, "--game", without_last_slash(game_folder_path("")), "--thug2", output_folder()}
+                      : std::vector<std::string>{"mesh", park, "--as", "level", "--thug2", output_folder()};
+    if (!title.empty()) {
+        arguments.insert(arguments.end(), {"--title", title});
+    }
+    start_step(Phase::kMaking, std::move(arguments));
+}
+
+// (round EDIMPORT) File > Import Model: the model's parts made pieces the Content Browser places (import_levels.ts mesh
+// --as props); the browser's catalogue made again once it's done.
+void start_model_props(const std::string& model)
+{
+    ImportState& state = import_state();
+    state.message.clear();
+    state.failed = false;
+    state.made_load.clear();
+    state.made_left.clear();
+    state.made_title = stem_of(model);
+    add_line("> Adding " + state.made_title + " to the Content Browser");
+    get_log("level editor: importing the model %s as pieces", model.c_str());
+    set_setting("model_last", folder_of(model));
+    start_step(Phase::kMaking, {"mesh", model, "--as", "props", "--thug2", output_folder()});
+}
+
+// The mesh tool's models line: its source's name and how many pieces (false: none).
+bool read_models(const std::string& output, std::string* name, int* pieces)
+{
+    for (const std::string& line : lines_of(output)) {
+        if (!line.starts_with(kModelsLine)) {
+            continue;
+        }
+        const std::string rest = line.substr(kModelsLine.size());
+        const std::size_t tab = rest.find('\t');
+        *name = rest.substr(0, tab);
+        *pieces = 0;
+        if (tab != std::string::npos) {
+            const std::string_view count = std::string_view(rest).substr(tab + 1);
+            std::from_chars(count.data(), count.data() + count.size(), *pieces);
+        }
+        return true;
+    }
+    return false;
+}
+
+// The park tool's left line ("" without one).
+std::string read_left(const std::string& output)
+{
+    for (const std::string& line : lines_of(output)) {
+        if (line.starts_with(kLeftLine)) {
+            return line.substr(kLeftLine.size());
+        }
+    }
+    return {};
+}
+
+// A premade park's name: premade_parks_info's for its slot (ParkLayout::transfer_park_file's), else empty.
+std::string premade_name(int slot)
+{
+    script::Array* premade = script::fetch_list("premade_parks_info");
+    if (premade == nullptr) {
+        return {};
+    }
+    for (uint32_t i = 0; i < premade->extent(); ++i) {
+        script::Struct* info = premade->struct_at(i);
+        int info_slot = 0;
+        const char* name = nullptr;
+        if (info != nullptr && info->fetch_int_value(checksums::hash_from_text("slot"), &info_slot, 0) && info_slot == slot &&
+            info->fetch_text(checksums::hash_from_text("name"), &name, 0) && name != nullptr) {
+            return name;
+        }
+    }
+    return {};
+}
+
+// New Level's parks: the saved ones (by their file's name), then the premade ones (by slot).
+std::vector<Park> list_parks()
+{
+    std::vector<Park> saved;
+    std::vector<std::pair<int, Park>> premade;
+    for (const bool premade_folder : {false, true}) {
+        const std::string folder = without_last_slash(game_folder_path(premade_folder ? kPremadeParks : kSavedParks));
+        for (const std::string& name : files_in(folder, "*.*")) {
+            if (lowered(extension_of(name)) != kParkExtension) {
+                continue;
+            }
+            const std::string path = folder + "\\" + name;
+            const std::string stem = stem_of(name);
+            if (!premade_folder) {
+                saved.push_back({.path = path, .title = stem});
+                continue;
+            }
+            const std::string lower = lowered(stem);
+            if (!lower.starts_with(kPremadePrefix)) {
+                continue;
+            }
+            int slot = 0;
+            const std::string_view number = std::string_view(lower).substr(kPremadePrefix.size());
+            if (std::from_chars(number.data(), number.data() + number.size(), slot).ec != std::errc{}) {
+                continue;
+            }
+            const std::string name = premade_name(slot);
+            premade.emplace_back(slot, Park{.path = path, .title = name.empty() ? stem : name});
+        }
+    }
+    std::ranges::sort(saved, {}, [](const Park& park) { return lowered(park.title); });
+    std::ranges::sort(premade, {}, [](const auto& park) { return park.first; });
+    for (auto& park : premade) {
+        saved.push_back(std::move(park.second));
+    }
+    return saved;
+}
+
 // The made line's load script and title (false: the tool said none).
 bool read_made(const std::string& output, std::string* load, std::string* title)
 {
@@ -451,6 +658,13 @@ bool start_retail(Phase phase, const char* verb, const std::vector<std::string>&
         command.arguments.insert(command.arguments.end(), {"--raised-limits", "--limits-dll", in_tools(kLimitsDll)});
     }
     if (phase == Phase::kExporting && state.export_verb == "install") {
+        // (the layouts of THUG2's own levels: baked whole into the levels' own files - the tools folder's copy of the
+        // bake, kBakeTool; a tools folder without it exports them as before, prop packs and rails only)
+        std::string bake = in_tools("pipeline\\") + kBakeTool;
+        std::ranges::replace(bake, '/', '\\');
+        if (fs::disk().kind(bake.c_str()) == fs::PathKind::kFile) {
+            command.arguments.insert(command.arguments.end(), {"--bake", bake});
+        }
         for (const char* game : kLoadingArtGames) {
             const std::string folder = setting(std::string("import_") + game);
             if (!folder.empty()) {
@@ -732,6 +946,17 @@ void step_finished(int exit_code)
     case Phase::kMaking: {
         std::string load;
         std::string title;
+        std::string models;
+        int pieces = 0;
+        if (read_models(state.step_output, &models, &pieces)) {
+            // (round EDIMPORT: a model's pieces - in the Content Browser once its catalogue is made again)
+            state.phase = Phase::kDone;
+            state.message = "Added " + state.made_title + " to the Content Browser: " +
+                            level_editor::counted(static_cast<std::size_t>(pieces), "piece", "pieces");
+            get_log("level editor: the model %s is %s (%d pieces)", state.made_title.c_str(), models.c_str(), pieces);
+            content::catalogue_again();
+            break;
+        }
         if (!read_made(state.step_output, &load, &title)) {
             state.phase = Phase::kFailed;
             state.failed = true;
@@ -741,6 +966,7 @@ void step_finished(int exit_code)
         }
         state.made_load = load;
         state.made_title = title;
+        state.made_left = read_left(state.step_output);
         start_overlay();
         break;
     }
@@ -749,6 +975,11 @@ void step_finished(int exit_code)
             // (round EDMAKE3: the new level, in the level list now - opened in the editor)
             state.phase = Phase::kDone;
             state.message = "Made " + state.made_title;
+            if (!state.made_left.empty()) {
+                // (round EDIMPORT: a park's gaps and goals are the park editor's own)
+                state.message += ". Not carried over: " + state.made_left;
+                get_log("level editor: %s - not carried over from the park: %s", state.made_title.c_str(), state.made_left.c_str());
+            }
             get_log("level editor: made %s (%s) - opening it", state.made_title.c_str(), state.made_load.c_str());
             reload_lists();
             state.new_open = false;
@@ -780,8 +1011,18 @@ void tick()
     if (sys::folder_dialog::take_answer(&answer)) {
         state.dialog_why = answer.why;
         const bool for_retail = std::exchange(state.dialog_retail, false);
+        const bool for_park = std::exchange(state.dialog_park, false);
+        const bool for_model = std::exchange(state.dialog_model, false);
         if (!answer.folder.empty() && !busy_phase(state.phase)) {
-            if (for_retail) {
+            if (for_model) {
+                start_model_props(answer.folder);
+            } else if (for_park) {
+                // (a park from anywhere: added to New Level's list and picked)
+                const std::string stem = stem_of(answer.folder);
+                state.parks.insert(state.parks.begin(), Park{.path = answer.folder, .title = stem});
+                state.park = 0;
+                pick_title(state.parks.front().title);
+            } else if (for_retail) {
                 state.retail_folder = answer.folder;
                 set_setting("retail_folder", state.retail_folder);
                 state.check_wanted = true;
@@ -1105,8 +1346,37 @@ void new_level_window(const ux3::Fonts& fonts)
     if (!tools_installed()) {
         gui::text_colored(ui_theme::kWarningColour, "The level tools aren't installed: %s", tools_folder().c_str());
     }
-    gui::text_disabled("%s", lang::tr("An empty lot to build on."));
+    // (round EDIMPORT) what it starts from: an empty lot, or a park (a saved one, a premade one, or one browsed for)
+    const bool from_park = state.park >= 0 && std::cmp_less(state.park, state.parks.size());
+    const bool park_picked = from_park && is_park(core::at(state.parks, static_cast<std::size_t>(state.park)).path);
+    gui::text_disabled("%s", !from_park     ? lang::tr("An empty lot to build on.")
+                             : park_picked ? lang::tr("A Create-A-Park park, made into a level.")
+                                           : lang::tr("A model, made into a level."));
     ImGui::BeginDisabled(busy_now);
+    ImGui::SetNextItemWidth(kNewWindowWidth * fonts.scale * kWindowPart);
+    const std::string picked = from_park ? core::at(state.parks, static_cast<std::size_t>(state.park)).title : lang::tr("Empty lot");
+    if (ImGui::BeginCombo(lang::tr("Start from"), picked.c_str())) {
+        if (ImGui::Selectable(lang::tr("Empty lot"), !from_park)) {
+            state.park = -1;
+        }
+        for (std::size_t i = 0; i < state.parks.size(); ++i) {
+            const Park& park = core::at(state.parks, i);
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Selectable(park.title.c_str(), std::cmp_equal(state.park, i))) {
+                state.park = static_cast<int>(i);
+                pick_title(park.title);
+            }
+            if (ImGui::IsItemHovered()) {
+                gui::tooltip("%s", park.path.c_str());
+            }
+            ImGui::PopID();
+        }
+        if (ImGui::Selectable(lang::tr("Browse..."), false)) {
+            state.dialog_park = true;
+            sys::folder_dialog::open_file(game_folder_path(kSavedParks), lang::tr("Parks and models"), kStartExtensions);
+        }
+        ImGui::EndCombo();
+    }
     ImGui::SetNextItemWidth(kNewWindowWidth * fonts.scale * kWindowPart);
     const bool entered = ImGui::InputText(lang::tr("Name"), state.new_title.data(), state.new_title.size(),
                                           ImGuiInputTextFlags_EnterReturnsTrue);
@@ -1115,7 +1385,11 @@ void new_level_window(const ux3::Fonts& fonts)
     ImGui::BeginDisabled(busy_now || title.find_first_not_of(' ') == std::string::npos);
     if (ImGui::Button(lang::tr("Make"), ImVec2(kButtonWidth * fonts.scale, 0.0F)) || (entered && !busy_now)) {
         if (title.find_first_not_of(' ') != std::string::npos) {
-            start_new_level(title);
+            if (from_park) {
+                start_park_level(core::at(state.parks, static_cast<std::size_t>(state.park)).path, title);
+            } else {
+                start_new_level(title);
+            }
         }
     }
     ImGui::EndDisabled();
@@ -1246,6 +1520,9 @@ void open_new_level()
     ImportState& state = import_state();
     if (!state.new_open) {
         state.new_appearing = true;
+        // (round EDIMPORT: the parks there are now - a park saved since shows)
+        state.parks = list_parks();
+        state.park = -1;
     }
     state.new_open = true;
 }
@@ -1259,6 +1536,38 @@ void automation_new_level(const std::string& title)
         return;
     }
     start_new_level(title);
+}
+
+void open_model()
+{
+    ImportState& state = import_state();
+    if (busy_phase(state.phase) || sys::folder_dialog::is_open()) {
+        return;
+    }
+    state.dialog_model = true;
+    sys::folder_dialog::open_file(setting("model_last"), lang::tr("Models"), kModelExtensions);
+}
+
+void automation_model_props(const std::string& model)
+{
+    ImportState& state = import_state();
+    state.waiting = Waiting::kNew;
+    if (busy_phase(state.phase)) {
+        state.waiting = Waiting::kNone;
+        return;
+    }
+    start_model_props(model);
+}
+
+void automation_park_level(const std::string& park)
+{
+    ImportState& state = import_state();
+    state.waiting = Waiting::kNew;
+    if (busy_phase(state.phase)) {
+        state.waiting = Waiting::kNone;
+        return;
+    }
+    start_park_level(park, {});
 }
 
 void automation_list(const std::string& folder)

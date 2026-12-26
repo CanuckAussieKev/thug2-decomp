@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <algorithm>
+#include <vector>
 
 #include "engine/memory/arena_alloc.h"
 #include "base/core/dbg.h"
@@ -310,7 +312,7 @@ gsl::owner<GameEntity*> EntityHub::create_composite_object()
 {
     gsl::owner<objects::GameEntity*> object{memory::make_owned<GameEntity>()};
     object->change_species(kCompositeObjectType); // (no memory: a crash, as the original)
-    enrol_subject(object);
+    enrol_subject(object); // (not original: and note_made - set_new_objects_update_same_frame)
     return object;
 }
 
@@ -330,7 +332,72 @@ GameEntity* EntityHub::spawn_entity_from_node(script::Array* components, script:
 // 0x0045F4A0
 void EntityHub::tick_frame()
 {
+    // (not original: set_new_objects_update_same_frame - the walk updates every object it finds, those made during it
+    // too; only the ones made after it are left for tick_made_this_frame)
+    walked_ = false;
+    made_since_walk_.clear();
     walk_objects(this, [](GameEntity* object) { update_composite_object(object); });
+    walked_ = true;
+}
+
+// NOT ORIGINAL (round TWINTH9) - set_new_objects_update_same_frame's rule: THPS3.exe / THPS4.exe give each object a
+// task of its own (THPS4.exe 0x004AE290, made at 0x004AD0FD; THPS3.exe 0x00472A00, made at 0x00475D23 / 0x0047666E),
+// and a task added to the list while it runs (THPS4.exe 0x00405DF0, THPS3.exe 0x004107E0: stamped one pass back, the
+// list marked changed) runs in that pass - the walk starts again from the front after the task that added it (THPS4.exe
+// 0x00405C40 at 0x00405DAA, THPS3.exe 0x004106F0 at 0x004107A0) and runs every task it hasn't run yet. So a level's
+// objects, made by its load in the front end's spawned scripts (THPS4.exe 0x00503960, priority -2000, its walk 0x00413580
+// at 0x00504161), have their first update in the load's frame. THUG2 walks its objects in one task (-900, 0x0045F4A0)
+// before the front end's (-2000, 0x0054F380): one made by a spawned script first updates in the next frame's walk. Here
+// the objects made after the walk get a task of the manager's, queued as the first is made: the list (0x00406A80 /
+// 0x00406AC0, the same rule) runs it in this pass after the task that made them, at -901 - after the walk whatever made
+// them, and a no-op when the walk of a later pass came first.
+namespace {
+bool& new_objects_update_same_frame()
+{
+    static bool on = false;
+    return on;
+}
+void made_objects_task(tasks::Task<EntityHub>* task) { task->content()->tick_made_this_frame(); }
+} // namespace
+
+void set_new_objects_update_same_frame(bool on) { new_objects_update_same_frame() = on; }
+
+void EntityHub::note_made(GameEntity* object)
+{
+    if (!new_objects_update_same_frame() || !walked_) {
+        return;
+    }
+    made_since_walk_.push_back(object);
+    if (!made_job_) {
+        made_job_ = std::make_unique<tasks::Task<EntityHub>>(&made_objects_task, this, kLogicTaskPriority - 1);
+    }
+    if (!made_job_->is_on_task_list()) {
+        made_job_->skip_bits() = update_job_ ? update_job_->skip_bits() : 0U; // (paused as the walk is)
+        register_logic_task(made_job_.get());
+    }
+}
+
+void EntityHub::tick_made_this_frame()
+{
+    made_job_->drop_out(); // (once: queued again by the next object made after a walk)
+    // One walk of the manager's list, as THPS4.exe's task list's (0x00405C40): an object made by one of these updates
+    // (a car generator's car) goes in at the front of its priority (newest first, as their tasks did - 0x00405DF0), the
+    // walk starts again from the front (enrol_subject) and so updates it next, before the objects not reached yet. A
+    // pointer is only compared, never followed: one gone since isn't in the list.
+    while (!made_since_walk_.empty()) {
+        bool updated = false;
+        walk_objects(this, [this, &updated](GameEntity* object) {
+            if (const auto found = std::ranges::find(made_since_walk_, object); found != made_since_walk_.end()) {
+                *found = nullptr; // (before the update: it may add to the list)
+                updated = true;
+                update_composite_object(object);
+            }
+        });
+        std::erase(made_since_walk_, nullptr);
+        if (!updated) {
+            made_since_walk_.clear(); // (only objects gone since)
+        }
+    }
 }
 
 // 0x0045F5D0

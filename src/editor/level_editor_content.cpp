@@ -9,6 +9,7 @@
 // size follows the surface under the cursor, Esc cancels (Unreal's drag-and-drop placement); Ctrl+F the search box.
 
 #include "editor/level_editor_content.h"
+#include "editor/level_editor_library.h"
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor_counted.h"
 
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -101,7 +103,7 @@ constexpr float kPanelHeight = 320.0F;
 constexpr float kTinyScale = 0.0001F;
 constexpr int kBoxCorners = 8;
 
-enum class Folder : uint8_t { kThisLevel, kScenery, kRails, kPacks, kRecent, kFavourites, kPrefabs };
+enum class Folder : uint8_t { kThisLevel, kScenery, kRails, kPacks, kRecent, kFavourites, kPrefabs, kLibrary };
 
 struct Job {
     std::string kind; // catalogue, thumbs, extract
@@ -151,6 +153,8 @@ struct ContentState {
     std::string preview_tried; // (the pack the drag's preview tried to load / asked to have cut out: not asked again)
     std::string cut_asked;
     std::vector<Drop> waiting; // (each placed when its own piece is cut out, in the level it was dropped into)
+    // (round EDCONTENT3) the Game Library's asks for object packs: each answered when its pack's cut-out ends
+    std::vector<std::pair<std::string, std::function<void(bool)>>> object_asks;
     std::optional<Drop> place_asked; // (Place at Cursor: the editor's cursor point, in its Update)
     int type = 0;         // 0 all, 1 scenery, 2 with rails
     int level_filter = 0; // 0 all, else levels[n - 1]
@@ -271,7 +275,14 @@ void list_packs()
     content.packs.clear();
     fs::list((props_folder() + "\\levels\\*").c_str(), [&](const fs::Found& found) {
         if (found.folder && std::string_view(found.name).starts_with(props::kPackPrefix)) {
-            content.packs.emplace_back(found.name);
+            // (an object pack's sectors are things' own - the Game Library's -, not pieces to place)
+            std::string text;
+            props::Manifest manifest;
+            const std::string name = found.name;
+            if (!(fs::read_text(props_folder() + "\\levels\\" + name + "\\" + name + ".txt", &text) &&
+                  props::read_manifest(text, &manifest) && manifest.objects)) {
+                content.packs.emplace_back(found.name);
+            }
         }
         return true;
     });
@@ -403,6 +414,8 @@ void start_next()
         content.status = "Drawing " + content.running.level + "'s pictures\xE2\x80\xA6";
     } else if (content.running.kind == "prefab-thumb") {
         content.status = "Drawing the prefab " + content.running.level + "\xE2\x80\xA6";
+    } else if (content.running.kind == "extract-objects") {
+        content.status = "Cutting out " + content.running.level + "\xE2\x80\xA6";
     } else if (content.running.kind == "prefab-thumbs") {
         content.status = "Drawing the prefabs' pictures\xE2\x80\xA6";
     } else {
@@ -490,6 +503,20 @@ void settle_drops(const std::string& piece, bool worked)
     }
 }
 
+// (round EDCONTENT3) An object pack's cut-out ended: the asks for it answered.
+void answer_object_asks(const std::string& id, bool worked)
+{
+    std::vector<std::pair<std::string, std::function<void(bool)>>> asks;
+    asks.swap(state().object_asks);
+    for (auto& ask : asks) {
+        if (ask.first == id) {
+            ask.second(worked);
+        } else {
+            state().object_asks.push_back(std::move(ask));
+        }
+    }
+}
+
 void run_finished(int exit_code)
 {
     ContentState& content = state();
@@ -501,6 +528,9 @@ void run_finished(int exit_code)
         if (job.kind == "extract") {
             settle_drops(job.piece, false);
         }
+        if (job.kind == "extract-objects") {
+            answer_object_asks(job.piece, false);
+        }
         return;
     }
     content.status.clear();
@@ -511,6 +541,8 @@ void run_finished(int exit_code)
     } else if (job.kind == "extract") {
         list_packs();
         settle_drops(job.piece, true);
+    } else if (job.kind == "extract-objects") {
+        answer_object_asks(job.piece, true);
     }
 }
 
@@ -665,6 +697,7 @@ std::vector<int> shown_pieces()
         break;
     case Folder::kThisLevel:
     case Folder::kPrefabs:
+    case Folder::kLibrary:
         break;
     }
     return out;
@@ -899,6 +932,9 @@ void folder_tree()
     if (tree_leaf("Prefabs", content.folder == Folder::kPrefabs)) {
         content.folder = Folder::kPrefabs;
     }
+    if (tree_leaf("Game Library", content.folder == Folder::kLibrary)) {
+        content.folder = Folder::kLibrary; // (round EDCONTENT: every level's peds, cars, pickups... - level_editor_library.h)
+    }
     prefabs::accept_group_drop(); // (an Outliner group dropped here: a prefab of it)
     if (tree_leaf("Recent", content.folder == Folder::kRecent)) {
         content.folder = Folder::kRecent;
@@ -926,6 +962,8 @@ std::string breadcrumb()
         return "Favourites";
     case Folder::kPrefabs:
         return "Prefabs";
+    case Folder::kLibrary:
+        return "Game Library";
     }
     return {};
 }
@@ -935,8 +973,8 @@ void top_bar(float scale)
     ContentState& content = state();
     ImGui::TextUnformatted(breadcrumb().c_str());
     ImGui::SameLine();
-    if (content.folder == Folder::kThisLevel || content.folder == Folder::kPrefabs) {
-        return; // (This Level: the palette's own filter and Grid / List below; Prefabs: its own)
+    if (content.folder == Folder::kThisLevel || content.folder == Folder::kPrefabs || content.folder == Folder::kLibrary) {
+        return; // (the library: its own filter; This Level: the palette's own filter and Grid / List below; Prefabs: its own)
     }
     const float search_width = kSearchWidth * scale;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX(), (ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x) - (search_width + (kFiltersWidth * scale))));
@@ -1385,6 +1423,8 @@ void tick_frame()
     }
 }
 
+void catalogue_again() { state().catalogue_asked = false; }
+
 void show_this_level()
 {
     ContentState& content = state();
@@ -1397,6 +1437,36 @@ void show_this_level()
 bool hosts_this_level() { return state().hosting; }
 
 bool* open_flag() { return &state().open; }
+
+std::string object_pack_id(const std::string& level, const std::string& name) { return pack_id(level, name + "_objects"); }
+
+void ask_object_pack(const std::string& level, const std::string& name, const std::vector<std::string>& objects,
+                     std::function<void(bool)> done)
+{
+    const std::string id = object_pack_id(level, name);
+    props::Manifest manifest;
+    const bool cut = props::find_manifest(id, &manifest) && manifest.objects;
+    // (cut by an older pipeline: cut again when the tools are there, as a piece's pack - needs_cut)
+    if (cut && (manifest.version >= props::kManifestVersion || !tools_there())) {
+        done(true);
+        return;
+    }
+    if (!tools_there()) {
+        get_log("level editor: the object pack %s isn't cut out and the content tools aren't installed", id.c_str());
+        done(false);
+        return;
+    }
+    std::string list;
+    for (const std::string& object : objects) {
+        list += (list.empty() ? "" : ",") + object;
+    }
+    ContentState& content = state();
+    const bool asked = std::ranges::any_of(content.object_asks, [&](const auto& ask) { return ask.first == id; });
+    content.object_asks.emplace_back(id, std::move(done));
+    if (!asked) {
+        queue("extract-objects", {"--level", level, "--name", name, "--objects", list}, name + " (" + level + ")", id);
+    }
+}
 
 std::string automation_place(const std::string& level, const std::string& name)
 {
@@ -1597,6 +1667,8 @@ void panel(const ui::ShapeMesh& model, float scale)
                 ui::internal::browser_body(model, true);
             } else if (content.folder == Folder::kPrefabs) {
                 prefabs::folder_body(scale);
+            } else if (content.folder == Folder::kLibrary) {
+                library::folder_body(scale);
             } else {
                 const std::vector<int> shown = shown_pieces();
                 if (shown.empty()) {

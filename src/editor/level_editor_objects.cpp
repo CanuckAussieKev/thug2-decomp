@@ -595,6 +595,13 @@ objects::GameEntity* make_copy(uint32_t source, V3 pos, uint32_t name)
             }
         }
     }
+    // (round EDCONTENT3: a level object is drawn by the sector of its name - a copy of its source's made for it first)
+    if (node_class_hash(node) == kLevelObject && scenery::sector_for_object(source, name) == 0U) {
+        copy->get_clear();
+        script::delete_struct(copy);
+        get_log("level editor: copy of %s not made - no sector to draw it with", caption(source).c_str());
+        return nullptr;
+    }
     if (!add_copy_node(copy)) {
         copy->get_clear();
         script::delete_struct(copy);
@@ -611,6 +618,19 @@ objects::GameEntity* make_copy(uint32_t source, V3 pos, uint32_t name)
                 pos.z, object ? "made" : "NOT made");
     }
     return object;
+}
+
+objects::GameEntity* make_from_node(script::Struct* node, uint32_t name, uint32_t sector)
+{
+    gsl::owner<script::Struct*> owned = node;
+    const bool drawn_by_sector = node_class_hash(owned) == kLevelObject;
+    if (objects::find_object(name) || (drawn_by_sector && scenery::sector_for_object(sector, name) == 0U) || !add_copy_node(owned)) {
+        owned->get_clear();
+        script::delete_struct(owned);
+        return nullptr;
+    }
+    commands::create_from_node(owned);
+    return core::down_cast<objects::GameEntity>(objects::find_object(name));
 }
 
 bool remove_copy(uint32_t name)

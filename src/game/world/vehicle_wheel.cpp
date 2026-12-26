@@ -1,6 +1,7 @@
 // The vehicle component's member function registration and wheel settings (game/world/vehicle_wheel.h).
 
 #include "base/maths/x87.h"
+#include "base/maths/speed_units.h"
 #include "game/world/vehicle_wheel.h"
 
 #include <cstdint>
@@ -56,8 +57,6 @@ constexpr uint32_t kSteering = 0x07560E63, kRight = 0x4B358AEB, kFixed = 0x61363
 constexpr uint32_t kDrive = 0x97E20A70, kYes = 0x8A18CA56, kNo = 0x9855D7E0;
 
 constexpr float kGravity = 386.3999938964844F;             // 0x006466A4 (inches a second squared)
-constexpr float kInchesPerMile = 63360.0F;                 // 0x006461E4
-constexpr float kHoursPerSecond = 0.00027777778450399637F; // 0x006461E0 (1 / 3600)
 
 // A grip velocity in miles an hour, kept in inches a second (rounded once, as the x87 does).
 void read_miles_per_hour(script::Struct* params, uint32_t name, float& value)
@@ -66,7 +65,7 @@ void read_miles_per_hour(script::Struct* params, uint32_t name, float& value)
         return;
     }
     params->fetch_float(name, &value, 0);
-    value = static_cast<float>(maths::X87(value) * kInchesPerMile * kHoursPerSecond);
+    value = static_cast<float>(maths::mph_to_inches_per_second(value));
 }
 
 void read_feet(script::Struct* params, uint32_t name, float& value)

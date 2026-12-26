@@ -20,6 +20,13 @@
 #include <gsl/pointers>
 #include "base/core/checked_index.h"
 #include "engine/script/script_state.h"
+#include "base/core/no_destroy.h"
+#include "engine/script/cscript.h"
+#include "engine/script/host.h"
+#include "engine/script/names.h"
+#include "platform/run_log.h"
+#include <functional>
+#include <vector>
 
 namespace script {
 
@@ -40,6 +47,17 @@ uint32_t& cache_references()
 {
     static uint32_t cache_references{};
     return cache_references;
+}
+
+// NOT ORIGINAL (round T3CEND4 - ScriptStore::let_go_of_old_code): code mark_stale took off scripts still running it.
+struct OldCode {
+    gsl::owner<uint8_t*> code; // (from the script heap, as an entry's)
+    uint32_t name;
+};
+std::vector<OldCode>& old_code()
+{
+    static core::NoDestroy<std::vector<OldCode>> kept;
+    return kept.get();
 }
 
 } // namespace
@@ -84,6 +102,12 @@ ScriptStore::~ScriptStore()
         }
         delete entry;
     }
+    // NOT ORIGINAL (round T3CEND4): old code kept for scripts still running it goes with the cache
+    for (const OldCode& old : old_code()) {
+        forget_script_code(old.code);
+        memory::free_malloc(old.code);
+    }
+    old_code().clear();
     if (lists::KeyMap* entries = entries_) {
         entries->~KeyMap();
         memory::dealloc(entries);
@@ -235,10 +259,56 @@ void ScriptStore::mark_stale(uint32_t name)
         drop_parked_randoms(name);
         return;
     }
+    // NOT ORIGINAL (round T3CEND4 - let_go_of_old_code): code scripts still use outlives its entry until they let go
+    // of it (its stored randoms with it - the scripts running it keep theirs). (T3CEND: the THPS3 career begun from the
+    // main menu - its game flow in the middle of a game flow step its source layer gave THPS3's code - ran the freed
+    // step, tokens_at's Expects; THUG1's, the new front end's cars in the middle of Car_CheckForSkater01.)
+    if (usage > 0 && entry->code) {
+        old_code().push_back({.code = entry->code, .name = name});
+        get_log("script cache: %s given other code while scripts run it - its old code kept till they're done with it",
+                find_checksum_name_or_unknown(name));
+        entry->code = nullptr;
+    }
     delete_entry(entry);
     drop_parked_randoms(name); // NOT ORIGINAL (token_reader.h): a new definition starts afresh
     fetch_script(name);
     static_cast<ScriptCacheEntry*>(entries_->fetch_entry(name, true))->usage = usage;
+    let_go_of_old_code();
+}
+
+void ScriptStore::let_go_of_old_code()
+{
+    std::vector<OldCode>& kept = old_code();
+    if (kept.empty()) {
+        return;
+    }
+    const auto in_use = [](std::span<const uint8_t> block) {
+        const auto in_block = [block](const uint8_t* place) {
+            return place != nullptr && !std::less<>()(place, block.data()) &&
+                   !std::less<>()(block.data() + block.size(), place);
+        };
+        for (const Script* script = host().newest_script(); script; script = script->following()) {
+            if (in_block(script->pc())) {
+                return true;
+            }
+            for (int i = 0; i < script->call_depth(); ++i) {
+                if (in_block(core::at(script->call_stack(), i).caller_frame_)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    std::erase_if(kept, [&in_use](const OldCode& old) {
+        const std::span<const uint8_t> block = noted_code_block(old.code);
+        if (!block.empty() && in_use(block)) {
+            return false;
+        }
+        get_log("script cache: %s's old code let go of - no script runs it now", find_checksum_name_or_unknown(old.name));
+        forget_script_code(old.code); // (its stored randoms with it)
+        memory::free_malloc(old.code);
+        return true;
+    });
 }
 
 void ScriptStore::drop_randoms(uint32_t name)

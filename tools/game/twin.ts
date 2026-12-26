@@ -1,11 +1,18 @@
-// NOT ORIGINAL - a twin session (tools/physrec/README.md "Twin sessions"): the original THUG1 and our game started
-// together, playing one pad - each sim frame's pad handed from ours to THUG1 for the same frame, the random streams
-// seeded the same on both, a trace from each for tools/physrec/twin_compare.ts.
+// NOT ORIGINAL - a twin session (tools/physrec/README.md "Twin sessions"): an original game - THUG1, THPS4 or THPS3
+// (--game-side, round TWINTH4; THUG1 the default) - and our game started together, playing one pad - each sim frame's
+// pad handed from ours to the original for the same frame, the random streams seeded the same on both, a trace from
+// each for tools/physrec/twin_compare.ts. What is said of THUG1 below holds for each side (GAME_SIDES: its exe, copy,
+// levels, skater career); only THUG1's profile flags are copied (THPS3 / THPS4 have none of THUG1's kind).
 //
+//   node tools/game/twin.ts [--game-side thug1|thps4|thps3] [--original <copy>] [--original-source <folder>]
+//        [--original-level <load script>] [--original-sound] [--original-twin-ini k=v,k=v]
 //   node tools/game/twin.ts [--game <folder>] [--thug1 <copy>] [--level nj] [--thug1-level load_nj] [--career]
 //        [--session <name>] [--seed <n>] [--rng keyed|frame|epoch|off] [--calls <list>] [--record <file> | --no-record] [--replay <file>]
 //        [--monitor N] [--size WxH] [--no-layout] [--shots <folder>] [--shot-seconds 5] [--shot-distance 100]
 //        [--no-shots] [--thug1-sound] [--recorder <folder>] [--skater hawk] [--skater-career thug1] [--thug2-skater]
+//        [--objects]
+// (round TWINTH12) --objects: both sides write O lines - each object's position bits per sim frame (ours'
+// -twin-objects, the original's [twin] objects=1) - for twin_bits.ts --objects.
 //
 // The windows (round T1TWIN2): side by side on one monitor (--monitor: 1, 2... in Windows' order; default the primary),
 // THUG1 on the left, ours on the right, each client area 16:9 - both games draw a level at their window's aspect
@@ -42,15 +49,79 @@ import { exitWith, isMain, parseCli, print, runMain } from "thug2-level-converte
 import { clearAutomationFiles, launchExeOrError, resolveGameFolder, runningGames } from "./edit_level.ts";
 import { ensureWorkspaceMuted, isWorkspace, setIniValue } from "./workspace_ini.ts";
 
-const USAGE = `usage: twin.ts [--game GAME] [--thug1 COPY] [--thug1-source FOLDER] [--level LEVEL] [--thug1-level LOAD]
+const USAGE = `usage: twin.ts [--game-side thug1|thps4|thps3] [--original COPY] [--original-source FOLDER] [--original-level LOAD]
+  [--original-sound] [--original-twin-ini k=v,k=v]
+  [--game GAME] [--thug1 COPY] [--thug1-source FOLDER] [--level LEVEL] [--thug1-level LOAD]
   [--career] [--session NAME] [--seed N] [--rng keyed|frame|epoch|off] [--calls LIST] [--record FILE | --no-record] [--replay FILE]
   [--monitor N] [--size WxH] [--no-layout] [--shots FOLDER] [--shot-seconds S] [--shot-distance D] [--no-shots]
   [--thug1-sound] [--thug1-twin-ini k=v,k=v] [--recorder FOLDER] [--skater NAME] [--skater-career ID] [--thug2-skater]
+  [--objects]
 
-Start the original THUG1 and our game side by side, one pad for both, each writing a trace.`;
+Start an original game (THUG1, THPS4 or THPS3) and ours side by side, one pad for both, each writing a trace.`;
 
-// The recorder's ini for the THUG1 side.
+// (round TWINTH4) The original games a twin can run: each one's exe (its PartyMod build, as the user's install has it),
+// the copy it runs from and the install that copy is made from, the levels both start in (ours' name, the original's
+// load script), its skater, the career whose skater layer ours skates (-twin-career) and its front-end levels (no
+// epochs there). THUG1's recorder goes in at the entry point (its window and device are made before its main loop);
+// THPS3 / THPS4's after the start, as physrec records them (tools/physrec/README.md "Recording").
+export interface GameSide {
+    name: string;
+    exe: string;
+    copy: string;
+    source: string;
+    level: string;
+    originalLevel: string;
+    skater: string;
+    career: string;
+    atEntry: boolean;
+    profileFlags: boolean;
+    frontEndLevels?: string;
+}
+export const GAME_SIDES: Readonly<Record<string, GameSide>> = {
+    thug1: {
+        name: "THUG1",
+        exe: "THUGPM.exe",
+        copy: "C:\\Games\\THUG1-twin",
+        source: "C:\\Games\\THUG1\\Game",
+        level: "nj",
+        originalLevel: "load_nj",
+        skater: "hawk",
+        career: "thug1",
+        atEntry: true,
+        profileFlags: true,
+    },
+    thps4: {
+        name: "THPS4",
+        exe: "THPS4.exe",
+        copy: "C:\\Games\\THPS4-twin1",
+        source: "C:\\Games\\THPS4\\Game",
+        level: "sch",
+        originalLevel: "load_sch",
+        skater: "hawk",
+        career: "thps4",
+        atEntry: false,
+        profileFlags: false,
+        frontEndLevels: "load_skateshop,load_mainmenu,load_cas,load_sk4ed",
+    },
+    thps3: {
+        name: "THPS3",
+        exe: "THPS3.exe",
+        copy: "C:\\Games\\THPS3-twin1",
+        source: "C:\\Games\\THPS3",
+        level: "foun",
+        originalLevel: "load_foun",
+        skater: "hawk",
+        career: "thps3",
+        atEntry: false,
+        profileFlags: false,
+        frontEndLevels: "load_shp,load_skateshop,load_mainmenu,load_cas",
+    },
+};
+
+// The recorder's ini for the original's side.
 export function twinIni(o: {
+    game?: string;
+    frontEndLevels?: string;
     level: string;
     gameType: string;
     outDir: string;
@@ -67,7 +138,7 @@ export function twinIni(o: {
     twinExtra?: string[]; // (key=value lines for [twin]: the proof's test options - test_load_delay_ms, fake_input_from / _to)
 }): string {
     return [
-        "; written by tools/game/twin.ts - the twin session's THUG1 side (tools/physrec/README.md)",
+        `; written by tools/game/twin.ts - the twin session's ${o.game ?? "THUG1"} side (tools/physrec/README.md)`,
         "[physrec]",
         `out_dir=${o.outDir}`,
         `level=${o.level}`,
@@ -84,6 +155,7 @@ export function twinIni(o: {
         `seed=${o.seed}`,
         `rng=${o.rng}`,
         ...(o.calls ? [`calls=${o.calls}`] : []),
+        ...(o.frontEndLevels ? [`front_end_levels=${o.frontEndLevels}`] : []),
         ...(o.windowRect ? [`window_rect=${rectText(o.windowRect)}`] : []),
         ...(o.windowBehind ? ["window_behind=1"] : []),
         ...(o.shots ? [`shots=${o.shots}`] : []),
@@ -115,6 +187,63 @@ export function flagNumbersText(globalFlagsQb: Buffer): string {
 }
 export function careerFlagsFile(game: string, career: string): string {
     return path.join(game, `thug2-decomp-${career}`, "careers", `${career}_scripts`, "global_flags.qb");
+}
+
+// (round TWIN18) The source game's names of scripts a converter renamed: the twin keys each random consumer by its
+// script's name as THUG1 has it (src/devtools/twin.cpp source_name_of), and a converter that splits a script by game
+// mode keeps the source's code under another name and calls it from a script of the source's name -
+// `script <name> { if InNetGame { <net's> <...> } else { <source's> <...> } }` (thug2-thug1-level-converter's netSplit:
+// THUG1's as THUG1_<name>, THUGPRO's as THUGPRO_<name>). Found by that form, never by a name: every such script of a
+// converted .qb gives a line `<the else branch's script> <name>` (names as the file has them). The career layers'
+// copies (thug1_set_<name>...) are the game's to name: career_moves.h layer_name_of.
+const IF_TOKENS: ReadonlySet<number> = new Set([0x25, 0x47]); // if / fast if
+const ELSE_TOKENS: ReadonlySet<number> = new Set([0x26, 0x48]); // else / fast else
+const ENDIF = 0x28;
+const NAME = 0x16;
+const ALL_ARGS = 0x2c; // <...>
+export function dispatchedNames(f: qb.QbFile): [number, number][] {
+    const IN_NET_GAME = qb.checksum("InNetGame");
+    const call = (s: qb.Statement | undefined): number | null =>
+        s?.length === 2 && s[0]![0] === NAME && s[1]![0] === ALL_ARGS ? s[0]![1].readUInt32LE(0) : null;
+    const out: [number, number][] = [];
+    for (const [name, body] of f.scripts) {
+        if (body.length !== 5) continue;
+        const [test, net, otherwise, other, end] = body;
+        if (test?.length !== 2 || !IF_TOKENS.has(test[0]![0]) || test[1]![0] !== NAME) continue;
+        if (test[1]![1].readUInt32LE(0) !== IN_NET_GAME) continue;
+        if (otherwise?.length !== 1 || !ELSE_TOKENS.has(otherwise[0]![0])) continue;
+        if (end?.length !== 1 || end[0]![0] !== ENDIF) continue;
+        const [a, b] = [call(net), call(other)];
+        if (a === null || b === null || a === b || b === name) continue;
+        out.push([b, name]);
+    }
+    return out;
+}
+// The `<ours> <source>` lines for -twin-names from a converted folder's levels (<folder>\levels\<l>\*.qb): names as the
+// files have them (a name no file has written as its checksum, 0x........ - the game reads either).
+export function sourceNamesText(convertedFolder: string): string {
+    const levels = path.join(convertedFolder, "levels");
+    if (!fs.existsSync(levels)) return "";
+    const lines = new Map<number, string>();
+    for (const level of fs.readdirSync(levels).sort()) {
+        const dir = path.join(levels, level);
+        if (!fs.statSync(dir).isDirectory()) continue;
+        for (const file of fs.readdirSync(dir).sort()) {
+            if (!file.toLowerCase().endsWith(".qb")) continue;
+            let f: qb.QbFile;
+            try {
+                f = new qb.QbFile(fs.readFileSync(path.join(dir, file)), file, true);
+            } catch (e) {
+                print(
+                    `twin names: ${level}\\${file} not read (${e instanceof Error ? e.message : String(e)}) - skipped`,
+                );
+                continue;
+            }
+            const text = (v: number) => f.names.get(v) ?? `0x${(v >>> 0).toString(16).padStart(8, "0")}`;
+            for (const [ours, source] of dispatchedNames(f)) lines.set(ours, `${text(ours)} ${text(source)}`);
+        }
+    }
+    return lines.size ? `${[...lines.values()].join("\r\n")}\r\n` : "";
 }
 
 // --- the channel's version (round T1TWIN3) ---
@@ -376,10 +505,16 @@ function main(): number {
     const { values } = parseCli(USAGE, {
         options: {
             game: { type: "string", default: "C:\\Games\\THUG2" },
-            thug1: { type: "string", default: "C:\\Games\\THUG1-twin" },
-            "thug1-source": { type: "string", default: "C:\\Games\\THUG1\\Game" },
-            level: { type: "string", default: "nj" },
-            "thug1-level": { type: "string", default: "load_nj" },
+            "game-side": { type: "string", default: "thug1" },
+            original: { type: "string" },
+            "original-source": { type: "string" },
+            "original-level": { type: "string" },
+            "original-sound": { type: "boolean" },
+            "original-twin-ini": { type: "string" },
+            thug1: { type: "string" },
+            "thug1-source": { type: "string" },
+            level: { type: "string" },
+            "thug1-level": { type: "string" },
             career: { type: "boolean" },
             session: { type: "string", default: "default" },
             seed: { type: "string", default: "12345" },
@@ -397,12 +532,25 @@ function main(): number {
             "no-shots": { type: "boolean" },
             "thug1-sound": { type: "boolean" },
             recorder: { type: "string" },
-            skater: { type: "string", default: "hawk" },
-            "skater-career": { type: "string", default: "thug1" },
+            skater: { type: "string" },
+            "skater-career": { type: "string" },
             "thug2-skater": { type: "boolean" },
             "thug1-twin-ini": { type: "string" },
+            objects: { type: "boolean" },
         },
     });
+    const side = GAME_SIDES[values["game-side"]];
+    if (!side) exitWith(`--game-side ${values["game-side"]}: ${Object.keys(GAME_SIDES).join(", ")}`);
+    // (the --thug1-* names are the --original-* ones' older spelling)
+    const originalCopy = values.original ?? values.thug1 ?? side.copy;
+    const originalSource = values["original-source"] ?? values["thug1-source"] ?? side.source;
+    const originalLevel = values["original-level"] ?? values["thug1-level"] ?? side.originalLevel;
+    const originalSound = values["original-sound"] ?? values["thug1-sound"] ?? false;
+    const originalTwinIni = values["original-twin-ini"] ?? values["thug1-twin-ini"];
+    const level = values.level ?? side.level;
+    const skater = values.skater ?? side.skater;
+    const skaterCareer = values["skater-career"] ?? side.career;
+    const name = side.name;
     const size = values.size === undefined ? null : /^(\d+)x(\d+)$/.exec(values.size);
     if (values.size !== undefined && !size) exitWith(`--size ${values.size}: WxH`);
     if (!["keyed", "frame", "epoch", "off"].includes(values.rng))
@@ -423,16 +571,16 @@ function main(): number {
         },
     );
     if (mismatch) exitWith(mismatch);
-    const thug1 = path.resolve(values.thug1);
-    const source = path.resolve(values["thug1-source"]);
-    if (thug1.toLowerCase() === source.toLowerCase()) exitWith("--thug1 must be a copy, not THUG1's own folder");
+    const thug1 = path.resolve(originalCopy);
+    const source = path.resolve(originalSource);
+    if (thug1.toLowerCase() === source.toLowerCase()) exitWith(`--original must be a copy, not ${name}'s own folder`);
     const running = runningGames();
     const from = (folder: string) =>
         running.some((p) => p === null || path.dirname(path.resolve(p)).toLowerCase() === folder.toLowerCase());
     if (from(game)) exitWith(`THUG2 IS ALREADY RUNNING FROM ${game} - not started; close it first`);
-    if (!fs.existsSync(path.join(thug1, "THUGPM.exe"))) {
-        if (!fs.existsSync(path.join(source, "THUGPM.exe")))
-            exitWith(`no THUGPM.exe (THUG1's PartyMod build) in ${source} - --thug1-source`);
+    if (!fs.existsSync(path.join(thug1, side.exe))) {
+        if (!fs.existsSync(path.join(source, side.exe)))
+            exitWith(`no ${side.exe} (${name}'s PartyMod build) in ${source} - --original-source`);
         print(`copying ${source} to ${thug1} (once)...`);
         fs.cpSync(source, thug1, { recursive: true });
     }
@@ -448,7 +596,7 @@ function main(): number {
         layout = sideBySide(monitor, 16 / 9, asked);
         print(
             `layout: monitor ${index + 1} (work area ${monitor.workW}x${monitor.workH} at ${monitor.workX},${monitor.workY}, ` +
-                `${monitor.dpi} dpi): THUG1 ${rectText(layout.thug1)}, ours ${rectText(layout.ours)}`,
+                `${monitor.dpi} dpi): ${name} ${rectText(layout.thug1)}, ours ${rectText(layout.ours)}`,
         );
     }
     const width = layout?.thug1.width ?? asked?.width ?? 1280;
@@ -464,13 +612,14 @@ function main(): number {
             unshared,
         ),
     );
-    print(`THUG1's partymod.ini: our key and button bindings (spin left / right keys swapped for its PartyMod)`);
-    if (unshared.length) print(`WARNING: not given to THUG1 (its PartyMod has no such button): ${unshared.join(", ")}`);
+    print(`${name}'s partymod.ini: our key and button bindings (spin left / right keys swapped for its PartyMod)`);
+    if (unshared.length)
+        print(`WARNING: not given to ${name} (its PartyMod has no such button): ${unshared.join(", ")}`);
     // (round T1TWININPUT) the trick triggers follow each game's UsePS2Controls (THUG1's is off now): ours' on reads the PS2
     // sets (Trigger) where THUG1 reads the Xbox ones - say so
     if (fs.existsSync(ourIni) && /^\s*UsePS2Controls\s*=\s*1/im.test(fs.readFileSync(ourIni, "utf8")))
         print(
-            "WARNING: ours has UsePS2Controls=1 - its tricks read the PS2 trigger sets, THUG1's (UsePS2Controls=0 for the twin) the Xbox ones: trick buttons may differ",
+            `WARNING: ours has UsePS2Controls=1 - its tricks read the PS2 trigger sets, ${name}'s (UsePS2Controls=0 for the twin) the Xbox ones: trick buttons may differ`,
         );
     const outDir = path.join(thug1, "twin");
     fs.mkdirSync(outDir, { recursive: true });
@@ -484,41 +633,50 @@ function main(): number {
     fs.writeFileSync(
         ini,
         twinIni({
-            level: values["thug1-level"],
+            game: name,
+            ...(side.frontEndLevels ? { frontEndLevels: side.frontEndLevels } : {}),
+            level: originalLevel,
             gameType: values.career ? "career" : "freeskate",
             outDir,
             session: values.session,
             seed: Number(values.seed),
             rng: values.rng,
             calls: values.calls ?? "",
-            mute: !values["thug1-sound"] || workspace,
+            mute: !originalSound || workspace,
             windowDisplay: workspace && !layout ? 2 : 0,
             windowRect: layout?.thug1 ?? null,
             windowBehind: workspace,
             shots,
-            ...(values["thug2-skater"] ? {} : { skater: values.skater }),
-            twinExtra: values["thug1-twin-ini"] ? values["thug1-twin-ini"].split(",") : [],
+            ...(values["thug2-skater"] ? {} : { skater }),
+            twinExtra: [
+                ...(originalTwinIni ? originalTwinIni.split(",") : []),
+                ...(values.objects ? ["objects=1"] : []),
+            ],
         }),
     );
     if (workspace && ensureWorkspaceMuted(game))
         print("a workspace: [features] mute_audio=1 (its games always run muted)");
     clearAutomationFiles(game);
     const ourArgs = ["-twin", "-twin-session", values.session, "-twin-seed", values.seed, "-twin-rng", values.rng];
+    if (name !== "THUG1") ourArgs.push("-twin-original", name);
     // (the game's command line is kept short: the traced commands' default list is both games' own - twin_channel.h)
     if (values.calls) ourArgs.push("-twin-calls", values.calls);
-    ourArgs.push(
-        ...ourLevelArgs(
-            values.level,
-            values["thug2-skater"] ? null : { career: values["skater-career"], skater: values.skater },
-        ),
-    );
-    if (!values["thug2-skater"]) {
-        const flags = careerFlagsFile(game, values["skater-career"]);
+    if (values.objects) ourArgs.push("-twin-objects");
+    ourArgs.push(...ourLevelArgs(level, values["thug2-skater"] ? null : { career: skaterCareer, skater }));
+    if (!values["thug2-skater"] && side.profileFlags) {
+        const flags = careerFlagsFile(game, skaterCareer);
         if (fs.existsSync(flags)) {
             const out = path.join(game, "twin-flags.txt");
             fs.writeFileSync(out, flagNumbersText(fs.readFileSync(flags)));
             ourArgs.push("-twin-flags", out);
         } else print(`no ${flags}: THUG1's profile flags aren't copied into ours`);
+    }
+    // (round TWIN18) the source game's names of the converter's renamed scripts, for the keyed random streams
+    const names = sourceNamesText(path.join(game, `thug2-decomp-${skaterCareer}`));
+    if (names) {
+        const out = path.join(game, "twin-names.txt");
+        fs.writeFileSync(out, names);
+        ourArgs.push("-twin-names", out);
     }
     if (layout) ourArgs.push("-window-rect", rectText(layout.ours));
     if (shots) {
@@ -538,16 +696,19 @@ function main(): number {
     if (values.replay) ourArgs.push("-twin-replay", path.resolve(values.replay));
     // (ours first: it makes the shared memory with the session's seed; a pad read in the background too)
     const ours = startDetached(found.exe, ourArgs, game, { SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS: "1" });
-    const original = startDetached(inject, [path.join(thug1, "THUGPM.exe"), "--ini", ini, "--at-entry"], thug1, {
-        SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN: workspace ? "1" : "0",
-    });
-    print(`started ours: ${found.exe} ${ourArgs.join(" ")} (pid ${ours})`);
-    print(
-        `started THUG1: ${path.join(thug1, "THUGPM.exe")} with the recorder (${ini}; pid ${original} - the injector)`,
+    const original = startDetached(
+        inject,
+        [path.join(thug1, side.exe), "--ini", ini, ...(side.atEntry ? ["--at-entry"] : [])],
+        thug1,
+        {
+            SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN: workspace ? "1" : "0",
+        },
     );
+    print(`started ours: ${found.exe} ${ourArgs.join(" ")} (pid ${ours})`);
+    print(`started ${name}: ${path.join(thug1, side.exe)} with the recorder (${ini}; pid ${original} - the injector)`);
     print("the traces, once you have played (closing either game ends the session in both):");
     print(
-        `  node tools/physrec/twin_compare.ts "${path.join(outDir, "twin-thug1.trace")}" "${path.join(game, "twin-ours.trace")}" --names "${path.join(game, "thug2-decomp-thug1")}"${shots ? ` --shots "${shots}"` : ""}`,
+        `  node tools/physrec/twin_compare.ts "${path.join(outDir, `twin-${name.toLowerCase()}.trace`)}" "${path.join(game, "twin-ours.trace")}" --names "${path.join(game, `thug2-decomp-${skaterCareer}`)}"${shots ? ` --shots "${shots}"` : ""}`,
     );
     if (shots) print(`paired shots: ${shots}`);
     if (record) print(`the pads (for --replay): ${record}`);

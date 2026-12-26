@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <array>
 #include <cstdint>
@@ -28,9 +29,12 @@
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
 #include "engine/gfx/screen.h"
+#include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/input_component.h"
+#include "engine/objects/motion.h"
 #include "engine/objects/movable_contact.h"
+#include "engine/objects/rigidbody_component.h"
 #include "engine/objects/ride_tracker.h"
 #include "engine/pad_input/device.h"
 #include "engine/pad_input/input_source.h"
@@ -53,6 +57,7 @@
 #include "game/rider/core_physics.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_state.h"
+#include "game/skate/career_moves.h"
 #include "game/skate/career_profile.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/ported_career.h"
@@ -100,11 +105,22 @@ struct Options {
     // (round TWIN6) the ported career's numbered flags (-twin-flags: `<number> <name>` lines - tools/game/twin.ts writes
     // them from the career's global_flags.qb): THUG1's profile flags copied into the career's at each epoch's start
     std::string flags;
+    // (round TWIN18) the source game's names of our scripts (-twin-names: `<ours> <source>` lines - tools/game/twin.ts
+    // writes them from the converted levels: a script a converter put under another name, run in its place)
+    std::string names;
+    // (round TWINTH4) the original game's name in the notices and the log (-twin-original: THPS4, THPS3; THUG1 the
+    // default) - the channel and the trace are the same for each
+    std::string original = "THUG1";
+    // (round TWINTH10) every moving object's position each sim frame (-twin-objects: O lines, ours alone - a run against
+    // another run of ours, to find the first frame a world object parts; twin_compare / twin_bits skip them)
+    bool objects = false;
 };
 
 struct State {
     Options options;
     bool started = false;
+    uint32_t stats_epoch = 0;                    // (round TWINTH5) the epoch the original's stats were put in, and they
+    std::array<uint32_t, kStatSlots> stats_put{}; // (copy_stats)
     Shared* shared = nullptr;
     HANDLE other_process = nullptr;
     uint32_t other_pid = 0;
@@ -135,6 +151,8 @@ struct State {
     int shots_taken = 0;
     // (round TWIN6) the career's flag names by number (-twin-flags), and the score the last T line wrote
     std::vector<std::pair<int, uint32_t>> flag_names;
+    // (round TWIN18) the source game's name of a script of ours by its name (-twin-names)
+    std::unordered_map<uint32_t, uint32_t> source_names;
     std::array<int, 3> score{};
     bool score_written = false;
     // the replay's pads by (epoch, frame)
@@ -373,6 +391,9 @@ void trace_command(const script::Script* script, script::trace_hooks::CommandKin
     if (found == s.traced_commands.end()) {
         return;
     }
+    if (s.frame < 0) {
+        get_log("twin: pass %u: %s", me().passes, found->second.c_str());
+    }
     std::string line = stamp('C') + " " + found->second + " ";
     append_struct(line, args, 0);
     trace_line(line);
@@ -384,7 +405,8 @@ void note_draw(int stream, int limit, int result)
 {
     State& s = state();
     ++core::at(s.draws, static_cast<size_t>(stream & 1));
-    if (s.options.rng_log && s.frame >= 0) {
+    // (round TWINTH9: and a level start's draws, keyed - level_start_epoch)
+    if (s.options.rng_log && (s.frame >= 0 || s.key_set)) {
         if (s.key_set) {
             name_line(s.key_script);
             trace_line(stamp('D') + text::format(" 0x%08x 0x%08x %d %d %d", s.key_script, s.key_object, stream, limit,
@@ -395,29 +417,62 @@ void note_draw(int stream, int limit, int result)
     }
     s.key_set = false;
 }
-// The keyed router (kRngKeyed - twin_channel.h): the drawing consumer's streams, in sim frames.
+// (round TWIN18) A consumer's script by the source game's name for it: both games key a consumer by the name THUG1
+// knows (twin_thug1.cpp reads THUG1's running script's), so a script of ours that runs THUG1's code under another name
+// is keyed by THUG1's - a converter's renamed script (-twin-names) or a career layer's copy, which the layer installs
+// under THUG1's name (career_moves.h layer_name_of: thug1_set_BloodOn -> BloodOn). Every other name is THUG1's own.
+uint32_t source_name_of(uint32_t script_name)
+{
+    const State& s = state();
+    if (const auto found = s.source_names.find(script_name); found != s.source_names.end()) {
+        return found->second;
+    }
+    const uint32_t installed = ported_career::layer_name_of(script_name);
+    return installed != 0U ? installed : script_name;
+}
+// (round TWINTH9) Outside the sim frames, in a level this side has come into and has no epoch in yet - its load's frame
+// and those before its first sim frame: the epoch that will start there (the shared count's next), else 0. THPS3's and
+// THPS4's level objects update in their load's frame (career_physics.h kNewObjectsUpdateSameFrame) - their car
+// generators' first picks come before the epoch's frame 0, from each game's own streams they differed. Both sides key
+// them by the coming epoch; the epoch's start seeds every consumer again (keyed.clear in pace).
+uint32_t level_start_epoch()
+{
+    const State& s = state();
+    const modules::Skate* skate = modules::Skate::sole();
+    const uint32_t level = skate != nullptr ? skate->level() : 0U;
+    if (!s.options.on || s.shared == nullptr || level == 0U || level == kLoadMainMenu || level == s.epoch_level) {
+        return 0U;
+    }
+    return load_word(s.shared->epoch_seq) + 1U;
+}
+// The keyed router (kRngKeyed - twin_channel.h): the drawing consumer's streams, in sim frames (and a level start's -
+// level_start_epoch).
 maths::RandomStreams* keyed_streams()
 {
     State& s = state();
     s.key_set = false;
-    if (s.frame < 0 || s.shared == nullptr || s.shared->rng_mode != kRngKeyed) {
+    if (s.shared == nullptr || s.shared->rng_mode != kRngKeyed) {
+        return nullptr;
+    }
+    const uint32_t epoch = s.frame >= 0 ? s.epoch : level_start_epoch();
+    if (epoch == 0U) {
         return nullptr;
     }
     uint32_t script_name = 0;
     uint32_t object = kNoObject;
     if (const script::Script* running = script::get_running_script()) {
-        script_name = running->script_title();
+        script_name = source_name_of(running->script_title());
         const objects::Entity* entity = running->entity().get_pull();
         object = entity != nullptr ? entity->ident() : kNoObject;
     } else if (const objects::GameEntity* ticking = objects::GameEntity::ticking()) {
         object = ticking->ident();
     }
     State::Keyed& keyed = s.keyed[(static_cast<uint64_t>(script_name) << 32U) | object];
-    if (!keyed.seeded || keyed.epoch != s.epoch) {
-        const uint32_t value = key_seed(s.shared->seed, s.epoch, script_name, object);
+    if (!keyed.seeded || keyed.epoch != epoch) {
+        const uint32_t value = key_seed(s.shared->seed, epoch, script_name, object);
         keyed.streams = {kSeedAdd, kSeedMul, value, kSeedAdd, kSeedMul, value};
         keyed.seeded = true;
-        keyed.epoch = s.epoch;
+        keyed.epoch = epoch;
     }
     s.key_script = script_name;
     s.key_object = object;
@@ -458,9 +513,9 @@ bool open_shared()
         if (load_word(s.shared->magic) != kMagic || s.shared->version != kVersion) {
             get_log("twin: the shared memory %s is another version (%u, this game's is %u) - off", name.c_str(),
                     s.shared->version, kVersion);
-            s.mismatch = text::format("TWIN OFF: THUG1's recorder speaks channel version %u, this game %u - rebuild the "
+            s.mismatch = text::format("TWIN OFF: %s's recorder speaks channel version %u, this game %u - rebuild the "
                                       "recorder (tools\\physrec\\build_recorder.cmd) and start again",
-                                      s.shared->version, kVersion);
+                                      s.options.original.c_str(), s.shared->version, kVersion);
             fps_counter::set_notice(s.mismatch);
             s.shared = nullptr;
             return false;
@@ -512,13 +567,48 @@ void read_replay(const std::string& path)
     get_log("twin: replaying %zu recorded frames from %s", s.replay.size(), path.c_str());
 }
 
+// (round TWIN18) The source game's names of our scripts: `<ours> <source>` lines (names as text).
+void read_source_names(const std::string& path)
+{
+    State& s = state();
+    std::string text;
+    if (!fs::read_text(path, &text)) {
+        get_log("twin: ERROR - the source names %s can't be read - renamed scripts keyed by our names", path.c_str());
+        return;
+    }
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string line = text.substr(start, end - start);
+        start = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+            line.pop_back();
+        }
+        const size_t gap = line.find(' ');
+        if (gap == std::string::npos || gap == 0 || gap + 1 >= line.size()) {
+            continue;
+        }
+        // (a name as text, or its checksum as 0x........ where the converted file had no text for it)
+        const auto name_of = [](const std::string& word) {
+            return word.starts_with("0x") ? static_cast<uint32_t>(std::strtoul(word.c_str() + 2, nullptr, 16))
+                                          : checksums::hash_from_text(word.c_str());
+        };
+        s.source_names[name_of(line.substr(0, gap))] = name_of(line.substr(gap + 1));
+    }
+    get_log("twin: %zu source names from %s", s.source_names.size(), path.c_str());
+}
+
 // (round TWIN6) The career's numbered flags: `<number> <name>` lines.
 void read_flag_names(const std::string& path)
 {
     State& s = state();
     std::string text;
     if (!fs::read_text(path, &text)) {
-        get_log("twin: ERROR - the flag names %s can't be read - THUG1's flags not copied", path.c_str());
+        get_log("twin: ERROR - the flag names %s can't be read - %s's flags not copied", path.c_str(),
+                s.options.original.c_str());
         return;
     }
     size_t start = 0;
@@ -558,8 +648,8 @@ void copy_flags()
     }
     const uint32_t seq = load_word(other().global_flags_seq);
     if (seq + 1U != s.epoch) {
-        get_log("twin: epoch %d - THUG1's flags not published for it (seq %u): the career's stay as they are",
-                s.epoch_index, seq);
+        get_log("twin: epoch %d - %s's flags not published for it (seq %u): the career's stay as they are",
+                s.epoch_index, s.options.original.c_str(), seq);
         return;
     }
     std::array<uint32_t, kGlobalFlagWords> words{};
@@ -572,8 +662,45 @@ void copy_flags()
         ported_career::put_flag(name, on);
         set += on ? 1 : 0;
     }
-    get_log("twin: epoch %d - THUG1's profile flags copied into the career's (%d of %zu names set)", s.epoch_index, set,
+    get_log("twin: epoch %d - %s's profile flags copied into the career's (%d of %zu names set)", s.epoch_index,
+            s.options.original.c_str(), set,
             s.flag_names.size());
+}
+
+// (round TWINTH5) The original's skater's stats (twin_channel.h Side::stats - published by the skater that updates in
+// the epoch) put on ours' at each sim frame where they are new, as the physics replayer puts a recording's (physrec.cpp
+// put_stats): its save's skater, whatever stats it has there, where ours' skater layer would start the career's own
+// (THPS4's hawk: ollie 3 against 5). The twin's skater only: not saved (the skater layer never is).
+void copy_stats()
+{
+    State& s = state();
+    const uint32_t count = load_word(other().stats_count);
+    if (load_word(other().stats_seq) + 1U != s.epoch || count == 0U) {
+        return; // (THUG1 publishes none: ours keeps its career's)
+    }
+    std::array<uint32_t, kStatSlots> bits{};
+    for (size_t i = 0; i < kStatSlots; ++i) {
+        bits.at(i) = load_word(other().stats.at(i));
+    }
+    if (load_word(other().stats_count) != count || (s.stats_epoch == s.epoch && s.stats_put == bits)) {
+        return; // (changing while read, or put already)
+    }
+    objects::Entity* object = objects::find_object(0);
+    if (object == nullptr) {
+        return;
+    }
+    auto* rider = core::down_cast<objects::Rider>(object);
+    std::string text;
+    for (uint32_t i = 0; i < count && i < kStatSlots; ++i) {
+        float value = 0.0F;
+        std::memcpy(&value, &bits.at(i), sizeof(value));
+        rider->set_stat_override(static_cast<int>(i), value);
+        text += (i == 0 ? "" : ",") + text::format("%g", static_cast<double>(value));
+    }
+    s.stats_epoch = s.epoch;
+    s.stats_put = bits;
+    get_log("twin: epoch %d frame %d - %s's skater's %u stats put on ours (%s)", s.epoch_index, s.frame,
+            s.options.original.c_str(), count, text.c_str());
 }
 
 // (round TWIN6) The skater's score as THUG1's recorder writes it: `T <epoch> <frame> <total> <pot> <last landed>` - the
@@ -610,8 +737,8 @@ void shut_down()
         store_word(me().in_sim, 0);
     }
     if (s.trace) {
-        trace_line(text::format("# ended: epoch %d, %u frames published, %d shots, %u passes with THUG1's input", s.epoch_index,
-                                s.sim_frames, s.shots_taken, s.merged_frames));
+        trace_line(text::format("# ended: epoch %d, %u frames published, %d shots, %u passes with %s's input", s.epoch_index,
+                                s.sim_frames, s.shots_taken, s.merged_frames, s.options.original.c_str()));
         fs::disk().stream_flush(s.trace.get());
     }
     if (s.record) {
@@ -626,16 +753,16 @@ void shut_down()
 void end_without_thug1(const char* why)
 {
     State& s = state();
-    get_log("twin: THUG1 has gone (%s) at its frame %u of epoch %u - the session ends here (this game published %u of epoch "
+    get_log("twin: %s has gone (%s) at its frame %u of epoch %u - the session ends here (this game published %u of epoch "
             "%d); the game plays on without the twin",
-            why, load_word(other().sim_frames), load_word(other().epoch), s.sim_frames, s.epoch_index);
+            s.options.original.c_str(), why, load_word(other().sim_frames), load_word(other().epoch), s.sim_frames, s.epoch_index);
     store_word(me().in_sim, 0);
     store_word(me().ended, 1);
     if (s.trace) {
-        trace_line(text::format("# ended: THUG1 has gone (%s) at its frame %u; epoch %d, %u frames published, %d shots, "
-                                "%u passes with THUG1's input",
-                                why, load_word(other().sim_frames), s.epoch_index, s.sim_frames, s.shots_taken,
-                                s.merged_frames));
+        trace_line(text::format("# ended: %s has gone (%s) at its frame %u; epoch %d, %u frames published, %d shots, "
+                                "%u passes with %s's input",
+                                s.options.original.c_str(), why, load_word(other().sim_frames), s.epoch_index,
+                                s.sim_frames, s.shots_taken, s.merged_frames, s.options.original.c_str()));
         fs::disk().stream_flush(s.trace.get());
         s.trace.reset();
     }
@@ -648,7 +775,7 @@ void end_without_thug1(const char* why)
     s.options.on = false; // (the gate opens: skater_gate lets every tick run)
     skater::force_source_input_rules(false); // (the player's own rules again)
     sys::tool_gate::hold_shut(false);        // (round TWIN5: our tools again)
-    fps_counter::set_notice("TWIN OVER: THUG1 closed - the traces end here");
+    fps_counter::set_notice(text::format("TWIN OVER: %s closed - the traces end here", s.options.original.c_str()));
 }
 
 // The paired shot for frame k (twin_channel.h kShotByte): its reason, or kShotNone - asked of our screenshot writer
@@ -791,7 +918,29 @@ std::string physics_line()
            // +0x80), the drift the %.6g of the F line hides
            " pb=" + skater::collision_events::bits_text(rider->at_point()) +
            " ub=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 1)) +
-           " fb=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 2));
+           " fb=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 2)) +
+           // (round TWINTH12) and the velocity's (the THPS sides' vl=: twin_bits compares it where the original writes it)
+           " vl=" + skater::collision_events::bits_text(rider->vel());
+}
+
+// (round TWINTH10) -twin-objects: `O <epoch> <frame> <id> <x> <y> <z>` (float bits) for each object with a motion or
+// rigid body component, in the object list's order, as the frame's pad is read.
+void object_line(objects::Entity* object, void* /*data*/)
+{
+    auto* composite = core::down_cast<objects::GameEntity>(object);
+    if (composite->fetch_module(objects::KinematicsModule::kType) == nullptr &&
+        composite->fetch_module(objects::BodyDynamicsModule::kType) == nullptr) {
+        return;
+    }
+    const maths::Vec4& at = composite->at_point();
+    trace_line(stamp('O') + text::format(" 0x%08x %08x %08x %08x", composite->ident(), std::bit_cast<uint32_t>(at.x),
+                                         std::bit_cast<uint32_t>(at.y), std::bit_cast<uint32_t>(at.z)));
+}
+void object_lines()
+{
+    if (objects::EntityHub* manager = objects::object_hub_slot().get()) {
+        manager->for_each(object_line, nullptr);
+    }
 }
 
 // The start gate (GameEntity::set_skater_gate): the skater's tick runs only in a pass that pace() let through as a sim
@@ -805,7 +954,16 @@ bool skater_gate()
     }
     const modules::Skate* skate = modules::Skate::sole();
     const uint32_t level = skate != nullptr ? skate->level() : 0U;
-    return level == 0U || level == kLoadMainMenu || s.pass_open || (!s.options.level.empty() && !s.level_started);
+    const bool runs =
+        level == 0U || level == kLoadMainMenu || s.pass_open || (!s.options.level.empty() && !s.level_started);
+    // (round TWINTH7) the skater's first tick in a level, with the main loop's pass - the original's side logs the same
+    // (twin_side.cpp skater_updating), and both the passes of the traced commands outside sim frames (trace_command)
+    static uint32_t noted_level = 0;
+    if (runs && level != noted_level) {
+        noted_level = level;
+        get_log("twin: pass %u: the skater's first update in level 0x%08x", me().passes, level);
+    }
+    return runs;
 }
 
 void start()
@@ -847,6 +1005,9 @@ void start()
     o.career = option("twin-career", "twin_career");
     o.skater = option("twin-skater", "twin_skater");
     o.flags = option("twin-flags", "twin_flags");
+    o.names = option("twin-names", "twin_names");
+    o.original = text_or(option("twin-original", "twin_original"), "THUG1");
+    o.objects = command_line_switch("twin-objects") || from_ini("twin_objects") == "1";
     if (!open_shared()) {
         o.on = false;
         return;
@@ -871,6 +1032,9 @@ void start()
     }
     if (!o.flags.empty()) {
         read_flag_names(o.flags);
+    }
+    if (!o.names.empty()) {
+        read_source_names(o.names);
     }
     if (!o.calls.empty()) {
         for (const script::NativeCommand& command : script::cfunction_table()) {
@@ -995,8 +1159,8 @@ bool barrier_step(bool* synced)
         }
         if (static_cast<int>(GetTickCount() - spin_start) > kSpinMilliseconds) {
             s.held_text = load_word(other().epoch) == 0U && load_word(other().passes) == 0U
-                              ? "TWIN: waiting for THUG1 to start"
-                              : "TWIN: loaded - waiting for THUG1 to load";
+                              ? text::format("TWIN: waiting for %s to start", s.options.original.c_str())
+                              : text::format("TWIN: loaded - waiting for %s to load", s.options.original.c_str());
             return false;
         }
         Sleep(1);
@@ -1027,7 +1191,7 @@ bool lockstep_ready()
         // (round T1TWIN4: THUG1 behind and gone or silent - no frame without it; held until it beats again or pace() ends
         // the session - before, this ran the frame alone)
         if (!other_alive()) {
-            state().held_text = "TWIN: THUG1 doesn't answer";
+            state().held_text = text::format("TWIN: %s doesn't answer", s.options.original.c_str());
             return false;
         }
         if (!s.waiting) {
@@ -1038,12 +1202,13 @@ bool lockstep_ready()
         // (no giving up while THUG1 runs this epoch: a frame run without it is a frame the traces can't compare - round
         // T1TWIN2, where THUG1's 3 s timeouts let the games part. Logged now and then; the pass is held, drawn again.)
         if (static_cast<int>(GetTickCount() - s.wait_started) > s.options.take_ms) {
-            get_log("twin: frame %d.%u waits for THUG1 (it has taken %u, in_sim %u) for %u ms", s.epoch_index, s.sim_frames,
+            get_log("twin: frame %d.%u waits for %s (it has taken %u, in_sim %u) for %u ms", s.epoch_index, s.sim_frames,
+                    s.options.original.c_str(),
                     load_word(other().sim_frames), load_word(other().in_sim), GetTickCount() - s.wait_started);
             s.wait_started = GetTickCount();
         }
         if (static_cast<int>(GetTickCount() - spin_start) > kSpinMilliseconds) {
-            state().held_text = "TWIN: waiting for THUG1";
+            state().held_text = text::format("TWIN: waiting for %s", s.options.original.c_str());
             return false;
         }
         Sleep(0);
@@ -1100,7 +1265,7 @@ bool pace(ext::LoopPace* pace)
                     fs::disk().stream_flush(s.trace.get());
                 }
                 get_log("twin: epoch %d (%u) %s, level %08x", s.epoch_index, s.epoch,
-                        synced ? "synced with THUG1" : "ALONE", s.level);
+                        synced ? "synced with the original" : "ALONE", s.level);
                 if (s.shared->rng_mode == kRngEpoch) {
                     seed_streams(frame_seed(s.shared->seed, s.epoch, 0));
                 }
@@ -1137,8 +1302,8 @@ void align_clock()
     State& s = state();
     const uint32_t seq = load_word(other().vblanks_seq);
     if (seq + 1U != s.epoch) {
-        get_log("twin: epoch %d - THUG1's vblank count not published for it (seq %u): the clocks stay as they are",
-                s.epoch_index, seq);
+        get_log("twin: epoch %d - %s's vblank count not published for it (seq %u): the clocks stay as they are",
+                s.epoch_index, s.options.original.c_str(), seq);
         return;
     }
     const uint64_t theirs =
@@ -1150,8 +1315,8 @@ void align_clock()
     clock.last_change = frame_clock::get_time();
     clock.offset = game_time;
     frame_clock::set_game_clock_snapshot(clock);
-    get_log("twin: epoch %d - the vblank count put at THUG1's %llu (was %llu; game clock %d ms, unbroken)",
-            s.epoch_index, static_cast<unsigned long long>(theirs), static_cast<unsigned long long>(ours), game_time);
+    get_log("twin: epoch %d - the vblank count put at %s's %llu (was %llu; game clock %d ms, unbroken)",
+            s.epoch_index, s.options.original.c_str(), static_cast<unsigned long long>(theirs), static_cast<unsigned long long>(ours), game_time);
 }
 
 // Port 0's poll (the last source): the pad published - a sim frame's for THUG1's same frame, every pass's as the latest.
@@ -1195,6 +1360,7 @@ void polled(input::PortPoll& poll)
             align_clock();
             copy_flags();
         }
+        copy_stats();
         if (!s.replay.empty()) {
             const auto found = s.replay.find((static_cast<uint64_t>(s.epoch_index) << 32U) | k);
             if (found != s.replay.end()) {
@@ -1254,6 +1420,9 @@ void polled(input::PortPoll& poll)
                 trace_line(stamp('K') + physics);
             }
             score_line();
+            if (s.options.objects) {
+                object_lines();
+            }
         }
     }
     Pad& latest = s.shared->latest;
@@ -1282,11 +1451,17 @@ void menu_tick(modules::FrontEnd* front_end)
     s.level_started = true;
     const Options& o = s.options;
     if (!o.career.empty()) {
-        if (!ported_career::begin_skater_layer(checksums::hash_from_text(o.career.c_str()))) {
+        // (round TWIN18) with its levels in their source form (ported_career::plays_source_levels): the source game's
+        // free skate plays its levels as written, so ours plays the career's form of them - the career .qb and nodes,
+        // the `_career` collision and scene - not free skate's (a compatibility profile's edits, THUG2's ped AI: port
+        // decision D-144). The career mode itself (its goals, intros, saves) stays off.
+        if (!ported_career::begin_skater_layer(checksums::hash_from_text(o.career.c_str()), true)) {
             get_log("twin: ERROR - career %s's skater layer didn't begin - the level isn't started", o.career.c_str());
             return;
         }
-        get_log("twin: career %s's skater layer in free skate (its skater scripts, tricks and roster)", o.career.c_str());
+        get_log("twin: career %s's skater layer in free skate (its skater scripts, tricks and roster; its levels in "
+                "their source form)",
+                o.career.c_str());
     }
     if (!o.skater.empty()) {
         const uint32_t skater = checksums::hash_from_text(o.skater.c_str());
@@ -1302,7 +1477,7 @@ void menu_tick(modules::FrontEnd* front_end)
             return;
         }
         career_profile::refresh_skater();
-        get_log("twin: the skater %s chosen (THUG1's side chooses the same)", o.skater.c_str());
+        get_log("twin: the skater %s chosen (%s's side chooses the same)", o.skater.c_str(), o.original.c_str());
     }
     std::string why;
     if (!frontend::begin_level::read_in(o.level.c_str(), &why)) {

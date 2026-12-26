@@ -379,6 +379,7 @@ public:
     // 0x00504B40: tipped over in the air above ground (500 below, not vert, not too steep): flag +0x80; turned back
     // upright at Physics_recover_rate_stat.
     void recover_in_air();
+    void note_air_turn(const char* tag); // (NOT ORIGINAL, round TWIN19: the twin's ar= note)
     // 0x00504DF0: leaning sideways in the air: rolled back at skater_upright_sideways_speed.
     void keep_upright();
 
@@ -399,7 +400,9 @@ public:
     bool keep_off_ceiling_at_wall();
     // 0x00506E50: a feeler ahead along the move at Skater_First_Forward_Collision_Height: something skatable at an
     // angle to the ground pushes the skater out; else its triggers, and a bounce off it (bounce_off_wall_ahead).
-    void check_wall_ahead();
+    // (NOT ORIGINAL, round TWINTH15: returns whether the feeler hit - the original returns nothing - for the twin's wa=
+    // note, which leaves out a missed feeler's hit fields: an earlier feeler's leftovers.)
+    bool check_wall_ahead();
     // 0x005059D0: bouncing off a wall ahead of normal `normal` (unless 0x004FF670): turned (deflect_from_wall), slowed
     // the more head-on (beyond Wall_Bounce_Dont_Slow_Angle; a flail beyond Wall_Bounce_Dont_Flail_Speed), moved
     // back out 6 along the normal; another wall ahead then: turned back, half as fast.

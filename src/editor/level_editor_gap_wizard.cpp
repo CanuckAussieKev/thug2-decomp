@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -18,16 +19,20 @@
 #include "base/core/enum_ops.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_modules.h"
+#include "editor/level_editor_nodes.h"
+#include "editor/level_editor_objects.h"
 #include "editor/level_editor_overlays.h"
 #include "editor/level_editor_triggers.h"
 #include "base/maths/vec2.h"
 #include "base/maths/vec4.h"
 #include "engine/render/probe_ray.h"
 #include "engine/objects/rail_manager.h"
+#include "engine/script/nodes.h"
 #include "platform/run_log.h"
 #include "imgui.h"
 #include "game/skate/skate_module.h"
 #include "base/core/checked_index.h"
+#include "base/core/checksums.h"
 #include "base/core/format.h"
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_ui_app.h"
@@ -65,10 +70,16 @@ constexpr V3 kWallGateSize = V3{.x = 300.0F, .y = 300.0F, .z = 60.0F};
 constexpr V3 kAreaGateSize = V3{.x = 300.0F, .y = 300.0F, .z = 60.0F};
 
 constexpr float kHalf = 0.5F; // half
+constexpr std::size_t kHexNameText = 12; // "0x" and eight digits
 
 } // namespace
 
 // --- the pure parts -----------------------------------------------------------------------------------------------
+
+bool hangs_on_node(const Spot& spot)
+{
+    return spot.node != 0U && (spot.kind == SpotKind::kRail || spot.kind == SpotKind::kLip);
+}
 
 const char* spot_name(SpotKind kind)
 {
@@ -240,6 +251,7 @@ LevelEditorGapWizardState& level_editor_gap_wizard_state()
 struct Hit {
     V3 point, normal;
     render::FaceFlag flags;
+    uint32_t object = 0; // (the collision object hit: a level piece's name)
 };
 
 // The game's collision ray (a ProbeRay, as level_editor_ruler.cpp's): the point, the face's normal and flags.
@@ -258,6 +270,7 @@ bool get_cast(V3 from, V3 to, Hit* hit)
     hit->normal = {.x = hit_normal[0], .y = hit_normal[1], .z = hit_normal[2]};
     hit->point = {.x = hit_point[0], .y = hit_point[1], .z = hit_point[2]};
     hit->flags = ray->hit().face_flags_;
+    hit->object = ray->hit().object_checksum_;
     return true;
 }
 
@@ -318,6 +331,7 @@ bool rail_near(Ray ray, maths::Vec2 at, float max_t, Spot* spot)
         spot->point = point;
         spot->normal = {.x = 0.0F, .y = 1.0F, .z = 0.0F};
         spot->along = make_unit(point_b - point_a);
+        spot->node = node.label();
     }
     return found;
 }
@@ -337,6 +351,8 @@ bool spot_at(V3 origin, V3 unit_dir, float x, float y, Spot* spot)
     spot->point = hit.point;
     spot->normal = hit.normal;
     spot->along = {};
+    // (a piece's lip: on its node when the level has one of the piece's name - its TriggerScript runs on a lip)
+    spot->node = (hit.object != 0U) && level_nodes::fetch_vertex(hit.object, false) ? hit.object : 0U;
     return true;
 }
 
@@ -353,6 +369,20 @@ void draw_gate(const overlays::Painter& painter, const Gate& gate, uint32_t argb
     }
 }
 
+// The level node an end hangs on, as a trigger record names it ("": a box).
+std::string on_name(const Spot& spot)
+{
+    if (!hangs_on_node(spot)) {
+        return {};
+    }
+    if (const char* name = object_edit::get_name_of(spot.node)) {
+        return name;
+    }
+    std::array<char, kHexNameText> hex{};
+    text::format_to(hex, "0x%08X", spot.node);
+    return hex.data();
+}
+
 void get_make()
 {
     triggers::Placed start;
@@ -367,6 +397,8 @@ void get_make()
     start.spec.text = level_editor_gap_wizard_state().name_.data();
     start.spec.score = clamp_score(level_editor_gap_wizard_state().score_);
     start.spec.flags = flags_for(static_cast<KindTag>(level_editor_gap_wizard_state().type_));
+    start.spec.on = on_name(core::at(level_editor_gap_wizard_state().spots_, 0));
+    end.spec.on = on_name(core::at(level_editor_gap_wizard_state().spots_, 1));
     get_log("level editor: gap wizard - \"%s\" (%d, %s) from %s to %s", level_editor_gap_wizard_state().name_.data(), start.spec.score,
             current_type_name(static_cast<KindTag>(level_editor_gap_wizard_state().type_)), spot_name(core::at(level_editor_gap_wizard_state().spots_, 0).kind), spot_name(core::at(level_editor_gap_wizard_state().spots_, 1).kind));
     triggers::get_queue([start, end] { triggers::add_gap_pair(start, end); });
@@ -545,6 +577,48 @@ void pane(PaneArea area, float scale)
     if (!open) {
         level_editor_gap_wizard_state().queue_.emplace_back([] { set_armed(false); });
     }
+}
+
+std::string automation(const std::vector<std::string>& words)
+{
+    // words: "gap", <start>, <end>, <type>, <score>, <name...>
+    if (words.size() < 6) {
+        return "refused: gap <start node> <end node> <type> <score> <name>";
+    }
+    static const std::array<const char*, kTypes> kTypeWords = {"air", "grind", "lip", "manual", "wallride"};
+    int type = -1;
+    for (int k = 0; k < kTypes; ++k) {
+        if (words.at(3) == core::at(kTypeWords, static_cast<std::size_t>(k))) {
+            type = k;
+        }
+    }
+    if (type < 0) {
+        return "refused: type " + words.at(3) + " (air, grind, lip, manual, wallride)";
+    }
+    std::array<Spot, 2> spots{};
+    for (std::size_t end = 0; end < 2; ++end) {
+        const uint32_t name = checksums::hash_from_text(words.at(1 + end).c_str());
+        const int index = nodes::get_find(name);
+        if (index < 0 || !core::at(nodes::get_all(), index).has_pos_) {
+            return "refused: no node " + words.at(1 + end);
+        }
+        const nodes::Elem& elem = core::at(nodes::get_all(), index);
+        Spot& spot = core::at(spots, end);
+        spot.point = elem.pos;
+        spot.kind = elem.family == nodes::Family::kRail ? SpotKind::kRail : SpotKind::kLip;
+        spot.node = (elem.family == nodes::Family::kRail || elem.family == nodes::Family::kScenery) ? name : 0U;
+    }
+    std::string title;
+    for (std::size_t i = 5; i < words.size(); ++i) {
+        title += (title.empty() ? "" : " ") + words.at(i);
+    }
+    auto& wizard = level_editor_gap_wizard_state();
+    wizard.spots_ = spots;
+    text::format_to(wizard.name_, "%s", title.c_str());
+    wizard.score_ = std::atoi(words.at(4).c_str());
+    wizard.type_ = type;
+    get_make();
+    return "ok queued";
 }
 
 } // namespace frontend::level_editor::gap_wizard

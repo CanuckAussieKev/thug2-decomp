@@ -1,6 +1,7 @@
 // NOT ORIGINAL (round CAREERPHYSICS) - a ported career's skater physics (game/rider/career_physics.h).
 
 #include "base/maths/x87.h"
+#include "base/maths/speed_units.h"
 #include "game/rider/career_physics.h"
 
 #include <array>
@@ -17,9 +18,12 @@
 #include "engine/gfx/anim_blend.h"
 #include "engine/objects/anim_movies.h"
 #include "engine/objects/camera_util.h"
+#include "engine/objects/collision_component.h"
+#include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/input_component.h"
+#include "engine/objects/path_follower.h"
 #include "engine/objects/signal.h"
 #include "engine/objects/tracker.h"
 #include "engine/render/collision_state.h"
@@ -177,6 +181,25 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "square_up_dots_sum_y_x_z",
     "vector_sums_x_y_z",
     "friction_rate_first",
+    "acos_in_double",
+    "random_range_divides",
+    "mph_in_steps",
+    "axis_angle_from_stored_cosine",
+    "acid_drop_ease_scale_first",
+    "new_objects_update_same_frame",
+    "collision_two_updates_late",
+    "friction_along_direction",
+    "align_dot_sums_y_z_x",
+    "align_velocity_at_any_speed",
+    "wall_deflect_float_sine",
+    "normal_blend_frames_first",
+    "turn_last_step_through_rate",
+    "turn_angle_dot_x_y_z",
+    "side_collision_any_state",
+    "side_push_distance_x_y_z",
+    "path_lengths_x_y_z",
+    "path_arc_radius_short_first",
+    "node_angles_z_x_y",
 }};
 
 struct Profile {
@@ -300,6 +323,10 @@ void use(script::Struct* profile, uint32_t career)
     render::set_collision_maths(render::CollisionMaths::kThug2);   // (round PHYS7: the profile's below)
     maths::set_square_up_sums(maths::SquareUpSums::kZyx);           // (round TWIN14: the profile's below)
     maths::set_vector_sums(maths::VectorSums::kThug2);              // (round TWIN15: the profile's below)
+    maths::set_acos_in_double(false);                               // (round TWIN17: the profile's below)
+    script::set_random_range_divides(false);                        // (round TWIN19: the profile's below)
+    maths::set_mph_in_steps(false);                                 // (round TWIN19: the profile's below)
+    maths::set_axis_angle_from_stored_cosine(false);                // (round TWIN19: the profile's below)
     gfx::set_play_steps_at_once(nullptr);                          // (round PHYS12: the profile's below)
     gfx::set_anim_wait_keeps_other_waits(false);                   // (round T4DIFFS1: it outlived the career)
     gfx::set_anim_wait_unclamped(nullptr);                         // (round T4DIFFS1: the profile's below)
@@ -310,6 +337,7 @@ void use(script::Struct* profile, uint32_t career)
     surface_kind::set_choice_streams(nullptr);                     // (round PHYS20: the profile's below)
     objects::set_cam_anim_skip_gate(nullptr);                      // (round PHYS21: the profile's below)
     objects::set_object_exists_reads_id_zero(false);               // (round LIONS2: the profile's below)
+    objects::set_new_objects_update_same_frame(false);             // (round TWINTH9: the profile's below)
     sound::AudioMixer::set_object_sound_range_from_wave(false);    // (round SOUNDDROP: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
@@ -373,6 +401,10 @@ void use(script::Struct* profile, uint32_t career)
     }
     // (round LIONS2: ObjectExists without an id looking up id 0, as its game's did)
     objects::set_object_exists_reads_id_zero(differs(EngineDifference::kObjectExistsReadsIdZero));
+    // (round TWINTH9: an object made after the frame's object walk updated in that frame, as its game updated it)
+    objects::set_new_objects_update_same_frame(differs(EngineDifference::kNewObjectsUpdateSameFrame));
+    // (round TWINTH12: an object's collision where its model was drawn, two of its updates late, as its game placed it)
+    objects::set_collision_two_updates_late(differs(EngineDifference::kCollisionTwoUpdatesLate));
     // (round SOUNDDROP: an object's sound started from its wave's range, as its game's did)
     sound::AudioMixer::set_object_sound_range_from_wave(differs(EngineDifference::kObjectSoundRangeFromWave));
     // (round PHYS21: a skippable camera animation skipped through the skater's pad, as its game did)
@@ -389,6 +421,17 @@ void use(script::Struct* profile, uint32_t career)
     // (round TWIN15: its vector library's sums in its game's order)
     maths::set_vector_sums(differs(EngineDifference::kVectorSumsXyz) ? maths::VectorSums::kXyz
                                                                      : maths::VectorSums::kThug2);
+    // (round TWINTH13: its vector align's dot product in its game's order)
+    maths::set_align_dot_yzx(differs(EngineDifference::kAlignDotSumsYzx));
+    // (round TWIN17: its C runtime's acos)
+    maths::set_acos_in_double(differs(EngineDifference::kAcosInDouble));
+    // (round TWIN19: its scripts' RandomRange)
+    script::set_random_range_divides(differs(EngineDifference::kRandomRangeDivides));
+    maths::set_mph_in_steps(differs(EngineDifference::kMphInSteps));
+    maths::set_axis_angle_from_stored_cosine(differs(EngineDifference::kAxisAngleFromStoredCosine));
+    // (round TWINTH16: its path follower's lengths and arc radius as its game worked them)
+    objects::set_path_lengths_by_helper(differs(EngineDifference::kPathLengthsXyz));
+    objects::set_path_radius_short_first(differs(EngineDifference::kPathArcRadiusShortFirst));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)
@@ -505,7 +548,10 @@ maths::X87 turn_around_axis_in_place(maths::Vec4& a, maths::Vec4& b, maths::Vec4
     const auto cx = static_cast<float>((maths::X87(a.z) * axis.y) - (maths::X87(a.y) * axis.z));
     const auto cy = static_cast<float>((maths::X87(a.x) * axis.z) - (maths::X87(a.z) * axis.x));
     const auto cz = static_cast<float>((maths::X87(axis.x) * a.y) - (maths::X87(a.x) * axis.y));
-    const maths::X87 dot = ((maths::X87(a.x) * b.x) + (maths::X87(a.z) * b.z)) + (maths::X87(b.y) * a.y);
+    // (NOT ORIGINAL, round TWINTH14: summed x, y, z in a career whose game had kTurnAngleDotXyz - THPS4.exe 0x004058B7)
+    const maths::X87 dot = differs(EngineDifference::kTurnAngleDotXyz)
+                               ? ((maths::X87(a.x) * b.x) + (maths::X87(a.y) * b.y)) + (maths::X87(a.z) * b.z)
+                               : ((maths::X87(a.x) * b.x) + (maths::X87(a.z) * b.z)) + (maths::X87(b.y) * a.y);
     const maths::X87 angle = maths::x87fn::acos(dot);
     const maths::X87 side = ((maths::X87(cy) * b.y) + (maths::X87(cz) * b.z)) + (maths::X87(cx) * b.x);
     return side < 0.0 ? -angle : angle;
@@ -577,6 +623,15 @@ maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis)
     }
     return differs(EngineDifference::kTurnAngleAcosUnclamped) ? maths::get_turn_around_axis_unclamped(a, b, axis)
                                                               : maths::get_turn_around_axis(a, b, axis);
+}
+
+float last_turn_step(float angle, float frame)
+{
+    if (!differs(EngineDifference::kTurnLastStepThroughRate)) {
+        return angle;
+    }
+    const auto rate = static_cast<float>(maths::X87(angle) / frame);
+    return static_cast<float>(maths::X87(rate) * frame);
 }
 
 maths::X87 camera_blend(float rate, float seconds)

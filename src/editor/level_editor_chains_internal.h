@@ -136,15 +136,6 @@ constexpr uint32_t kTriggerScriptKey = 0x2CA8A299; // TriggerScript
 
 std::map<uint32_t, float>& level_speeds();
 
-// The speed-ups in place: each node's structure, its own TriggerScript before ours (to put back) and the script that
-// counted then (called first by ours); the per-point scripts last defined.
-struct SpeedApplied {
-    script::Struct* node = nullptr;
-    fields::Own original;
-    uint32_t original_script_ = 0;
-};
-
-std::map<uint32_t, SpeedApplied>& speed_applied();
 
 // The level's own speed-ups (a RailAccelerate in a rail point's TriggerScript): found once for each rail manager
 // array (name, rate).

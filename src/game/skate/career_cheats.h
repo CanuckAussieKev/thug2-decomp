@@ -79,5 +79,8 @@ bool cfunc_career_start_level(script::Struct* params, script::Context context);
 bool cfunc_set_goal_bit(script::Struct* params, script::Context context);
 bool cfunc_set_level_flag_bit(script::Struct* params, script::Context context);
 bool cfunc_get_level_flag_bit(script::Struct* params, script::Context context);
+// (round T3CEND) PortedCareer_JustGotLevelFlagBit flag=<bit>: the career flag of the level's bit got since the level
+// loaded (ported_career.h PortedCareer_JustGotFlag).
+bool cfunc_just_got_level_flag_bit(script::Struct* params, script::Context context);
 
 } // namespace career_cheats

@@ -301,6 +301,24 @@ interface State {
     engine?: boolean; // the root branch changes the engine (found before the merge)
 }
 
+// Nothing is written into a game folder while a game runs from it (the user may be playing): wait for it to close.
+function waitForGameClosed(game: string): void {
+    let said = false;
+    while (
+        ps(
+            [
+                "-Command",
+                `if (Get-Process | Where-Object { $_.Path -like '${path.win32.normalize(game)}\\*' }) { exit 0 } else { exit 1 }`,
+            ],
+            { allowFail: true },
+        ).status === 0
+    ) {
+        if (!said) print(`waiting for the game in ${game} to close`);
+        said = true;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
+    }
+}
+
 function release(planFile: string, from: Phase | undefined): number {
     const cfg = config();
     const coauthor = cfg.coauthor ?? COAUTHOR;
@@ -316,7 +334,12 @@ function release(planFile: string, from: Phase | undefined): number {
     const save = () => fs.writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\n`);
     const game = cfg.mainGame;
     const gameRoot = fs.existsSync(path.join(game, "Game")) ? path.join(game, "Game") : game;
-    const env = { ...process.env, THUG2_CAREER_GAME: gameRoot, THUG2_CAREERS_GAME: gameRoot };
+    // The tests that read converted careers read the main install's - converted by the code being released only when this
+    // release reconverts it. Without a reconvert that data is the last release's (new career scripts missing - T3CEND's
+    // pipeline tests, 2026-12-25), so those tests are left out (they skip with no game), as the reach gates are.
+    const careerGame = plan.reconvert === "none" ? path.join(dir, "no-converted-careers") : gameRoot;
+    if (plan.reconvert === "none") print("tests on converted careers skipped: no reconvert in this release");
+    const env = { ...process.env, THUG2_CAREER_GAME: careerGame, THUG2_CAREERS_GAME: careerGame };
     const checks = (cwd: string, name: string) => {
         const log = path.join(dir, `${name}-checks.log`);
         fs.writeFileSync(log, "");
@@ -413,6 +436,14 @@ function release(planFile: string, from: Phase | undefined): number {
             throw new Error(
                 `DIRTY-CHECKOUT - another session's changes in the shared checkout:\n${git(ROOT, ["status", "--short"])}`,
             );
+        // Local commits origin/main hasn't are another session's release in flight (its root commit before its push):
+        // building on them would push them half-done, and a rebase would rewrite them - wait for that release instead.
+        git(ROOT, ["fetch", "-q", "origin", "main"]);
+        const ahead = git(ROOT, ["log", "--oneline", "origin/main..HEAD"]);
+        if (ahead !== "")
+            throw new Error(
+                `LOCAL-AHEAD - main has commits origin/main doesn't (another session's release in flight?):\n${ahead}`,
+            );
         git(ROOT, ["pull", "-q", "--ff-only", "origin", "main"]);
         const pipeBefore = git(ROOT, ["rev-parse", "HEAD:tools/pipeline"]);
         const pipeSha = state.repos[PIPELINE]?.sha;
@@ -434,7 +465,9 @@ function release(planFile: string, from: Phase | undefined): number {
             git(ROOT, ["rm", "-rq", "--cached", "--ignore-unmatch", "out/pending"]);
             const conflicts = git(ROOT, ["diff", "--name-only", "--diff-filter=U"]);
             if (conflicts !== "")
-                throw new Error(`ROOT-MERGE-CONFLICT - resolve, commit, then --from root:\n${conflicts}`);
+                throw new Error(
+                    `ROOT-MERGE-CONFLICT - resolve, commit, run the root checks and push yourself, then --from install:\n${conflicts}`,
+                );
             if (run("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { allowFail: true }).status === 0)
                 commit(ROOT, `Merge ${plan.rootBranch} (${plan.label})`, coauthor);
         }
@@ -492,20 +525,7 @@ function release(planFile: string, from: Phase | undefined): number {
                     .join("\n")}`,
             );
         print("build ok");
-        let said = false;
-        while (
-            ps(
-                [
-                    "-Command",
-                    `if (Get-Process | Where-Object { $_.Path -like '${path.win32.normalize(game)}\\*' }) { exit 0 } else { exit 1 }`,
-                ],
-                { allowFail: true },
-            ).status === 0
-        ) {
-            if (!said) print("waiting for the main install's game to close");
-            said = true;
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
-        }
+        waitForGameClosed(game);
         const tag = `${plan.label.toLowerCase()}-${new Date().toISOString().slice(0, 10)}`;
         ps(
             [
@@ -536,6 +556,7 @@ function release(planFile: string, from: Phase | undefined): number {
         }
         const ns = requireNs();
         const lock = path.join(ROOT, "tools", "game", "game_lock.ps1");
+        waitForGameClosed(game);
         ps(["-File", lock, "-Action", "acquire", "-Owner", "lead-reconvert", "-Game", game, "-WaitMinutes", "30"]);
         try {
             let failed = 0;
@@ -588,14 +609,19 @@ function release(planFile: string, from: Phase | undefined): number {
                 .filter((l) => /^ERROR|ERROR -/i.test(l)).length;
             if (errors > 0) print(`${g}: ${errors} error line(s) in its convert`);
         }
-        waitForMemory("career_resolution");
-        const res = node(["tools/pipeline/menu_level/career_resolution.ts", "--game", gameRoot, "--check"], {
-            log: path.join(dir, "resolution.log"),
-            allowFail: true,
-            env,
-        });
-        print(res.status === 0 ? "resolution-ok" : "RESOLUTION-CHECK-FAILED");
-        if (res.status !== 0) problems.push("career_resolution --check (resolution.log)");
+        // career_resolution reads the install's converted careers too: like the gates, it runs with the reconvert that
+        // brings this release's data (T3CEND: the main install's old THPS3 data lacked its new end-of-run scripts).
+        if (plan.reconvert === "none") print("career_resolution: skipped - no reconvert, it runs with the next one");
+        else {
+            waitForMemory("career_resolution");
+            const res = node(["tools/pipeline/menu_level/career_resolution.ts", "--game", gameRoot, "--check"], {
+                log: path.join(dir, "resolution.log"),
+                allowFail: true,
+                env,
+            });
+            print(res.status === 0 ? "resolution-ok" : "RESOLUTION-CHECK-FAILED");
+            if (res.status !== 0) problems.push("career_resolution --check (resolution.log)");
+        }
         // The gates hold the new converters' rules against the install's converted data: without a reconvert that data
         // is the old converters' and a lowered allow-list fails on it - they run with the reconvert that brings it.
         if (plan.reconvert === "none") print("reach gates: skipped - no reconvert, they run with the next one");

@@ -30,8 +30,9 @@ namespace devtools::twin {
 
 constexpr uint32_t kMagic = 0x4E495754; // "TWIN"
 // (3: Side::input / input_seq - THUG1's own pad, merged into the frames' pads - and Side::gate, round T1TWIN3; 4:
-// Side::vblanks / vblanks_seq, round T1TURNMS; 5: Side::global_flags / global_flags_seq, round TWIN6)
-#define TWIN_CHANNEL_VERSION 5
+// Side::vblanks / vblanks_seq, round T1TURNMS; 5: Side::global_flags / global_flags_seq, round TWIN6; 6: Side::stats /
+// stats_count / stats_seq, round TWINTH5)
+#define TWIN_CHANNEL_VERSION 6
 constexpr uint32_t kVersion = TWIN_CHANNEL_VERSION; // (2: Side::skater, the shots - round T1TWIN2)
 // Stamped into both programs' files (the host's exe, the recorder's DLL) so tools/game/twin.ts can compare them before
 // it starts either: the text THUG-TWIN-CHANNEL-VERSION=<n>; (each program logs it, which keeps it linked in).
@@ -56,6 +57,8 @@ constexpr int kGapPasses = 2;              // passes without a skater update tha
 // (version 5) THUG1's global flags as words (its career's bit array, [[0x0076A788] + 0x20] + 0x584 - GetGlobalFlag
 // 0x00534DB0 -> 0x00519C50: bit n of word n / 32): 16 words, past global_flags.qb's highest number (461)
 constexpr size_t kGlobalFlagWords = 16;
+// (version 6) the most stats a side publishes (THPS3 / THPS4 have ten, the physics replayer reads up to 16)
+constexpr size_t kStatSlots = 16;
 constexpr int kHost = 0;                   // side[0]: our game
 constexpr int kOriginal = 1;               // side[1]: the original THUG1
 
@@ -106,6 +109,14 @@ struct Side {
     // (TAP_BUTTONS_EXPLAINED: its bail tip) the same in both games.
     std::array<uint32_t, kGlobalFlagWords> global_flags;
     uint32_t global_flags_seq;
+    // (version 6, round TWINTH5) its skater's stats (`stats_count` of them, the stat values the original's physics
+    // reads - its save's skater, upgraded or not) as the pass that meets the barrier has them, written before `want`;
+    // `stats_seq` the epoch_seq it waited with. THPS3 / THPS4 write them; the host puts them on its skater at the
+    // epoch's frame 0 (twin.cpp copy_stats), as the physics replayer puts a recording's (THPS4's hawk: ollie 3, the
+    // career's start stats 5 - its jumps 10 lower).
+    uint32_t stats_count;
+    std::array<uint32_t, kStatSlots> stats; // (float bits)
+    uint32_t stats_seq;
 };
 
 // The frame's pad from two sides' devices (both in the port's format: bytes 2 / 3 the buttons, a bit clear while down;

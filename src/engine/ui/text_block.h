@@ -83,6 +83,10 @@ private:
     bool soft_line_ends_{false};
     bool soft_overflow_{false};
     bool soft_mark_{false};
+    // NOT ORIGINAL (round T3CEND2) - which line buffers begin after a line end ("\n": next_word's 1), bit by buffer
+    // (kLineBuffers of them): given to the lines made (LabelWidget::after_line_end), so a reader of the block's words
+    // (the new front end's dialogs and notices) can tell a line end from a wrap. The original kept only the lines.
+    uint32_t line_end_marks_{0};
 };
 
 } // namespace frontend

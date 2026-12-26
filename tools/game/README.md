@@ -224,7 +224,12 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   - **Looking at one spot frame by frame** (src/game/rider/test_view.h, src/devtools/screenshot.h start_series):
     `teleport <x> <y> <z> [heading] [board] [on <object>]` (`on <object>`: x y z relative to that object's position now -
     a spot on a moving object) puts the skater there standing (walking, no momentum, on the ground below, the walk camera cut to behind it facing the heading - as `start_at` / `-at`;
-    heading in degrees as the screenshot sidecar gives it), `camera <x> <y> <z> <dx> <dy> <dz> [<vx> <vy> <vz>]` holds
+    heading in degrees as the screenshot sidecar gives it; `teleport <x> <y> <z> <heading> board air <speed>` puts it on
+    its board exactly at the point instead - no ground snap, in the air, moving along the heading at `speed` inches a
+    second - and the game's own physics go on from there: with the grind button held (`press triangle 120`) its rail
+    snap takes a rail below, a deterministic way onto a rail to test a gap, e.g. a few units above the middle of a rail
+    node's segment, heading along it: `teleport -580 -40 698 270 board air 120;trace 400;press triangle 150`),
+    `camera <x> <y> <z> <dx> <dy> <dz> [<vx> <vy> <vz>]` holds
     viewport 0's camera at that pose (a screenshot sidecar's [camera] lines), moved by (vx, vy, vz) every game frame
     when given (`camera off` lets go; round MV: `camera <x> <y> <z> <dx> <dy> <dz> <vx> <vy> <vz> <turn> [<frames>]`
     also turns the view about the world's up by `turn` degrees a frame, and stops the move after `frames` frames -
@@ -253,7 +258,7 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
     `hit <distance> instance <i> mesh <id> material <id> primitive <p> point <x y z>`, `miss`, or `no scene` (no ray
     tracing, or no frame built yet). `colprobe` takes the same arguments and casts the game's own collision feeler
     (static collision and movable objects, src/engine/render/probe_ray.h): `hit <distance> point <x y z> normal <x y z>
-    face <f> object <checksum>` or `miss`; in a level only. Both are read from the status file's `result`.
+    face <f> object <checksum> terrain <t>` (t: the face's terrain, an index into Terrain_Types) or `miss`; in a level only. Both are read from the status file's `result`.
   - **Goals and competitions:** in a level the status file's `goals` lists every goal of the level, a line each (its
     name or `0x<checksum>`, then only the words that hold: `competition`, `active`, `paused`, `won`, the time left,
     `clock` for the one the HUD's timer shows), and `competition` the competition under way (`run <n> place <p> judges
@@ -630,6 +635,20 @@ console get msaa
 ```
 
 Changing a setting never changes the game's simulation (its physics run exactly as the original's).
+## twin.ts - an original game and ours side by side
+
+`node tools/game/twin.ts [--game-side thug1|thps4|thps3] [--game <our folder>] [--original <copy>]
+[--original-source <install>] [--level <ours>] [--original-level <load script>] [--skater <name>] [--replay <pads>] ...`
+starts the original game (THUG1, THPS4 or THPS3 - their PartyMod builds) with the physrec recorder and ours with `-twin`,
+both playing one pad in lockstep, each writing a trace (tools/physrec/README.md "Twin sessions"; build the recorder
+first: `tools\physrec\build_recorder.cmd`). The original runs from a copy made once from its install (THUG1:
+`C:\Games\THUG1-twin` from `C:\Games\THUG1\Game`; THPS4: `C:\Games\THPS4-twin1` from `C:\Games\THPS4\Game`; THPS3:
+`C:\Games\THPS3-twin1` from `C:\Games\THPS3`); the install is only read. The copy's partymod.ini is set windowed with our
+key and button bindings. Each side's level defaults: THUG1 `nj` / `load_nj`, THPS4 `sch` / `load_sch`, THPS3 `foun` /
+`load_foun`; ours skates that game's career skater layer (`--skater-career`, default the side's: thug1, thps4, thps3).
+Then compare: `node tools/physrec/twin_compare.ts <copy>\twin\twin-<game>.trace <our folder>\twin-ours.trace` and
+`node tools/physrec/twin_bits.ts <same two> 2` (the K lines' float bits frame by frame).
+
 ## relit_bake.ts - every level's relit data
 
 `node tools/game/relit_bake.ts --game <folder> [--levels all | BO,TR,...] [--skip-built] [--minutes 20] [--list]` makes

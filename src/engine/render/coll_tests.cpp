@@ -225,7 +225,7 @@ bool ray_hits_triangle(const maths::Vec4& start, const maths::Vec4& direction, c
     if (v < 0.0 || u + v > bound) {
         return false;
     }
-    const maths::X87 along = (1.0 / det) * (((maths::X87(cross.z) * e2z) + (maths::X87(cross.y) * e2y)) +
+    const maths::X87 along = (maths::X87(1.0) / det) * (((maths::X87(cross.z) * e2z) + (maths::X87(cross.y) * e2y)) +
                                         (maths::X87(cross.x) * e2x));
     *hit_distance = static_cast<float>(along);
     return along <= 1.0 && !(along < 0.0);

@@ -23,9 +23,13 @@ import { Float } from "thug2-level-converter-core/lib/numbers.ts";
 import { pack } from "thug2-level-converter-core/lib/struct.ts";
 import {
     anglesOfRows,
+    applyColour,
     applyCrownOrder,
     applyPlacement,
+    applyUv,
     bake,
+    chunkOrder,
+    companionParts,
     findLevelDir,
     findLevelsQb,
     findScriptsQb,
@@ -33,6 +37,7 @@ import {
     installRefusal,
     type LevelFiles,
     levelStructureValues,
+    manifestSources,
     normalOffset,
     objectScaleValue,
     placeSector,
@@ -40,7 +45,7 @@ import {
     readScriptFile,
     scaledNormal,
 } from "./apply_layout.ts";
-import { decodeValue, LayoutError, parseName, readLayout, readScaleToken } from "./layout_file.ts";
+import { decodeValue, LayoutError, parseName, readLayout, readScaleToken, readSurface } from "./layout_file.ts";
 
 const LEVEL = "tst";
 const NAME = (text: string): Name => new Name(checksum(text));
@@ -537,6 +542,54 @@ test("bake: scenery moved, copied, hidden; collision moved and switched off", ()
     assert.deepEqual(out.parity, [], "not a shared level: no parity warnings");
 });
 
+test("bake: (B30) shared collision over 2048 faces goes in parts - none cut, all switched off", () => {
+    const files = level();
+    const loose = files.col!.objects.find((o) => o.checksum === checksum("Loose"))!;
+    loose.faces = Array.from({ length: 5000 }, () => [1, 0, 0, 1, 2] as [number, number, number, number, number]);
+    loose.bsp = buildTree(loose.verts, loose.faces);
+    setReaches(loose);
+    const layout = readLayout(
+        ["thug2-decomp layout 2", `scene ${hex(LEVEL)}`, `sector ${hex("SecA")} 0 100 0 0 0`].join("\n"),
+    );
+    const out = bake(layout, files, null);
+    const part = (suffix: string) =>
+        out.col!.objects.find((o) => o.checksum === checksum(`ed_coll_${hex("SecA")}_1${suffix}`));
+    assert.deepEqual(
+        ["", "_2", "_3"].map((p) => part(p)?.faces.length),
+        [2048, 2048, 904],
+        "three parts: 2048 + 2048 + 904 = every face",
+    );
+    assert.equal(part("_4"), undefined);
+    assert.ok(
+        part("_2")!.verts.every((v) => v[0]! >= 100),
+        "each part placed with the piece",
+    );
+    const off = out.col!.objects.find((o) => o.checksum === checksum("Loose"))!;
+    assert.ok(
+        off.faces.every((f) => (f[0] & 0x10) !== 0),
+        "every original switched off (none left behind)",
+    );
+    readCol(writeCol(out.col!), "col");
+});
+
+test("chunkOrder / companionParts (B30): one part as gathered; more along the widest axis, stable", () => {
+    assert.deepEqual(
+        chunkOrder([
+            { x: 3, y: 0, z: 0 },
+            { x: 1, y: 0, z: 0 },
+        ]),
+        [0, 1],
+    );
+    const centres = Array.from({ length: 4100 }, (_, i) => ({ x: i % 7, y: 0, z: (i * 37) % 4100 }));
+    const order = chunkOrder(centres);
+    assert.equal(new Set(order).size, 4100);
+    for (let i = 1; i < order.length; i++) assert.ok(centres[order[i - 1]!]!.z <= centres[order[i]!]!.z);
+    assert.deepEqual(
+        companionParts(order).map((p) => p.length),
+        [2048, 2048, 4],
+    );
+});
+
 test("bake: nodes set, added, hidden, relinked; fields over a shared structure", () => {
     const layout = readLayout(
         [
@@ -738,6 +791,46 @@ test("bake: triggers - node, trigger box, script in the scripts .qb; level prope
     assert.equal(nodesOf(twice.qb).length, 12);
     assert.equal(twice.scripts, null, "no new scripts");
     assert.deepEqual(twice.levels, out.levels, "the same values: the same bytes");
+});
+
+test("bake: (EDSCRIPT2) gap ends on level nodes and a speed-up share the node's one script, its own called first", () => {
+    const layout = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `set ${hex("Rail01")} f.TriggerScript=n:tst_Setup`,
+            `railspeed ${hex("Rail01")} 0.05`,
+            `trigger ed_trigger01 gapstart pos=5,0,5 yaw=0 size=120,120,60 gap=ed_gap01 flags=REQUIRE_LIP score=100 on=Obj01 text="Rail Lip"`,
+            `trigger ed_trigger02 gapend pos=100,30,0 yaw=0 size=120,120,60 gap=ed_gap01 flags=REQUIRE_LIP score=100 on=Rail01 text="Rail Lip"`,
+        ].join("\n"),
+    );
+    assert.equal(layout.triggers[1]!.spec.on, "Rail01");
+    const files = { ...level(), scripts: scriptsQb(), levels: levelsQb() };
+    const out = bake(layout, files, null);
+    const nodes = nodesOf(out.qb);
+    const rail = named(nodes, "Rail01");
+    const railScript = checksum(`ed_node_${checksum("Rail01").toString(16).toUpperCase().padStart(8, "0")}`);
+    assert.equal((rail.get("TriggerScript") as Name).value, railScript);
+    const sq = new QbFile(out.scripts!, "tst_scripts.qb", true);
+    assert.deepEqual(
+        sq.calls(railScript).map(([c]) => c),
+        [checksum("tst_Setup"), checksum("ed_RailSpeed"), checksum("EndGap")],
+        "its own script (the field edit's), the speed-up, the gap end",
+    );
+    const obj = named(nodes, "Obj01");
+    const objScript = checksum(`ed_node_${checksum("Obj01").toString(16).toUpperCase().padStart(8, "0")}`);
+    assert.equal((obj.get("TriggerScript") as Name).value, objScript);
+    assert.deepEqual(
+        sq.calls(objScript).map(([c]) => c),
+        [checksum("StartGap")],
+        "no own script: the gap start alone",
+    );
+    // (no box for an end on a node: its node in the overlay only marks it)
+    for (const name of ["ed_trigger01", "ed_trigger02"])
+        assert.ok(!out.col!.objects.some((o) => o.checksum === checksum(name)), `${name}: no box`);
+    // Baked again over its own output: the node scripts are there - not wrapped again.
+    const twice = bake(layout, { ...files, qb: out.qb, col: out.col, scripts: out.scripts, levels: out.levels }, null);
+    assert.equal((named(nodesOf(twice.qb), "Rail01").get("TriggerScript") as Name).value, railScript);
 });
 
 test("layout_file: (EDSETS2) layer and parent records are the editor's own: read, not reported as unsupported", () => {
@@ -1693,4 +1786,155 @@ test("files: (EDSETS2) an unpacked game's level scripts read from their .ts / .j
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
+});
+
+// --- EDCONTENT ------------------------------------------------------------------------------------------------------
+
+test("(F15) applyUv / applyColour: the editor's rules (content_checks.cpp's cases)", () => {
+    // (1, 0) scaled 2 x 1, turned 90 degrees, moved (0.5, -0.25): (0.5, 1.75)
+    const [u, v] = applyUv({ du: 0.5, dv: -0.25, su: 2, sv: 1, degrees: 90 }, 1, 0);
+    assert.ok(Math.abs(u - 0.5) < 1e-6 && Math.abs(v - 1.75) < 1e-6, `${u}, ${v}`);
+    assert.equal(applyColour(false, 0x80808080, 0x804080ff), 0x804080ff); // (tint 0x80: as the level has it)
+    assert.equal(applyColour(false, 0xff0000ff, 0x804080ff), 0xff800000); // (red 0x40 doubled, green / blue to 0, alpha doubled)
+    assert.equal(applyColour(true, 0x10203040, 0x804080ff), 0x80102030); // (paint: rgb the colour's, alpha kept)
+});
+
+test("(F15) layout: faceterrain / surface records read, malformed ones refused", () => {
+    const l = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `faceterrain ${hex("SecA")} 0:7`,
+            `surface ${hex("SecA")} 0 mat=11223344 uv=0.5,-0.25,2,1,90 col=FF4080FF paint`,
+        ].join("\n"),
+    );
+    assert.deepEqual(l.faceTerrains, [{ checksum: checksum("SecA"), faces: [[0, 7]] }]);
+    assert.deepEqual(l.surfaces[0], {
+        sector: checksum("SecA"),
+        mesh: 0,
+        material: 0x11223344,
+        uv: { du: 0.5, dv: -0.25, su: 2, sv: 1, degrees: 90 },
+        colour: 0xff4080ff,
+        paint: true,
+    });
+    for (const bad of [
+        "surface 00000001 0 paint",
+        "surface 00000001 0 uv=1,1,0,1,0",
+        "surface 00000001 0 mat=00000000",
+        "surface 00000001 0 what=1",
+    ])
+        assert.equal(readSurface(bad.split(" ")), null, bad);
+    assert.throws(
+        () => readLayout(`thug2-decomp layout 2\nscene 00000001\nfaceterrain 00000001 0:1,0:2\n`),
+        LayoutError,
+    );
+});
+
+test("bake: (F15) a face's terrain and a mesh's texture / colours go into the edited copy (before: untouched)", () => {
+    const layout = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `faceterrain ${hex("SecA")} 0:7`,
+            `surface ${hex("SecA")} 0 mat=11223344 uv=0.5,0,1,1,0 col=FF000080`,
+        ].join("\n"),
+    );
+    const out = bake(layout, level(), null);
+    const col = readCol(writeCol(out.col!), "col");
+    assert.equal(col.objects.find((o) => o.checksum === checksum("SecA"))!.faces[0]![1], 7);
+    assert.equal(col.objects.find((o) => o.checksum === checksum("SecB"))!.faces[0]![1], 0);
+    const scene = readScene(writeScene(out.scene), "scn");
+    const mesh = scene.sectors.find((x) => x.checksum === checksum("SecA"))!.meshes[0]!;
+    const buffer = mesh.buffers[0]![1];
+    assert.equal(buffer.readFloatLE(28), 0.5); // (u moved by 0.5)
+    // (stored bytes 128,128,128,255 - B, G, R, A: tinted red x2, green / blue 0, alpha x1)
+    assert.equal(buffer.readUInt32LE(24), 0xffff0000);
+    assert.equal(mesh.material, 0); // (11223344 isn't the level's: kept its own, warned)
+    assert.ok(out.warnings.some((w) => /isn't the level's/.test(w)));
+    const other = scene.sectors.find((x) => x.checksum === checksum("SecB"))!.meshes[0]!;
+    assert.equal(other.buffers[0]![1].readUInt32LE(24), 0xff808080);
+});
+
+test("bake: (EDCONTENT3) things drawn by their sectors - another level's from its object pack, this level's, a copy", () => {
+    const layout = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `make ${hex("level_editor_new_1")} TR ${hex("TR_Cone_01")} pos=10,0,20 yaw=0 pack=pp_tr_tr_cone_objects f.Class=n:LevelObject f.bouncy=flag:1`,
+            `make ${hex("level_editor_new_2")} tst ${hex("SecA")} pos=50,0,20 yaw=0 f.Class=n:LevelObject f.bouncy=flag:1`,
+            `copy ${hex("level_editor_copy_1")} ${hex("level_editor_new_1")} 30 0 20 1 0 0 0 1 0 0 0 1`,
+            `make ${hex("level_editor_new_3")} TR ${hex("TR_Cone_09")} pos=0,0,0 yaw=0 pack=pp_tr_tr_cone_objects f.Class=n:LevelObject`,
+        ].join("\n"),
+    );
+    assert.equal(layout.made[0]!.pack, "pp_tr_tr_cone_objects");
+    assert.equal(layout.made[1]!.pack, null);
+    const packScene: Scene = {
+        versions: [1, 1, 1],
+        materials: [],
+        sectors: [sector("pp_tr_tr_cone_objects", [-5, 0, -5])],
+        hierarchyCount: 0,
+        tail: Buffer.alloc(0),
+    };
+    const files: LevelFiles = {
+        ...level(),
+        packs: new Map([
+            [
+                "pp_tr_tr_cone_objects",
+                {
+                    scene: readScene(writeScene(packScene), "pack"),
+                    col: readCol(writeCol({ objects: [collision("pp_tr_tr_cone_objects", [-5, 0, -5])] }), "pack"),
+                    tex: { version: 1, textures: [] },
+                    sources: manifestSources(
+                        `prop-pack 2\nid pp_tr_tr_cone_objects\nkind objects\nsector ${hex("pp_tr_tr_cone_objects").toLowerCase()} pp_tr_tr_cone_objects TR_Cone_01\n`,
+                    ),
+                },
+            ],
+        ]),
+        tex: { version: 1, textures: [] },
+    };
+    const out = bake(layout, files, null);
+    const scene = readScene(writeScene(out.scene), "scn");
+    const col = readCol(writeCol(out.col!), "col");
+    for (const name of ["level_editor_new_1", "level_editor_new_2", "level_editor_copy_1"]) {
+        assert.ok(
+            scene.sectors.some((s) => s.checksum === checksum(name)),
+            `${name}: a sector of its name`,
+        );
+        assert.ok(
+            col.objects.some((o) => o.checksum === checksum(name)),
+            `${name}: its collision`,
+        );
+    }
+    // (in the source's own frame - not moved to the thing's place: its node's Pos puts it there)
+    const own = scene.sectors.find((s) => s.checksum === checksum("level_editor_new_1"))!;
+    assert.ok(Math.abs(own.bbox[0]! + 5) < 1e-3, "the pack's sector where the pack has it");
+    assert.ok(
+        out.warnings.some((w) => /no sector .*TR_Cone_09|no sector [0-9A-F]{8} in pp_tr_tr_cone_objects/.test(w)),
+    );
+    assert.ok(out.report.some((r) => /drawn by their sectors: 3 sectors/.test(r)));
+    assert.ok(out.report.some((r) => /prop packs: pp_tr_tr_cone_objects/.test(r)));
+});
+
+test("bake: (G6) a new thing from another level's definition - a node of its fields, flagged ed_made", () => {
+    const layout = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `make ${hex("level_editor_new_1")} BO ${hex("BO_Ped01")} pos=10,0,20 yaw=1.5 f.Class=n:Pedestrian f.Type=n:Ped_From_Profile f.profile=n:BO_Guy f.AnimName=n:animload_THPS6_human f.Extra_Anims=an:animload_Ped_Blocker f.AbsentInNetGames=flag:1`,
+        ].join("\n"),
+    );
+    assert.equal(layout.made.length, 1);
+    const out = bake(layout, level(), null);
+    const node = named(nodesOf(out.qb), "level_editor_new_1");
+    assert.equal((node.get("Class") as Name).value, checksum("Pedestrian"));
+    assert.deepEqual((node.get("Pos") as Vector).values, [10, 0, 20]);
+    assert.ok(Math.abs(((node.get("Angles") as Vector).values[1] ?? 0) - 1.5) < 1e-6);
+    const flags = node.entries.filter(([k]) => k === null).map(([, v]) => (v as Name).value);
+    for (const flag of ["CreatedAtStart", "ed_made", "AbsentInNetGames"])
+        assert.ok(flags.includes(checksum(flag)), flag);
+    assert.ok(out.report.some((r) => /new things: 1/.test(r)));
+    assert.throws(
+        () => readLayout(`thug2-decomp layout 2\nscene 00000001\nmake 00000001 BO 00000002 yaw=1\n`),
+        LayoutError,
+    );
 });

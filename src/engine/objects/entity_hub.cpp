@@ -2,6 +2,7 @@
 // dead list, the search by type, and two pieces of the object tracker.
 
 #include "engine/objects/entity_hub.h"
+#include "engine/objects/compositemgr.h"
 
 #include <memory>
 #include <cstdint>
@@ -60,6 +61,11 @@ void ObjectHubBase::enrol_subject(Entity* object)
         object->change_serial(tracker->fetch_distinct_id());
     }
     tracker->add_object(object);
+    // (not original: set_new_objects_update_same_frame - every object the composite object manager is given, whoever made
+    // it - a node's, a ped, a car, Create's -, but not one only given a new id)
+    if (!reassigning_ && this == object_hub_slot().get()) {
+        object_hub_slot()->note_made(static_cast<GameEntity*>(object));
+    }
 }
 
 // 0x00461A50

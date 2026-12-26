@@ -82,6 +82,11 @@ void* resolve_tint(scenery::TintOwner owner);
 bool can_copy(uint32_t source);
 // A copy of `source` at `pos` (`name` 0: a new name). Null when it couldn't be made.
 objects::GameEntity* make_copy(uint32_t source, V3 pos, uint32_t name = 0);
+// (round EDCONTENT) A new thing's node - a whole structure made by level_editor_library.h, taken over here - added as
+// the copies' nodes are and its object created from it as the level's are. Null: not made (the node freed). Not a copy:
+// the library keeps its own list. (round EDCONTENT3) A LevelObject node: drawn by a copy of the sector `sector`, named as
+// it (scenery::sector_for_object) - not made when there's none.
+objects::GameEntity* make_from_node(script::Struct* node, uint32_t name, uint32_t sector = 0);
 // A copy removed (flag_as_dead); false when it isn't one of ours or is gone.
 bool remove_copy(uint32_t name);
 // The copies made this level (made and not removed), with their sources.

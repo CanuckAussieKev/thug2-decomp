@@ -26,7 +26,6 @@ namespace {
 constexpr int kFrameRatePal = 50;
 constexpr int kFrameRateNtsc = 60;
 constexpr size_t kPathBytes = 128;       // (0x80 bytes)
-constexpr size_t kArgumentBytes = 256;   // got_argument's copies of an option and a command line word
 constexpr DWORD kRegistryDwordBytes = 4; // the size of the language value
 constexpr DWORD kRegistryFrench = 2;     // the installer's language numbers for the two translations
 constexpr DWORD kRegistryGerman = 3;
@@ -130,30 +129,33 @@ const char* get_argument_value(const char* option, Arguments args)
 }
 
 namespace {
-// `text` in lower case, with its 0, in `out` (a text of 256 characters or more ends the game with a report, where the
-// original wrote past its buffer).
-void lower_into(std::array<char, kArgumentBytes>& out, const char* text)
+// Whether two texts are the same but for case - what the original's compare of its two lower-cased copies decides.
+// NOT ORIGINAL (round TWINTH7): the original lower-cased each into a 256-byte buffer (an option and a command line
+// word) and wrote past it for a word of 256 characters or more; worked on the texts themselves, such a word is
+// compared like any other (it matches no option) instead of ending the game - a twin session's -twin-calls list is one.
+bool same_but_case(std::string_view a, std::string_view b)
 {
-    const std::string_view view(text);
-    for (size_t i = 0; i < view.size(); ++i) {
-        core::at(out, i) = get_lower(core::at(view, i));
+    if (a.size() != b.size()) {
+        return false;
     }
-    core::at(out, view.size()) = get_lower('\0');
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (get_lower(core::at(a, i)) != get_lower(core::at(b, i))) {
+            return false;
+        }
+    }
+    return true;
 }
 } // namespace
 
 // 0x005B5DD0
 bool got_argument(const char* option, Arguments args)
 {
-    std::array<char, kArgumentBytes> wanted{};
-    std::array<char, kArgumentBytes> argument{};
     if (!option) {
         return false;
     }
-    lower_into(wanted, option);
+    const std::string_view wanted(option);
     for (const char* word : args) {
-        lower_into(argument, word);
-        if (std::strcmp(argument.data(), wanted.data()) == 0) {
+        if (same_but_case(word, wanted)) {
             return true;
         }
     }

@@ -21,6 +21,7 @@
 #include "editor/level_editor_fields.h"
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_node_create.h"
+#include "editor/level_editor_node_scripts.h"
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_scenery.h"
 #include "engine/objects/entity.h"
@@ -472,13 +473,7 @@ void forget_level()
     trick_state().clear();
     ++flat_chains().flat_generation_;
     // (the speed-ups' TriggerScripts: the level's nodes put back while its array is the one loaded)
-    for (const auto& entry : speed_applied()) {
-        script::Struct* node = look_up_node_params(entry.first);
-        if (node && node == entry.second.node) {
-            fields::put_in(node, kTriggerScriptKey, false, entry.second.original);
-        }
-    }
-    speed_applied().clear();
+    node_scripts::forget_level();
     level_speeds().clear();
     level_speed_cache() = LevelSpeedCache{};
 }

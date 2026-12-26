@@ -72,7 +72,8 @@
 //     skater lands on its segment (the skater's rail code calls ActivationZoneModule::get_trigger_node 0x00434A60, which reads
 //     the node's TriggerScript then - so a change shows at once). A point given a speed-up gets a script of the
 //     editor's as its TriggerScript (its own component, over any shared one; the node's script before is kept and
-//     called first, its arguments passed on): ed_railspeed_<node> = `[<its script> <...>]` + `ed_RailSpeed rate=<r>`,
+//     called first, its arguments passed on): ed_node_<node> = `[<its script> <...>]` + `ed_RailSpeed rate=<r>` - the
+//     node's one editor script (level_editor_node_scripts.h), which a gap end on the same point shares,
 //     and the editor's fixed scripts ed_RailSpeed / ed_RailSpeedLoop (THAW's two, compiled - rail_speed_qb) do the rest:
 //     on getting onto the rail (TriggerType [3, 13, -1]: onto, grind - THUG2's rail event, on landing and at each next
 //     segment; THAW's own `land onto` is never true on a THUG2 rail: TriggerType needs every number - see
@@ -243,24 +244,9 @@ const std::vector<std::string>& grind_terrain_names();
 // - the rate passed on to the loop: THAW's passes all of its parameters, params=<...>, which the THAW converter's
 // RailAccelerate does too since thaw-railspeed; here only rate=, the one the loop reads).
 const std::vector<uint8_t>& rail_speed_qb();
-// A point's script: "ed_railspeed_" and its node's checksum in 8 hex digits.
-std::string speed_script_name(uint32_t node);
-// Its body: the node's script before (`original`, 0: none) called with the arguments passed on - 16 <original> 2C 01
-// - then 16 <ed_RailSpeed> 16 <rate> 07 1A <rate> 01. A .qb image of several ("script <name> ... endscript", the names
-// after them).
-struct SpeedScript {
-    uint32_t node;
-    uint32_t original;
-    float rate;
-};
-// A speed change's original script and its rate.
-struct SpeedChange {
-    uint32_t original{};
-    float rate{};
-};
-
-std::vector<uint8_t> speed_body(SpeedChange speed_change);
-std::vector<uint8_t> speed_qb_file(const std::vector<SpeedScript>& scripts);
+// A point's speed-up, its part of the node's editor script (level_editor_node_scripts.h - after the node's own script,
+// called first): 16 <ed_RailSpeed> 16 <rate> 07 1A <rate> 01.
+std::vector<uint8_t> speed_part(float rate);
 // A ClimbingNode's `type=` word (Ledge; "" - a ladder - isn't written) and its hang side's (left / right).
 bool is_ledge(const Point& point);
 const char* hang_word(int hang);

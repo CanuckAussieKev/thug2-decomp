@@ -220,6 +220,10 @@ bool read_manifest(const std::string& text, Manifest* manifest)
             words >> hex >> own >> source;
             manifest->sectors.push_back(static_cast<uint32_t>(std::strtoul(hex.c_str(), nullptr, kHexBase)));
             manifest->sector_names.push_back(source.empty() ? own : source);
+        } else if (word == "kind") {
+            std::string kind;
+            words >> kind;
+            manifest->objects = kind == "objects";
         } else if (word == "rail") {
             RailInfo rail;
             std::string links;

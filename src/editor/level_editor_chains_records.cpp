@@ -42,7 +42,6 @@ constexpr std::size_t kPositionTextSize = 96;
 constexpr std::size_t kFacingTextSize = 48;
 constexpr std::size_t kSpeedTextSize = 48;
 constexpr std::size_t kRateTextSize = 48;
-constexpr std::size_t kScriptNameSize = 32; // "ed_railspeed_" and eight digits
 
 constexpr int kBitsPerByte = 8;
 
@@ -629,13 +628,6 @@ const std::vector<uint8_t>& rail_speed_qb()
     return kQb;
 }
 
-std::string speed_script_name(uint32_t node)
-{
-    std::array<char, kScriptNameSize> text{};
-    text::format_to(text, "ed_railspeed_%08X", node);
-    return text.data();
-}
-
 namespace {
 
 void get_put4(std::vector<uint8_t>* out, uint32_t value)
@@ -652,16 +644,9 @@ void put_name(std::vector<uint8_t>* out, uint32_t checksum)
 
 } // namespace
 
-std::vector<uint8_t> speed_body(SpeedChange speed_change)
+std::vector<uint8_t> speed_part(float rate)
 {
-    const auto original = speed_change.original;
-    const auto rate = speed_change.rate;
     std::vector<uint8_t> out;
-    if (original != 0U) {
-        put_name(&out, original);
-        out.push_back(script::token_byte(script::QbToken::kAllArguments)); // (<...>: its arguments passed on)
-        out.push_back(0x01);
-    }
     put_name(&out, checksums::hash_from_text("ed_RailSpeed"));
     put_name(&out, checksums::hash_from_text("rate"));
     out.push_back(script::token_byte(script::QbToken::kEquals));
@@ -669,29 +654,6 @@ std::vector<uint8_t> speed_body(SpeedChange speed_change)
     auto bits = std::bit_cast<uint32_t>(rate);
     get_put4(&out, bits);
     out.push_back(0x01);
-    return out;
-}
-
-std::vector<uint8_t> speed_qb_file(const std::vector<SpeedScript>& scripts)
-{
-    std::vector<uint8_t> out;
-    for (const SpeedScript& speed_script : scripts) {
-        out.push_back(script::token_byte(script::QbToken::kScriptStart));
-        put_name(&out, checksums::hash_from_text(speed_script_name(speed_script.node).c_str()));
-        out.push_back(0x01);
-        std::vector<uint8_t> body = speed_body({.original = speed_script.original, .rate = speed_script.rate});
-        out.insert(out.end(), body.begin(), body.end());
-        out.push_back(script::token_byte(script::QbToken::kScriptEnd));
-        out.push_back(0x01);
-    }
-    for (const SpeedScript& speed_script : scripts) {
-        std::string name = speed_script_name(speed_script.node);
-        out.push_back(script::token_byte(script::QbToken::kChecksumName));
-        get_put4(&out, checksums::hash_from_text(name.c_str()));
-        out.insert(out.end(), name.begin(), name.end());
-        out.push_back(0x00);
-    }
-    out.push_back(0x00);
     return out;
 }
 

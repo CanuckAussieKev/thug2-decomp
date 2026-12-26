@@ -21,6 +21,13 @@ enum class SquareUpSums : uint8_t {
 void set_square_up_sums(SquareUpSums order);
 [[nodiscard]] SquareUpSums square_up_sums();
 
+// NOT ORIGINAL (round TWIN19) - build_axis_angle_matrix (THUG2's 0x00404C60) as THUG.exe's 0x004048C0 builds it
+// instead: the axis made unit by its vector normalize (0x00403820: summed x, y, z - THUG2's sums z, y, x in place), the
+// cosine and sine from the C runtime's (0x005F8670, 0x005F87A0) each stored as a float, 1 - cos from the stored cosine
+// (THUG2's from FCOS's unrounded value), the products as stored floats. A ported THUG1 career sets it
+// (game/rider/career_physics.h kAxisAngleFromStoredCosine); else THUG2's.
+void set_axis_angle_from_stored_cosine(bool on);
+
 // A 4 x 4 matrix as 16 floats in a row (row * 4 + column; the rows X, Y and Z are the axes, T the translation): the
 // float count and the element indices the flat matrices of the renderer, the objects and the cutscenes are read by.
 constexpr int kMatrixFloats = 16;
@@ -146,6 +153,10 @@ public:
     // .y and .z in turn (spin_around_x / RotateY / spin_around_z) - all three skipped when they're exactly 0 (NaN isn't). Returns
     // this.
     THUG2_API Mat4& init_from_angles(const Vec4& angles);
+    // NOT ORIGINAL (round TWINTH16) - the same rotations composed about z, then x, then y (THPS3.exe's skater placed at a
+    // node 0x0049BCC0 and moving object 0x0048A7B0: 0x0040F090, 0x0040EFE0, 0x0040F030 each times 0x0040F7A0) - a THPS3
+    // career's skater at a node (career_physics.h kNodeAnglesZxy).
+    Mat4& init_from_angles_zxy(const Vec4& angles);
     // 0x00416DF0: invert in place assuming the 3x3 part is orthonormal (a rotation): it's transposed and the
     // translation (row 3's x, y, z) becomes -(translation . each old row). The fourth column isn't touched.
     Mat4& invert_orthonormal();
@@ -192,6 +203,13 @@ Mat4& create_perspective_matrix(Mat4& matrix, Perspective view);
 
 // The row vector `v` (all four components) times `m`.
 Vec4 operator*(const Vec4& v, const Mat4& matrix);
+
+// NOT ORIGINAL (round TWIN16) - THUG.exe's matrix-vector products, used under VectorSums::kXyz (vec4.h): each
+// component's terms summed row 0, 1, 2 (then 3 with `rows` 4), rounded once - 0x00402140 (Mat4::xform's counterpart),
+// 0x00415900 (rotate_vector's), 0x00438450 (operator*'s), 0x00451360 (Vec4::multiply_by's). THUG2's sum the rows in
+// other orders (3, 1, 2, 0 / 2, 1, 0 / ...); at the 24-bit precision both games ran at the last bits differ. With
+// `rows` 3, w is v.w.
+[[nodiscard]] Vec4 rows_summed_in_order(const Mat4& matrix, const Vec4& v, int rows);
 
 // Standard row-vector matrix product a * b, each element's four products summed in order (D3DXMatrixMultiply's
 // product; for rows 0 and 3 its last bit may differ from matrix_multiply's below). `out` may alias a or b.

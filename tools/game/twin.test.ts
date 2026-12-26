@@ -3,12 +3,14 @@
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import { test } from "node:test";
-import { checksum } from "thug2-level-converter-core/level_port/qb.ts";
+import { checksum, QbFile } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     careerFlagsFile,
     channelMismatch,
     channelVersionOf,
+    dispatchedNames,
     flagNumbersText,
+    GAME_SIDES,
     type MonitorInfo,
     ourLevelArgs,
     padsPath,
@@ -208,4 +210,76 @@ test("the career's numbered flags for ours: each global of global_flags.qb as `<
         careerFlagsFile("C:/Games/THUG2-2", "thug1"),
         path.join("C:/Games/THUG2-2", "thug2-decomp-thug1", "careers", "thug1_scripts", "global_flags.qb"),
     );
+});
+
+test("the source game's names of a converter's renamed scripts: a net-mode dispatcher's else branch (round TWIN18)", () => {
+    const u32 = (v: number) => {
+        const b = Buffer.alloc(4);
+        b.writeUInt32LE(v >>> 0);
+        return b;
+    };
+    const name = (text: string) => Buffer.concat([Buffer.from([0x16]), u32(checksum(text))]);
+    // `script <name> { if InNetGame { <net> <...> } else { <other> <...> } }` as thug1_levels.ts netDispatcher compiles it
+    const dispatcher = (script: string, net: string, other: string) =>
+        Buffer.concat([
+            Buffer.from([0x23]),
+            name(script),
+            Buffer.from([0x01, 0x47, 0x12, 0x00]),
+            name("InNetGame"),
+            Buffer.from([0x01]),
+            name(net),
+            Buffer.from([0x2c, 0x01, 0x48, 0x0b, 0x00, 0x01]),
+            name(other),
+            Buffer.from([0x2c, 0x01, 0x28, 0x01, 0x24, 0x01]),
+        ]);
+    // a script of one call only (no dispatch): nothing
+    const plain = Buffer.concat([
+        Buffer.from([0x23]),
+        name("NJ_Plain"),
+        Buffer.from([0x01]),
+        name("THUG1_NJ_Plain"),
+        Buffer.from([0x2c, 0x01, 0x24, 0x01]),
+    ]);
+    const data = Buffer.concat([
+        dispatcher("NJ_Fluff_Chopper", "THUGPRO_NJ_Fluff_Chopper", "THUG1_NJ_Fluff_Chopper"),
+        plain,
+        Buffer.from([0]),
+    ]);
+    const found = dispatchedNames(new QbFile(data, "nj.qb", true));
+    assert.deepEqual(found, [[checksum("THUG1_NJ_Fluff_Chopper"), checksum("NJ_Fluff_Chopper")]]);
+});
+
+test("each game side names its exe, its copy apart from its install and the career ours skates", () => {
+    for (const [id, side] of Object.entries(GAME_SIDES)) {
+        assert.equal(side.career, id);
+        assert.notEqual(side.copy.toLowerCase(), side.source.toLowerCase());
+        assert.match(side.exe, /\.exe$/);
+        assert.match(side.originalLevel, /^load_/);
+    }
+    // (only THUG1's recorder goes in at the entry point, and only THUG1 has profile flags to copy)
+    assert.deepEqual(
+        Object.values(GAME_SIDES)
+            .filter((s) => s.atEntry || s.profileFlags)
+            .map((s) => s.name),
+        ["THUG1"],
+    );
+});
+
+test("the recorder's ini names the original game and its front-end levels", () => {
+    const text = twinIni({
+        game: "THPS4",
+        frontEndLevels: "load_skateshop,load_mainmenu",
+        level: "load_sch",
+        gameType: "freeskate",
+        outDir: "o",
+        session: "s",
+        seed: 1,
+        rng: "keyed",
+        calls: "",
+        mute: true,
+        windowDisplay: 0,
+    });
+    assert.match(text, /the twin session's THPS4 side/);
+    assert.match(text, /^front_end_levels=load_skateshop,load_mainmenu\r$/m);
+    assert.match(text, /^level=load_sch\r$/m);
 });

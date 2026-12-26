@@ -285,15 +285,12 @@ bool get_corners(FaceKey key, std::span<V3, 3> out)
     int index = -1;
     if (shared_collision::taken_face(tri, key.face, &piece, &index, nullptr)) {
         const shared_collision::Companion* companion = shared_collision::companion_of(piece);
-        if (!companion || index >= companion->face_count()) {
+        std::array<V3, 3> corners{};
+        if (!companion || !companion->face_corners(index, &corners)) {
             return false;
         }
         for (int k = 0; k < 3; ++k) {
-            const uint32_t v = companion->get_geometry().face_vertex(index, k);
-            if (v >= ints::as_unsigned(companion->get_vertex_count())) {
-                return false;
-            }
-            core::at(out, k) = companion->get_vertex(static_cast<int>(v));
+            core::at(out, k) = core::at(corners, k);
         }
         return true;
     }
@@ -503,6 +500,8 @@ bool select_piece(uint32_t checksum, bool add)
     }
     return true;
 }
+
+render::TriMeshSource* collision_of(uint32_t checksum) { return get_geometry(checksum); }
 
 bool get_take_in(FaceKey key, render::FaceFlag* flags)
 {

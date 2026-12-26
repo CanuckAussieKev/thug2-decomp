@@ -52,6 +52,15 @@ test("the sinks: messages, panels, actions, dialogs, menus, assigned messages", 
     assert.ok(!texts.some((t) => t.startsWith("level editor:")), "the log's lines");
 });
 
+test('a table\'s titles: .title = "..." in a designated initializer; a made one left out', () => {
+    const source = [
+        '{.word = "near", .title = "Skater Comes Near", .object = true},',
+        '{.word = "lost", .title = "Goal Lost"}',
+        '{.word = "x", .title = "Made " + name},',
+    ].join("\n");
+    assert.deepEqual(textsOf(source), ["Skater Comes Near", "Goal Lost"]);
+});
+
 test("the shipped English table is what src/editor gives", () => {
     const now = fs.readFileSync(TABLE, "utf8").replaceAll("\r\n", "\n");
     assert.equal(now, tableText(editorTexts()), "run node tools/editor_text.ts --write");

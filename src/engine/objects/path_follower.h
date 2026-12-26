@@ -53,7 +53,10 @@ public:
     // link to see the corner by.
     bool check_corner();
     // 0x0046A250: the segment's length, the distance along it (with the carry-over), the heading; check_corner.
-    bool start_segment();
+    // (`by_helper`, NOT ORIGINAL - round TWINTH16: THPS4.exe works this inline in its tick 0x004ABF60 and corner
+    // 0x004ABD20, its lengths by its squared-length helper - set_path_lengths_by_helper; the blend's call is its
+    // function 0x004AB330, THUG2's sums.)
+    bool start_segment(bool by_helper = true);
     // 0x00469B80: the arc round the corner: 0 when the corner isn't cut or the arc would be too tight, 2 when
     // there's no arc to make (no turn, a straight line), 1 when the arc is set (centre, frame, angle, length).
     int compute_arc();
@@ -75,7 +78,27 @@ public:
     [[nodiscard]] const maths::Vec4& center() const { return center_; }
     [[nodiscard]] float step() const { return step_; }
 
+    // NOT ORIGINAL (round TWIN17) - the twin's pf= note: after each tick_frame the observer, when one is set, is given
+    // the follower, its owner, the phase and distance along before, and the distance asked for (twin_thug1.cpp's
+    // counterpart wraps THUG.exe's 0x005107A0 the same way).
+    struct TickNote {
+        const GameEntity* owner;
+        int phase_before;
+        float along_before;
+        float distance;
+        const maths::Vec4* direction;
+        int phase_after;
+        float along;
+        float length;
+        const maths::Vec4* at;
+        const maths::Vec4* heading;
+    };
+    using TickObserver = void (*)(const TickNote& note);
+    static void set_tick_observer(TickObserver observer);
+
 private:
+    bool tick_frame_steps(float distance, const maths::Vec4* direction);
+
     maths::Vec4 at_point_{}; // +0x04 (offsets: the original's, which has a vtable at +0x00)
     GameEntity* owner_;    // +0x14
     maths::Mat4 tick_{};   // +0x18: rows: from the arc's centre, the arc's axis, the heading (+0x38), -
@@ -101,5 +124,18 @@ private:
     std::array<uint8_t, 3> unknowndd_{};
     float step_{};             // +0xE0: the last arc step's angle
 };
+
+// NOT ORIGINAL (round TWINTH16) - a ported career's path follower as its game's worked it (career_physics.h
+// kPathLengthsXyz / kPathArcRadiusShortFirst; both off: THUG2's 0x00469B00-0x0046AA9F):
+// - lengths by helper: THPS4.exe's (0x004AB2F0-0x004AC91D) measures the segment, the distance along it, the arc's four
+//   lengths with its squared length 0x00403940 (x, y, z) where THUG2 sums inline (z, y, x / x, z, y), and the distance
+//   left to the node in its corner test z, x, y (0x004AB9E6-0x004ABA07);
+// - radius short first: the arc's radius (short of the node / the bisector) x the half chord (0x004AB718-0x004AB71C),
+//   THUG2's (half chord / bisector) x short of.
+void set_path_lengths_by_helper(bool on);
+// The same game's follow-leader trail (emitter_object.cpp FollowTrail::fetch_place) measures its segments with that
+// helper too (THPS4.exe 0x0049A5D0 at 0x0049A6C3), where THUG2's 0x00468730 sums y, x, z.
+bool path_lengths_by_helper();
+void set_path_radius_short_first(bool on);
 
 } // namespace objects

@@ -2,8 +2,11 @@
 // (level_editor_shell.h).
 
 #include "editor/level_editor_names.h"
+#include "editor/level_editor_library.h"
+#include "editor/level_editor_surfaces.h"
 #include "editor/level_editor_organize.h"
 #include "editor/level_editor_sets.h"
+#include "editor/level_editor_script.h"
 #include "editor/level_editor_shell.h"
 #include "editor/level_editor_lang.h"
 
@@ -586,6 +589,9 @@ void menu_bar(bool ready)
         }
         if (ImGui::MenuItem(lang::tr("Import Level..."), nullptr, false, ready)) {
             import::open_window({});
+        }
+        if (ImGui::MenuItem(lang::tr("Import Model..."), nullptr, false, ready)) {
+            import::open_model();
         }
         if (ImGui::BeginMenu(lang::tr("Recent"), ready)) {
             recent_list(ready);
@@ -1170,6 +1176,9 @@ void file_menu_top()
     if (ImGui::MenuItem(lang::tr("Import Level..."))) {
         import::open_window({});
     }
+    if (ImGui::MenuItem(lang::tr("Import Model..."))) {
+        import::open_model();
+    }
     if (ImGui::BeginMenu(lang::tr("Recent"))) {
         recent_list(true);
         ImGui::EndMenu();
@@ -1438,12 +1447,18 @@ bool live_answer(const std::vector<std::string>& words, std::string* result)
         *result = state_command();
     } else if (verb == "check") {
         *result = checks::automation(rest); // (the Problems checker, a node selected - level_editor_checks.h)
+    } else if (verb == "script") {
+        *result = script_file::automation(rest); // (EDSCRIPT: the script file, its blocks - level_editor_script.h)
     } else if (verb == "set") {
         *result = sets::automation(rest); // (EDSETS: sets and the goals that own them - level_editor_sets.h)
     } else if (verb == "node") {
         *result = names::automation(rest); // (EDSETS: a node renamed - level_editor_names.h)
     } else if (verb == "select" || verb == "layer" || verb == "parent") {
         *result = organize::automation(rest); // (EDSETS2: mixed selections, layers, parents - level_editor_organize.h)
+    } else if (verb == "surface") {
+        *result = surfaces::automation(rest); // (EDCONTENT: terrain, materials, co-ordinates, colours - level_editor_surfaces.h)
+    } else if (verb == "make") {
+        *result = library::automation(rest); // (EDCONTENT: new things from the game's definitions - level_editor_library.h)
     } else if (verb == "camera") {
         *result = camera_command(words);
     } else {
@@ -1472,6 +1487,11 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         // (EDSETS: a set's members as the game has them now in a level that plays an edited copy - in the editor mode
         // or a game's own; only reading verbs and `run` there - level_editor_sets.h)
         *result = sets::automation(std::vector<std::string>(words.begin() + 1, words.end()));
+        return true;
+    }
+    if (words.size() > 1 && words.at(1) == "script" && !level_editor::live_now()) {
+        // (EDSCRIPT: the script file while the edited copy plays - its status, a reload, a script run)
+        *result = script_file::automation(std::vector<std::string>(words.begin() + 1, words.end()));
         return true;
     }
     if (!on()) {
@@ -1535,6 +1555,14 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         // (round EDMAKE4: the timeout's number is off `words` already - taking one more word away cut the name's last)
         import::automation_new_level(make_rules::words_from(words, 2));
         state.waiting = Waiting::kImport;
+    } else if ((verb == "newfrom" || verb == "importmodel") && words.size() > 2) {
+        // (round EDIMPORT: New Level from a park or a model; a model's parts as pieces - the file the rest of the line)
+        if (verb == "newfrom") {
+            import::automation_park_level(make_rules::words_from(words, 2));
+        } else {
+            import::automation_model_props(make_rules::words_from(words, 2));
+        }
+        state.waiting = Waiting::kImport;
     } else if (verb == "importrun" && words.size() > 2) {
         import::automation_import(std::vector<std::string>(words.begin() + 2, words.end()));
         state.waiting = Waiting::kImport;
@@ -1570,7 +1598,7 @@ bool screen_command(const std::string& line, bool* done, std::string* result)
         quit_now();
         return true;
     } else {
-        *result = "error: fe editor start | dialog [ok] | open <level> [edited | copy <key>] | play | playhere | twoplayers | skater <name> | stop | exit | import <folder> | newlevel <name> | "
+        *result = "error: fe editor start | dialog [ok] | open <level> [edited | copy <key>] | play | playhere | twoplayers | skater <name> | stop | exit | import <folder> | newlevel <name> | newfrom <park or model> | importmodel <model> | "
                   "importrun <level>... | prop <level> <piece> | drag ... | save | split <layout> | pick <view> <x> <y> | "
                   "actions [text] | action <id> | state | camera <x> <y> <z> <yaw> <pitch>";
         return true;

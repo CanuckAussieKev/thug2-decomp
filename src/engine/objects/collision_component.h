@@ -1,8 +1,10 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
+#include "base/maths/mat4.h"
 #include "engine/objects/entity.h"
 #include <gsl/pointers>
 
@@ -58,7 +60,22 @@ public:
     [[nodiscard]] render::HitMesh* hit_shape() const { return static_cast<render::HitMesh*>(hit_shape_); } // (a view: it stays the owner's)
 
 private:
+    // NOT ORIGINAL (round TWINTH12, set_collision_two_updates_late): a place of the collision object
+    struct Place {
+        maths::Vec4 position{};
+        maths::Mat4 orientation{};
+    };
+    void place(const Place& at);
+
     gsl::owner<render::HitMesh*> hit_shape_{}; // +0x18
+    // NOT ORIGINAL (round TWINTH12): the places the last two updates found, the older first (late_count_ 0: none yet)
+    std::array<Place, 2> late_{};
+    int late_count_ = 0;
 };
+
+// NOT ORIGINAL (round TWINTH12) - a career whose game placed an object's collision where its model's frame was drawn
+// (career_physics.h EngineDifference kCollisionTwoUpdatesLate, THPS4): each update places it where the update two
+// before found the object (the first update: where it is). Off (every other mode): THUG2's - where the object is.
+void set_collision_two_updates_late(bool on);
 
 } // namespace objects

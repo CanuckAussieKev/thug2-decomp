@@ -169,8 +169,8 @@ const Group& group_at(int index) { return core::at(kGroupList, std::clamp(index,
 void tick()
 {
     LightingState& state = lighting_state();
-    if (layout::get_refused()) {
-        put_all_back(true); // (edited levels are offline only)
+    if (layout::copy_play_refused() != nullptr) {
+        put_all_back(true); // (the copy's own rule: online never, LAN only the session's copy - layout::copy_play_refused)
         return;
     }
     if (++state.frame_ < kTickEvery && state.generation_ == nodes::get_generation()) {

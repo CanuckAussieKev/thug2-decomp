@@ -4,6 +4,7 @@
 // keeps on the FPU stack are worked in double.
 
 #include "base/maths/x87.h"
+#include "base/maths/speed_units.h"
 #include "engine/objects/motion_path.h"
 
 #include <cstdint>
@@ -97,8 +98,6 @@ constexpr uint32_t kOff = 0xD443A2BC;
 constexpr uint32_t kInches = 0xF915B4F3;
 
 constexpr float kTwelveInchScale = 12.0F;              // 0x0064546C
-constexpr float kMilesToInches = 63360.0F;             // 0x006461E4
-constexpr float kPerHourToPerSecond = 0.000277777785F; // 0x006461E0 (1 / 3600)
 constexpr float kDefaultMinStopVelocity = 15.0F;
 
 // A speed (or acceleration) from the unnamed float into `value`: miles an hour, feet (`feet`) or inches (`inches`) a
@@ -115,7 +114,7 @@ void get_speed(script::Struct* params, float* value, uint32_t feet, uint32_t inc
     if (params->has_bare_flag(inches)) {
         return;
     }
-    *value = static_cast<float>(maths::X87(*value) * kMilesToInches * kPerHourToPerSecond);
+    *value = static_cast<float>(maths::mph_to_inches_per_second(*value));
 }
 
 // The script waits on the component (CScript::set_wait_on_component).

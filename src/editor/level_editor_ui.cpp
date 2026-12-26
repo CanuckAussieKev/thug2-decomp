@@ -26,6 +26,8 @@
 #include "editor/level_editor_ux9.h"
 #include "base/core/format.h"
 #include "editor/level_editor_faces.h"
+#include "editor/level_editor_library.h"
+#include "editor/level_editor_surfaces.h"
 #include "editor/level_editor_lights.h"
 #include "editor/level_editor_overlays.h"
 #include "editor/level_editor_play.h"
@@ -414,6 +416,7 @@ void view_section(const ShapeMesh& model)
         }
     }
     faces::inspector_section(imgui_setup().mono_, imgui_setup().small_); // (map3: the collision faces selected - level_editor_faces.h)
+    surfaces::inspector_section(imgui_setup().mono_, imgui_setup().small_); // (EDCONTENT: terrain, materials - level_editor_surfaces.h)
 }
 
 } // namespace internal

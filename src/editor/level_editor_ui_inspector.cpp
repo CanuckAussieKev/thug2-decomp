@@ -33,6 +33,7 @@
 #include "imgui.h"
 #include "base/core/checked_index.h"
 #include "editor/level_editor_gui_text.h"
+#include "editor/level_editor_script.h"
 #include "base/core/checksums.h"
 #include "editor/level_editor_ui_app.h"
 #include "editor/level_editor_ui_internal.h"
@@ -748,6 +749,7 @@ void get_inspector(const ShapeMesh& model)
     cameras::list_section(imgui_setup().mono_, imgui_setup().small_);   // (map3: the camera nodes - level_editor_cameras.h)
     reveal_here(Reveal::kGoals, "Goals###goals"); // (Window > Goals)
     goal_edit::list_section(imgui_setup().mono_, imgui_setup().small_); // (Create-a-Goal goals of the edited copy - level_editor_goals.h)
+    script_file::inspector_section(imgui_setup().mono_, imgui_setup().small_); // (EDSCRIPT: the script file, blocks - level_editor_script.h)
     reveal_here(Reveal::kLevel, "Level properties###levelprops"); // (Window > Level Properties)
     level_section(model.level_props_, imgui_setup().mono_, imgui_setup().small_, &input_routing().requests_); // (phase 6: level_editor_fields_ui.cpp)
     ImGui::End();

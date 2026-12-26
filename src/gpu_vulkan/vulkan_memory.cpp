@@ -196,6 +196,33 @@ VmaTotalStatistics Memory::statistics() const
     return stats;
 }
 
+std::string Memory::type_usage_text() const
+{
+    if (allocator_ == nullptr) {
+        return {};
+    }
+    constexpr double kMb = 1024.0 * 1024.0;
+    const VmaTotalStatistics stats = statistics();
+    const VkPhysicalDeviceMemoryProperties* properties = nullptr;
+    vmaGetMemoryProperties(allocator_, &properties);
+    std::string out;
+    for (uint32_t type = 0; properties != nullptr && type < properties->memoryTypeCount; ++type) {
+        const VmaStatistics& used = core::at(stats.memoryType, type).statistics;
+        if (used.blockCount == 0 && used.allocationCount == 0) {
+            continue;
+        }
+        const VkMemoryPropertyFlags flags = core::at(properties->memoryTypes, type).propertyFlags;
+        out += text::format("%s type %u (heap %u, %s%s%s): %u blocks %.1f MB, %u allocations %.1f MB", out.empty() ? "" : ";",
+                             type, core::at(properties->memoryTypes, type).heapIndex,
+                             (flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0 ? "device" : "host",
+                             (flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0 ? " host-visible" : "",
+                             (flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0 ? " cached" : "", used.blockCount,
+                             static_cast<double>(used.blockBytes) / kMb, used.allocationCount,
+                             static_cast<double>(used.allocationBytes) / kMb);
+    }
+    return out;
+}
+
 bool Memory::submit_now(const std::function<void(VkCommandBuffer)>& record)
 {
     if (vkResetCommandBuffer(commands_, 0) != VK_SUCCESS) {

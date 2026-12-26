@@ -69,7 +69,15 @@ public:
     // (restart_changed_scripts). An entry that was unused gets a count of 0 but stays off the unused list, so it's
     // never dropped (an original quirk, kept). NOT ORIGINAL: when `name` no longer names a script, its code is kept while
     // scripts use it (the remover stops them: stop_scripts_left_without_code) and dropped now if unused.
+    // NOT ORIGINAL (round T3CEND4): old code still in use isn't freed at once - see let_go_of_old_code.
     void mark_stale(uint32_t name);
+    // NOT ORIGINAL (round T3CEND4): the old code mark_stale took off scripts in use, freed once no script runs it at any
+    // level of its calls (a level's place in it: its pc, or the place a caller returns to). The original frees it at
+    // once and its callers begin those scripts again (restart_changed_scripts); a ported career's layers are installed
+    // with nothing begun again (game/skate/career_moves.cpp - TWIN11), so a script running a name they give other code
+    // goes on with the code it began, as it would where the original never redefines it. Called once a frame
+    // (tick_child_scripts) and by mark_stale.
+    void let_go_of_old_code();
     // NOT ORIGINAL (token_reader.h park_stored_randoms): script `name`'s definition is gone - its stored randoms
     // dropped, both those parked and those in its cached code (which may live on while a script still runs it).
     void drop_randoms(uint32_t name);

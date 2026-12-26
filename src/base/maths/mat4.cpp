@@ -147,6 +147,18 @@ Mat4& Mat4::init_from_angles(const Vec4& angles)
     return *this;
 }
 
+Mat4& Mat4::init_from_angles_zxy(const Vec4& angles)
+{
+    reset_to_identity();
+    if (angles.x != 0.0F || angles.y != 0.0F || angles.z != 0.0F) {
+        Mat4 rotation{};
+        matrix_multiply(this, this, &make_roll_matrix(rotation, angles.z));
+        matrix_multiply(this, this, &make_pitch_matrix(rotation, angles.x));
+        matrix_multiply(this, this, &make_yaw_matrix(rotation, angles.y));
+    }
+    return *this;
+}
+
 // 0x0041A640
 Mat4& Mat4::reset_to_identity()
 {
@@ -186,6 +198,14 @@ Mat4& Mat4::offset_local(const Vec4& offset)
     auto term = [&](int row_index, int column) {
         return maths::X87(core::at(row, row_index)[column]) * offset[row_index];
     };
+    if (vector_sums() == VectorSums::kXyz) {
+        // (NOT ORIGINAL, round TWIN16 - THUG.exe 0x00476A60: rows 0, 1, 2, then the old value, for x, y and z)
+        for (int column = 0; column < 3; ++column) {
+            float& moved = core::at(row, 3)[column];
+            moved = static_cast<float>(term(0, column) + term(1, column) + term(2, column) + moved);
+        }
+        return *this;
+    }
     core::at(row, 3).x = static_cast<float>(term(1, 0) + term(2, 0) + term(0, 0) + core::at(row, 3).x);
     core::at(row, 3).y = static_cast<float>(term(1, 1) + term(0, 1) + term(2, 1) + core::at(row, 3).y);
     core::at(row, 3).z = static_cast<float>(term(1, 2) + term(0, 2) + term(2, 2) + core::at(row, 3).z);
@@ -196,6 +216,9 @@ Mat4& Mat4::offset_local(const Vec4& offset)
 // first, then z's, then y's (for x: w, z, y, then x's term last).
 Vec4 operator*(const Vec4& v, const Mat4& matrix)
 {
+    if (vector_sums() == VectorSums::kXyz) {
+        return rows_summed_in_order(matrix, v, 4); // (NOT ORIGINAL, round TWIN16 - THUG.exe 0x00438450)
+    }
     auto term = [&](int row_index, int column) {
         return maths::X87(core::at(matrix.row, row_index)[column]) * v[row_index];
     };
@@ -205,6 +228,21 @@ Vec4 operator*(const Vec4& v, const Mat4& matrix)
     out.y = static_cast<float>(term(3, 1) + term(0, 1) + term(2, 1) + term(1, 1));
     out.x = static_cast<float>(term(3, 0) + term(2, 0) + term(1, 0) + term(0, 0));
     return out;
+}
+
+// NOT ORIGINAL (round TWIN16) - mat4.h
+Vec4 rows_summed_in_order(const Mat4& matrix, const Vec4& v, int rows)
+{
+    auto sum = [&](int column) {
+        maths::X87 total = maths::X87(core::at(matrix.row, 0)[column]) * v.x;
+        total = total + (maths::X87(core::at(matrix.row, 1)[column]) * v.y);
+        total = total + (maths::X87(core::at(matrix.row, 2)[column]) * v.z);
+        if (rows == 4) {
+            total = total + (maths::X87(core::at(matrix.row, 3)[column]) * v.w);
+        }
+        return static_cast<float>(total);
+    };
+    return {.x = sum(0), .y = sum(1), .z = sum(2), .w = rows == 4 ? sum(3) : v.w};
 }
 
 // 0x00405710
@@ -221,9 +259,55 @@ Mat4& Mat4::roll_in_own_frame(float angle)
     return get_multiply(*this, make_roll_matrix(rotation, angle), *this);
 }
 
+namespace {
+bool g_axis_angle_from_stored_cosine = false; // (not original: round TWIN19)
+
+// (NOT ORIGINAL, round TWIN19) THUG.exe's 0x004048C0 - see set_axis_angle_from_stored_cosine.
+Mat4& build_axis_angle_matrix_stored_cosine(Mat4& matrix, const Vec4& axis, float angle)
+{
+    Vec4 unit = axis;
+    unit.make_unit();
+    const float x = unit.x;
+    const float y = unit.y;
+    const float z = unit.z;
+    const auto cosine = static_cast<float>(std::cos(static_cast<double>(angle)));
+    const auto t = static_cast<float>(1.0 - maths::X87(cosine));
+    auto times_t = [t](maths::X87 value) { return static_cast<float>(maths::X87(static_cast<float>(value)) * t); };
+    const float xx_t = times_t(1.0 - (maths::X87(x) * x));
+    const float yy_t = times_t(1.0 - (maths::X87(y) * y));
+    const float zz_t = times_t(1.0 - (maths::X87(z) * z));
+    const float yz_t = times_t(maths::X87(y) * z);
+    const float zx_t = times_t(maths::X87(z) * x);
+    const float xy_t = times_t(maths::X87(x) * y);
+    const auto sine = static_cast<float>(std::sin(static_cast<double>(angle)));
+    const auto xs = static_cast<float>(maths::X87(x) * sine);
+    const auto ys = static_cast<float>(maths::X87(y) * sine);
+    const auto zs = static_cast<float>(maths::X87(z) * sine);
+    core::at(matrix.row, 0) = {.x = static_cast<float>(1.0 - maths::X87(xx_t)),
+                               .y = static_cast<float>(maths::X87(xy_t) + zs),
+                               .z = static_cast<float>(maths::X87(zx_t) - ys),
+                               .w = 0.0F};
+    core::at(matrix.row, 1) = {.x = static_cast<float>(maths::X87(xy_t) - zs),
+                               .y = static_cast<float>(1.0 - maths::X87(yy_t)),
+                               .z = static_cast<float>(maths::X87(yz_t) + xs),
+                               .w = 0.0F};
+    core::at(matrix.row, 2) = {.x = static_cast<float>(maths::X87(zx_t) + ys),
+                               .y = static_cast<float>(maths::X87(yz_t) - xs),
+                               .z = static_cast<float>(1.0 - maths::X87(zz_t)),
+                               .w = 0.0F};
+    core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
+    return matrix;
+}
+} // namespace
+
+void set_axis_angle_from_stored_cosine(bool on) { g_axis_angle_from_stored_cosine = on; }
+
 // 0x00404C60
 Mat4& build_axis_angle_matrix(Mat4& matrix, const Vec4& axis, float angle)
 {
+    if (g_axis_angle_from_stored_cosine) {
+        return build_axis_angle_matrix_stored_cosine(matrix, axis, angle);
+    }
     // As the original's x87 code, rounding where it stores: the axis made unit (x and y kept in double, z rounded
     // to float), 1 - cos from the FPU's full-precision cosine, the sine rounded to float, the products as below.
     maths::X87 x = axis.x;
@@ -274,6 +358,10 @@ Mat4& Mat4::operator=(const MatrixProduct& product)
 // 0x0040AF60 (x87: each sum in double, rounded once; `in` may be `out`)
 Vec4& Mat4::xform(Vec4& out, const Vec4& in) const
 {
+    if (vector_sums() == VectorSums::kXyz) {
+        out = rows_summed_in_order(*this, in, 4); // (NOT ORIGINAL, round TWIN16 - THUG.exe 0x00402140)
+        return out;
+    }
     const maths::X87 x = in.x;
     const maths::X87 y = in.y;
     const maths::X87 z = in.z;
@@ -311,6 +399,10 @@ Vec4& Mat4::carry_point_through(Vec4& out, const Vec4& in) const
 // 0x0040B090
 Vec4& Mat4::rotate_vector(Vec4& out, const Vec4& in) const
 {
+    if (vector_sums() == VectorSums::kXyz) {
+        out = rows_summed_in_order(*this, in, 3); // (NOT ORIGINAL, round TWIN16 - THUG.exe 0x00415900)
+        return out;
+    }
     const maths::X87 x = in.x;
     const maths::X87 y = in.y;
     const maths::X87 z = in.z;
@@ -772,12 +864,20 @@ Mat4& Mat4::invert_orthonormal()
     const maths::X87 tx = core::at(row, 3).x;
     const maths::X87 ty = core::at(row, 3).y;
     const maths::X87 tz = core::at(row, 3).z;
-    core::at(row, 3).x =
-        static_cast<float>(-(((ty * core::at(row, 0).y) + (tz * core::at(row, 0).z)) + (tx * core::at(row, 0).x)));
-    core::at(row, 3).y =
-        static_cast<float>(-(((tz * core::at(row, 1).z) + (ty * core::at(row, 1).y)) + (tx * core::at(row, 1).x)));
-    core::at(row, 3).z =
-        static_cast<float>(-(((tz * core::at(row, 2).z) + (ty * core::at(row, 2).y)) + (tx * core::at(row, 2).x)));
+    if (vector_sums() == VectorSums::kXyz) {
+        // (NOT ORIGINAL, round TWIN16 - THUG.exe 0x004866B0: each row's dot with the translation summed x, y, z)
+        for (int i = 0; i < 3; ++i) {
+            const Vec4& axis = core::at(row, i);
+            core::at(row, 3)[i] = static_cast<float>(-(((tx * axis.x) + (ty * axis.y)) + (tz * axis.z)));
+        }
+    } else {
+        core::at(row, 3).x =
+            static_cast<float>(-(((ty * core::at(row, 0).y) + (tz * core::at(row, 0).z)) + (tx * core::at(row, 0).x)));
+        core::at(row, 3).y =
+            static_cast<float>(-(((tz * core::at(row, 1).z) + (ty * core::at(row, 1).y)) + (tx * core::at(row, 1).x)));
+        core::at(row, 3).z =
+            static_cast<float>(-(((tz * core::at(row, 2).z) + (ty * core::at(row, 2).y)) + (tx * core::at(row, 2).x)));
+    }
     std::swap(core::at(row, 0).y, core::at(row, 1).x);
     std::swap(core::at(row, 0).z, core::at(row, 2).x);
     std::swap(core::at(row, 1).z, core::at(row, 2).y);

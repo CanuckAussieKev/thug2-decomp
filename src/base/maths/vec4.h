@@ -16,16 +16,24 @@ class Mat4;
 // 0x00403820's and whose degrees are the double 57.29577791868205, 0x0062D630). At the 24-bit precision both games ran
 // at, the sums' last bits differ on a sloped normal: the ground's gravity flattened onto the floor (and the velocity
 // aligned to it) a float step apart (the twin's 20261224-170303 from frame 206). A ported THUG1 career sets it
-// (game/rider/career_physics.h kVectorSumsXyz); else THUG2's. set_length (THUG2's 0x0042BBF0, worked here at 53
-// bits) follows THUG.exe's 0x00434480 under kXyz too: the squared length summed x, y, z, its root and the scale each
+// (game/rider/career_physics.h kVectorSumsXyz); else THUG2's. set_length (THUG2's 0x0042BBF0, its x87 work
+// rounded by the precision in force - round TWINTH15) follows THUG.exe's 0x00434480 under kXyz too: the squared length summed x, y, z, its root and the scale each
 // stored as a float. The rest of the library sums alike in both games (len_of / magnitude_squared / make_unit x, y,
-// z; dot_vec; cross_vec).
+// z; dot_vec; cross_vec). Round TWIN16: the matrix-vector products too (Mat4::xform, rotate_vector, offset_local,
+// invert_orthonormal, operator*(Vec4, Mat4), Vec4::multiply_by) - under kXyz each component's terms summed row 0, 1, 2,
+// 3, as THUG.exe's (mat4.h rows_summed_in_order).
 enum class VectorSums : uint8_t {
     kThug2,
     kXyz,
 };
 void set_vector_sums(VectorSums order);
 [[nodiscard]] VectorSums vector_sums();
+// NOT ORIGINAL (round TWINTH13) - align_to_plane's dot product summed y, z, then x: THPS4.exe's align (0x004050D0, the
+// skater's ground step 0x004BFE87, its ground check 0x004BC229 / 0x004BC239 and 18 other calls) works its flatten
+// inline - (n.y v.y + n.z v.z) + n.x v.x, stored, times the normal (0x00402AC0), taken off (0x00405910) - where THUG2's
+// (0x004060F0) calls its flatten (0x00406080: x, z, y). A ported THPS4 career sets it (game/rider/career_physics.h
+// kAlignDotSumsYzx); else off.
+void set_align_dot_yzx(bool on);
 
 // The engine's general-purpose vector: x, y, z plus a w component. Most operations work on all four
 // components; Length, Normalize, dot_vec and cross_vec use only x, y, z.

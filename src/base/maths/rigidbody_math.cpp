@@ -1,5 +1,6 @@
 // Two maths helpers the rigid body's code sits next to: Vec4::set_length (vec4.h) and QuatRotation::fetch_mat (quat_rotation.h).
-// The x87 work is at 53 bits: what the original keeps on the FPU stack is a double here, what it stores a float.
+// set_length's x87 work is maths::X87 (rounded by the precision in force); fetch_mat's is at 53 bits: what the original
+// keeps on the FPU stack is a double here, what it stores a float.
 
 #include <cmath>
 #include <span>
@@ -34,14 +35,18 @@ Vec4* Vec4::set_length(float length)
         z = static_cast<float>(maths::X87(scale) * z);
         return this;
     }
-    const double current = std::sqrt(((get_wide(x) * x) + (get_wide(y) * y)) + (get_wide(z) * z));
+    // x87 code kept in registers (0x0042BBF8-0x0042BC08: x x + y y, + z z, FSQRT; 0x0042BC1F FDIVR; 0x0042BC23-0x0042BC34
+    // the scale times x, y, z, each stored): each operation rounded by the precision in force - at the game thread's
+    // 24 bits a float's (round TWINTH15; it was worked in plain doubles, up to a float step off THUG2.exe's in every
+    // mode - the same code as THPS3.exe's 0x004A1E80 and THPS4.exe's 0x004BB1A0).
+    const maths::X87 current = maths::x87fn::sqrt(((maths::X87(x) * x) + (maths::X87(y) * y)) + (maths::X87(z) * z));
     if (!(current > 0.0)) {
         return this;
     }
-    const double scale = length / current;
-    x = get_narrow(scale * x);
-    y = get_narrow(scale * y);
-    z = get_narrow(scale * z);
+    const maths::X87 scale = maths::X87(length) / current;
+    x = static_cast<float>(scale * x);
+    y = static_cast<float>(scale * y);
+    z = static_cast<float>(scale * z);
     return this;
 }
 

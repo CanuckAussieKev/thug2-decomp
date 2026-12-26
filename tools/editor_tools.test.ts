@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { test } from "node:test";
-import { bundledFiles, NODE_VERSION, NODE_ZIP } from "./editor_tools.ts";
+import { BAKE_FILES, bundledFiles, GAME, NODE_VERSION, NODE_ZIP } from "./editor_tools.ts";
 
 test("the editor's tools folder leaves out the submodules' tests and settings", () => {
     assert.deepEqual(
@@ -23,4 +25,21 @@ test("the editor's tools folder leaves out the submodules' tests and settings", 
 test("Node is a pinned 24 release for Windows x64", () => {
     assert.match(NODE_VERSION, /^24\.\d+\.\d+$/);
     assert.equal(NODE_ZIP, `node-v${NODE_VERSION}-win-x64.zip`);
+});
+
+test("the bundled bake has every tools/game file apply_layout.ts imports, and only packages beside them", () => {
+    const seen = new Set<string>();
+    const todo = ["apply_layout.ts"];
+    while (todo.length) {
+        const file = todo.pop()!;
+        if (seen.has(file)) continue;
+        seen.add(file);
+        const text = fs.readFileSync(path.join(GAME, file), "utf8");
+        for (const m of text.matchAll(/from "([^"]+)"/g)) {
+            const spec = m[1]!;
+            if (spec.startsWith("./")) todo.push(spec.slice(2));
+            else assert.ok(spec.startsWith("node:") || spec.startsWith("thug2-"), `${file} imports ${spec}`);
+        }
+    }
+    assert.deepEqual([...seen].sort(), [...BAKE_FILES].sort());
 });

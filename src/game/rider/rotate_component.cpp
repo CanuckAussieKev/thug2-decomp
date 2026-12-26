@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <gsl/pointers>
 
 #include "base/maths/mat4.h"
@@ -17,6 +18,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/camera_lookaround.h"
 #include "game/rider/career_physics.h"
+#include "game/rider/collision_events.h"
 #include "game/rider/core_physics.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
@@ -147,6 +149,12 @@ void RiderTurning::step_turns()
         }
         maths::Mat4 rotation;
         maths::build_axis_angle_matrix(rotation, {.axis = axis, .angle = step});
+        // (not original: round TWIN19 - the twin's rt= note, the turn's axis and angle as float bits; THUG1's wrapper
+        // of 0x00404BB0 from its turn step 0x00577534 writes the same fields)
+        if (skater::collision_events::get_on()) {
+            skater::collision_events::note_step_field(
+                core_physics_, "rt", "ax:" + std::to_string(axis) + ";a:" + skater::collision_events::bits_text(step));
+        }
         turn_by(entity()->basis_frame(), rotation);
         turn_by(core_matrix(core_physics_), rotation);
     }

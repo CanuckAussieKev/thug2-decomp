@@ -996,6 +996,7 @@ void log_stats(Backend& state)
             stats.upload_seconds, static_cast<unsigned long long>(stats.finishes),
             static_cast<double>(stats.parallel_draws) / frames, static_cast<double>(stats.parallel_chunks) / frames,
             static_cast<double>(stats.translations_reused) / frames, static_cast<double>(stats.translations_made) / frames);
+    get_log("vulkan: memory by type:%s", state.memory.type_usage_text().c_str()); // (round TWIN16)
     const std::string_view early_file = slot_waits.early != 0 ? slot_waits.first_early.file_name() : "";
     const std::size_t slash = early_file.find_last_of("\\/");
     const std::string first_early =

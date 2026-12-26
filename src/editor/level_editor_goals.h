@@ -164,6 +164,11 @@ constexpr int kComboSetCount = 8;         // key combo sets to choose from
 constexpr int kHighScoreTarget = 15000;   // a new HighScore goal's score
 constexpr int kHighComboTarget = 10000;   // a new HighCombo goal's score
 
+// (EDSCRIPT) The script goals' types (level_editor_script.h): counter, collect, gaps, race, score, trick spot.
+enum class ScriptType : uint8_t { kNone, kCounter, kCollect, kGaps, kRace, kScore, kTrickSpot };
+constexpr int kScriptTypes = 7;
+constexpr int kDefaultCount = 5;
+constexpr int kMaxCount = 100;
 struct Point {
     V3 pos = {};          // its node's place (on the ground)
     float heading = 0.0F; // its node's Angles y: the way the pro / the skater faces
@@ -195,8 +200,28 @@ struct Goal {
     std::vector<Point> points;        // min_points..max_points of them
     // (EDSETS) the sets it owns - level_editor_sets.h: appear= / hidden= (|-separated set names), keep=1
     set_rules::GoalSets owned;
+    // (EDSCRIPT, the audit's G3) a script goal - added straight to the goal manager by the level's script file
+    // (level_editor_script.h), not a Create-a-Goal record: none of its ten. `type` then only lays out its points
+    // (ScriptType's script_points_type).
+    ScriptType script = ScriptType::kNone;
+    int count = kDefaultCount;          // counter: how many
+    std::string profile;                // its pro's ped profile ("" random_male_profile)
+    int reward = 0;                     // reward_points
+    std::string unlocked_by;            // the goal whose win opens it ("" open)
+    std::string start_cam, win_cam;     // the editor's camera nodes its start / success shots are made from
+    std::string trick_set;              // trick spot: the set whose pieces are tricked
+    std::vector<std::string> collect;   // collect: the objects
 };
 bool get_same(const Goal& a, const Goal& b);
+// Script goals: the goal manager's word and menu name, the type's generic parameters (goal_utilities' AddGoal_*
+// use the same ones), the Create-a-Goal type that lays out its points (Race: the pro, the start, checkpoints; the
+// others HighScore's pro and start), and a new one's defaults.
+const char* script_type_word(ScriptType type);
+const char* script_type_title(ScriptType type);
+bool script_type_of(const std::string& word, ScriptType* type);
+const char* script_params_global(ScriptType type);
+KindTag script_points_type(ScriptType type);
+Goal script_defaults(ScriptType type, const std::string& id);
 // A new goal of `type` with Create-a-Goal's defaults (its menu's name, change_species's score - HighScore 15000, HighCombo
 // 10000 - Trick to the Beat's spin 0) and no points.
 Goal get_defaults(KindTag type, const std::string& id);
@@ -245,6 +270,12 @@ bool is_goal_point(uint32_t node);
 // A new goal of `type` laid out where the editor's view looks (the pro facing the camera, the start beside it, letters
 // / checkpoints ahead) - one undo step; selected (its pro's node). False: no view, ten goals already.
 bool fabricate(KindTag type);
+// (EDSCRIPT) A new script goal, laid out the same way (no ten-goal limit: they aren't Create-a-Goal's).
+bool fabricate_script(ScriptType type);
+// A script goal's play node `which` (0 the pro, 1 the start, then a race's checkpoints): <id>_play_<suffix>; and the
+// script goals in the goal manager now (their names there are their ids).
+std::string script_play_node(const Goal& goal, int which);
+std::vector<std::string> script_goals_in_play();
 // Changed (one undo step a change; `done` false while a field is dragged - the drag is one step).
 bool get_edit(const std::string& id, const Goal& changed, bool done);
 // Removed with its points (one undo step).

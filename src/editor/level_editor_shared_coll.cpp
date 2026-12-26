@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "editor/level_editor.h"
+#include "editor/level_editor_content_rules.h"
 #include "editor/level_editor_make_rules.h"
 #include "engine/memory/arena_alloc.h"
 #include "base/core/checksums.h"
@@ -146,9 +147,9 @@ FaceCopy read_face(const render::TriMeshSource* geometry, int face)
     return copy;
 }
 
-Companion::Companion(uint32_t checksum, const std::vector<FaceCopy>& faces)
+CompanionPart::CompanionPart(uint32_t checksum, std::span<const FaceCopy> faces)
 {
-    const size_t count = std::min(faces.size(), static_cast<size_t>(kMostFaces));
+    const size_t count = std::min(faces.size(), static_cast<size_t>(kMostFaces)); // (Companion gives at most that)
     std::vector<uint8_t> face_records(count * kFaceRecordBytes);
     std::vector<uint8_t> bytes; // one per vertex
     for (size_t face_index = 0; face_index < count; ++face_index) {
@@ -214,7 +215,7 @@ Companion::Companion(uint32_t checksum, const std::vector<FaceCopy>& faces)
     get_place({.quarters = 0, .offset = {.x = 0.0F, .y = 0.0F, .z = 0.0F}});
 }
 
-void Companion::get_place(const Placement& placement)
+void CompanionPart::get_place(const Placement& placement)
 {
     // (round EDMAKE2) a mirrored placement (inside out: make_rules::turns_inside_out) winds every face the other way, so
     // that its normal points out of the mirrored surface; back when it isn't
@@ -234,7 +235,7 @@ void Companion::get_place(const Placement& placement)
     update_box();
 }
 
-void Companion::rebase()
+void CompanionPart::rebase()
 {
     wound_other_way_ = false; // (the faces as they are now go with the vertices made the base)
     for (size_t i = 0; i < base_.size(); ++i) {
@@ -242,37 +243,35 @@ void Companion::rebase()
     }
 }
 
-V3 Companion::get_vertex(int index) const
+V3 CompanionPart::get_vertex(int index) const
 {
     return {.x = core::at(vertices_, index * 3),
             .y = core::at(vertices_, (index * 3) + 1),
             .z = core::at(vertices_, (index * 3) + 2)};
 }
 
-std::vector<FaceCopy> Companion::get_faces() const
-{
-    std::vector<FaceCopy> faces(geometry_->tri_count());
-    for (int face_index = 0; std::cmp_less(face_index, geometry_->tri_count()); ++face_index) {
-        core::at(faces, face_index) = read_face(geometry_, face_index);
-    }
-    return faces;
-}
-
-void Companion::change_live(bool active)
+void CompanionPart::change_live(bool active)
 {
     entity_.flag_bits() = static_cast<uint16_t>(active ? entity_.flag_bits() & ~4U : entity_.flag_bits() | 4U);
 }
 
-bool Companion::live_now() const { return (entity_.flag_bits() & 4) == 0; }
+bool CompanionPart::live_now() const { return (entity_.flag_bits() & 4) == 0; }
 
-void Companion::change_tri_flags(int face, render::FaceFlag flags)
+void CompanionPart::change_tri_flags(int face, render::FaceFlag flags)
 {
     if (face >= 0 && std::cmp_less(face, geometry_->tri_count())) {
         std::memcpy(&core::at(faces_, static_cast<size_t>(face) * kFaceRecordBytes), &flags, 2);
     }
 }
 
-void Companion::update_box()
+void CompanionPart::change_tri_terrain(int face, uint16_t terrain)
+{
+    if (face >= 0 && std::cmp_less(face, geometry_->tri_count())) {
+        std::memcpy(&core::at(faces_, (static_cast<size_t>(face) * kFaceRecordBytes) + 2), &terrain, 2);
+    }
+}
+
+void CompanionPart::update_box()
 {
     // (as the loaded geometries keep it: w = 1 - Translate moves w by the delta's 0)
     V3 lo = base_.empty() ? V3{.x = 0, .y = 0, .z = 0} : get_vertex(0);
@@ -284,6 +283,108 @@ void Companion::update_box()
     }
     geometry_->bounds().min = {.x = lo.x, .y = lo.y, .z = lo.z, .w = 1.0F};
     geometry_->bounds().max = {.x = hi.x, .y = hi.y, .z = hi.z, .w = 1.0F};
+}
+
+Companion::Companion(uint32_t checksum, const std::vector<FaceCopy>& faces)
+{
+    const std::span<const FaceCopy> all(faces);
+    for (size_t at = 0; at < faces.size(); at += static_cast<size_t>(kMostFaces)) {
+        parts_.push_back(std::make_unique<CompanionPart>(
+            checksum, all.subspan(at, std::min(static_cast<size_t>(kMostFaces), faces.size() - at))));
+    }
+}
+
+void Companion::get_place(const Placement& placement)
+{
+    for (auto& part : parts_) {
+        part->get_place(placement);
+    }
+}
+
+void Companion::rebase()
+{
+    for (auto& part : parts_) {
+        part->rebase();
+    }
+}
+
+std::vector<FaceCopy> Companion::get_faces() const
+{
+    std::vector<FaceCopy> faces;
+    for (const auto& part : parts_) {
+        for (int face_index = 0; face_index < part->face_count(); ++face_index) {
+            faces.push_back(read_face(&part->get_geometry(), face_index));
+        }
+    }
+    return faces;
+}
+
+void Companion::change_live(bool active)
+{
+    for (auto& part : parts_) {
+        part->change_live(active);
+    }
+}
+
+bool Companion::live_now() const { return !parts_.empty() && parts_.front()->live_now(); }
+
+int Companion::face_count() const
+{
+    int count = 0;
+    for (const auto& part : parts_) {
+        count += part->face_count();
+    }
+    return count;
+}
+
+void Companion::change_tri_flags(int face, render::FaceFlag flags)
+{
+    if (face >= 0 && face < face_count()) {
+        core::at(parts_, face / kMostFaces)->change_tri_flags(face % kMostFaces, flags);
+    }
+}
+
+void Companion::change_tri_terrain(int face, uint16_t terrain)
+{
+    if (face >= 0 && face < face_count()) {
+        core::at(parts_, face / kMostFaces)->change_tri_terrain(face % kMostFaces, terrain);
+    }
+}
+
+bool Companion::face_corners(int face, std::array<V3, 3>* corners) const
+{
+    if (face < 0 || face >= face_count()) {
+        return false;
+    }
+    const CompanionPart& part = *core::at(parts_, face / kMostFaces);
+    const render::TriMeshSource& tri = part.get_geometry();
+    for (int k = 0; k < 3; ++k) {
+        const uint32_t index = tri.face_vertex(face % kMostFaces, k);
+        if (index >= static_cast<uint32_t>(part.get_vertex_count())) {
+            return false;
+        }
+        core::at(*corners, k) = part.get_vertex(static_cast<int>(index));
+    }
+    return true;
+}
+
+render::FaceFlag Companion::face_flags(int face) const
+{
+    if (face < 0 || face >= face_count()) {
+        return {};
+    }
+    return core::at(parts_, face / kMostFaces)->get_geometry().face_flags(face % kMostFaces);
+}
+
+void Companion::bounds(V3* min, V3* max) const
+{
+    for (size_t i = 0; i < parts_.size(); ++i) {
+        const render::TriMeshSource& tri = core::at(parts_, i)->get_geometry();
+        const V3 lo = {.x = tri.bounds().min.x, .y = tri.bounds().min.y, .z = tri.bounds().min.z};
+        const V3 hi = {.x = tri.bounds().max.x, .y = tri.bounds().max.y, .z = tri.bounds().max.z};
+        *min = i == 0 ? lo : V3{.x = std::min(min->x, lo.x), .y = std::min(min->y, lo.y), .z = std::min(min->z, lo.z)};
+        *max = i == 0 ? hi : V3{.x = std::max(max->x, hi.x), .y = std::max(max->y, hi.y), .z = std::max(max->z, hi.z)};
+    }
 }
 
 // --- the game side ----------------------------------------------------------------------------------------------
@@ -302,6 +403,7 @@ struct Taken {
     render::TriMeshSource* geometry;
     int face;
     render::FaceFlag flags;
+    uint16_t terrain;
 };
 
 struct TableRow {
@@ -506,16 +608,10 @@ bool belongs_here(const FaceCopy& face, render::Geom* geom, V3 min, V3 max, cons
     return belongs(own, nearest);
 }
 
-// The faces that belong to piece `checksum` (see the header) and, when `taken` is given, where they came from.
-std::set<uint32_t>& cut_pieces()
-{
-    static std::set<uint32_t> pieces;
-    return pieces;
-}
-
+// The faces that belong to piece `checksum` (see the header) and, when `taken` is given, where they came from - in the
+// order of the parts they go in (content_rules::chunk_order: by place).
 std::vector<FaceCopy> gather(uint32_t checksum, std::vector<Taken>* taken)
 {
-    cut_pieces().erase(checksum);
     std::vector<FaceCopy> faces;
     render::WorldCell* sector = scenery::sector_of(checksum);
     render::Geom* geom = sector ? geom_of(sector) : nullptr;
@@ -571,7 +667,7 @@ std::vector<FaceCopy> gather(uint32_t checksum, std::vector<Taken>* taken)
         }
         const V3 named_min = min - V3{.x = 100.0F, .y = 100.0F, .z = 100.0F};
         const V3 named_max = max + V3{.x = 100.0F, .y = 100.0F, .z = 100.0F};
-        for (int face_index = 0; std::cmp_less(face_index, geometry->tri_count()) && !cut_pieces().contains(checksum);
+        for (int face_index = 0; std::cmp_less(face_index, geometry->tri_count());
              ++face_index) {
             const FaceCopy face = read_face(geometry, face_index);
             if (!takeable(face.flags)) {
@@ -586,21 +682,32 @@ std::vector<FaceCopy> gather(uint32_t checksum, std::vector<Taken>* taken)
                     continue;
                 }
             }
-            if (faces.size() >= static_cast<size_t>(kMostFaces)) {
-                // (one more that would go with it: the piece has more than the companion can hold)
-                if (cut_pieces().insert(checksum).second) {
-                    get_log("level editor: shared collision of %08X: more than %d faces - the rest stays where it was",
-                            checksum, kMostFaces);
-                }
-                break;
-            }
             faces.push_back(face);
             if (taken) {
-                taken->push_back({.geometry = geometry, .face = face_index, .flags = face.flags});
+                taken->push_back({.geometry = geometry, .face = face_index, .flags = face.flags, .terrain = face.terrain});
             }
         }
     }
-    return faces;
+    // (B30) by place, so that each part of kMostFaces is a tight box (the taken faces in the same order)
+    std::vector<V3> centres;
+    centres.reserve(faces.size());
+    for (const FaceCopy& face : faces) {
+        centres.push_back((core::at(face.v, 0) + core::at(face.v, 1) + core::at(face.v, 2)) * (1.0F / 3.0F));
+    }
+    const std::vector<int> order = content_rules::chunk_order(centres);
+    std::vector<FaceCopy> ordered;
+    std::vector<Taken> ordered_taken;
+    ordered.reserve(faces.size());
+    for (const int index : order) {
+        ordered.push_back(core::at(faces, index));
+        if (taken) {
+            ordered_taken.push_back(core::at(*taken, index));
+        }
+    }
+    if (taken) {
+        *taken = std::move(ordered_taken);
+    }
+    return ordered;
 }
 
 // A list of collision objects for CollGrid::tick_frame (lists::Foremost / lists::Elem<HitMesh>, on the stack: Update only reads
@@ -649,6 +756,16 @@ void tick_grid(void* grid, const std::vector<render::HitMesh*>& added, const std
     memory::leave_heap_scope();
 }
 
+// A companion's parts' collision objects.
+std::vector<render::HitMesh*> objects_of(Companion& companion)
+{
+    std::vector<render::HitMesh*> objects;
+    for (int part = 0; part < companion.part_count(); ++part) {
+        objects.push_back(companion.part_object(part));
+    }
+    return objects;
+}
+
 bool get_live(const TableRow& entry, uint32_t checksum)
 {
     return scenery::scene_live(entry.scene) && grid_of(entry.scene) == entry.grid &&
@@ -663,13 +780,16 @@ void get_drop(const std::map<uint32_t, TableRow>::iterator& it)
     if (entry.companion) {
         if (get_live(entry, it->first)) {
             if (entry.in_grid_) {
-                tick_grid(entry.grid, {}, {entry.companion->get_object()}, {});
+                tick_grid(entry.grid, {}, objects_of(*entry.companion), {});
             }
             for (const Taken& taken : entry.taken) {
                 taken.geometry->set_face_flags(taken.face, taken.flags);
+                taken.geometry->set_face_terrain(taken.face, taken.terrain);
             }
         }
-        render::remove_from_caches(entry.companion->get_object());
+        for (int part = 0; part < entry.companion->part_count(); ++part) {
+            render::remove_from_caches(entry.companion->part_object(part));
+        }
         ++generation();
     }
     entries().erase(it);
@@ -698,7 +818,10 @@ void append_one(uint32_t checksum, render::WorldScene* scene, render::WorldCell*
     entry.grid = grid_of(scene);
     if (!faces.empty()) {
         entry.companion = std::make_unique<Companion>(checksum, faces);
-        static_cast<void>(entry.companion->get_object()->geometry()->set_up_all_faces()); // (the shared no-tree face list, 0x0067C6B8)
+        for (int part = 0; part < entry.companion->part_count(); ++part) {
+            // (the shared no-tree face list, 0x0067C6B8)
+            static_cast<void>(entry.companion->part_object(part)->geometry()->set_up_all_faces());
+        }
         for (const Taken& taken_face : taken) {
             taken_face.geometry->set_face_flags(taken_face.face, taken_face.flags | render::FaceFlag::kNotCollidable);
         }
@@ -789,10 +912,11 @@ void finalise(render::WorldScene* scene)
         } else if (it->second.scene == scene && it->second.companion) {
             TableRow& entry = it->second;
             grid = entry.grid;
+            const std::vector<render::HitMesh*> parts = objects_of(*entry.companion);
             if (!entry.in_grid_) {
-                added.push_back(entry.companion->get_object());
+                added.insert(added.end(), parts.begin(), parts.end());
             } else if (entry.moved) {
-                moved.push_back(entry.companion->get_object());
+                moved.insert(moved.end(), parts.begin(), parts.end());
             }
             entry.in_grid_ = true;
             entry.moved = false;
@@ -881,7 +1005,37 @@ bool origin_of(checksums::Name piece_name, int index, render::TriMeshSource** ge
     return true;
 }
 
-bool cut_short(uint32_t piece) { return cut_pieces().contains(piece); }
+bool taken_terrain(const render::TriMeshSource* geometry, int face, uint16_t* terrain)
+{
+    for (const auto& entry : entries()) {
+        for (const Taken& taken : entry.second.taken) {
+            if (taken.geometry == geometry && taken.face == face) {
+                *terrain = taken.terrain;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool set_taken_terrain(const render::TriMeshSource* geometry, int face, uint16_t terrain)
+{
+    for (auto& entry : entries()) {
+        std::vector<Taken>& taken = entry.second.taken;
+        for (size_t i = 0; i < taken.size(); ++i) {
+            if (core::at(taken, i).geometry != geometry || core::at(taken, i).face != face) {
+                continue;
+            }
+            core::at(taken, i).terrain = terrain;
+            if (entry.second.companion) {
+                entry.second.companion->change_tri_terrain(static_cast<int>(i), terrain);
+            }
+            ++generation();
+            return true;
+        }
+    }
+    return false;
+}
 
 const Companion* companion_of(uint32_t piece)
 {

@@ -123,7 +123,15 @@ public:
     // NOT ORIGINAL - whether this is one of a text block's lines (made by ParagraphWidget::change_caption): the block
     // works on those children only (text_block.h).
     [[nodiscard]] bool block_line() const { return block_line_; }
-    void set_block_line() { block_line_ = true; }
+    // (round T3CEND2) `after_line_end`: the line begins after a line end ("\n") of the block's text, not a wrap
+    void set_block_line(bool after_line_end = false)
+    {
+        block_line_ = true;
+        after_line_end_ = after_line_end;
+    }
+    // NOT ORIGINAL (round T3CEND2) - a text block's line that begins after a line end of the block's text (text_block.h
+    // line_end_marks_): a reader of the block's words starts a new line there, and joins the others with a space.
+    [[nodiscard]] bool after_line_end() const { return after_line_end_; }
 
 private:
     char* chars_{nullptr};                // +0x178
@@ -145,6 +153,7 @@ private:
     // not applied to it (the original's shadow takes them, as the text does, unless override_encoded_rgba fixes both).
     // A ported career's HUD sets it where its game drew every shadow black under coloured text (THPS3.exe 0x004F8560).
     bool plain_shadow_{false};
+    bool after_line_end_{false}; // NOT ORIGINAL (round T3CEND2): after_line_end
 };
 
 } // namespace frontend

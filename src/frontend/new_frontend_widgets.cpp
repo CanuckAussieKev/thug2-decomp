@@ -279,7 +279,8 @@ void collect_screen_texts(const UiWidget* element, std::vector<mirror::ScreenTex
             out.push_back({.text = label->chars(),
                            .y = absolute_y(element),
                            .size = static_cast<float>(element->get_layout_height()),
-                           .block = label->block_line() ? element->container().get_pull() : nullptr});
+                           .block = label->block_line() ? element->container().get_pull() : nullptr,
+                           .after_line_end = label->after_line_end()});
         }
     }
     for (const UiWidget* child = first_child(element); child && *budget > 0; child = get_next(child)) {
@@ -574,6 +575,29 @@ mirror::ItemRead read_menu_item(const UiWidget* child, bool skaters, bool select
     return item;
 }
 
+// (round T3CEND2) A text block's words: its lines in order, a line after a line end of its text on a line of its own
+// ("\n" kept - LabelWidget::after_line_end), a wrapped one joined to the line before with a space. Before, every line
+// was joined with a space: a dialog's line ends showed as spaces.
+std::string block_words(const UiWidget* block, int& budget)
+{
+    std::string joined;
+    for (const UiWidget* child = first_child(block); child && --budget > 0; child = get_next(child)) {
+        if (type_of(child) != text_type()) {
+            continue;
+        }
+        const auto* line = core::down_cast<const LabelWidget>(child);
+        const char* text = line->chars();
+        if (text == nullptr || *text == '\0') {
+            continue;
+        }
+        if (!joined.empty()) {
+            joined += line->after_line_end() ? "\\n" : " ";
+        }
+        joined += text;
+    }
+    return joined;
+}
+
 // A dialog's title (the menu's first text) and text (the text block's lines, its children).
 void read_dialog_texts(UiWidget* menu, mirror::MenuRead& read, int& budget)
 {
@@ -584,13 +608,7 @@ void read_dialog_texts(UiWidget* menu, mirror::MenuRead& read, int& budget)
             const char* text = core::down_cast<LabelWidget>(child)->chars();
             read.dialog_title_ = text ? text : "";
         } else if (type_of(child) == kTextBlock) {
-            std::vector<std::string> lines;
-            collect_texts(child, &lines, {}, &budget, false);
-            std::string joined;
-            for (const std::string& line : lines) {
-                joined += (joined.empty() ? "" : " ") + line;
-            }
-            read.dialog_lines_.push_back(joined);
+            read.dialog_lines_.push_back(block_words(child, budget));
         }
     }
 }

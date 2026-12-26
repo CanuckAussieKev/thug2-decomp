@@ -226,6 +226,7 @@ struct State {
     uint32_t career = 0;          // the active career, 0: none
     uint32_t shown = 0;           // (round CAREERUI2) the career whose menu is up before it begins (PortedCareer_ShowMenu)
     bool skater_only = false;     // (round PHYS6) begun by begin_skater_layer: no career mode, never saved
+    bool source_levels = false;   // (round TWIN18) begun by begin_skater_layer with its levels' source form
     bool replayed = false;        // (round PHYS20) its progress the physics replayer's (put_replay_progress): never saved
     bool own_stats = false;       // the active career has stats of its own (its entry's `stats`)
     // (round CAREERPHYSICS) the active career's stats - its stat_names' names - and the stat at each stat index (0:
@@ -1649,6 +1650,7 @@ void end_active()
         write_file();
     }
     s.skater_only = false;
+    s.source_levels = false;
     s.replayed = false;
     get_log("ported career %08x: ended - THUG2's progress back", s.career);
     story::end(); // (round T1STORY)
@@ -2607,7 +2609,7 @@ bool cfunc_begin(script::Struct* params, script::Context /*context*/)
     return true;
 }
 
-bool begin_skater_layer(uint32_t career)
+bool begin_skater_layer(uint32_t career, bool source_levels)
 {
     const script::StructPtr params = script::make_struct();
     params->put_name_key(checksums::Name{name_hash("career")}, career);
@@ -2616,8 +2618,16 @@ bool begin_skater_layer(uint32_t career)
         return false;
     }
     state().skater_only = true;
-    get_log("ported career %08x: its skater only - no career mode, not saved (the physics replayer)", career);
+    state().source_levels = source_levels;
+    get_log("ported career %08x: its skater only - no career mode, not saved (%s)", career,
+            source_levels ? "its levels in their source form" : "the physics replayer");
     return true;
+}
+
+bool plays_source_levels()
+{
+    const State& s = state();
+    return (goals::game_mode() != nullptr && mode_is_ported()) || (s.career != 0U && s.source_levels);
 }
 
 bool put_replay_progress(const ReplayProgress& progress)
@@ -2680,11 +2690,15 @@ bool cfunc_end(script::Struct* /*params*/, script::Context /*context*/)
 
 bool cfunc_save(script::Struct* /*params*/, script::Context /*context*/) { return write_file(); }
 
+// PortedCareer_Active [career=<id>] [source_levels]: whether a career (that one) is active - with source_levels, also
+// whether its levels play in their source form (round TWIN18: plays_source_levels).
 bool cfunc_active(script::Struct* params, script::Context /*context*/)
 {
+    static const uint32_t kSourceLevels = name_hash("source_levels");
     const uint32_t career = career_param(params);
     const uint32_t active = state().career;
-    return active != 0U && (career == 0U || career == active);
+    const bool is_active = active != 0U && (career == 0U || career == active);
+    return is_active && (!params->has_bare_flag(kSourceLevels) || plays_source_levels());
 }
 
 void open_flag(uint32_t flag)
@@ -2959,8 +2973,13 @@ struct ScoreGoal {
 };
 
 struct GoalLayer {
-    script::StructPtr flags_at_load = script::make_struct(); // the career's flags as the level was loaded
-    std::vector<uint32_t> won_since_load;                    // goals first set won since the level was loaded
+    // (round T3CEND2) THPS3's one note of the level's flags and goals (0x004BAEF0: the career's +0x104 goal words and
+    // +0x10C level-flag words), which its CareerStartLevel (0x004205E0, the level's load script) and RestartLevel
+    // (0x00422400 -> 0x00438C60, every run's start: GameFlow_Startup, a retry) both take, and every JustGotFlag
+    // (0x004BB330) / JustGotGoal (0x004BB030) compares with. Before, JustGotFlag / JustGotGoal compared with the level's
+    // load only, and GameFlow_End's JustGotFlag with a second note of the run's restart.
+    script::StructPtr flags_noted = script::make_struct(); // the career's flags as noted
+    std::vector<uint32_t> won_since_noted;                 // goals first set won since then
     std::vector<ScoreGoal> score_goals;                      // in the order set (THPS3: by goal number)
     int last_total = 0;                                      // the run's total score at the last test
 };
@@ -2979,10 +2998,10 @@ uint32_t named_goal(script::Struct* params)
     return goal;
 }
 
-bool set_at_load(uint32_t name)
+bool set_when_noted(uint32_t name)
 {
     int value = 0;
-    return goal_layer().flags_at_load->fetch_int_value(name, &value, 0) && value != 0;
+    return goal_layer().flags_noted->fetch_int_value(name, &value, 0) && value != 0;
 }
 
 bool set_now(uint32_t name)
@@ -3003,7 +3022,7 @@ void set_goal_won(uint32_t goal)
         return;
     }
     goal_set_won(goal, 0);
-    goal_layer().won_since_load.push_back(goal);
+    goal_layer().won_since_noted.push_back(goal);
 }
 
 } // namespace
@@ -3011,11 +3030,17 @@ void set_goal_won(uint32_t goal)
 void level_launched()
 {
     GoalLayer& layer = goal_layer();
-    layer.flags_at_load->get_clear();
-    layer.flags_at_load->append_structure_if_any(state().flags.get());
-    layer.won_since_load.clear();
+    level_restarted();
     layer.score_goals.clear();
     layer.last_total = 0;
+}
+
+void level_restarted()
+{
+    GoalLayer& layer = goal_layer();
+    layer.flags_noted->get_clear();
+    layer.flags_noted->append_structure_if_any(state().flags.get());
+    layer.won_since_noted.clear();
 }
 
 void tick_score_goals()
@@ -3060,10 +3085,10 @@ bool cfunc_set_goal_won(script::Struct* params, script::Context /*context*/)
 bool cfunc_just_got_goal(script::Struct* params, script::Context /*context*/)
 {
     const uint32_t goal = named_goal(params);
-    const std::vector<uint32_t>& got = goal_layer().won_since_load;
+    const std::vector<uint32_t>& got = goal_layer().won_since_noted;
     const bool just = state().career != 0U && goal_beaten(goal) && std::find(got.begin(), got.end(), goal) != got.end();
     if (just) {
-        get_log("ported career %08x: goal %08x got since the level loaded (the run's end)", state().career, goal);
+        get_log("ported career %08x: goal %08x got since the level's flags were noted (the run's end)", state().career, goal);
     }
     return just;
 }
@@ -3076,7 +3101,7 @@ bool cfunc_just_got_flag(script::Struct* params, script::Context /*context*/)
         return raw != 0U && outside_just_got(career, bit_flag(career, raw));
     }
     const uint32_t flag = flag_param(params);
-    return state().career != 0U && flag != 0U && set_now(flag) && !set_at_load(flag);
+    return state().career != 0U && flag != 0U && set_now(flag) && !set_when_noted(flag);
 }
 
 bool cfunc_just_got_level_flag(script::Struct* params, script::Context /*context*/)
@@ -3088,7 +3113,7 @@ bool cfunc_just_got_level_flag(script::Struct* params, script::Context /*context
     if (const uint32_t career = outside_career(params); career != 0U) { // (round T3TUT2)
         return outside_just_got(career, name);
     }
-    return set_now(name) && !set_at_load(name);
+    return set_now(name) && !set_when_noted(name);
 }
 
 bool cfunc_set_score_goal(script::Struct* params, script::Context /*context*/)
@@ -4440,15 +4465,18 @@ std::optional<SkaterProgress> skater_progress(uint32_t skater)
     return std::nullopt;
 }
 
-// PortedCareer_RecordRun: the run's records into the loaded career level's (each the best so far), saved.
-bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
+namespace {
+
+using RunValues = std::array<std::pair<const char*, int>, 6>;
+
+// The run's values a level's records keep (LevelRecords' fields), from the home skater's score and balance tricks;
+// none without a skater.
+std::optional<RunValues> run_values()
 {
     static const uint32_t kBalance = 0x589E5FB3; // SkaterBalanceTrick
-    State& s = state();
-    const uint32_t level = modules::Skate::sole()->pending_level();
     objects::Rider* skater = modules::Skate::sole()->get_home_rider();
-    if (s.career == 0U || career_level(level) == nullptr || skater == nullptr) {
-        return false;
+    if (skater == nullptr) {
+        return std::nullopt;
     }
     modules::PointTally* score = skater->get_points_total();
     auto* balance = core::down_cast<objects::RiderTeeterMoves>(skater->fetch_module(kBalance));
@@ -4456,7 +4484,7 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
     // (round CAREERFIX) longest_combo as THPS3 kept it: the most tricks in one of the run's combos (its score's trick
     // count, the multiplier - 0x00435805 counts each trick, 0x00456300 keeps the most at the combo's end, 0x0043A8A0
     // records it), which its level screen shows as hundredths of a second (0x00445CDF: "Longest combo %3.2f secs")
-    const std::array<std::pair<const char*, int>, 6> run = {{
+    return RunValues{{
         {"high_score", score->get_total_score()},
         {"best_combo", score->top_chain()},
         {"longest_combo", score->best_tricks()},
@@ -4464,6 +4492,20 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
         {"longest_manual", hundredths(balance->manual().best_time())},
         {"longest_lip", hundredths(balance->lip().best_time())},
     }};
+}
+
+} // namespace
+
+// PortedCareer_RecordRun: the run's records into the loaded career level's (each the best so far), saved.
+bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
+{
+    State& s = state();
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    const std::optional<RunValues> values = run_values();
+    if (s.career == 0U || career_level(level) == nullptr || !values) {
+        return false;
+    }
+    const RunValues& run = *values;
     script::Struct* all = extras_part(kLevelRecordsKey);
     script::Struct* mine = nullptr;
     if (!all->read_sub_struct(level, &mine, 0) || mine == nullptr) {
@@ -4484,6 +4526,321 @@ bool cfunc_record_run(script::Struct* /*params*/, script::Context /*context*/)
         write_file();
     }
     return true;
+}
+
+// --- THPS3's level records (round T3CEND2) - ported_career.h ----------------------------------------------------------
+
+namespace {
+
+constexpr std::size_t kTableEntries = 5;      // (0x00497BC0: each table 5 entries)
+constexpr int kTableDefault = 1000;           // (0x004975C0: an entry's value at first)
+constexpr const char* kNoInitials = "XXX";    // (0x005C4490: an entry's initials at first, a new entry's)
+constexpr const char* kDefaultInitials = "ABC"; // (0x005C455C: DefaultInitials)
+constexpr std::size_t kInitialsChars = 3;     // (0x004975A0: three characters kept)
+const uint32_t kInitialsKey = name_hash("initials");
+const uint32_t kValueKey = name_hash("value");
+
+struct Record {
+    std::string initials = kNoInitials;
+    int value = 0;
+    bool fresh = false;
+};
+using Table = std::array<Record, kTableEntries>;
+// The level's records as THPS3's records module held them (0x00497BC0: the two tables, then the four longest).
+struct LevelTables {
+    Table high_scores;
+    Table best_combos;
+    std::array<Record, 4> longest; // grind, manual, lip, combo (UpdateRecords' order)
+};
+constexpr std::array<const char*, 2> kTableKeys = {"high_scores", "best_combos"};
+constexpr std::array<const char*, 4> kLongestKeys = {"longest_grind", "longest_manual", "longest_lip", "longest_combo"};
+
+// The new marks of the last UpdateRecords (THPS3 keeps them with its entries, never saved): the level, the entries.
+struct FreshMarks {
+    uint32_t level = 0;
+    std::array<std::array<bool, kTableEntries>, 2> tables{};
+    std::array<bool, 4> longest{};
+    bool any = false;
+};
+FreshMarks& fresh_marks()
+{
+    static core::NoDestroy<FreshMarks> marks;
+    return marks.get();
+}
+
+std::string career_initials()
+{
+    const char* text = nullptr;
+    if (state().extras->fetch_text(kInitialsKey, &text, 0) && text != nullptr) {
+        return text;
+    }
+    return kDefaultInitials;
+}
+
+script::Struct* level_records_of(uint32_t level, bool make)
+{
+    script::Struct* all = extras_part(kLevelRecordsKey);
+    script::Struct* mine = nullptr;
+    if ((!all->read_sub_struct(level, &mine, 0) || mine == nullptr) && make) {
+        const script::StructPtr made = script::make_struct();
+        all->put_sub_struct(level, made.get());
+        all->read_sub_struct(level, &mine, 0);
+    }
+    return mine;
+}
+
+LevelTables read_tables(uint32_t level)
+{
+    LevelTables tables;
+    for (Table* table : {&tables.high_scores, &tables.best_combos}) {
+        for (Record& entry : *table) {
+            entry.value = kTableDefault;
+        }
+    }
+    script::Struct* mine = level_records_of(level, false);
+    const FreshMarks& marks = fresh_marks();
+    const bool marked = marks.level == level;
+    for (std::size_t t = 0; t < kTableKeys.size(); ++t) {
+        Table& table = t == 0 ? tables.high_scores : tables.best_combos;
+        script::Struct* saved = nullptr;
+        const bool has = mine != nullptr && mine->read_sub_struct(name_hash(core::at(kTableKeys, t)), &saved, 0) && saved;
+        for (std::size_t k = 0; k < table.size(); ++k) {
+            Record& entry = core::at(table, k);
+            script::Struct* row = nullptr;
+            if (has && saved->read_sub_struct(name_hash(text::format("rank_%d", static_cast<int>(k) + 1).c_str()), &row, 0) &&
+                row != nullptr) {
+                const char* initials = nullptr;
+                if (row->fetch_text(kInitialsKey, &initials, 0) && initials != nullptr) {
+                    entry.initials = initials;
+                }
+                row->fetch_int_value(kValueKey, &entry.value, 0);
+            }
+            entry.fresh = marked && core::at(core::at(marks.tables, t), k);
+        }
+    }
+    for (std::size_t k = 0; k < kLongestKeys.size(); ++k) {
+        Record& entry = core::at(tables.longest, k);
+        if (mine != nullptr) {
+            mine->fetch_int_value(name_hash(core::at(kLongestKeys, k)), &entry.value, 0);
+            const char* initials = nullptr;
+            if (mine->fetch_text(name_hash(text::format("%s_initials", core::at(kLongestKeys, k)).c_str()), &initials, 0) &&
+                initials != nullptr) {
+                entry.initials = initials;
+            }
+        }
+        entry.fresh = marked && core::at(marks.longest, k);
+    }
+    return tables;
+}
+
+void write_tables(uint32_t level, const LevelTables& tables)
+{
+    script::Struct* mine = level_records_of(level, true);
+    for (std::size_t t = 0; t < kTableKeys.size(); ++t) {
+        const Table& table = t == 0 ? tables.high_scores : tables.best_combos;
+        const script::StructPtr saved = script::make_struct();
+        for (std::size_t k = 0; k < table.size(); ++k) {
+            const script::StructPtr row = script::make_struct();
+            row->append_word(kInitialsKey, core::at(table, k).initials.c_str());
+            row->put_int(checksums::Name{kValueKey}, core::at(table, k).value);
+            saved->put_sub_struct(name_hash(text::format("rank_%d", static_cast<int>(k) + 1).c_str()), row.get());
+        }
+        mine->put_sub_struct(name_hash(core::at(kTableKeys, t)), saved.get());
+    }
+    for (std::size_t k = 0; k < kLongestKeys.size(); ++k) {
+        mine->append_word(name_hash(text::format("%s_initials", core::at(kLongestKeys, k)).c_str()),
+                          core::at(tables.longest, k).initials.c_str());
+    }
+}
+
+// THPS3's 0x00497980: every mark cleared; `value` above the first entry with less, the entries from there moved down
+// (the last let go), its initials "XXX", marked. Whether the table took it.
+bool table_insert(Table& table, int value)
+{
+    for (Record& entry : table) {
+        entry.fresh = false;
+    }
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        if (core::at(table, i).value < value) {
+            for (std::size_t k = table.size() - 1; k > i; --k) {
+                core::at(table, k) = core::at(table, k - 1);
+            }
+            core::at(table, i) = Record{.initials = kNoInitials, .value = value, .fresh = true};
+            return true;
+        }
+    }
+    return false;
+}
+
+// THPS3's 0x00497720: the value kept when more than the entry's (its initials left), marked; else the mark cleared.
+bool longest_beaten(Record& entry, int value)
+{
+    entry.fresh = entry.value < value;
+    if (entry.fresh) {
+        entry.value = value;
+    }
+    return entry.fresh;
+}
+
+// THPS3's FUN_004103D0: a number with a comma between each three digits ("1,234,567"; "-" before a negative one).
+std::string with_commas(int value)
+{
+    const std::string digits = std::to_string(value < 0 ? -static_cast<int64_t>(value) : static_cast<int64_t>(value));
+    std::string out = value < 0 ? "-" : "";
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        out += core::at(digits, i);
+        const std::size_t left = digits.size() - i - 1;
+        if (left > 0 && left % 3 == 0) {
+            out += ',';
+        }
+    }
+    return out;
+}
+
+std::string seconds_text(int hundredths) { return text::format("%3.2f secs", static_cast<double>(hundredths) / 100.0); }
+
+} // namespace
+
+bool cfunc_update_records(script::Struct* params, script::Context context)
+{
+    State& s = state();
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    const std::optional<RunValues> run = run_values();
+    if (s.career == 0U || career_level(level) == nullptr || !run) {
+        return false;
+    }
+    LevelTables tables = read_tables(level); // (before the bests below: the longest are the same values)
+    cfunc_record_run(params, context);       // (LevelRecords' bests, which the career's level screens show)
+    const auto value_of = [&](const char* key) {
+        for (const auto& [name, value] : *run) {
+            if (std::string_view(name) == key) {
+                return value;
+            }
+        }
+        return 0;
+    };
+    FreshMarks marks;
+    marks.level = level;
+    bool any = table_insert(tables.high_scores, value_of("high_score"));
+    any = table_insert(tables.best_combos, value_of("best_combo")) || any;
+    for (std::size_t k = 0; k < kLongestKeys.size(); ++k) {
+        any = longest_beaten(core::at(tables.longest, k), value_of(core::at(kLongestKeys, k))) || any;
+    }
+    for (std::size_t k = 0; k < kTableEntries; ++k) {
+        core::at(core::at(marks.tables, 0), k) = core::at(tables.high_scores, k).fresh;
+        core::at(core::at(marks.tables, 1), k) = core::at(tables.best_combos, k).fresh;
+    }
+    for (std::size_t k = 0; k < kLongestKeys.size(); ++k) {
+        core::at(marks.longest, k) = core::at(tables.longest, k).fresh;
+    }
+    marks.any = any;
+    fresh_marks() = marks;
+    write_tables(level, tables);
+    write_file();
+    get_log("ported career %08x: the run's records (UpdateRecords) - %s", s.career, any ? "a new record" : "no new record");
+    return true;
+}
+
+bool cfunc_new_record(script::Struct* /*params*/, script::Context /*context*/)
+{
+    const FreshMarks& marks = fresh_marks();
+    return state().career != 0U && marks.any && marks.level == modules::Skate::sole()->pending_level();
+}
+
+bool cfunc_get_initials(script::Struct* /*params*/, script::Context context)
+{
+    if (state().career == 0U) {
+        return false;
+    }
+    context.args()->append_word(name_hash("string"), career_initials().c_str());
+    return true;
+}
+
+bool cfunc_set_initials(script::Struct* params, script::Context /*context*/)
+{
+    const char* text = nullptr;
+    if (state().career == 0U || !params->fetch_text(name_hash("string"), &text, 0) || text == nullptr) {
+        return false;
+    }
+    const std::string initials = std::string(text).substr(0, kInitialsChars);
+    state().extras->append_word(kInitialsKey, initials.c_str());
+    return true;
+}
+
+bool cfunc_update_initials(script::Struct* /*params*/, script::Context /*context*/)
+{
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    if (state().career == 0U || career_level(level) == nullptr) {
+        return false;
+    }
+    LevelTables tables = read_tables(level);
+    const std::string initials = career_initials();
+    for (Table* table : {&tables.high_scores, &tables.best_combos}) {
+        for (Record& entry : *table) {
+            if (entry.fresh) {
+                entry.initials = initials;
+            }
+        }
+    }
+    for (Record& entry : tables.longest) {
+        if (entry.fresh) {
+            entry.initials = initials;
+        }
+    }
+    write_tables(level, tables);
+    write_file();
+    return true;
+}
+
+std::optional<RunRecords> run_records()
+{
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    const std::optional<RunValues> run = run_values();
+    objects::Rider* skater = modules::Skate::sole()->get_home_rider();
+    if (state().career == 0U || career_level(level) == nullptr || !run || skater == nullptr) {
+        return std::nullopt;
+    }
+    const auto value_of = [&](const char* key) {
+        for (const auto& [name, value] : *run) {
+            if (std::string_view(name) == key) {
+                return value;
+            }
+        }
+        return 0;
+    };
+    const LevelTables tables = read_tables(level);
+    RunRecords out;
+    out.best_combo_tricks = skater->get_points_total()->best_combo_tricks();
+    // (GetRecordText's texts 0-6, in statistics_display's order)
+    out.statistics = {
+        {.label = "Total Score", .value = with_commas(value_of("high_score"))},
+        {.label = "High Score", .value = with_commas(tables.high_scores.front().value)},
+        {.label = "Longest Grind", .value = seconds_text(value_of("longest_grind"))},
+        {.label = "Longest Manual", .value = seconds_text(value_of("longest_manual"))},
+        {.label = "Longest Lip", .value = seconds_text(value_of("longest_lip"))},
+        {.label = "Longest Combo", .value = text::format("%d tricks", value_of("longest_combo"))},
+        {.label = "Best Combo",
+         .value = text::format("%s points in %d tricks", with_commas(value_of("best_combo")).c_str(),
+                               static_cast<int>(out.best_combo_tricks.size()))},
+    };
+    // (records_display: the tables' rank, initials and number - 0x0043A7C0 -; the four longest - 0x0043AF30, the combo's
+    // 0x0043A7C0: its number of tricks with commas)
+    constexpr std::array<const char*, kTableEntries> kRanks = {"1st", "2nd", "3rd", "4th", "5th"};
+    for (std::size_t k = 0; k < kTableEntries; ++k) {
+        const Record& high = core::at(tables.high_scores, k);
+        const Record& combo = core::at(tables.best_combos, k);
+        out.high_scores.push_back({.label = core::at(kRanks, k), .initials = high.initials, .value = with_commas(high.value), .fresh = high.fresh});
+        out.best_combos.push_back({.label = core::at(kRanks, k), .initials = combo.initials, .value = with_commas(combo.value), .fresh = combo.fresh});
+    }
+    constexpr std::array<const char*, 4> kLongestLabels = {"Longest Grind", "Longest Manual", "Longest Lip", "Longest Combo"};
+    for (std::size_t k = 0; k < kLongestLabels.size(); ++k) {
+        const Record& entry = core::at(tables.longest, k);
+        out.longest.push_back({.label = core::at(kLongestLabels, k),
+                               .initials = entry.initials,
+                               .value = k + 1 < kLongestLabels.size() ? seconds_text(entry.value) : with_commas(entry.value),
+                               .fresh = entry.fresh});
+    }
+    return out;
 }
 
 // --- the active career's data, scoped (round CAREERMENU) ---------------------------------------------------------------
@@ -4855,6 +5212,11 @@ void register_script_functions()
         {.name = "PortedCareer_ViewGoalsLists", .function = &cfunc_view_goals_lists}, // (round T4GOALS3)
         {.name = "PortedCareer_MarkSkaterWon", .function = &cfunc_mark_skater_won},
         {.name = "PortedCareer_RecordRun", .function = &cfunc_record_run}, // (round CAREERUI)
+        {.name = "PortedCareer_UpdateRecords", .function = &cfunc_update_records}, // (round T3CEND2)
+        {.name = "PortedCareer_NewRecord", .function = &cfunc_new_record},
+        {.name = "PortedCareer_GetInitials", .function = &cfunc_get_initials},
+        {.name = "PortedCareer_SetInitials", .function = &cfunc_set_initials},
+        {.name = "PortedCareer_UpdateInitials", .function = &cfunc_update_initials},
         {.name = "PortedCareer_GetGoalTotal", .function = &cfunc_get_goal_total}, // (round GOALFLOW)
         {.name = "PortedCareer_GoalsWonMoreThan", .function = &cfunc_goals_won_more_than}, // (round T3CAS5)
         {.name = "PortedCareer_LoadTexture", .function = &cfunc_load_picture}, // (round GOALTRICKS 2)
@@ -4885,6 +5247,7 @@ void register_script_functions()
         {.name = "PortedCareer_SetGoalBit", .function = &career_cheats::cfunc_set_goal_bit},
         {.name = "PortedCareer_SetLevelFlagBit", .function = &career_cheats::cfunc_set_level_flag_bit},
         {.name = "PortedCareer_GetLevelFlagBit", .function = &career_cheats::cfunc_get_level_flag_bit},
+        {.name = "PortedCareer_JustGotLevelFlagBit", .function = &career_cheats::cfunc_just_got_level_flag_bit}, // (round T3CEND)
         // (round T4MINI) THPS4's minigame and betting guy commands - goal_minigame.h
         {.name = "PortedCareer_AwardMinigameCash", .function = &goals::cfunc_award_minigame_cash},
         {.name = "PortedCareer_AddMinigameTime", .function = &goals::cfunc_add_minigame_time},
