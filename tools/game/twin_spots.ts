@@ -155,7 +155,7 @@ export function parseWhere(text: string): OursWhere {
     const three = `(${n} ${n} ${n})`;
     const sk = new RegExp(`skater ${three} heading (${n}) at ${three}`).exec(text);
     const cam = new RegExp(`camera ${three} dir ${three} up ${three} fov (${n})`).exec(text);
-    const build = /build ([^\s;]+)/.exec(text);
+    const build = /; build (.+)$/.exec(text.trim());
     return {
         skater: sk ? { pos: nums(sk[1]!), heading: Number(sk[2]), at: nums(sk[3]!) } : null,
         camera: cam ? { pos: nums(cam[1]!), dir: nums(cam[2]!), up: nums(cam[3]!), fov: Number(cam[4]) } : null,
