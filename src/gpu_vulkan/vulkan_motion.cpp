@@ -194,7 +194,7 @@ bool begin_motion(Backend& state, const rt::ViewDrawn& view, const Image& colour
         image.resting = VK_IMAGE_LAYOUT_GENERAL;
         prepare_image(state, &image);
     }
-    // the frame before's cameras and worlds (once a frame)
+    // the frame before's cameras, worlds and vertices (once a frame)
     if (motion.frame != state.frame || !motion.now.known) {
         // (round RR1) ... where they ARE the frame before's. A view whose motion wasn't begun in the frame before - the
         // upscaler's first scaled view after a setting changed (its view before, drawn whole, is no longer begun as its
@@ -204,8 +204,11 @@ bool begin_motion(Backend& state, const rt::ViewDrawn& view, const Image& colour
         motion.before = before_known ? motion.now : MotionCamera{};
         motion.worlds_before.swap(motion.worlds_now);
         motion.worlds_now.clear();
+        motion.vertices_before.swap(motion.vertices_now);
+        motion.vertices_now.clear();
         if (!before_known) {
             motion.worlds_before.clear();
+            motion.vertices_before.clear();
         }
         motion.frame = state.frame;
     }
@@ -244,15 +247,39 @@ void scale_pre_transformed(const Backend& state, VertexUniforms* uniforms)
     core::at(uniforms->pixel, 1) /= core::at(state.motion.output_scale, 1);
 }
 
-std::pair<VkBuffer, VkDeviceSize> previous_vertices(Backend& state, VkBuffer buffer, VkDeviceSize offset)
+std::pair<VkBuffer, VkDeviceSize> previous_vertices(Backend& state, const DrawCall& call)
 {
-    Buffer* const previous = state.motion.source.previous;
-    if (previous == nullptr || !state.buffers.contains(previous) || previous->versions.empty()) {
-        return {buffer, offset};
+    MotionVectors& motion = state.motion;
+    const std::pair<VkBuffer, VkDeviceSize> own{call.vertex_buffer, call.vertex_offset};
+    if (motion.source.key == 0) {
+        return own;
     }
-    BufferVersion& version = core::at(previous->versions, previous->current);
-    version.last_use = state.frames.serial();
-    return {version.memory.buffer, state.motion.source.previous_offset};
+    // (noted where the draw is given: a draw kept for the shading and recorded again there finds its buffer's current
+    // version another body's by then - it was noted when it was kept. Vertices from memory are the ring's: gone with
+    // their frame, not noted)
+    Buffer* const source = core::at(state.streams, 0).buffer;
+    if (source != nullptr && state.buffers.contains(source) && !source->versions.empty()) {
+        BufferVersion& version = core::at(source->versions, source->current);
+        if (version.memory.buffer == call.vertex_buffer) {
+            // (the next frame's draw of this key reads them: a discard doesn't hand their memory out until that frame
+            // is over)
+            version.held_frame = std::max(version.held_frame, state.frames.frame() + 1);
+            motion.vertices_now[motion.source.key] = {
+                .owner = source, .buffer = call.vertex_buffer, .offset = call.vertex_offset, .stride = call.stride};
+        }
+    }
+    const auto found = motion.vertices_before.find(motion.source.key);
+    if (found == motion.vertices_before.end() || found->second.stride != call.stride) {
+        return own;
+    }
+    return {found->second.buffer, found->second.offset};
+}
+
+void motion_forget_buffer(MotionVectors* motion, const Buffer* buffer)
+{
+    const auto of_buffer = [buffer](const auto& kept) { return kept.second.owner == buffer; };
+    std::erase_if(motion->vertices_now, of_buffer);
+    std::erase_if(motion->vertices_before, of_buffer);
 }
 
 } // namespace render::vulkan

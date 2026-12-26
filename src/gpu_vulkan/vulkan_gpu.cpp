@@ -108,11 +108,9 @@ void destroy_buffer(Backend& state, Buffer* buffer)
         retire_buffer(state, &version.memory);
     }
     // (NOT ORIGINAL - the per-draw sources named by pointer without a reference forget it: cel shading's / the relit
-    // light store's stream - vulkan_cel_draw.h - and the motion vectors' previous vertices - vulkan_motion.h)
+    // light store's stream - vulkan_cel_draw.h - and the motion vectors' vertices of the frame before - vulkan_motion.h)
     cel_forget_buffer_locked(buffer);
-    if (state.motion.source.previous == buffer) {
-        state.motion.source.previous = nullptr;
-    }
+    motion_forget_buffer(&state.motion, buffer);
     state.buffers.erase(buffer);
 }
 
@@ -1282,15 +1280,12 @@ public:
         copy_rows(back->bytes, back->extent, &into->bytes, into->extent);
         return kOk;
     }
-    // NOT ORIGINAL - the upscaler's motion vectors (vulkan_motion.h): the next draws' key and previous vertices.
+    // NOT ORIGINAL - the upscaler's motion vectors (vulkan_motion.h): the next draws' key.
     void set_motion_source(const MotionSource& source) override
     {
         Backend& state = backend();
         const std::scoped_lock lock(state.mutex);
-        Buffer* const previous = source.previous_vertices != nullptr ? object(source.previous_vertices) : nullptr;
-        state.motion.source = {.key = source.key,
-                               .previous = previous != nullptr && state.buffers.contains(previous) ? previous : nullptr,
-                               .previous_offset = source.previous_offset};
+        state.motion.source = {.key = source.key};
     }
     // NOT ORIGINAL - cel shading's stream for the next draws (vulkan_cel_draw.h).
     void set_cel_source(const CelSource& source) override
@@ -1855,6 +1850,8 @@ void release_device_objects(Backend& state)
     });
     cel_forget_buffer_locked(nullptr); // (NOT ORIGINAL - as destroy_buffer: no source names a buffer past here)
     state.motion.source = {};
+    state.motion.vertices_now.clear();
+    state.motion.vertices_before.clear();
     state.textures.clear();
     state.surfaces.clear();
     state.buffers.clear();

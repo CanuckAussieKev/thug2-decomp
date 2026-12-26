@@ -6,8 +6,8 @@
 // world_view_drawn told, then presented.
 //   - The jitter: the Halton (2, 3) offsets, in -0.5 - 0.5, their cycle's length, their mean near the pixel's centre.
 //   - Motion vectors: a ground square that doesn't move (key 0), a quad that moves and turns between two frames (its
-//     key's world transform), a "skinned" quad whose vertices the processor rewrote (the frame before's in another
-//     buffer: Gpu::MotionSource::previous_vertices), the sky (no draw: from the depth) - the camera moved too. Every
+//     key's world transform), a "skinned" quad whose vertices the processor writes over the last in one buffer, for
+//     two bodies a frame, as the game's skinned meshes (round BODYMOTION), the sky (no draw: from the depth) - the camera moved too. Every
 //     clear-cut pixel's motion (the preparation pass's output, what the provider is given) against the processor's: the
 //     pixel's ray through the jittered camera, the point it hits, where that point was the frame before (its object's
 //     old transform or old vertices) seen by the old camera without jitter. Within 0.02 pixels.
@@ -102,6 +102,7 @@ constexpr double kFarZ = 4000.0;
 constexpr double kHalfFovTan = 0.6;
 constexpr uint64_t kMoverKey = 77;
 constexpr uint64_t kSkinKey = 99;
+constexpr uint64_t kOtherSkinKey = 100;
 constexpr int kStillFrames = 48;
 constexpr double kMotionTolerancePixels = 0.02;
 constexpr double kAxisSlack = 0.2;
@@ -416,6 +417,7 @@ constexpr Quad kSkinBefore{.corners = {{{30.0, 0.0, -20.0}, {60.0, 0.0, -20.0}, 
 constexpr Vec3 kSkinCentre{45.0, 12.5, -20.0};
 constexpr double kSkinGrowth = 1.15;
 constexpr Vec3 kSkinMove{3.0, 2.0, 0.0};
+constexpr Vec3 kOutOfView{0.0, -9000.0, 0.0};
 
 // The skinned quad this frame: the frame before's grown by 15% about its centre and moved.
 Quad skin_now()
@@ -490,24 +492,28 @@ std::vector<ColourVertex> bars()
 }
 
 struct Buffers {
-    render::GpuVertexBuffer* skin_before = nullptr;
-    render::GpuVertexBuffer* skin_now = nullptr;
+    render::GpuVertexBuffer* skin = nullptr; // (one, rewritten for each body each frame - as the game's skinned meshes)
 };
 
-render::GpuVertexBuffer* make_buffer(render::Gpu& gpu, const std::vector<ColourVertex>& vertices)
+render::GpuVertexBuffer* make_dynamic_buffer(render::Gpu& gpu, std::size_t vertices)
 {
     render::GpuVertexBuffer* buffer = nullptr;
-    const auto bytes = static_cast<uint32_t>(vertices.size() * sizeof(ColourVertex));
-    if (gpu.create_vertex_buffer(bytes, value::kUsageWriteOnly, kFvf, value::kPoolManaged, &buffer) != value::kResultOk) {
+    const auto bytes = static_cast<uint32_t>(vertices * sizeof(ColourVertex));
+    if (gpu.create_vertex_buffer(bytes, value::kUsageWriteOnly | value::kUsageDynamic, kFvf, value::kPoolDefault, &buffer) !=
+        value::kResultOk) {
         return nullptr;
     }
-    void* data = nullptr;
-    if (gpu.lock_vertex_buffer(buffer, 0, 0, &data, 0) != value::kResultOk) {
-        return nullptr;
-    }
-    std::memcpy(data, vertices.data(), bytes);
-    gpu.unlock_vertex_buffer(buffer);
     return buffer;
+}
+
+// A body's vertices written over the buffer's (a discard: what was drawn from it keeps its memory).
+void rewrite(render::Gpu& gpu, render::GpuVertexBuffer* buffer, const std::vector<ColourVertex>& vertices)
+{
+    void* data = nullptr;
+    if (gpu.lock_vertex_buffer(buffer, 0, 0, &data, value::kLockDiscard) == value::kResultOk) {
+        std::memcpy(data, vertices.data(), vertices.size() * sizeof(ColourVertex));
+        gpu.unlock_vertex_buffer(buffer);
+    }
 }
 
 void common_states(render::Gpu& gpu)
@@ -660,9 +666,14 @@ Drawn draw_frame(render::Gpu& gpu, const Targets& targets, SceneKind kind, const
         std::vector<ColourVertex> quad = triangles(kMover, identity());
         gpu.draw_from_memory(render::GpuPrimitive::kTriangleList, 2, quad.data(), sizeof(ColourVertex));
         gpu.set_transform(render::GpuTransform::kWorld, identity_floats.data());
-        // the skinned quad: this frame's vertices, the frame before's beside them
-        gpu.set_motion_source({.key = kSkinKey, .previous_vertices = skin_moved ? buffers.skin_before : nullptr});
-        gpu.set_stream_source(0, skin_moved ? buffers.skin_now : buffers.skin_before, 0, sizeof(ColourVertex));
+        // the skinned quad, and another body of the same mesh after it (out of the view): one buffer, each written over
+        // the last as it is drawn
+        gpu.set_stream_source(0, buffers.skin, 0, sizeof(ColourVertex));
+        gpu.set_motion_source({.key = kSkinKey});
+        rewrite(gpu, buffers.skin, triangles(skin_moved ? skin_now() : kSkinBefore, identity()));
+        gpu.draw(render::GpuPrimitive::kTriangleList, 0, 2);
+        gpu.set_motion_source({.key = kOtherSkinKey});
+        rewrite(gpu, buffers.skin, triangles(kSkinBefore, placement(kOutOfView, 0.0)));
         gpu.draw(render::GpuPrimitive::kTriangleList, 0, 2);
         gpu.set_motion_source({});
     } else {
@@ -2142,9 +2153,8 @@ int run(const Options& options, SDL_Window* window)
     Targets targets;
     Buffers buffers;
     const bool made = make_targets(gpu, kWidth, kHeight, &targets);
-    buffers.skin_before = make_buffer(gpu, triangles(kSkinBefore, identity()));
-    buffers.skin_now = make_buffer(gpu, triangles(skin_now(), identity()));
-    tally.check(made && buffers.skin_before != nullptr && buffers.skin_now != nullptr, "the targets and buffers made");
+    buffers.skin = make_dynamic_buffer(gpu, triangles(kSkinBefore, identity()).size());
+    tally.check(made && buffers.skin != nullptr, "the targets and buffers made");
     int result = 1;
     if (made) {
         // is there an upscaler for this device?
@@ -2172,10 +2182,8 @@ int run(const Options& options, SDL_Window* window)
             }
         }
     }
-    for (render::GpuVertexBuffer* buffer : {buffers.skin_before, buffers.skin_now}) {
-        if (buffer != nullptr) {
-            gpu.release_vertex_buffer(buffer);
-        }
+    if (buffers.skin != nullptr) {
+        gpu.release_vertex_buffer(buffers.skin);
     }
     release_targets(gpu, targets);
     render::vulkan::set_upscale_settings({});
