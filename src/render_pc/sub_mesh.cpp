@@ -1,5 +1,5 @@
 // A scene mesh's in-place operations: see sub_mesh.h. The maths follows the original's x87 code (values kept in
-// double precision where it keeps them in registers).
+// maths::X87 where it keeps them in registers).
 
 #include "render_pc/sub_mesh.h"
 #include "render_pc/mesh_normals.h"
@@ -7,6 +7,7 @@
 #include "render_pc/water_bodies.h"
 #include "render_pc/water_geometry.h"
 #include "base/core/layout_32bit.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/mesh_records.h"
 #include "engine/gfx/gpu.h"
 
@@ -31,6 +32,8 @@
 #include "base/core/raw_view.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kIdxStoreBytes = 0x18;
 constexpr int kIdxStoreKind = 0x65;
@@ -78,13 +81,13 @@ void upload_indices(IdxStore* buffer)
 }
 gsl::owner<void*> alloc_block(size_t size) { return crt::alloc_block(size); } // the game's C runtime
 
-// 0x00402550's maths (maths::cross_vec as the original computes it: each component in double precision).
+// 0x00402550's maths (maths::cross_vec as the original computes it: each component in registers).
 maths::Vec4 perpendicular(const maths::Vec4& a, const maths::Vec4& b)
 {
     maths::Vec4 out{};
-    out.x = static_cast<float>((static_cast<double>(a.y) * b.z) - (static_cast<double>(a.z) * b.y));
-    out.y = static_cast<float>((static_cast<double>(a.z) * b.x) - (static_cast<double>(a.x) * b.z));
-    out.z = static_cast<float>((static_cast<double>(a.x) * b.y) - (static_cast<double>(a.y) * b.x));
+    out.x = static_cast<float>((X87(a.y) * b.z) - (X87(a.z) * b.y));
+    out.y = static_cast<float>((X87(a.z) * b.x) - (X87(a.x) * b.z));
+    out.z = static_cast<float>((X87(a.x) * b.y) - (X87(a.y) * b.x));
     out.w = 0.0F;
     return out;
 }
@@ -121,9 +124,9 @@ void MeshRef::move_to(const maths::Vec4* position)
         transform = static_cast<float*>(memory::alloc(kTransformBytes));
         get_identity(transform_floats());
     }
-    auto dx = static_cast<float>(static_cast<double>(position->x) - core::at(transform_floats(), maths::kMatTx));
-    auto dy = static_cast<float>(static_cast<double>(position->y) - core::at(transform_floats(), maths::kMatTy));
-    auto dz = static_cast<float>(static_cast<double>(position->z) - core::at(transform_floats(), maths::kMatTz));
+    auto dx = static_cast<float>(X87(position->x) - core::at(transform_floats(), maths::kMatTx));
+    auto dy = static_cast<float>(X87(position->y) - core::at(transform_floats(), maths::kMatTy));
+    auto dz = static_cast<float>(X87(position->z) - core::at(transform_floats(), maths::kMatTz));
     core::at(transform_floats(), maths::kMatTx) = position->x;
     core::at(transform_floats(), maths::kMatTy) = position->y;
     core::at(transform_floats(), maths::kMatTz) = position->z;
@@ -205,52 +208,52 @@ void MeshRef::turn_y(int turns)
         case 1:
             for (uint32_t vertex = 0; vertex < vertex_count_; ++vertex) {
                 auto point = vertices.view().point<maths::Vec4>(vertex);
-                const double x = static_cast<double>(point.x) - core::at(transform_floats(), 12);
-                const double z = static_cast<double>(point.z) - core::at(transform_floats(), 14);
+                const X87 x = X87(point.x) - core::at(transform_floats(), 12);
+                const X87 z = X87(point.z) - core::at(transform_floats(), 14);
                 point.x = static_cast<float>(z + core::at(transform_floats(), maths::kMatTx));
                 point.z = static_cast<float>(core::at(transform_floats(), maths::kMatTz) - x);
                 vertices.set_point(vertex, 0, point);
             }
             {
-                core::at(centre_, 0) = static_cast<float>(static_cast<double>(core::at(centre_, 0)) - core::at(transform_floats(), maths::kMatTx));
-                const double z = static_cast<double>(core::at(centre_, 2)) - core::at(transform_floats(), 14);
+                core::at(centre_, 0) = static_cast<float>(X87(core::at(centre_, 0)) - core::at(transform_floats(), maths::kMatTx));
+                const X87 z = X87(core::at(centre_, 2)) - core::at(transform_floats(), 14);
                 core::at(centre_, 2) = static_cast<float>(z);
                 const float x = core::at(centre_, 0);
                 core::at(centre_, 0) = static_cast<float>(z + core::at(transform_floats(), maths::kMatTx));
-                core::at(centre_, 2) = static_cast<float>(core::at(transform_floats(), maths::kMatTz) - static_cast<double>(x));
+                core::at(centre_, 2) = static_cast<float>(core::at(transform_floats(), maths::kMatTz) - X87(x));
             }
             break;
         case 2:
             for (uint32_t vertex = 0; vertex < vertex_count_; ++vertex) {
                 auto point = vertices.view().point<maths::Vec4>(vertex);
-                const double z = static_cast<double>(point.z) - core::at(transform_floats(), 14);
+                const X87 z = X87(point.z) - core::at(transform_floats(), 14);
                 point.x =
                     static_cast<float>(core::at(transform_floats(), maths::kMatTx) -
-                                       (static_cast<double>(point.x) - core::at(transform_floats(), maths::kMatTx)));
+                                       (X87(point.x) - core::at(transform_floats(), maths::kMatTx)));
                 point.z = static_cast<float>(core::at(transform_floats(), maths::kMatTz) - z);
                 vertices.set_point(vertex, 0, point);
             }
-            core::at(centre_, 0) = static_cast<float>(static_cast<double>(core::at(centre_, 0)) - core::at(transform_floats(), maths::kMatTx));
-            core::at(centre_, 2) = static_cast<float>(static_cast<double>(core::at(centre_, 2)) - core::at(transform_floats(), maths::kMatTz));
-            core::at(centre_, 0) = static_cast<float>(static_cast<double>(core::at(transform_floats(), maths::kMatTx)) - core::at(centre_, 0));
-            core::at(centre_, 2) = static_cast<float>(static_cast<double>(core::at(transform_floats(), maths::kMatTz)) - core::at(centre_, 2));
+            core::at(centre_, 0) = static_cast<float>(X87(core::at(centre_, 0)) - core::at(transform_floats(), maths::kMatTx));
+            core::at(centre_, 2) = static_cast<float>(X87(core::at(centre_, 2)) - core::at(transform_floats(), maths::kMatTz));
+            core::at(centre_, 0) = static_cast<float>(X87(core::at(transform_floats(), maths::kMatTx)) - core::at(centre_, 0));
+            core::at(centre_, 2) = static_cast<float>(X87(core::at(transform_floats(), maths::kMatTz)) - core::at(centre_, 2));
             break;
         case 3:
             for (uint32_t vertex = 0; vertex < vertex_count_; ++vertex) {
                 auto point = vertices.view().point<maths::Vec4>(vertex);
-                const double x = static_cast<double>(point.x) - core::at(transform_floats(), 12);
-                const double z = static_cast<double>(point.z) - core::at(transform_floats(), 14);
+                const X87 x = X87(point.x) - core::at(transform_floats(), 12);
+                const X87 z = X87(point.z) - core::at(transform_floats(), 14);
                 point.x = static_cast<float>(core::at(transform_floats(), maths::kMatTx) - z);
                 point.z = static_cast<float>(x + core::at(transform_floats(), maths::kMatTz));
                 vertices.set_point(vertex, 0, point);
             }
             {
-                core::at(centre_, 0) = static_cast<float>(static_cast<double>(core::at(centre_, 0)) - core::at(transform_floats(), maths::kMatTx));
-                const double z = static_cast<double>(core::at(centre_, 2)) - core::at(transform_floats(), 14);
+                core::at(centre_, 0) = static_cast<float>(X87(core::at(centre_, 0)) - core::at(transform_floats(), maths::kMatTx));
+                const X87 z = X87(core::at(centre_, 2)) - core::at(transform_floats(), 14);
                 core::at(centre_, 2) = static_cast<float>(z);
                 const float x = core::at(centre_, 0);
                 core::at(centre_, 0) = static_cast<float>(core::at(transform_floats(), maths::kMatTx) - z);
-                core::at(centre_, 2) = static_cast<float>(static_cast<double>(x) + core::at(transform_floats(), maths::kMatTz));
+                core::at(centre_, 2) = static_cast<float>(X87(x) + core::at(transform_floats(), maths::kMatTz));
             }
             break;
         default:
@@ -330,8 +333,8 @@ void MeshRef::make_billboard(int type, const maths::Vec4* pivot, const maths::Ve
         info->type = 0;
     } else if (type == 2) {
         // About the axis - unless it's nearly vertical (not a number counts as not).
-        const double vertical =
-            std::fabs(((static_cast<double>(axis->z) * 0.0F) + (static_cast<double>(axis->x) * 0.0F)) + axis->y);
+        const X87 vertical =
+            maths::x87fn::fabs(((X87(axis->z) * 0.0F) + (X87(axis->x) * 0.0F)) + axis->y);
         info->type = vertical > kVerticalThreshold ? 1 : 2; // 0x00645450
     }
     // (any other type keeps what the allocation held)
@@ -348,20 +351,20 @@ void MeshRef::make_billboard(int type, const maths::Vec4* pivot, const maths::Ve
     const auto p0 = vertices.view().point<maths::Vec4>(core::at(indices->index_run(), 0));
     const auto p1 = vertices.view().point<maths::Vec4>(core::at(indices->index_run(), 1));
     const auto p2 = vertices.view().point<maths::Vec4>(core::at(indices->index_run(), 2));
-    auto e2x = static_cast<float>(static_cast<double>(p2.x) - p0.x);
-    auto e2y = static_cast<float>(static_cast<double>(p2.y) - p0.y);
-    auto e2z = static_cast<float>(static_cast<double>(p2.z) - p0.z);
-    auto e1x = static_cast<float>(static_cast<double>(p1.x) - p0.x);
-    const double e1y = static_cast<double>(p1.y) - p0.y;
-    const double e1z = static_cast<double>(p1.z) - p0.z;
+    auto e2x = static_cast<float>(X87(p2.x) - p0.x);
+    auto e2y = static_cast<float>(X87(p2.y) - p0.y);
+    auto e2z = static_cast<float>(X87(p2.z) - p0.z);
+    auto e1x = static_cast<float>(X87(p1.x) - p0.x);
+    const X87 e1y = X87(p1.y) - p0.y;
+    const X87 e1z = X87(p1.z) - p0.z;
     auto nx = static_cast<float>((e1y * e2z) - (e1z * e2y));
-    auto ny = static_cast<float>((e1z * e2x) - (static_cast<double>(e2z) * e1x));
-    const double nz_exact = (static_cast<double>(e2y) * e1x) - (e1y * e2x);
+    auto ny = static_cast<float>((e1z * e2x) - (X87(e2z) * e1x));
+    const X87 nz_exact = (X87(e2y) * e1x) - (e1y * e2x);
     auto nz = static_cast<float>(nz_exact);
-    const double length =
-        std::sqrt(((static_cast<double>(nx) * nx) + (nz_exact * nz_exact)) + (static_cast<double>(ny) * ny));
+    const X87 length =
+        maths::x87fn::sqrt(((X87(nx) * nx) + (nz_exact * nz_exact)) + (X87(ny) * ny));
     if (length > 0.0) {
-        const double inverse = 1.0 / length;
+        const X87 inverse = 1.0 / length;
         nx = static_cast<float>(nx * inverse);
         ny = static_cast<float>(ny * inverse);
         nz = static_cast<float>(nz_exact * inverse);
@@ -384,21 +387,21 @@ void MeshRef::make_billboard(int type, const maths::Vec4* pivot, const maths::Ve
     case 1:
     case 3: {
         maths::Vec4 across{};
-        across.x = static_cast<float>((static_cast<double>(ny) * 0.0F) - nz);
-        across.y = static_cast<float>((static_cast<double>(nz) * 0.0F) - (static_cast<double>(nx) * 0.0F));
-        across.z = static_cast<float>(nx - (static_cast<double>(ny) * 0.0F));
+        across.x = static_cast<float>((X87(ny) * 0.0F) - nz);
+        across.y = static_cast<float>((X87(nz) * 0.0F) - (X87(nx) * 0.0F));
+        across.z = static_cast<float>(nx - (X87(ny) * 0.0F));
         across.w = 0.0F;
         across.make_unit();
         core::at(r0, 0) = across.x;
         core::at(r0, 1) = across.y;
         core::at(r0, 2) = across.z;
         maths::Vec4 up{};
-        up.x = static_cast<float>((static_cast<double>(core::at(r0, 1)) * nz) -
-                                  (static_cast<double>(core::at(r0, 2)) * ny));
-        up.y = static_cast<float>((static_cast<double>(core::at(r0, 2)) * nx) -
-                                  (static_cast<double>(nz) * core::at(r0, 0)));
-        up.z = static_cast<float>((static_cast<double>(ny) * core::at(r0, 0)) -
-                                  (static_cast<double>(core::at(r0, 1)) * nx));
+        up.x = static_cast<float>((X87(core::at(r0, 1)) * nz) -
+                                  (X87(core::at(r0, 2)) * ny));
+        up.y = static_cast<float>((X87(core::at(r0, 2)) * nx) -
+                                  (X87(nz) * core::at(r0, 0)));
+        up.z = static_cast<float>((X87(ny) * core::at(r0, 0)) -
+                                  (X87(core::at(r0, 1)) * nx));
         up.w = 0.0F;
         up.make_unit();
         r1x = up.x;
@@ -425,9 +428,9 @@ void MeshRef::make_billboard(int type, const maths::Vec4* pivot, const maths::Ve
     // The quad's four vertices into those axes about the pivot.
     for (int vertex = 0; vertex < 4; ++vertex) {
         auto point = vertices.view().point<maths::Vec4>(vertex);
-        const double dx = static_cast<double>(point.x) - pivot->x;
-        const double dy = static_cast<double>(point.y) - pivot->y;
-        const double dz = static_cast<double>(point.z) - pivot->z;
+        const X87 dx = X87(point.x) - pivot->x;
+        const X87 dy = X87(point.y) - pivot->y;
+        const X87 dz = X87(point.z) - pivot->z;
         point.x = static_cast<float>(((dx * core::at(r0, 0)) + (dz * core::at(r0, 2))) + (dy * core::at(r0, 1)));
         point.y = static_cast<float>(((dx * r1x) + (dz * r1z)) + (dy * r1y));
         point.z = static_cast<float>(((dx * nx) + (dz * nz)) + (dy * ny));

@@ -7,6 +7,7 @@
 #include <gsl/pointers>
 
 #include "base/maths/maths.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
@@ -20,6 +21,8 @@
 #include "base/core/checked_index.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 
@@ -48,7 +51,7 @@ float angle_parameter(script::Struct* params)
     return angle;
 }
 // The cosine of `degrees`, as the original's x87.
-double cos_degrees(float degrees) { return std::cos(static_cast<double>(degrees) * kRadiansPerDegree); }
+X87 cos_degrees(float degrees) { return maths::x87fn::cos(X87(degrees) * kRadiansPerDegree); }
 
 } // namespace
 
@@ -79,7 +82,7 @@ int RiderFrameLookups::invoke_method_by_name(uint32_t name, script::Struct* para
     switch (name) {
     case kGetHeading: {
         const maths::Vec4& facing = core::at(entity()->basis_frame().row, 2);
-        auto heading = static_cast<float>(static_cast<double>(maths::fast_a_cos(facing.x)) * kDegreesPerRadian);
+        auto heading = static_cast<float>(X87(maths::fast_a_cos(facing.x)) * kDegreesPerRadian);
         if (facing.z < 0.0F) {
             heading = kFullCircle - heading;
         }
@@ -109,14 +112,14 @@ int RiderFrameLookups::invoke_method_by_name(uint32_t name, script::Struct* para
     case kPitchGreaterThan: {
         const float angle = angle_parameter(params);
         const maths::Vec4& v = core_vector78(core_physics_);
-        const double dot =
-            (static_cast<double>(up.z) * v.z) + (static_cast<double>(up.y) * v.y) + (static_cast<double>(v.x) * up.x);
+        const X87 dot =
+            (X87(up.z) * v.z) + (X87(up.y) * v.y) + (X87(v.x) * up.x);
         return cos_degrees(angle) > dot ? 1 : 0;
     }
     case kYawingLeft: {
         maths::Vec4 v = entity()->vel();
         v.align_to_plane(up);
-        return (static_cast<double>(v.z) * at.x) - (static_cast<double>(v.x) * at.z) > 0.0 ? 1 : 0;
+        return (X87(v.z) * at.x) - (X87(v.x) * at.z) > 0.0 ? 1 : 0;
     }
     case kYawingRight: {
         maths::Vec4 v = entity()->vel();

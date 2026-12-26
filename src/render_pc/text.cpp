@@ -19,6 +19,7 @@
 #include <gsl/assert>
 
 #include "base/core/cursor.h"
+#include "base/maths/x87.h"
 #include "base/core/dbg.h"
 #include "base/maths/trig.h"
 #include "engine/memory/mem.h"
@@ -44,6 +45,8 @@
 #include "base/maths/rect.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kTextStoreWords = 0x1C00; // the vertex store: 0x7000 bytes
 constexpr std::size_t kTextQuadCount = 0x100;
@@ -191,7 +194,7 @@ uint32_t get_vertex_color(uint32_t colour)
 }
 
 // The CRT's _ftol (0x006236FC): truncation; the low 32 bits of the 64-bit result.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 } // namespace
 
@@ -271,25 +274,25 @@ void TypefaceData::read_string_param(const char* text, maths::Size* size)
         ++cursor;
     }
     size->width = static_cast<float>(total);
-    size->height = static_cast<float>(static_cast<double>(height_));
+    size->height = static_cast<float>(X87(height_));
 }
 
 // 0x004CFB20
 void GlyphRun::draw_key_char(char character, float* pen_x, float pen_y)
 {
-    const double scale_x = renderer().display_factor_x();
-    const double scale_y = renderer().display_factor_y();
-    auto spacing = static_cast<float>(font->glyph_gap() * static_cast<double>(xscale));
+    const X87 scale_x = renderer().display_factor_x();
+    const X87 scale_y = renderer().display_factor_y();
+    auto spacing = static_cast<float>(font->glyph_gap() * X87(xscale));
     if (character == ' ') {
-        *pen_x = static_cast<float>((((font->blank_gap() * static_cast<double>(xscale)) + spacing) * scale_x) + *pen_x);
+        *pen_x = static_cast<float>((((font->blank_gap() * X87(xscale)) + spacing) * scale_x) + *pen_x);
         return;
     }
     const Char* glyph = &font->glyph(core::at(font->map(), static_cast<uint8_t>(character)));
-    // (x87: top and bottom stay at double precision until stored)
-    const double top = (static_cast<double>(font->base() - glyph->baseline) * yscale * scale_y) + pen_y;
+    // (x87: top and bottom stay in registers until stored)
+    const X87 top = (X87(font->base() - glyph->baseline) * yscale * scale_y) + pen_y;
     const float left = *pen_x;
     auto right = static_cast<float>((glyph->w * scale_x * xscale) + left);
-    const double bottom = (glyph->h * scale_y * yscale) + top;
+    const X87 bottom = (glyph->h * scale_y * yscale) + top;
     const uint32_t vertex_color = get_vertex_color(color);
     const core::Cursor<TextVertex> v = next_quad();
     v[0] = {.x = left,
@@ -337,17 +340,17 @@ void GlyphRun::flush_if_full()
 // 0x004CFD00
 void GlyphRun::draw()
 {
-    const double scale_x = renderer().display_factor_x();
-    const double scale_y = renderer().display_factor_y();
-    const double offset_x = renderer().screen_offset_x();
-    const double offset_y = renderer().screen_offset_y();
+    const X87 scale_x = renderer().display_factor_x();
+    const X87 scale_y = renderer().display_factor_y();
+    const X87 offset_x = renderer().screen_offset_x();
+    const X87 offset_y = renderer().screen_offset_y();
     // Screen positions (x87: each sum rounded to float once, when stored).
     auto pos_x = static_cast<float>((scale_x * x) + offset_x);
     auto pos_y = static_cast<float>((scale_y * y_) + offset_y);
-    auto pivot_screen_x = static_cast<float>(((static_cast<double>(pivot_x_) + x) * scale_x) + offset_x);
-    auto pivot_screen_y = static_cast<float>(((static_cast<double>(pivot_y_) + y_) * scale_y) + offset_y);
-    auto glyph_gap = static_cast<float>(font->glyph_gap() * static_cast<double>(xscale));
-    auto blank_gap = static_cast<float>(font->blank_gap() * static_cast<double>(xscale));
+    auto pivot_screen_x = static_cast<float>(((X87(pivot_x_) + x) * scale_x) + offset_x);
+    auto pivot_screen_y = static_cast<float>(((X87(pivot_y_) + y_) * scale_y) + offset_y);
+    auto glyph_gap = static_cast<float>(font->glyph_gap() * X87(xscale));
+    auto blank_gap = static_cast<float>(font->blank_gap() * X87(xscale));
     if (xscale == 0.0F || yscale == 0.0F) { // (0x0066D520)
         return;
     }
@@ -429,7 +432,7 @@ void GlyphRun::draw()
         }
         if (drawn) {
             if (*cursor == ' ' && !glyph) {
-                pos_x = static_cast<float>(((static_cast<double>(blank_gap) + glyph_gap) * scale_x) + pos_x);
+                pos_x = static_cast<float>(((X87(blank_gap) + glyph_gap) * scale_x) + pos_x);
                 ++cursor;
                 effect += sizeof(TextEffect);
                 continue;
@@ -438,39 +441,39 @@ void GlyphRun::draw()
                 glyph = &char_font->glyph(core::at(char_font->map(), static_cast<uint8_t>(*cursor)));
             }
             auto top = static_cast<float>(
-                (static_cast<double>(char_font->base() - glyph->baseline) * yscale * scale_y) + pos_y);
+                (X87(char_font->base() - glyph->baseline) * yscale * scale_y) + pos_y);
             const TextEffect* text_effect =
                 effects ? &core::at(effect_records, effect / static_cast<int>(sizeof(TextEffect))) : nullptr;
             float right = 0.0F;
             float bottom = 0.0F;
             if (text_effect) {
                 const int w =
-                    ftol(text_effect->xscale() * static_cast<double>(kEffectScale) * glyph->w * xscale * scale_x);
-                right = static_cast<float>(static_cast<double>(w) + text_effect->x() + pos_x);
+                    ftol(text_effect->xscale() * X87(kEffectScale) * glyph->w * xscale * scale_x);
+                right = static_cast<float>(X87(w) + text_effect->x() + pos_x);
                 const int glyph_height =
-                    ftol(text_effect->yscale_value() * static_cast<double>(kEffectScale) * glyph->h * yscale * scale_y);
-                bottom = static_cast<float>(static_cast<double>(glyph_height) + text_effect->y() + top);
+                    ftol(text_effect->yscale_value() * X87(kEffectScale) * glyph->h * yscale * scale_y);
+                bottom = static_cast<float>(X87(glyph_height) + text_effect->y() + top);
             } else {
-                const int w = ftol(static_cast<double>(glyph->w) * xscale * scale_x);
-                right = static_cast<float>(static_cast<double>(w) + pos_x);
-                const int glyph_height = ftol(static_cast<double>(glyph->h) * yscale * scale_y);
-                bottom = static_cast<float>(static_cast<double>(glyph_height) + top);
+                const int w = ftol(X87(glyph->w) * xscale * scale_x);
+                right = static_cast<float>(X87(w) + pos_x);
+                const int glyph_height = ftol(X87(glyph->h) * yscale * scale_y);
+                bottom = static_cast<float>(X87(glyph_height) + top);
             }
 
             // The corners, relative to the pivot (whole pixels), rotated by the text's angle. The left and top
             // offsets go through floats; the right and bottom ones don't (the same unless they're huge).
             const int pivot_yi = ftol(pivot_screen_y);
-            const int top_rel = ftol(static_cast<double>(top) - pivot_yi);
+            const int top_rel = ftol(X87(top) - pivot_yi);
             const int pivot_xi = ftol(pivot_screen_x);
-            const int left_rel = ftol(static_cast<double>(pos_x) - pivot_xi);
-            double rot_left = static_cast<float>(left_rel);
-            const double rot_top = static_cast<float>(top_rel);
+            const int left_rel = ftol(X87(pos_x) - pivot_xi);
+            X87 rot_left = static_cast<float>(left_rel);
+            const X87 rot_top = static_cast<float>(top_rel);
             int x0 = ftol((rot_left * cos_a) - (rot_top * sin_a)) + pivot_xi; // left, top
             int y0 = ftol((rot_top * cos_a) + (rot_left * sin_a)) + pivot_yi;
-            const double rot_right = ftol(static_cast<double>(right) - pivot_xi);
+            const X87 rot_right = ftol(X87(right) - pivot_xi);
             int x1 = ftol((rot_right * cos_a) - (rot_top * sin_a)) + pivot_xi; // right, top
             int y1 = ftol((rot_top * cos_a) + (rot_right * sin_a)) + pivot_yi;
-            const double rot_bottom = ftol(static_cast<double>(bottom) - pivot_yi);
+            const X87 rot_bottom = ftol(X87(bottom) - pivot_yi);
             rot_left = left_rel;
             int x2 = ftol((rot_left * cos_a) - (rot_bottom * sin_a)) + pivot_xi; // left, bottom
             int y2 = ftol((rot_bottom * cos_a) + (rot_left * sin_a)) + pivot_yi;
@@ -481,19 +484,19 @@ void GlyphRun::draw()
                 // The character's own rotation about its centre - as the original computes it: the centre is
                 // negated and offset by the pivot's x on both axes, then turned by the text's angle, and the
                 // corners are turned by (angle - 90 degrees) mirrored. Kept as it is.
-                double rotation_angle = text_effect->rotation() * static_cast<double>(kEffectScale);
-                auto cos_r = static_cast<float>(std::cos(rotation_angle));
-                const int cy = ftol((static_cast<double>(bottom) + top) * kMinusHalf);
-                const double oy = static_cast<float>(-pivot_xi - cy);
-                const int cx = ftol((static_cast<double>(right) + pos_x) * kMinusHalf);
-                const double ox = static_cast<float>(-pivot_xi - cx);
+                X87 rotation_angle = text_effect->rotation() * X87(kEffectScale);
+                auto cos_r = static_cast<float>(maths::x87fn::cos(rotation_angle));
+                const int cy = ftol((X87(bottom) + top) * kMinusHalf);
+                const X87 oy = static_cast<float>(-pivot_xi - cy);
+                const int cx = ftol((X87(right) + pos_x) * kMinusHalf);
+                const X87 ox = static_cast<float>(-pivot_xi - cx);
                 int centre_x = ftol((ox * cos_a) - (oy * sin_a)) + pivot_xi;
                 int centre_y = ftol((oy * cos_a) + (ox * sin_a)) + pivot_xi;
                 auto turn = [&](int& px, int& py) {
                     auto dx = static_cast<float>(px - centre_x);
                     auto dy = static_cast<float>(py - centre_y);
-                    px = ftol((std::sin(rotation_angle) * dx) - (static_cast<double>(dy) * cos_r)) + centre_x;
-                    py = ftol((std::sin(rotation_angle) * dy) + (static_cast<double>(dx) * cos_r)) + centre_y;
+                    px = ftol((maths::x87fn::sin(rotation_angle) * dx) - (X87(dy) * cos_r)) + centre_x;
+                    py = ftol((maths::x87fn::sin(rotation_angle) * dy) + (X87(dx) * cos_r)) + centre_y;
                 };
                 turn(x0, y0);
                 turn(x1, y1);
@@ -759,15 +762,15 @@ TypefaceData* TypefaceData::read_in(const char* name)
     game_pixels.reset();
 
     // The glyphs' rectangles: texture coordinates (the right/bottom ones from the unrounded left/top) and sizes.
-    const double texels_wide = static_cast<int>(width);
-    const double texels_high = static_cast<int>(height);
+    const X87 texels_wide = static_cast<int>(width);
+    const X87 texels_high = static_cast<int>(height);
     for (int i = 0; i < count; ++i) {
         const font_format::GlyphRect& rect = core::at(rects, i);
         Char& glyph = font->glyph(static_cast<std::size_t>(i));
         glyph.w = rect.w;
         glyph.h = rect.h;
-        const double u0 = rect.x / texels_wide;
-        const double v0 = rect.y / texels_high;
+        const X87 u0 = rect.x / texels_wide;
+        const X87 v0 = rect.y / texels_high;
         glyph.u0 = static_cast<float>(u0);
         glyph.v0 = static_cast<float>(v0);
         glyph.u1 = static_cast<float>((glyph.w / texels_wide) + u0);

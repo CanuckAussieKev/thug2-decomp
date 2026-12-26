@@ -8,6 +8,7 @@
 #include <array>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "base/core/dbg.h"
 #include "base/core/format.h"
 #include "game/park_editing/goal_editor.h"
@@ -28,6 +29,8 @@
 THUG2_MSVC_WARNING(disable : 4996) // (strcpy: the original's inline copies of the texts)
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -312,16 +315,16 @@ bool EditedGoal::near_other_point(const maths::Vec4& pos)
         }
         const EditedGoalPoint& point = core::at(path_vertices_, i);
         const int current_kind = core::at(path_vertices_, current).kind;
-        double within = radius;
+        X87 within = radius;
         if ((current_kind == kPointObject && point.kind == kPointStart) ||
             (current_kind == kPointStart && point.kind == kPointObject)) {
             within = start_to_object_radius;
         }
         // (x's difference rounded to a float; y's and z's not, as the original's x87 sums)
-        auto dx = static_cast<float>(static_cast<double>(point.pos.x) - pos.x);
-        const double dy = (static_cast<double>(point.pos.y) + point.height) - pos.y;
-        const double dz = static_cast<double>(point.pos.z) - pos.z;
-        const double distance = std::sqrt(((dz * dz) + (dy * dy)) + (static_cast<double>(dx) * dx));
+        auto dx = static_cast<float>(X87(point.pos.x) - pos.x);
+        const X87 dy = (X87(point.pos.y) + point.height) - pos.y;
+        const X87 dz = X87(point.pos.z) - pos.z;
+        const X87 distance = maths::x87fn::sqrt(((dz * dz) + (dy * dy)) + (X87(dx) * dx));
         if (distance < within) {
             return true;
         }
@@ -376,7 +379,7 @@ bool EditedGoal::place_point(const maths::Vec4& pos, PointPose point_pose)
     core::at(path_vertices_, current_point_).angle = angle;
     if ((kind_tag_ == kGoalTypeCombo || kind_tag_ == kGoalTypeSkate) && current_point_ == 2) {
         float& next = core::at(path_vertices_, 2).height;
-        next = static_cast<float>(static_cast<double>(script::fetch_float(kGoalEditorObjectHeight)) + next);
+        next = static_cast<float>(X87(script::fetch_float(kGoalEditorObjectHeight)) + next);
     }
     return true;
 }

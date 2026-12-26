@@ -1,4 +1,4 @@
-// The PC viewport: see pc_viewport.h. The maths follows the original's x87 code: double precision where it keeps
+// The PC viewport: see pc_viewport.h. The maths follows the original's x87 code: maths::X87 where it keeps
 // values in registers, floats where it stores them.
 
 #include <cstdint>
@@ -6,6 +6,7 @@
 #include "render_pc/pc_viewport.h"
 
 #include "base/maths/view_transforms.h"
+#include "base/maths/x87.h"
 #include "engine/memory/mem.h"
 #include "engine/gfx/mesh_formats.h"
 #include "render_pc/render_state.h"
@@ -25,6 +26,8 @@
 #include "engine/gfx/screen.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kColourWriteAll = 0xF; // red, green, blue and alpha
 constexpr float kHalf = 0.5F;
@@ -102,27 +105,27 @@ float PcViewport::project_to_screen(const maths::Vec4* point, maths::Vec2* at, i
     xform(view.data(), v.data(), &renderer().view_matrix());
     xform(clip.data(), view.data(), &renderer().projection_matrix());
     if (core::at(clip, 3) != 0.0F) {
-        const double inverse = 1.0F / static_cast<double>(core::at(clip, 3));
+        const X87 inverse = 1.0F / X87(core::at(clip, 3));
         core::at(clip, 0) = static_cast<float>(core::at(clip, 0) * inverse);
         core::at(clip, 1) = static_cast<float>(core::at(clip, 1) * inverse);
         core::at(clip, 2) = static_cast<float>(inverse * core::at(clip, 2));
     }
-    *x = static_cast<float>((static_cast<double>(core::at(clip, 0)) + 1.0F) * kHalf * kLayoutWidth);
-    *y = static_cast<float>((1.0F - static_cast<double>(core::at(clip, 1))) * kHalf * kElementLayoutHeight);
+    *x = static_cast<float>((X87(core::at(clip, 0)) + 1.0F) * kHalf * kLayoutWidth);
+    *y = static_cast<float>((1.0F - X87(core::at(clip, 1))) * kHalf * kElementLayoutHeight);
     if (!(core::at(clip, 2) < 1.0F)) {
         return -1.0F;
     }
     const float most = view_setup().scale_2d_in_3d_max();
     const float least = view_setup().scale_2d_in_3d_min();
-    double factor = core::at(view, 2) == 0.0F
+    X87 factor = core::at(view, 2) == 0.0F
                         ? most
-                        : -1.0F / static_cast<double>(core::at(view, 2)) * view_setup().scale_2d_in_3d_numerator();
+                        : -1.0F / X87(core::at(view, 2)) * view_setup().scale_2d_in_3d_numerator();
     if (factor > most) {
         factor = most;
     } else if (factor < least) {
         factor = least;
     }
-    *depth = static_cast<int>(static_cast<double>(core::at(clip, 2)) * kDepthScale);
+    *depth = static_cast<int>(X87(core::at(clip, 2)) * kDepthScale);
     return static_cast<float>(factor);
 }
 
@@ -158,7 +161,7 @@ uint8_t PcViewport::query_rect(maths::Rect box, RectQuery rect_query)
     gpu().set_render_state(GpuRenderState::kColourWriteEnable, 0);
     change_phase(RenderStateId::kZWrite, 0);
     begin_query_draw(kFvfXyzRhw | kFvfDiffuse);
-    auto depth = static_cast<float>(static_cast<double>(z));
+    auto depth = static_cast<float>(X87(z));
     pc_viewport_state().query_rect_strip_ = {{{.x = x0, .y = y0, .z = depth, .rhw = 1.0F, .colour = kWhiteVertex},
                                               {.x = x0, .y = y1, .z = depth, .rhw = 1.0F, .colour = kWhiteVertex},
                                               {.x = x1, .y = y0, .z = depth, .rhw = 1.0F, .colour = kWhiteVertex},

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include "base/maths/x87.h"
 #include "base/core/api.h"
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
@@ -71,7 +72,7 @@ void load_terrain_types();
 bool get_sound_info(script::Struct* sound_action, SoundInfo* info);
 // 0x00444710: `percent` of the sound's volume range (floor_loudness_ to maxVol; the percentage itself when that's 0-100),
 // clamped to maxVol if asked. (Returned unrounded, as the original's ST0.)
-double get_scaled_volume(const SoundInfo* info, float percent, bool clamp);
+maths::X87 get_scaled_volume(const SoundInfo* info, float percent, bool clamp);
 // 0x00444760: the soundAction of an entry: its soundAction structure, or one of its soundAction array picked at
 // random weighted by their chance (null if the pick runs out).
 script::Struct* pick_sound_action(script::Struct* entry);

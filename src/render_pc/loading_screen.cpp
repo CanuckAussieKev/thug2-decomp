@@ -30,6 +30,7 @@
 #include "platform/run_log.h"
 #include "engine/sys/game_config.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include <string>
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
@@ -43,6 +44,8 @@
 #include "base/core/language.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr float kHalf = 0.5F;
 constexpr float kTickSeconds = 0.03F;
@@ -86,7 +89,7 @@ constexpr float kSelectAspect = 16.0F / 9.0F;
 // NOT ORIGINAL grouping - the level-select picture. Made on first use, never destroyed (select_picture()).
 struct SelectPicture {
     bool select_picture_ = false; // the picture up is one of those (drawn cover-fitted, with no bar over it)
-    double pushed_seconds_ = 0.0; // how long it has been pushed in on
+    X87 pushed_seconds_ = 0.0; // how long it has been pushed in on
     std::chrono::steady_clock::time_point last_drawn_;
 };
 
@@ -122,7 +125,7 @@ float push_in()
     const auto now = std::chrono::steady_clock::now();
     own.pushed_seconds_ += std::min(std::chrono::duration<double>(now - own.last_drawn_).count(), kMostPushStep);
     own.last_drawn_ = now;
-    return static_cast<float>(1.0 / (1.0 + (kPushShare * (1.0 - std::exp(-own.pushed_seconds_ / kPushSeconds)))));
+    return static_cast<float>(1.0 / (1.0 + (kPushShare * (1.0 - maths::x87fn::exp(-own.pushed_seconds_ / kPushSeconds)))));
 }
 
 struct PictureVertex {
@@ -228,7 +231,7 @@ void show_progress_bar(float seconds)
 {
     screen_2d().set_elapsed_seconds(0.0F);                                                        // elapsed
     screen_2d().tick_seconds() = kTickSeconds;                                                    // a tick's seconds (0x3CF5C28F)
-    screen_2d().total_seconds() = static_cast<float>(static_cast<double>(seconds) * kLoadSecondsScale); // (0x006463C4)
+    screen_2d().total_seconds() = static_cast<float>(X87(seconds) * kLoadSecondsScale); // (0x006463C4)
     update_loading_bar_colors();
     if (renderer().loading_bar_timer() == 0U) {
         renderer().set_loading_bar_timer(start_timer(kLoadingTimerPeriod, &draw_loading_screen_frame));

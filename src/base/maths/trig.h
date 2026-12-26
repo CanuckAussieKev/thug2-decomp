@@ -131,4 +131,7 @@ inline int64_t truncate_to_i64(double value)
     return static_cast<int64_t>(value);
 }
 
+// The same for an x87 register's value (FISTTP of ST0).
+inline int64_t truncate_to_i64(X87 value) { return truncate_to_i64(value.value()); }
+
 } // namespace maths

@@ -8,6 +8,7 @@
 
 #include "engine/gfx/mesh_formats.h"
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "base/core/layout_32bit.h"
 #include "engine/memory/mem.h"
 #include "engine/gfx/engine_texture.h"
@@ -23,6 +24,8 @@
 #include <gsl/assert>
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kMaxMaterialTableBits = 12;
 constexpr int kMaxDepthBias = 0x10;
@@ -92,7 +95,7 @@ MaterialRef* make_material(const scene_format::Material& record, const lists::Ke
         }
         core::at(material->blend_modes(), pass) = (in.blend_mode & kBlendModeMask) | in.fixed_alpha << kAlphaShift;
         core::at(core::at(material->pass_color(), pass), 3) =
-            static_cast<float>(static_cast<double>(in.fixed_alpha) * (1.0F / kAlphaScale)); // the fixed alpha
+            static_cast<float>(X87(in.fixed_alpha) * (1.0F / kAlphaScale)); // the fixed alpha
         if (pass == 0 && !keep_culling && ((core::at(material->blend_modes(), 0) & kBlendModeMask) != 0U)) {
             material->set_two_sided(1);
         }
@@ -145,7 +148,7 @@ MaterialRef* make_material(const scene_format::Material& record, const lists::Ke
             continue;
         }
         core::at(material->textures(), pass) = find_texture(textures, in.texture);
-        const double lod = static_cast<double>(in.mip_lod_bias) + 8.0F;
+        const X87 lod = X87(in.mip_lod_bias) + 8.0F;
         auto stored = static_cast<float>(lod);
         std::memcpy(&core::at(material->mip_lod_bias(), pass), &stored, 4);
         if (lod > 0.0) {

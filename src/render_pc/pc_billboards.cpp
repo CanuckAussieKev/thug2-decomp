@@ -1,8 +1,9 @@
-// The PC billboards: see pc_billboards.h. The maths follows the original's x87 code: double precision where it keeps
+// The PC billboards: see pc_billboards.h. The maths follows the original's x87 code: maths::X87 where it keeps
 // values in registers, floats where it stores them.
 
 #include "render_pc/pc_billboards.h"
 #include "base/maths/view_transforms.h"
+#include "base/maths/x87.h"
 
 #include <algorithm>
 #include <cmath>
@@ -42,6 +43,8 @@
 #include <gsl/pointers>
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kBillboardConstantFloats = 12;
 constexpr int kMeshActiveFlag = 0x40; // the mesh is on
@@ -190,7 +193,7 @@ void draw_billboard_mesh(MeshRef* mesh, const std::array<float, 3>& y_axis, cons
         renderer().set_fog_begin_distance(0.0F);
         renderer().set_fog_end(0.0F);
         auto start = static_cast<float>(
-            end - ((static_cast<double>(end) - renderer().render_camera().near_z_) * kNearFadeShare));
+            end - ((X87(end) - renderer().render_camera().near_z_) * kNearFadeShare));
         toggle_fog(true);
         gpu().set_render_state(GpuRenderState::kFogStart, std::bit_cast<uint32_t>(start));
         gpu().set_render_state(GpuRenderState::kFogEnd, std::bit_cast<uint32_t>(end));
@@ -246,19 +249,19 @@ void draw_billboard_mesh(MeshRef* mesh, const std::array<float, 3>& y_axis, cons
         std::memcpy(&y, from.rest().subspan(4, 4).data(), 4);
         std::memcpy(&z, from.rest().subspan(kZOffset, 4).data(), 4);
         from += kPositionBytes;
-        auto partial_x = static_cast<float>(static_cast<double>(x) * core::at(x_axis, 0));
-        auto partial_y = static_cast<float>(static_cast<double>(x) * core::at(x_axis, 1));
-        auto partial_z = static_cast<float>(static_cast<double>(x) * core::at(x_axis, 2));
-        auto t2 = static_cast<float>(static_cast<double>(y) * core::at(y_axis, 2));
-        partial_x = static_cast<float>((static_cast<double>(y) * core::at(y_axis, 0)) + partial_x);
-        const double sum_y = (static_cast<double>(y) * core::at(y_axis, 1)) + partial_y;
-        const double sum_z = static_cast<double>(partial_z) + t2;
-        auto t3 = static_cast<float>(static_cast<double>(z) * core::at(z_axis, 2));
-        partial_x = static_cast<float>((static_cast<double>(z) * core::at(z_axis, 0)) + partial_x);
-        auto b2 = static_cast<float>((static_cast<double>(z) * core::at(z_axis, 1)) + sum_y);
-        const double c2 = t3 + sum_z;
-        std::array<float, 3> out = {{static_cast<float>(static_cast<double>(px) + partial_x),
-                                     static_cast<float>(static_cast<double>(py) + b2), static_cast<float>(pz + c2)}};
+        auto partial_x = static_cast<float>(X87(x) * core::at(x_axis, 0));
+        auto partial_y = static_cast<float>(X87(x) * core::at(x_axis, 1));
+        auto partial_z = static_cast<float>(X87(x) * core::at(x_axis, 2));
+        auto t2 = static_cast<float>(X87(y) * core::at(y_axis, 2));
+        partial_x = static_cast<float>((X87(y) * core::at(y_axis, 0)) + partial_x);
+        const X87 sum_y = (X87(y) * core::at(y_axis, 1)) + partial_y;
+        const X87 sum_z = X87(partial_z) + t2;
+        auto t3 = static_cast<float>(X87(z) * core::at(z_axis, 2));
+        partial_x = static_cast<float>((X87(z) * core::at(z_axis, 0)) + partial_x);
+        auto b2 = static_cast<float>((X87(z) * core::at(z_axis, 1)) + sum_y);
+        const X87 c2 = t3 + sum_z;
+        std::array<float, 3> out = {{static_cast<float>(X87(px) + partial_x),
+                                     static_cast<float>(X87(py) + b2), static_cast<float>(pz + c2)}};
         std::memcpy(into.rest().first(kPositionBytes).data(), out.data(), kPositionBytes);
         into += kPositionBytes;
         if (has_table) {
@@ -335,14 +338,14 @@ void BillboardSet::setup_axes()
     core::at(view_, 3) = 1.0F;
     core::at(view_, 2) = vz;
     // right = forward x (0, 1, 0)
-    auto zero = static_cast<float>(static_cast<double>(core::at(view_, 1)) * 0.0F);
-    double rx = zero - static_cast<double>(core::at(view_, 2));
-    double ry = (static_cast<double>(core::at(view_, 2)) * 0.0F) - (static_cast<double>(core::at(view_, 0)) * 0.0F);
-    auto rz = static_cast<float>(static_cast<double>(core::at(view_, 0)) - zero);
+    auto zero = static_cast<float>(X87(core::at(view_, 1)) * 0.0F);
+    X87 rx = zero - X87(core::at(view_, 2));
+    X87 ry = (X87(core::at(view_, 2)) * 0.0F) - (X87(core::at(view_, 0)) * 0.0F);
+    auto rz = static_cast<float>(X87(core::at(view_, 0)) - zero);
     {
-        const double length = std::sqrt((static_cast<double>(rz) * rz) + (ry * ry) + (rx * rx));
+        const X87 length = maths::x87fn::sqrt((X87(rz) * rz) + (ry * ry) + (rx * rx));
         if (length > 0.0F) {
-            const double inverse = 1.0F / length;
+            const X87 inverse = 1.0F / length;
             rx *= inverse;
             ry *= inverse;
             rz = static_cast<float>(rz * inverse);
@@ -353,18 +356,18 @@ void BillboardSet::setup_axes()
     core::at(right_, 3) = 0.0F;
     core::at(right_, 1) = static_cast<float>(ry);
     // up = forward x right... as the original orders it
-    double ux = (static_cast<double>(core::at(view_, 2)) * core::at(right_, 1)) -
-                (static_cast<double>(core::at(view_, 1)) * core::at(right_, 2));
-    double uy = (static_cast<double>(core::at(right_, 2)) * core::at(view_, 0)) -
-                (static_cast<double>(core::at(view_, 2)) * core::at(right_, 0));
-    const double uz_wide = (static_cast<double>(core::at(view_, 1)) * core::at(right_, 0)) -
-                           (static_cast<double>(core::at(right_, 1)) * core::at(view_, 0));
+    X87 ux = (X87(core::at(view_, 2)) * core::at(right_, 1)) -
+                (X87(core::at(view_, 1)) * core::at(right_, 2));
+    X87 uy = (X87(core::at(right_, 2)) * core::at(view_, 0)) -
+                (X87(core::at(view_, 2)) * core::at(right_, 0));
+    const X87 uz_wide = (X87(core::at(view_, 1)) * core::at(right_, 0)) -
+                           (X87(core::at(right_, 1)) * core::at(view_, 0));
     auto uz = static_cast<float>(uz_wide);
     {
-        const double length =
-            std::sqrt((uz_wide * uz) + (uy * uy) + (ux * ux)); // (the unrounded one times the stored one)
+        const X87 length =
+            maths::x87fn::sqrt((uz_wide * uz) + (uy * uy) + (ux * ux)); // (the unrounded one times the stored one)
         if (length > 0.0F) {
-            const double inverse = 1.0F / length;
+            const X87 inverse = 1.0F / length;
             ux *= inverse;
             uy *= inverse;
             uz = static_cast<float>(uz * inverse);
@@ -376,12 +379,12 @@ void BillboardSet::setup_axes()
     core::at(up_, 1) = static_cast<float>(uy);
     // the forward and right along the ground
     auto flatten = [](const std::array<float, 4>& from, std::array<float, 4>& out) {
-        double fx = core::at(from, 0);
-        double fz = core::at(from, 2);
+        X87 fx = core::at(from, 0);
+        X87 fz = core::at(from, 2);
         float y = 0.0F;
-        const double length = std::sqrt((fz * fz) + (fx * fx));
+        const X87 length = maths::x87fn::sqrt((fz * fz) + (fx * fx));
         if (length > 0.0F) {
-            const double inverse = 1.0F / length;
+            const X87 inverse = 1.0F / length;
             fx *= inverse;
             y = static_cast<float>(0.0F * inverse);
             fz *= inverse;
@@ -515,27 +518,27 @@ void BillboardBatch::render()
         if ((mesh->flags() & kMeshActiveFlag) != 0U) {
             const auto& axis = mesh->billboard()->axis;
             const auto& view_array = manager->view();
-            double rx = (static_cast<double>(core::at(view_array, 1)) * core::at(axis, 2)) -
-                        (static_cast<double>(core::at(view_array, 2)) * core::at(axis, 1));
-            auto ry = static_cast<float>((static_cast<double>(core::at(view_array, 2)) * core::at(axis, 0)) -
-                                         (static_cast<double>(core::at(view_array, 0)) * core::at(axis, 2)));
-            auto rz = static_cast<float>((static_cast<double>(core::at(view_array, 0)) * core::at(axis, 1)) -
-                                         (static_cast<double>(core::at(view_array, 1)) * core::at(axis, 0)));
-            const double length =
-                std::sqrt((rx * rx) + (static_cast<double>(rz) * rz) + (static_cast<double>(ry) * ry));
+            X87 rx = (X87(core::at(view_array, 1)) * core::at(axis, 2)) -
+                        (X87(core::at(view_array, 2)) * core::at(axis, 1));
+            auto ry = static_cast<float>((X87(core::at(view_array, 2)) * core::at(axis, 0)) -
+                                         (X87(core::at(view_array, 0)) * core::at(axis, 2)));
+            auto rz = static_cast<float>((X87(core::at(view_array, 0)) * core::at(axis, 1)) -
+                                         (X87(core::at(view_array, 1)) * core::at(axis, 0)));
+            const X87 length =
+                maths::x87fn::sqrt((rx * rx) + (X87(rz) * rz) + (X87(ry) * ry));
             if (length > 0.0F) {
-                const double inverse = 1.0F / length;
+                const X87 inverse = 1.0F / length;
                 rx *= inverse;
                 ry = static_cast<float>(ry * inverse);
                 rz = static_cast<float>(rz * inverse);
             }
-            double ux = (static_cast<double>(rz) * core::at(axis, 1)) - (static_cast<double>(ry) * core::at(axis, 2));
-            double uy = (rx * core::at(axis, 2)) - (static_cast<double>(rz) * core::at(axis, 0));
-            double uz = (static_cast<double>(ry) * core::at(axis, 0)) - (rx * core::at(axis, 1));
+            X87 ux = (X87(rz) * core::at(axis, 1)) - (X87(ry) * core::at(axis, 2));
+            X87 uy = (rx * core::at(axis, 2)) - (X87(rz) * core::at(axis, 0));
+            X87 uz = (X87(ry) * core::at(axis, 0)) - (rx * core::at(axis, 1));
             auto uz_stored = static_cast<float>(uz);
-            const double length2 = std::sqrt((ux * ux) + (uz * uz) + (uy * uy));
+            const X87 length2 = maths::x87fn::sqrt((ux * ux) + (uz * uz) + (uy * uy));
             if (length2 > 0.0F) {
-                const double inverse = 1.0F / length2;
+                const X87 inverse = 1.0F / length2;
                 ux *= inverse;
                 uy *= inverse;
                 uz *= inverse;

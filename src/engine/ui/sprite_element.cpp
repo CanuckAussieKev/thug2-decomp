@@ -18,6 +18,7 @@
 #include "engine/ui/screen_constants.h"
 #include "engine/gfx/engine_texture.h"
 #include "base/core/down_cast.h"
+#include "base/maths/x87.h"
 #include "base/core/checked_index.h"
 #include "engine/script/degree_ratio.h"
 #include "engine/gfx/tod_manager.h"
@@ -32,6 +33,8 @@
 #include <gsl/assert>
 
 namespace frontend {
+
+using maths::X87;
 
 namespace {
 
@@ -60,7 +63,7 @@ float get_one() { return ::objects::kAnimMoviesOne; }
 float get_half() { return ::gfx::kHalf; }
 
 // The original's _ftol (0x006236FC): truncated towards zero.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The shown colour with its alpha the shown alpha times the summed alpha (none below 0.0001).
 uint32_t shown_colour(const UiWidget* widget)
@@ -70,7 +73,7 @@ uint32_t shown_colour(const UiWidget* widget)
     uint8_t alpha = 0;
     if (widget->summed().alpha >= minimum_alpha()) { // (NaN: transparent)
         alpha = static_cast<uint8_t>(
-            get_truncated(static_cast<double>(static_cast<int>(rgba >> kAlphaShift)) * widget->summed().alpha));
+            get_truncated(X87(static_cast<int>(rgba >> kAlphaShift)) * widget->summed().alpha));
     }
     return (rgba & kRgbMask) | (static_cast<uint32_t>(alpha) << kAlphaShift);
 }
@@ -210,7 +213,7 @@ void ImageWidget::set_texture(uint32_t texture)
 // 0x004AF240 (the target compared unrounded, the shown one with the float)
 void ImageWidget::set_sprite_rotation(float degrees, bool now)
 {
-    const double radians = (static_cast<double>(degrees) * get_degrees()) + rotation_offset();
+    const X87 radians = (X87(degrees) * get_degrees()) + rotation_offset();
     auto angle = static_cast<float>(radians);
     if (radians != aim_point().angle) {
         aim_point().angle = angle;
@@ -266,7 +269,7 @@ void ImageWidget::blend_towards(Struct* params)
     UiWidget::blend_towards(params);
     float degrees = 0.0F;
     if (params->fetch_float(kRotAngle, &degrees, 0)) {
-        const double radians = (static_cast<double>(degrees) * get_degrees()) + rotation_offset();
+        const X87 radians = (X87(degrees) * get_degrees()) + rotation_offset();
         if (radians != aim_point().angle) {
             aim_point().angle = static_cast<float>(radians);
             object_flags() |= kDirty;
@@ -333,8 +336,8 @@ void PanelWidget::tick_frame()
     if ((object_flags() & (kChildrenDirty | kVisibleNow)) == 0U) {
         return;
     }
-    const int top = get_truncated(summed().y - ((static_cast<double>(just_y()) + get_one()) * get_half() * level_y()));
-    const int left = get_truncated(summed().x - ((static_cast<double>(just_x()) + get_one()) * get_half() * span()));
+    const int top = get_truncated(summed().y - ((X87(just_y()) + get_one()) * get_half() * level_y()));
+    const int left = get_truncated(summed().x - ((X87(just_x()) + get_one()) * get_half() * span()));
     static_cast<render::ScreenWindow*>(screen_region_)->change_location({.x = left, .y = top});
     const int height = get_truncated(level_y());
     const int width = get_truncated(span());

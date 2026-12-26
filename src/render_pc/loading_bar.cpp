@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "render_pc/loading_bar.h"
 #include "engine/gfx/render_constants.h"
 
@@ -27,6 +28,8 @@
 #include "engine/gfx/screen.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kGradientBufferBytes = 100000;
 constexpr uint32_t kOpaqueAlphaBits = 0xFF000000U;
@@ -97,7 +100,7 @@ void draw_quad(float x0, float y0, float x1, float y1, uint32_t left, uint32_t r
     gpu().draw_from_memory(GpuPrimitive::kTriangleStrip, 2, quad.data(), sizeof(BarVertex));
 }
 // The C runtime's _ftol2 (0x006236FC): truncated to a 64-bit integer, its low half (NaN and infinities: 0).
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 uint32_t opaque(const Rgb& colour)
 {
     return kOpaqueAlphaBits | (colour.r & kByteMask) << kByte2Shift | (colour.g & kByteMask) << kByte1Shift |
@@ -111,7 +114,7 @@ void update_loading_bar_colors()
 {
     gradient_start() = {.r = core::at(screen_2d().progress_from_color(), 0), .g = core::at(screen_2d().progress_from_color(), 1), .b = core::at(screen_2d().progress_from_color(), 2)};
     gradient_end() = {.r = core::at(screen_2d().progress_to_color(), 0), .g = core::at(screen_2d().progress_to_color(), 1), .b = core::at(screen_2d().progress_to_color(), 2)};
-    screen_2d().gradient_width() = static_cast<int>(static_cast<double>(renderer().back_buffer_width()) *
+    screen_2d().gradient_width() = static_cast<int>(X87(renderer().back_buffer_width()) *
                                                     screen_2d().progress_width() * (1.0F / kLayoutWidth));
     border_argb() = kBorderAlphaBits | core::at(screen_2d().progress_edge_color(), 0) << kByte2Shift | core::at(screen_2d().progress_edge_color(), 1) << kByte1Shift | core::at(screen_2d().progress_edge_color(), 2);
 
@@ -119,7 +122,7 @@ void update_loading_bar_colors()
     // 0x00701688 and overflows at high resolutions; PartyMod pointed it at a bigger buffer instead, though 4
     // bytes too early (it replaced the instruction's base, which is the table's address + 4). Here the table is
     // at the start of the buffer. Nothing reads the table.
-    const int steps = static_cast<int>(static_cast<double>(screen_2d().gradient_width()) * renderer().display_factor_x());
+    const int steps = static_cast<int>(X87(screen_2d().gradient_width()) * renderer().display_factor_x());
     const Rgb start = gradient_start();
     const Rgb delta = {.r = gradient_end().r - start.r, .g = gradient_end().g - start.g, .b = gradient_end().b - start.b};
     auto& table = gradient_table();
@@ -146,13 +149,13 @@ void __stdcall draw_loading_screen_frame(unsigned int /*unused*/, unsigned int /
     // one's time.
     if (render::loading_dialog_panel::up()) {
         screen_2d().set_elapsed_seconds(
-            static_cast<float>(static_cast<double>(screen_2d().tick_seconds()) + screen_2d().elapsed_seconds()));
+            static_cast<float>(X87(screen_2d().tick_seconds()) + screen_2d().elapsed_seconds()));
         return;
     }
     WaitForSingleObject(screen_2d().screen_mutex(), INFINITE);
     gpu().begin_scene();
     render::draw_loading_screen_picture(); // the picture, full screen
-    draw_progress_bar(static_cast<double>(screen_2d().tick_seconds()) + screen_2d().elapsed_seconds());
+    draw_progress_bar(X87(screen_2d().tick_seconds()) + screen_2d().elapsed_seconds());
     // Not original - the loading console (nothing unless a loading screen is up with [features] loading_console on).
     gfx::loading_console::draw_panel();
     gpu().end_scene();
@@ -161,24 +164,24 @@ void __stdcall draw_loading_screen_frame(unsigned int /*unused*/, unsigned int /
 }
 
 // (0x004B6FF0's middle) The bar at `elapsed` seconds (kept as its time), over what the scene holds.
-void draw_progress_bar(double elapsed)
+void draw_progress_bar(X87 elapsed)
 {
     screen_2d().set_elapsed_seconds(static_cast<float>(elapsed));
     if (select_picture_up()) {
         return; // NOT ORIGINAL - a level's own picture is shown as it is; the original's pictures keep their bar
     }
-    // (x87 at double precision: the intermediate results unrounded, as in the original - only the ones it stores
+    // (x87: the intermediate results kept in registers, as in the original - only the ones it stores
     // are floats)
-    const double x_scale = static_cast<double>(renderer().back_buffer_width()) * kPer640;               // 1 / 640
-    auto y_scale = static_cast<float>(static_cast<double>(renderer().back_buffer_height()) * kPer480);  // 1 / 480
-    double fraction = elapsed / screen_2d().total_seconds();
-    fraction = std::min(fraction, 1.0);
+    const X87 x_scale = X87(renderer().back_buffer_width()) * kPer640;               // 1 / 640
+    auto y_scale = static_cast<float>(X87(renderer().back_buffer_height()) * kPer480);  // 1 / 480
+    X87 fraction = elapsed / screen_2d().total_seconds();
+    fraction = std::min(fraction, X87(1.0));
     const int left = (renderer().back_buffer_width() - screen_2d().gradient_width()) / 2;
-    const int frame_left = ftol(static_cast<double>(static_cast<float>(left)) - (x_scale * kFloatFive)); // 5
+    const int frame_left = ftol(X87(static_cast<float>(left)) - (x_scale * kFloatFive)); // 5
     const int filled = ftol(screen_2d().gradient_width() * fraction) + left;
     const int frame_right = ftol((screen_2d().gradient_width() + frame_left) + (x_scale * kFloatTen)); // 10
-    const int top = ftol(y_scale * static_cast<double>(kFloat420));                       // 420
-    const int bottom = ftol(top + (y_scale * static_cast<double>(kFloatTwenty)));         // 20
+    const int top = ftol(y_scale * X87(kFloat420));                       // 420
+    const int bottom = ftol(top + (y_scale * X87(kFloatTwenty)));         // 20
     auto top_f = static_cast<float>(top);
     auto bottom_f = static_cast<float>(bottom);
     auto frame_left_f = static_cast<float>(frame_left);
@@ -189,9 +192,9 @@ void draw_progress_bar(double elapsed)
     set_vertex_format(kBarVertexFormat);
     draw_quad(frame_left_f, top_f, frame_right_f, bottom_f, border_argb(), border_argb());
     // the gradient, inset 5/480 of the screen's height top and bottom
-    const double inset = y_scale * static_cast<double>(kFloatFive); // 5
+    const X87 inset = y_scale * X87(kFloatFive); // 5
     auto gradient_top = static_cast<float>(top_f + inset);
-    auto gradient_bottom = static_cast<float>(bottom_f - static_cast<double>(static_cast<float>(inset)));
+    auto gradient_bottom = static_cast<float>(bottom_f - X87(static_cast<float>(inset)));
     draw_quad(static_cast<float>(left), gradient_top, static_cast<float>(screen_2d().gradient_width() + left), gradient_bottom,
               opaque(gradient_start()), opaque(gradient_end()));
     // what isn't filled yet - from the fill's end to the frame's right edge, the frame's height: its colour again

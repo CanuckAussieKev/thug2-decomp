@@ -5,10 +5,13 @@
 #include <cmath>
 #include <gsl/assert>
 
+#include "base/maths/x87.h"
 #include "engine/gfx/engine_geom.h"
 #include "engine/gfx/model.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr float kHalf = 0.5F;
 
@@ -54,33 +57,33 @@ maths::Vec4* PcModel::plat_get_bounding_sphere(maths::Vec4* out)
     maths::Vec4 sphere = *get_geom_bounding_sphere(geom_of(node), &scratch);
     for (node = node->next; node != head; node = node->next) {
         const maths::Vec4 other = *get_geom_bounding_sphere(geom_of(node), &scratch);
-        auto dx = static_cast<float>(static_cast<double>(other.x) - sphere.x);
-        auto dy = static_cast<float>(static_cast<double>(other.y) - sphere.y);
-        auto dz = static_cast<float>(static_cast<double>(other.z) - sphere.z);
-        auto dw = static_cast<float>(static_cast<double>(other.w) - sphere.w);
-        auto distance = static_cast<float>(std::sqrt((static_cast<double>(dz) * dz) + (static_cast<double>(dy) * dy) +
-                                                     (static_cast<double>(dx) * dx)));
-        if (static_cast<double>(other.w) + distance <= sphere.w) {
+        auto dx = static_cast<float>(X87(other.x) - sphere.x);
+        auto dy = static_cast<float>(X87(other.y) - sphere.y);
+        auto dz = static_cast<float>(X87(other.z) - sphere.z);
+        auto dw = static_cast<float>(X87(other.w) - sphere.w);
+        auto distance = static_cast<float>(maths::x87fn::sqrt((X87(dz) * dz) + (X87(dy) * dy) +
+                                                     (X87(dx) * dx)));
+        if (X87(other.w) + distance <= sphere.w) {
             continue; // (inside the one so far)
         }
-        if (static_cast<double>(sphere.w) + distance <= other.w) {
+        if (X87(sphere.w) + distance <= other.w) {
             sphere = other; // (the one so far inside it)
             continue;
         }
         // Both: the sphere around the two - its centre half way between their far sides.
-        const double fraction = static_cast<double>(dw) / distance;
-        const double sum_x = static_cast<double>(other.x) + sphere.x;
-        const double sum_y = static_cast<double>(other.y) + sphere.y;
-        auto sum_z = static_cast<float>(static_cast<double>(other.z) + sphere.z);
-        auto sum_w = static_cast<float>(static_cast<double>(other.w) + sphere.w);
+        const X87 fraction = X87(dw) / distance;
+        const X87 sum_x = X87(other.x) + sphere.x;
+        const X87 sum_y = X87(other.y) + sphere.y;
+        auto sum_z = static_cast<float>(X87(other.z) + sphere.z);
+        auto sum_w = static_cast<float>(X87(other.w) + sphere.w);
         auto offset_y = static_cast<float>(dy * fraction);
         auto offset_z = static_cast<float>(dz * fraction);
         auto x = static_cast<float>((dx * fraction) + sum_x);
         auto y = static_cast<float>(offset_y + sum_y);
-        sphere.z = static_cast<float>((static_cast<double>(offset_z) + sum_z) * kHalf);
-        sphere.x = static_cast<float>(static_cast<double>(x) * kHalf);
-        sphere.y = static_cast<float>(static_cast<double>(y) * kHalf);
-        sphere.w = static_cast<float>((static_cast<double>(sum_w) + distance) * kHalf);
+        sphere.z = static_cast<float>((X87(offset_z) + sum_z) * kHalf);
+        sphere.x = static_cast<float>(X87(x) * kHalf);
+        sphere.y = static_cast<float>(X87(y) * kHalf);
+        sphere.w = static_cast<float>((X87(sum_w) + distance) * kHalf);
     }
     out->x = sphere.x;
     out->y = sphere.y;

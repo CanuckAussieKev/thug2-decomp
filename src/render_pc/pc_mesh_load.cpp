@@ -16,6 +16,7 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/mesh_formats.h"
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "base/core/span_copy.h"
@@ -42,6 +43,8 @@
 #include "render_pc/water_geometry.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kFvfTableSize = 5; // 0 to 4 sets of texture coordinates
 constexpr int kShaderTypeLimit = 6;
@@ -365,10 +368,10 @@ void MeshRef::set_up_skinning(const uint8_t* packed, uint32_t bytes, VertexArena
         const uint32_t z = packed_normal >> 22;
         out.set_floats<3>(
             vertex, kOutNormalOffset,
-            {static_cast<float>(unpack11(packed_normal) * static_cast<double>(kUnpack11Scale)),
-             static_cast<float>(unpack11(packed_normal >> kBitsPer11) * static_cast<double>(kUnpack11Scale)),
+            {static_cast<float>(unpack11(packed_normal) * X87(kUnpack11Scale)),
+             static_cast<float>(unpack11(packed_normal >> kBitsPer11) * X87(kUnpack11Scale)),
              static_cast<float>(static_cast<int>(((z & kSignBit10) != 0U) ? z - kRange10 : z) *
-                                static_cast<double>(kUnpackZScale))});
+                                X87(kUnpackZScale))});
         out.set_word(vertex, kOutColourOffset, in.word(vertex, kInColourOffset)); // the colour
         for (uint32_t set = 0; set < sets; ++set) {
             out.set_floats<2>(vertex, kOutUvOffset + (kUvSetStride * set),
@@ -380,10 +383,10 @@ void MeshRef::set_up_skinning(const uint8_t* packed, uint32_t bytes, VertexArena
         }
         const uint32_t weights = in.word(vertex, 0xC);
         const uint32_t w = weights >> 22;
-        const double third = static_cast<int>(((w & 0x200) != 0U) ? w - 0x400 : w) * static_cast<double>(kUnpackZScale);
-        const auto second = static_cast<float>(unpack11(weights >> 11) * static_cast<double>(kUnpack11Scale));
+        const X87 third = static_cast<int>(((w & 0x200) != 0U) ? w - 0x400 : w) * X87(kUnpackZScale);
+        const auto second = static_cast<float>(unpack11(weights >> 11) * X87(kUnpack11Scale));
         out.set_floats<3>(vertex, kOutWeightsOffset,
-                          {static_cast<float>(unpack11(weights) * static_cast<double>(kUnpack11Scale)), second,
+                          {static_cast<float>(unpack11(weights) * X87(kUnpack11Scale)), second,
                            static_cast<float>(third)});
         if (bones < 2 && !(second == 0.0F)) {
             bones = 2;
