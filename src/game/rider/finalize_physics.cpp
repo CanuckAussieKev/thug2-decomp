@@ -102,6 +102,7 @@ void RiderPhysicsCommit::tick_frame()
                                                       skater::collision_events::bits_text(core::at(before.row, 1)) + "/" +
                                                       skater::collision_events::bits_text(core::at(before.row, 2)));
     }
+    skater::collision_events::note_rows(core, "sq"); // (not original: round TWINTH13 - the THPS sides' mx= note)
     entity()->basis_frame().square_up_axes(1);
     maths::Mat4& physics_matrix = core->display_matrix();
     physics_matrix.square_up_axes(1);

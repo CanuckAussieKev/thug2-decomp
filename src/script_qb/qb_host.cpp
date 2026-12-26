@@ -91,6 +91,10 @@ public:
         qb::component_destroyed_all_scripts(component);
     }
     void relaunch_scripts_referring_to(uint32_t name) override { qb::relaunch_scripts_referring_to(name); }
+    void relaunch_object_scripts_referring_to(uint32_t name, bool (*on)(objects::Entity* object)) override
+    {
+        qb::relaunch_object_scripts_referring_to(name, on);
+    }
     void stop_scripts_left_without_code() override { qb::stop_scripts_left_without_code(); }
     void stop_scripts_referring_to(uint32_t name) override { qb::stop_scripts_referring_to(name); }
 

@@ -544,6 +544,17 @@ void relaunch_scripts_referring_to(uint32_t name)
         }
     }
 }
+// NOT ORIGINAL (round TWINTH11 - host.h): the same, only the scripts whose object `on` takes.
+void relaunch_object_scripts_referring_to(uint32_t name, bool (*on)(objects::Entity* object))
+{
+    for (Script* script = script_list_head(); script; script = script->following()) {
+        if (on(script->entity().get_pull()) && script_refers_to(script, name)) {
+            get_log("script: %s begun again on its object - it ran %s, whose code changed",
+                    find_checksum_name_or_unknown(script->script_title()), find_checksum_name_or_unknown(name));
+            as_qb(script)->relaunch();
+        }
+    }
+}
 // unload_qb (0x0046EEC0): every script whose code (at any level) is gone stopped and reported.
 void stop_scripts_left_without_code()
 {

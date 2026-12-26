@@ -312,7 +312,12 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
 {
     const auto side = side_probe.side;
     const auto length = side_probe.length;
-    if (state_of(this) == kWallRide) {
+    // (NOT ORIGINAL, round TWINTH14: the ground's test whatever the state in a career whose game had no state test -
+    // career_physics.h kSideCollisionAnyState)
+    const bool any_state =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kSideCollisionAnyState);
+    const bool in_air = !any_state && state_of(this) == kAir;
+    if (!any_state && state_of(this) == kWallRide) {
         return false;
     }
     const objects::GameEntity* object = object_of(this);
@@ -329,7 +334,7 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
     start.z = raise_z + position.z;
     start.w = raise_w + position.w;
     float reach = length;
-    if (state_of(this) == kAir) {
+    if (in_air) {
         reach = skater::career_physics::fetch_float(kAirExtraSide) + length;
     }
     // Out along the right (z and w from the unrounded side products, as the original).
@@ -349,7 +354,7 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
 
     const maths::Vec4 normal = feelers_.feeler.surface_dir();
     float overlap = 0.0F; // (uninitialised in the original when not in the air)
-    if (state_of(this) == kAir) {
+    if (in_air) {
         // (NOT ORIGINAL, round PHYSDIFF: mid-trick or bailing too in a career whose game tried it so,
         // kWallrideWhileTricking.)
         if (((state_->in_trick_move() == 0U && bit_mark(this, PoseFlag::kBailing) == 0U) ||
@@ -361,9 +366,14 @@ bool SkaterPhysicsModule::check_side_collision(SideProbe side_probe)
         // the extra air reach).
         const maths::Vec4& point = feelers_.feeler.contact_pos();
         maths::Vec4 into = {.x = point.x - start.x, .y = point.y - start.y, .z = point.z - start.z, .w = point.w - start.w};
+        // (NOT ORIGINAL, round TWINTH15: the squares summed x, y, z in a career whose game did so -
+        // career_physics.h kSidePushDistanceXyz)
         const maths::X87 distance =
-            maths::x87fn::sqrt(((maths::X87(into.z) * into.z) + (maths::X87(into.y) * into.y)) +
-                      (maths::X87(into.x) * into.x));
+            skater::career_physics::differs(skater::career_physics::EngineDifference::kSidePushDistanceXyz)
+                ? maths::x87fn::sqrt(((maths::X87(into.x) * into.x) + (maths::X87(into.y) * into.y)) +
+                                     (maths::X87(into.z) * into.z))
+                : maths::x87fn::sqrt(((maths::X87(into.z) * into.z) + (maths::X87(into.y) * into.y)) +
+                                     (maths::X87(into.x) * into.x));
         const maths::X87 depth = distance - (maths::X87(reach) - length);
         overlap = static_cast<float>(depth);
         if (!(depth > 0.0)) {

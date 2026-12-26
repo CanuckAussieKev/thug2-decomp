@@ -604,6 +604,20 @@ console get msaa
 ```
 
 Changing a setting never changes the game's simulation (its physics run exactly as the original's).
+## twin.ts - an original game and ours side by side
+
+`node tools/game/twin.ts [--game-side thug1|thps4|thps3] [--game <our folder>] [--original <copy>]
+[--original-source <install>] [--level <ours>] [--original-level <load script>] [--skater <name>] [--replay <pads>] ...`
+starts the original game (THUG1, THPS4 or THPS3 - their PartyMod builds) with the physrec recorder and ours with `-twin`,
+both playing one pad in lockstep, each writing a trace (tools/physrec/README.md "Twin sessions"; build the recorder
+first: `tools\physrec\build_recorder.cmd`). The original runs from a copy made once from its install (THUG1:
+`C:\Games\THUG1-twin` from `C:\Games\THUG1\Game`; THPS4: `C:\Games\THPS4-twin1` from `C:\Games\THPS4\Game`; THPS3:
+`C:\Games\THPS3-twin1` from `C:\Games\THPS3`); the install is only read. The copy's partymod.ini is set windowed with our
+key and button bindings. Each side's level defaults: THUG1 `nj` / `load_nj`, THPS4 `sch` / `load_sch`, THPS3 `foun` /
+`load_foun`; ours skates that game's career skater layer (`--skater-career`, default the side's: thug1, thps4, thps3).
+Then compare: `node tools/physrec/twin_compare.ts <copy>\twin\twin-<game>.trace <our folder>\twin-ours.trace` and
+`node tools/physrec/twin_bits.ts <same two> 2` (the K lines' float bits frame by frame).
+
 ## relit_bake.ts - every level's relit data
 
 `node tools/game/relit_bake.ts --game <folder> [--levels all | BO,TR,...] [--skip-built] [--minutes 20] [--list]` makes

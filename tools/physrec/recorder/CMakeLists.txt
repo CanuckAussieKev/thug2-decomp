@@ -14,7 +14,7 @@ endif()
 string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 
-add_library(physrec_hook SHARED physrec_hook.cpp physrec_fields.cpp twin_thug1.cpp)
+add_library(physrec_hook SHARED physrec_hook.cpp physrec_fields.cpp twin_side.cpp twin_thug1.cpp twin_thps.cpp)
 target_compile_options(physrec_hook PRIVATE /W4 /EHa)
 target_include_directories(physrec_hook PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/devtools) # twin_channel.h (shared with the game)
 target_link_libraries(physrec_hook PRIVATE winmm shell32 user32 gdi32 ole32 windowscodecs)

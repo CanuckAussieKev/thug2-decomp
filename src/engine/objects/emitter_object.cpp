@@ -15,6 +15,8 @@
 #include "base/maths/shape_tests.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/path_follower.h"
+#include "base/maths/x87.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "base/core/down_cast.h"
@@ -84,10 +86,9 @@ bool is_within(EmitterNode& node, const maths::Vec4* point)
     case objects::EmitterShape::kBox:
         return node.box_.contains_point(*point) != 0;
     case objects::EmitterShape::kSphere: {
-        // (summed unrounded: z, x, then y)
-        double distance = (static_cast<double>(dz) * dz) + (static_cast<double>(dx) * dx);
-        distance += static_cast<double>(dy) * dy;
-        return distance <= node.reach_sq_;
+        // (summed z, x, then y in the x87's registers; round TWINTH16: rounded as the game thread's x87 rounded them)
+        const maths::X87 distance = ((maths::X87(dz) * dz) + (maths::X87(dx) * dx)) + (maths::X87(dy) * dy);
+        return distance <= maths::X87(node.reach_sq_);
     }
     case objects::EmitterShape::kOther:
         break;
@@ -115,8 +116,8 @@ maths::Vec4* nearest_point_on(EmitterNode& node, maths::Vec4* out, const maths::
         out->x = (direction.x * node.radius_) + node.at_point_.x;
         out->y = (direction.y * node.radius_) + node.at_point_.y;
         out->z = (direction.z * node.radius_) + node.at_point_.z;
-        // (w's product unrounded before the add, as the original)
-        out->w = static_cast<float>((static_cast<double>(node.radius_) * direction.w) + node.at_point_.w);
+        // (w's product kept in the register before the add, as the original)
+        out->w = static_cast<float>((maths::X87(node.radius_) * direction.w) + node.at_point_.w);
         break;
     }
     case objects::EmitterShape::kOther:
@@ -237,10 +238,10 @@ void FollowTrail::tick_frame()
     const float dx = last.x - aim_point_.x;
     const float dy = last.y - aim_point_.y;
     const float dz = last.z - aim_point_.z;
-    // (summed unrounded: z, x, then y)
-    double distance = (static_cast<double>(dz) * dz) + (static_cast<double>(dx) * dx);
-    distance += static_cast<double>(dy) * dy;
-    if (!(distance > kTrailSpacingSquared)) {
+    // (summed z, x, then y in the x87's registers - THPS4.exe's 0x0049A4A0 too; round TWINTH16: rounded as the game
+    // thread's x87 rounded them, every mode)
+    const maths::X87 distance = ((maths::X87(dz) * dz) + (maths::X87(dx) * dx)) + (maths::X87(dy) * dy);
+    if (!(distance > maths::X87(kTrailSpacingSquared))) {
         return;
     }
     if (++head_ >= kPathRing) {
@@ -259,9 +260,9 @@ void FollowTrail::fetch_place(maths::Vec4* position, maths::Mat4* matrix)
     if (left < 1) {
         return;
     }
-    // walk back from the object through the trail until the distance is used up (the remainder is kept
-    // unrounded, as the original's x87 register)
-    double remaining = reach_;
+    // walk back from the object through the trail until the distance is used up (the remainder kept in an x87
+    // register, as the original; round TWINTH16: every step rounded as the game thread's x87 rounded it, every mode)
+    maths::X87 remaining = reach_;
     maths::Vec4 previous = aim_point_;
     int index = head_;
     float dx = 0.0F;
@@ -269,19 +270,23 @@ void FollowTrail::fetch_place(maths::Vec4* position, maths::Mat4* matrix)
     float dz = 0.0F;
     float dw = 0.0F;
     float length = 0.0F;
+    // (NOT ORIGINAL, round TWINTH16: THPS4.exe's 0x0049A5D0 sums the segment's squares x, y, z by its helper
+    // 0x00403940 - path_follower.h path_lengths_by_helper)
+    const bool by_helper = path_lengths_by_helper();
     for (;;) {
         const maths::Vec4& point = core::at(path_vertices_, index);
-        dx = static_cast<float>(static_cast<double>(point.x) - previous.x);
+        dx = point.x - previous.x;
         dy = point.y - previous.y;
         dz = point.z - previous.z;
         dw = point.w - previous.w;
         --left;
-        length = static_cast<float>(std::sqrt((static_cast<double>(dy) * dy) + (static_cast<double>(dx) * dx) +
-                                              (static_cast<double>(dz) * dz)));
-        if (!(remaining > length)) {
+        const maths::X87 squares = by_helper ? ((maths::X87(dx) * dx) + (maths::X87(dy) * dy)) + (maths::X87(dz) * dz)
+                                             : ((maths::X87(dy) * dy) + (maths::X87(dx) * dx)) + (maths::X87(dz) * dz);
+        length = static_cast<float>(maths::x87fn::sqrt(squares));
+        if (!(remaining > maths::X87(length))) {
             break;
         }
-        remaining -= length;
+        remaining = remaining - length;
         previous = point;
         if (left == 0) {
             break;
@@ -293,20 +298,20 @@ void FollowTrail::fetch_place(maths::Vec4* position, maths::Mat4* matrix)
     if (!(length > 0.0F)) {
         return;
     }
-    // the unit direction back from that segment's point (times -1 / length, unrounded), and the point the
-    // remaining distance along it
-    const double scale = -1.0 / length;
-    auto nx = static_cast<float>(dx * scale);
-    auto ny = static_cast<float>(dy * scale);
-    auto nz = static_cast<float>(dz * scale);
-    auto nw = static_cast<float>(dw * scale);
-    auto ox = static_cast<float>(nx * remaining);
-    auto oy = static_cast<float>(ny * remaining);
-    auto oz = static_cast<float>(nz * remaining);
+    // the unit direction back from that segment's point (times -1 / length), and the point the remaining distance
+    // along it
+    const maths::X87 scale = maths::X87(-1.0F) / length;
+    auto nx = static_cast<float>(scale * dx);
+    auto ny = static_cast<float>(scale * dy);
+    auto nz = static_cast<float>(scale * dz);
+    auto nw = static_cast<float>(scale * dw);
+    auto ox = static_cast<float>(remaining * nx);
+    auto oy = static_cast<float>(remaining * ny);
+    auto oz = static_cast<float>(remaining * nz);
     position->x = previous.x - ox;
     position->y = previous.y - oy;
     position->z = previous.z - oz;
-    position->w = static_cast<float>(previous.w - (nw * remaining)); // (then overwritten)
+    position->w = static_cast<float>(previous.w - (remaining * nw)); // (then overwritten)
     position->w = 1.0F;
 
     // the facing: the old front x10 plus the direction (x unrounded before the add, as the original)
@@ -314,7 +319,7 @@ void FollowTrail::fetch_place(maths::Vec4* position, maths::Mat4* matrix)
     const float fy = front.y * kFacingWeight;
     const float fz = front.z * kFacingWeight;
     const float fw = front.w * kFacingWeight;
-    front.x = static_cast<float>((static_cast<double>(front.x) * kFacingWeight) + nx);
+    front.x = static_cast<float>((maths::X87(front.x) * kFacingWeight) + nx);
     front.y = fy + ny;
     front.z = fz + nz;
     front.w = fw + nw;

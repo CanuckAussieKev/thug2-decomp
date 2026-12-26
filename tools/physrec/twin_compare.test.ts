@@ -180,3 +180,16 @@ test("the scores: T lines read by epoch, the first change the games part at repo
     // (one game has a change the other hasn't)
     assert.equal(compareScores(one.scores!.get(0)!, one.scores!.get(0)!.slice(0, 1), 1)?.ours, undefined);
 });
+
+test("the report names the original game its trace's header gives (round TWINTH4)", () => {
+    const thps4 = THUG1.replace("game=THUG1", "game=THPS4");
+    const result = compareTraces(parseTrace(thps4), parseTrace(OURS));
+    assert.equal(result.original, "THPS4");
+    const text = reportText(result);
+    assert.match(text, /frames THPS4 3 \/ ours 3/);
+    assert.match(text, /only in THPS4/);
+    assert.doesNotMatch(text, /THUG1/);
+    assert.equal(compareTraces(parseTrace(THUG1), parseTrace(OURS)).original, "THUG1");
+    assert.equal(decodeShotName("e0_f00010_start_thps4.png")?.side, "thug1");
+    assert.equal(decodeShotName("e0_f00010_start_thps3.png")?.side, "thug1");
+});
