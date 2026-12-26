@@ -702,6 +702,7 @@ void prepare_all()
     done = true;
     layout::Extension extension;
     extension.keywords = {"make"};
+    extension.makes_objects = true; // (a copy of a new thing - Ctrl+D - names it: made before the layout's copies)
     extension.capture = [] {
         refresh_places();
         std::vector<std::string> lines;

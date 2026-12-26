@@ -1915,6 +1915,25 @@ test("bake: (EDCONTENT3) things drawn by their sectors - another level's from it
     assert.ok(out.report.some((r) => /prop packs: pp_tr_tr_cone_objects/.test(r)));
 });
 
+test("bake: (EDPROOF5) a copy of a new thing - its node made from the new thing's (new things before the copies)", () => {
+    // (the game proof: Ctrl+D copies of Game Library cones in BO baked "copy: no node ... - skipped" - the new things'
+    // nodes were added after the copies looked for their sources)
+    const layout = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `make ${hex("level_editor_new_1")} tst ${hex("SecA")} pos=50,0,20 yaw=0 f.Class=n:LevelObject f.bouncy=flag:1`,
+            `copy ${hex("level_editor_copy_1")} ${hex("level_editor_new_1")} 30 0 90 1 0 0 0 1 0 0 0 1`,
+        ].join("\n"),
+    );
+    const out = bake(layout, level(), null);
+    assert.ok(!out.warnings.some((w) => /copy: no node/.test(w)), out.warnings.join("\n"));
+    const copy = named(nodesOf(out.qb), "level_editor_copy_1");
+    assert.equal((copy.get("Class") as Name).value, checksum("LevelObject"));
+    assert.deepEqual((copy.get("Pos") as Vector).values, [30, 0, 90]);
+    assert.ok(named(nodesOf(out.qb), "level_editor_new_1"), "the new thing itself");
+});
+
 test("bake: (G6) a new thing from another level's definition - a node of its fields, flagged ed_made", () => {
     const layout = readLayout(
         [

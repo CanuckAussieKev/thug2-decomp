@@ -435,6 +435,23 @@ void check_snapping()
            "not snapping: where the cursor is, raised");
 }
 
+// (round EDPROOF5) A layout's objects put in place: a copy's source made before the copy. The game proof found a
+// reopened BO with Ctrl+D copies of Game Library cones: saved "6 object copies", loaded "0 object copies" - the new
+// things were made after the copies (with the other modules' records, at the end), so each copy found no source.
+void check_object_records_order()
+{
+    using K = mr::ObjectRecords;
+    expect(mr::sources_first(mr::object_records_order()), "the layout's order: every copy's source made before it");
+    const std::array before = {K::kLevelObjects, K::kObjectCopies, K::kNewThings};
+    expect(!mr::sources_first(before), "the old order (new things after the copies): refused");
+    const std::array missing = {K::kLevelObjects, K::kObjectCopies};
+    expect(!mr::sources_first(missing), "an order without the new things: refused (a copy of one has no source)");
+    expect(mr::sources_of(K::kLevelObjects).empty() && mr::sources_of(K::kNewThings).empty(),
+           "level objects and new things name no source");
+    const auto copy_sources = mr::sources_of(K::kObjectCopies);
+    expect(std::ranges::find(copy_sources, K::kNewThings) != copy_sources.end(), "a copy may name a new thing");
+}
+
 void check_play_options()
 {
     expect(mr::confined({.stats = 99}).stats == mr::kMostStat && mr::confined({.stats = 0}).stats == -1 &&
@@ -604,6 +621,7 @@ int make_checks()
     check_true_mirror();
     check_snapping();
     check_play_options();
+    check_object_records_order();
     std::printf("make rules: %d checks, %d failed\n", g_checked, g_failed);
     return g_failed;
 }

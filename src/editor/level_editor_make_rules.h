@@ -309,4 +309,17 @@ struct PathPoint {
 // Where a run played back is `fraction` (0..1) of the way along its path - by distance, a jump taking none.
 V3 along_path(const std::vector<PathPoint>& points, float fraction);
 
+// --- a layout put in place ----------------------------------------------------------------------------------------
+
+// (round EDPROOF5) The kinds of a layout's records that make objects or name one as their source, in the order a
+// layout puts them in place (level_editor_layout.cpp get_apply). An object copy names its source: an object of the
+// level, or a new thing from the Game Library (level_editor_library.h) - so the new things are made before the copies
+// are; else a copy of one finds no source and isn't made (a reopened level lost its copies of new things).
+enum class ObjectRecords : uint8_t { kLevelObjects, kNewThings, kObjectCopies };
+std::span<const ObjectRecords> object_records_order();
+// The kinds whose objects a kind's records may name as their source (none: its records name no other object).
+std::span<const ObjectRecords> sources_of(ObjectRecords kind);
+// Whether every kind of `order` comes after each kind its records may name as their source.
+bool sources_first(std::span<const ObjectRecords> order);
+
 } // namespace frontend::level_editor::make_rules
