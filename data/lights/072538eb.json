@@ -1,0 +1,450 @@
+{
+  "version": 1,
+  "scene": "072538eb",
+  "level": "MainMenu",
+  "lights": [
+    {
+      "id": "strip-light-1",
+      "surface": {
+        "sector": "9f378899",
+        "material": "1581dfa1",
+        "texture": "d7e234c4",
+        "triangles": [
+          [
+            795.5,
+            225.4,
+            -1189.3
+          ],
+          [
+            788.2,
+            225.4,
+            -1265.7
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 4000
+      },
+      "flux_lm": 33000,
+      "emitting_m2": 1.94,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": "always",
+      "by": "hand"
+    },
+    {
+      "id": "strip-light-2",
+      "surface": {
+        "sector": "e830b80f",
+        "material": "1581dfa1",
+        "texture": "d7e234c4",
+        "triangles": [
+          [
+            522.6,
+            225.4,
+            -1247.9
+          ],
+          [
+            515.3,
+            225.4,
+            -1324.3
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 4000
+      },
+      "flux_lm": 33000,
+      "emitting_m2": 1.94,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": "always",
+      "by": "hand"
+    },
+    {
+      "id": "strip-light-3",
+      "surface": {
+        "sector": "063ed923",
+        "material": "1581dfa1",
+        "texture": "d7e234c4",
+        "triangles": [
+          [
+            1098.5,
+            230.3,
+            -1221.6
+          ],
+          [
+            1091.2,
+            230.3,
+            -1297.9
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 4000
+      },
+      "flux_lm": 33000,
+      "emitting_m2": 1.94,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": "always",
+      "by": "hand"
+    },
+    {
+      "id": "strip-light-4",
+      "surface": {
+        "sector": "76542dac",
+        "material": "1581dfa1",
+        "texture": "d7e234c4",
+        "triangles": [
+          [
+            671.9,
+            239.4,
+            -1413.4
+          ],
+          [
+            748.3,
+            239.4,
+            -1420.7
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 4000
+      },
+      "flux_lm": 33000,
+      "emitting_m2": 1.94,
+      "faces": "front",
+      "pattern": "texels",
+      "switch": "always",
+      "by": "hand"
+    },
+    {
+      "id": "display-spot-1",
+      "surface": {
+        "sector": "c7f6df17",
+        "material": "dee8a182",
+        "texture": "03a33540",
+        "triangles": [
+          [
+            542,
+            154.9,
+            -1443.6
+          ],
+          [
+            540,
+            153,
+            -1442.2
+          ],
+          [
+            536.9,
+            152.5,
+            -1441.9
+          ],
+          [
+            534.2,
+            153.8,
+            -1442.8
+          ],
+          [
+            533.1,
+            156.1,
+            -1444.6
+          ],
+          [
+            534.2,
+            158.5,
+            -1446.3
+          ],
+          [
+            536.9,
+            159.7,
+            -1447.3
+          ],
+          [
+            540,
+            159.3,
+            -1446.9
+          ],
+          [
+            542,
+            157.4,
+            -1445.5
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 3000
+      },
+      "flux_lm": 900,
+      "emitting_m2": 0.0993,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": "always",
+      "by": "hand"
+    },
+    {
+      "id": "display-spot-2",
+      "surface": {
+        "sector": "52d813d9",
+        "material": "dee8a182",
+        "texture": "03a33540",
+        "triangles": [
+          [
+            567.9,
+            154.9,
+            -1443.6
+          ],
+          [
+            565.9,
+            153,
+            -1442.2
+          ],
+          [
+            562.9,
+            152.5,
+            -1441.9
+          ],
+          [
+            560.1,
+            153.8,
+            -1442.8
+          ],
+          [
+            559.1,
+            156.1,
+            -1444.6
+          ],
+          [
+            560.1,
+            158.5,
+            -1446.3
+          ],
+          [
+            562.9,
+            159.7,
+            -1447.3
+          ],
+          [
+            565.9,
+            159.3,
+            -1446.9
+          ],
+          [
+            567.9,
+            157.4,
+            -1445.5
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 3000
+      },
+      "flux_lm": 900,
+      "emitting_m2": 0.0993,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": "always",
+      "by": "hand"
+    },
+    {
+      "id": "display-spot-3",
+      "surface": {
+        "sector": "25df234f",
+        "material": "dee8a182",
+        "texture": "03a33540",
+        "triangles": [
+          [
+            597.1,
+            154.9,
+            -1443.6
+          ],
+          [
+            595.1,
+            153,
+            -1442.2
+          ],
+          [
+            592,
+            152.5,
+            -1441.9
+          ],
+          [
+            589.3,
+            153.8,
+            -1442.8
+          ],
+          [
+            588.2,
+            156.1,
+            -1444.6
+          ],
+          [
+            589.3,
+            158.5,
+            -1446.3
+          ],
+          [
+            592,
+            159.7,
+            -1447.3
+          ],
+          [
+            595.1,
+            159.3,
+            -1446.9
+          ],
+          [
+            597.1,
+            157.4,
+            -1445.5
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 3000
+      },
+      "flux_lm": 900,
+      "emitting_m2": 0.0993,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": "always",
+      "by": "hand"
+    },
+    {
+      "id": "display-spot-4",
+      "surface": {
+        "sector": "bbbbb6ec",
+        "material": "dee8a182",
+        "texture": "03a33540",
+        "triangles": [
+          [
+            627.7,
+            154.9,
+            -1443.6
+          ],
+          [
+            625.7,
+            153,
+            -1442.2
+          ],
+          [
+            622.6,
+            152.5,
+            -1441.9
+          ],
+          [
+            619.9,
+            153.8,
+            -1442.8
+          ],
+          [
+            618.9,
+            156.1,
+            -1444.6
+          ],
+          [
+            619.9,
+            158.5,
+            -1446.3
+          ],
+          [
+            622.6,
+            159.7,
+            -1447.3
+          ],
+          [
+            625.7,
+            159.3,
+            -1446.9
+          ],
+          [
+            627.7,
+            157.4,
+            -1445.5
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 3000
+      },
+      "flux_lm": 900,
+      "emitting_m2": 0.0991,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": "always",
+      "by": "hand"
+    },
+    {
+      "id": "display-spot-5",
+      "surface": {
+        "sector": "ccbc867a",
+        "material": "dee8a182",
+        "texture": "03a33540",
+        "triangles": [
+          [
+            657.7,
+            154.9,
+            -1443.6
+          ],
+          [
+            655.7,
+            153,
+            -1442.2
+          ],
+          [
+            652.6,
+            152.5,
+            -1441.9
+          ],
+          [
+            649.9,
+            153.8,
+            -1442.8
+          ],
+          [
+            648.9,
+            156.1,
+            -1444.6
+          ],
+          [
+            649.9,
+            158.5,
+            -1446.3
+          ],
+          [
+            652.6,
+            159.7,
+            -1447.3
+          ],
+          [
+            655.7,
+            159.3,
+            -1446.9
+          ],
+          [
+            657.7,
+            157.4,
+            -1445.5
+          ]
+        ]
+      },
+      "colour": {
+        "kelvin": 3000
+      },
+      "flux_lm": 900,
+      "emitting_m2": 0.0991,
+      "faces": "front",
+      "pattern": "whole",
+      "switch": "always",
+      "by": "hand"
+    }
+  ],
+  "cards": {
+    "hide": [],
+    "show": []
+  },
+  "unplaced": [],
+  "glazing": [],
+  "seals": []
+}
