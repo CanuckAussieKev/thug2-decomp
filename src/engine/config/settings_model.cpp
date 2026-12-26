@@ -1095,8 +1095,15 @@ std::vector<Decl> declarations()
             .live(O::kDisplay),
         gfx("upscale_quality", K::kChoice, "quality")
             .tab(G::kUpscaling, t::kOptUpscaleQuality, t::kOptUpscaleQualityHelp)
-            .pick({c("dlaa", "DLAA"), c("quality", "Quality"), c("balanced", "Balanced"), c("performance", "Perf"), c("ultra", "Ultra perf")})
+            .pick({{.value = "dlaa", .label = "DLAA", .needs = {{.cond = is("dlaa", {"1"}), .reason = t::kNeedsDlaaSwitch}}, .instead = "quality"},
+                   c("quality", "Quality"), c("balanced", "Balanced"), c("performance", "Perf"), c("ultra", "Ultra perf")})
             .alias("native", "dlaa")
+            .need(is_not("upscaler", {"off"}))
+            .live(O::kDisplay),
+        // (the user, 2026-12-24) the upscaler at full size: measured at 1.7 - 2x Quality's frame time for a picture hard
+        // to tell from it - a switch of its own, never one of upscale_quality's steps nor turned on by another setting
+        gfx("dlaa", K::kSwitch, "0")
+            .tab(G::kUpscaling, t::kOptDlaa, t::kOptDlaaHelp)
             .need(is_not("upscaler", {"off"}))
             .live(O::kDisplay),
         gfx("ray_reconstruction", K::kSwitch, "0")
@@ -1105,7 +1112,8 @@ std::vector<Decl> declarations()
             .need(ray_tracing())
             .live(O::kDisplay),
         // (round DENOISE - gpu_vulkan/vulkan_denoise.h) what cleans up the path tracer's light: auto - Ray Reconstruction
-        // where it runs, the built-in denoiser elsewhere; rr - Ray Reconstruction only; ours - the built-in one always
+        // where it denoises the view (round RR1: alone - the built-in one doesn't run in front of it), the built-in
+        // denoiser elsewhere; rr - Ray Reconstruction only; ours - the built-in one always
         gfx("denoiser", K::kChoice, "auto")
             .tab(G::kUpscaling, t::kOptDenoiser, t::kOptDenoiserHelp)
             .pick({c("auto", t::kAuto), c("rr", t::kOptDenoiserRr), c("ours", t::kOptDenoiserOurs)})
@@ -1204,6 +1212,7 @@ std::vector<Decl> declarations()
         debug("collision_event_screenshots", K::kSwitch, "1").need(on("collision_events")).live(O::kSelf),
         debug("rail_pass_events", K::kSwitch, "1").need(on("collision_events")).live(O::kSelf),
         debug("frame_profile", K::kSwitch, "0").live(O::kSelf),
+        debug("window_any_size", K::kSwitch, "0").restart(t::kRestartStartUp), // (round RETHINK0: platform/sdl_window.cpp)
         debug("viewer_network", K::kSwitch, "0").live(O::kSelf), // (round FIX-SDK: the model viewer's port, loopback only)
         debug("gpu_crash_markers", K::kSwitch, "1").restart(t::kRestartDevice),
         debug("latency_probe", K::kSwitch, "0").restart(t::kRestartStartUp),
@@ -1232,6 +1241,12 @@ std::vector<Decl> declarations()
                    c("fog", "Fog"), c("front", "Front layer"), c("emission", "Emission"), c("sky_seen", "Sky taken away"),
                    c("sky_drawn", "Sky as drawn"), c("flicker", "Flicker")})
             .live(E::kCameraFx),
+        // (round RAMP1 - render_pc/mesh_normals.h: 0 loads and shades the meshes without normals as before, flat)
+        debug("rt_smooth_normals", K::kSwitch, "1").reload(),
+        // (the curves' bound: how far a curve's strips may stand off its round surface, in units - shade_normals.h)
+        debug("rt_smooth_normals_gap", K::kNumber, "6").need(on("rt_smooth_normals")).reload(),
+        // (rt_brdf.h lift_bound: how far over its triangle a light ray may start; 0 no bound. Read at start-up)
+        debug("rt_lift_bound", K::kNumber, "6").restart(t::kRestartStartUp),
         debug("rt_water_materials", K::kSwitch, "0").need(on("rt_water")).live(O::kSelf),
         debug("tess_log", K::kSwitch, "0").need(on("rt_tessellation")).reload(),
         debug("thaw_bmx_steer", K::kSwitch, "0").need(on("thaw_bmx")).live(O::kSelf),
@@ -1285,31 +1300,23 @@ const std::vector<Setting>& settings()
 const std::vector<Force>& forces()
 {
     // (frame generation makes its frames from the upscaler's motion vectors and depth: with none asked for, the upscaler
-    // runs at native resolution - DLAA / FSR's anti-aliasing; DLSS-G needs Reflex running; THUGPRO's lobbies speak its
+    // runs at its quality step (upscale_quality; never DLAA by itself); DLSS-G needs Reflex running; THUGPRO's lobbies speak its
     // messages)
     static const std::vector<Force> kForces = {
         {.key = "upscaler",
          .value = "auto",
          .when = all({asked_is("upscaler", {"off"}), is_not("frame_generation", {"off"})}),
          .reason = t::kOnForFrameGeneration},
-        {.key = "upscale_quality",
-         .value = "dlaa",
-         .when = all({asked_is("upscaler", {"off"}), is_not("frame_generation", {"off"})}),
-         .reason = t::kNativeForFrameGeneration},
+        {.key = "upscale_quality", .value = "dlaa", .when = is("dlaa", {"1"}), .reason = t::kDlaaIsOn},
         // (round SKATERLIGHT) multisampling asked for under ray tracing: a ray-traced view is lit pixel by pixel on
         // single-sampled targets (gpu_vulkan/vulkan_surface_light.h view_can_be_lit) - a multisampled one fell back to a
         // tier where nothing gave the skater, peds and cars their indirect light (black under cover). Its anti-aliasing
-        // is the upscaler's at full size - DLAA / FSR's, as path-traced games anti-alias.
+        // is the upscaler's, as path-traced games anti-alias.
         {.key = "upscaler",
          .value = "auto",
          .when = all({asked_is("upscaler", {"off"}), ray_tracing(),
                       any({negate(asked_is("msaa", {"0"})), asked_is("AntiAliasing", {"1"})})}),
          .reason = t::kOnForRayTracedAa},
-        {.key = "upscale_quality",
-         .value = "dlaa",
-         .when = all({asked_is("upscaler", {"off"}), ray_tracing(),
-                      any({negate(asked_is("msaa", {"0"})), asked_is("AntiAliasing", {"1"})})}),
-         .reason = t::kNativeForRayTracedAa},
         {.key = "reflex", .value = "on", .when = all({asked_is("reflex", {"off"}), dlss_frames()}), .reason = t::kOnForFrameGeneration},
         {.key = "thugpro_peer", .value = "1", .when = is("OnlineGameName", {"thugpro"}), .reason = t::kOnForThugproLobbies},
     };

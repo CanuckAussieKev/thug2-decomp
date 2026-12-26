@@ -95,9 +95,6 @@ const Plan* find_plan(GpuClass gpu_class, const std::string& output)
 
 const char* quality_reason(const std::string& quality)
 {
-    if (quality == "dlaa") {
-        return t::kRecQualityDlaa;
-    }
     if (quality == "quality") {
         return t::kRecQualityQuality;
     }
@@ -500,7 +497,7 @@ const std::vector<Plan>& plans()
 {
     using G = GpuClass;
     static const std::vector<Plan> kPlans = {
-        {.gpu_class = G::kTop, .output = "1080p", .preset = "ultra", .quality = "dlaa"},
+        {.gpu_class = G::kTop, .output = "1080p", .preset = "ultra", .quality = "quality"},
         {.gpu_class = G::kTop, .output = "1440p", .preset = "ultra", .quality = "quality"},
         {.gpu_class = G::kTop, .output = "4k", .preset = "ultra", .quality = "balanced"},
         {.gpu_class = G::kHigh, .output = "1080p", .preset = "ultra", .quality = "quality"},
@@ -594,6 +591,7 @@ std::vector<std::pair<const char*, const char*>> upscaling_writes(const Machine&
         }
         writes.emplace_back("upscaler", each.upscaler);
         writes.emplace_back("upscale_quality", quality);
+        writes.emplace_back("dlaa", "0");
         if (each.ray_reconstruction != nullptr) {
             writes.emplace_back("ray_reconstruction", each.ray_reconstruction);
         }

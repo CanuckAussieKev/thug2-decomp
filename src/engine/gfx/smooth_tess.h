@@ -138,6 +138,28 @@ struct Result {
 // ones left out.
 std::vector<std::array<uint16_t, 3>> strip_triangles(std::span<const uint16_t> strip);
 
+// (round RAMP1) A mesh's smoothing groups alone - the same joins smooth() makes, nothing split: what the shading normals
+// of a mesh without normals are made from (engine/gfx/shade_normals.h), so the rounded shape and the shading have one
+// rule. Each triangle of the strip that names three different vertices, in the strip's order and drawn winding.
+struct Grouping {
+    static constexpr uint32_t kNone = 0xFFFFFFFFU;
+    struct Triangle {
+        std::array<uint16_t, 3> corner{};
+        uint32_t at = 0;                // where in the strip it starts
+        bool degenerate = false;        // no area, or two corners at one place: in no group, on no edge
+        std::array<uint32_t, 3> group{}; // each corner's group: a number shared by the corners joined at that place
+        // each side (corner k to k + 1): the faces of the mesh on it (1: open; 3: three or more), the triangle it is
+        // joined to across it (kNone: hard, open or crowded), and whether a prism's ring joined it
+        std::array<uint8_t, 3> faces{};
+        std::array<uint32_t, 3> across{kNone, kNone, kNone};
+        std::array<bool, 3> prism{};
+    };
+    bool readable = false; // false: the mesh can't be read (smooth() leaves it too)
+    std::vector<Triangle> triangles;
+};
+Grouping groups(std::span<const uint8_t> vertices, uint32_t vertex_count, const VertexLayout& layout,
+                std::span<const uint16_t> strip, const Options& options);
+
 // The mesh smoothed (Result::changed false: keep it as it is).
 Result smooth(std::span<const uint8_t> vertices, uint32_t vertex_count, const VertexLayout& layout,
               std::span<const uint16_t> strip, const Options& options);

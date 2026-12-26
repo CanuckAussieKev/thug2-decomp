@@ -618,6 +618,7 @@ std::string describe(const FragmentKey& key)
     text += (key.light & kLightLayer) != 0U ? " layer" : "";       // (round DECAL)
     text += (key.light & kLightLayerWrite) != 0U ? "-write" : ""; // (round DECAL)
     text += (key.depth & kDepthLaid) != 0U ? " depth-laid" : "";  // (round EQUAL)
+    text += (key.depth & kDepthUnder) != 0U ? " under-half" : ""; // (round RR2)
     if (key.projected_mask != 0U) {
         text += " projected=" + std::to_string(key.projected_mask);
     }

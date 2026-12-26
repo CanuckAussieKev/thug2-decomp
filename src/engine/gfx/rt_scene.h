@@ -9,6 +9,7 @@
 // The work streams meet here: change this file only by adding (a member at a struct's end, a virtual with a default
 // body), so the others' branches still build.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +59,10 @@ struct Geometry {
     // an object's pixel around it, not around the depth's flat, per-triangle normal.
     uint32_t normal_offset = 0;
     uint32_t normal_format = 0; // kAttributeNone or kNormalFloat3
+    // (round RAMP1) A mesh without normals in its vertices: the normals its geometry describes, a buffer of their own -
+    // three floats a vertex, vertex for vertex from the mesh's first (render_pc/mesh_normals.h; engine/gfx/
+    // shade_normals.h). Read where normal_format is kAttributeNone; null: none - the mesh is shaded by its triangles.
+    GpuVertexBuffer* normal_stream = nullptr;
     // (round PG - with `dynamic`) its triangles are another set each time it changes (the frame's particles): every
     // change is a build (made for a fast build), never a refit - a refit keeps the tree of triangles that have gone
     bool rebuilt = false;
@@ -496,6 +501,10 @@ struct ViewDrawn {
     // pixels of `rect` (x right, y down; 0 when not jittered) - camera.projection includes it (the depth matches).
     std::array<uint32_t, 4> output_rect{};
     std::array<float, 2> jitter{};
+    // (round RR1) render_pc drew this view as the scale asked (set_view_scale: the frame's one viewport - no split view,
+    // no picture): the one view an upscaler takes. False: drawn whole and unjittered - no upscaler's view, and so not
+    // Ray Reconstruction's (the light's own denoiser cleans it: gpu_vulkan/vulkan_denoise.h).
+    bool scaled = false;
     // (added by the camera effects - the Vulkan Gpu's vulkan_camera_fx.h) `menu`: the game is paused under a menu, is in
     // the front end, or the level editor owns it - the depth of field and the motion blur stay off. `game_blur`: the
     // game's own screen blur (SetScreenBlur, with DisableBlur=0) is on - the motion blur stands aside. `level`: the
@@ -586,6 +595,8 @@ inline constexpr int kFrontLayer = 391;     // (round FL - gpu_vulkan/vulkan_fro
                                             // mirror and what is behind (after ReSTIR GI's light list), before the shading
 inline constexpr int kDenoise = 380;      // (round DENOISE - gpu_vulkan/vulkan_denoise.h) the light inputs denoised where
                                           // Ray Reconstruction doesn't: after ReSTIR GI, before the decals and the shading
+inline constexpr int kDenoiseMotion = 951; // (round RR1) ... its view's motion begun where the upscaler didn't take the
+                                           // view: view_begins, right after the upscaler's (kUpscale) has decided
 inline constexpr int kLights = 350;       // (added by the night lighting) the lamps' light: after the bounce, before the
                                           // reflections (opaque_drawn) - gpu_vulkan/vulkan_rt_lights.h
 } // namespace ViewOrder
@@ -621,6 +632,13 @@ struct ViewScale {
 };
 void set_view_scale(const ViewScale& scale);
 ViewScale view_scale();
+// The height, in pixels, the view is shown at (the upscaler's output; the drawn one where the view isn't scaled): what a
+// size "in pixels" that decides what is drawn or how big - a grass blade's least width, how small a leaf is left out -
+// is measured by, so the picture's content is the same at every upscale_quality.
+[[nodiscard]] inline uint32_t shown_height(const ViewDrawn& view)
+{
+    return std::max({std::get<3>(view.output_rect), std::get<3>(view.rect), 1U});
+}
 // The rectangle `output` (x, y, width, height) drawn at `scale`: its top-left part, at least a pixel.
 std::array<uint32_t, 4> scaled_rect(const std::array<uint32_t, 4>& output, float scale);
 // The projection (D3D's row-vector layout) moved by `jitter` pixels of a `width` x `height` viewport: the clip-space x and

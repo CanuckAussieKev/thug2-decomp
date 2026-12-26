@@ -17,6 +17,7 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_light_census.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_scene.h"
@@ -51,6 +52,7 @@ constexpr uint64_t kReportLeftOver = 0x52560004U;
 constexpr uint64_t kReportNotRelit = 0x52560005U;
 constexpr uint64_t kReportLaid = 0x52560100U; // (round EQUAL: + the reason a view fell back to the cleared depth)
 constexpr uint64_t kReportLaidPipeline = 0x52560200U; // (round EQUAL: a pipeline over the laid depth not made)
+constexpr uint64_t kReportUnderPipeline = 0x52560201U; // (round RR2: a blended surface's part under half - not made)
 constexpr uint64_t kLaidLogEvery = 600; // (round EQUAL: the views between two lines of the per-surface log)
 
 constexpr uint32_t kBlendZero = 1;         // D3DBLEND_ZERO
@@ -136,6 +138,10 @@ struct KeptDraw {
     // kDepthLaid; VK_NULL_HANDLE: not made yet - its own pipeline then, tested EQUAL all the same, after its shader)
     bool prepassed = false;
     VkPipeline laid = VK_NULL_HANDLE;
+    // (round RR2 - engine/gfx/rt_coverage.h) an alpha-blended draw that writes depth (kLightDepthHalf): the pipeline of
+    // its part a half or under (FragmentKey::depth kDepthUnder; VK_NULL_HANDLE: not that kind, or not made yet - that
+    // part not drawn meanwhile)
+    VkPipeline under = VK_NULL_HANDLE;
     PreparedDraw prepared;
 };
 
@@ -256,6 +262,8 @@ struct LightState {
     // shaded - after its ReSTIR DI made this frame's picks -, read through its device address by the see-through fragments
     // without light inputs (ff_shaders.cpp kSurfaceLampsGlsl)
     DeviceBuffer forward_lights;
+    // (round RR5) a view's second emissions - its blended depth-writing draws' parts a half or under - until they are drawn
+    std::vector<DrawEmission> under_emissions;
 };
 
 LightState& light_state()
@@ -421,6 +429,28 @@ VkPipeline depth_pipeline(Backend& state, const PipelineKey& shaded, bool half, 
     if (pipeline == VK_NULL_HANDLE && first_report(state, kReportFailed + 0x20)) {
         get_log("vulkan: per-surface lighting: a prepass pipeline couldn't be made (%s) - that draw's depth left out: %s / %s",
                 error.c_str(), describe(key.shaders.vertex).c_str(), describe(key.shaders.fragment).c_str());
+    }
+    return pipeline;
+}
+
+// (round RR2 - engine/gfx/rt_coverage.h) The pipeline of an alpha-blended depth-writing draw's part a half or under,
+// drawn over the shaded surface behind it: its shaded key with FragmentKey::depth kDepthUnder (and kDepthLaid: its test
+// declared before the shader - it writes no depth; its shader writes no guides - the pixel's surface does), its motion a blended
+// draw's (its share in the reactive mask alone - the motion there is the surface's behind it). VK_NULL_HANDLE while it
+// is being made or when it can't be (reported once).
+VkPipeline under_pipeline(Backend& state, const PipelineKey& shaded)
+{
+    PipelineKey key = shaded;
+    FragmentKey& fragment = key.shaders.fragment;
+    fragment.depth = static_cast<uint8_t>(kDepthLaid | kDepthUnder);
+    if (key.motion != 0U) {
+        key.motion = 1;
+    }
+    const VkPipeline pipeline = state.pipelines.ready_or_made_ahead(key);
+    if (pipeline == VK_NULL_HANDLE && state.pipelines.pending() == 0 && first_report(state, kReportUnderPipeline)) {
+        get_log("vulkan: per-surface lighting: the pipeline of a blended surface's part under half isn't made yet or "
+                "couldn't be - that part not drawn: %s / %s",
+                describe(key.shaders.vertex).c_str(), describe(key.shaders.fragment).c_str());
     }
     return pipeline;
 }
@@ -1285,10 +1315,33 @@ void draw_kept(Backend& state)
     };
     const auto shade = [&](bool over_laid) {
         std::size_t index = 0;
+        // (round RR5) The blended depth-writing draws' parts a half or under (round RR2's second emissions) are drawn
+        // together: held back until the next draw that writes no depth - a blended draw the game laid over what it
+        // had drawn so far, so over them too - or the view's last draw. Each is blended over the surface behind it
+        // without writing depth, so nothing that writes depth depends on when it is drawn, and a kept surface drawn
+        // later behind one is now under it, as the game had it (in its place, that surface's EQUAL-tested fragments
+        // overwrote the part). Drawn in place, each second emission stood between draws whose fragments trace: two
+        // pipelines alternating some 500 times a view at Slam City Jam's hall (265 such draws), and the device paid
+        // by the switch - 2.4 of the pass's 4.0 ms there at 1280x720 and 2.9 of the frame's 16.1 (measured in one
+        // launch by rt dev coverage_under_order: in place 3.96 ms, together 1.58; all at the view's end 1.60).
+        std::vector<DrawEmission>& later = own.under_emissions;
+        later.clear();
+        const auto emit_under = [&own, &run, &later] {
+            if (!later.empty()) {
+                ++own.stats.under_groups;
+                run.insert(run.end(), later.begin(), later.end());
+                later.clear();
+            }
+        };
+        const uint32_t order = rt::dev::count(rt::dev::Key::kCoverageUnderOrder, 2);
         for (const KeptDraw& draw : kept) {
             const bool before_unlaid = index++ < laid_until;
             if (layered && in_transparency_layer(draw)) {
                 continue;
+            }
+            if (order == 2 && (draw.block.render_state(GpuRenderState::kZEnable) == 0 ||
+                               draw.block.render_state(GpuRenderState::kZWriteEnable) == 0)) {
+                emit_under();
             }
             ++own.stats.shaded;
             if (prepared_now(state, draw)) {
@@ -1301,11 +1354,25 @@ void draw_kept(Backend& state)
                 const bool early = at_laid || (over_laid && !draw.prepassed && draw.laid != VK_NULL_HANDLE);
                 run.push_back({.draw = &draw.prepared,
                                .how = {.pipeline = early ? draw.laid : VK_NULL_HANDLE, .depth_laid = at_laid}});
+                // (round RR2 - engine/gfx/rt_coverage.h) an alpha-blended draw that writes depth: the pixels it keeps
+                // above; its part a half or under over what is shaded behind it (the game drew such a surface blended
+                // over what it had drawn) - (round RR5) with the view's other such parts, above
+                if ((draw.prepared.key.shaders.fragment.light & kLightDepthHalf) != 0U) {
+                    ++own.stats.covering;
+                    if (draw.under != VK_NULL_HANDLE) {
+                        ++own.stats.under;
+                        later.push_back({.draw = &draw.prepared, .how = {.pipeline = draw.under, .depth_kept = true}});
+                        if (order == 0) {
+                            emit_under();
+                        }
+                    }
+                }
                 continue;
             }
             emit_run();
             record_again(draw);
         }
+        emit_under();
         emit_run();
     };
     shade(laid);
@@ -1768,7 +1835,8 @@ public:
                     "(%llu of "
                     "them recorded again, %llu laid into their surfaces); %llu world draws into other targets, %llu "
                     "buffers kept before a write so far; views shaded over the laid depth %llu, over the cleared depth "
-                    "%llu (%llu fallen back; %llu of %llu draws laid)",
+                    "%llu (%llu fallen back; %llu of %llu draws laid); blended surfaces that write depth %llu, their "
+                    "parts under half drawn %llu in %llu runs",
                     static_cast<unsigned long long>(own.stats.views), kept,
                     static_cast<unsigned long long>(own.stats.prepassed),
                     static_cast<unsigned long long>(own.stats.shaded - before.shaded),
@@ -1780,7 +1848,10 @@ public:
                     static_cast<unsigned long long>(own.laid_stats.cleared),
                     static_cast<unsigned long long>(own.laid_stats.fallback),
                     static_cast<unsigned long long>(own.laid_stats.laid_draws),
-                    static_cast<unsigned long long>(own.laid_stats.kept_draws));
+                    static_cast<unsigned long long>(own.laid_stats.kept_draws),
+                    static_cast<unsigned long long>(own.stats.covering - before.covering),
+                    static_cast<unsigned long long>(own.stats.under - before.under),
+                    static_cast<unsigned long long>(own.stats.under_groups - before.under_groups));
         }
         own.inputs = {};
         own.decided = false;
@@ -2087,6 +2158,16 @@ bool keep_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call)
             *laid_slot = kept.laid;
         }
     }
+    // (round RR2 - engine/gfx/rt_coverage.h) an alpha-blended draw that writes depth: the pipeline of its part a half or
+    // under, kept with the translation once made
+    if ((kept_key.light & kLightDepthHalf) != 0U) {
+        VkPipeline* const under_slot = translation_under_pipeline();
+        kept.under = under_slot != nullptr && *under_slot != VK_NULL_HANDLE ? *under_slot
+                                                                            : under_pipeline(state, kept.prepared.key);
+        if (under_slot != nullptr) {
+            *under_slot = kept.under;
+        }
+    }
     if (!kept.prepassed) {
         note_unlaid_writer(state, block); // (round EQUAL: an added or multiplied draw writing depth, a prepass refused)
     }
@@ -2196,10 +2277,12 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
         }
         return;
     }
-    // (round SKIN - engine/gfx/rt_coverage.h) An alpha-blended draw that writes depth: its prepass keeps its pixels by their
-    // coverage (kLightDepthHalf - stochastic under a temporal resolve, else a half), and its shaded draw keeps the same
-    // pixels, wholly - there it is the surface its inputs were made for; elsewhere it draws nothing and the surface behind
-    // it shows, shaded. Before, the shaded draw was blended over pixels its own prepass had hidden from the shading.
+    // (round SKIN - engine/gfx/rt_coverage.h) An alpha-blended draw that writes depth: its prepass keeps its pixels above
+    // a half (kLightDepthHalf), and its shaded draw keeps the same pixels, wholly - there it is the surface its inputs
+    // were made for. Before, the shaded draw was blended over pixels its own prepass had hidden from the shading.
+    // (round RR2) The rest of it: what is behind the pixels it keeps traced by their fragments, and its part a half or
+    // under drawn over the shaded surface behind by a second emission (kDepthUnder - draw_kept), lit by its own rays -
+    // both the forward rays' (kSurfaceSunTraced, below). Round SKIN kept it by chance instead (rt dev coverage_by_chance).
     const uint8_t coverage = blend_of(block) == Blend::kAlpha && surface_draw(block) ? kLightDepthHalf : 0U;
     fragment.light = static_cast<uint8_t>(fragment.light | coverage);
     // (round RG) A draw that adds or multiplies - a glow, a light cone, a flare, a multiplied mark - is never the surface
@@ -2254,7 +2337,13 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
     // where the device can't trace from a fragment shader or no TLAS was built this frame (the fallbacks stand).
     // (round BIND: their rays read the material table - set 2 - as every light ray does)
     // (round GPU2: an alpha blend's alone - ff_shaders.cpp surface_rays_kept traces nothing for a fragment of alpha 0)
-    if (overlay && !guide_over && state.pipelines.ray_queries() && cel_scene() != VK_NULL_HANDLE && state.materials.ready() &&
+    // (round RR2 - engine/gfx/rt_coverage.h) ... and an alpha-blended draw that writes depth lit by the light model: its
+    // part a half or under is such a fragment (over the surface behind it), and its fragments above a half trace what is
+    // behind them (ff_shaders.cpp surface_behind_traced)
+    const bool covering = coverage != 0U && (fragment.light & kLightInputs) != 0U &&
+                          (fragment.surface & (kSurfaceRelit | kSurfaceLit)) != 0U;
+    if (((overlay && !guide_over) || covering) && state.pipelines.ray_queries() && cel_scene() != VK_NULL_HANDLE &&
+        state.materials.ready() &&
         state.materials.descriptor_set() != VK_NULL_HANDLE) {
         fragment.surface = static_cast<uint8_t>(fragment.surface | kSurfaceSunTraced);
     }
@@ -2567,7 +2656,7 @@ Image* surface_light_guides(Backend& state)
 void surface_light_forget_buffer(const void* buffer)
 {
     for (KeptDraw& kept : light_state().kept) {
-        if (buffer == nullptr || kept.cel.vertices == buffer || kept.cel.stream == buffer) {
+        if (buffer == nullptr || kept.cel.vertices == buffer || kept.cel.stream == buffer || kept.cel.normals == buffer) {
             kept.cel = {};
         }
         if (buffer == nullptr || kept.motion.previous == buffer) {

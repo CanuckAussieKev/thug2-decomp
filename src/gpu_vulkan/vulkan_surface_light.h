@@ -216,6 +216,12 @@ struct SurfaceLightStats {
     uint64_t front = 0;     // (round FL) see-through draws drawn into the front layer's depth
     uint64_t laid = 0;      // (round DECAL) see-through draws laid into the surfaces' material layers
     uint64_t guided = 0;    // (round RRLAYER) see-through surfaces drawn again over the guides (surface_light_guide_over)
+    // (round RR2 - engine/gfx/rt_coverage.h) of the shaded, the alpha-blended draws that write depth (kept above a half),
+    // and their second emissions (their part a half or under, over the shaded surface behind)
+    uint64_t covering = 0;
+    uint64_t under = 0;
+    // (round RR5) the runs of second emissions in the views' draw order: one a view that has any
+    uint64_t under_groups = 0;
 };
 [[nodiscard]] SurfaceLightStats surface_light_stats();
 

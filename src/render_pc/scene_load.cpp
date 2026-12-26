@@ -19,6 +19,7 @@
 #include "render_pc/geom.h"
 #include "engine/gfx/surface_material.h"
 #include "render_pc/mesh_list.h"
+#include "render_pc/mesh_normals.h"
 #include "render_pc/mesh_smoothing.h"
 #include "render_pc/water_geometry.h"
 #include "render_pc/pc_mesh.h"
@@ -108,6 +109,7 @@ gsl::owner<PcScene*> read_sectors(Stream& in, SceneRef* list, bool with_super_se
         gsl::owner<PcGeom*> geom = new_sector_geom(scene);
         sector->choose_geom(geom);
         geom->start_mesh_list();
+        mesh_normals::next_sector(); // (not original - round RAMP1: mesh_normals.h)
         load_sector(core::down_cast<PcSector>(sector)); // (a damaged one keeps the meshes it made)
         scene->insert_sector(sector);
     }
@@ -123,6 +125,9 @@ gsl::owner<PcScene*> read_sectors(Stream& in, SceneRef* list, bool with_super_se
     if (!in.ok()) {
         debug::printf("scene damaged: cut short or doesn't fit (%d sectors)\n", sectors);
     }
+    // Not original - (round RAMP1) the scene read whole: the shading normals of its meshes that have none
+    // (mesh_normals.h; a scene with a hierarchy joins its curves only within a sector)
+    mesh_normals::finish_scene(nodes > 0);
     return scene;
 }
 
@@ -161,6 +166,7 @@ gsl::owner<PcScene*> load_scene_from_memory(const uint8_t* data, size_t size, co
     gsl::owner<PcScene*> scene = read_sectors(in, list, with_super_sectors, flag_8d,
                                               [&in](PcSector* sector) { return sector->read_from_ram_block(in); });
     mesh_smoothing::log_totals("(from memory)"); // (not original: smoothed curves' totals, mesh_smoothing.h)
+    mesh_normals::log_totals("(from memory)"); // (not original - round RAMP1: mesh_normals.h)
     water_geometry::log_totals("(from memory)"); // (not original: the water's grid, water_geometry.h)
     building_relief::log_totals("(from memory)"); // (not original: building relief's totals, building_relief.h)
     texture_placing::log_totals("(from memory)"); // (not original - round TRAIN: texture_placing.h)
@@ -184,6 +190,7 @@ gsl::owner<PcScene*> load_scene_from_file(const char* name, const TextureSet* te
     });
     file::shut(file);
     mesh_smoothing::log_totals(name); // (not original: smoothed curves' totals, mesh_smoothing.h)
+    mesh_normals::log_totals(name); // (not original - round RAMP1: mesh_normals.h)
     water_geometry::log_totals(name); // (not original: the water's grid, water_geometry.h)
     building_relief::log_totals(name); // (not original: building relief's totals, building_relief.h)
     texture_placing::log_totals(name); // (not original - round TRAIN: texture_placing.h)

@@ -271,6 +271,8 @@ public:
     explicit Smoother(const Input& input) : in_(input) {}
 
     Result run();
+    // (round RAMP1) the groups alone: what run() joins, nothing split
+    Grouping grouping();
 
 private:
     [[nodiscard]] bool readable() const;
@@ -312,6 +314,7 @@ private:
     std::vector<bool> degenerate_;
     std::unordered_map<uint64_t, EdgeUse> edges_;
     std::vector<V3> corner_normal_;
+    std::vector<uint32_t> group_of_; // (round RAMP1) each corner's group: the lowest corner slot joined with it
     std::vector<std::array<bool, 3>> curved_; // each triangle's edges (a-b, b-c, c-a)
     std::vector<bool> split_;
     int level_ = 0;
@@ -434,8 +437,10 @@ void Smoother::make_groups(Result* out)
         }
     }
     corner_normal_.resize(tris_.size() * 3);
+    group_of_.resize(tris_.size() * 3);
     for (uint32_t tri = 0; tri < tris_.size(); ++tri) {
         for (int k = 0; k < 3; ++k) {
+            core::at(group_of_, slot_of(tri, k)) = groups.find(slot_of(tri, k));
             core::at(corner_normal_, slot_of(tri, k)) = normalised(core::at(sum, groups.find(slot_of(tri, k))), core::at(face_, tri));
         }
     }
@@ -949,7 +954,54 @@ Result Smoother::run()
     return out;
 }
 
+// (round RAMP1) The groups as run() makes them, for whoever shades by them (engine/gfx/shade_normals.h): the triangles
+// in the strip's order, each corner's group, and across each side the triangle joined to it or how many faces lie on it.
+Grouping Smoother::grouping()
+{
+    Grouping out;
+    if (!readable()) {
+        return out;
+    }
+    weld_and_face();
+    find_edges();
+    Result counts;
+    make_groups(&counts);
+    out.readable = true;
+    out.triangles.resize(tris_.size());
+    for (uint32_t tri = 0; tri < tris_.size(); ++tri) {
+        Grouping::Triangle& made = core::at(out.triangles, tri);
+        made.corner = corners(tri);
+        made.at = core::at(tris_, tri).at;
+        made.degenerate = core::at(degenerate_, tri);
+        for (int k = 0; k < kEdges; ++k) {
+            core::at(made.group, static_cast<std::size_t>(k)) = core::at(group_of_, slot_of(tri, k));
+            if (made.degenerate) {
+                continue;
+            }
+            const auto side = static_cast<std::size_t>(k);
+            const auto use = edges_.find(pair_key(weld(core::at(made.corner, side)), weld(core::at(made.corner, (side + 1) % 3))));
+            if (use == edges_.end()) {
+                continue;
+            }
+            core::at(made.faces, side) = static_cast<uint8_t>(std::min(use->second.count, 3));
+            if (use->second.smooth) {
+                const uint32_t first = core::at(use->second.triangle, 0);
+                core::at(made.across, side) = first == tri ? core::at(use->second.triangle, 1) : first;
+                core::at(made.prism, side) = use->second.prism;
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
+
+Grouping groups(std::span<const uint8_t> vertices, uint32_t vertex_count, const VertexLayout& layout,
+                std::span<const uint16_t> strip, const Options& options)
+{
+    Smoother smoother({.vertices = vertices, .count = vertex_count, .layout = layout, .strip = strip, .options = options});
+    return smoother.grouping();
+}
 
 std::vector<std::array<uint16_t, 3>> strip_triangles(std::span<const uint16_t> strip)
 {

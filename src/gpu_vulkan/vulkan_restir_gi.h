@@ -147,7 +147,6 @@ struct RestirGiStats {
     double cache_ms = 0.0;   // (round MB) ... the radiance cache's share of it (its update paths and its entries' frame)
     uint32_t gpu_width = 0;
     uint32_t gpu_height = 0;
-    uint64_t shared_views = 0; // (round OM) views whose primary surfaces were ReSTIR DI's (vulkan_restir_di.h)
 };
 [[nodiscard]] RestirGiStats restir_gi_stats();
 

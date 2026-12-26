@@ -132,9 +132,19 @@ std::unique_ptr<UpscaleProvider> make_dlss_provider(Backend& state, Extent outpu
 // the upscaler's provider chosen again at its next view, frame generation's before the swapchain is made again. The
 // caller holds the lock.
 void streamline_taken(Backend& state);
-// Whether Ray Reconstruction denoises this frame's ray-traced effects (the effects' own denoisers are skipped then:
-// their raw rays go into the frame). The caller holds the lock.
+// Whether Ray Reconstruction denoises the view being drawn (the effects' own denoisers are skipped then: their raw rays
+// go into the frame). (Round RR1) THE one decision - every pass that makes its guides, leaves its own denoising out or
+// hands it its light reads this, and so does our denoiser (vulkan_denoise.h denoiser_takes_layer): decided when the
+// view begins (begin_upscaled_view) and held until the next one does. True only when all of these hold: the upscaler is
+// DLSS and it was made with Ray Reconstruction ([Graphics] ray_reconstruction=1, denoiser not `ours`, the device and
+// the library have it); it hasn't failed; and this view is one it is given this frame (render_pc scaled it for the
+// upscaler - ViewDrawn::scaled: the frame's one viewport, no split view, no picture -, its target is single-sampled and
+// readable, it was drawn at the quality's size, its motion could be begun). False for every other view and while no
+// view has begun since the settings changed. The caller holds the lock.
 [[nodiscard]] bool ray_reconstruction_active();
+// (round RR1) Whether Ray Reconstruction ran within the last few frames (between views: the screenshot sidecar's and the
+// settings report's name of the running denoiser). The caller holds the lock.
+[[nodiscard]] bool ray_reconstruction_recent(const Backend& state);
 
 // The jitter sequence: the offset (pixels, -0.5 - 0.5) of frame `index` of a `phases`-long cycle (Halton 2, 3).
 [[nodiscard]] std::array<float, 2> upscale_jitter(uint32_t index, uint32_t phases);

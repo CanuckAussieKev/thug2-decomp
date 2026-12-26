@@ -2,6 +2,7 @@
 
 #include "render_pc/rt_record.h"
 #include "platform/frame_profile.h"
+#include "render_pc/mesh_normals.h"
 #include "render_pc/mesh_smoothing.h"
 
 #include <algorithm>
@@ -303,7 +304,7 @@ bool same_geometry(const rt::Geometry& a, const rt::Geometry& b)
            a.index_buffer_bytes == b.index_buffer_bytes && a.cpu_indices == b.cpu_indices &&
            a.uv_offset == b.uv_offset && a.uv_format == b.uv_format && a.colour_offset == b.colour_offset &&
            a.colour_format == b.colour_format && a.uv_sets == b.uv_sets && a.normal_offset == b.normal_offset &&
-           a.normal_format == b.normal_format;
+           a.normal_format == b.normal_format && a.normal_stream == b.normal_stream;
 }
 
 bool same_material(const rt::Material& a, const rt::Material& b)
@@ -393,6 +394,11 @@ bool geometry_of(const MeshRef* mesh, rt::Geometry* out, const VertexBufferData*
     // a skinned mesh are its packed vertex's: rt_vertex_attributes.h)
     if (!rt::set_vertex_attributes(mesh->fvf(), out)) {
         return false;
+    }
+    // (round RAMP1) a mesh without normals: the ones its scene's geometry gave it (mesh_normals.h) - the same stream
+    // its draws read
+    if (out->normal_format == rt::kAttributeNone) {
+        out->normal_stream = mesh_normals::stream_of(core::at(mesh->index_buffers(), 0));
     }
     *source = vb;
     return true;

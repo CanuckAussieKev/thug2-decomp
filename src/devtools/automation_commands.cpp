@@ -15,6 +15,7 @@
 #include <cstring>
 #include <deque>
 #include <string>
+#include <utility>
 #include <vector>
 #include <array>
 #include <span>
@@ -430,6 +431,23 @@ bool run_view_cam(Runner& runner, const OrderCode& command)
 {
     if (command.target == "off") {
         frontend::test_view::unlock_camera();
+    } else if (!command.target.empty()) {
+        std::string text;
+        fs::read_text(command.target, &text); // (no such file: no path in it)
+        std::vector<frontend::test_view::CameraPose> path = frontend::test_view::read_camera_path(text);
+        if (path.empty()) {
+            get_fail(runner, "no [camera path] in " + command.target, false);
+            return true;
+        }
+        const frontend::test_view::CameraPose first = path.front();
+        const std::size_t frames = path.size();
+        if (!frontend::test_view::lock_camera(
+                {.position = first.position, .direction = first.direction, .path = std::move(path)})) {
+            get_fail(runner, "the path's first direction has no horizon", false);
+            return true;
+        }
+        get_finish(runner, "ok: a path of " + std::to_string(frames) + " frames");
+        return true;
     } else if (!frontend::test_view::lock_camera(
                    {.position = {.x = ::core::at(command.numbers, 0),
                                  .y = ::core::at(command.numbers, 1),

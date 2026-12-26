@@ -792,6 +792,7 @@ struct Case {
     render::vulkan::RtShadowSettings settings;
     bool split = false;    // two viewports drawn, the pass on the right one only
     bool no_scene = false; // rt_shadows_set_scene(null): the pass skipped
+    bool scaled = false;   // (round RR4) the view an upscaler takes (ViewDrawn::scaled): the disc's pattern new every frame
 };
 
 constexpr uint32_t kHalfWidth = kTargetWidth / 2;
@@ -1012,7 +1013,9 @@ uint64_t draw_frame(render::Gpu& gpu, const Case& test, const Targets& targets)
                              .position = {},
                              .radius = 0.0F});
     const uint64_t before = render::vulkan::rt_shadow_passes();
-    render::rt::opaque_view_drawn(view_drawn(test.split ? kRight : kWhole));
+    render::rt::ViewDrawn view = view_drawn(test.split ? kRight : kWhole);
+    view.scaled = test.scaled;
+    render::rt::opaque_view_drawn(view);
     const uint64_t passes = render::vulkan::rt_shadow_passes() - before;
     gpu.end_scene();
     return passes;
@@ -1052,6 +1055,117 @@ void run_case(render::Gpu& gpu, const Case& test, const Scene& scene, Tally* tal
         }
     }
     release_targets(gpu, targets);
+}
+
+// (round RR4 - vulkan_rt_shadows.cpp sun_seen) The disc's samples over time. One frame of a case's picture; false when
+// it could not be drawn or read.
+bool picture_of(render::Gpu& gpu, const Case& test, std::vector<uint8_t>* texels)
+{
+    Targets targets;
+    bool read = make_targets(gpu, 0, &targets);
+    if (read) {
+        read = draw_frame(gpu, test, targets) == 1 && render::vulkan::read_surface(targets.colour, texels) &&
+               texels->size() == static_cast<std::size_t>(kTargetWidth) * kTargetHeight * kPixelBytes;
+    }
+    release_targets(gpu, targets);
+    return read;
+}
+
+// The disc's samples a frame: one where Ray Reconstruction has frames to average, the setting's count where it does
+// not denoise, for the first frames after a cut, and never a cone for the setting's one ray.
+void check_sun_samples(Tally* tally)
+{
+    using render::vulkan::rt_sun_samples;
+    constexpr uint64_t kLong = 100000;
+    uint64_t first_single = kLong;
+    for (uint64_t frames = 0; frames < 64 && first_single == kLong; ++frames) {
+        if (rt_sun_samples(4, true, frames) == 1) {
+            first_single = frames;
+        }
+    }
+    tally->check(rt_sun_samples(4, true, 0) == 4 && first_single > 1 && first_single < 64 &&
+                     rt_sun_samples(4, true, kLong) == 1,
+                 text::format("the disc's samples under Ray Reconstruction: the setting's 4 at a cut, 1 from frame %d "
+                              "after it",
+                              static_cast<int>(first_single)));
+    tally->check(rt_sun_samples(4, false, 0) == 4 && rt_sun_samples(4, false, kLong) == 4 &&
+                     rt_sun_samples(16, false, kLong) == 16,
+                 "the disc's samples where Ray Reconstruction does not denoise: the setting's, cut or not");
+    tally->check(rt_sun_samples(1, true, kLong) == 1 && rt_sun_samples(1, false, 0) == 1 &&
+                     rt_sun_samples(0, true, 0) == 1,
+                 "the disc's samples for the setting's one ray: one (the centre), whoever denoises");
+}
+
+// A view nothing integrates over time keeps one pattern (two frames the same picture: a still dither); the view an
+// upscaler takes gets a new one every frame - the penumbra's pixels change, the clear-cut ones do not -, and its frames'
+// mean is the many-sample answer (the same estimate of the disc's visible share: no light gained or lost by the count).
+void check_sun_pattern(render::Gpu& gpu, const Scene& scene, Tally* tally)
+{
+    text::print("the disc's samples over time (round RR4):\n");
+    constexpr unsigned kFewRays = 2;
+    constexpr unsigned kManyRays = 16; // (the setting's most)
+    constexpr int kFrames = 48;
+    constexpr int kMinMoving = 40;
+    constexpr double kMostApart = 1.5; // (of 255; a shadow here is 60 deep - the frames' noise left in the two means: 0.3)
+    render::vulkan::rt_shadows_set_scene(scene.top.handle);
+    Case still{.name = "", .samples = 0, .settings = {.on = true}};
+    still.settings.rays = kManyRays;
+    render::vulkan::set_rt_shadow_settings(still.settings);
+    std::vector<uint8_t> first;
+    std::vector<uint8_t> second;
+    bool read = picture_of(gpu, still, &first) && picture_of(gpu, still, &second);
+    std::size_t differing = 0;
+    for (std::size_t i = 0; read && i < first.size(); ++i) {
+        differing += core::at(first, i) != core::at(second, i) ? 1U : 0U;
+    }
+    tally->check(read && differing == 0,
+                 text::format("a view nothing integrates: two frames' pictures the same (%zu bytes differ)", differing));
+    Case moving = still;
+    moving.settings.rays = kFewRays;
+    moving.scaled = true;
+    render::vulkan::set_rt_shadow_settings(moving.settings);
+    std::vector<double> sum(static_cast<std::size_t>(kTargetWidth) * kTargetHeight, 0.0);
+    std::vector<uint8_t> low(sum.size(), 255);
+    std::vector<uint8_t> high(sum.size(), 0);
+    std::vector<uint8_t> frame;
+    for (int k = 0; read && k < kFrames; ++k) {
+        read = picture_of(gpu, moving, &frame);
+        for (std::size_t i = 0; read && i < sum.size(); ++i) {
+            const uint8_t red = core::at(frame, (i * kPixelBytes) + 2);
+            core::at(sum, i) += red;
+            core::at(low, i) = std::min(core::at(low, i), red);
+            core::at(high, i) = std::max(core::at(high, i), red);
+        }
+    }
+    // the pixels that changed between the frames: all in the penumbra (a clear-cut pixel of the many-sample picture
+    // never changes), and their mean over the frames against the many-sample picture's
+    const Comparison comparison{.casters = render::vulkan::kMaskWorld, .radius = kClearCutSoft};
+    int moved = 0;
+    int moved_clear = 0;
+    double mean_frames = 0.0;
+    double mean_still = 0.0;
+    for (int row = 0; read && row < kRows; ++row) {
+        for (int column = 0; column < kColumns; ++column) {
+            const std::size_t i = (static_cast<std::size_t>(row) * kTargetWidth) + static_cast<std::size_t>(column);
+            if (core::at(low, i) == core::at(high, i)) {
+                continue;
+            }
+            ++moved;
+            moved_clear += expected_at(still, comparison, {.x = column, .y = row}).clear_cut ? 1 : 0;
+            mean_frames += core::at(sum, i) / kFrames;
+            mean_still += core::at(first, (i * kPixelBytes) + 2);
+        }
+    }
+    mean_frames /= std::max(moved, 1);
+    mean_still /= std::max(moved, 1);
+    tally->check(read && moved >= kMinMoving && moved_clear == 0,
+                 text::format("the view an upscaler takes, %u samples: %d pixels change from frame to frame, %d of them "
+                              "clear-cut ones",
+                              kFewRays, moved, moved_clear));
+    tally->check(read && std::abs(mean_frames - mean_still) <= kMostApart,
+                 text::format("those pixels' mean over %d frames %.2f, with %u samples the same every frame %.2f (of "
+                              "255; at most %.1f apart)",
+                              kFrames, mean_frames, kManyRays, mean_still, kMostApart));
 }
 
 int window_position(int display)
@@ -1239,6 +1353,8 @@ int run(const Options& options, SDL_Window* window)
         for (const Case& test : cases()) {
             run_case(render::vulkan::gpu(), test, scene, &tally);
         }
+        check_sun_pattern(render::vulkan::gpu(), scene, &tally);
+        check_sun_samples(&tally);
     }
     // (building relief: a relieved wall's sill and its shadow, as drawn and traced, against its reference's boxes)
     render::vulkan::rt_shadows_set_scene(VK_NULL_HANDLE);

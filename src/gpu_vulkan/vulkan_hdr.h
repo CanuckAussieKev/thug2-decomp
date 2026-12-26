@@ -180,7 +180,9 @@ inline constexpr uint32_t kMeterGrid = kMeterSide * kMeterEach;
 // the meter reads the frame before the denoiser, whose pixels are noisy (path-traced samples, fireflies) - the log of a
 // single noisy pixel is darker than its light on average (Jensen: the log of a mean over the mean of logs), so the
 // light is averaged in linear first, as engines meter a box-filtered downsample of the scene colour
-inline constexpr uint32_t kMeterTaps = 4;
+// (round FRESH: 144 pixels - of 16 one-sample pixels the mean still read a fifth to a quarter darker than the light in
+// the Foundry, and the camera opened for it)
+inline constexpr uint32_t kMeterTaps = 12;
 inline constexpr float kMeterKey = 0.18F;     // the metered average's place: middle grey (round EX - was ISO 12232's
                                               // saturation-based 0.104, made for a curve that clipped at 1)
 inline constexpr float kMeterLowPercent = 0.10F;

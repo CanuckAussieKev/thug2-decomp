@@ -64,7 +64,8 @@ inline constexpr std::size_t kLampRecordFloats = 16;
 [[nodiscard]] std::array<float, kLampRecordFloats> lamp_record(const rt::Emitter& lamp);
 
 // The emitters' list on the device: a header (count listed, candidates - emitting at a corner -, the reference's samples
-// not finite, -) then one entry a triangle (instance, primitive, power as float bits, -).
+// not finite, -) then one entry a triangle (instance, primitive, power as float bits, the
+// lamp's piece it belongs to - round PIECES).
 inline constexpr uint32_t kEmitterCapacity = 1U << 20U;
 inline constexpr uint32_t kEmitterHeaderWords = 4;
 inline constexpr uint32_t kEmitterEntryWords = 4;
@@ -141,6 +142,7 @@ struct RestirLocalLights {
     std::vector<float> triangle_powers;   // per listed triangle (the list's order)
     std::vector<rt::Emitter> lamp_list;   // the lamps the records hold (the list's order)
     uint64_t key = 0;                     // changes with the powers or the lamps
+    uint64_t power_key = 0;               // (round KEEPLIT) changes with what the lamps are or send, not with a new scan of the same
     uint64_t layout_key = 0;              // changes when an entry's light does (the list's triangles, the lamps' count)
 };
 struct Backend;

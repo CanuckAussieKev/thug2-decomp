@@ -118,6 +118,7 @@ public:
     Script* newest_script() override { return nullptr; }
     void component_destroyed_all_scripts(objects::ObjectModule*) override {}
     void relaunch_scripts_referring_to(uint32_t) override {}
+    void relaunch_object_scripts_referring_to(uint32_t, bool (* /*on*/)(objects::Entity* object)) override {}
     void stop_scripts_left_without_code() override {}
     void stop_scripts_referring_to(uint32_t) override {}
     Script* create() override { return nullptr; }

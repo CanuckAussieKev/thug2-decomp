@@ -21,6 +21,7 @@
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "engine/file/disk.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/level_cover.h"
 #include "engine/gfx/rt_cel.h"
 #include "engine/gfx/rt_daylight.h"
@@ -2964,6 +2965,15 @@ bool record_meter_pass(Backend& state, const rt::ViewDrawn& view)
         own.settle_target_known = false;
     }
     own.cover_metering = covered;
+    if (rt::dev::on(rt::dev::Key::kExposureHold)) {
+        // (round FLICK1 - rt_dev.h exposure_hold) the meter not run: the slot's exposure and the pre-exposure as they are
+        own.view_slot = static_cast<int>(slot);
+        if (colour->layout != colour->resting) {
+            Memory::transition(commands, colour, colour->resting);
+        }
+        state.bound = BoundState{};
+        return true;
+    }
     follow_camera(state, slot);
     log_readout(state, slot, core::at(constants.night, 0));
     if (own.meter_fresh) {

@@ -1,7 +1,9 @@
 // The skater's core physics component: the ground state's update.
 
 #include "base/maths/x87.h"
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <initializer_list>
 #include <string>
@@ -36,6 +38,14 @@ using namespace core_fields;
 namespace {
 constexpr float kBarelyMovingSpeed = 0.00001F; // (THPS3.exe 0x0058E9D8: kGroundBackwardsUndoesTurn)
 constexpr float kStepSlack = 0.1F;
+
+// (not original: round TWINTH8 - the twin's wa= note's hit object, as 8 hex digits)
+std::string hit_object_text(uint32_t name)
+{
+    std::array<char, 16> text{};
+    std::snprintf(text.data(), text.size(), "%08x", name);
+    return text.data();
+}
 
 constexpr uint32_t kGroundGravity = 0x6618A713;    // Physics_Ground_Gravity
 constexpr uint32_t kSkitchSpeedMatch = 0xDEF25B34; // skitch_speed_match
@@ -93,7 +103,10 @@ void SkaterPhysicsModule::do_ground_physics()
         thaw_bmx::note_vert_ground(this);
     }
     // Moving: the velocity turned into the ground's plane.
-    if (length_of(object->vel()) > kMoving) {
+    // (NOT ORIGINAL, round TWINTH13: at any speed in a career whose game aligned it always - career_physics.h
+    // kAlignVelocityAtAnySpeed)
+    if (length_of(object->vel()) > kMoving ||
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kAlignVelocityAtAnySpeed)) {
         collision_events::note_velocity(this, "align_in"); // (not original: round TWIN15)
         object->vel().align_to_plane(ground_.floor_normal);
         collision_events::note_velocity(this, "aligned"); // (not original: round TWIN15)
@@ -131,6 +144,7 @@ void SkaterPhysicsModule::do_ground_physics()
     collision_events::checkpoint(this, "gravity"); // (not original: after the balance trick - the push or brake)
     collision_events::note_velocity(this, "gravity"); // (not original: round TWIN15)
     apply_ground_friction();
+    collision_events::note_velocity(this, "fric"); // (not original: round TWINTH14)
     check_side_feelers();
     collision_events::note_velocity(this, "fsf"); // (not original: round TWIN15)
     collision_events::checkpoint(this, "friction-side-feelers"); // (not original)
@@ -199,10 +213,12 @@ void SkaterPhysicsModule::do_ground_physics()
         get_along_facing(&entity()->vel());
     }
     collision_events::checkpoint(this, "along-facing-4FF590"); // (not original)
+    collision_events::note_velocity(this, "along");             // (not original: round TWINTH13)
     if (bit_mark(this, PoseFlag::kSkitching) == 0U) {
         test_lateral_hits();
         lean_push_off_wall();
     }
+    collision_events::note_velocity(this, "side"); // (not original: round TWINTH13)
     collision_events::checkpoint(this, "side-collisions"); // (not original)
     // (not original: THAW 0x005CCDD0 returns at once on the bike: rolling backwards faster
     // than Skater_Flip_Speed (1) the skater is turned round to ride fakie, the bike isn't - it rolls on backwards in
@@ -294,16 +310,20 @@ void SkaterPhysicsModule::move_on_ground(maths::Vec4 step)
             // (not original: round TWIN14 - the twin's wa= note, the position before and after as float bits)
             const bool noting = collision_events::get_on();
             const maths::Vec4 entry = skater_position;
-            check_wall_ahead();
+            const bool hit = check_wall_ahead();
             if (noting) {
                 using collision_events::bits_text;
+                // (round TWINTH15: the hit's fields only when the feeler hit - else an earlier feeler's leftovers)
                 collision_events::note_step_field(
                     this, "wa",
                     "pos:" + bits_text(entry) + ">" + bits_text(entity()->at_point()) +
                         ";start:" + bits_text(feelers_.probe_start) + ";end:" + bits_text(feelers_.probe_end) +
-                        ";hit_at:" + bits_text(feelers_.feeler.contact_pos()) +
-                        ";hit_n:" + bits_text(feelers_.feeler.surface_dir()) +
-                        ";skatable:" + std::to_string(static_cast<unsigned>(feelers_.hit_skatable)));
+                        (hit ? ";hit:1;hit_at:" + bits_text(feelers_.feeler.contact_pos()) +
+                                   ";hit_n:" + bits_text(feelers_.feeler.surface_dir()) +
+                                   ";skatable:" + std::to_string(static_cast<unsigned>(feelers_.hit_skatable)) +
+                                   // (round TWINTH8: the hit object's name - 0 for the level's own collision - ours' alone)
+                                   ";obj:" + hit_object_text(feelers_.feeler.hit().object_checksum_)
+                             : std::string(";hit:0")));
             }
         }
         collision_events::checkpoint(this, "wall-ahead-check"); // (not original)

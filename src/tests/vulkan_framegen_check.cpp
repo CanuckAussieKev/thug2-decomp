@@ -236,6 +236,7 @@ void draw_frame(render::Gpu& gpu, const Targets& targets, int index, bool menu)
     render::rt::ViewDrawn view;
     view.rect = scale.on ? render::rt::scaled_rect(output, scale.scale) : output;
     view.jitter = scale.on ? scale.jitter : std::array<float, 2>{};
+    view.scaled = scale.on; // (as render_pc: the frame's one viewport, drawn as the scale asked)
     view.output_rect = output;
     view.depth_range = {0.0F, 1.0F};
     view.menu = menu;

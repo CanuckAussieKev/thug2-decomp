@@ -353,13 +353,13 @@ bool SkaterPhysicsModule::keep_off_ceiling_at_wall()
 }
 
 // 0x00506E50
-void SkaterPhysicsModule::check_wall_ahead()
+bool SkaterPhysicsModule::check_wall_ahead()
 {
     objects::GameEntity* object = object_of(this);
     const maths::Vec4& position = object->at_point();
     const maths::Vec4& old = object->old_pos();
     if (position.x == old.x && position.y == old.y && position.z == old.z && position.w == old.w) {
-        return;
+        return false;
     }
     // A feeler Skater_First_Forward_Collision_Length along the move, from Skater_First_Forward_Collision_Height up
     // the skater at its last position to that height at its new one.
@@ -392,7 +392,7 @@ void SkaterPhysicsModule::check_wall_ahead()
     end.x = static_cast<float>(x + ax);
     end.y = y + ay;
     if (!feelers_.probe_touches_zone(render::kDefaultIgnoredFaceFlags, render::kNoFaceFlags)) {
-        return;
+        return false;
     }
     const maths::Vec4 normal = feelers_.feeler.surface_dir();
     if (feelers_.hit_skatable != 0U) {
@@ -410,13 +410,14 @@ void SkaterPhysicsModule::check_wall_ahead()
             }
             collision_events::note_path(this, collision_events::RouteWay::kWallAheadClimb,
                                         entity()->vel()); // (not original)
-            return;
+            return true;
         }
     }
     static_cast<objects::ActivationZoneModule*>(trigger_)->probe_touches_zone(kBonkEvents, &feelers_.feeler);
     if (physics_control_->flag26() == 0U) {
         bounce_off_wall_ahead(&normal);
     }
+    return true;
 }
 
 // 0x005059D0

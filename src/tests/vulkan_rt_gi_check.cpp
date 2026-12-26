@@ -538,6 +538,7 @@ struct SceneMesh {
     rt::MeshId id = 0;
     rt::MaterialId material = 0;
     render::GpuVertexBuffer* vertices = nullptr;
+    render::GpuVertexBuffer* normal_stream = nullptr; // (round RAMP1: a mesh without normals given them in a stream)
     std::vector<std::array<float, 3>> triangles;
     uint32_t drawn = 0;
     uint32_t flags = kWorldOpaque; // (the instance's: the smooth sphere is an object)
@@ -616,6 +617,9 @@ void release_solid(render::Gpu& gpu, SceneMesh* mesh)
     }
     if (mesh->vertices != nullptr) {
         gpu.release_vertex_buffer(mesh->vertices);
+    }
+    if (mesh->normal_stream != nullptr) {
+        gpu.release_vertex_buffer(mesh->normal_stream);
     }
     *mesh = SceneMesh{};
 }
@@ -1291,10 +1295,19 @@ std::vector<std::array<SphereCorner, 3>> sphere_triangles()
     return out;
 }
 
+// Where the sphere's normals are for the rays.
+enum class SphereNormals : uint8_t {
+    kOwn,    // in its vertices, named by the geometry
+    kNone,   // nowhere: the depth's per-triangle normal
+    kStream, // (round RAMP1) not in the geometry's format - a stream of their own beside it (rt::Geometry::normal_stream)
+};
+
 // The sphere's mesh (an unindexed list: position, normal, grey colour, uv) as an object - with its normals in the
-// geometry (`normals`), or without (the depth's per-triangle normal then).
-bool make_sphere(render::Gpu& gpu, bool normals, SceneMesh* mesh)
+// geometry, without (the depth's per-triangle normal then), or in a stream of their own.
+bool make_sphere(render::Gpu& gpu, SphereNormals where, SceneMesh* mesh)
 {
+    const bool normals = where == SphereNormals::kOwn;
+    std::vector<float> stream;
     const std::vector<std::array<SphereCorner, 3>> triangles = sphere_triangles();
     mesh->drawn = kSphereDrawn;
     mesh->flags = rt::kObject | rt::kOpaque | rt::kCastsShadow;
@@ -1308,6 +1321,7 @@ bool make_sphere(render::Gpu& gpu, bool normals, SceneMesh* mesh)
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 put_float(bytes, base + (axis * sizeof(float)), static_cast<float>(core::at(corner.position, axis)));
                 put_float(bytes, base + kNormalsAt + (axis * sizeof(float)), static_cast<float>(core::at(corner.normal, axis)));
+                stream.push_back(static_cast<float>(core::at(corner.normal, axis)));
             }
             put_word(bytes, base + kNormalsColour, kGrey);
             put_float(bytes, base + kNormalsUv, 0.0F);
@@ -1325,7 +1339,18 @@ bool make_sphere(render::Gpu& gpu, bool normals, SceneMesh* mesh)
     if (gpu.unlock_vertex_buffer(mesh->vertices) != value::kResultOk) {
         return false;
     }
-    const rt::Geometry geometry{.vertices = mesh->vertices,
+    if (where == SphereNormals::kStream) {
+        const auto stream_bytes = static_cast<uint32_t>(stream.size() * sizeof(float));
+        if (gpu.create_vertex_buffer(stream_bytes, 0, 0, value::kPoolDefault, &mesh->normal_stream) != value::kResultOk ||
+            gpu.lock_vertex_buffer(mesh->normal_stream, 0, 0, &data, 0) != value::kResultOk) {
+            return false;
+        }
+        std::memcpy(data, stream.data(), stream_bytes);
+        if (gpu.unlock_vertex_buffer(mesh->normal_stream) != value::kResultOk) {
+            return false;
+        }
+    }
+    rt::Geometry geometry{.vertices = mesh->vertices,
                                 .vertex_offset = 0,
                                 .vertex_stride = kNormalsStride,
                                 .vertex_count = static_cast<uint32_t>(vertex),
@@ -1342,6 +1367,7 @@ bool make_sphere(render::Gpu& gpu, bool normals, SceneMesh* mesh)
                                 .colour_format = rt::kColourA8R8G8B8,
                                 .normal_offset = normals ? kNormalsAt : 0U,
                                 .normal_format = normals ? rt::kNormalFloat3 : rt::kAttributeNone};
+    geometry.normal_stream = mesh->normal_stream;
     mesh->id = rt::next_mesh_id();
     rt::ray_tracing()->add_mesh(mesh->id, geometry);
     mesh->material = rt::next_material_id();
@@ -1509,21 +1535,27 @@ void run_smooth(render::Gpu& gpu, std::span<const SceneMesh> room, Tally* tally)
                 "bounce's):\n",
                 kSphereSlices, kSphereStacks, kSmoothRays, kSmoothFrames);
     const std::vector<int> seen = sphere_triangle_seen();
-    std::array<SmoothResult, 2> results{};
-    for (const bool normals : {true, false}) {
+    constexpr std::array<std::pair<SphereNormals, const char*>, 3> kCases{
+        {{SphereNormals::kOwn, "with its normals"},
+         {SphereNormals::kNone, "without normals"},
+         {SphereNormals::kStream, "without normals of its own, given them in a stream"}}};
+    std::array<SmoothResult, kCases.size()> results{};
+    for (std::size_t index = 0; index < kCases.size(); ++index) {
         SceneMesh sphere;
-        const bool made = make_sphere(gpu, normals, &sphere);
-        tally->check(made, text::format("the sphere made (%s)", normals ? "with its normals" : "without normals"));
+        const bool made = make_sphere(gpu, core::at(kCases, index).first, &sphere);
+        tally->check(made, text::format("the sphere made (%s)", core::at(kCases, index).second));
         if (made) {
             const std::array<SceneMesh, 3> meshes{core::at(room, 0), core::at(room, 1), sphere};
-            core::at(results, normals ? 0 : 1) = trace_sphere(gpu, meshes, seen);
+            core::at(results, index) = trace_sphere(gpu, meshes, seen);
         }
         release_solid(gpu, &sphere);
     }
-    const SmoothResult& smooth = results.front();
-    const SmoothResult& flat = results.back();
-    tally->check(smooth.ok && flat.ok, "every frame's passes recorded and their images read back, all finite");
-    if (!smooth.ok || !flat.ok) {
+    const SmoothResult& smooth = core::at(results, 0);
+    const SmoothResult& flat = core::at(results, 1);
+    const SmoothResult& streamed = core::at(results, 2);
+    tally->check(smooth.ok && flat.ok && streamed.ok,
+                 "every frame's passes recorded and their images read back, all finite");
+    if (!smooth.ok || !flat.ok || !streamed.ok) {
         return;
     }
     // (a step: the mean difference across the triangles' edges beyond the one within a triangle)
@@ -1547,6 +1579,13 @@ void run_smooth(render::Gpu& gpu, std::span<const SceneMesh> room, Tally* tally)
     tally->check(step_of(flat.light) > 0.0 && step_of(smooth.light) <= kSmoothLight * step_of(flat.light),
                  text::format("and the bounce light: a step of %.4f with the normals, %.4f without (at most %.2f of it)",
                               step_of(smooth.light), step_of(flat.light), kSmoothLight));
+    // (round RAMP1) the same normals from a stream beside the mesh: the rays shade it as they do with its own
+    tally->check(step_of(streamed.occlusion) <= kSmoothOcclusion &&
+                     step_of(streamed.light) <= kSmoothLight * step_of(flat.light),
+                 text::format("normals in a stream of their own: the occlusion's step %.4f (at most %.3f), the bounce "
+                              "light's %.4f (with its own: %.4f and %.4f)",
+                              step_of(streamed.occlusion), kSmoothOcclusion, step_of(streamed.light),
+                              step_of(smooth.occlusion), step_of(smooth.light)));
 }
 
 int window_position(int display)

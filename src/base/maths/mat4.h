@@ -153,6 +153,10 @@ public:
     // .y and .z in turn (spin_around_x / RotateY / spin_around_z) - all three skipped when they're exactly 0 (NaN isn't). Returns
     // this.
     THUG2_API Mat4& init_from_angles(const Vec4& angles);
+    // NOT ORIGINAL (round TWINTH16) - the same rotations composed about z, then x, then y (THPS3.exe's skater placed at a
+    // node 0x0049BCC0 and moving object 0x0048A7B0: 0x0040F090, 0x0040EFE0, 0x0040F030 each times 0x0040F7A0) - a THPS3
+    // career's skater at a node (career_physics.h kNodeAnglesZxy).
+    Mat4& init_from_angles_zxy(const Vec4& angles);
     // 0x00416DF0: invert in place assuming the 3x3 part is orthonormal (a rotation): it's transposed and the
     // translation (row 3's x, y, z) becomes -(translation . each old row). The fourth column isn't touched.
     Mat4& invert_orthonormal();

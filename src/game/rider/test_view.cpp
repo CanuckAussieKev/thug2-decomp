@@ -4,8 +4,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <array>
+#include <sstream>
+#include <vector>
 #include <string>
 #include <optional>
 #include <numbers>
@@ -218,8 +221,59 @@ std::string drop_to(Vec3 position, float heading_degrees, float speed, Vec3* out
     return {};
 }
 
+std::vector<CameraPose> read_camera_path(const std::string& sidecar)
+{
+    constexpr std::size_t kLineNumbers = 7; // (the frame, the position, the direction)
+    constexpr double kLongestGap = 600.0;   // (frames without a line: more than this isn't one movement)
+    std::vector<CameraPose> path;
+    std::istringstream lines(sidecar);
+    std::string line;
+    bool inside = false;
+    double frame = 0.0;
+    while (std::getline(lines, line)) {
+        if (line.starts_with('[')) {
+            inside = line.starts_with("[camera path]");
+            continue;
+        }
+        if (!inside) {
+            continue;
+        }
+        for (char& c : line) {
+            if (c == ':' || c == '(' || c == ')' || c == ',') {
+                c = ' ';
+            }
+        }
+        std::istringstream words(line);
+        std::array<double, kLineNumbers> n{};
+        std::size_t read = 0;
+        while (read < kLineNumbers && (words >> core::at(n, read))) {
+            ++read;
+        }
+        if (read != kLineNumbers) {
+            continue;
+        }
+        if (!path.empty() && (core::at(n, 0) <= frame || core::at(n, 0) > frame + kLongestGap)) {
+            continue;
+        }
+        for (; !path.empty() && frame + 1.0 < core::at(n, 0); frame += 1.0) {
+            path.push_back(path.back());
+        }
+        frame = core::at(n, 0);
+        path.push_back({.position = {.x = static_cast<float>(core::at(n, 1)),
+                                     .y = static_cast<float>(core::at(n, 2)),
+                                     .z = static_cast<float>(core::at(n, 3))},
+                        .direction = {.x = static_cast<float>(core::at(n, 4)),
+                                      .y = static_cast<float>(core::at(n, 5)),
+                                      .z = static_cast<float>(core::at(n, 6))}});
+    }
+    return path;
+}
+
 CameraPose camera_pose_at(const CameraHold& hold, uint32_t frames)
 {
+    if (!hold.path.empty()) {
+        return core::at(hold.path, std::min(static_cast<std::size_t>(frames), hold.path.size() - 1));
+    }
     const uint32_t moved = hold.move_frames > 0 ? std::min(frames, hold.move_frames) : frames;
     const auto steps = static_cast<double>(moved);
     // (in double: the 1000th frame's pose the same as a tool computes it from the same numbers)

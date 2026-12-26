@@ -18,6 +18,10 @@ namespace ported_career::resident_front_end {
 
 // The level structure whose load_script is `load` (levels.qb's Level_<x>; the overlay's the same way), or null.
 [[nodiscard]] script::Struct* level_structure(uint32_t load);
+// (round TWINTH11) Whether the levels of load scripts `one` and `other` are one place: the same level, or level
+// structures naming the same scene, sky and node array (THUG2's main-menu level in THPS4's skate shop and THPS4's
+// career's front end, Load_practice - make_menu_level's home_front_end.ts).
+[[nodiscard]] bool same_scenes(uint32_t one, uint32_t other);
 // Whether the level of load script `load` keeps its scenes.
 [[nodiscard]] bool keeps_scenes(uint32_t load);
 // (round RESUMELIVE) A change between two front-end levels as the player sees it, for whatever is drawn over it: both only

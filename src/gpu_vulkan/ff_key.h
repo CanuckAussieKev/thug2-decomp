@@ -181,6 +181,12 @@ constexpr uint8_t kVertexRelitColour = 0x10;
 // light_from_inputs) on a store draw lit per pixel, a filter (a draw multiplying what is under it) and rt_water's water
 // reading the front layer.
 constexpr uint8_t kVertexNeutralColour = 0x20;
+// (NOT ORIGINAL - round RAMP1, render_pc/mesh_normals.h) a mesh without normals in its vertices lit per pixel: the
+// normals its geometry describes, read at kNormalLocation from a stream of their own (binding kNormalStreamBinding) and
+// handed to the fragment half as the surface's normal - never the fixed-function light's (that mesh has none: lit by
+// ambient and emissive alone, as the original). Set by the draw's preparation only on a key that hands the surface's
+// inputs on and whose vertex format has no normal.
+constexpr uint8_t kVertexNormalStream = 0x40;
 // The bits that hand nothing on to the fragment half (the vertex colour's own source).
 constexpr uint8_t kVertexColourBits = kVertexRelitColour | kVertexNeutralColour;
 // (NOT ORIGINAL - round V, per-surface lighting: gpu_vulkan/vulkan_surface_light.h; docs/design/vulkan.md "Round V")
@@ -300,6 +306,11 @@ constexpr uint8_t kTrailKnown = kTrailSnow | kTrailPaint | kTrailSnowTraced | kT
 // depth (a see-through surface, a particle, a glow) shaded in such a view: its own test before the shader, exact the
 // same way.
 constexpr uint8_t kDepthLaid = 1;
+// (NOT ORIGINAL - round RR2, engine/gfx/rt_coverage.h) kDepthUnder: the second emission of an alpha-blended draw that
+// writes depth (kLightDepthHalf) - its part a half or under: drawn over the shaded surface behind it as a see-through
+// surface is (blended by its alpha, no depth written, no guides, lit by its own rays); its fragments above a half - the
+// pixel's surface, its first emission's - discarded.
+constexpr uint8_t kDepthUnder = 2;
 
 // The stages the key holds: the game uses up to four textures with its pixel shaders, and up to two stages without.
 constexpr std::size_t kStageCount = 4;
@@ -388,6 +399,7 @@ struct FragmentKey {
     uint8_t light = 0;   // (NOT ORIGINAL - round V, vulkan_surface_light.h) kLight*: the surface's light inputs; 0: as before
     std::array<StageKey, kStageCount> stages{};
     uint8_t depth = 0; // (NOT ORIGINAL - round EQUAL) kDepthLaid: over its prepass's depth, tested early; 0: as before
+                       // (round RR2) kDepthUnder: a blended depth-writing draw's part a half or under
     std::array<uint8_t, 3> spare{}; // (keeps the shader key free of padding: it is hashed as bytes)
 
     bool operator==(const FragmentKey&) const = default;

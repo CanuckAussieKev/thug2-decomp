@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "engine/gfx/rt_scene.h"
+#include "gpu_vulkan/gpu_vulkan.h"
 
 // NOT ORIGINAL - round DENOISE: the renderer's own real-time denoiser for the path tracer's light (docs/design/vulkan.md
 // "Round DENOISE: our own denoiser"). ReSTIR DI and GI (vulkan_restir_di.h, vulkan_restir_gi.h) write their estimate -
@@ -44,11 +45,49 @@
 //   already) from the denoised lamps x the surface's albedo.
 // The surface each pixel is (its normal, roughness and albedo) comes from ReSTIR GI's output pass, written into this
 // pass's guide buffer by its device address (GI's pushed bindings are full): denoise_guide_for_view.
-// Chosen by [Graphics] denoiser (gpu_vulkan.h Denoiser): auto - this, and Ray Reconstruction after it where it runs; rr -
-// only Ray Reconstruction (without it, none); ours - this, and Ray Reconstruction not made (DLSS Super Resolution alone).
+// Chosen by [Graphics] denoiser (gpu_vulkan.h Denoiser) - denoiser_takes_layer below is the whole rule: auto - Ray
+// Reconstruction where it denoises the view (ReSTIR's light goes to it as ReSTIR wrote it: round RR1), this everywhere
+// else; rr - only Ray Reconstruction (without it, none); ours - this, and Ray Reconstruction not made (DLSS Super
+// Resolution alone). The front layer (layer 1) is this pass's under every setting.
 namespace render::vulkan {
 
 struct Backend;
+
+// (round RR1) THE rule: whether our denoiser cleans `layer` (0 the opaque surfaces', 1 the front layer's) of a view,
+// from the setting and the one decision about Ray Reconstruction (vulkan_upscale.h ray_reconstruction_active: it
+// denoises THIS view - never a setting's wish, never another view's).
+//   - layer 1: always. Ray Reconstruction is given the front layer inside the colour with its material over the
+//     guides; its light has no other history or filter (round U1 LAYERS).
+//   - layer 0, ours: always (Ray Reconstruction isn't made).
+//   - layer 0, rr: never - where Ray Reconstruction doesn't run the light stays as ReSTIR wrote it (the setting's word).
+//   - layer 0, auto: where Ray Reconstruction doesn't denoise the view - upscaler off, FSR, DLSS without Ray
+//     Reconstruction (the setting off, the library or the device without it, its start-up not finished or failed), a
+//     view it isn't given (a split view, a picture, a multisampled target), a provider that failed while running.
+//     Where it does, ReSTIR's output goes to it directly: measured (round RETHINK0 E1, seven places still and moving,
+//     2560 x 1440 DLAA; round RR1's own, eight places at 1920 x 1080) 3 - 4 ms of the frame saved and the picture as
+//     clean - with ReSTIR DI's history following who denoises (vulkan_restir_di.h restir_di_history: 20 frames where
+//     ours isn't behind the layer). Round DENOISE2 put ours in front for Ray Reconstruction's slow blotches in a still
+//     (Barcelona's net at night); measured there again in round RR1 over 112 frames, a 64 x 64 block's deviation is
+//     2.0 - 2.4 % of its light alone against 1.3 - 1.4 % with ours in front at the median, the same at the 99th
+//     percentile (5.4 - 8.5 % / 7.7 - 8.5 %).
+//   `also_under_rr`: an experiment's (rt_dev.h denoise_under_rr) - auto as before round RR1, ours in front of Ray
+//   Reconstruction too.
+[[nodiscard]] constexpr bool denoiser_takes_layer(Denoiser setting, bool reconstructed, uint32_t layer,
+                                                  bool also_under_rr = false)
+{
+    if (layer != 0) {
+        return true;
+    }
+    switch (setting) {
+    case Denoiser::kOurs:
+        return true;
+    case Denoiser::kRr:
+        return false;
+    case Denoiser::kAuto:
+        break;
+    }
+    return !reconstructed || also_under_rr;
+}
 
 // The slow history's most frames (NRD's ReBLUR: up to 63; the front layer's round STILL history), the fast one's (NRD's
 // default fast history), the anti-lag's test in a frame's deviations (round DENOISE2: the fast window's frames share
@@ -99,7 +138,10 @@ struct DenoiseStats {
 };
 [[nodiscard]] DenoiseStats denoise_stats();
 // Which denoiser cleans up the ray-traced light now, for the screenshot sidecar: "DLSS Ray Reconstruction", "ours
-// (ReLAX)" or "none".
+// (ReLAX)", "ours (ReLAX), then DLSS Ray Reconstruction" (an experiment's - rt_dev.h denoise_under_rr) or "none".
 [[nodiscard]] const char* running_denoiser_name();
+// (round RR1 - the checks) The rule above with the backend's state: whether our denoiser takes `layer` of the view being
+// drawn (false too while ray tracing isn't running or the passes failed). The caller holds the lock.
+[[nodiscard]] bool denoiser_takes_view(Backend& state, uint32_t layer);
 
 } // namespace render::vulkan

@@ -767,6 +767,7 @@ rt::ViewDrawn view_drawn(int index)
     if (const ViewUpscale& upscale = view_upscale(); upscale.on) {
         view.output_rect = upscale.output;
         view.jitter = upscale.jitter;
+        view.scaled = true; // (round RR1: the upscaler's view)
     }
     // (the level's fog: with distance clipping and [Graphics] Fog, the fog each mesh draws with - over the last quarter
     // before the far plane, pc_mesh_render.cpp; else what a script's SetFogDistance / SetFogColor / EnableFog told the

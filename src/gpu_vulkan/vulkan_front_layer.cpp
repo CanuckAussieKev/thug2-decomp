@@ -18,6 +18,7 @@
 #include "engine/gfx/gpu_markers.h"
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/rt_daylight.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_light_list.h"
 #include "engine/gfx/rt_path.h"
@@ -387,6 +388,9 @@ struct FrontState {
     VkSampler sampler = VK_NULL_HANDLE;
     // (round U1 LAYERS) layer 1's tile list (vulkan_layer_tiles.h), its frame and the view it was made for
     DeviceBuffer tiles;
+    DeviceBuffer dev_head; // (round RETHINK0 - rt_dev.h counts: the list's head read back)
+    uint64_t dev_frames = 0;
+    double dev_tiles = 0.0;
     uint64_t tiles_serial = 0;
     std::array<int32_t, 4> tiles_rect{};
     FrontLayerImages images;
@@ -689,7 +693,8 @@ bool record_layer_one(Backend& state, const rt::ViewDrawn& view)
         retire_buffer(state, &own.tiles);
         if (!state.memory.create_buffer(bytes,
                                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-                                            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                            VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                         BufferPlace::kDevice, &own.tiles)) {
             own.tiles = DeviceBuffer{};
             return false;
@@ -776,6 +781,35 @@ bool record_layer_one(Backend& state, const rt::ViewDrawn& view)
     vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, 1, &written, 0,
                          nullptr, 0, nullptr);
+    if (rt::dev::on(rt::dev::Key::kCounts)) {
+        // (round RETHINK0) layer 1's tiles a frame: the list's head read back (a few frames late), their mean logged
+        constexpr uint64_t kCountsReport = 300;
+        if (own.dev_head.buffer == VK_NULL_HANDLE &&
+            !state.memory.create_buffer(kLayerTilesHead, VK_BUFFER_USAGE_TRANSFER_DST_BIT, BufferPlace::kReadBack,
+                                        &own.dev_head)) {
+            own.dev_head = DeviceBuffer{};
+        }
+        if (own.dev_head.buffer != VK_NULL_HANDLE && own.dev_head.mapped != nullptr) {
+            vmaInvalidateAllocation(state.memory.allocator(), own.dev_head.allocation, 0, VK_WHOLE_SIZE);
+            std::array<uint32_t, 4> list_head{};
+            std::memcpy(list_head.data(), own.dev_head.mapped, sizeof(list_head));
+            // (the first frames' reads are from before a copy landed)
+            constexpr uint64_t kFirstRead = 8;
+            own.dev_tiles += ++own.dev_frames > kFirstRead ? static_cast<double>(core::at(list_head, 3)) : 0.0;
+            if (own.dev_frames > kFirstRead && (own.dev_frames - kFirstRead) % kCountsReport == 0) {
+                const double mean = own.dev_tiles / static_cast<double>(kCountsReport);
+                get_log("front layer counts: layer 1's tiles %.1f a frame of %u (%.2f %%) over the last %llu frames (%ux%u)",
+                        mean, across * rows, 100.0 * mean / static_cast<double>(across * rows),
+                        static_cast<unsigned long long>(kCountsReport), width, height);
+                own.dev_tiles = 0.0;
+            }
+            const VkBufferCopy region{.srcOffset = 0, .dstOffset = 0, .size = kLayerTilesHead};
+            vkCmdCopyBuffer(commands, own.tiles.buffer, own.dev_head.buffer, 1, &region);
+        }
+    } else {
+        own.dev_frames = 0;
+        own.dev_tiles = 0.0;
+    }
     Memory::transition(commands, images.drawn, images.drawn->resting);
     state.bound = BoundState{};
     const uint64_t serial = state.frames.serial();
@@ -1057,7 +1091,7 @@ void release_front_layer(Backend& state)
             vkDestroyQueryPool(device, own.timing.pool, nullptr);
         }
     }
-    for (DeviceBuffer* buffer : {&own.tiles}) {
+    for (DeviceBuffer* buffer : {&own.tiles, &own.dev_head}) {
         if (buffer->buffer != VK_NULL_HANDLE) {
             state.memory.destroy_buffer(buffer);
         }

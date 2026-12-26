@@ -3799,7 +3799,9 @@ shaded draw (`kLightDepthHalf` on both keys, `FragmentUniforms::coverage` the fr
 the same pixel. The upscaler / Ray Reconstruction averages the frames into the blend - what the path tracer's reference
 does at its first hit (a surface by its coverage). Without a jittered temporal resolve the threshold is a half (an alpha
 test). Measured at the user's pose: realtime / reference 2.3 -> 0.71 (the rest: the lamp heads and the glass box's
-fittings seen directly, under the reference).
+fittings seen directly, under the reference). **Round RR2 replaced the rule** ("A blended surface that writes depth, by
+its larger part", below): a pixel that is dropped changes every guide the denoiser reads at once, and Ray Reconstruction
+alone shows that as a dot mesh; the stochastic rule stays only as the comparison switch `rt dev coverage_by_chance 1`.
 
 **Round HEADS: no ray goes where the camera can't, none stops where the camera sees nothing.** At Training's
 quarter-pipe pose the glass box's underside and the pendant were 0.36 / 0.5 of the reference. Term by term the
@@ -4374,9 +4376,10 @@ puts the albedo and E back, so the textures stay sharp.
   stamped with the frame (a row of another frame is no guide). Moving surfaces are reprojected as standing (a moved one
   fails the tests and starts afresh - ReSTIR's own temporal reuse does the same); the motion vectors are drawn after this
   point (the shading's draws) and don't exist without an upscaler.
-- **The setting**: `auto` - Ray Reconstruction where it runs, ours elsewhere; `rr` - Ray Reconstruction only (without it
-  nothing: the light as ReSTIR wrote it); `ours` - ours always, and with DLSS Super Resolution alone (Ray Reconstruction
-  isn't made). Shown in the screenshot sidecar (`running denoiser`). A change while playing is a display reset: the
+- **The setting**: `auto` - Ray Reconstruction where it runs, ours elsewhere (round RR1, below: again so - the two in a
+  row of "Ours in front of Ray Reconstruction" further down are an experiment's switch now); `rr` - Ray Reconstruction
+  only (without it nothing: the light as ReSTIR wrote it); `ours` - ours always, and with DLSS Super Resolution alone
+  (Ray Reconstruction isn't made). Shown in the screenshot sidecar (`running denoiser`). A change while playing is a display reset: the
   renderer as a fresh start (restart_temporal_state_locked forgets the denoiser's histories too).
 - **The checks**: thug2_vulkan_rt_lights_check keeps the inputs raw for its light measurements (`set_denoise_mode`) and
   has a case of its own - ReSTIR DI + GI on a lamp-lit floor and wall, the camera held: each pixel's deviation over
@@ -4573,7 +4576,8 @@ blocks, p99 over 110 frames): Ray Reconstruction alone - the net 1.61 / 0.94, th
 round, an error correlated over frames and patches that Ray Reconstruction's own history (shorter: it is made to follow
 change) keeps as moving picture. Tried at its source and measured, none changing the floor: the radiance cache's history
 16 -> 64 frames (2.61), its samples 64 -> 256 (2.32), ReSTIR GI's M cap 20 -> 8 (2.69). Our temporal stage before Ray
-Reconstruction did: **denoiser=auto now runs ours, then Ray Reconstruction where it runs** (`rr`: Ray Reconstruction
+Reconstruction did: **denoiser=auto now runs ours, then Ray Reconstruction where it runs** (taken back in round RR1 -
+"Ray Reconstruction alone where it denoises the view" below, with this spot measured again) (`rr`: Ray Reconstruction
 alone, as before; `ours`: ours with Super Resolution alone): the floor 3.57 / 2.61 -> 1.34 / 1.10 (ours natively 1.15 /
 1.02); Training's `trn` under RR, per pixel 0.33 -> 0.16, 64 x 64 blocks 0.15 -> 0.07; the floor's sharpness the same
 (2.75 -> 2.82, the round STILL metric below); Ray Reconstruction then has the textures, the edges and the upscale to do -
@@ -4816,7 +4820,7 @@ history's surface against it. Layer 0 only (the motion is layer 0's surfaces').
 
 **Ray Reconstruction** (round RRLAYER, unmerged, taken in first - its commit): layer 1's surfaces other than particles
 are drawn in the colour RR resolves with their material over the guides; particles and added light stay in RR's
-transparency layer. `auto` runs ours on both layers, then RR.
+transparency layer. `auto` runs ours on both layers, then RR (round RR1: on the front layer alone).
 
 #### Measured (night, the camera held, the world frozen; 1920 x 1080 output, native = upscaler off + ours, RR = DLSS
 Quality + RR (1280 x 720 drawn, denoiser auto); 110-frame series, 10 skipped; speck_count.ts - per-pixel temporal std
@@ -8573,3 +8577,443 @@ ini that went from Classic, whose Image group sets `msaa=2`, to Enhanced kept it
   another game): the fallback tier 17.8 - 27.7 ms on the device (one-bounce GI 6 - 9 ms, occlusion 4 - 5, sun shadows
   4.5 - 9); lit per surface at full size (DLAA + Ray Reconstruction) 26 - 43 ms, with DLSS Quality 15.3 ms at the
   parking structure.
+
+### Ray Reconstruction alone where it denoises the view (round RR1)
+
+`denoiser=auto` ran our ReLAX denoiser on the opaque layer and then DLSS Ray Reconstruction (round DENOISE2 - "two
+denoisers in a row"). Round RETHINK0 measured ours in front of Ray Reconstruction at 4.3 ms of a 51.6 ms frame (Slam
+City Jam's hall, 2560 x 1440 DLAA + RR) and the picture without it as close at seven spots, one doubt aside - Barcelona's
+harbour at night while the camera moves. This round takes it out and settles the doubt at its cause.
+
+- **One decision, the view's** (`vulkan_upscale.h ray_reconstruction_active`): made when the upscaler begins a view
+  and held until the next view begins - true only for the view the upscaler takes (render_pc says which:
+  `rt::ViewDrawn::scaled`, the frame's one viewport), its provider DLSS-RR, made and not failed. Our denoiser's rule
+  reads it (`vulkan_denoise.h denoiser_takes_layer`): the front layer always; the opaque layer with `ours` always, with
+  `rr` never, with `auto` where Ray Reconstruction does not denoise the view. So `auto` is ours with the upscaler off,
+  with FSR, with DLSS Super Resolution alone, while Ray Reconstruction is not there (not on the device, still starting,
+  failed), for the provider's first view after a change, and for a view the upscaler does not take - split-screen, the
+  editor's split views, a picture's view (before, such views at full size were all handed to the one provider, and
+  below it never upscaled while the passes still left their light to Ray Reconstruction). The passes tier's own
+  denoisers, the guides, the transparency layer and ReSTIR DI's emitter splat read the same decision.
+- **Our denoiser's motion vectors** are begun wherever it takes the view and nobody else began them (a listener after
+  the upscaler's, `ViewOrder::kDenoiseMotion`) - they followed the setting ("upscaler off") before. A view whose motion
+  was not begun in the frame before has no camera and no worlds before (`vulkan_motion.cpp`): the last ones kept,
+  however old, were read as the frame before's.
+- **ReSTIR DI's history follows who denoises** (`vulkan_restir_di.h restir_di_history`). Round U1 LAYERS cut the
+  reservoirs' history from RTXDI's 20 frames to 2 because our denoiser's 64 frames were behind them. With Ray
+  Reconstruction alone behind them that left almost a fresh 8-candidate draw a frame: the lamps input's mean over a
+  384 x 288 patch of the harbour's pavement (110 000 pixels) moved +-15 % from frame to frame while the camera panned
+  (ours in front: +-0.3 %; no radiance cache: +-12.5 %; no reuse at all: +-28 %; **20 frames: +-0.7 %**), and Ray
+  Reconstruction, whose own history is short in motion, showed it: the picture's 16 x 16 tiles changed 1.2 - 2.0 of 255
+  a frame there against 0.23 - 0.38 with ours in front. The long temporal average is taken once: a layer whose light
+  goes on to our denoiser keeps 2 frames, a layer with none of ours behind it keeps 20 - RTXDI's and RTXPT's
+  configuration for a denoiser of DLSS-RR's kind, with round PT4d's permutation sampling and boiling filter. Per layer
+  (the front layer is ours: 2). After it the pavement changes 0.26 of 255 a frame.
+- **Cost** (the device's own time for all passes; the baseline repeated in the same session, `rt dev denoise_under_rr 1`
+  - the order before this round; no session drew 2560 x 1440, the game's memory at that size is over the round's cap):
+  Slam City Jam's hall, noon, 2240 x 1260 DLAA + RR 39.6 -> 35.9 ms (-3.7; `rr` 36.0, ours with Ray Reconstruction off
+  34.9, FSR 34.7); Training 25.6 -> 22.5 (-3.1); Barcelona at night, 2048 x 1152, 41.6 -> 38.5 (-3.1). The passes taken
+  out: the denoiser's pre-pass and temporal accumulation 1.8 and its a-trous filter 1.5 at the hall. Those three
+  were taken before the history rule went in; with it, the hall at 2048 x 1152: 33.3 -> 30.2 ms (-3.0) - the rule
+  costs nothing measurable (ReSTIR DI's candidates and temporal reuse 1.24 and 1.23 ms).
+- **The picture** (1920 x 1080 DLAA + RR, the world frozen; 8 stills and 6 replays of a 20-frame pan a place against
+  512-sample references - tools/game/variant_error.ts; light = the frame's mean over the reference's, old -> new):
+  Barcelona's harbour at night 0.934 -> 0.944, Slam City Jam's corridor 0.910 -> 0.916, lobby 0.845 -> 0.842, stands
+  0.790 -> 0.795, Training 0.925 -> 0.944, Boston 0.897 -> 0.900, New Orleans at night 0.812 -> 0.860, the Foundry
+  (a THPS3 port) 0.605 -> 0.748. The worst tiles flicker and move less than with ours in front (99th percentile of a
+  16 x 16 tile's deviation over the stills: 8.4 -> 5.2 of 255 at the harbour, 3.0 -> 0.5 at New Orleans); the median
+  tile's moving noise is 1.2 - 2 x higher, under one display step everywhere. Two changes of the picture:
+  - the Foundry is a quarter brighter - our denoiser took 16 % of the light there (its firefly pass 11 points of it),
+    Ray Reconstruction alone does not, the longer history adds 5 %; no part of the frame goes over the reference;
+  - **open, closed by round RR2 (below):** a blended surface that writes depth (round SKIN's stochastic coverage) over a much darker one - Slam
+    City Jam's lobby floor, blended at nine tenths over the level's mirrored room under it - shows its coverage's
+    dither while the camera moves (a 384 x 288 crop's frame-to-frame change 0.09 -> 0.18 of 255). Ray Reconstruction
+    is handed a coin toss between two surfaces a pixel there; with ours in front the floor's light was smooth and it
+    blended the tenth away. The way out is the transparency layer for such surfaces while Ray Reconstruction denoises
+    the view - not done.
+- **Round DENOISE2's spot again** (Barcelona's scaffold net at night, the camera held - where Ray Reconstruction alone
+  boiled in slow blotches and ours was put in front of it): 14 frames over 112, each 64 x 64 block's deviation over
+  its mean - ours in front 1.3 - 1.4 % at the median and 7.7 - 8.5 % at the 99th percentile, Ray Reconstruction alone
+  2.0 - 2.4 % and 5.4 - 8.5 % (history 20), 2.2 % and 6.2 % (history 2). The median block moves half as much again
+  as with ours in front, whatever the history; the worst blocks no more. Not seen in the frames side by side.
+- **Our denoiser was not what loses light with Ray Reconstruction off** (the lobby, 0.80 of the frame's light): with
+  ours in front of Ray Reconstruction the light is all there (1.003). The fifth is a few hundred pixels - the hall's
+  lamp fixtures seen directly, drawn larger and brighter while Ray Reconstruction runs.
+- **Checks**: `thug2_vulkan_upscale_check` - the rule's table, and the decision read inside views (DLSS + RR: the
+  provider's first view ours, the views after Ray Reconstruction's, a view drawn whole while the scale is asked ours and
+  not upscaled, `rr`, `ours`, `ray_reconstruction=0`, FSR, off); `thug2_vulkan_rt_lights_check` - `auto` / `rr` / `ours`
+  with the upscaler off: our denoiser's passes 4 / 0 / 4 of 4 frames.
+- `rt dev denoise_under_rr 1` (engine/gfx/rt_dev.h): ours in front of Ray Reconstruction again, for A/B sessions.
+
+### A blended surface that writes depth, by its larger part (round RR2)
+
+Round RR1 left one thing open: with Ray Reconstruction as the view's only denoiser, Slam City Jam's lobby floor showed
+a regular dot mesh while the camera moved. The floor is alpha-blended at nine tenths and writes depth; under it the
+level holds the room again, mirrored about the floor (the artists' reflection: the level's own sectors, read from the
+scene file). Round SKIN kept such a surface by chance - a pixel in ten showed the far darker room.
+
+- **The cause**: a pixel that is dropped changes everything a denoiser is guided by at once - depth, motion, normal,
+  albedo - and every light input. Ray Reconstruction keeps what its guides say is geometry, so the dither is kept as
+  dots. No pattern helps (the lobby's right floor in motion, each pixel against its eight neighbours, of 255: ours in
+  front 0.69, round SKIN's pattern under Ray Reconstruction alone 1.68, white noise 1.21, a blue-noise mask 1.12 - 1.17,
+  the mask scrolled 1.65; a plain half 0.20).
+- **The rule** (`engine/gfx/rt_coverage.h`; every alpha-blended draw that writes depth - `kLightDepthHalf` - no level,
+  material or sector named):
+  1. above a half the surface is its pixel's: the prepass keeps it, the light inputs, the guides and the motion are
+     its own;
+  2. there, what is behind it shows by the rest (1 - alpha): its fragment traces one ray on along the eye's ray
+     (`ff_shaders.cpp surface_behind_traced` - the camera rays' kinds and test). A surface further away sends its
+     emission and its direct light (the light list's sample, the key light's ray), blended under the fragment's own; a
+     surface the fragment lies on (within the layer lift, round DB: paint on its asphalt) is one surface with it - the
+     two materials blended, lit once by the pixel's inputs. Nothing is traced from 1 - 2.5 / 255 up (`kCoverageWhole`);
+  3. a half or under, the surface behind is the pixel's and this one is drawn over it by a second emission of the draw
+     (`FragmentKey::depth kDepthUnder`): blended by its alpha, no depth written, no guides, lit by its own rays as a
+     see-through fragment is (rounds SKIN2, VEIL, DEPTH), its share in the reactive mask;
+  4. such a fragment beside the kept part of its own surface - the soft edge of a cut-out - takes that part's light
+     and traces nothing (`ff_shaders.cpp light_find_beside`): the light inputs of the pixel where its alpha passes the
+     half, along the alpha's steepest rise across the screen and one pixel on, if that is within eight pixels
+     (`kCoverageBesideReach` - a cost's bound) and the prepass's surface there lies in the fragment's plane (its depth
+     carried there by its screen steps, the inputs' own 1 % test). A depth-matched neighbour's light, as joint
+     bilateral upsampling takes it. `rt dev coverage_beside 0` is the comparison.
+  The rays' camera surface takes the same half (`vulkan_rt_scene.cpp drawn_kept`). Round SKIN's rule is the comparison
+  switch `rt dev coverage_by_chance 1`; `rt dev coverage_behind 0` leaves out the ray of 2.
+- **Named compromises**: no bounce light on the surface behind (direct light only at the hit, as the first ray-traced
+  reflections lit their hits). The only bounce a hit can take is the radiance cache's cell, and shown to the eye by
+  1 - alpha a cell's own error is a blob a cell wide - every way of reading it left them under the lobby floor and
+  behind Barcelona's scaffold net at night (the path ended at a trusted cell, the cell's bounce at a lit vertex, cells
+  with their full sample count only, the bounce traced on from the others); the reference has none. With the direct
+  light alone the lobby's right floor is 54.4 of 255 against the reference's 53.0 (the cache's bounce: 54.7; nothing
+  behind: 58.8). One sample a fragment a frame, no history: under FSR, which denoises nothing, a few single bright
+  pixels a frame are left on the lobby floor (the hit's one light sample); Ray Reconstruction shows none. The surface
+  met is taken whole; no fog between the two.
+- **The lobby floor** (1920 x 1080 DLAA + Ray Reconstruction, noon, the right floor's 384 x 288 crop, each pixel
+  against its eight neighbours, of 255): moving - ours in front 0.69, round RR1 1.60, now 0.20; still - 0.50 / 0.70 /
+  0.17; the crop's mean moving 63.4 / 63.5 / 63.4. Without Ray Reconstruction: DLSS with our denoiser 4.52 -> 0.20
+  moving, 4.83 -> 0.20 still; FSR 3.31 -> 0.24 moving, 1.03 -> 0.19 still.
+- **What it costs** (GPU pass times, DLAA + Ray Reconstruction, interleaved segments): the rays are traced by the
+  surfaces' own fragments in the shading pass (view order 392). Slam City Jam's hall is the worst place found - its
+  stands' seats and the press box's windows are sheets a quarter to a half opaque, whole screens of fragments under a
+  half with no kept part beside them. There at 2048 x 1152 that pass is 0.95 ms with round SKIN's rule and 5.90 with
+  this one (the ray behind 1.8, the parts under a half 3.2 - before rule 4 3.8: their sun rays 1.25, lamp rays 0.7,
+  bounce 1.85), all passes 29.85 with round RR1 as it was / 33.94 now / 32.74 with our denoiser in front as before
+  RR1; at 2560 x 1440 the pass 1.28 / 7.45, all passes 48.36 / 53.42 / 52.72. **So at the hall round RR1's saving
+  (2.9 ms, 4.4 at 2560 x 1440) is spent again and 1.2 (0.7) more.** Barcelona's harbour at night (2048 x 1152): the
+  pass 1.75 / 5.42, all passes 39.3 with round RR1 / 41.8 now / 42.1 before RR1 - 0.3 ms of the saving left. Training
+  at noon (2240 x 1260): the pass 1.37 / 2.03, all passes 23.0 / 23.6 / 26.1 - 2.5 ms of 3.1 kept. The parts under a
+  half belong in the front layer (`vulkan_front_layer.h`, as glass is: light made once a pixel and denoised, nothing
+  traced by the fragment) - the next round's work, not done here (round RR3 measured it: dearer at the hall - below).
+- **Russian roulette on the small shares - tried, off** (`rt dev coverage_roulette 1`, `kCoverageRouletteShare`): a
+  share of the pixel under a quarter traced with the probability share / 0.25 and weighted by the inverse. 0.56 ms of
+  the hall's shading pass and no more grain on the lobby floor (0.202 against 0.200), but that floor 1.1 of 255 dimmer
+  in motion (62.70 against 63.81) - by inference Ray Reconstruction clips the rarer, brighter samples.
+- **Pipelines**: a covering draw's shaded key now has the traced declarations (`kSurfaceSunTraced`) - its own part
+  2.6 s to make on the test device the first time (its forward rays left out: with them 28 s), its part under a half
+  8.5 s as every traced see-through key; made by the workers (round HITCH), drawn meanwhile by the untraced key - the
+  plain half, nothing behind it. `vulkan_pipelines.cpp` now names a pipeline the workers couldn't make and one that
+  took over two seconds.
+- **Checks**: `thug2_vulkan_rt_lights_check` - a blended quad writing depth at 0.25 is the same quad drawn
+  see-through, at 0.75 its alpha-1 picture where nothing is traced; a lit pane writing depth at 0.75 is three quarters
+  of its alpha-1 picture and a quarter of what the rays' floor behind it sends, at 0.25 the see-through pane's; the
+  painted layer 0.8 units over the floor stays lit as the floor; a soft edge ten pixels wide is lit the same by the
+  kept part beside it and by its own rays (0.1998 against 0.1995 - that rule 4 takes hold is not seen by a check). `thug2_rt_scene_check` - one threshold at every pixel
+  of every frame, `kCoverageWhole`'s bounds, the comparison rule's statistics.
+- `tools/game/coverage_census.ts` counts the class over level files: 79 524 meshes in 109 of the 117 scenes counted.
+
+### What the minor share's rays cost, and what does not make them cheaper (round RR3)
+
+Round RR3 looked for round RR1's saving again with round RR2's picture. It found none that keeps the picture: **the
+source is as round RR2 left it.** What was measured and tried, so that the next attempt starts further on (the three
+experiments are one patch in the round's record, not in the tree):
+
+- **Where the time goes** (Slam City Jam's hall, 2048 x 1152, DLAA + Ray Reconstruction, the shading pass - view order
+  392 - with single parts switched off by a uniform, so whole draws leave them out): 1.1 ms with round SKIN's rule,
+  6.1 - 6.4 with round RR2's. The second emission's draw itself costs nothing (1.04 with none of its rays). The ray
+  behind a kept surface: finding the surface behind 0.7 - 1.1, its light 0.9 - 1.5. The parts a half or under: their
+  bounce 1.3 (0.4 of it lighting the bounce's hit where the radiance cache has no trusted cell; the cache read at the
+  fragment itself saves 0.55), the lamps 0.5 - the loop over eight candidates, not the ray -, the sky 0.26, the key
+  light 0.15, each ray's trace about 0.15. No single piece is large.
+- **A fragment shader's time does not follow the number of rays it traces.** One pixel of each 2 x 2 quad tracing
+  everything saved 15 % of the rays' time, not 75 % (5.30 ms against 6.06); each pixel tracing one of the quad's rays,
+  in code blocks of their own, saved nothing on the parts a half or under (3.52 against 3.54). By inference the device
+  shades fragments in groups that run every block any of them enters, so only fewer shaded fragments, fewer distinct
+  blocks or a dense pass at a lower resolution cut time - no thinning inside a quad, a tile or by chance (round RR2's
+  roulette: 0.56 ms for the same reason).
+- **Tried: the quad's pixels share the rays** (pixel quad message passing - Penner, GPU Pro 2: each pixel traces one of
+  the quad's light rays at one shared trace site, the lamps' eight candidates shared out among the four, the four take
+  the sum through the screen derivatives; only where Ray Reconstruction denoises the view). The same mean light (a
+  check: behind a pane under a lamp 0.5633 against 0.5632, on a pane 0.3138 against 0.3142). All passes, interleaved,
+  old (our denoiser in front, round SKIN's rule) / round RR1 / every pixel its own / the quad: the hall at 2560 x 1440
+  52.72 / 48.38 / 53.79 / 52.93 ms, Barcelona's harbour at night at 2048 x 1152 41.94 / 39.19 / 42.13 / 41.58,
+  Training at 2560 x 1440 34.31 / 30.33 / 30.98 / 30.86. **It fails the picture**: a quad's one sample that happens
+  to be a rare bright one is a bright 2 x 2 block, and Ray Reconstruction, which takes a single bright pixel out,
+  keeps a block. Slam City Jam's lobby floor in motion: 15 such pixels a frame in a 384 x 288 crop with the sky's ray
+  shared (the sky reaches the room behind the floor through a few openings only), none with it left out or every
+  pixel's own. Barcelona's pavement at night: 45 - 91 a frame against round RR2's 3 - 5, 13 with the lamps' shared
+  sample left out. With the sky's and the lamps' samples every pixel's own nothing is left of the saving; and "every
+  pixel its own" above is three separate light estimates at the hit, which is about 0.9 ms dearer at the hall than
+  round RR2's one sample of the whole list - against that the quad gains 0.1 - 0.5 ms.
+- **Tried: the parts a half or under in the front layer** (`surface_light_front_prepass` drawing them, their
+  fragments reading layer 1). The picture is exactly a see-through pane's (a check: 0.1331 = 0.1331). At the hall the
+  shading pass falls only from 6.06 to 5.27 ms - the panes behind the nearest one still trace, and their groups pay for
+  the whole chain - while layer 1's passes, idle in that view before, add 1.74: all passes 1.33 ms slower.
+- **Checked: the hall's alpha is the level's own.** Its floor is vertex alpha 0.85 - 1.0 over a dark box, the boards'
+  glass a texture alpha gradient with a second sheet behind it, the press box's panes glass at 0.28 in front of sign
+  sheets: read as the materials say.
+- **Not cured: FSR's single bright pixels** (round RR2's named flaw). Three separate light estimates at the hit leave
+  as many as one sample of the list does (the lobby's floors, moving: 36 - 57 a frame either way; still 6 - 9).
+- **What would cut it (not done)**: the minor share's light out of the fragment shaders - a dense pass of its own at
+  a lower resolution with a history, so its samples are averaged before Ray Reconstruction sees them and a shared
+  sample is never a block; and for the lamps the pixel's ReSTIR DI reservoir as the candidate in place of eight fresh
+  ones.
+- **The code as it stands, timed** (round RR2's, all passes, interleaved in one session a place, no other program on
+  the device; old / round RR1 / now): the hall at 2560 x 1440 52.45 / 48.17 / 53.05 ms - the shading pass 1.23 / 1.32 /
+  7.40 -, Barcelona's harbour at night at 2048 x 1152 42.05 / 39.27 / 41.93 (1.73 / 1.78 / 5.50), Training at
+  2560 x 1440 34.03 / 30.08 / 30.71 (1.59 / 1.67 / 2.37). So the rule costs 4.9 ms at the hall, 2.7 at the harbour and
+  0.6 at Training, and the hall is 0.6 ms slower than before round RR1.
+
+### One primary surface a view, the pixel's own point, and the sun's visibility as one estimate (rounds RR4, PIX)
+
+Three passes found the surface under a pixel again for themselves: ReSTIR DI's camera ray, the sun's pass (the
+triangle at the depth's point for its face, and a second query for "is this an object's pixel"), and the reflections'
+camera ray; ReSTIR GI kept a copy of DI's pass for the frames DI did not run.
+
+- **One record** (`vulkan_restir_di.h view_primary_surfaces`): the view's primary surfaces - point, shading and face
+  normal, flags, albedo, f0, material, the point a frame before, and since this round the instance, the primitive and
+  the barycentrics - are found once a frame, by the first pass that asks, and read by the rest. Its rule is ReSTIR
+  DI's, unchanged: the nearest surface the prepass keeps along the camera ray where it lies at the depth's distance,
+  else the triangle nearest that distance, else the depth's own surface. The sun's pass reads the face and the object
+  flag from it, the reflections the triangle they shade (where its instance is one their mask reflects on), ReSTIR GI
+  the whole record; GI's duplicate pass and the sun's two queries are deleted.
+- **Why a shared camera ray and not a raster visibility buffer**: the rays' scene is built from the drawn vertex and
+  index buffers, but the two are not the same picture - a drawn LOD against the rays' LOD 0, draws without a traced
+  copy, the water's swell, what is drawn apart - and the buffer would save only the camera ray (0.43 ms of the hall's
+  2.57 ms primary pass: the rest is reading the material) for an id a draw, a primitive mapping a LOD and one more
+  prepass target.
+- **What differs from each pass's own find** (1920 x 1080, the sun's old find against the record, a debug comparison
+  in the pass; Barcelona's harbour at noon, the other places within a third of it): another triangle in 0.96 % of the
+  surface pixels, another material 0.78 %, faces more than 2.6 degrees apart 0.39 %, the sun's facing test answered
+  otherwise 0.30 %, object or not 0.16 %, no triangle where the old find had one 0.000 %. They are posters, flags and
+  paint lying in a wall's plane (the record takes the surface the prepass kept, the old find the triangle nearest the
+  depth), cut-out foliage (the record's ray passes the holes), thin two-sided things seen edge-on (a cable car's
+  frame, cones) and an object's cut-out parts (below). The reflections' own ray against the record: the same triangle
+  wherever both reflect; the record adds the pixels seen through a cut-out's hole (0.01 - 0.02 %), which the old ray,
+  taking every triangle as opaque, stopped in front of.
+- **A named change: what "an object's pixel" is.** The sun's pass exempts an object's pixel from the objects' shadows
+  (below). Its own test was a ray against the objects' mask alone, and an object's cut-out parts - a lace, a cuff -
+  are in the cut-outs' mask: they counted as the object's only where an opaque part of it lay within two units behind
+  them. A lace on the shoe did; a lace end hanging beside it did not, and took the body's shadow. The record says
+  what the instance is, so every pixel of an object is the object's: the lace end is lit as the laces on the shoe
+  are (0.16 % of the pixels at Barcelona's harbour at noon, 0.41 % at Slam City Jam's glass, 0.47 % in New Orleans).
+  The path-traced reference has the lace end - and the whole shoe - in the leg's shadow: the exemption itself is what
+  is wrong there.
+- **The pixel's own point** (round PIX). That comparison first read 5.9 % other triangles and 29.5 % of the hit points
+  apart: the two families of passes did not mean the same point by "pixel p". The Gpu moves every draw half a pixel
+  (Direct3D 9's pixel centres), so pixel p holds the depth of the point at p in the view's pixel mapping. The sun's
+  pass, the lamps' pass, the reflections, the fog, the sky and the upscaler ask for p. ReSTIR DI and GI, the denoiser,
+  the front layer, the meter and the path-traced reference asked the same mapping for p + 0.5: their camera rays went
+  through the point half a pixel right of and below the drawn one - along a silhouette another surface or none (4 200
+  pixels of a 1080p frame where no triangle lay at the depth's distance: 25 now), on a floor seen at a low angle a
+  point further away than its depth. Measured directly (the triangle's distance along the ray against the depth's,
+  both ways, in the same frame): nearer at p in 97 % of the pixels at Barcelona (median error 0.1 against 9.4 parts in
+  10 000), 94 % in Slam City Jam's lobby, 82 % in its hall - the same with the upscaler's jitter and without. The
+  mapping those passes share (`vulkan_view_matrix.h pixel_to_world`; ReSTIR DI's and GI's private copies now call it)
+  maps p + 0.5 to the drawn pixel's point, and the reference's film is p - 0.5 ... p + 0.5: one meaning of a pixel in
+  every pass. The check programs' own pinhole (no draws: they modelled p + 0.5 as the centre of p ... p + 1) follows.
+  A thing one or two pixels wide shows it most: a barrier's top rail at night is lit along its whole length where it
+  was lit in dots (its pixels read the net half a pixel beside it), as the reference draws such rails. The record
+  without this mapping must not be used by the sun's pass: read half a pixel off, the ground along a shoe's edge is
+  taken for the shoe and left out of its shadow (a lit line inside the shadow).
+- **The sun's visibility, one estimate** (`vulkan_rt_shadows.cpp sun_seen`). Before: the setting's four directions on
+  a spiral fixed to the screen, each two rays (the world's casters, the objects') with two walks of the seen-through
+  surfaces, from the depth's point lifted a unit and more. Now the disc's directions come from the light list's cone
+  sampler (the one the lamps' and the paths' disc samples use), stratified in radius and turned by the golden angle;
+  each is one light ray against everything that casts on the pixel; and the pixel's pattern is new every frame where
+  something integrates over time (Ray Reconstruction, a temporal upscaler), still where nothing does. The ray starts
+  as every light ray from a seen point does (`local_light_origin`: back along the eye's ray) and clear by the point's
+  own error: on a traced triangle the record's point and the lamps' rays' offset, on a depth's point the old
+  distance-growing unit. The spiral, the two-mask loop and the pass's own offset are deleted.
+- **How many samples** (`rt_sun_samples`): where Ray Reconstruction denoises the view, one a pixel a frame - the same
+  share of the disc in expectation (the check: 48 frames of two samples against sixteen still ones, 146.57 and 146.66
+  of 255 over the pixels that change) - once it has frames to average: for the first eight frames after a cut (the
+  signal that throws the upscaler's history away) the setting's count. Elsewhere the setting's count
+  (`rt_shadow_rays`, four). Measured on a building's shadow edge far from its caster (Barcelona's plaza in the
+  afternoon, 1920 x 1080): settled, one, two and four samples are one picture (fine grain 1.17 / 1.16 / 1.14 of 255,
+  distance from the path-traced reference 4.97 / 4.96 / 4.95) - and the old spiral a herringbone dither across the
+  whole penumbra that Ray Reconstruction kept (1.49; 5.74); a running skater's long shadow and rope posts under a pan:
+  alike; the first two frames after the camera jumps: one sample 6 - 12 % more grain than four in the penumbra, equal
+  from the fourth to the eighth frame - hence the count after a cut. Without Ray Reconstruction one sample does not
+  hold (a stipple with coloured blotches still there eight frames after a jump): the setting's four, new every frame.
+- **What the estimate changes in the picture** (against the path-traced reference, stills): a caster within a unit
+  of the surface casts now - the scaffold's planks on its net at a low sun: mean difference from the reference 8.97
+  -> 3.42 of 255, pixels more than 24 apart 14 % -> 0.6 % -; a character's shadow lies where the reference's does (the
+  old one was displaced by its ray's lifted start: an outline several pixels wide around it in the difference); the
+  nine crops of the harbour at noon and in the afternoon are nearer the reference or within the runs' own variation.
+- **What it costs** (GPU pass times, DLAA + Ray Reconstruction, interleaved segments, no contended sample; before RR1 /
+  RR2 / the record / + the pixel's point / the sun with four, two, one sample): Slam City Jam's hall at 2560 x 1440 all
+  passes 52.89 / 53.53 / 52.72 / 52.66 / 51.51 / 50.11 / 49.56 ms (the sun's pass 4.91 / 4.74 / 4.10 / 4.10 / 2.98 /
+  1.63 / 0.97, the reflections 0.82 / 0.79 / 0.62); Barcelona's harbour at night at 2048 x 1152 41.48 / 41.07 / 40.23 /
+  40.38 / 39.02 / 38.26 / 37.90 (the sun's pass 3.81 / 3.70 / 3.09 / 3.09 / 1.60 / 0.91 / 0.57); Training (indoors:
+  no sun's pass) at 2560 x 1440 33.83 / 30.40 / 30.39 / 30.35 / 30.37. So the record saves 0.8 ms where the sun's pass
+  runs, the merged ray 1.2 - 1.4, and three samples fewer 1.1 - 1.9.
+  Against the build before RR1 itself, a launch a build, at 1920 x 1080 (DLSS Quality / DLAA): the hall 14.2 ->
+  15.8 - 15.9 / 27.6 -> 28.0 - 28.3 ms - slower, the per-surface shading's 0.3 -> 3.9 / 0.4 -> 5.5 (RR2's second
+  estimate) taking back more than these rounds save; Training 10.5 -> 10.0 / 19.6 -> 17.9; Barcelona at night
+  18.8 -> 18.3 / 35.8 -> 32.9. That pass does not shrink with the inner size as the ray passes do: at the hall
+  3.65 / 3.95 / 5.06 / 5.57 ms at 0.73 / 0.92 / 1.64 / 2.07 million pixels.
+- **Named compromises**: the sun's light on a seen surface is still its analytic BRDF times this visibility, not a
+  sample in ReSTIR DI's reservoirs with the lamps; the sun's visibility at other points (the light list's disc sample
+  at the paths' and the reflections' vertices, the fog's, the clutter's) keep their own rays - other points, the same
+  sampler. A pixel uncovered without a cut (behind a moving thing, at the screen's edge in a pan) has one sample and
+  no history of its own.
+- **What stops an object's shadow on an object** (not done here; the reference has the shoe in the leg's shadow): two
+  exemptions in the sun's pass, both made for the skater's low-poly body before a pixel's exact surface was known -
+  an object's pixel takes no shadow from the objects' mask (its body traced against itself drew blotches: the flat
+  triangles' shadow terminator under smooth shading normals), and it skips the facing test (the face normal was the
+  depth's, flat). The record now gives the shading normal and the smooth surface's height (the next section), so the
+  sun's ray on an object could face the light and start as every other light ray does; what is left to prove is that
+  a skinned mesh's traced pose is the drawn one in the same frame, and that an object's cut-out parts cast and take
+  shadow by their alpha.
+
+### A light in front of the shading normal, a ray from the smooth surface (round RR4: the terminator)
+
+Hard dark triangles along the terminator of every smooth-shaded mesh under the lamps (a character's shorts and
+thighs, most visibly) - in the lamps' light itself, before any denoiser; a denoiser that blurs hid them, Ray
+Reconstruction alone keeps them. Every light sampler cut a light standing behind the pixel's flat triangle
+(`dot(ng, dir) <= 0`) although the smooth shading normal still faced it: ReSTIR DI's light points, the light list's
+`light_sample` (the reflections' hits, the paths' vertices), ReSTIR GI's targets and first directions, the hits' sun,
+the sun's pass on a world pixel - and the path-traced reference's own sampler and BSDF test, so the reference drew the
+same triangles and proved nothing. (The older passes had exempted an object's pixel for this very fault - "No faceted
+shading on characters" above; the ReSTIR passes that replaced them never took the exemption over.)
+
+- **The rule** (`rt_brdf.h`: `smooth_lift`, `ray_start`; GLSL `brdf_smooth_lift`, `brdf_ray_start`, `brdf_ray_toward`):
+  a light counts where it is in front of the shading normal, and what stands in between is the ray's to find. A ray
+  toward a direction below the triangle's own plane starts on the smooth surface the corner normals describe: the
+  triangle's point lifted along the face normal by the height of the point Hanika's construction gives ("Hacking the
+  Shadow Terminator", Ray Tracing Gems II, 2021, ch. 4: the point projected onto each corner's tangent plane where it
+  lies below it, the three blended by the barycentric weights - the surface Phong tessellation makes, Boubekeur and
+  Alexa 2008). A ray above the plane starts where it always did, so no contact shadow moves; a hollow or flat-shaded
+  triangle has no height, so a ray below its plane meets its own triangle and nothing leaks through a sheet or into
+  a closed body. The height is one float a surface, made at the hit from the corner normals (each through the trust
+  rule `shading_normal`) and kept in the primary record beside `valid`. The geometric cuts are deleted in every
+  sampler, the reference's included: one definition for the renderer and for what it is compared with.
+- **What is true, without a game** (the check programs): rays cast on the CPU at meshes with their own normals
+  (`thug2_brdf_check`, 40 000 a body) - a 12 x 8 sphere: 95.4 % of the rays the cut used to refuse are stopped by the
+  sphere's own triangles from the triangle's point, none from the lifted one, and a distant lamp's light is the
+  sphere's cosine (mean error 0.0035 with the cut, 0 with the rule); an 8-sided cylinder 96.5 % -> 0 %; a quarter pipe
+  from inside: no height, every such ray stopped. On the device (`thug2_vulkan_restir_check`): a 12 x 8 smooth sphere
+  beside a lamp against the exact light of the surface its normals describe (the lamp model on the light model,
+  nothing in the way) - the reference within 0.01 % over the lit pixels, 0.02 % near the terminator, 0.04 % on the
+  pixels whose triangle has the lamp behind its plane; ReSTIR DI within 0.01 % as a world mesh (its own triangles in
+  its rays' way) and as an object; the largest step between neighbouring pixels 1.5 % of the lit mean (flat-shaded:
+  145 %). Without the lifted start the same pixels lose 38 - 46 % and the case fails. A sphere of many triangles at the
+  same pixels is not the measure (the coarse mesh lies inside it and each pixel sees another point: 7 % apart); the
+  measure is the coarse mesh's own point with its own normal.
+- **A consequence to know**: a box whose corners carry normals averaged over its faces (55 degrees off them, which the
+  trust rule keeps) is lit as the dome those normals describe - by a lamp below a face's plane too, the ray starting
+  up to a third of the box's size over the face. The cut hid what such normals say.
+- **Not changed**: an object's pixel still takes no shadow from the objects' mask in its light rays (the bullet above);
+  the sun's pass still skips the facing test on an object's pixel (skin's wrap lights beyond the terminator).
+- **In the game** (three launches a level, the tree before the rule / with it; a pedestrian and the skater in Training,
+  Barcelona night and day, New Orleans): the hard dark triangles on the shorts, the sleeves, the neck and a pedestrian's
+  shirt are gone from every side looked at, and the path-traced reference - the same rule - draws those places smooth
+  too. The mean light of a view's parts moves by at most 6 % (the parts full of the character), nothing elsewhere.
+  A car's body (a few flat faces a side) shows no difference.
+
+### The rim of a smooth mesh: what is still wrong, and a rule that waits (round RR4)
+
+Along the rim of a smooth mesh (a calf, a shirt's shoulder) a thin dark line with a pale one beside it and, in some
+launches, single bright pixels. Where the interpolated normal of a silhouette triangle turns past the eye's horizon
+(N.V < 0) every ray pass takes the triangle's flat normal instead (ReSTIR DI's primary, GI twice, the light list three
+times, the reference, the reflections), while the drawn surface keeps the turned normal with its N.V clamped. The
+lights' specular is divided by the directional albedo of the pass's normal and multiplied back by the drawn
+surface's: two different normals in a band one to four pixels wide - 0.19 against 0.94 on skin, the specular put back
+five times too bright.
+
+- **The rule that was tried** (kept out of the tree): a normal past the eye's horizon bent back to it - its part
+  facing away from the eye taken out, to N.V = the light model's least cosine - continuous with its neighbours, one
+  definition for the rays' surfaces and the drawn one, the eight flat-normal fallbacks gone.
+- **What it does, against the reference** (Training, brightness across a rim relative to the view's part). The
+  calf's lit rim: the reference is 0.9 - 1.3 in the first six pixels and falls to 0.3 inside; with the rule the picture
+  is within a tenth of it from the second pixel in, without it the first pixel is 2.7 times the reference. The pale
+  band along such a rim is therefore the material's own grazing reflection on a coarse mesh, in the reference as in
+  the picture. The knee's shadow-side rim: the reference has no outline (about 1.0 of the floor beside it), without
+  the rule the picture has 0.74 - 0.87, with it 0.37 - 0.41 - a dark outline two pixels wide.
+- **Why it waits**: at those pixels the specular albedo is 0.87 - 0.94, so the pixel's light is the lamps' specular,
+  and ReSTIR DI's estimate of it is heavy-tailed at a grazing angle - in a part of the view 44 x 90 pixels at the
+  calf's rim the median pixel is 0, the mean 0.1 and single pixels 15 - 80 (one of 600) in every frame, at other pixels
+  each frame - because its candidates are light points only and a narrow grazing lobe is met by few of them. The mean
+  is about right; Ray Reconstruction without a filter before it drops the rare samples (the outline) or keeps one (a
+  bright pixel). With the flat normal the lobe is a broad one - the wrong lobe, but an even one. The remedy is in
+  the sampling (candidates drawn from the lobe beside the light points, weighted against each other, in DI's first
+  step), not a clamp; the normal's rule returns with it.
+- **Also still different**: a drawn back face keeps its vertex normal's own side while the rays turn it to the side
+  seen; the reflections' shown-pixel normal has no trust rule.
+
+### Curves shaded by their curve (round RAMP1)
+
+A level mesh without vertex normals was shaded triangle by triangle - by the drawn shader (the derivative's face
+normal) and by every ray (`hit_corner_normals` false: the triangle's own) - so a quarter pipe of eight strips showed
+eight bands. THUG2's own levels carry normals in every mesh (Training 2,269 of 2,269, Boston 3,973 of 3,973) and are
+untouched; the meshes without are the ports' - 370,219 of 534,765 over the 316 level folders audited, 587 of the
+skate shop's 589. Now such a mesh gets the normals its shape describes, made once at load and read by everything.
+
+- **The rule** (`engine/gfx/shade_normals.h`; no level, mesh or material is named):
+  1. Faces that may be one surface across an edge: inside a mesh those its own smoothing rule joins (`smooth_tess.h
+     groups`: under the 50-degree crease, or a prism's ring - a six-sided rail); between two meshes an edge open in
+     both, their two faces the only ones on it, wound alike, under the crease. Positions are welded bit for bit over
+     the whole scene (a sector each where the scene has a hierarchy), so a curve runs on from one mesh, sector or
+     material into the next.
+  2. Faces turning by under 1 degree across such an edge are one *flat piece* (a floor, a deck, one strip of a pipe),
+     however it is cut into triangles.
+  3. An angle alone does not tell a curve from two flats that meet (the joined edges are spread evenly from 5 to 50
+     degrees at every size ratio). An edge is a curve's only if a *strip* lies on one side of it: a flat piece whose
+     neighbours turn the same way (both hollow or both humped) on two sides of it, leaning to opposite sides, and
+     which is the smaller piece at one of those edges. A floor to a pipe's first strip: curved, since the strip goes on
+     turning. Wall, bevel, wall: curved. A bank on its floor, a bank and its deck, a kicker, a roof's two sides: two
+     flats, hard - also where the same floor ends a quarter pipe elsewhere.
+  4. Strips joined across shared edges are one curve. A strip of width w turning by t stands w * t / 8 off the round
+     surface it is a facet of; a curve whose median gap is over `kMostGap` (units, about inches; `[debug]
+     rt_smooth_normals_gap`) is a shape of flat faces - an eight-sided tower, a faceted dome, a sky, coarse terrain -
+     and stays hard. Decided a curve, not an edge, so one ramp is shaded one way. Over the ports looked at, 91% of the
+     hollow curves facing up (pipes, bowls) are under 6, most between 0.5 and 3; walls and towers have the same
+     distribution, so the bound tells scale, not kind.
+  5. A group's normal is the sum of its faces' normals, each weighted by its flat piece's area shared among that
+     piece's triangles at the place. Measured on five shapes (tess_check; degrees a flat face's normal is moved / a
+     curve's is off the circle's): face weight 0.41 on the floor before a quarter pipe, 1.96 on a wall beside a bevel,
+     7.5 on a pipe of uneven strips; angle weight 2.81 / 22.5 / 3.75; arc weight (Max 1999) 5.22 / 43 / 0. The wide
+     flat stays flat and the narrow strip takes the bend.
+- **Where the normal lives**: a stream of its own, three floats a vertex, never the vertex format - a normal in the
+  format would turn on the fixed-function light and change the original renderer's picture. A vertex shared by two
+  surfaces (a box's corner, a kerb, a coping) is repeated at load once a further surface, after the file's own
+  vertices, and the strips written again; the copies are the same vertex in all but index, so a renderer that reads no
+  normals draws what it drew. After that a vertex has one normal. A mesh is first decided by itself (that is when its
+  vertices can be repeated), then the scene's pass joins what its neighbours add: it can only join more. A mesh that
+  would pass 65,535 vertices or indices is left as it was, shaded flat, and counted in the log (none in any level
+  audited). Vertices made later (tessellation, building relief) take the blend of their sources' normals, so with
+  `rt_tessellation` on or off the normals are the same rule's.
+- **Who reads it**: the Vulkan draw binds the stream at binding 3, at the normal's location (free in such a format),
+  and hands it on as the surface normal while the fixed-function normal stays zero (`kVertexNormalStream`); the rays'
+  geometry record names the stream's address (`kGeometryNormalStream`) and `hit_corner_normals` reads it - so primary
+  surfaces, direct and indirect light, reflections and `pt ref` shade the one normal. The trust rule and the
+  terminator's lift act on it as on a file's normals. Direct3D 9 reads none of it.
+- **Left out, by rule**: meshes with normals of their own (kept as the file has them, also where they split a curve:
+  194,706 of 1,064,655 curved edges over all folders); skinned and bone-scaled meshes and those with per-vertex
+  animation bytes (their positions are not the file's); billboards; water (its own surface); a mesh whose later-made
+  vertices have no source list. The lights draft's relit analysis keeps its own normals.
+- **The lift's bound** (`rt_brdf.h kMostLift`, 6 units): the smooth surface's height over a triangle, where a light ray
+  starts (round RR4), was unbounded - normals from a file describe more than 6 units on 5 - 11% of THUG2's own levels'
+  faces (Training 2,797 of 32,378, the largest 349 units; Barcelona 1,287), and a ray starting that far over a facet
+  passes whatever stands on it. It is now taken that far and no further, for every mesh.
+  Cutting the lift was compared with turning the normal back until its height fits (brdf_check): turned back, two
+  triangles of one curve each lean toward their own face and the shading steps at their edge (19 degrees on a coarse
+  sphere of radius 150, 34 with a face's three normals turned together) - the bands again; cut, that sphere loses
+  0.08% of the rays behind its triangles' planes and its light is unchanged. The cut costs light only where a normal
+  leans far off a big flat face (a box with averaged corner normals: 28% of those rays come down on the face again,
+  99.9% before round RR4): the light such normals wrap round a box shrinks to a band at its edges. Of the faces over
+  the bound, 40% have a normal over 45 degrees off the face. One number for both languages (`lift_bound()`, written
+  into the GLSL); `[debug] rt_lift_bound` (0: none) is its before / after, read at start-up.
+- **Numbers** (thug2_tess_check `--normals <level folders> [--gap <units>]`, the audit kept as the tool): at a bound
+  of 6, 2.27 M curved edges stepped before and none after except 1,748 beside meshes with their own normals; 1.44 M
+  edges under the crease are two flats meeting, 176,000 a faceted shape's. Vertices repeated: +23.7%. Normals 12 bytes
+  a vertex (Slam City Jam 1.0 MB). Both passes take about 0.25 s for Slam City Jam. `[debug] rt_smooth_normals=0`
+  loads and shades as before, for comparing.

@@ -765,7 +765,7 @@ ScatterView scatter_view(const rt::ViewDrawn& view)
     made.camera = view.camera.position;
     constexpr std::size_t kRowY = 1;
     made.focal_pixels = core::at(core::at(view.camera.projection, kRowY), kRowY) *
-                        static_cast<float>(core::at(view.rect, 3)) * 0.5F;
+                        static_cast<float>(rt::shown_height(view)) * 0.5F;
     made.seconds = static_cast<float>(std::fmod(view.game_seconds, kWindClockWraps));
     made.wind = static_cast<float>(wind::speed_at_height(wind::kNearGround));
     return made;

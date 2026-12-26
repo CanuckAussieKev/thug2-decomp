@@ -33,7 +33,7 @@ namespace mesh_smoothing {
 // position, an optional normal and colour and texture coordinate pairs; not skinned, no per-vertex colour animation,
 // no bone-scaled positions, not dynamic; its material neither transparent nor cut out.
 // Returns the first level of detail's strip as the file had it when the body was smoothed (empty: left as it was), for
-// remember_original; `made` (when given) gets each new vertex's sources among the original ones (remember_made).
+// remember_original; `made` (when given) has each new vertex's sources among the body's vertices added (remember_made).
 [[nodiscard]] std::vector<uint16_t> smooth_body(scene_format::MeshBody* body, uint32_t fvf, const MaterialRef* material,
                                                 bool dynamic, std::vector<relief::VertexSource>* made = nullptr);
 

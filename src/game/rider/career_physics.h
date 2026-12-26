@@ -197,9 +197,10 @@ enum class EngineDifference : uint8_t {
     kGroundTurnFloatRate,
     // (round PHYS3) Kept to the ground: acos of the turn between the ground's and the hit's planes taken unclamped -
     // past 1 (or -1) by rounding the source game's reach was NaN, every comparison with it false, so the skater stayed
-    // on the ground whatever the distance (THPS3.exe 0x0049ED30's _CIacos at 0x0049F1DC, THPS4.exe 0x004BBD40's
-    // 0x00574AD0). Ported without the NaN: out of [-1, 1] the distance test is skipped. THUG2 clamps to 1: the reach
-    // the Physics_Ground_Snap_Down minimum.
+    // on the ground whatever the distance (THPS3.exe 0x0049ED30's _CIacos at 0x0049F1DC). Ported without the NaN: out
+    // of [-1, 1] the distance test is skipped. THUG2 clamps to 1: the reach the Physics_Ground_Snap_Down minimum.
+    // (round TWINTH16) Not THPS4's: its 0x004BBD40 took acos 0x00574AD0 of the turn 1.00000012 to 0 (the twin's sf2
+    // K 3242: tan 0, the reach the minimum, off the ground) - as THUG2's clamp.
     kGroundSnapAcosUnclamped,
     // (round PHYS3) Kept upright in the air while the display turns about its x or z axis (a script's Rotate) too -
     // only vert air stops it (THPS3.exe 0x004A25A0 calls 0x0049CE20 unless in vert air; THPS4.exe 0x004C0B70 also
@@ -794,6 +795,106 @@ enum class EngineDifference : uint8_t {
     // ((-2 x t) x t) x (t - 1.5) (0x0055F86C-0x0055F885) - THUG2's 0x00504A60 ((t - 1.5) x t) x t x -2; its only
     // site. The twin's 20261224-170303 at frame 854: in vert air, the skater's matrix a float step apart.
     kAcidDropEaseScaleFirst,
+    // (round TWINTH9) An object's first update in the frame it was made, also when it was made after the frame's object
+    // walk - a level's objects made by its load (the front end's spawned scripts), a Create from a spawned script: each
+    // of THPS3.exe's / THPS4.exe's objects had a task of its own (THPS4.exe 0x004AE290, THPS3.exe 0x00472A00), and a task
+    // added while the list ran ran in that pass, the list starting again from the front after the task that added it
+    // (THPS4.exe 0x00405DF0 / 0x00405C40, THPS3.exe 0x004107E0 / 0x004106F0). THUG2 updates every object in one walk
+    // (-900, 0x0045F4A0) before the front end's spawned scripts (-2000, 0x0054F380): an object they make first updates in
+    // the next frame - a level's car generator one pick behind the source game's from the start
+    // (objects::set_new_objects_update_same_frame, compositemgr.h).
+    kNewObjectsUpdateSameFrame,
+    // (round TWINTH12) An object's own collision where its model's frame was drawn: two of the object's updates late.
+    // THPS4.exe's moving object writes its model frame's local transform from its old position (its position before
+    // the update's move, the object's +0x50; the model's frame: object +0x60C -> +0x50, its local +0x70..), and the
+    // frame's world transform (+0xF0.., what the collision reads) is made from the local only by the render's scene
+    // sync (0x005037D0 -> 0x00474A20 at 0x005039F7 -> 0x004729E0: world = local x the parent's world,
+    // 0x00472EBB-0x00472F51): the skater's checks in frame k meet a car where it was at the start of frame k - 2 (the
+    // twin's sch run: the wall-ahead check at K 1738 hit TRG_Car_Random_South05's front face at z -959.249 - its
+    // position of frame 1736 less the model's 136.94; ours met it at its position of frame 1737, a frame earlier).
+    // THUG2 places the collision after each update (0x0041C980). objects::set_collision_two_updates_late
+    // (collision_component.h) - every object's collision component.
+    kCollisionTwoUpdatesLate,
+    // (round TWINTH13) The ground's friction and rolling friction slow the velocity along its direction (the friction
+    // never brings it to rest). THPS3.exe's friction (0x0049E150 - the speed cap's heavy air friction and the stance friction) takes
+    // the velocity times (its squared length, summed x, y, z, over its length, summed z, x, y), times (friction x frame) x
+    // 60, off - no test that the change is longer than the velocity; its rolling friction (0x0049E410, from 0x0049E550
+    // with the frame x 60) takes the velocity made unit times rolling friction x that off, unless any of the change's
+    // components is larger than the velocity's - then, and at or below 0.0001, it brings it to rest (0, 0, 0, 1 at
+    // 0x0049E533; round TWINTH14 - the twin's foun K 1856: 12.8 to rest where ours had kept it). THUG2's (0x004FE1F0,
+    // 0x004FE730) take ((the squared length x frame) x friction) x 60 by set_length, and (frame / length) x rolling x 60
+    // times the velocity, each to rest (w 1) when the change is longer. The twin's foun run at K 214: the heavy air
+    // friction's y a float step apart (411.276337 / 411.276367), every air frame after. skater::apply_friction /
+    // apply_wheel_drag (core_physics_ground.cpp).
+    kFrictionAlongDirection,
+    // (round TWINTH13) The vector align onto a plane (the velocity onto the floor in the ground step, the facing onto the
+    // hit's and the ground's planes in the ground check...) sums its dot product y, z, then x: THPS4.exe's 0x004050D0
+    // works its flatten inline ((n.y v.y + n.z v.z) + n.x v.x, stored) where THUG2's 0x004060F0 calls its flatten
+    // 0x00406080 (x, z, y). At the 24-bit precision both ran at, the aligned vector a float step apart on a sloped
+    // normal. maths::set_align_dot_yzx (base/maths/vec4.h) - every Vec4::align_to_plane.
+    kAlignDotSumsYzx,
+    // (round TWINTH13) The ground step turns the velocity into the floor's plane at any speed: THPS3.exe's 0x004A21AE
+    // and THPS4.exe's 0x004BFE87 call their align with no test before; THUG2's ground step only above 0.001
+    // (0x006461D8). Slower than that, the velocity's last bits (a zero's sign at a standstill, the twin's THPS3 K 2:
+    // 80000000,00000000,80000000) differ. SkaterPhysicsModule's ground step (core_ground.cpp).
+    kAlignVelocityAtAnySpeed,
+    // (round TWINTH13) A wall's deflection turns the velocity with its sine stored as a float and its cosine left in the
+    // register, as those games' ground turn (kGroundTurnFloatRate): THPS4.exe 0x004BD1F0-0x004BD21B (in 0x004BD120),
+    // THPS3.exe 0x0049FD83-0x0049FDBD; THUG2's 0x005039F0 turns by both unrounded (turn_about_y). The twin's THPS4 sch
+    // K 471: x 3ff12be6 (THPS4, the float sine) / 3ff12be8. SkaterPhysicsModule::deflect_from_wall.
+    kWallDeflectFloatSine,
+    // (round TWINTH13) The drawn normal's blend steps by Normal_Lerp_Speed x (frame length x 60): THPS3.exe
+    // 0x0049EBB1-0x0049EBC2, THPS4.exe 0x004BBB96-0x004BBBA4; THUG2's 0x004FEA50 by (speed x frame length) x 60 - a
+    // float step apart (0.1: 0.10000000149 / 0.10000000894). The twin's THPS3 foun: the drawn normal an ulp apart from
+    // K 41, THPS3's break_vert (which pushes off along it) K 338. SkaterPhysicsModule::update_ground_normal.
+    kNormalBlendFramesFirst,
+    // (round TWINTH14) A turn's last step - the angle left, smaller than the turn's step - goes through the rate: the
+    // angle over the frame stored as a float, times the frame. THPS3.exe's side feelers' turn along a wall
+    // (0x004A1E32-0x004A1E44) and slope turn (0x0049DBA8-0x0049DBBA), THPS4.exe's (0x004BFDA5-0x004BFDB7,
+    // 0x004BA792-0x004BA7A4); THUG2's (0x005059A3, 0x00501C3B) take the angle itself - an ulp apart now and then.
+    // last_turn_step (below): SkaterPhysicsModule::check_side_feelers / turn_down_slope.
+    kTurnLastStepThroughRate,
+    // (round TWINTH14) The turn about an axis sums its acos's dot product of the two unit directions x, y, z: THPS4.exe
+    // 0x00405730 (0x004058B7-0x004058C9); THPS3.exe's 0x0040FFB0 (0x004100E5-0x004100F7) and THUG2's x, z, y. The
+    // directions nearly the same (a skater facing along the wall it slides on), the acos turns a float step of the dot
+    // into a much larger one of the angle (the twin's THPS4 sch K 10399: the facing after the side feelers' turn).
+    // turn_around_axis (below), with kTurnAngleInPlace.
+    kTurnAngleDotXyz,
+    // (round TWINTH14) The side collision works as on the ground whatever the skater's state: THPS3.exe's 0x004A15E0
+    // (from the lateral hits 0x004A1520) tests no state - no return in a wall ride, no extra air reach, no wall ride
+    // tried and no push out of the wall in the air; THUG2's 0x0050A2C0 has those tests. The ground step runs on after
+    // the skater goes into the air (kGroundStepRunsOn), so THPS3's side collision then still takes the ground's way
+    // (a face more than 0.25 up: nothing), where ours pushed the skater out by a tenth of the overlap (the twin's foun
+    // K 3172: off the walkway's edge, x 0.47 apart). SkaterPhysicsModule::check_side_collision.
+    kSideCollisionAnyState,
+    // (round TWINTH15) The side collision's push out of a wall in the air measures how far the hit is from the feeler's
+    // start with its squares summed x, y, z: THPS4.exe's 0x004BF240 calls its squared length 0x00403940 (0x004BF4BB);
+    // THUG2's 0x0050A2C0 sums them inline z, y, x (0x0050A504-0x0050A51E). At the 24-bit precision both ran at, the
+    // overlap - and the push, a tenth of it - a float step apart now and then. Everything else in THPS4's side
+    // collision is THUG2's (the wall ride return, the air reach, the push's set_length and its 0.1, the ground's 0.25
+    // test, the deflection, the feeler onto the wall). SkaterPhysicsModule::check_side_collision.
+    kSidePushDistanceXyz,
+    // (round TWINTH16) The path follower (a car's, a tram's, any object on Obj_FollowPathLinked) measures its lengths
+    // with the vector library's squared length, summed x, y, z: THPS4.exe's 0x004AB2F0-0x004AC91D calls 0x00403940 for
+    // the segment and the distance along it where its tick 0x004ABF60 and corner 0x004ABD20 start a segment, and for the
+    // arc's four lengths (0x004AB450: short of the node, the segment, the half chord, the bisector), and sums the
+    // distance left to the node in its corner test z, x, y (0x004AB930: 0x004AB9F7-0x004ABA05). THUG2's 0x00469B00-
+    // 0x0046AA9F sums them inline z, y, x (or x, z, y). At the 24-bit precision both ran at, the arc's centre and
+    // radius a float step apart: a car on its corner an ulp off now and then (the twin's sch: O 292, car 0xdcc05677,
+    // and every car's arcs after). objects::set_path_lengths_by_helper (path_follower.h).
+    kPathLengthsXyz,
+    // (round TWINTH16) The path follower's arc radius as (short of the node / the bisector) x the half chord: THPS4.exe
+    // 0x004AB450 at 0x004AB718-0x004AB71C (FDIVR short of, FMUL half chord); THUG2's 0x00469B80 (half chord /
+    // bisector) x short of. objects::set_path_radius_short_first (path_follower.h).
+    kPathArcRadiusShortFirst,
+    // (round TWINTH16) The skater put at a node (a restart, a level's start) turned by the node's Angles about z, then
+    // x, then y: THPS3.exe's 0x0049BCC0 (the skater's matrix +0x354: 0x0040F090 z, 0x0040EFE0 x, 0x0040F030 y, each
+    // times 0x0040F7A0) - its moving objects' 0x0048A7B0 and cars' 0x00485E60 compose them so too; THUG2's 0x0041A730
+    // x, y, z (THPS4.exe's 0x00403740 too). A node turned about all three gives a matrix some float steps apart: the
+    // twin's can at K 1 - its restart TRG_Restart_Parking_Lot04 (0.741766, -1.570794, -0.000002), the up row
+    // bf2cf388,3f3cbe29,3670549b in THPS3 against bf2cf36f,3f3cbe40,35d439bc (each simulated exactly by its order).
+    // Rider::glide_to_node.
+    kNodeAnglesZxy,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
@@ -846,6 +947,9 @@ void keep_recorded_streams(bool keep);
 // (round PHYS15: in a career whose game had kTurnAngleInPlace, `axis` normalised and `a` / `b` flattened across it and
 // normalised, in place - THPS3.exe 0x0040FFB0's arithmetic.)
 [[nodiscard]] maths::X87 turn_around_axis(maths::Vec4& a, maths::Vec4& b, maths::Vec4& axis);
+// NOT ORIGINAL (round TWINTH14) - a turn's last step: `angle` itself (THUG2's), or in a career whose game had
+// kTurnLastStepThroughRate (angle / frame) stored as a float, times `frame`, stored.
+[[nodiscard]] float last_turn_step(float angle, float frame);
 // The profile's `engine` flag names, in EngineDifference's order (for the pipeline / logs).
 [[nodiscard]] const char* difference_name(EngineDifference difference);
 

@@ -36,6 +36,7 @@
 #include "render_pc/mesh_pass.h"
 #include "render_pc/building_relief.h"
 #include "render_pc/texture_placing.h"
+#include "render_pc/mesh_normals.h"
 #include "render_pc/mesh_smoothing.h"
 #include "render_pc/water_bodies.h"
 #include "render_pc/water_geometry.h"
@@ -196,10 +197,20 @@ bool read_mesh(MeshRef* mesh, Stream& in, uint32_t material_checksum, SceneRef* 
     // (not original - round LV) the file's own vertex count and every made vertex's sources, smoothing's then relief's
     const uint32_t file_vertices = body.vertex_count;
     std::vector<relief::VertexSource> made_vertices;
+    // Not original - (round RAMP1) the shading normals of a mesh without normals (mesh_normals.h): its smoothing groups
+    // found, a vertex two groups share repeated after the file's (first, so the passes below see every vertex in one
+    // group). Original behaviour: the body as read.
+    mesh_normals::Pending normals = mesh_normals::begin(
+        &body, vertex_format(core::at(body.vertex_types, 0)),
+        static_cast<const MaterialRef*>(scene->find_material(material_checksum)), dynamic, &made_vertices);
+    original_strip = std::move(normals.file_strip);
     if (mesh_smoothing::on()) {
-        original_strip = mesh_smoothing::smooth_body(
+        std::vector<uint16_t> before = mesh_smoothing::smooth_body(
             &body, vertex_format(core::at(body.vertex_types, 0)),
             static_cast<const MaterialRef*>(scene->find_material(material_checksum)), dynamic, &made_vertices);
+        if (original_strip.empty()) {
+            original_strip = std::move(before);
+        }
     }
     // Not original - building relief ([Graphics] building_relief, building_relief.h): a building front's windows, frames,
     // sills and bands built as relief from its texture's facade structure (after smoothing: its walls are flat). The
@@ -247,6 +258,8 @@ bool read_mesh(MeshRef* mesh, Stream& in, uint32_t material_checksum, SceneRef* 
     mesh_smoothing::remember_original(core::at(mesh->index_buffers(), 0), std::move(original_strip));
     // (not original - round LV) every vertex past the file's made from earlier ones - else (the water's grid) not kept
     made_vertices.insert(made_vertices.end(), relief_sources.begin(), relief_sources.end());
+    // (not original - round RAMP1: the mesh handed to its scene's pass, with the vertices made after its own)
+    mesh_normals::end(std::move(normals), core::at(mesh->index_buffers(), 0), body.vertex_count, made_vertices, !water_grid);
     if (!water_grid && body.vertex_count > file_vertices && made_vertices.size() == body.vertex_count - file_vertices) {
         mesh_smoothing::remember_made(core::at(mesh->index_buffers(), 0), file_vertices, std::move(made_vertices));
     }

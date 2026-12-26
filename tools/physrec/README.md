@@ -189,11 +189,55 @@ line ends with a NOTE - a level's scripts differ between the two (objects create
 part where the physics doesn't differ: replay a run in its own mode (leave `physrec_mode` empty).
 Exit code 0 when everything is within tolerance, 1 when not, 2 when the files can't be compared.
 
-## Twin sessions: the original THUG1 and our game side by side
+## Twin sessions: an original game (THUG1, THPS4, THPS3) and ours side by side
 
 The recorder has a THUG1 target too (THUG1's PartyMod build, `THUGPM.exe`, found by its code; addresses in
 recorder/physrec_hook.cpp and recorder/twin_thug1.cpp, the members it reads in recorder/thug1.fields). A twin session
 runs the original THUG1 and our game at the same time, in real time, from one pad:
+
+Since round TWINTH4 the twin's original side is one layer for every game - recorder/twin_side.cpp (the channel, the
+lockstep and its barrier, the start gate, the keyed random streams, the pads, the traces, the shots, the window) - and
+a *profile* per game (recorder/twin_profiles.h): THUG1's in recorder/twin_thug1.cpp (with its K line's step notes
+wa= gc= fe= vb= gg= vw= and its member function C lines), THPS4's and THPS3's in recorder/twin_thps.cpp (their random
+streams, Rnd / Rnd2 / THPS4's inlined spread, the script start, the running script, the level, the skater's rows).
+THPS3 / THPS4 take the pad at the device update's handler dispatch (physrec_hook.cpp twin_pad_thps - the payload turned
+into the PS2 control bytes and back) and gate the skater's update in its update hook. `--game-side thps4` / `thps3`:
+
+```
+node tools/game/twin.ts --game-side thps4 [--original C:\Games\THPS4-twin1] [--original-source C:\Games\THPS4\Game]
+     [--level sch] [--original-level load_sch] [--skater hawk] [--skater-career thps4] ...
+node tools/game/twin.ts --game-side thps3 [--original C:\Games\THPS3-twin1] [--original-source C:\Games\THPS3]
+     [--level foun] [--original-level load_foun] [--skater-career thps3] ...
+```
+
+The same options otherwise (`--original*` are the `--thug1*` ones' general names, which still work). Ours skates the
+career's skater layer (`-twin-career thps4`: THPS4's own physics and stats) and names the original in its notices
+(`-twin-original THPS4`). The original's trace is `<copy>\twin\twin-thps4.trace` (`game=THPS4` in its header -
+twin_compare.ts and twin_bits.ts label their output by it). (round TWINTH7) THPS4's K line has the ground check's and the frame-end feeler's
+gc= / fe= notes (THPS4.exe 0x004BBD40 at 0x004C05BB, 0x004C7D00 at 0x004C9B76; THUG1's and ours' keys - twin_bits.ts
+compares only the note kinds the original's trace writes); (round TWINTH8) and the wall-ahead check's wa= (0x004BDA70 at 0x004C05A0). The traced commands' C lines come from the THPS sides too:
+their start-up has registered the commands before the recorder is in, so the wrapper goes into each registered symbol
+(THPS4: found by its function and name in memory; THPS3: its symbol table 0x0087D8F8 - Profile::command_slot). Both
+sides log the main loop's pass of each traced command outside the sim frames and of the skater's first update in a
+level (`twin: pass N: ...` in physrec_hook.log / thug2-decomp.log) - the order of a level's start in each game.
+What the THPS sides don't have yet: THUG1's other step notes (their
+K line is the physics state, the ground step's push / friction inputs by ours' K names - auto_kick=, rolling=, THPS4's
+no_kick= box= crouched= crouched_at= tense= -, the skater's stats= and the pb= / ub= / fb= rows), script parameters (`{?}`
+- their structures' layout isn't read yet, so S / C lines compare by name), THUG1's profile flags and score (T lines),
+THPS3's vblank count (ours keeps its clock), THPS3's skater choice (its save's current skater must be `--skater`'s);
+THPS4 selects `--skater` with its own load_pro_skater. (round TWINTH5) The original's skater's stats are put on ours:
+the THPS sides publish them (twin_channel.h Side::stats, version 6) from the skater that updates in the epoch, and ours
+puts them on its skater at the first sim frame they are there (frame 0 or 1) - the save's skater as it is, upgraded or
+not (THPS4's hawk: ollie 3, where the career's start stats gave 5 and every jump was 10 higher). THPS3 / THPS4 read
+only the d-pad for the air lean (and the other direction buttons the skater's records take): our hub works the d-pad
+from the left stick (0x0044EA30), theirs doesn't - a pad with the left stick held parts the games there.
+(round TWINTH10) `-twin-objects` (ini `[debug] twin_objects=1`) makes ours write an `O <epoch> <frame> <id> <x> <y> <z>`
+line (the position's float bits) for each object with a motion or rigid body component, in the object list's order,
+each sim frame: ours alone (twin_compare / twin_bits skip them), to run ours twice on one pad recording and find the
+first frame a world object parts.
+(round TWINTH14) The THPS sides and ours write `sf=` notes in the side feelers (each side's sum of hit normals and
+nearest hit, the push after its set_length, the velocity before / after its align, the turn angle, the last step and
+the facing after) and `vb=fric` (the velocity after the friction); twin_bits compares them.
 
 ```
 node tools/game/twin.ts [--game <our game folder>] [--thug1 <THUG1 copy>] [--thug1-source <THUG1 install>\Game]
@@ -234,7 +278,8 @@ THUG1 never ran. A THUG1 that stops answering mid-epoch holds ours (`TWIN: THUG1
   twin.ts compares the channel version stamped into our exe and the recorder DLL before it starts anything.
 - **One pad, frame by frame.** Shared memory `Local\thug-twin-<session>` (src/devtools/twin_channel.h - the contract
   both sides build from). A *sim frame* is a pass in which the local skater updated in a level that isn't a front-end
-  one; consecutive sim frames make an *epoch*. Our game writes the pad of each sim frame into a ring; THUG1 takes
+  one (round TWINTH5: on the original's side the level its update found - a pass whose level was asked for after the
+  front end's skater updated isn't one); consecutive sim frames make an *epoch*. Our game writes the pad of each sim frame into a ring; THUG1 takes
   frame k's pad before its own frame k and waits for it while our game is in that level (lockstep - a pause or a hitch
   in either holds the other, for as long as it lasts: neither runs a frame without the other while both are in the
   epoch's level). Our game holds its loop while THUG1 is behind. A load, a level change or a gap starts a

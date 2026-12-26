@@ -240,7 +240,13 @@ float SkaterPhysicsModule::deflect_from_wall(const maths::Vec4* normal, float* t
     }
     const maths::X87 amount = maths::X87(skater::career_physics::fetch_float(kWallBounceMultiplier)) * angle * scale;
     *turn = static_cast<float>(amount);
-    turn_velocity(entity()->vel(), amount); // (by the unrounded turn)
+    // (NOT ORIGINAL, round TWINTH13: the sine stored as a float in a career whose game did so - career_physics.h
+    // kWallDeflectFloatSine)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kWallDeflectFloatSine)) {
+        turn_velocity_float_sine(entity()->vel(), amount);
+    } else {
+        turn_velocity(entity()->vel(), amount); // (by the unrounded turn)
+    }
     // (NOT ORIGINAL, round T3DIFFS1: the physics matrix turned and copied whole to the display in a career whose game
     // did so, kDeflectCopiesDisplay.)
     if (skater::career_physics::differs(skater::career_physics::EngineDifference::kDeflectCopiesDisplay)) {
@@ -282,7 +288,8 @@ bool SkaterPhysicsModule::turn_down_slope()
     const maths::X87 turn = maths::X87(tuning_float_lookup(kSlowTurnOnSlopes, object)) * frame_.length * sign;
     auto step = static_cast<float>(turn);
     if (maths::x87fn::fabs(maths::X87(angle)) < maths::x87fn::fabs(turn)) {
-        step = angle;
+        // (NOT ORIGINAL, round TWINTH14: through the rate in a career whose game took it so - kTurnLastStepThroughRate)
+        step = skater::career_physics::last_turn_step(angle, frame_.length);
     }
     turn_matrices(step);
     return true;
