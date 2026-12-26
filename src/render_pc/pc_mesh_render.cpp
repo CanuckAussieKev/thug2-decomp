@@ -447,10 +447,6 @@ void MeshRef::render()
         again ? static_cast<size_t>((current_vertex_buffer_ + vertex_buffer_count_ - 1) % vertex_buffer_count_)
               : current_vertex_buffer_;
     VertexBuffer* vb = vertex_store(drawn_buffer);
-    // Not original - motion vectors (Gpu::MotionSource; the Vulkan Gpu's upscaler): skinned the frame before into the
-    // buffer before this one (the buffers take turns). Original behaviour: nothing.
-    const bool skinned_last_frame = per_vertex_data_ != nullptr && vertex_buffer_count_ > 1 &&
-                                    unknown9c_ + 1 == renderer().frames_rendered();
     if (per_vertex_data_ &&
         (unknown9c_ != renderer().frames_rendered() ||
          unknowna0_ != mesh_pass().current_instance())) { // (once a frame per instance)
@@ -485,15 +481,8 @@ void MeshRef::render()
         current_vertex_buffer_ = static_cast<uint8_t>((current_vertex_buffer_ + 1) % vertex_buffer_count_);
     }
     gpu().set_stream_source(0, vb->buffer(), vb->arena_offset(), stride_);
-    {
-        Gpu::MotionSource motion{.key = motion_key(this, mesh_pass().current_instance())};
-        if (skinned_last_frame) {
-            const VertexBuffer* before = vertex_store((drawn_buffer + vertex_buffer_count_ - 1) % vertex_buffer_count_);
-            motion.previous_vertices = before->buffer();
-            motion.previous_offset = before->arena_offset();
-        }
-        gpu().set_motion_source(motion);
-    }
+    // (not original - motion vectors, the Vulkan Gpu's upscaler: which mesh of which instance the draws are)
+    gpu().set_motion_source({.key = motion_key(this, mesh_pass().current_instance())});
     set_cel_source(vb, core::at(index_buffers_, 0)); // (not original: cel shading's stream, the shading normals)
     const int level = lod_level();
     gpu().set_indices(index_buffer_at(this, level)->buffer());

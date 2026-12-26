@@ -20,8 +20,10 @@
 // writes the difference in 0 - 1 of the viewport. The frame before's position of a vertex is
 //   previous position x previous world x previous view x previous projection (unjittered),
 // with each part found so:
-//   - the position: the vertices the CPU wrote the frame before where render_pc names them (Gpu::MotionSource - a
-//     skinned mesh's buffers take turns), else this frame's (they didn't change);
+//   - the position: the vertices the draw's key was drawn with the frame before (round BODYMOTION: kept as its world is
+//     - a mesh skinned into the same buffer each frame, its memory a new version at each discard, moves as any other;
+//     before, only a mesh with several buffers taking turns did, and the game's skinned meshes have one: every body's
+//     bending was no motion), else this frame's (they didn't change);
 //   - the world: the transform the draw's key (Gpu::MotionSource::key: the mesh and the instance) had the frame before;
 //     key 0 or a key not drawn then: this frame's (the level's meshes don't move);
 //   - the view: the view's camera the frame before when the draw's view is this frame's camera; its rotation alone when
@@ -35,14 +37,22 @@
 namespace render::vulkan {
 
 struct Backend;
+struct DrawCall;
 
 inline constexpr float kNoMotion = 1000.0F; // (the attachment's clear: no draw wrote the pixel's motion)
 
 // The draws' source of vertices and identity (Gpu::set_motion_source).
 struct MotionSourceState {
     uint64_t key = 0;
-    Buffer* previous = nullptr;
-    uint32_t previous_offset = 0;
+};
+
+// (round BODYMOTION) The vertices a key was drawn with: the buffer (named, never read through after its release) and its
+// version's memory then.
+struct MotionVertices {
+    const Buffer* owner = nullptr;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize offset = 0;
+    uint32_t stride = 0;
 };
 
 // A camera: its view and its projection without the jitter (Direct3D's row-vector matrices).
@@ -69,6 +79,8 @@ struct MotionVectors {
     uint64_t frame = 0;         // the backend frame `now` is from
     std::unordered_map<uint64_t, Float4x4> worlds_now; // the keys' world transforms this frame / the frame before
     std::unordered_map<uint64_t, Float4x4> worlds_before;
+    std::unordered_map<uint64_t, MotionVertices> vertices_now; // ... and the vertices (round BODYMOTION)
+    std::unordered_map<uint64_t, MotionVertices> vertices_before;
     MotionSourceState source;
     uint64_t draws = 0;         // draws given motion (the log's)
 };
@@ -80,8 +92,11 @@ void fill_motion_uniforms(Backend& state, const GpuStateBlock& block, VertexUnif
 // A pre-transformed draw's pixel uniform while a scaled view is drawn: its positions are the output's pixels, put into
 // the drawn part.
 void scale_pre_transformed(const Backend& state, VertexUniforms* uniforms);
-// The buffer and offset the draw's previous positions come from (binding 1): the motion source's, else the draw's own.
-[[nodiscard]] std::pair<VkBuffer, VkDeviceSize> previous_vertices(Backend& state, VkBuffer buffer, VkDeviceSize offset);
+// The buffer and offset the draw's previous positions come from (binding 1): what its key was drawn with the frame before,
+// else the draw's own. The draw's own are noted under its key for the next frame, their memory held until that is over.
+[[nodiscard]] std::pair<VkBuffer, VkDeviceSize> previous_vertices(Backend& state, const DrawCall& call);
+// A buffer's release: no draw reads its vertices as the frame before's any more.
+void motion_forget_buffer(MotionVectors* motion, const Buffer* buffer);
 
 // (added by the camera effects) The view's motion begun - by the upscaler's view_begins, and by the motion blur's when
 // no upscaler took the view: the attachment made the colour target's size (`colour`), the frame before's cameras and
