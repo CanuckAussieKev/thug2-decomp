@@ -334,11 +334,12 @@ function release(planFile: string, from: Phase | undefined): number {
     const save = () => fs.writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\n`);
     const game = cfg.mainGame;
     const gameRoot = fs.existsSync(path.join(game, "Game")) ? path.join(game, "Game") : game;
-    // The tests that read converted careers read the main install's - converted by the code being released only when this
-    // release reconverts it. Without a reconvert that data is the last release's (new career scripts missing - T3CEND's
-    // pipeline tests, 2026-12-25), so those tests are left out (they skip with no game), as the reach gates are.
-    const careerGame = plan.reconvert === "none" ? path.join(dir, "no-converted-careers") : gameRoot;
-    if (plan.reconvert === "none") print("tests on converted careers skipped: no reconvert in this release");
+    // The tests that read converted careers would read the main install's. These checks run in the repos and root
+    // phases, before this release's reconvert, so that data is always the last release's (new career scripts missing -
+    // T3CEND's pipeline tests 2026-12-25 without a reconvert, LOBASE's 2026-12-26 with one). They are left out (they
+    // skip with no game); the checks phase's career_resolution --check audits the careers after the reconvert.
+    const careerGame = path.join(dir, "no-converted-careers");
+    print("tests on converted careers skipped: the release's checks phase audits the reconverted careers");
     const env = { ...process.env, THUG2_CAREER_GAME: careerGame, THUG2_CAREERS_GAME: careerGame };
     const checks = (cwd: string, name: string) => {
         const log = path.join(dir, `${name}-checks.log`);

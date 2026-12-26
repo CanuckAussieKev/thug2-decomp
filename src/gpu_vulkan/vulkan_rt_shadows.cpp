@@ -279,7 +279,10 @@ void main()
     // an object's. Before, this pass asked the scene twice more a pixel: for the triangle at the depth's point
     // (camera_face) and for an object there (on_object).
     PrimaryRows found = PrimaryRows(uvec2(floatBitsToUint(pc.shape.z), floatBitsToUint(pc.shape.w)));
-    ivec2 local = p - pc.rect.xy;
+    // (kept inside the view: a view an odd number of pixels high or wide has its last row's or column's 2 x 2 quads reach a
+    // pixel past it, run as helper invocations - their reads through a buffer's address are real ones. Past the last row
+    // that was past the buffer's end: the device was lost - the level editor's 2560 x 1369 window)
+    ivec2 local = clamp(p - pc.rect.xy, ivec2(0), pc.rect.zw - 1);
     uint row = (uint(local.y) * uint(pc.rect.z) + uint(local.x)) * SHARED_ROWS;
     if (!(found.rows[row].w > 0.5)) {
         o_factor = vec4(1.0, pc.to_light.w, 1.0, 1.0); // (no surface found: nothing the visibility is read for)

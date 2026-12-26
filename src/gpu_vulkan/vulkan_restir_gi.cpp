@@ -373,8 +373,6 @@ const uint FLAG_NO_SUN = 8192u;
 const uint FLAG_LAYER_DEPTH = 16384u; // (round U2: layer 1 - the triangle at the layer's depth)
 const uint MOST_SPATIAL = 4u;
 const uint LIGHT_RAYS = 15u;          // world, objects, alpha-tested, drawn apart (round PG) - the reference's rays
-const uint LIGHT_RAYS_ON_OBJECT = 13u; // (an object's pixel: the world's and what is drawn apart - its low-poly body
-                                       // doesn't shadow itself)
 const float GI_REACH = 1.0e6;
 const float GI_MISS_DISTANCE = 65504.0; // (Ray Reconstruction's hit distance where the ray met nothing)
 const uint KIND_NONE = 0u;
@@ -573,7 +571,9 @@ vec3 shared_then(ivec2 local, vec3 at)
     return then.w > 0.5 ? then.xyz : at;
 }
 
-uint rays_of(Surface s) { return s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS; }
+// (round OWNBODY) every surface's rays meet everything the reference's do, a character's own body too: left out of a
+// character's rays, the light behind them came through their head onto the far side of the face
+uint rays_of(Surface s) { return LIGHT_RAYS; }
 
 @LIGHT_SAMPLE@
 // The secondary vertex's reflected light toward `v` by next-event estimation: one light of the full list (the disc, the

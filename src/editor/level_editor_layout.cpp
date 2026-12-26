@@ -253,10 +253,11 @@ void reset_extensions()
         }
     }
 }
-void apply_extensions(const std::vector<std::string>& extra)
+// (the extensions whose records make objects - `makes_objects` - or the others)
+void apply_extensions(const std::vector<std::string>& extra, bool makes_objects)
 {
     for (const Extension& extension : get_extensions()) {
-        if (!extension.apply) {
+        if (!extension.apply || extension.makes_objects != makes_objects) {
             continue;
         }
         std::vector<std::string> mine;
@@ -660,22 +661,36 @@ std::string get_apply(const FileLoad& file)
     }
     scenery::apply_states(clones, {});
     scenery::apply_states(file.sectors, file.rails);
+    // The objects: the level's placed, the new things made, then the copies - each kind after the kinds its records
+    // may name as their source (make_rules::object_records_order: a copy of a new thing needs that thing made first).
     int objects = 0;
     int copies = 0;
-    for (const ObjectRecord& record : file.objects) {
-        if (object_edit::get_restore(state_of(record.id, record.pos, record.rows, record.scale))) {
-            object_edit::touch(record.id);
-            ++objects;
-        }
-    }
-    for (const CopyRecord& record : file.copies) {
-        const bool there = object_edit::is_copy(record.name) && (live_object(record.name) != nullptr);
-        if ((there || (object_edit::make_copy(
-                           record.source,
-                           {.x = core::at(record.pos, 0), .y = core::at(record.pos, 1), .z = core::at(record.pos, 2)},
-                           record.name) != nullptr)) &&
-            object_edit::get_restore(state_of(record.name, record.pos, record.rows, record.scale))) {
-            ++copies;
+    for (const make_rules::ObjectRecords kind : make_rules::object_records_order()) {
+        switch (kind) {
+        case make_rules::ObjectRecords::kLevelObjects:
+            for (const ObjectRecord& record : file.objects) {
+                if (object_edit::get_restore(state_of(record.id, record.pos, record.rows, record.scale))) {
+                    object_edit::touch(record.id);
+                    ++objects;
+                }
+            }
+            break;
+        case make_rules::ObjectRecords::kNewThings:
+            apply_extensions(file.extra, true);
+            break;
+        case make_rules::ObjectRecords::kObjectCopies:
+            for (const CopyRecord& record : file.copies) {
+                const bool there = object_edit::is_copy(record.name) && (live_object(record.name) != nullptr);
+                if ((there || (object_edit::make_copy(record.source,
+                                                      {.x = core::at(record.pos, 0),
+                                                       .y = core::at(record.pos, 1),
+                                                       .z = core::at(record.pos, 2)},
+                                                      record.name) != nullptr)) &&
+                    object_edit::get_restore(state_of(record.name, record.pos, record.rows, record.scale))) {
+                    ++copies;
+                }
+            }
+            break;
         }
     }
     // Nodes added (in the overlay, in order: one re-registration), the added crowns' order, the level's nodes hidden.
@@ -754,7 +769,7 @@ std::string get_apply(const FileLoad& file)
             links::get_apply(file.links, clone_made)) { // (UX7: the linked copies - after their copies were made)
         get_log("level editor: the layout's %d linked-copy groups in place", links);
     }
-    apply_extensions(file.extra); // (other modules' records: level_editor_organize.h)
+    apply_extensions(file.extra, false); // (other modules' records: level_editor_organize.h)
     if ((faces != 0) || (clusters != 0) || (cameras != 0)) {
         get_log("level editor: the layout's %d collision faces, %d trick-object clusters, %d cameras put in place",
                 faces, clusters, cameras);

@@ -1799,12 +1799,27 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
             if (kind) breaks(`${kind} ${label(o.id)} scaled`);
         }
     }
+    // (EDCONTENT) New things from the game's definitions (level_editor_library.h): a node each of the fields the record
+    // carries, its name, place and heading, CreatedAtStart, and ed_made - the edited copy's load loads their animations
+    // and textures before its node array's objects are made (library::load_assets_of_array). Before the copies (round
+    // EDPROOF5): a copy may name a new thing as its source (make_rules::object_records_order, as the editor's load).
+    for (const m of layout.made) {
+        if (array.index(m.name) >= 0) {
+            warnings.push(`new thing ${label(m.name)}: the level has a node of that name already - not added`);
+            continue;
+        }
+        array.append(madeNode(array, m));
+        const kind = nodeKind(array.nodes[array.nodes.length - 1]!);
+        breaks(`new ${kind ?? "thing"} ${label(m.name)} (from ${m.level}) added`);
+    }
+    if (layout.made.length) report.push(`new things: ${layout.made.length} from the game's definitions`);
     for (const c of layout.copies) {
         const i = nodeAt(c.source, "copy");
         if (i < 0) continue;
         const copy = new Struct(array.nodes[i]!.entries.filter(([k]) => k?.value !== K.name).map(([k, v]) => [k, v]));
         copy.entries.unshift([new Name(K.name), new Name(c.name)]);
-        const from = readVector(array.level[i]!, K.pos) ?? { x: 0, y: 0, z: 0 };
+        // (where the source was as the level has it - a new thing, appended above, where its record puts it)
+        const from = readVector(array.level[i] ?? array.nodes[i]!, K.pos) ?? { x: 0, y: 0, z: 0 };
         shiftParticle(array, copy, { x: c.pos.x - from.x, y: c.pos.y - from.y, z: c.pos.z - from.z });
         setVector(copy, K.pos, c.pos);
         setVector(copy, K.angles, anglesOfRows(c.rows).angles);
@@ -1945,19 +1960,6 @@ export function bake(layout: Layout, files: LevelFiles, shared: Shared | null): 
         if (p.cls === "ClimbingNode") breaks(`${p.type === "Ledge" ? "ledge" : "ladder"} point ${p.name} added`);
         if (p.cls === "RailNode" && p.grindFlat) flat++;
     }
-    // (EDCONTENT) New things from the game's definitions (level_editor_library.h): a node each of the fields the record
-    // carries, its name, place and heading, CreatedAtStart, and ed_made - the edited copy's load loads their animations
-    // and textures before its node array's objects are made (library::load_assets_of_array).
-    for (const m of layout.made) {
-        if (array.index(m.name) >= 0) {
-            warnings.push(`new thing ${label(m.name)}: the level has a node of that name already - not added`);
-            continue;
-        }
-        array.append(madeNode(array, m));
-        const kind = nodeKind(array.nodes[array.nodes.length - 1]!);
-        breaks(`new ${kind ?? "thing"} ${label(m.name)} (from ${m.level}) added`);
-    }
-    if (layout.made.length) report.push(`new things: ${layout.made.length} from the game's definitions`);
     for (const s of layout.sets) if (addedNames.has(s.name)) applySet(s);
     // (EDSETS) The sets: each piece's LevelGeometry node; the members of a set that starts off without CreatedAtStart.
     for (const piece of layout.setPieces) {

@@ -4327,7 +4327,9 @@ off by default - nothing is drawn differently then: no listener, no motion bit, 
   `THUG2_DLSS`), never committed; their licence files are copied beside them.
 - **Checked:** `thug2_vulkan_upscale_check` (validation with synchronization; the RTX 5070 Ti and the AMD Radeon
   integrated GPU): the jitter (Halton values, phases 8 / 18 / 32 / 72, centred); every clear-cut pixel's motion of a
-  still ground, a moving and turning quad (its key), a skinned quad (the previous buffer) and the sky (from the depth)
+  still ground, a moving and turning quad (its key), a skinned quad (one buffer written over for two bodies each frame, as the
+  game's: round BODYMOTION - before, the previous vertices were a second buffer's, which no skinned mesh of the game
+  has, so every character's bending was no motion to the upscaler, the denoisers and ReSTIR) and the sky (from the depth)
   against the processor's reprojection - worst 0.002 px; FSR and DLSS on a lattice of thin bars after 48 still frames
   against a 4 x 4 supersampled reference (PSNR, the full size without AA 17.40 dB): FSR 67% 19.44 / 19.50 (NVIDIA /
   AMD), 59% 18.83, 50% 17.33 / 17.20, 100% 19.63; DLSS 67% 19.93, 50% 20.01, 33% 19.10, DLAA 19.99; each provider's

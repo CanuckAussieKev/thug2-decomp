@@ -210,9 +210,12 @@ struct FileLoad {
 // Another module's records, carried by the layout (level_editor_organize.h's groups, labels, locks, snapshot name):
 // `capture` gives its lines when the level's changes are captured (Save, the autosave, undo of a reset...), `apply` takes
 // the file's lines whose first word is one of `keywords` when a layout is put in place, `reset` forgets its state when
-// the level is put back as shipped or another layout goes in place (and when a new level loads).
+// the level is put back as shipped or another layout goes in place (and when a new level loads). `makes_objects`: its
+// records make objects that an object copy's record may name as its source (the Game Library's new things): put in
+// place before the copies (make_rules::object_records_order), the others' after everything else.
 struct Extension {
     std::vector<std::string> keywords;
+    bool makes_objects = false;
     std::function<std::vector<std::string>()> capture;
     std::function<void(const std::vector<std::string>& lines)> apply;
     std::function<void()> reset;

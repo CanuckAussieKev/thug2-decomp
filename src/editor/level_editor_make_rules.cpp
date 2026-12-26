@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -835,6 +836,37 @@ V3 along_path(const std::vector<PathPoint>& points, float fraction)
         left -= step;
     }
     return points.back().pos;
+}
+
+// --- a layout put in place ----------------------------------------------------------------------------------------
+
+std::span<const ObjectRecords> object_records_order()
+{
+    static constexpr std::array kOrder = {ObjectRecords::kLevelObjects, ObjectRecords::kNewThings,
+                                          ObjectRecords::kObjectCopies};
+    return kOrder;
+}
+
+std::span<const ObjectRecords> sources_of(ObjectRecords kind)
+{
+    static constexpr std::array kCopySources = {ObjectRecords::kLevelObjects, ObjectRecords::kNewThings};
+    if (kind == ObjectRecords::kObjectCopies) {
+        return kCopySources;
+    }
+    return {};
+}
+
+bool sources_first(std::span<const ObjectRecords> order)
+{
+    for (size_t i = 0; i < order.size(); ++i) {
+        for (const ObjectRecords source : sources_of(core::at(order, i))) {
+            const auto at = std::ranges::find(order, source);
+            if (at == order.end() || static_cast<size_t>(std::distance(order.begin(), at)) > i) {
+                return false; // (a source made after the records that name it - or not at all)
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace frontend::level_editor::make_rules
