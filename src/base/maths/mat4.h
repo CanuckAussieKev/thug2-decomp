@@ -143,7 +143,7 @@ public:
     // the Y angle is near +/-90 degrees (gimbal lock), X is reported as 0 and the rotation goes into Z.
     Vec4& get_euler_angles(Vec4& out) const;
 
-    // Full 4x4 determinant (to 53 bits: the original returns it unrounded in ST0, and Invert divides by that).
+    // Full 4x4 determinant (as the original leaves it in ST0, not stored, and Invert divides by that).
     [[nodiscard]] maths::X87 get_det() const;
     // this = adjugate of `source` (transposed cofactors). `source` must not be this matrix.
     Mat4& get_adjugate(const Mat4& source);

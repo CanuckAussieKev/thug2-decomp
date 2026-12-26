@@ -156,7 +156,6 @@ private:
 [[nodiscard]] inline X87 sin(X87 v) noexcept { return X87(std::sin(v.value())); }
 [[nodiscard]] inline X87 cos(X87 v) noexcept { return X87(std::cos(v.value())); }
 [[nodiscard]] inline X87 tan(X87 v) noexcept { return X87(std::tan(v.value())); }
-[[nodiscard]] inline X87 asin(X87 v) noexcept { return X87(std::asin(v.value())); }
 // The C runtime's acos as the reference build has it (0x00623630 / 0x0062364D - THPS3 imports msvcrt's instead,
 // 0x00577CDC, not compared): FPATAN of
 // sqrt((1 + x) x (1 - x)) over x, the add, subtract, multiply and square root rounded by the precision in force (its
@@ -177,6 +176,19 @@ inline void set_acos_in_double(bool on) noexcept { x87_detail::acos_in_double = 
     }
     const X87 one = 1.0;
     return X87(std::atan2(sqrt((one + v) * (one - v)).value(), v.value()));
+}
+// (round PRECISION2) The C runtime's asin as the reference build has it (0x00623560 / 0x0062357D): FPATAN of x over
+// sqrt((1 + x) x (1 - x)), the add, subtract, multiply and square root rounded by the precision in force, as acos's
+// (0x00623598-0x006235A4). At 1 or -1 its constant pi / 2 with x's sign (0x0068EF2A - the double's pi / 2 here,
+// as atan2 of x over 0 gives); past them NaN. With set_acos_in_double on (a ported THUG1 career - THUG.exe's runtime
+// takes the double's path, see acos) the standard library's, worked in doubles, as before.
+[[nodiscard]] inline X87 asin(X87 v) noexcept
+{
+    if (x87_detail::acos_in_double) {
+        return X87(std::asin(v.value()));
+    }
+    const X87 one = 1.0;
+    return X87(std::atan2(v.value(), sqrt((one + v) * (one - v)).value()));
 }
 [[nodiscard]] inline X87 atan(X87 v) noexcept { return X87(std::atan(v.value())); }
 [[nodiscard]] inline X87 atan2(X87 y, X87 x) noexcept { return X87(std::atan2(y.value(), x.value())); }

@@ -29,6 +29,8 @@
 
 namespace modules {
 
+using maths::X87;
+
 namespace {
 constexpr std::size_t kPrunedProCapacity = 96; // the pros that can compete (the original's stack room)
 constexpr int kLeaderSlot5 = 5;                // the opponent slots 1-7 of the random order
@@ -77,9 +79,9 @@ float get_third() { return kCompetitionThird; }         // 1/3
 constexpr float kScoreSpread = 1.9F;                    // (0x3FF33333, pushed as an immediate)
 
 // The x87 code's conversions: truncation toward zero (_ftol).
-int truncate(double value) { return static_cast<int>(value); }
+int truncate(X87 value) { return static_cast<int>(value); }
 // A score rounded to the nearest (the original adds 0.499999 and truncates).
-int nearest_int(float value) { return truncate(static_cast<double>(value) + nearly_half()); }
+int nearest_int(float value) { return truncate(X87(value) + nearly_half()); }
 
 // The profile manager's template at `index` (0x00557FB0) and its count (0x00469490: the table's).
 objects::RiderIdentity* template_at(objects::ProfileRoster* manager, int index)
@@ -283,10 +285,10 @@ void Contest::kickoff(const ContestTargets& targets)
     silver = static_cast<float>(maths::plus_or_minus_exact(two()) + silver);
     gold = static_cast<float>(maths::plus_or_minus_exact(two()) + gold);
     if (!(silver < gold)) {
-        silver = static_cast<float>(static_cast<double>(gold) - tenth());
+        silver = static_cast<float>(X87(gold) - tenth());
     }
     if (!(bronze < silver)) {
-        bronze = static_cast<float>(static_cast<double>(silver) - tenth());
+        bronze = static_cast<float>(X87(silver) - tenth());
     }
 
     for (int i = 0; i < kLeaders - 1; ++i) {
@@ -310,17 +312,17 @@ void Contest::kickoff(const ContestTargets& targets)
         } else if (i == 2) {
             points = bronze;
         } else {
-            auto spread = static_cast<float>(static_cast<double>(bronze) * eighth());
-            const double random = maths::plus_or_minus_exact(spread);
-            points = static_cast<float>(static_cast<double>(bronze) - spread + random);
+            auto spread = static_cast<float>(X87(bronze) * eighth());
+            const X87 random = maths::plus_or_minus_exact(spread);
+            points = static_cast<float>(X87(bronze) - spread + random);
             if (!(points < bronze)) {
-                points = static_cast<float>(static_cast<double>(bronze) - tenth());
+                points = static_cast<float>(X87(bronze) - tenth());
             }
         }
         // Two judges' scores either side of the points, the third a little lower.
         auto high = static_cast<float>(maths::plus_or_minus_exact(two()) + points);
         float low = high;
-        auto mirrored = static_cast<float>(static_cast<double>(points) + points - high);
+        auto mirrored = static_cast<float>(X87(points) + points - high);
         if (mirrored < high) {
             low = mirrored;
         }
@@ -402,21 +404,21 @@ void Contest::end_run(int score)
                   static_cast<double>(silver_score_), static_cast<double>(gold_score_));
 
     // The points: linear between the medal scores (above gold: towards 100 at twice the gold score).
-    const double x = score;
+    const X87 x = score;
     float points = 0.0F;
     if (x < bronze_score_) {
-        points = static_cast<float>(static_cast<double>(third_mark_) / bronze_score_ * x);
+        points = static_cast<float>(X87(third_mark_) / bronze_score_ * x);
     } else if (x < silver_score_) {
-        points = static_cast<float>(((static_cast<double>(second_mark_) - third_mark_) * (x - bronze_score_) /
-                                     (static_cast<double>(silver_score_) - bronze_score_)) +
+        points = static_cast<float>(((X87(second_mark_) - third_mark_) * (x - bronze_score_) /
+                                     (X87(silver_score_) - bronze_score_)) +
                                     third_mark_);
     } else if (x < gold_score_) {
-        points = static_cast<float>(((static_cast<double>(top_mark_) - second_mark_) * (x - silver_score_) /
-                                     (static_cast<double>(gold_score_) - silver_score_)) +
+        points = static_cast<float>(((X87(top_mark_) - second_mark_) * (x - silver_score_) /
+                                     (X87(gold_score_) - silver_score_)) +
                                     second_mark_);
     } else {
-        points = static_cast<float>(((x - gold_score_) * (static_cast<double>(hundred()) - top_mark_) /
-                                     (static_cast<double>(gold_score_) + gold_score_ - gold_score_)) +
+        points = static_cast<float>(((x - gold_score_) * (X87(hundred()) - top_mark_) /
+                                     (X87(gold_score_) + gold_score_ - gold_score_)) +
                                     top_mark_);
     }
     debug::printf("points calculated at %f\n", static_cast<double>(points));
@@ -429,9 +431,9 @@ void Contest::end_run(int score)
     if (!(points <= max)) {
         path_vertices_ = max;
     }
-    auto spread = static_cast<float>((static_cast<double>(max) - path_vertices_) * tenth());
+    auto spread = static_cast<float>((X87(max) - path_vertices_) * tenth());
     path_vertices_ = static_cast<float>(maths::plus_or_minus_exact(static_cast<float>(
-                                            (static_cast<double>(max) - path_vertices_) * tenth() * get_half())) +
+                                            (X87(max) - path_vertices_) * tenth() * get_half())) +
                                         path_vertices_);
     if (!(path_vertices_ <= max)) {
         path_vertices_ = max;
@@ -451,8 +453,8 @@ void Contest::end_run(int score)
             core::at(judges, i) = 0.0F;
         }
     }
-    core::at(judges, 2) = static_cast<float>((static_cast<double>(path_vertices_) * three()) -
-                                             (static_cast<double>(core::at(judges, 1)) + core::at(judges, 0)));
+    core::at(judges, 2) = static_cast<float>((X87(path_vertices_) * three()) -
+                                             (X87(core::at(judges, 1)) + core::at(judges, 0)));
     if (core::at(judges, 2) < get_zero()) {
         core::at(judges, 2) = 0.0F;
     }
@@ -461,14 +463,14 @@ void Contest::end_run(int score)
     }
     // Each to a tenth (the third with a nudge up), then to a whole score.
     core::at(judges, 2) = static_cast<float>(
-        (truncate(static_cast<double>(core::at(judges, 2)) * ten()) * static_cast<double>(tenth())) + tiny());
+        (truncate(X87(core::at(judges, 2)) * ten()) * X87(tenth())) + tiny());
     core::at(judges, 0) = static_cast<float>(truncate(
-        (truncate(static_cast<double>(core::at(judges, 0)) * ten()) * static_cast<double>(tenth())) + over_half()));
+        (truncate(X87(core::at(judges, 0)) * ten()) * X87(tenth())) + over_half()));
     const float first = core::at(judges, 0);
-    const double second = truncate(
-        (truncate(static_cast<double>(core::at(judges, 1)) * ten()) * static_cast<double>(tenth())) + over_half());
+    const X87 second = truncate(
+        (truncate(X87(core::at(judges, 1)) * ten()) * X87(tenth())) + over_half());
     core::at(judges, 1) = static_cast<float>(second);
-    core::at(judges, 2) = static_cast<float>(truncate(static_cast<double>(core::at(judges, 2)) + nearly_half()));
+    core::at(judges, 2) = static_cast<float>(truncate(X87(core::at(judges, 2)) + nearly_half()));
     const float limit = ninety_nine();
     if (!(first <= limit)) {
         core::at(judges, 0) = limit;
@@ -480,7 +482,7 @@ void Contest::end_run(int score)
         core::at(judges, 2) = limit;
     }
     path_vertices_ = static_cast<float>(truncate(
-        ((static_cast<double>(core::at(judges, 1)) + core::at(judges, 2) + core::at(judges, 0)) * get_third()) +
+        ((X87(core::at(judges, 1)) + core::at(judges, 2) + core::at(judges, 0)) * get_third()) +
         nearly_half()));
     if (!(path_vertices_ <= limit)) {
         path_vertices_ = limit;
@@ -509,9 +511,9 @@ void Contest::end_run(int score)
     debug::printf("Lowest = %f\n", static_cast<double>(lowest));
     const float base = lowest - spread;
     for (int i = 3; i < kJudges; ++i) {
-        const double judge = maths::plus_or_minus_exact(spread) + base;
+        const X87 judge = maths::plus_or_minus_exact(spread) + base;
         core::at(judges, i) = static_cast<float>(judge);
-        debug::printf("Score %d is %f\n", i, judge); // (the unrounded value)
+        debug::printf("Score %d is %f\n", i, judge.value()); // (the unrounded value)
     }
     for (int i = 0; i < kJudges; ++i) {
         if (core::at(judges, i) < get_zero()) {

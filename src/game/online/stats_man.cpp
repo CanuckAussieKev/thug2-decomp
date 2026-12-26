@@ -12,6 +12,7 @@
 #include <memory>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "base/core/str.h"
@@ -84,6 +85,8 @@ constexpr uint32_t kUiString = 0x96875C0FU;                   // ui_string
 
 namespace online {
 
+using maths::X87;
+
 namespace {
 
 constexpr uint32_t kLoginTimeout = 10000;   // ms
@@ -97,8 +100,8 @@ constexpr int kStatsPort = 0x1421;
 // The rank's factors (0x0064CC1C, 0x00646710).
 float rank_scale() { return kRankScale; }        // 0.000286
 float rank_times() { return render::kFloatTen; } // 10
-// rating * 0.000286 * 10 truncated, at most 10 (x87 at 53 bits: each product rounded to double).
-int current_rank(double rating)
+// rating * 0.000286 * 10 truncated, at most 10 (x87: each product rounded by the precision in force).
+int current_rank(X87 rating)
 {
     const int rank = static_cast<int>(rating * rank_scale() * rank_times());
     return rank > kMaxRank ? kMaxRank : rank;
@@ -325,7 +328,7 @@ void TopList::fill_level_scores()
             params->put_int(checksums::Name{kRating}, entry->skill_points());
             params->put_int(checksums::Name{kSCORE}, entry->points_held());
             // (here the rating is read as unsigned)
-            params->put_int(checksums::Name{kRANK}, current_rank(static_cast<double>(static_cast<uint32_t>(entry->skill_points()))));
+            params->put_int(checksums::Name{kRANK}, current_rank(X87(static_cast<uint32_t>(entry->skill_points()))));
             params->append_word(kNAME, entry->label().data());
             params->append_word(kLEVEL, RankingsManager::get_level_name(level->level()));
             get_run(kAddStatScoreMenuItem, params.get());
@@ -385,7 +388,7 @@ void TopList::fill_sorted_scores(bool ratings)
         script::StructPtr params = script::make_struct();
         params->put_int(checksums::Name{kRating}, line->skill_points());
         params->put_int(checksums::Name{kSCORE}, line->points_held());
-        params->put_int(checksums::Name{kRANK}, current_rank(static_cast<double>(line->skill_points())));
+        params->put_int(checksums::Name{kRANK}, current_rank(X87(line->skill_points())));
         params->append_word(kNAME, line->label().data());
         if (ratings) {
             get_run(kAddStatPlayerMenuItem, params.get());
@@ -596,7 +599,7 @@ void RankingsManager::set_player_auth(int player, const char* auth)
 PersonalStats* RankingsManager::get_personal_stats() { return &personal_; }
 
 // 0x0054D2D0
-int RankingsManager::get_rank() const { return current_rank(static_cast<double>(personal_.skill_points_)); }
+int RankingsManager::get_rank() const { return current_rank(X87(personal_.skill_points_)); }
 
 // 0x0054D7B0
 void RankingsManager::read_skill_ratings(char* text)
@@ -884,7 +887,7 @@ bool raise_tallies(script::Struct* params, script::Context /*context*/)
 bool get_rank(script::Struct* /*params*/, script::Context context)
 {
     context.args()->put_int(checksums::Name{kRANK},
-                            current_rank(static_cast<double>(get_attributes()->personal().skill_points_)));
+                            current_rank(X87(get_attributes()->personal().skill_points_)));
     return true;
 }
 

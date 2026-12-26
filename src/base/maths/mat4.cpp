@@ -308,7 +308,7 @@ Mat4& build_axis_angle_matrix(Mat4& matrix, const Vec4& axis, float angle)
     if (g_axis_angle_from_stored_cosine) {
         return build_axis_angle_matrix_stored_cosine(matrix, axis, angle);
     }
-    // As the original's x87 code, rounding where it stores: the axis made unit (x and y kept in double, z rounded
+    // As the original's x87 code, rounding where it stores: the axis made unit (x and y kept in registers, z rounded
     // to float), 1 - cos from the FPU's full-precision cosine, the sine rounded to float, the products as below.
     maths::X87 x = axis.x;
     maths::X87 y = axis.y;
@@ -355,7 +355,7 @@ Mat4& Mat4::operator=(const MatrixProduct& product)
     return *this;
 }
 
-// 0x0040AF60 (x87: each sum in double, rounded once; `in` may be `out`)
+// 0x0040AF60 (x87: the sums kept in registers, each stored once; `in` may be `out`)
 Vec4& Mat4::xform(Vec4& out, const Vec4& in) const
 {
     if (vector_sums() == VectorSums::kXyz) {
@@ -613,7 +613,7 @@ Mat4& Mat4::square_up_axes(int axis)
     return *this;
 }
 
-// 0x00405480 (the lengths at the FPU's 53 bits - row 1's stored as a float first - and each compared with 0.99f,
+// 0x00405480 (the lengths on the FPU, maths::X87 - row 1's stored as a float first - and each compared with 0.99f,
 // 0x00645450: a NaN length counts as long enough)
 bool Mat4::restore_right_angles()
 {
@@ -767,7 +767,7 @@ Mat4& Mat4::operator*=(float scale)
 Mat4& Mat4::set_from_euler_angles(float x, float y, float z)
 {
     // As the original's x87 code: the cosines and sin z stored as floats, sin x and sin y kept on the FPU at full
-    // precision (their products rounded to 53 bits), the sums too until each element is stored; cos x * sin y stored
+    // precision (their products rounded by the precision in force), the sums too until each element is stored; cos x * sin y stored
     // once and reused.
     const float cx = runtime32::cos(x);
     const float cy = runtime32::cos(y);
@@ -804,8 +804,8 @@ struct Skipped {
 };
 
 // Determinant of the 3x3 matrix left after removing row `skip_row` and column `skip_col`, expanded along its
-// first row in the same order as the original: a(ei - fh) - b(di - fg) + c(dh - eg) - on the FPU (53 bits; the
-// float products are exact).
+// first row in the same order as the original: a(ei - fh) - b(di - fg) + c(dh - eg) - on the FPU (maths::X87: each
+// operation rounded by the precision in force).
 maths::X87 minor(const Mat4& matrix, Skipped skipped)
 {
     const auto skip_row = skipped.skip_row_;
@@ -858,7 +858,7 @@ Mat4& Mat4::get_adjugate(const Mat4& source)
     return *this;
 }
 
-// 0x00416DF0 (the dot products summed in double precision)
+// 0x00416DF0 (the dot products summed on the FPU)
 Mat4& Mat4::invert_orthonormal()
 {
     const maths::X87 tx = core::at(row, 3).x;
