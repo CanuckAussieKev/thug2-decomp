@@ -9,6 +9,7 @@
 #include <array>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/debug_lines.h"
 #include "engine/gfx/view_cam.h"
 #include "engine/gfx/screen.h"
@@ -37,6 +38,8 @@
 #include "base/core/checked_index.h"
 
 namespace commands {
+
+using maths::X87;
 
 using script::Context;
 using script::Struct;
@@ -344,10 +347,10 @@ bool cfunc_kill_all_texture_splats(Struct* params, Context /*context*/)
         float high;
     };
     auto extent = [](float size) {
-        const double inches = static_cast<double>(size) * 12.0;
-        double half = inches * -kHalf;
+        const X87 inches = X87(size) * 12.0;
+        X87 half = inches * -kHalf;
         Sides sides{.low = 0.0 < half ? 0.0F : static_cast<float>(half), .high = 0.0F};
-        half = static_cast<double>(static_cast<float>(inches)) * kHalf;
+        half = X87(static_cast<float>(inches)) * kHalf;
         sides.high = half < 0.0 ? 0.0F : static_cast<float>(half);
         return sides;
     };
@@ -388,9 +391,9 @@ bool cfunc_get_gamma_values(Struct* /*params*/, Context context)
     out->erase_module(kGreen);
     out->erase_module(kBlue);
     // x87: the product isn't rounded to a float before it's truncated
-    out->put_int(checksums::Name{kRed}, static_cast<int>(static_cast<double>(red) * 100.0));
-    out->put_int(checksums::Name{kGreen}, static_cast<int>(static_cast<double>(green) * 100.0));
-    out->put_int(checksums::Name{kBlue}, static_cast<int>(static_cast<double>(blue) * 100.0));
+    out->put_int(checksums::Name{kRed}, static_cast<int>(X87(red) * 100.0));
+    out->put_int(checksums::Name{kGreen}, static_cast<int>(X87(green) * 100.0));
+    out->put_int(checksums::Name{kBlue}, static_cast<int>(X87(blue) * 100.0));
     return true;
 }
 

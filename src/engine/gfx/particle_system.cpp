@@ -24,6 +24,7 @@
 #include "engine/gfx/viewport.h"
 #include "engine/objects/dormancy.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
 #include "engine/script/param_struct.h"
@@ -32,6 +33,8 @@
 #include "base/core/checksums.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr uint32_t kNeutralColour = 0x80808080;
 constexpr float kDefaultAtX = 2048.0F;
@@ -55,7 +58,7 @@ constexpr float kFramesPerSecond = 60.0F; // 0x00645EA0
 
 gfx::ViewCam* viewport_camera(int viewport) { return fetch_live_camera(viewport); }
 // _ftol: truncated to a 64-bit integer, its low half.
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The allocations of the types' constructors: the manager's, its assert flag the global byte 0x00658555.
 void* carve(unsigned int size) { return memory::Hub::get_pull()->carve(size, kAllocAssertFlag, nullptr); }
@@ -322,24 +325,24 @@ void EmitterInstance::get_emit_matrix(maths::Mat4* out)
     at = maths::Vec4{
         .x = core::at(emit_target_, 0), .y = core::at(emit_target_, 1), .z = core::at(emit_target_, 2), .w = 1.0F};
     at.make_unit();
-    // across: up x the target (along x when the target is nearly up); then the second row across both (x87, 53 bits)
-    double up = 1.0;
-    double along = 0.0;
-    if (std::fabs(at.y) > kNearlyUp) {
+    // across: up x the target (along x when the target is nearly up); then the second row across both (x87)
+    X87 up = 1.0;
+    X87 along = 0.0;
+    if (maths::x87fn::fabs(at.y) > kNearlyUp) {
         up = 0.0;
         along = 1.0;
     }
     maths::Vec4& across = core::at(out->row, 0);
     across.w = 0.0F;
     auto z = static_cast<float>((along * at.y) - (up * at.x));
-    across.x = static_cast<float>((up * at.z) - (static_cast<double>(at.y) * 0.0));
-    across.y = static_cast<float>((static_cast<double>(at.x) * 0.0) - (along * at.z));
+    across.x = static_cast<float>((up * at.z) - (X87(at.y) * 0.0));
+    across.y = static_cast<float>((X87(at.x) * 0.0) - (along * at.z));
     across.z = z;
     maths::Vec4& second = core::at(out->row, 1);
     second.w = 0.0F;
-    auto second_z = static_cast<float>((static_cast<double>(at.y) * across.x) - (static_cast<double>(at.x) * across.y));
-    second.x = static_cast<float>((static_cast<double>(across.y) * at.z) - (static_cast<double>(across.z) * at.y));
-    second.y = static_cast<float>((static_cast<double>(across.z) * at.x) - (static_cast<double>(across.x) * at.z));
+    auto second_z = static_cast<float>((X87(at.y) * across.x) - (X87(at.x) * across.y));
+    second.x = static_cast<float>((X87(across.y) * at.z) - (X87(across.z) * at.y));
+    second.y = static_cast<float>((X87(across.z) * at.x) - (X87(across.x) * at.z));
     second.z = second_z;
 }
 
@@ -360,9 +363,9 @@ int EmitterInstance::lod_particle_count(int count) const
         return count;
     }
     const maths::Vec4* eye = camera->fetch_location();
-    const double dx = static_cast<double>(at_point_.x) - eye->x;
-    const double dy = static_cast<double>(at_point_.y) - eye->y;
-    const double dz = static_cast<double>(at_point_.z) - eye->z;
+    const X87 dx = X87(at_point_.x) - eye->x;
+    const X87 dy = X87(at_point_.y) - eye->y;
+    const X87 dz = X87(at_point_.z) - eye->z;
     auto distance = static_cast<float>((dz * dz) + (dy * dy) + (dx * dx));
     if (distance < lod_near_) {
         return count;
@@ -370,7 +373,7 @@ int EmitterInstance::lod_particle_count(int count) const
     if (distance > lod_far_) {
         return lod_min_particles_;
     }
-    const double fraction = (static_cast<double>(lod_far_) - distance) / (static_cast<double>(lod_far_) - lod_near_);
+    const X87 fraction = (X87(lod_far_) - distance) / (X87(lod_far_) - lod_near_);
     const int lod = truncate((fraction * (max_particles_ - lod_min_particles_)) + lod_min_particles_);
     return count < lod ? count : lod;
 }
@@ -378,10 +381,10 @@ int EmitterInstance::lod_particle_count(int count) const
 // 0x00496C30
 void EmitterInstance::update_bounds()
 {
-    float force = std::fabs(core::at(force_, 2));
-    force = std::max(force, std::fabs(core::at(force_, 1)));
-    force = std::max(force, std::fabs(core::at(force_, 0)));
-    const double travel = (static_cast<double>(force) * core::at(age_left_, 1)) + core::at(speed_, 1);
+    float force = maths::x87fn::fabs(core::at(force_, 2));
+    force = std::max(force, maths::x87fn::fabs(core::at(force_, 1)));
+    force = std::max(force, maths::x87fn::fabs(core::at(force_, 0)));
+    const X87 travel = (X87(force) * core::at(age_left_, 1)) + core::at(speed_, 1);
     bounds_ = at_point_;
     float range = core::at(emit_range_, 2);
     range = std::max(range, core::at(emit_range_, 1));

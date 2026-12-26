@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "base/maths/speed_units.h"
+#include "base/maths/x87.h"
 #include <gsl/pointers>
 #include <gsl/assert>
 
@@ -30,6 +31,8 @@
 #include "base/core/checksums.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr uint32_t kEngineSound = 0x2A19E830; // engine_sound
@@ -60,7 +63,7 @@ constexpr uint32_t kParkEditorOff = 0xD443A2BC;
 const float kNoWheel = std::bit_cast<float>(0x60AD78ECU); // 0x0064682C: 1e20
 const float kToMph = std::bit_cast<float>(0x3D68BA2FU);   // 0x00646828: 1 / 17.6
 const float kPercent = 100.0F;                            // 0x006463D4
-const double kTwoTo32 = 4294967296.0;                     // 0x006453B4 (an unsigned clock difference)
+const X87 kTwoTo32 = 4294967296.0;                     // 0x006453B4 (an unsigned clock difference)
 
 sound::AudioMixer* audio_mixer_handle() { return sound::get_audio_mixer(); }
 uint32_t unsigned_clock_offset() { return static_cast<uint32_t>(objects::clock_offset()); }
@@ -86,14 +89,14 @@ uint32_t get_since(int clock, int then)
 }
 int get_now(int clock) { return static_cast<int>(static_cast<uint32_t>(clock) + unsigned_clock_offset()); }
 // An unsigned millisecond difference as a double (the original's FILD and its 2^32 fix for negatives).
-double as_unsigned(uint32_t difference)
+X87 as_unsigned(uint32_t difference)
 {
     const int value = static_cast<int>(difference);
     return value < 0 ? value + kTwoTo32 : value;
 }
 
 // A fraction kept to [0, 1] as the original does it: over 1 -> 1 (compared unrounded); then, rounded, under 0 -> 0.
-float get_fraction(double value)
+float get_fraction(X87 value)
 {
     if (value > 1.0) {
         return 1.0F;
@@ -200,7 +203,7 @@ void EngineAudioModule::tick_engine()
         if (!wheel.drive) {
             continue;
         }
-        auto speed = static_cast<float>(std::fabs(static_cast<double>(wheel.spin)) * wheel.radius);
+        auto speed = static_cast<float>(maths::x87fn::fabs(X87(wheel.spin)) * wheel.radius);
         if (!(slowest < speed)) {
             slowest = speed;
         }
@@ -211,21 +214,21 @@ void EngineAudioModule::tick_engine()
                      ? static_cast<float>((((maths::X87(slowest) / 12.0) / 5280.0) * 60.0) * 60.0)
                      : static_cast<float>(slowest * kToMph);
     if (!(vehicle->throttle() || vehicle->get_reverse()) || vehicle->brake()) {
-        speed = static_cast<float>(get_rate(kIdleEngineEffectiveSpeedFactor) * static_cast<double>(speed));
+        speed = static_cast<float>(get_rate(kIdleEngineEffectiveSpeedFactor) * X87(speed));
     }
 
     // The speed eased towards the wheels', each step limited by the rates (as the original compares them, a step
     // the wrong way is kept and one the right way isn't).
-    const double follow = get_rate(0x02A7095B) * static_cast<double>(frame);
-    const double eased = ((static_cast<double>(speed_) - speed) * follow) + speed;
+    const X87 follow = get_rate(0x02A7095B) * X87(frame);
+    const X87 eased = ((X87(speed_) - speed) * follow) + speed;
     speed_ = static_cast<float>(eased);
     if (eased < speed) {
-        const double step = (static_cast<double>(get_rate(0xCA5EFD91)) * frame) + speed_;
+        const X87 step = (X87(get_rate(0xCA5EFD91)) * frame) + speed_;
         if (!(step > speed_)) {
             speed_ = static_cast<float>(step);
         }
     } else {
-        const double step = static_cast<double>(speed_) - (static_cast<double>(get_rate(0x77C8E7C8)) * frame);
+        const X87 step = X87(speed_) - (X87(get_rate(0x77C8E7C8)) * frame);
         if (!(step < speed_)) {
             speed_ = static_cast<float>(step);
         }
@@ -253,22 +256,22 @@ void EngineAudioModule::tick_engine()
     const int shifted = shift_time_;
     const uint32_t since_shift = get_since(frame_clock::game_clock_elapsed(), shifted);
     const float quietest = get_rate(0xBFA32092);
-    const double recovery = (as_unsigned(since_shift) / shift_time * (1.0 - quietest)) + quietest;
+    const X87 recovery = (as_unsigned(since_shift) / shift_time * (1.0 - quietest)) + quietest;
     const float loudness = recovery > 1.0 ? 1.0F : static_cast<float>(recovery);
 
     // The engine's speed: where the speed is between the last gear's shift point and this one's, across this gear's
     // pitch range; eased.
     const int gear = gear_;
-    const double low = (gear != 0) ? core::at(gear_steps_, gear - 1).up_at_ : 0.0;
-    const double across = (static_cast<double>(speed_) - low) / (static_cast<double>(core::at(gear_steps_, gear).up_at_) - low);
+    const X87 low = (gear != 0) ? core::at(gear_steps_, gear - 1).up_at_ : 0.0;
+    const X87 across = (X87(speed_) - low) / (X87(core::at(gear_steps_, gear).up_at_) - low);
     auto target = static_cast<float>(
-        ((static_cast<double>(core::at(gear_steps_, gear).high_rpm_) - core::at(gear_steps_, gear).low_rpm_) * across) +
+        ((X87(core::at(gear_steps_, gear).high_rpm_) - core::at(gear_steps_, gear).low_rpm_) * across) +
         core::at(gear_steps_, gear).low_rpm_);
-    const double ease = static_cast<double>(get_rate(0x3DD9C040)) * frame;
-    rpm_ = static_cast<float>(((static_cast<double>(target) - rpm_) * ease) + rpm_);
+    const X87 ease = X87(get_rate(0x3DD9C040)) * frame;
+    rpm_ = static_cast<float>(((X87(target) - rpm_) * ease) + rpm_);
     const float high_rpm = get_setting(settings_, 0x95DF9449);
     const float low_rpm = get_setting(settings_, 0x05AC84A3);
-    const float rpm = get_fraction((static_cast<double>(rpm_) - low_rpm) / (static_cast<double>(high_rpm) - low_rpm));
+    const float rpm = get_fraction((X87(rpm_) - low_rpm) / (X87(high_rpm) - low_rpm));
 
     sound::VolumeRef volume;
     const sound::AudioMixer* sfx = audio_mixer_handle();
@@ -277,10 +280,10 @@ void EngineAudioModule::tick_engine()
                         nullptr);
     const float loudest = get_setting(settings_, 0x288B029D);
     const float quiet = get_setting(settings_, 0xB8F81277);
-    volume.percent_tweak(static_cast<float>((((static_cast<double>(loudest) - quiet) * rpm) + quiet) * loudness));
+    volume.percent_tweak(static_cast<float>((((X87(loudest) - quiet) * rpm) + quiet) * loudness));
     const float high_pitch = get_setting(settings_, 0x9F46344A);
     const float low_pitch = get_setting(settings_, 0x2660AF3B);
-    auto pitch = static_cast<float>(((static_cast<double>(high_pitch) - low_pitch) * rpm) + low_pitch);
+    auto pitch = static_cast<float>(((X87(high_pitch) - low_pitch) * rpm) + low_pitch);
     if (engine_sound_ == 0U) {
         engine_sound_ =
             sound::AudioMixer::emit_sound(engine_sound_name_, &volume, {.pitch = pitch, .unique_id_ = 0}, nullptr, 0);
@@ -310,10 +313,10 @@ void EngineAudioModule::update_skid()
         }
     }
     const float rate = get_rate(0x95FBE774);
-    const double ease = frame_clock::get_slomo_frame_seconds() * rate;
-    skid_ = static_cast<float>(((static_cast<double>(slip) - skid_) * ease) + skid_);
+    const X87 ease = frame_clock::get_slomo_frame_seconds() * rate;
+    skid_ = static_cast<float>(((X87(slip) - skid_) * ease) + skid_);
     const float full_slip = get_setting(settings_, 0x28F1AAD0);
-    const float level = get_fraction(static_cast<double>(skid_) / full_slip);
+    const float level = get_fraction(X87(skid_) / full_slip);
 
     sound::VolumeRef volume;
     const sound::AudioMixer* sfx = audio_mixer_handle();
@@ -322,10 +325,10 @@ void EngineAudioModule::update_skid()
                         nullptr);
     const float loudest = get_setting(settings_, 0x42EA5746);
     const float quiet = get_setting(settings_, 0x43E6CDF2);
-    volume.percent_tweak(static_cast<float>(((static_cast<double>(loudest) - quiet) * level) + quiet));
+    volume.percent_tweak(static_cast<float>(((X87(loudest) - quiet) * level) + quiet));
     const float high_pitch = get_setting(settings_, 0xE68BE784);
     const float low_pitch = get_setting(settings_, 0x76F8F76E);
-    auto pitch = static_cast<float>(((static_cast<double>(high_pitch) - low_pitch) * level) + low_pitch);
+    auto pitch = static_cast<float>(((X87(high_pitch) - low_pitch) * level) + low_pitch);
     if (!volume.is_audio_off()) {
         if (skid_sound_ == 0U) {
             skid_sound_ =
@@ -349,7 +352,7 @@ void EngineAudioModule::update_collide_sound()
         return;
     }
     const float full_collision = get_setting(settings_, 0xCEA59D0B);
-    auto strength = static_cast<float>(static_cast<double>(vehicle_ptr_->collision_impulse()) / full_collision);
+    auto strength = static_cast<float>(X87(vehicle_ptr_->collision_impulse()) / full_collision);
     const float cutoff = get_rate(0xF6981837);
     if (!(strength > cutoff)) {
         return;

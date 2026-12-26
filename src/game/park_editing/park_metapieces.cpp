@@ -13,6 +13,7 @@
 
 #include "engine/memory/mem.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/script/cell.h"
 #include "game/park_editing/park_nx.h"
 #include "base/maths/mat4.h"
@@ -24,6 +25,8 @@
 #include <gsl/pointers>
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -51,7 +54,7 @@ void multiply_matrices(maths::Mat4* out, const maths::Mat4* a, const maths::Mat4
     maths::matrix_multiply(out, a, b);
 }
 
-uint8_t get_cells(double size, float cell)
+uint8_t get_cells(X87 size, float cell)
 {
     return static_cast<uint8_t>(static_cast<int>((size + kCellSlack) / cell));
 }
@@ -212,8 +215,8 @@ void PieceGroup::set_quarter_turns(int rot)
 maths::Vec4* PieceGroup::get_relative_position(maths::Vec4* out, uint32_t index)
 {
     // The metapiece's half size (x and z).
-    const auto half_w = static_cast<float>(static_cast<double>(cell_footprint_.w) * kGridPitch * 0.5);
-    const auto half_l = static_cast<float>(static_cast<double>(cell_footprint_.l) * kGridStepAlong * 0.5);
+    const auto half_w = static_cast<float>(X87(cell_footprint_.w) * kGridPitch * 0.5);
+    const auto half_l = static_cast<float>(X87(cell_footprint_.l) * kGridStepAlong * 0.5);
     const PiecePlace* entry = get_descriptor(static_cast<int>(index));
     ParkPiece* piece = get_piece(index);
     maths::Vec4 size1;
@@ -221,13 +224,13 @@ maths::Vec4* PieceGroup::get_relative_position(maths::Vec4* out, uint32_t index)
     const float size_z = piece->get_dims_turned(&size1, entry->rot)->z;
     const float size_x = piece->get_dims_turned(&size2, entry->rot)->x;
     // The piece's centre in the metapiece, from the metapiece's centre.
-    const double x = (static_cast<double>(entry->x) * kGridPitch) + (static_cast<double>(size_x) * 0.5);
-    const double y = static_cast<double>(static_cast<uint8_t>(entry->y)) * kGridStepUp; // (read unsigned)
+    const X87 x = (X87(entry->x) * kGridPitch) + (X87(size_x) * 0.5);
+    const X87 y = X87(static_cast<uint8_t>(entry->y)) * kGridStepUp; // (read unsigned)
     const auto z =
-        static_cast<float>((static_cast<double>(entry->z) * kGridStepAlong) + (static_cast<double>(size_z) * 0.5));
+        static_cast<float>((X87(entry->z) * kGridStepAlong) + (X87(size_z) * 0.5));
     out->x = static_cast<float>(x - half_w);
     out->y = static_cast<float>(y);
-    out->z = static_cast<float>(static_cast<double>(z) - half_l);
+    out->z = static_cast<float>(X87(z) - half_l);
     out->w = 1.0F; // (1 less a stack leftover in the original)
     return out;
 }
@@ -240,17 +243,17 @@ void PieceGroup::get_bounds(maths::Vec4* max, maths::Vec4* min)
         auto* piece = placed_piece(i);
         maths::Vec4 size;
         piece->measure_span(&size);
-        const double x = piece->at_point().x;
+        const X87 x = piece->at_point().x;
         const float y = piece->at_point().y;
-        const double z = piece->at_point().z;
-        const double half_x = static_cast<double>(size.x) * 0.5;
+        const X87 z = piece->at_point().z;
+        const X87 half_x = X87(size.x) * 0.5;
         if (x - half_x < min->x) {
             min->x = static_cast<float>(x - half_x);
         }
         if (half_x + x > max->x) {
             max->x = static_cast<float>(half_x + x);
         }
-        const double half_z = static_cast<double>(size.z) * 0.5;
+        const X87 half_z = X87(size.z) * 0.5;
         if (z - half_z < min->z) {
             min->z = static_cast<float>(z - half_z);
         }
@@ -258,8 +261,8 @@ void PieceGroup::get_bounds(maths::Vec4* max, maths::Vec4* min)
             max->z = static_cast<float>(half_z + z);
         }
         min->y = std::min(min->y, y);
-        if (static_cast<double>(size.y) + y > max->y) {
-            max->y = static_cast<float>(static_cast<double>(size.y) + y);
+        if (X87(size.y) + y > max->y) {
+            max->y = static_cast<float>(X87(size.y) + y);
         }
     }
 }
@@ -332,12 +335,12 @@ void PieceGroup::get_piece_list(script::Array* out)
 
 void PieceGroup::change_place(maths::Vec4 position, float angle)
 {
-    const auto half_w = static_cast<float>(static_cast<double>(cell_footprint_.w) * kGridPitch * 0.5);
-    const auto half_l = static_cast<float>(static_cast<double>(cell_footprint_.l) * kGridStepAlong * 0.5);
+    const auto half_w = static_cast<float>(X87(cell_footprint_.w) * kGridPitch * 0.5);
+    const auto half_l = static_cast<float>(X87(cell_footprint_.l) * kGridStepAlong * 0.5);
     if (filled_slots_ == 0U) {
         return;
     }
-    const auto radians = static_cast<float>(static_cast<double>(angle) * kRadiansPerDegree);
+    const auto radians = static_cast<float>(X87(angle) * kRadiansPerDegree);
     for (uint32_t i = 0; i < filled_slots_; ++i) {
         const PiecePlace* entry = get_descriptor(static_cast<int>(i));
         auto* piece = placed_piece(i);
@@ -346,26 +349,26 @@ void PieceGroup::change_place(maths::Vec4 position, float angle)
         // The piece's centre from the metapiece's centre (y read unsigned here), turned with the metapiece.
         maths::Mat4 place{};
         place.reset_to_identity();
-        core::at(place.row, 3).x = static_cast<float>((static_cast<double>(entry->x) * kGridPitch) +
-                                                      (static_cast<double>(size.x) * kHalf) - half_w);
-        core::at(place.row, 3).y = static_cast<float>(static_cast<double>(static_cast<uint8_t>(entry->y)) * kGridStepUp);
-        core::at(place.row, 3).z = static_cast<float>((static_cast<double>(entry->z) * kGridStepAlong) +
-                                                      (static_cast<double>(size.z) * kHalf) - half_l);
+        core::at(place.row, 3).x = static_cast<float>((X87(entry->x) * kGridPitch) +
+                                                      (X87(size.x) * kHalf) - half_w);
+        core::at(place.row, 3).y = static_cast<float>(X87(static_cast<uint8_t>(entry->y)) * kGridStepUp);
+        core::at(place.row, 3).z = static_cast<float>((X87(entry->z) * kGridStepAlong) +
+                                                      (X87(size.z) * kHalf) - half_l);
         core::at(place.row, 3).w = 1.0F;
         maths::Mat4 turn{};
         maths::make_yaw_matrix(turn, radians);
         multiply_matrices(&place, &place, &turn);
         maths::Vec4& at = core::at(place.row, 3);
-        at.x = static_cast<float>(static_cast<double>(position.x) + at.x);
-        at.y = static_cast<float>(static_cast<double>(position.y) + at.y);
-        at.z = static_cast<float>(static_cast<double>(position.z) + at.z);
-        at.w = static_cast<float>(static_cast<double>(position.w) + at.w);
+        at.x = static_cast<float>(X87(position.x) + at.x);
+        at.y = static_cast<float>(X87(position.y) + at.y);
+        at.z = static_cast<float>(X87(position.z) + at.z);
+        at.w = static_cast<float>(X87(position.w) + at.w);
         piece->at_point().x = at.x;
         piece->at_point().y = at.y;
         piece->at_point().z = at.z;
         piece->at_point().w = at.w;
         scene::place_at_absolute_point(scene::look_up_sector(piece->sector()), &at);
-        piece->set_angle(static_cast<float>((static_cast<double>(entry->rot) * kQuarterTurnDegrees) + angle));
+        piece->set_angle(static_cast<float>((X87(entry->rot) * kQuarterTurnDegrees) + angle));
     }
 }
 
@@ -384,21 +387,21 @@ void PieceGroup::finish_pieces()
     maths::Vec4 max;
     maths::Vec4 min;
     get_bounds(&max, &min);
-    const double size_x = static_cast<double>(max.x) - min.x;
-    const double size_y = static_cast<double>(max.y) - min.y;
-    const auto size_z = static_cast<float>(static_cast<double>(max.z) - min.z);
-    const double exact_z = static_cast<double>(max.z) - min.z;
+    const X87 size_x = X87(max.x) - min.x;
+    const X87 size_y = X87(max.y) - min.y;
+    const auto size_z = static_cast<float>(X87(max.z) - min.z);
+    const X87 exact_z = X87(max.z) - min.z;
     cell_footprint_.l = get_cells(exact_z, kGridStepAlong);
     cell_footprint_.h = get_cells(size_y, kGridStepUp);
     cell_footprint_.w = get_cells(size_x, kGridPitch);
     cell_footprint_.h = std::max<uint8_t>(cell_footprint_.h, 1);
     // The pieces moved so that the metapiece's centre is the origin (x and z).
-    const double half_x = size_x * 0.5;
-    const double half_z = static_cast<double>(size_z) * 0.5;
+    const X87 half_x = size_x * 0.5;
+    const X87 half_z = X87(size_z) * 0.5;
     for (uint32_t i = 0; i < filled_slots_; ++i) {
         auto* piece = placed_piece(i);
-        piece->at_point().x = static_cast<float>((static_cast<double>(piece->at_point().x) - min.x) - half_x);
-        piece->at_point().z = static_cast<float>((static_cast<double>(piece->at_point().z) - min.z) - half_z);
+        piece->at_point().x = static_cast<float>((X87(piece->at_point().x) - min.x) - half_x);
+        piece->at_point().z = static_cast<float>((X87(piece->at_point().z) - min.z) - half_z);
     }
 }
 
@@ -438,9 +441,9 @@ void PlacedPieceGroup::insert_tile(ParkPiece* placed, CellBox* pos, int rot, boo
     maths::Vec4 size;
     piece->measure_span(&size);
     // The piece's centre in the metapiece's cells.
-    const double x = (static_cast<double>(pos->x) * kGridPitch) + (static_cast<double>(size.x) * 0.5);
-    const double y = static_cast<double>(pos->y) * kGridStepUp;
-    const double z = (static_cast<double>(pos->z) * kGridStepAlong) + (static_cast<double>(size.z) * 0.5);
+    const X87 x = (X87(pos->x) * kGridPitch) + (X87(size.x) * 0.5);
+    const X87 y = X87(pos->y) * kGridStepUp;
+    const X87 z = (X87(pos->z) * kGridStepAlong) + (X87(size.z) * 0.5);
     piece->at_point().w = 1.0F;
     piece->at_point().z = static_cast<float>(z);
     piece->at_point().x = static_cast<float>(x);

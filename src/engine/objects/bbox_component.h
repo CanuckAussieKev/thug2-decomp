@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "base/maths/x87.h"
 #include "base/core/layout_32bit.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
@@ -117,6 +118,6 @@ static_assert(offsetof(CbBoxComponent::Rect2, level_y_) == kCbBoxComponentRect2L
 // 0x0041A8B0 (cdecl): the square of a distance that holds the whole box: (the largest of height, dist and width + the
 // largest of the offset's x, y and z, all as magnitudes) squared - computed once (kept as a float; the first call
 // returns it unrounded, as the original does on the FPU stack).
-double rect_radius_sqr(CbBoxComponent::Rect2* rect);
+maths::X87 rect_radius_sqr(CbBoxComponent::Rect2* rect);
 
 } // namespace objects

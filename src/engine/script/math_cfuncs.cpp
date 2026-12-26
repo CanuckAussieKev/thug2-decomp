@@ -7,12 +7,15 @@
 #include <cstdint>
 
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/degree_ratio.h"
 #include "engine/script/context.h"
 
 namespace commands {
+
+using maths::X87;
 
 
 namespace {
@@ -61,7 +64,7 @@ bool cfunc_sin(script::Struct* params, script::Context context)
 {
     const float angle = get_argument(params);
     context.args()->push_float(checksums::Name{kSin},
-                               static_cast<float>(std::sin(static_cast<double>(angle) * degree_to_radian_conv())));
+                               static_cast<float>(maths::x87fn::sin(X87(angle) * degree_to_radian_conv())));
     return true;
 }
 
@@ -70,7 +73,7 @@ bool cfunc_cos(script::Struct* params, script::Context context)
 {
     const float angle = get_argument(params);
     context.args()->push_float(checksums::Name{kCos},
-                               static_cast<float>(std::cos(static_cast<double>(angle) * degree_to_radian_conv())));
+                               static_cast<float>(maths::x87fn::cos(X87(angle) * degree_to_radian_conv())));
     return true;
 }
 
@@ -79,7 +82,7 @@ bool cfunc_tan(script::Struct* params, script::Context context)
 {
     const float angle = get_argument(params);
     context.args()->push_float(checksums::Name{kTan},
-                               static_cast<float>(std::tan(static_cast<double>(angle) * degree_to_radian_conv())));
+                               static_cast<float>(maths::x87fn::tan(X87(angle) * degree_to_radian_conv())));
     return true;
 }
 
@@ -88,7 +91,7 @@ bool cfunc_a_sin(script::Struct* params, script::Context context)
 {
     const float value = get_argument(params);
     context.args()->push_float(checksums::Name{kASin},
-                               static_cast<float>(std::asin(static_cast<double>(value)) * convert_to_degrees()));
+                               static_cast<float>(maths::x87fn::asin(X87(value)) * convert_to_degrees()));
     return true;
 }
 
@@ -97,7 +100,7 @@ bool cfunc_a_cos(script::Struct* params, script::Context context)
 {
     const float value = get_argument(params);
     context.args()->push_float(checksums::Name{kACos},
-                               static_cast<float>(std::acos(static_cast<double>(value)) * convert_to_degrees()));
+                               static_cast<float>(maths::x87fn::acos(X87(value)) * convert_to_degrees()));
     return true;
 }
 
@@ -106,7 +109,7 @@ bool cfunc_a_tan(script::Struct* params, script::Context context)
 {
     const float value = get_argument(params);
     context.args()->push_float(checksums::Name{kATan},
-                               static_cast<float>(std::atan(static_cast<double>(value)) * convert_to_degrees()));
+                               static_cast<float>(maths::x87fn::atan(X87(value)) * convert_to_degrees()));
     return true;
 }
 
@@ -114,7 +117,7 @@ bool cfunc_a_tan(script::Struct* params, script::Context context)
 bool cfunc_sqrt(script::Struct* params, script::Context context)
 {
     const float value = get_argument(params);
-    context.args()->push_float(checksums::Name{kSqrt}, static_cast<float>(std::sqrt(static_cast<double>(value))));
+    context.args()->push_float(checksums::Name{kSqrt}, static_cast<float>(maths::x87fn::sqrt(X87(value))));
     return true;
 }
 
@@ -125,12 +128,12 @@ bool cfunc_normalize_vector(script::Struct* params, script::Context context)
     script::VectorValue v = {};
     params->fetch_vec(0U, &v, 1);
     // (x87: the sum from z down, unrounded; the length rounded to a float)
-    const double z2 = static_cast<double>(v.z) * v.z;
-    const double y2 = static_cast<double>(v.y) * v.y;
-    const double x2 = static_cast<double>(v.x) * v.x;
-    auto length = static_cast<float>(std::sqrt(z2 + y2 + x2));
+    const X87 z2 = X87(v.z) * v.z;
+    const X87 y2 = X87(v.y) * v.y;
+    const X87 x2 = X87(v.x) * v.x;
+    auto length = static_cast<float>(maths::x87fn::sqrt(z2 + y2 + x2));
     if (length != 0.0F) {
-        const double scale = 1.0 / length;
+        const X87 scale = 1.0 / length;
         v.x = static_cast<float>(v.x * scale);
         v.y = static_cast<float>(v.y * scale);
         v.z = static_cast<float>(v.z * scale);
@@ -158,14 +161,14 @@ bool cfunc_linear_map(script::Struct* params, script::Context context)
     params->fetch_float(kLowerBound, &lower, 1);
     params->fetch_float(kUpperBound, &upper, 1);
     // x87: the fraction stays unrounded (unless clamped)
-    double fraction = (static_cast<double>(value) - lower) / (static_cast<double>(upper) - lower);
+    X87 fraction = (X87(value) - lower) / (X87(upper) - lower);
     if (fraction < 0.0) {
         fraction = 0.0;
     } else if (fraction > 1.0) {
         fraction = 1.0;
     }
     context.args()->push_float(checksums::Name{result},
-                               static_cast<float>(((static_cast<double>(to) - from) * fraction) + from));
+                               static_cast<float>(((X87(to) - from) * fraction) + from));
     return true;
 }
 

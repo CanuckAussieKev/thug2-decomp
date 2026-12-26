@@ -1,5 +1,5 @@
-// The engine's spawned polygons: see spawned_polys.h. The maths follows the original's x87 code (53-bit precision:
-// double where it keeps values in registers, float where it stores them).
+// The engine's spawned polygons: see spawned_polys.h. The maths follows the original's x87 code
+// (maths::X87 where it keeps values in registers - rounded by the precision in force -, float where it stores them).
 
 #include "engine/gfx/spawned_polys.h"
 
@@ -14,6 +14,7 @@
 #include "engine/gfx/render_device.h"
 #include "base/lists/object_set.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/script/cfuncs_engine.h"
 #include "engine/sys/stopwatch.h"
@@ -24,6 +25,8 @@
 #include "base/core/packed_colour.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr double kHalf = 0.5;
 
@@ -54,9 +57,9 @@ void place_corners(SpawnedPoly* poly, std::array<maths::Vec4, 4>& corners)
         corner.multiply_by(poly->matrix());
     }
     for (maths::Vec4& corner : corners) {
-        corner.x = static_cast<float>(static_cast<double>(corner.x) + poly->pos().x);
-        corner.y = static_cast<float>(static_cast<double>(corner.y) + poly->pos().y);
-        corner.z = static_cast<float>(static_cast<double>(corner.z) + poly->pos().z);
+        corner.x = static_cast<float>(X87(corner.x) + poly->pos().x);
+        corner.y = static_cast<float>(X87(corner.y) + poly->pos().y);
+        corner.z = static_cast<float>(X87(corner.z) + poly->pos().z);
     }
 }
 
@@ -81,17 +84,17 @@ void spawn_poly(SpawnedPoly* poly, maths::Vec4* direction, maths::Vec4* up)
     core::at(matrix.row, 0) = *direction;
     // Row 2 across the direction and up, row 1 across row 2 and the direction.
     const maths::Vec4& r0 = core::at(matrix.row, 0);
-    const double s0 = (static_cast<double>(r0.z) * up->y) - (static_cast<double>(r0.y) * up->z);
-    const double s1 = (static_cast<double>(up->z) * r0.x) - (static_cast<double>(r0.z) * up->x);
-    const double s2 = (static_cast<double>(r0.y) * up->x) - (static_cast<double>(up->y) * r0.x);
+    const X87 s0 = (X87(r0.z) * up->y) - (X87(r0.y) * up->z);
+    const X87 s1 = (X87(up->z) * r0.x) - (X87(r0.z) * up->x);
+    const X87 s2 = (X87(r0.y) * up->x) - (X87(up->y) * r0.x);
     core::at(matrix.row, 2).w = 0.0F;
     core::at(matrix.row, 2).z = static_cast<float>(s2);
     core::at(matrix.row, 2).x = static_cast<float>(s0);
     core::at(matrix.row, 2).y = static_cast<float>(s1);
     const maths::Vec4& r2 = core::at(matrix.row, 2);
-    const double t0 = (static_cast<double>(r2.y) * r0.z) - (static_cast<double>(r2.z) * r0.y);
-    const double t1 = (static_cast<double>(r0.x) * r2.z) - (static_cast<double>(r2.x) * r0.z);
-    const double t2 = (static_cast<double>(r2.x) * r0.y) - (static_cast<double>(r0.x) * r2.y);
+    const X87 t0 = (X87(r2.y) * r0.z) - (X87(r2.z) * r0.y);
+    const X87 t1 = (X87(r0.x) * r2.z) - (X87(r2.x) * r0.z);
+    const X87 t2 = (X87(r2.x) * r0.y) - (X87(r0.x) * r2.y);
     core::at(matrix.row, 1).w = 0.0F;
     core::at(matrix.row, 1).z = static_cast<float>(t2);
     core::at(matrix.row, 1).x = static_cast<float>(t0);
@@ -108,10 +111,10 @@ void spawn_poly(SpawnedPoly* poly, maths::Vec4* direction, maths::Vec4* up)
     core::at(poly->dims(), 0) = width;
     poly->set_age(0.0F);
     // The corners about the centre (w: see the header).
-    const double left = width * -0.5;
-    const double top = height * -0.5;
-    const double right = width * 0.5;
-    const double bottom = height * 0.5;
+    const X87 left = width * -0.5;
+    const X87 top = height * -0.5;
+    const X87 right = width * 0.5;
+    const X87 bottom = height * 0.5;
     std::array<maths::Vec4, 4> corners = {
         {{.x = static_cast<float>(left), .y = static_cast<float>(top), .z = 0.0F, .w = 0.0F},
          {.x = static_cast<float>(right), .y = static_cast<float>(top), .z = 0.0F, .w = 0.0F},
@@ -142,7 +145,7 @@ void update_spawned_polys()
         if (poly->flags() & 1) {
             return;
         }
-        const double age = static_cast<double>(elapsed) + poly->age();
+        const X87 age = X87(elapsed) + poly->age();
         poly->set_age(static_cast<float>(age));
         if (age >= poly->lifetime()) {
             // Done: its primitive destroyed, the polygon taken out and freed.
@@ -155,11 +158,11 @@ void update_spawned_polys()
             commands::free_spawned_poly_details(poly);
             return;
         }
-        const double fraction = age / poly->lifetime();
+        const X87 fraction = age / poly->lifetime();
         for (int corner = 0; corner < 4; ++corner) {
             for (int k = 0; k < 4; ++k) {
                 const int change = static_cast<int>(
-                    static_cast<int64_t>(static_cast<double>(core::at(core::at(poly->end_colours(), corner), k) -
+                    static_cast<int64_t>(X87(core::at(core::at(poly->end_colours(), corner), k) -
                                                              core::at(core::at(poly->start_colours(), corner), k)) *
                                          fraction));
                 core::at(core::at(poly->colours(), corner), k) =
@@ -168,7 +171,7 @@ void update_spawned_polys()
         }
         for (int i = 0; i < 2; ++i) {
             core::at(poly->dims(), i) = static_cast<float>(
-                ((static_cast<double>(core::at(poly->end_dims(), i)) - core::at(poly->start_dims(), i)) * fraction) +
+                ((X87(core::at(poly->end_dims(), i)) - core::at(poly->start_dims(), i)) * fraction) +
                 core::at(poly->start_dims(), i));
         }
         for (int corner = 0; corner < 4; ++corner) {
@@ -181,7 +184,7 @@ void update_spawned_polys()
         } else if (poly->align_h() == 0.0F) {
             x_offset = static_cast<float>(core::at(poly->dims(), 0) * kHalf);
         }
-        double y_offset = 0.0;
+        X87 y_offset = 0.0;
         if (poly->align_v() > 0.0F) {
             y_offset = core::at(poly->dims(), 1);
         } else if (poly->align_v() == 0.0F) {
@@ -189,8 +192,8 @@ void update_spawned_polys()
         }
         const float left = -x_offset;
         auto top = static_cast<float>(-y_offset);
-        auto right = static_cast<float>(static_cast<double>(left) + core::at(poly->dims(), 0));
-        auto bottom = static_cast<float>(static_cast<double>(top) + core::at(poly->dims(), 1));
+        auto right = static_cast<float>(X87(left) + core::at(poly->dims(), 0));
+        auto bottom = static_cast<float>(X87(top) + core::at(poly->dims(), 1));
         std::array<maths::Vec4, 4> corners = {{{.x = left, .y = top, .z = 0.0F, .w = 0.0F},
                                                {.x = right, .y = top, .z = 0.0F, .w = 0.0F},
                                                {.x = right, .y = bottom, .z = 0.0F, .w = 0.0F},

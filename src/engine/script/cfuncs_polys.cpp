@@ -26,11 +26,14 @@
 #include "base/core/packed_colour.h"
 #include "engine/gfx/engine_parts.h"
 #include "base/maths/vec2.h"
+#include "base/maths/x87.h"
 #include "base/core/checksums.h"
 #include <span>
 #include <vector>
 #include <gsl/assert>
 namespace commands {
+
+using maths::X87;
 
 using script::Array;
 using script::Context;
@@ -107,10 +110,10 @@ void set_colours(void* geometry, std::span<const colour::Bytes> colours)
 }
 
 // The CRT's _ftol (0x006236FC): truncation towards zero; callers keep the low bits.
-int64_t ftol(double value) { return static_cast<int64_t>(value); }
+int64_t ftol(X87 value) { return static_cast<int64_t>(value); }
 
 // A colour channel limited to 0..255 (NaN goes through) and truncated to a byte.
-uint8_t channel_byte(double value)
+uint8_t channel_byte(X87 value)
 {
     if (value < 0.0) {
         value = 0.0;
@@ -266,10 +269,10 @@ void compress_scene_vertex_colours(render::WorldScene* scene, float target, floa
         if (target != 0.0F || factor != 0.0F) {
             for (int i = 0; i < count; ++i) {
                 colour::Bytes& colour = core::at(colours, i);
-                // x87: in double, rounded only by the truncation
+                // x87: in registers, rounded only by the truncation
                 for (int channel = 0; channel < 3; ++channel) {
                     core::at(colour, channel) =
-                        channel_byte(((static_cast<double>(core::at(colour, channel)) - target) * factor) + target);
+                        channel_byte(((X87(core::at(colour, channel)) - target) * factor) + target);
                 }
             }
         }
@@ -286,7 +289,7 @@ bool cfunc_compress_vc(Struct* params, Context /*context*/)
     float percent = 0.0F;
     params->fetch_float(kTarget, &target, 1);
     params->fetch_float(kPercent, &percent, 0);
-    auto factor = static_cast<float>((100.0 - percent) * static_cast<double>(kPercentToFraction)); // (x87: rounded once)
+    auto factor = static_cast<float>((100.0 - percent) * X87(kPercentToFraction)); // (x87: rounded once)
     uint32_t light_group = 0;
     params->read_hash_value(kLightGroup, &light_group, 0);
     for (memory::ListNode* node = render::first_scene_node(); node;) {
@@ -322,15 +325,15 @@ void nudge_scene_vertex_colours(render::WorldScene* scene, float amount)
         for (int i = 0; i < count; ++i) {
             const script::VectorValue& position = core::at(positions, i);
             colour::Bytes& colour = core::at(colours, i);
-            auto hash = static_cast<uint32_t>(ftol(static_cast<double>(position.x) * kHashPositionScale)) *
-                        static_cast<uint32_t>(ftol(static_cast<double>(position.y) * kHashPositionScale));
-            hash = (hash ^ static_cast<uint32_t>(ftol(static_cast<double>(position.z) * kHashPositionScale))) & kHashMask;
-            // x87: the scale rounded to a float; red and green products rounded to floats, blue's kept in double
+            auto hash = static_cast<uint32_t>(ftol(X87(position.x) * kHashPositionScale)) *
+                        static_cast<uint32_t>(ftol(X87(position.y) * kHashPositionScale));
+            hash = (hash ^ static_cast<uint32_t>(ftol(X87(position.z) * kHashPositionScale))) & kHashMask;
+            // x87: the scale rounded to a float; red and green products rounded to floats, blue's kept in registers
             auto scale =
-                static_cast<float>((static_cast<double>(hash) * (1.0 / kHashRange) * amount * kDouble) + 1.0 - amount);
-            auto red = static_cast<float>(std::get<0>(colour) * static_cast<double>(scale));
-            auto green = static_cast<float>(std::get<1>(colour) * static_cast<double>(scale));
-            const double blue = std::get<2>(colour) * static_cast<double>(scale);
+                static_cast<float>((X87(hash) * (1.0 / kHashRange) * amount * kDouble) + 1.0 - amount);
+            auto red = static_cast<float>(std::get<0>(colour) * X87(scale));
+            auto green = static_cast<float>(std::get<1>(colour) * X87(scale));
+            const X87 blue = std::get<2>(colour) * X87(scale);
             std::get<0>(colour) = channel_byte(red);
             std::get<1>(colour) = channel_byte(green);
             std::get<2>(colour) = channel_byte(blue);
@@ -369,17 +372,17 @@ bool cfunc_set_light_direction(Struct* params, Context /*context*/)
     if (params->fetch_vec(kDirection, &direction, 0)) {
         direction.w = 0.0F;
     } else if (params->fetch_float(kHeading, &heading, 0) && params->fetch_float(kPitch, &pitch, 0)) {
-        const double pitch_radians = static_cast<double>(pitch) * kRadiansPerDegree;
+        const X87 pitch_radians = X87(pitch) * kRadiansPerDegree;
         const float y = direction.y;
         const float z = direction.z;
-        direction.y = static_cast<float>((std::cos(pitch_radians) * y) - (std::sin(pitch_radians) * z));
-        const double turned_z = (std::cos(pitch_radians) * z) + (std::sin(pitch_radians) * y);
-        const double heading_radians = static_cast<double>(heading) * kRadiansPerDegree;
-        auto sine = static_cast<float>(std::sin(heading_radians));
-        auto cosine = static_cast<float>(std::cos(heading_radians));
+        direction.y = static_cast<float>((maths::x87fn::cos(pitch_radians) * y) - (maths::x87fn::sin(pitch_radians) * z));
+        const X87 turned_z = (maths::x87fn::cos(pitch_radians) * z) + (maths::x87fn::sin(pitch_radians) * y);
+        const X87 heading_radians = X87(heading) * kRadiansPerDegree;
+        auto sine = static_cast<float>(maths::x87fn::sin(heading_radians));
+        auto cosine = static_cast<float>(maths::x87fn::cos(heading_radians));
         const float x = direction.x;
-        direction.z = static_cast<float>(-(static_cast<double>(sine) * x) + (turned_z * cosine));
-        direction.x = static_cast<float>((turned_z * sine) + (static_cast<double>(cosine) * x));
+        direction.z = static_cast<float>(-(X87(sine) * x) + (turned_z * cosine));
+        direction.x = static_cast<float>((turned_z * sine) + (X87(cosine) * x));
     }
     return render::set_light_direction(index, &direction);
 }

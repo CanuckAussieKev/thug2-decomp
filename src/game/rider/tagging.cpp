@@ -16,6 +16,7 @@
 #include "base/core/dbg.h"
 #include "engine/memory/manager.h"
 #include "base/maths/random.h"
+#include "base/maths/x87.h"
 #include "game/online/gamenet_manager.h"
 #include "engine/net/net_app.h"
 #include "engine/net/net_client.h"
@@ -54,6 +55,8 @@
 #include "wire/message_ids.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr std::size_t kKeyBytes = 32;
@@ -161,7 +164,7 @@ void* load_on_texture_heap(const char* name, bool permanent)
 
 
 // The original's _ftol (0x006236FC): truncated towards zero, the low 32 bits.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // A float of the tag settings (in the global structure 0x6775E538, walk_parameters).
 float tag_setting(uint32_t name) { return FootMovement::get_param(name); }
@@ -255,10 +258,10 @@ int TaggingComponent::invoke_method_by_name(uint32_t name, script::Struct* param
 // 0x0051DBC0
 void TaggingComponent::place_tag(bool sticker, maths::Vec4 start, maths::Vec4 end, int size, bool send)
 {
-    auto turn = static_cast<float>(script::fetch_float(kMaxStickerStreakAngle) * static_cast<double>(kRadiansPerDegree));
+    auto turn = static_cast<float>(script::fetch_float(kMaxStickerStreakAngle) * X87(kRadiansPerDegree));
     float spin = 0.0F;
     if (sticker) {
-        spin = static_cast<float>((maths::rnd(kSplatSpinRange) - kSplatSpinHalfRange) * static_cast<double>(kRadiansPerDegree));
+        spin = static_cast<float>((maths::rnd(kSplatSpinRange) - kSplatSpinHalfRange) * X87(kRadiansPerDegree));
     }
     auto width = static_cast<float>(size);
     render::engine::create_texture_splat_at({.from = &start, .to = &end, .size = width, .depth = width, .angle = spin, .cone_angle_ = turn, .lifetime = kSplatLifetime, .image_label_ = "", .unknown38 = kBlend, .follow = 0, .unknown40 = 0, .texture = sticker ? sticker_ : graffiti_});
@@ -379,20 +382,20 @@ bool TaggingControlComponent::slap_sticker(bool sticker, bool walking, bool low)
     facing.make_unit();
 
     maths::Vec4 from = entity()->at_point();
-    const double tag_height = low ? 20.0 : 50.0;       // 0x006486AC / 0x006463CC
-    const double height = sticker ? 30.0 : tag_height; // 0x00646240
+    const X87 tag_height = low ? 20.0 : 50.0;       // 0x006486AC / 0x006463CC
+    const X87 height = sticker ? 30.0 : tag_height; // 0x00646240
     from.y = static_cast<float>(from.y + height);
     feeler.set_excluded({.ignore = kTagIgnoreFlags, .require = render::kNoFaceFlags});
     // From 12 behind to the reach ahead (the w's products kept unrounded).
     const float back_x = facing.x * kInch;
     const float back_y = facing.y * kInch;
     const float back_z = facing.z * kInch;
-    const double back_w = static_cast<double>(facing.w) * kInch;
+    const X87 back_w = X87(facing.w) * kInch;
     feeler.line().start = {.x = from.x - back_x, .y = from.y - back_y, .z = from.z - back_z, .w = static_cast<float>(from.w - back_w)};
     const float ahead_x = facing.x * reach;
     const float ahead_y = facing.y * reach;
     const float ahead_z = facing.z * reach;
-    const double ahead_w = static_cast<double>(facing.w) * reach;
+    const X87 ahead_w = X87(facing.w) * reach;
     feeler.line().end = {.x = from.x + ahead_x, .y = from.y + ahead_y, .z = from.z + ahead_z, .w = static_cast<float>(ahead_w + from.w)};
     if (feeler.get_hit_shape(true, false) == 0) {
         debug::printf("No contact found for sticker?\n"); // "No contact found for sticker?"
@@ -402,19 +405,19 @@ bool TaggingControlComponent::slap_sticker(bool sticker, bool walking, bool low)
     // The wall: 12 out from it along its normal, and 12 into it (as the original rounds them).
     const maths::Vec4& point = feeler.contact_pos();
     const maths::Vec4& normal = feeler.surface_dir();
-    const double nw = static_cast<double>(normal.w) * kInch;
-    const double nz = static_cast<double>(normal.z) * kInch;
-    const double ny = static_cast<double>(normal.y) * kInch;
-    auto nxf = static_cast<float>(static_cast<double>(normal.x) * kInch);
+    const X87 nw = X87(normal.w) * kInch;
+    const X87 nz = X87(normal.z) * kInch;
+    const X87 ny = X87(normal.y) * kInch;
+    auto nxf = static_cast<float>(X87(normal.x) * kInch);
     auto nwf = static_cast<float>(nw);
     auto nyf = static_cast<float>(ny);
-    const maths::Vec4 inside = {.x = static_cast<float>(point.x - static_cast<double>(nxf)),
+    const maths::Vec4 inside = {.x = static_cast<float>(point.x - X87(nxf)),
                                 .y = static_cast<float>(point.y - ny), .z = static_cast<float>(point.z - nz),
-                                .w = static_cast<float>(point.w - static_cast<double>(nwf))};
-    const maths::Vec4 outside = {.x = static_cast<float>((point.x + static_cast<double>(nxf)) + 1.0),
-                                 .y = static_cast<float>(point.y + static_cast<double>(nyf)),
+                                .w = static_cast<float>(point.w - X87(nwf))};
+    const maths::Vec4 outside = {.x = static_cast<float>((point.x + X87(nxf)) + 1.0),
+                                 .y = static_cast<float>(point.y + X87(nyf)),
                                  .z = static_cast<float>(static_cast<float>(point.z + nz) + 1.0),
-                                 .w = static_cast<float>(point.w + static_cast<double>(nwf))};
+                                 .w = static_cast<float>(point.w + X87(nwf))};
     if (!pending_) {
         if (sticker) {
             pending_ = true;
@@ -475,10 +478,10 @@ bool TaggingControlComponent::try_tagging()
     const maths::Vec4& heading = walk_->facing();
     // A direction across the heading: `index` of six steps of 27 degrees from 67.5 degrees one side.
     auto direction = [&](int index, float& dx, float& dz) {
-        const double angle = (index * static_cast<double>(std::bit_cast<float>(0x3EF1463AU))) -
+        const X87 angle = (index * X87(std::bit_cast<float>(0x3EF1463AU))) -
                              std::bit_cast<float>(0x3F96CBE4U); // 0x0064C438 / 0x0064C434
-        const double cosine = std::cos(angle);
-        const double sine = std::sin(angle);
+        const X87 cosine = maths::x87fn::cos(angle);
+        const X87 sine = maths::x87fn::sin(angle);
         dx = static_cast<float>((cosine * heading.x) - (sine * heading.z));
         dz = static_cast<float>((sine * heading.x) + (cosine * heading.z));
     };
@@ -494,10 +497,10 @@ bool TaggingControlComponent::try_tagging()
         const float ahead_z = dz * reach;
         const float ahead_x = dx * reach;
         feeler.line().end = {.x = joint_world.x + ahead_x, .y = joint_world.y + rise, .z = joint_world.z + ahead_z,
-                            .w = static_cast<float>(static_cast<double>(reach) + joint_world.w)};
+                            .w = static_cast<float>(X87(reach) + joint_world.w)};
         if (feeler.get_hit_shape(true, false) != 0) {
             core::at(hits, i) = feeler.contact_pos();
-            core::at(distances, i) = std::fabs(feeler.reach());
+            core::at(distances, i) = maths::x87fn::fabs(feeler.reach());
             found = true;
             core::down_cast<ActivationZoneModule>(trigger_)->probe_touches_zone(kTaggingEvents, &feeler);
         } else {
@@ -511,7 +514,7 @@ bool TaggingControlComponent::try_tagging()
 
     // The nearest wall, then the line along it stretched by 10 until it hits.
     int nearest = 0;
-    double nearest_distance = kFarthestDistance; // 0x0064C410
+    X87 nearest_distance = kFarthestDistance; // 0x0064C410
     for (int i = 0; i < kTagRayCount; ++i) {
         if (nearest_distance > core::at(distances, i)) {
             nearest_distance = core::at(distances, i);
@@ -532,7 +535,7 @@ bool TaggingControlComponent::try_tagging()
         const auto ahead_y = static_cast<float>(distance * 0.0);
         const float ahead_x = dx * distance;
         feeler.line().end = {.x = joint_world.x + ahead_x, .y = joint_world.y + ahead_y, .z = joint_world.z + ahead_z,
-                            .w = static_cast<float>(static_cast<double>(distance) + joint_world.w)};
+                            .w = static_cast<float>(X87(distance) + joint_world.w)};
         if (feeler.get_hit_shape(true, false) != 0) {
             break;
         }
@@ -549,7 +552,7 @@ bool TaggingControlComponent::try_tagging()
     }
     const modules::PointTally* score =
         core::down_cast<RiderPointKeeper>(entity()->fetch_module(kSkaterScore))->points_held();
-    const int combo_score = get_truncated(score->pot() * static_cast<double>(score->multiplier()));
+    const int combo_score = get_truncated(score->pot() * X87(score->multiplier()));
     const int smaller_size = combo_score > 1000 ? 75 : 50;
     const int size = combo_score > 5000 ? 100 : smaller_size;
     tagging_->place_tag(false, start, end, size, true);

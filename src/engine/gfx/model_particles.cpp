@@ -18,6 +18,7 @@
 #include "engine/gfx/particle_system_internal.h"
 #include "engine/gfx/render_device.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/quat_rotation.h"
 #include "platform/crt.h"
 #include "base/core/checked_index.h"
@@ -25,6 +26,8 @@
 #include <gsl/pointers>
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kParticleFileNameSize = 512;
 constexpr int kPositionBytes = 12;          // three floats a model
@@ -100,7 +103,7 @@ ModelParticles::ModelParticles(const ConstructArgs& args)
         }
         each->drop_geoms();
         const int percent = get_rand() % 100;
-        auto scale = static_cast<float>((static_cast<double>(percent) * kScaleStep * kScaleSpan) + 1.0);
+        auto scale = static_cast<float>((X87(percent) * kScaleStep * kScaleSpan) + 1.0);
         const maths::Vec4 scales = {.x = scale, .y = scale, .z = scale, .w = 1.0F};
         each->change_scale(&scales);
         if (!each->add_file_geom(file_name.data(), 0, true, 0, false, true, assert_flag() != 0, true)) {
@@ -167,12 +170,12 @@ void ModelParticles::render()
             from = start_colour();
             to = end_colour();
         } else if (life < colour_mid()) {
-            life = static_cast<float>(static_cast<double>(life) / colour_mid());
+            life = static_cast<float>(X87(life) / colour_mid());
             from = start_colour();
             to = mid_colour();
         } else {
-            life = static_cast<float>((static_cast<double>(life) - colour_mid()) /
-                                      (1.0 - static_cast<double>(colour_mid())));
+            life = static_cast<float>((X87(life) - colour_mid()) /
+                                      (1.0 - X87(colour_mid())));
             from = mid_colour();
             to = end_colour();
         }
@@ -184,17 +187,17 @@ void ModelParticles::render()
                           static_cast<uint8_t>(colour >> kBitsPerThreeBytes));
         // the rotation moved by the velocity (w by its x too), then normalised
         maths::QuatRotation& rotation = core::at(rotations, particle_index);
-        rotation.x = static_cast<float>(static_cast<double>(core::at(particle.velocity, 0)) + rotation.x);
-        rotation.y = static_cast<float>(static_cast<double>(core::at(particle.velocity, 1)) + rotation.y);
-        rotation.z = static_cast<float>(static_cast<double>(core::at(particle.velocity, 2)) + rotation.z);
-        rotation.w = static_cast<float>(static_cast<double>(core::at(particle.velocity, 0)) + rotation.w);
-        const double x = rotation.x;
-        const double y = rotation.y;
-        const double z = rotation.z;
-        const double w = rotation.w;
-        const double length = std::sqrt((((x * x) + (y * y)) + (z * z)) + (w * w));
+        rotation.x = static_cast<float>(X87(core::at(particle.velocity, 0)) + rotation.x);
+        rotation.y = static_cast<float>(X87(core::at(particle.velocity, 1)) + rotation.y);
+        rotation.z = static_cast<float>(X87(core::at(particle.velocity, 2)) + rotation.z);
+        rotation.w = static_cast<float>(X87(core::at(particle.velocity, 0)) + rotation.w);
+        const X87 x = rotation.x;
+        const X87 y = rotation.y;
+        const X87 z = rotation.z;
+        const X87 w = rotation.w;
+        const X87 length = maths::x87fn::sqrt((((x * x) + (y * y)) + (z * z)) + (w * w));
         if (length > 0.0) {
-            const double inverse = 1.0 / length;
+            const X87 inverse = 1.0 / length;
             rotation.x = static_cast<float>(inverse * rotation.x);
             rotation.y = static_cast<float>(inverse * rotation.y);
             rotation.z = static_cast<float>(inverse * rotation.z);
@@ -210,8 +213,8 @@ void ModelParticles::render()
         const std::span<const float, 3> position = place_at(position_array(), max_particles(), 0, particle_index);
         core::at(matrix.row,
                  3) = {.x = core::at(position, 0), .y = core::at(position, 1), .z = core::at(position, 2), .w = 1.0F};
-        const double shrink = static_cast<double>(particle_index % 4) * kSizeStep;
-        const double size = static_cast<double>(core::at(particle.start_size_, 0)) - shrink;
+        const X87 shrink = X87(particle_index % 4) * kSizeStep;
+        const X87 size = X87(core::at(particle.start_size_, 0)) - shrink;
         for (int k = 0; k < 3; ++k) {
             core::at(matrix.row, k)[k] = static_cast<float>(size * core::at(matrix.row, k)[k]);
         }

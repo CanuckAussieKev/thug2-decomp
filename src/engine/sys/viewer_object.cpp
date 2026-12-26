@@ -13,6 +13,7 @@
 #include "engine/assets/resource_registry.h"
 #include "engine/memory/arena_alloc.h"
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/util/text_store.h"
@@ -49,6 +50,8 @@
 #include "engine/sys/game_config.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 
@@ -382,8 +385,8 @@ void PreviewEntity::spin_wheels()
         return;
     }
     const gfx::Rig* skeleton = skeleton_of(fetch_module(kSkeleton));
-    // The angle kept in double precision through the wrap (the original's x87 register), stored as a float each time.
-    double angle = (static_cast<double>(script::fetch_float(kMaxWheelSpeed)) * speed_) + wheel_angle();
+    // The angle kept in registers through the wrap (the original's x87 register), stored as a float each time.
+    X87 angle = (X87(script::fetch_float(kMaxWheelSpeed)) * speed_) + wheel_angle();
     wheel_angle() = static_cast<float>(angle);
     if (angle > kFullTurnDegrees) {
         angle -= kFullTurnDegrees;
@@ -409,7 +412,7 @@ void PreviewEntity::spin_wheels()
     }
     for (int wheel = 2; wheel < kWheelBoneEnd; ++wheel) {
         maths::Mat4 spin{};
-        const auto radians = static_cast<float>(static_cast<double>(wheel_angle()) * kRadiansPerDegree);
+        const auto radians = static_cast<float>(X87(wheel_angle()) * kRadiansPerDegree);
         multiply_matrix(&core::at(bones, wheel), &maths::make_pitch_matrix(spin, radians), &core::at(bones, wheel));
     }
     for (int bone = 1; bone < kWheelBoneEnd; ++bone) {
@@ -440,9 +443,9 @@ void PreviewEntity::update_panel()
             params->append_word(kLine3, line3.data());
             current = get_animation(this)->get_timeline30();
             length = get_animation(this)->fetch_value(current);
-            const int last_frame = static_cast<int>(static_cast<double>(length) * 60.0);
+            const int last_frame = static_cast<int>(X87(length) * 60.0);
             time = get_animation(this)->get_timeline18();
-            const int frame = static_cast<int>(static_cast<double>(time) * 60.0);
+            const int frame = static_cast<int>(X87(time) * 60.0);
             text::format_to(text_row4, "frame %d of %d", frame, last_frame);
             params->append_word(kLine4, text_row4.data());
             script::launch_script(kDrawViewerObjectPanel, params.get(), nullptr, false, nullptr);

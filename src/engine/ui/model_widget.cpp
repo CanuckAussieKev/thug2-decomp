@@ -18,6 +18,7 @@
 #include "engine/gfx/screen.h"
 #include "engine/gfx/viewport.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/trig.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
@@ -41,6 +42,8 @@
 #include <gsl/pointers>
 
 namespace frontend {
+
+using maths::X87;
 
 namespace {
 
@@ -171,13 +174,13 @@ void mark_object_dead(objects::GameEntity* object) { object->flag_as_dead(); }
 void seal(objects::GameEntity* object) { object->seal(); }
 
 // The original's _ftol (0x006236FC): truncated towards zero.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // An angle plus its velocity, brought within one turn (the turns truncated towards zero, so the sign is kept).
-float wrapped(double angle)
+float wrapped(X87 angle)
 {
     const int turns = get_truncated(angle * inv_two_pi());
-    return static_cast<float>(angle - (static_cast<double>(turns) * two_pi()));
+    return static_cast<float>(angle - (X87(turns) * two_pi()));
 }
 
 } // namespace
@@ -255,7 +258,7 @@ void ModelWidget::scale_to_screen_dims()
             continue;
         }
         const maths::BBox* box = model_bounding_box(model.object->fetch_module(kModelModuleName));
-        const double low_x = static_cast<double>(box->min.x) + model.offset.x; // (compared unrounded)
+        const X87 low_x = X87(box->min.x) + model.offset.x; // (compared unrounded)
         const float low_y = box->min.y + model.offset.y;
         const float low_z = box->min.z + model.offset.z;
         const float high_x = box->max.x + model.offset.x;
@@ -279,21 +282,21 @@ void ModelWidget::scale_to_screen_dims()
         max_y = std::max(max_y, high_y);
         max_z = std::max(max_z, high_z);
     }
-    const double extent_x = static_cast<double>(max_x) - min_x;
+    const X87 extent_x = X87(max_x) - min_x;
     const float extent_y = max_y - min_y;
     const float extent_z = max_z - min_z;
-    const double extent = extent_x > extent_z ? extent_x : extent_z;
-    const double width = span();
-    const double z = camera_z_;
+    const X87 extent = extent_x > extent_z ? extent_x : extent_z;
+    const X87 width = span();
+    const X87 z = camera_z_;
     auto horizontal = static_cast<float>(width * z / (((width * inv1280()) + 1.0) * render::kLayoutWidth) / extent);
-    double vertical = z * level_y() / (((width * inv896()) + 1.0) * render::kElementLayoutHeight) / extent_y;
+    X87 vertical = z * level_y() / (((width * inv896()) + 1.0) * render::kElementLayoutHeight) / extent_y;
     horizontal = -horizontal;
     vertical = -vertical;
     fit_scale_ = static_cast<float>(horizontal < vertical ? horizontal : vertical);
     centre_.w = 0.0F;
-    centre_.x = static_cast<float>((static_cast<double>(min_x) + max_x) * -kHalf);
-    centre_.y = static_cast<float>((static_cast<double>(max_y) + min_y) * -kHalf);
-    centre_.z = static_cast<float>((static_cast<double>(max_z) + min_z) * -kHalf);
+    centre_.x = static_cast<float>((X87(min_x) + max_x) * -kHalf);
+    centre_.y = static_cast<float>((X87(max_y) + min_y) * -kHalf);
+    centre_.z = static_cast<float>((X87(max_z) + min_z) * -kHalf);
 }
 
 // 0x004A6630
@@ -455,19 +458,19 @@ void screen_to_world(const maths::Vec4* centre, maths::Mat4* out, int viewport, 
     const float x = layout.x;
     const float y = layout.y;
     float down = y - render::kElementLayoutCentreY; // (stored: rounded to float)
-    double across =
-        (static_cast<double>(x) - render::kLayoutCentreX) * (static_cast<double>(render::fetch_view_ratio()) * aspect_to_layout());
+    X87 across =
+        (X87(x) - render::kLayoutCentreX) * (X87(render::fetch_view_ratio()) * aspect_to_layout());
     if (static_cast<int32_t>(render::renderer().back_buffer_width()) > render::kLayoutWidthPixels) { // the back buffer's width
         across *= wide_screen();
-        down = static_cast<float>(static_cast<double>(down) * wide_screen());
+        down = static_cast<float>(X87(down) * wide_screen());
     }
     across = across * z * minus_inv448();
-    const double up = static_cast<double>(down) * z * inv448();
+    const X87 up = X87(down) * z * inv448();
     maths::Vec4 point;
     point.x = static_cast<float>(across + centre->x);
     point.y = static_cast<float>(up + centre->y);
-    point.z = static_cast<float>(static_cast<double>(z) + centre->z);
-    point.w = static_cast<float>(static_cast<double>(centre->w) + 1.0F);
+    point.z = static_cast<float>(X87(z) + centre->z);
+    point.w = static_cast<float>(X87(centre->w) + 1.0F);
     if (local) {
         *local = point;
     }
@@ -505,21 +508,21 @@ void screen_to_world(const maths::Vec4* centre, maths::Mat4* out, int viewport, 
 // on 16:9, the 4:3 area 0.75; the goals menu's sign, the largest of the others, starts right of the centre).
 // `corners` are in the element's frame scaled (x right, y up, z backward, as the camera's), `place` is the
 // element's place in the camera's frame; a corner is seen at x / (-z * tan(half angle)) of the half-width.
-float widescreen_stretch(const maths::Vec4* corner_list, int count, const maths::Vec4& place, double tan_half_angle)
+float widescreen_stretch(const maths::Vec4* corner_list, int count, const maths::Vec4& place, X87 tan_half_angle)
 {
     const std::span<const maths::Vec4> corners(corner_list, count > 0 ? static_cast<size_t>(count) : 0);
     if (!render::get_front_end_widescreen() || count <= 0 || !(tan_half_angle > 0.0)) {
         return 1.0F;
     }
-    const double layout_half_width = (4.0 / 3.0) / render::desired_3d_aspect_ratio(); // the 4:3 area, in half-widths
-    double leftmost = 0.0;
-    double rightmost = 0.0;
+    const X87 layout_half_width = (4.0 / 3.0) / render::desired_3d_aspect_ratio(); // the 4:3 area, in half-widths
+    X87 leftmost = 0.0;
+    X87 rightmost = 0.0;
     for (int i = 0; i < count; ++i) {
-        const double depth = -(static_cast<double>(core::at(corners, i).z) + place.z);
+        const X87 depth = -(X87(core::at(corners, i).z) + place.z);
         if (!(depth > 0.0)) {
             return 1.0F;
         }
-        const double seen = (static_cast<double>(core::at(corners, i).x) + place.x) / (depth * tan_half_angle);
+        const X87 seen = (X87(core::at(corners, i).x) + place.x) / (depth * tan_half_angle);
         if (i == 0 || seen < leftmost) {
             leftmost = seen;
         }
@@ -527,27 +530,27 @@ float widescreen_stretch(const maths::Vec4* corner_list, int count, const maths:
             rightmost = seen;
         }
     }
-    const double reach = layout_half_width * 0.95;
+    const X87 reach = layout_half_width * 0.95;
     if (!(leftmost <= -reach && rightmost >= reach)) {
         return 1.0F;
     }
     // Stretched by k about the place, a corner is at place.x + k * x: the left edge is reached as soon as one
     // corner left of the place reaches it, the right likewise; both are needed.
-    double need_left = 0.0;
-    double need_right = 0.0;
+    X87 need_left = 0.0;
+    X87 need_right = 0.0;
     bool left = false;
     bool right = false;
     for (int i = 0; i < count; ++i) {
-        const double x = core::at(corners, i).x;
-        const double edge = -(static_cast<double>(core::at(corners, i).z) + place.z) * tan_half_angle; // the half-width there
+        const X87 x = core::at(corners, i).x;
+        const X87 edge = -(X87(core::at(corners, i).z) + place.z) * tan_half_angle; // the half-width there
         if (x < 0.0) {
-            const double ratio = (-edge - place.x) / x;
+            const X87 ratio = (-edge - place.x) / x;
             if (!left || ratio < need_left) {
                 need_left = ratio;
             }
             left = true;
         } else if (x > 0.0) {
-            const double ratio = (edge - place.x) / x;
+            const X87 ratio = (edge - place.x) / x;
             if (!right || ratio < need_right) {
                 need_right = ratio;
             }
@@ -557,7 +560,7 @@ float widescreen_stretch(const maths::Vec4* corner_list, int count, const maths:
     if (!left || !right) {
         return 1.0F;
     }
-    const double ratio = (need_left > need_right ? need_left : need_right) * 1.01;
+    const X87 ratio = (need_left > need_right ? need_left : need_right) * 1.01;
     return ratio > 1.0 ? static_cast<float>(ratio) : 1.0F;
 }
 
@@ -594,7 +597,7 @@ float ModelWidget::layout_stretch(void* view, const maths::Vec4& scale, const ma
                      count++) = {.x = moved.x * scale.x, .y = moved.y * scale.y, .z = moved.z * scale.z, .w = 1.0F};
         }
     }
-    const double tan_half_angle = std::tan(static_cast<double>(camera_angle(view)) * (3.14159265358979323846 / 360.0));
+    const X87 tan_half_angle = maths::x87fn::tan(X87(camera_angle(view)) * (3.14159265358979323846 / 360.0));
     const float stretch = widescreen_stretch(corners.data(), count, place, tan_half_angle);
     return stretch;
 }
@@ -604,21 +607,21 @@ namespace {
 // (round UISKATER) The layout's scale to the view: the horizontal and vertical factors of screen_to_world (the
 // point's x and y in the camera's frame per unit of CameraZ, per layout px from the centre) over the tangent of half
 // the camera's horizontal angle - seen = (layout - centre) * factor. False without a camera.
-bool layout_factors(int viewport, double* across, double* down)
+bool layout_factors(int viewport, X87* across, X87* down)
 {
     void* camera = viewport_camera(viewport);
     if (camera == nullptr) {
         return false;
     }
-    const double tan_half = std::tan(static_cast<double>(camera_angle(camera)) * (3.14159265358979323846 / 360.0));
+    const X87 tan_half = maths::x87fn::tan(X87(camera_angle(camera)) * (3.14159265358979323846 / 360.0));
     if (!(tan_half > 0.0)) {
         return false;
     }
-    double wide = 1.0;
+    X87 wide = 1.0;
     if (static_cast<int32_t>(render::renderer().back_buffer_width()) > render::kLayoutWidthPixels) {
         wide = wide_screen();
     }
-    *across = static_cast<double>(render::fetch_view_ratio()) * aspect_to_layout() * wide * inv448() / tan_half;
+    *across = X87(render::fetch_view_ratio()) * aspect_to_layout() * wide * inv448() / tan_half;
     *down = -wide * inv448() / tan_half;
     return true;
 }
@@ -627,25 +630,25 @@ bool layout_factors(int viewport, double* across, double* down)
 
 bool seen_for_layout(int viewport, maths::Vec2 layout, maths::Vec2* seen)
 {
-    double across = 0.0;
-    double down = 0.0;
+    X87 across = 0.0;
+    X87 down = 0.0;
     if (!layout_factors(viewport, &across, &down)) {
         return false;
     }
-    seen->x = static_cast<float>((static_cast<double>(layout.x) - render::kLayoutCentreX) * across);
-    seen->y = static_cast<float>((static_cast<double>(layout.y) - render::kElementLayoutCentreY) * down);
+    seen->x = static_cast<float>((X87(layout.x) - render::kLayoutCentreX) * across);
+    seen->y = static_cast<float>((X87(layout.y) - render::kElementLayoutCentreY) * down);
     return true;
 }
 
 bool layout_for_seen(int viewport, maths::Vec2 seen, maths::Vec2* layout)
 {
-    double across = 0.0;
-    double down = 0.0;
+    X87 across = 0.0;
+    X87 down = 0.0;
     if (!layout_factors(viewport, &across, &down)) {
         return false;
     }
-    layout->x = static_cast<float>(render::kLayoutCentreX + (static_cast<double>(seen.x) / across));
-    layout->y = static_cast<float>(render::kElementLayoutCentreY + (static_cast<double>(seen.y) / down));
+    layout->x = static_cast<float>(render::kLayoutCentreX + (X87(seen.x) / across));
+    layout->y = static_cast<float>(render::kElementLayoutCentreY + (X87(seen.y) / down));
     return true;
 }
 
@@ -717,7 +720,7 @@ bool ModelWidget::seen_box(SeenBox* out) const
     if (camera == nullptr || model_total_ == 0) {
         return false;
     }
-    const double tan_half = std::tan(static_cast<double>(camera_angle(camera)) * (3.14159265358979323846 / 360.0));
+    const X87 tan_half = maths::x87fn::tan(X87(camera_angle(camera)) * (3.14159265358979323846 / 360.0));
     const maths::Mat4& view = *cam_orientation(camera);
     const maths::Vec4& eye = *viewer_location(camera);
     bool any = false;
@@ -761,10 +764,10 @@ bool ModelWidget::seen_box(SeenBox* out) const
                 .z = (x * core::at(turn.row, 0).z) + (y * core::at(turn.row, 1).z) + (z * core::at(turn.row, 2).z) + position.z - eye.z,
                 .w = 0.0F};
             const auto along = [&away](const maths::Vec4& axis) {
-                return (static_cast<double>(away.x) * axis.x) + (static_cast<double>(away.y) * axis.y) +
-                       (static_cast<double>(away.z) * axis.z);
+                return (X87(away.x) * axis.x) + (X87(away.y) * axis.y) +
+                       (X87(away.z) * axis.z);
             };
-            const double depth = -along(core::at(view.row, 2));
+            const X87 depth = -along(core::at(view.row, 2));
             if (!(depth > 0.0)) {
                 return false;
             }
@@ -825,9 +828,9 @@ void ModelWidget::tick_frame()
         core::at(basis_frame_.row, 3).x = position.x + offset.x;
         core::at(basis_frame_.row, 3).y = position.y + offset.y;
     } else {
-        const maths::Vec4 centre = {.x = static_cast<float>(static_cast<double>(centre_.x) * fit_scale_),
-                                    .y = static_cast<float>(static_cast<double>(centre_.y) * fit_scale_),
-                                    .z = static_cast<float>(static_cast<double>(centre_.z) * fit_scale_),
+        const maths::Vec4 centre = {.x = static_cast<float>(X87(centre_.x) * fit_scale_),
+                                    .y = static_cast<float>(X87(centre_.y) * fit_scale_),
+                                    .z = static_cast<float>(X87(centre_.z) * fit_scale_),
                                     .w = 1.0F};
         auto y = static_cast<float>((get_layout_height() * kHalf) + summed().top);
         auto x = static_cast<float>((get_layout_width() * kHalf) + summed().left);
@@ -857,7 +860,7 @@ void ModelWidget::tick_frame()
             core::at(basis_frame_.row, 0).w = 1.0F;
             core::at(basis_frame_.row, 0).make_unit();
             basis_frame_.square_up_axes(2);
-            const double tilt = lean_angle_;
+            const X87 tilt = lean_angle_;
             basis_frame_.pitch_locally(static_cast<float>((tilt - -(tilt * core::at(basis_frame_.row, 2).y)) * get_degrees()));
             basis_frame_.get_slide(from);
         }
@@ -869,10 +872,10 @@ void ModelWidget::tick_frame()
     core::at(local.row, 1) = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 0.0F};
     core::at(local.row, 2) = {.x = 0.0F, .y = 0.0F, .z = 1.0F, .w = 0.0F};
     core::at(local.row, 3) = {
-        .x = -pivot_.x, .y = -pivot_.y, .z = -pivot_.z, .w = static_cast<float>(static_cast<double>(-pivot_.w) + 1.0F)};
-    const double angle_x = static_cast<double>(core::at(angular_velocity_, 0)) + core::at(angle_, 0);
-    const double angle_y = static_cast<double>(core::at(angular_velocity_, 1)) + core::at(angle_, 1);
-    auto angle_z = static_cast<float>(static_cast<double>(core::at(angular_velocity_, 2)) + core::at(angle_, 2));
+        .x = -pivot_.x, .y = -pivot_.y, .z = -pivot_.z, .w = static_cast<float>(X87(-pivot_.w) + 1.0F)};
+    const X87 angle_x = X87(core::at(angular_velocity_, 0)) + core::at(angle_, 0);
+    const X87 angle_y = X87(core::at(angular_velocity_, 1)) + core::at(angle_, 1);
+    auto angle_z = static_cast<float>(X87(core::at(angular_velocity_, 2)) + core::at(angle_, 2));
     core::at(angle_, 0) = wrapped(angle_x);
     core::at(angle_, 1) = wrapped(angle_y);
     core::at(angle_, 2) = wrapped(angle_z);
@@ -882,19 +885,19 @@ void ModelWidget::tick_frame()
     core::at(local.row, 3).z += pivot_.z;
     core::at(local.row, 3).w += pivot_.w;
 
-    auto scale_x = static_cast<float>(static_cast<double>(summed().scale_x_) * fit_scale_);
+    auto scale_x = static_cast<float>(X87(summed().scale_x_) * fit_scale_);
     maths::Vec4 scale = {.x = scale_x,
-                         .y = static_cast<float>(static_cast<double>(summed().scale_y_) * fit_scale_),
+                         .y = static_cast<float>(X87(summed().scale_y_) * fit_scale_),
                          .z = scale_x,
                          .w = 1.0F};
     void* camera = size_follows_range_ ? viewport_camera(view_slot_) : nullptr;
     if (camera != nullptr) {
         const maths::Vec4 away = core::at(basis_frame_.row, 3) - *viewer_location(camera);
-        double distance = std::sqrt((static_cast<double>(away.x) * away.x) + (static_cast<double>(away.z) * away.z) +
-                                    (static_cast<double>(away.y) * away.y)) *
+        X87 distance = maths::x87fn::sqrt((X87(away.x) * away.x) + (X87(away.z) * away.z) +
+                                    (X87(away.y) * away.y)) *
                           distance_scale_;
-        distance = std::max<double>(distance, 1.0F);
-        distance = std::min<double>(distance, max_scale_);
+        distance = std::max<X87>(distance, 1.0F);
+        distance = std::min<X87>(distance, max_scale_);
         scale.x = static_cast<float>(scale.x * distance);
         scale.y = static_cast<float>(scale.y * distance);
         scale.z = static_cast<float>(scale.z * distance);
@@ -917,8 +920,8 @@ void ModelWidget::tick_frame()
     if (bob_height_ > 0.0F) {
         auto period = static_cast<uint32_t>(bob_period_);
         const uint32_t phase = frame_clock::get_time() % period * 2;
-        const double hover_scale =
-            std::sin(static_cast<double>(static_cast<int32_t>(phase)) * get_pi() / bob_period_) * bob_height_;
+        const X87 hover_scale =
+            maths::x87fn::sin(X87(static_cast<int32_t>(phase)) * get_pi() / bob_period_) * bob_height_;
         hover.x = static_cast<float>(hover_scale * core::at(basis_frame_.row, 1).x);
         hover.y = static_cast<float>(hover_scale * core::at(basis_frame_.row, 1).y);
         hover.z = static_cast<float>(hover_scale * core::at(basis_frame_.row, 1).z);

@@ -19,12 +19,15 @@
 #include "base/core/checked_index.h"
 #include "base/lists/object_set.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/effects_state.h"
 #include "engine/gfx/render_device.h"
 #include "base/maths/vec4.h"
 #include <gsl/pointers>
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kShadowMapSize = 0x100;
 constexpr int kShadowMapDepth = 0x10; // the render target's format arguments
@@ -65,7 +68,7 @@ void look_along(gfx::ViewCam* camera, maths::Vec4 v)
 // The camera's place for a shadow at `position`: `distance` back along the light (the x product left unrounded).
 maths::Vec4 back_along_light(const maths::Vec4& position, const maths::Vec4& direction, float distance)
 {
-    const double distance_exact = distance;
+    const X87 distance_exact = distance;
     return {.x = static_cast<float>(position.x - (distance_exact * direction.x)),
             .y = static_cast<float>(position.y - static_cast<float>(distance_exact * direction.y)),
             .z = static_cast<float>(position.z - static_cast<float>(distance_exact * direction.z)),
@@ -146,24 +149,24 @@ void BlobShadow::tick_frame(const maths::Vec4* position, const maths::Mat4* matr
 {
     const maths::Vec4& forward = core::at(matrix->row, 2);
     maths::Mat4 placed{};
-    core::at(placed.row, 0) = {.x = static_cast<float>((static_cast<double>(forward.z) * normal.y) -
-                                                       (static_cast<double>(forward.y) * normal.z)),
-                               .y = static_cast<float>((static_cast<double>(forward.x) * normal.z) -
-                                                       (static_cast<double>(forward.z) * normal.x)),
-                               .z = static_cast<float>((static_cast<double>(forward.y) * normal.x) -
-                                                       (static_cast<double>(forward.x) * normal.y)),
+    core::at(placed.row, 0) = {.x = static_cast<float>((X87(forward.z) * normal.y) -
+                                                       (X87(forward.y) * normal.z)),
+                               .y = static_cast<float>((X87(forward.x) * normal.z) -
+                                                       (X87(forward.z) * normal.x)),
+                               .z = static_cast<float>((X87(forward.y) * normal.x) -
+                                                       (X87(forward.x) * normal.y)),
                                .w = 0.0F};
     core::at(placed.row, 1) = normal;
     core::at(placed.row, 2) = forward;
     core::at(placed.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     placed.scale_tool(maths::Vec4{.x = size_factor_, .y = size_factor_, .z = size_factor_, .w = 1.0F});
-    const double offset = shift_;
+    const X87 offset = shift_;
     auto dx = static_cast<float>(normal.x * offset);
     auto dy = static_cast<float>(normal.y * offset);
     auto dz = static_cast<float>(normal.z * offset);
-    core::at(placed.row, 3) = {.x = static_cast<float>(static_cast<double>(dx) + position->x),
-                               .y = static_cast<float>(static_cast<double>(dy) + position->y),
-                               .z = static_cast<float>(static_cast<double>(dz) + position->z),
+    core::at(placed.row, 3) = {.x = static_cast<float>(X87(dx) + position->x),
+                               .y = static_cast<float>(X87(dy) + position->y),
+                               .z = static_cast<float>(X87(dz) + position->z),
                                .w = static_cast<float>((offset * normal.w) + position->w)};
     if (mesh_instance_) {
         mesh_instance_->render(&placed, true, nullptr);

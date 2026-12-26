@@ -7,6 +7,7 @@
 #include <gsl/pointers>
 
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/script/param_struct.h"
 #include "engine/sound/surface_kind.h"
 #include "game/rider/thaw_bmx.h"
@@ -17,6 +18,8 @@
 #include "engine/objects/camera_lookaround.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 
@@ -66,10 +69,10 @@ bool play_bike_sound(GameEntity* skater, skater::thaw_bmx::BikeSound kind, float
 // The speed (x, y, z summed in that order) over full speed.
 float full_length(const maths::Vec4& v, float full_speed)
 {
-    const double x = v.x;
-    const double y = v.y;
-    const double z = v.z;
-    return static_cast<float>(std::sqrt(((x * x) + (y * y)) + (z * z)) / full_speed);
+    const X87 x = v.x;
+    const X87 y = v.y;
+    const X87 z = v.z;
+    return static_cast<float>(maths::x87fn::sqrt(((x * x) + (y * y)) + (z * z)) / full_speed);
 }
 
 } // namespace
@@ -99,8 +102,8 @@ void RiderSfxPlayer::play_land(Impact impact)
     const auto terrain = impact.terrain;
     const uint32_t rail_table = (sliding_ != 0U) ? kTableSlideLand : kTableGrindLand;
     const uint32_t table = cur_phase_ == kStateRail ? rail_table : kTableLand;
-    auto speed_percent = static_cast<float>(static_cast<double>(speed) * kPercent);
-    auto loudness_percent = static_cast<float>(static_cast<double>(speed_percent) * volume_mult_);
+    auto speed_percent = static_cast<float>(X87(speed) * kPercent);
+    auto loudness_percent = static_cast<float>(X87(speed_percent) * volume_mult_);
     using skater::thaw_bmx::BikeSound;
     if (play_bike_sound(entity(), cur_phase_ == kStateRail ? BikeSound::kGrindLand : BikeSound::kLand, loudness_percent,
                         speed_percent)) {
@@ -116,8 +119,8 @@ void RiderSfxPlayer::play_jump(RiderSfxPlayer::Impact impact, int state)
     const auto terrain = impact.terrain;
     const uint32_t rail_table = (sliding_ != 0U) ? kTableSlideJump : kTableGrindJump;
     const uint32_t table = state == kStateRail ? rail_table : kTableJump;
-    auto speed_percent = static_cast<float>(static_cast<double>(speed) * kPercent);
-    auto loudness_percent = static_cast<float>(static_cast<double>(speed_percent) * volume_mult_);
+    auto speed_percent = static_cast<float>(X87(speed) * kPercent);
+    auto loudness_percent = static_cast<float>(X87(speed_percent) * volume_mult_);
     using skater::thaw_bmx::BikeSound;
     if (play_bike_sound(entity(), state == kStateRail ? BikeSound::kGrindJump : BikeSound::kOllie, loudness_percent,
                         speed_percent)) {
@@ -131,8 +134,8 @@ void RiderSfxPlayer::play_bonk(RiderSfxPlayer::Impact impact)
 {
     const auto speed = impact.speed;
     const auto terrain = impact.terrain;
-    auto speed_percent = static_cast<float>(static_cast<double>(speed) * kPercent);
-    auto loudness_percent = static_cast<float>(static_cast<double>(speed_percent) * volume_mult_);
+    auto speed_percent = static_cast<float>(X87(speed) * kPercent);
+    auto loudness_percent = static_cast<float>(X87(speed_percent) * volume_mult_);
     if (play_bike_sound(entity(), skater::thaw_bmx::BikeSound::kBonk, loudness_percent, speed_percent)) {
         return;
     }
@@ -157,8 +160,8 @@ void RiderSfxPlayer::play_jump_in_state(float speed, int terrain) { play_jump({.
 // 0x00518F00
 void RiderSfxPlayer::play_bonk_here(float speed)
 {
-    auto speed_percent = static_cast<float>(static_cast<double>(speed) * kPercent);
-    auto loudness_percent = static_cast<float>(static_cast<double>(speed_percent) * volume_mult_);
+    auto speed_percent = static_cast<float>(X87(speed) * kPercent);
+    auto loudness_percent = static_cast<float>(X87(speed_percent) * volume_mult_);
     if (play_bike_sound(entity(), skater::thaw_bmx::BikeSound::kBonk, loudness_percent, speed_percent)) {
         return;
     }
@@ -168,8 +171,8 @@ void RiderSfxPlayer::play_bonk_here(float speed)
 // 0x00518F50
 void RiderSfxPlayer::play_cess_here(float speed)
 {
-    auto speed_percent = static_cast<float>(static_cast<double>(speed) * kPercent);
-    auto loudness_percent = static_cast<float>(static_cast<double>(speed_percent) * volume_mult_);
+    auto speed_percent = static_cast<float>(X87(speed) * kPercent);
+    auto loudness_percent = static_cast<float>(X87(speed_percent) * volume_mult_);
     play_terrain_sound(kTableCess, surface_type_, &entity()->at_point(), loudness_percent, speed_percent);
 }
 
@@ -188,7 +191,7 @@ int RiderSfxPlayer::invoke_method_by_name(uint32_t name, script::Struct* /*param
         return 1;
     case kPlayLandSound:
         if (cur_phase_ >= 0 && cur_phase_ <= kStateAir) {
-            play_land_here(std::fabs(vel.y) / full_speed_);
+            play_land_here(maths::x87fn::fabs(vel.y) / full_speed_);
         } else if (cur_phase_ == kStateRail) {
             play_land_here(vel.len_of() / full_speed_);
         }

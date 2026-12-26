@@ -14,6 +14,7 @@
 #include "engine/gfx/viewport_list.h"
 #include "engine/gfx/screen.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "base/core/checked_index.h"
@@ -24,6 +25,8 @@
 #include "base/maths/vec2.h"
 #include "base/maths/rect.h"
 namespace render {
+
+using maths::X87;
 
 constexpr uint32_t kLastScreenMode = 5;
 constexpr int kScreenModeCount = 6;
@@ -155,8 +158,8 @@ float ViewRegion::fetch_width_over_height() const
 {
     const float width = span_;
     const float height = level_y_;
-    const double aspect = fetch_view_ratio();
-    return static_cast<float>(aspect * (static_cast<double>(width) / height));
+    const X87 aspect = fetch_view_ratio();
+    return static_cast<float>(aspect * (X87(width) / height));
 }
 
 // 0x004A0D50
@@ -244,10 +247,10 @@ gfx::ViewCam* fetch_nearest_camera(const maths::Vec4* position, float* distance)
             continue;
         }
         const maths::Vec4* at = camera->fetch_location();
-        const double dx = static_cast<double>(position->x) - at->x;
-        const double dy = static_cast<double>(position->y) - at->y;
-        const double dz = static_cast<double>(position->z) - at->z;
-        const double squared = (dx * dx) + (dy * dy) + (dz * dz);
+        const X87 dx = X87(position->x) - at->x;
+        const X87 dy = X87(position->y) - at->y;
+        const X87 dz = X87(position->z) - at->z;
+        const X87 squared = (dx * dx) + (dy * dy) + (dz * dz);
         if (best < 0.0F || squared < best) {
             best = static_cast<float>(squared);
             closest = camera;
@@ -257,7 +260,7 @@ gfx::ViewCam* fetch_nearest_camera(const maths::Vec4* position, float* distance)
         return nullptr;
     }
     if (distance) {
-        *distance = static_cast<float>(std::sqrt(static_cast<double>(best)));
+        *distance = static_cast<float>(maths::x87fn::sqrt(X87(best)));
     }
     return closest;
 }
@@ -276,7 +279,7 @@ void set_screen_mode(int mode)
         }
         float angle = 0.0F;
         if (mode == 1) {
-            angle = static_cast<float>(static_cast<double>(script::fetch_float("Skater_Cam_Horiz_FOV")) *
+            angle = static_cast<float>(X87(script::fetch_float("Skater_Cam_Horiz_FOV")) *
                                        gfx::kHalf); // (0.5: split_vertical)
         } else {
             angle = script::fetch_float("Skater_Cam_Horiz_FOV");
@@ -293,8 +296,8 @@ void set_screen_field_of_view(float degrees)
     }
     viewport_state().screen_angle_ = degrees;
     // tan(degrees / 2) / tan(default / 2)
-    view_setup().set_angle_factor(static_cast<float>(std::tan(static_cast<double>(degrees) * kHalfDegreeRadians) /
-                                        std::tan(static_cast<double>(view_setup().base_fov_angle()) * kHalfDegreeRadians)));
+    view_setup().set_angle_factor(static_cast<float>(maths::x87fn::tan(X87(degrees) * kHalfDegreeRadians) /
+                                        maths::x87fn::tan(X87(view_setup().base_fov_angle()) * kHalfDegreeRadians)));
     for (int i = 0; i < modules::viewport_count(); ++i) {
         const ViewRegion* viewport = current_view_slot(i);
         if (viewport && viewport->viewer().get_pull()) {

@@ -1,5 +1,5 @@
-// The engine's effects: see engine_effects.h. The maths follows the original's x87 code (53-bit precision: double
-// where it keeps values in registers, float where it stores them).
+// The engine's effects: see engine_effects.h. The maths follows the original's x87 code (maths::X87
+// where it keeps values in registers - rounded by the precision in force -, float where it stores them).
 
 #include "engine/gfx/engine_effects.h"
 
@@ -22,6 +22,7 @@
 #include "engine/gfx/engine_splats.h"
 #include "base/lists/object_set.h"
 #include "base/maths/shape_tests.h"
+#include "base/maths/x87.h"
 #include "base/maths/mat4.h"
 #include "engine/render/coll_grid.h"
 #include "engine/render/coll_obj.h"
@@ -38,6 +39,8 @@
 #include "base/maths/vec4.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr float kShatterValueSquaredDefault = 360.0F;
 constexpr int kSplatReserveDefault = 128;
@@ -193,18 +196,18 @@ void Shatter::get_step(ShatterStep shatter_step) const
     const auto step = shatter_step.step;
     maths::Vec4& velocity = core::at(velocity_run(), index);
     maths::Vec4& centre = core::at(centre_run(), index);
-    const double move_x = static_cast<double>(step) * velocity.x;
-    const double move_y = static_cast<double>(step) * velocity.y;
-    auto move_z = static_cast<float>(static_cast<double>(step) * velocity.z);
-    auto move_w = static_cast<float>(static_cast<double>(step) * velocity.w);
+    const X87 move_x = X87(step) * velocity.x;
+    const X87 move_y = X87(step) * velocity.y;
+    auto move_z = static_cast<float>(X87(step) * velocity.z);
+    auto move_w = static_cast<float>(X87(step) * velocity.w);
     centre.x = static_cast<float>(move_x + centre.x);
     centre.y = static_cast<float>(move_y + centre.y);
-    centre.z = static_cast<float>(static_cast<double>(move_z) + centre.z);
-    centre.w = static_cast<float>(static_cast<double>(move_w) + centre.w);
+    centre.z = static_cast<float>(X87(move_z) + centre.z);
+    centre.w = static_cast<float>(X87(move_w) + centre.w);
     if (centre.y < floor && velocity.y < 0.0F) {
         // A bounce: the height mirrored about the floor, the speed turned up, a new turn.
-        centre.y = static_cast<float>((static_cast<double>(floor) - centre.y) + floor);
-        velocity.y = static_cast<float>(-(static_cast<double>(bounce) * velocity.y));
+        centre.y = static_cast<float>((X87(floor) - centre.y) + floor);
+        velocity.y = static_cast<float>(-(X87(bounce) * velocity.y));
         auto a1 = static_cast<float>((get_rand() * kPerRandTwice) - 1.0F);
         auto a2 = static_cast<float>((get_rand() * kPerRandTwice) - 1.0F);
         auto a3 = static_cast<float>((get_rand() * kPerRandTwice) - 1.0F);
@@ -220,7 +223,7 @@ void Shatter::get_step(ShatterStep shatter_step) const
         // D3DX (linked library code): rotation = rotation * turn
         maths::matrix_multiply(&rotation, &rotation, &turn);
     }
-    velocity.y = static_cast<float>(velocity.y - (static_cast<double>(step) * gravity));
+    velocity.y = static_cast<float>(velocity.y - (X87(step) * gravity));
 }
 
 namespace engine {
@@ -277,14 +280,14 @@ void change_breakup_settings(const BreakupSettings& settings)
     effects_state().glass_burst_velocity() = *velocity;
     fog_and_shatter().shatter_vector_210e_ = *vector_210e;
     effects_state().set_split_area_limit(area == 0.0F ? kDefaultSplitAreaLimit
-                                                      : static_cast<float>(static_cast<double>(area) * area));
+                                                      : static_cast<float>(X87(area) * area));
     effects_state().set_shatter_speed(speed == 0.0F ? 0.0F : speed);
     effects_state().set_shatter_velocity_scale(velocity_scale == 0.0F ? 1.0F : velocity_scale);
     fog_and_shatter().glass_life_span_ = lifetime == 0.0F ? kGlassLifeSpanDefault : lifetime;
     fog_and_shatter().shatter_floor_ = floor == 0.0F ? -kShatterFloorDefault : floor;
     fog_and_shatter().glass_restitution_ = bounce == 0.0F ? kGlassRestitutionDefault : bounce;
     engine_effects_state().shatter_value_2e_1c_ = value_2e_1c;
-    engine_effects_state().shatter_value_c483_squared_ = static_cast<float>(static_cast<double>(value_c483) * value_c483);
+    engine_effects_state().shatter_value_c483_squared_ = static_cast<float>(X87(value_c483) * value_c483);
     fog_and_shatter().shatter_texture_ = texture;
     fog_and_shatter().shatter_value_af_1a_ = value_af_1a;
     fog_and_shatter().shatter_value_33d_f_ = value_33d_f;
@@ -446,9 +449,9 @@ bool create_texture_splat_at(const SplatSettings& settings)
                 recent_splats().erase(candidate);
                 memory::Hub::dealloc(candidate);
             } else if (candidate->follow == follow) {
-                const double dx = static_cast<double>(from->x) - candidate->pos.x;
-                const double dy = static_cast<double>(from->y) - candidate->pos.y;
-                const double dz = static_cast<double>(from->z) - candidate->pos.z;
+                const X87 dx = X87(from->x) - candidate->pos.x;
+                const X87 dy = X87(from->y) - candidate->pos.y;
+                const X87 dz = X87(from->z) - candidate->pos.z;
                 if ((dz * dz) + (dy * dy) + (dx * dx) < kRecentSplatDistanceSquared) {
                     recent = candidate;
                 }
@@ -479,13 +482,13 @@ bool create_texture_splat_at(const SplatSettings& settings)
     maths::BBox line_box(line.start);
     line_box.append_spot(line.end);
     maths::BBox box;
-    box.min = {.x = static_cast<float>(static_cast<double>(line_box.min.x) - size),
-               .y = static_cast<float>(static_cast<double>(line_box.min.y) - size),
-               .z = static_cast<float>(static_cast<double>(line_box.min.z) - size),
+    box.min = {.x = static_cast<float>(X87(line_box.min.x) - size),
+               .y = static_cast<float>(X87(line_box.min.y) - size),
+               .z = static_cast<float>(X87(line_box.min.z) - size),
                .w = 1.0F};
-    box.max = {.x = static_cast<float>(static_cast<double>(line_box.max.x) + size),
-               .y = static_cast<float>(static_cast<double>(line_box.max.y) + size),
-               .z = static_cast<float>(static_cast<double>(line_box.max.z) + size),
+    box.max = {.x = static_cast<float>(X87(line_box.max.x) + size),
+               .y = static_cast<float>(X87(line_box.max.y) + size),
+               .z = static_cast<float>(X87(line_box.max.z) + size),
                .w = 1.0F};
     const auto grids = get_coll_grids_on_line(&line);
     if (grids.empty()) {
@@ -553,7 +556,7 @@ void update_shatters()
     }
     auto elapsed = static_cast<float>(frame_clock::get_slomo_frame_seconds());
     effects_state().shatters().for_each([elapsed](Shatter* shatter) {
-        const double left = static_cast<double>(shatter->lifetime()) - elapsed;
+        const X87 left = X87(shatter->lifetime()) - elapsed;
         shatter->set_lifetime(static_cast<float>(left));
         if (left <= 0.0) {
             effects_state().shatters().erase(shatter);
@@ -601,15 +604,15 @@ void update_flashes()
     flashes().for_each([elapsed](Flash* flash) {
         Flash* dead = nullptr;
         if (!objects::simulation_halted() || (flash->flags & kFlashIgnoresHaltFlag)) {
-            const double left = static_cast<double>(flash->time_left_) - elapsed;
+            const X87 left = X87(flash->time_left_) - elapsed;
             flash->time_left_ = static_cast<float>(left);
             if (!(left > 0.0)) { // (NaN too)
                 dead = flash;
             } else {
-                const double blend = left / flash->duration;
+                const X87 blend = left / flash->duration;
                 for (int i = 0; i < 4; ++i) {
                     const int change = static_cast<int>(static_cast<int64_t>(
-                        static_cast<double>(core::at(flash->start, i) - core::at(flash->end, i)) * blend));
+                        X87(core::at(flash->start, i) - core::at(flash->end, i)) * blend));
                     core::at(flash->now, i) = static_cast<uint8_t>(core::at(flash->end, i) + change);
                 }
             }

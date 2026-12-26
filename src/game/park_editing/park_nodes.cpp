@@ -30,9 +30,12 @@
 #include <gsl/pointers>
 #include "base/core/format.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "base/maths/trig.h"
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -140,7 +143,7 @@ Struct* elem(Array* nodes, int index)
 script::VectorValue get_value(const maths::Vec4& v) { return {.x = v.x, .y = v.y, .z = v.z, .w = v.w}; }
 script::VectorValue* get_out(maths::Vec4* v) { return v; }
 // A restart's angles: (rot + 2) quarter turns about y.
-float restart_angle(int rot) { return static_cast<float>((rot + kRestartTurnOffset) * static_cast<double>(kHalfPi)); }
+float restart_angle(int rot) { return static_cast<float>((rot + kRestartTurnOffset) * X87(kHalfPi)); }
 
 // A new script array of one `type` element.
 gsl::owner<Array*> new_array_of(script::QbValueKind type, uint32_t value)
@@ -375,10 +378,10 @@ bool ParkAssembler::find_nearest_rail_point(const maths::Vec4* position, maths::
     float best = kFarthestDistanceSquared;
     for (const Rail* rail = rails_.rail_groups(); rail; rail = rail->following()) {
         for (const RailPoint* point = rail->point_chain(); point; point = point->following_) {
-            const double dx = static_cast<double>(point->at_point_.x) - position->x;
-            const double dy = static_cast<double>(point->at_point_.y) - position->y;
-            const double dz = static_cast<double>(point->at_point_.z) - position->z;
-            const double distance = (dz * dz) + (dx * dx) + (dy * dy);
+            const X87 dx = X87(point->at_point_.x) - position->x;
+            const X87 dy = X87(point->at_point_.y) - position->y;
+            const X87 dz = X87(point->at_point_.z) - position->z;
+            const X87 distance = (dz * dz) + (dx * dx) + (dy * dy);
             if (distance < best) {
                 nearest->x = point->at_point_.x;
                 nearest->y = point->at_point_.y;
@@ -636,7 +639,7 @@ void ParkAssembler::write_restart_nodes(Array* nodes, int* index)
             }
             if (restart_type != 0U) {
                 Struct* node = elem(nodes, *index);
-                const auto y = static_cast<float>(static_cast<double>(restart.at_point_.y) + 50.0);
+                const auto y = static_cast<float>(X87(restart.at_point_.y) + 50.0);
                 node->put_vec3(checksums::Name{kPos}, {.x = restart.at_point_.x, .y = y, .z = restart.at_point_.z});
                 const uint32_t node_class = type == RestartPoint::kCrownRestart ? kGenericNode : kRestart;
                 node->add_component_of_type(kClass, script::QbValueKind::kName, node_class);
