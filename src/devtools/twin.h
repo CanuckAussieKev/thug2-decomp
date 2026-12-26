@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 namespace ext {
 class Extension;
 }
@@ -54,6 +56,13 @@ namespace devtools::twin {
 // The extension (the loop held while THUG1 catches up or at an epoch's barrier) and the input source (last: the pad
 // published, or a replay's put in).
 ext::Extension& extension();
+
+// (round TWINSPOT) A ported career's skater layer begun in free skate (ported_career::begin_skater_layer: its game's
+// skater scripts, tricks, roster; `source_levels`: its levels in their source form too) and the roster's skater
+// `skater` (a master_skater_list name) chosen - the twin's -twin-career / -twin-skater start, and the automation
+// channel's `skater` (an original game's skater in ours: tools/game/twin_spots.ts). In the front end, before the level
+// starts. False with `*why` when either step didn't take (the next not tried).
+bool choose_career_skater(const std::string& career, const std::string& skater, bool source_levels, std::string* why);
 input::Source& input_source();
 
 } // namespace devtools::twin

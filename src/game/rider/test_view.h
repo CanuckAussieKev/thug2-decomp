@@ -121,6 +121,19 @@ void set_clean_picture(bool on);
 // its at row and physics state, and viewport 0's camera as last drawn - its position, view direction, up and the
 // field of view drawn (the lock's, else the camera's). The automation channel's `where`.
 std::string where_text();
+// (round TWINSPOT) The local skater held where it is now for `frames` game frames: its position, last position and
+// safe position put back and its velocity zeroed every frame (hold_frame), as the spot pictures hold an original game's
+// skater (tools/physrec/recorder/twin_spots.cpp) - its own update runs, so it settles into its idle as standing still
+// does. 0: let go. False when there is no skater.
+bool hold_skater(int frames);
+// ... and an object (its id - its node's checksum) held at `position` while the hold lasts (put back every frame - its
+// own motion runs): another game's moving objects matched (tools/game/twin_spots.ts). False when there's no such
+// object. hold_skater(0) lets them go too.
+bool hold_object(uint32_t id, Vec3 position);
+// The moving objects (those with a motion or rigid body component - the twin's O lines' set) now: `<id> <x> <y> <z>`
+// separated by `;`.
+std::string objects_text();
+void hold_frame();
 // TeleportSkaterStanding (sys/main.cpp, after the game's own commands).
 void register_script_functions();
 

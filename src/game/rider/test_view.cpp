@@ -25,6 +25,8 @@
 #include "game/rider/walk_camera.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/motion.h"
+#include "engine/objects/rigidbody_component.h"
 #include "base/core/down_cast.h"
 #include "engine/sys/mlp.h"
 #include "platform/run_log.h"
@@ -417,6 +419,96 @@ void set_clean_picture(bool on)
 }
 
 bool clean_picture() { return drawn_view().clean; }
+
+namespace {
+struct Hold {
+    int frames = 0;
+    maths::Vec4 pos{};
+    std::vector<std::pair<uint32_t, maths::Vec4>> objects;
+};
+objects::GameEntity* moving_object(uint32_t id)
+{
+    auto* object = core::down_cast<objects::GameEntity>(objects::EntityHub::look_up_entity(id));
+    return object != nullptr && (object->fetch_module(objects::KinematicsModule::kType) != nullptr ||
+                                 object->fetch_module(objects::BodyDynamicsModule::kType) != nullptr)
+               ? object
+               : nullptr;
+}
+Hold& hold() { static Hold h; return h; }
+} // namespace
+
+bool hold_skater(int frames)
+{
+    objects::Rider* skater = local_skater();
+    if (skater == nullptr) {
+        hold().frames = 0;
+        return false;
+    }
+    hold().frames = frames;
+    hold().pos = skater->at_point();
+    if (frames <= 0) {
+        hold().objects.clear();
+    }
+    get_log("test view: the skater held at (%.3f, %.3f, %.3f) for %d frames", hold().pos.x, hold().pos.y, hold().pos.z,
+            frames);
+    return true;
+}
+
+bool hold_object(uint32_t id, Vec3 position)
+{
+    if (moving_object(id) == nullptr) {
+        return false;
+    }
+    hold().objects.emplace_back(id, maths::Vec4{.x = position.x, .y = position.y, .z = position.z, .w = 1.0F});
+    return true;
+}
+
+std::string objects_text()
+{
+    std::string out;
+    objects::EntityHub* hub = objects::object_hub_slot().get();
+    if (hub == nullptr) {
+        return out;
+    }
+    hub->for_each(
+        [](objects::Entity* entity, void* data) {
+            auto* object = core::down_cast<objects::GameEntity>(entity);
+            if (object->fetch_module(objects::KinematicsModule::kType) == nullptr &&
+                object->fetch_module(objects::BodyDynamicsModule::kType) == nullptr) {
+                return;
+            }
+            const maths::Vec4& at = object->at_point();
+            auto* text = static_cast<std::string*>(data);
+            *text += text::format("%s%u %.4f %.4f %.4f", text->empty() ? "" : "; ", object->ident(), at.x, at.y, at.z);
+        },
+        &out);
+    return out;
+}
+
+void hold_frame()
+{
+    if (hold().frames <= 0) {
+        return;
+    }
+    objects::Rider* skater = local_skater();
+    if (skater == nullptr) {
+        hold().frames = 0;
+        return;
+    }
+    --hold().frames;
+    skater->at_point() = hold().pos;
+    skater->old_pos() = hold().pos;
+    skater->vel() = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F}; // (w 1 as the engine writes velocities)
+    for (const auto& [id, pos] : hold().objects) {
+        if (objects::GameEntity* object = moving_object(id)) {
+            object->at_point() = pos;
+            object->old_pos() = pos;
+        }
+    }
+    if (hold().frames == 0) {
+        hold().objects.clear();
+    }
+}
 
 std::string where_text()
 {

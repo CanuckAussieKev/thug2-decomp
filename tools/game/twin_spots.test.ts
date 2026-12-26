@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     cameraCommand,
+    compareObjects,
     differences,
     headingTowards,
     iniSection,
     type OriginalRecord,
     overLimits,
+    parseObjects,
     parseSpots,
     parseTods,
     parseWhere,
@@ -88,4 +90,23 @@ test("an ini's section read and replaced", () => {
     assert.equal(iniSection(out, "Graphics"), "q=9");
     assert.equal(iniSection(out, "debug"), "z=3");
     assert.equal(iniSection(replaceIniSection("[a]\r\nb=1", "Graphics", "q=9"), "Graphics"), "q=9");
+});
+
+test("moving objects compared by id", () => {
+    const ours = parseObjects("5 0 0 0; 6 10 0 0; 7 1 1 1");
+    assert.deepEqual(ours.get(6), [10, 0, 0]);
+    const c = compareObjects(
+        [
+            [0, 1, 2, 3],
+            [5, 0, 0.5, 0],
+            [6, 0, 0, 0],
+            [8, 0, 0, 0],
+        ],
+        ours,
+        [0],
+    );
+    assert.equal(c.both, 2);
+    assert.deepEqual(c.apart, [{ id: "0x00000006", units: 10 }]);
+    assert.deepEqual(c.original_only, ["0x00000008"]);
+    assert.deepEqual(c.ours_only, ["0x00000007"]);
 });

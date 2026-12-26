@@ -73,6 +73,7 @@ public:
     // (round TWINSPOT) the lock's field of view; the clean picture (the console's `hud off`)
     float view_angle(gfx::ViewCam* camera, float angle) override { return test_view::view_angle(camera, angle); }
     bool hides_overlays() override { return test_view::clean_picture(); }
+    void menu_frame(modules::FrontEnd* /*front_end*/, bool /*game_owned*/) override { test_view::hold_frame(); }
 };
 } // namespace
 

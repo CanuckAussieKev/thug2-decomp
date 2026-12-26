@@ -265,6 +265,21 @@ void place()
     g_ground_run = 0;
 }
 
+// The game's objects as the picture is taken: [[id, x, y, z], ...] (the skater's own id left in - ours skips its own)
+std::string objects_json()
+{
+    std::string out = "[";
+    if (g_profile.spots.objects != nullptr) {
+        for (const auto& [id, pos] : g_profile.spots.objects()) {
+            char text[24];
+            std::snprintf(text, sizeof(text), "%u", id);
+            out += (out.size() > 1 ? "," : "") + std::string("[") + text + "," + num(pos.x) + "," + num(pos.y) + "," +
+                   num(pos.z) + "]";
+        }
+    }
+    return out + "]";
+}
+
 void shoot()
 {
     const Spot& s = g_spots[g_index];
@@ -306,7 +321,7 @@ void shoot()
                    std::to_string(g_phase_updates) + "},\"camera\":" + camera_json(camera) + ",\"held_frames\":" +
                    std::to_string(g_options.hold_frames) + ",\"freeze_passes\":" + std::to_string(g_options.freeze_passes) +
                    ",\"display\":\"" + escaped(g_profile.spots.display ? g_profile.spots.display() : "") +
-                   "\",\"moving\":\"" + escaped(g_profile.spots.moving) + "\"}\n");
+                   "\",\"moving\":\"" + escaped(g_profile.spots.moving) + "\",\"objects\":" + objects_json() + "}\n");
     log("%s: picture %s - skater %.3f %.3f %.3f heading %.3f; camera %.3f %.3f %.3f dir %.5f %.5f %.5f up %.5f %.5f %.5f, "
         "tan %.5f / %.5f",
         s.name.c_str(), picture.c_str(), pos.x, pos.y, pos.z, heading_of(at), camera.pos.x, camera.pos.y, camera.pos.z,

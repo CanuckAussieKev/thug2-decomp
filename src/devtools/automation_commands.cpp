@@ -5,6 +5,8 @@
 #include "devtools/automation.h"
 #include "devtools/clip.h"
 #include "devtools/console.h"
+#include "devtools/twin.h"
+#include "engine/gfx/screen.h"
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -680,6 +682,42 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
         }
         get_finish(runner, command.target.empty() ? std::string("ok") : "ok: " + command.target);
         return true;
+    case Op::kStill:
+        if (frontend::test_view::hold_skater(command.frames)) {
+            get_finish(runner, "ok");
+        } else {
+            get_fail(runner, "not in a level with the skater", false);
+        }
+        return true;
+    case Op::kStillObject: {
+        const auto id = static_cast<uint32_t>(std::strtoul(command.target.c_str(), nullptr, 10));
+        if (frontend::test_view::hold_object(id, {.x = ::core::at(command.numbers, 0), .y = ::core::at(command.numbers, 1),
+                                                  .z = ::core::at(command.numbers, 2)})) {
+            get_finish(runner, "ok");
+        } else {
+            get_fail(runner, "no moving object " + command.target, false);
+        }
+        return true;
+    }
+    case Op::kObjects:
+        get_finish(runner, frontend::test_view::objects_text());
+        return true;
+    case Op::kSkater: {
+        // (in the front end: the skater layer and the roster's skater are what the next level starts with)
+        if (!runner.ready || render::current_level() != 0) {
+            get_fail(runner, "skater: only in the front end, before `level` (waitfor ready first)", false);
+            return true;
+        }
+        const size_t space = command.target.find(' ');
+        std::string failed;
+        if (::devtools::twin::choose_career_skater(command.target.substr(0, space), command.target.substr(space + 1),
+                                                    false, &failed)) {
+            get_finish(runner, "ok: " + command.target);
+        } else {
+            get_fail(runner, failed, false);
+        }
+        return true;
+    }
     case Op::kWhere:
         get_finish(runner, frontend::test_view::where_text() + "; build " + THUG2_BUILD_COMMIT);
         return true;

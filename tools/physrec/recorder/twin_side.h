@@ -11,6 +11,8 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace twin_side {
 
@@ -66,6 +68,9 @@ struct Spots {
     bool (*hud)(bool shown) = nullptr;                // the HUD shown / hidden
     std::string (*display)() = nullptr;               // the game's own gamma / brightness settings, as text
     std::string moving;                               // what the hold doesn't stop (said in the run's record)
+    // The game's objects now (id - its node's checksum, the same in ours - and position): kept with each picture, so
+    // ours can hold its objects there (null: none recorded)
+    std::vector<std::pair<uint32_t, Vec3>> (*objects)() = nullptr;
 };
 
 // What the shared layer needs from a game.

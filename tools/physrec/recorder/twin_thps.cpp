@@ -580,6 +580,27 @@ void t3_object_lines()
         object_list_lines(read<uintptr_t>(skate + 0x78 + 0x0C), 0x58, 0x18);
     }
 }
+// (round TWINSPOT) The objects as the O lines walk them (id, position) - the spots' records.
+std::vector<std::pair<uint32_t, twin_side::Vec3>> object_list(uintptr_t first_node, uint32_t id_at, uint32_t position_at)
+{
+    std::vector<std::pair<uint32_t, twin_side::Vec3>> out;
+    uintptr_t node = first_node;
+    for (int count = 0; node != 0 && count < 4096; ++count) {
+        const uintptr_t object = read<uintptr_t>(node + 4);
+        if (object == 0xFFFFFFFFU || object == 0) {
+            break;
+        }
+        out.emplace_back(read<uint32_t>(object + id_at), vec_at(object + position_at));
+        node = read<uintptr_t>(node + 0xC);
+    }
+    return out;
+}
+std::vector<std::pair<uint32_t, twin_side::Vec3>> t3_spot_objects()
+{
+    const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
+    return skate != 0 ? object_list(read<uintptr_t>(skate + 0x78 + 0x0C), 0x58, 0x18)
+                      : std::vector<std::pair<uint32_t, twin_side::Vec3>>{};
+}
 // (round TWINSPOT) The spot pictures' pieces (twin_spots.h).
 // The drawn camera: the viewport list 0x008E1E78 (made by 0x0042D4D0; its viewport n at +0x6C + 4n - 0x004309C0),
 // a viewport's RenderWare camera at +0x10 and that camera's frame at the camera's +0x04 (ResetCamera 0x0041ACA0 puts
@@ -1059,6 +1080,7 @@ twin_side::Profile thps3()
     p.spots.freeze = &t3_spot_freeze;
     p.spots.hud = &t3_spot_hud;
     p.spots.display = &t3_spot_display;
+    p.spots.objects = &t3_spot_objects;
     p.spots.moving = "THPS3's own pause (PauseGame 0x0041E910 -> 0x00449EB0) holds the objects, skaters, scripts, the "
                      "game clock and the panel; what still moves under it shows between two runs' pictures";
     return p;

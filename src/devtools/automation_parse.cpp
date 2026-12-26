@@ -459,6 +459,46 @@ bool parse_level(const CommandWords& words, OrderCode& command, std::string* err
     return true;
 }
 
+// (round TWINSPOT) still <frames>
+bool parse_still(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    const std::vector<std::string>& tokens = *words.tokens;
+    command.op = Op::kStill;
+    if (tokens.size() != 2 || !read_count(::core::at(tokens, 1), 0, kMaxStallFrames, &command.frames)) {
+        return fail_with(error, "still <frames>");
+    }
+    return true;
+}
+
+// (round TWINSPOT) still_object <id> <x> <y> <z>; objects
+bool parse_still_object(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    const std::vector<std::string>& tokens = *words.tokens;
+    command.op = Op::kStillObject;
+    if (tokens.size() != 5 || !read_numbers(tokens, 2, &command.numbers)) {
+        return fail_with(error, "still_object <id> <x> <y> <z>");
+    }
+    command.target = ::core::at(tokens, 1);
+    return true;
+}
+bool parse_objects(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    command.op = Op::kObjects;
+    return words.tokens->size() == 1 || fail_with(error, "objects");
+}
+
+// (round TWINSPOT) skater <career> <name>
+bool parse_skater(const CommandWords& words, OrderCode& command, std::string* error)
+{
+    const std::vector<std::string>& tokens = *words.tokens;
+    command.op = Op::kSkater;
+    if (tokens.size() != 3 || !is_identifier(::core::at(tokens, 1)) || !is_identifier(::core::at(tokens, 2))) {
+        return fail_with(error, "skater <career> <name>");
+    }
+    command.target = ::core::at(tokens, 1) + " " + ::core::at(tokens, 2);
+    return true;
+}
+
 bool parse_teleport(const CommandWords& command_words, OrderCode& command, std::string* error)
 {
     const std::vector<std::string>& tokens = *command_words.tokens;
@@ -805,7 +845,9 @@ constexpr auto kCommandParsers = std::to_array<CommandParser>({
     {.keyword = "run", .parse = parse_run},
     {.keyword = "choose", .parse = parse_choose},
     {.keyword = "focus", .parse = parse_choose},
-    {.keyword = "hold", .parse = parse_hold},
+    {.keyword = "still", .parse = parse_still},
+    {.keyword = "still_object", .parse = parse_still_object},
+    {.keyword = "objects", .parse = parse_objects},
     {.keyword = "stick", .parse = parse_stick},
     {.keyword = "press", .parse = parse_press},
     {.keyword = "score", .parse = parse_score},
@@ -827,6 +869,8 @@ constexpr auto kCommandParsers = std::to_array<CommandParser>({
     {.keyword = "crash", .parse = parse_crash},
     {.keyword = "screenshot", .parse = parse_screenshot},
     {.keyword = "where", .parse = parse_where},
+    {.keyword = "skater", .parse = parse_skater},
+    {.keyword = "hold", .parse = parse_hold},
     {.keyword = "clip", .parse = parse_clip},
     {.keyword = "quit", .parse = parse_quit},
     {.keyword = "host_lan", .parse = parse_lan},

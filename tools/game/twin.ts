@@ -50,12 +50,14 @@ import { clearAutomationFiles, launchExeOrError, resolveGameFolder, runningGames
 import {
     Channel,
     cameraCommand,
+    compareObjects,
     differences,
     differencesText,
     iniSection,
     type OriginalRecord,
     overLimits,
     pairPicture,
+    parseObjects,
     parseSpots,
     parseTods,
     parseWhere,
@@ -563,6 +565,7 @@ async function runSpots(o: {
     level: string;
     originalLevel: string;
     skater: string;
+    career: string;
     inject: string;
     asked: { width: number; height: number };
 }): Promise<number> {
@@ -734,13 +737,25 @@ async function runSpots(o: {
     if (workspace && ensureWorkspaceMuted(o.game)) say("a workspace: [features] mute_audio=1");
     const graphics = iniSection(fs.readFileSync(ourIni, "utf8"), "Graphics");
     clearAutomationFiles(o.game);
-    const ourArgs = ["-level", o.level, "-window-rect", rectText(layout.ours)];
+    // (the same skater as the original's: its game's ported career's skater layer and roster skater, chosen in the
+    // front end before the level - `skater`, devtools/twin.h choose_career_skater; --thug2-skater: the save's skater)
+    const sameSkater = !v["thug2-skater"];
+    if (sameSkater && (!o.career || !o.skater))
+        exitWith(
+            `ours has no ${o.side.name} skater to match the original's (the side's profile names no career / skater) - --thug2-skater takes the save's`,
+        );
+    const ourArgs = [...(sameSkater ? [] : ["-level", o.level]), "-window-rect", rectText(layout.ours)];
     const ourPid = Number(startDetached(o.exe, ourArgs, o.game, {}));
     say(`ours: started ${o.exe} ${ourArgs.join(" ")} (pid ${ourPid})`);
     const channel = new Channel(o.game, () => processAlive(ourPid));
     let good = 0;
     let bad = 0;
     try {
+        if (sameSkater) {
+            await channel.run("waitfor ready", 300);
+            say(`ours: ${await channel.run(`skater ${o.career} ${o.skater}`)} (${o.side.name}'s skater: ${o.skater})`);
+            await channel.run(`level ${o.level}`, 300);
+        }
         await channel.run(`waitfor level ${o.level}`, 300);
         await channel.run("wait 120", 120);
         await channel.run("console hud off");
@@ -760,9 +775,20 @@ async function runSpots(o: {
             // ours doesn't roll off it)
             const [x, y, z] = orig.skater.pos;
             const teleport = `teleport ${x} ${y} ${z} ${orig.skater.heading ?? s.heading} board`;
-            // (both in one write: the channel runs the next line the frame after - waiting for the status file between
-            // them let it roll on for several frames)
-            await channel.runAll([teleport, "console measure on"]);
+            // (then held there as the original's was - its position put back, no velocity, its own update running so
+            // it comes to its idle - and the world frozen; the hold written with the teleport: the channel runs the next
+            // line the frame after, waiting for the status file between them let it roll on for several frames)
+            const holdFrames = Number(v["hold-frames"]);
+            await channel.runAll([teleport, `still ${holdFrames + 30}`]);
+            // (the original's moving objects - by id, its node's checksum - held where they were in its picture, those
+            // ours has too; the skater's own id, 0, left out)
+            const oursObjects = parseObjects(await channel.run("objects"));
+            const holds = (orig.objects ?? [])
+                .filter(([id]) => id !== 0 && oursObjects.has(id))
+                .map(([id, ox, oy, oz]) => `still_object ${id} ${ox} ${oy} ${oz}`);
+            if (holds.length) await channel.runAll(holds);
+            await channel.run(`wait ${holdFrames}`, holdFrames / 10 + 60);
+            await channel.runAll(["console measure on", "still 0"]);
             await channel.run(cameraCommand(orig.camera));
             for (const tod of tods) {
                 if (tod) await channel.run(`console rt tod ${tod}`);
@@ -774,6 +800,11 @@ async function runSpots(o: {
                 await channel.run(`screenshot ${oursPng}`);
                 if (!(await settledFile(oursPng))) throw new Error(`${stem}: our picture wasn't written`);
                 const d = differences(orig, where);
+                const objectsCompared = compareObjects(
+                    orig.objects ?? [],
+                    parseObjects(await channel.run("objects")),
+                    [0],
+                );
                 const origPng = path.join(originalDir, orig.picture!);
                 const sizes = { original: pngSize(origPng), ours: pngSize(oursPng) };
                 const problems = d ? overLimits(d) : ["ours' skater or camera not read"];
@@ -795,6 +826,7 @@ async function runSpots(o: {
                     original: {
                         game: orig.game,
                         skater: orig.skater,
+                        character: o.skater,
                         camera: orig.camera,
                         display: orig.display,
                         moving: orig.moving,
@@ -802,6 +834,7 @@ async function runSpots(o: {
                     },
                     ours: {
                         skater: where.skater,
+                        character: sameSkater ? `${o.career} ${o.skater}` : "the save's skater",
                         camera: where.camera,
                         build: where.build,
                         tod: tod || "level",
@@ -813,10 +846,11 @@ async function runSpots(o: {
                         picture: sizes.ours,
                     },
                     differences: d,
+                    objects: objectsCompared,
                 };
                 fs.writeFileSync(path.join(folder, `${stem}.json`), `${JSON.stringify(record, null, 1)}\n`);
                 say(
-                    `${stem}: ${problems.length ? `BAD - ${problems.join("; ")}` : "ok"} - ${d ? differencesText(d) : ""}`,
+                    `${stem}: ${problems.length ? `BAD - ${problems.join("; ")}` : "ok"} - ${d ? differencesText(d) : ""}; objects: ${objectsCompared.both} in both (${objectsCompared.apart.length} more than 1 unit apart${objectsCompared.apart.length ? `: ${objectsCompared.apart.map((a) => `${a.id} ${a.units}`).join(", ")}` : ""}), ${objectsCompared.original_only.length} only the original's, ${objectsCompared.ours_only.length} only ours'`,
                 );
                 if (problems.length) ++bad;
                 else ++good;
@@ -930,6 +964,7 @@ function main(): number | Promise<number> {
             level,
             originalLevel,
             skater,
+            career: skaterCareer,
             inject,
             asked: size ? { width: Number(size[1]), height: Number(size[2]) } : { width: 1280, height: 720 },
         });

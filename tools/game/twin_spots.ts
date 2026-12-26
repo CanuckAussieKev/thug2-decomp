@@ -141,6 +141,48 @@ export interface OriginalRecord {
     camera?: OriginalCamera;
     display?: string;
     moving?: string;
+    objects?: [number, number, number, number][]; // [id, x, y, z] as the picture was taken
+}
+
+// Ours' `objects` result: id -> position.
+export function parseObjects(text: string): Map<number, number[]> {
+    const out = new Map<number, number[]>();
+    for (const part of text.split(";")) {
+        const w = part.trim().split(/\s+/).map(Number);
+        if (w.length === 4 && w.every(Number.isFinite)) out.set(w[0]!, w.slice(1));
+    }
+    return out;
+}
+
+// The two games' moving objects at a picture: those both have (by id), how far apart; those only one has.
+export interface ObjectComparison {
+    both: number;
+    apart: { id: string; units: number }[]; // more than 1 unit apart
+    original_only: string[];
+    ours_only: string[];
+}
+export function compareObjects(
+    original: readonly (readonly number[])[],
+    ours: Map<number, number[]>,
+    skip: readonly number[],
+): ObjectComparison {
+    const hex = (id: number) => `0x${(id >>> 0).toString(16).padStart(8, "0")}`;
+    const out: ObjectComparison = { both: 0, apart: [], original_only: [], ours_only: [] };
+    const seen = new Set<number>();
+    for (const [id, x, y, z] of original) {
+        if (skip.includes(id!)) continue;
+        seen.add(id!);
+        const p = ours.get(id!);
+        if (!p) {
+            out.original_only.push(hex(id!));
+            continue;
+        }
+        out.both += 1;
+        const units = Math.hypot(p[0]! - x!, p[1]! - y!, p[2]! - z!);
+        if (units > 1) out.apart.push({ id: hex(id!), units: Math.round(units * 100) / 100 });
+    }
+    for (const id of ours.keys()) if (!seen.has(id) && !skip.includes(id)) out.ours_only.push(hex(id));
+    return out;
 }
 
 // Ours' `where` (test_view::where_text + the build).
