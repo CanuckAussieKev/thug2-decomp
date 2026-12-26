@@ -26,6 +26,9 @@ void force_net_dormancy(bool on);
 // object's lod_dist1, NeverSuspend / NoLOD never) and test (0x004A16E0, its distance squared x, z, y at 24 bits).
 // Outside a net game only the updates: the drawing still culls nothing by distance, the animation isn't thinned.
 void set_suspend_as_source(bool on);
+// Whether it's on (set_suspend_as_source). (round TWINTH20) The game's viewer for it (game_hooks().suspend_viewer) is
+// none while the skater's camera animation list holds an animation - THPS4.exe 0x004F9280 (+0x8D8).
+[[nodiscard]] bool suspend_as_source();
 // NOT ORIGINAL - the animation LOD counters (frames, interleave 2 and 4) for the simulation check's state hash.
 std::array<int, 3> suspend_counters();
 

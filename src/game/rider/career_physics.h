@@ -199,8 +199,10 @@ enum class EngineDifference : uint8_t {
     // past 1 (or -1) by rounding the source game's reach was NaN, every comparison with it false, so the skater stayed
     // on the ground whatever the distance (THPS3.exe 0x0049ED30's _CIacos at 0x0049F1DC). Ported without the NaN: out
     // of [-1, 1] the distance test is skipped. THUG2 clamps to 1: the reach the Physics_Ground_Snap_Down minimum.
-    // (round TWINTH16) Not THPS4's: its 0x004BBD40 took acos 0x00574AD0 of the turn 1.00000012 to 0 (the twin's sf2
-    // K 3242: tan 0, the reach the minimum, off the ground) - as THUG2's clamp.
+    // (round TWINTH20) THPS4's too, as its vanilla exe: 0x004BBD40 calls the static CRT acos 0x00574AD0 at 0x004BC32B
+    // unclamped (past 1 the indefinite; _matherr 0x005697E7 returns 0). TWINTH16's "tan 0" (sf2 K 3242) was PartyMod's
+    // replacement of that call, a clamp whose fcom branches without fnstsw / sahf and so always gives 1 - a PartyMod
+    // bug, not ported (THUG1's precedent). The twin, whose THPS4 runs PartyMod, can't check this path.
     kGroundSnapAcosUnclamped,
     // (round PHYS3) Kept upright in the air while the display turns about its x or z axis (a script's Rotate) too -
     // only vert air stops it (THPS3.exe 0x004A25A0 calls 0x0049CE20 unless in vert air; THPS4.exe 0x004C0B70 also
@@ -935,6 +937,12 @@ enum class EngineDifference : uint8_t {
     // DefaultMovingObjectSuspendDistance or NeverSuspend name or checksum.
     // objects::set_suspend_as_source (dormancy.h); the THPS4 node's own values: the converter's SourceSuspension.
     kSuspendAsSource,
+    // (round TWINTH20) A random pedestrian's randomized part drawn as THPS4.exe's 0x0045E130 (called at its appearance's
+    // randomized_desc_id slots, 0x0045FDBA / 0x0045FE78): no random_set filter; when no part of the list is allowed and
+    // not already_selected, every part's already_selected cleared; then Rnd(the list's size) (0x00402BF0) drawn again
+    // until the part drawn is allow_random and not already_selected. THUG2's 0x00485E20 gathers the allowed parts (by
+    // random_set) and draws Rnd(the fresh ones). objects::set_random_part_by_redraw (cas_options.h).
+    kRandomPartByRedraw,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

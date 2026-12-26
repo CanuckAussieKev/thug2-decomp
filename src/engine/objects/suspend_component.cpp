@@ -27,6 +27,10 @@
 #include "engine/objects/camera_lookaround.h"
 #include "engine/sys/mlp.h"
 #include "engine/objects/model_component.h"
+#include "engine/objects/object_proximity.h"
+#include "engine/objects/shadow_component.h"
+#include "engine/objects/sound_component.h"
+#include "engine/objects/display_matrix_component.h"
 #include <gsl/pointers>
 #include <array>
 #include "base/core/down_cast.h"
@@ -85,6 +89,19 @@ bool g_suspend_as_source = false;              // (set_suspend_as_source)
 constexpr int kCheckFrames = DormancyModule::kCheckFrames;
 // The distances that mean no LOD (1000000 - 1000003): lod_dist3 at its no-LOD value means the model is always drawn.
 const std::array<uint32_t, 4> kNoLodBits = {{0x49742400, 0x49742410, 0x49742420, 0x49742430}};
+
+// NOT ORIGINAL (round TWINTH20) - what of a far object THPS4.exe still ran (set_suspend_as_source): its moving objects'
+// updates (0x00496A60, 0x004981A0, 0x004AE2C8...) call only the base update 0x004A1840 with 0 when 0x004A16E0 says far -
+// no script (0x00412B90), no motion (+0x2B4's path, rotation, hover - 0x004A1AD5 on), no animation. It still runs the
+// radii (0x004A92A0 at 0x004A1895: SkaterInRadius / SkaterOutOfRadius flagged), the exception step (vtable +0x50 at
+// 0x004A189E - ours: GameEntity::tick_frame's, which a held object runs too), the object's sound slots (0x00424280 at
+// 0x004A18A3: their volume / pitch slides, a positional sound started in range), the model's drawing (0x004A2030), its
+// shadow (+0x614 slots +0x10 / +0x14) and drawn matrix (0x004A2260 at 0x004A1A2A). Ours: those components left running.
+bool runs_while_far_as_source(uint32_t kind)
+{
+    return kind == ObjectProximityComponent::kType || kind == AudioEmitterModule::kType ||
+           kind == MeshInstanceModule::kType || kind == GroundShadowModule::kType || kind == FaceHeadingModule::kType;
+}
 
 int& frame_count() { return suspend_component_state().suspend_frame_count_; }
 int& interleave2_count() { return suspend_component_state().suspend_interleave2_count_; }
@@ -174,6 +191,8 @@ void DormancyModule::configure_as_source(script::Struct* params)
 }
 
 void set_suspend_as_source(bool on) { g_suspend_as_source = on; }
+
+bool suspend_as_source() { return g_suspend_as_source; }
 
 // 0x00434000
 void DormancyModule::configure_from_data(script::Struct* params)
@@ -403,7 +422,11 @@ void suspend_task(tasks::Task<SuspendTaskHolder>* /*task*/)
         GameEntity* object = component->entity();
         const bool suspended = (object->composite_flags() & kCompositeFlagSuspended) != 0;
         if (component->far() && !suspended) {
-            object->hold_off(true);
+            if (as_source) {
+                object->hold_off_keeping(true, &runs_while_far_as_source);
+            } else {
+                object->hold_off(true);
+            }
         } else if (!component->far() && suspended) {
             object->hold_off(false);
         }

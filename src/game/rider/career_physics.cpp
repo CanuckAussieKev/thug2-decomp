@@ -16,6 +16,7 @@
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
+#include "engine/gfx/cas_options.h"
 #include "engine/objects/anim_movies.h"
 #include "engine/objects/camera_util.h"
 #include "engine/objects/collision_component.h"
@@ -208,6 +209,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "preselect_by_redraw",
     "square_up_while_paused",
     "suspend_as_source",
+    "random_part_by_redraw",
 }};
 
 struct Profile {
@@ -451,6 +453,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_square_up_while_paused(differs(EngineDifference::kSquareUpWhilePaused));
     // (round TWINTH19: moving objects' and peds' updates suspended by distance as its game did)
     objects::set_suspend_as_source(differs(EngineDifference::kSuspendAsSource));
+    // (round TWINTH20: the random pedestrians' parts drawn at their creation as its game drew them)
+    objects::set_random_part_by_redraw(differs(EngineDifference::kRandomPartByRedraw));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

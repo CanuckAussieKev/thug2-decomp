@@ -441,6 +441,9 @@ public:
     void conceal(bool hide);
     // 0x0045D9E0: suspended or not; when that changes, each component's hold_off(suspend).
     void hold_off(bool suspend);
+    // NOT ORIGINAL (round TWINTH20) - hold_off with the components `kept` (by kind) left running: a source game whose far
+    // object still ran part of its update (suspend_component.cpp, a THPS4 career's suspension).
+    void hold_off_keeping(bool suspend, bool (*kept)(uint32_t kind));
     // 0x0045DA30: `component` added at the end of the list, its object set, and registered with the composite
     // object manager.
     void attach_module(gsl::owner<ObjectModule*> component);

@@ -40,7 +40,56 @@ int allow_random(Struct* option)
     return allow;
 }
 
+bool g_random_part_by_redraw = false; // (set_random_part_by_redraw)
+
+// THPS4.exe's 0x0045E130 (set_random_part_by_redraw); null when no option is allowed at random.
+Struct* pick_by_redraw(Array* list)
+{
+    const int size = static_cast<int>(list->extent());
+    int fresh = 0;
+    bool any_allowed = false;
+    for (int i = 0; i < size; ++i) {
+        Struct* option = current_option(list, static_cast<uint32_t>(i));
+        int allow = option->has_bare_flag(kNoRandom) ? 1 : 0; // (0x0045E163: THPS4's default - no_random's flag)
+        option->fetch_int_value(kAllowRandom, &allow, 0);
+        if (allow == 0) {
+            continue;
+        }
+        int already = 1;
+        option->fetch_int_value(kAlreadySelected, &already, 1);
+        fresh += already == 0 ? 1 : 0;
+        int drawn = 0; // (the draw's own test: allow_random itself, 0 when missing)
+        option->fetch_int_value(kAllowRandom, &drawn, 0);
+        any_allowed = any_allowed || drawn != 0;
+    }
+    if (!any_allowed) {
+        return nullptr;
+    }
+    if (fresh == 0) { // (0x0045E1C7) every option of the list again
+        for (int i = 0; i < size; ++i) {
+            current_option(list, static_cast<uint32_t>(i))->put_int(checksums::Name{kAlreadySelected}, 0);
+        }
+    }
+    for (;;) { // (0x0045E203)
+        Struct* option = current_option(list, static_cast<uint32_t>(maths::rnd(size)));
+        int allow = 0;
+        option->fetch_int_value(kAllowRandom, &allow, 0);
+        if (allow == 0) {
+            continue;
+        }
+        int already = 0;
+        option->fetch_int_value(kAlreadySelected, &already, 0);
+        if (already != 0) {
+            continue;
+        }
+        option->put_int(checksums::Name{kAlreadySelected}, 1);
+        return option;
+    }
+}
+
 } // namespace
+
+void set_random_part_by_redraw(bool on) { g_random_part_by_redraw = on; }
 
 // 0x00485CB0
 bool part_is_created_graphic(void* appearance, uint32_t part)
@@ -103,6 +152,12 @@ Struct* pick_random_cas_option(CasFilter cas_filter)
 {
     const auto part = cas_filter.part;
     const auto filter = cas_filter.filter;
+    // NOT ORIGINAL (round TWINTH20): THPS4's draw (set_random_part_by_redraw)
+    if (g_random_part_by_redraw) {
+        if (Struct* drawn = pick_by_redraw(script::fetch_list(part))) {
+            return drawn;
+        }
+    }
     std::array<Struct*, kOptionCapacity> options{};
     std::array<bool, kOptionCapacity> selected{};
     Array* list = script::fetch_list(part);

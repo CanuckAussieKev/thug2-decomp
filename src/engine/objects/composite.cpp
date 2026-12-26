@@ -396,6 +396,23 @@ void GameEntity::hold_off(bool suspend)
     }
 }
 
+void GameEntity::hold_off_keeping(bool suspend, bool (*kept)(uint32_t kind))
+{
+    if (suspend == ((composite_flags_ & kCompositeFlagSuspended) != 0)) {
+        return;
+    }
+    if (suspend) {
+        composite_flags_ |= kCompositeFlagSuspended;
+    } else {
+        composite_flags_ &= ~kCompositeFlagSuspended;
+    }
+    for (ObjectModule* component = attached_modules_; component; component = component->following()) {
+        if (!suspend || !kept(component->kind_tag())) {
+            component->hold_off(suspend);
+        }
+    }
+}
+
 // 0x0045E4C0
 void GameEntity::mark_jumped_ahead(bool teleport_components)
 {
