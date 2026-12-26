@@ -894,7 +894,9 @@ const uint CACHE_TRUSTED_SAMPLES = 32u;
 // (round BUDGET2) the direct part's kept samples a path may end on (16: the continued pass +0.4 ms at the bench spot, the
 // GI term's error after a fast turn no different within the sessions' spread)
 const float CACHE_TRUSTED_DIRECT = 16.0; // (round STORE: 4 before - a path ended on 4 samples' light)
-// The entry of a point's cell, CACHE_CAPACITY for none.
+// The entry of a point's cell, CACHE_CAPACITY for none. (Round STOREFULL) Every probe is read: entries are freed (the
+// resolve pass), so a free slot doesn't end the run - a cell claimed while the slot was taken lies past it. Stopping there
+// lost that cell: a miss, claimed again from nothing in the free slot, the light it held left to go stale.
 uint cache_find_level(vec3 at, vec3 ng, float level)
 {
     uint slot;
@@ -902,12 +904,8 @@ uint cache_find_level(vec3 at, vec3 ng, float level)
     cache_key_level(at, ng, level, slot, check);
     for (uint k = 0u; k < CACHE_PROBES; ++k) {
         uint i = (slot + k) & (CACHE_CAPACITY - 1u);
-        uint there = cache[i * CACHE_STRIDE].x;
-        if (there == check) {
+        if (cache[i * CACHE_STRIDE].x == check) {
             return i;
-        }
-        if (there == 0u) {
-            break;
         }
     }
     return CACHE_CAPACITY;
@@ -1036,6 +1034,15 @@ bool cache_claim(vec3 at, vec3 ng, out uint entry)
     uint slot;
     uint check;
     cache_key(at, ng, slot, check);
+    // (round STOREFULL) the entry it has, wherever in the run (cache_find_level); only without one a free slot
+    for (uint k = 0u; k < CACHE_PROBES; ++k) {
+        uint i = (slot + k) & (CACHE_CAPACITY - 1u);
+        if (cache[i * CACHE_STRIDE].x == check) {
+            cache[i * CACHE_STRIDE].y = LL_CACHE_FRAME;
+            entry = i;
+            return true;
+        }
+    }
     for (uint k = 0u; k < CACHE_PROBES; ++k) {
         uint i = (slot + k) & (CACHE_CAPACITY - 1u);
         uint there = atomicCompSwap(cache[i * CACHE_STRIDE].x, 0u, check);

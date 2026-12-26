@@ -225,11 +225,12 @@ struct ForwardLocalLights {
 // restir_gi_frame_lights): what the passes after it that light surfaces the prepass doesn't hold sample - one light list
 // (its alias table over the disc, the sky's grid and the local group by power), one cache. The buffers live while the
 // frame's work does.
-// (round OMM) The entries: 2^20 (128 MB, 8 uvec4 each - light_sample_glsl's CACHE_STRIDE). A fixed size as SHaRC sizes
-// its table (2^22 in its sample - never per level): the busiest scene measured, BA's fountain at 2560 x 1440, keeps
-// ~610 000 entries live - 2^19 ran it ~90 % full and dropped 1 - 2 % of the update paths' samples (round GI2); 2^20 is
-// under 60 % full there, where linear probing stays short.
-inline constexpr uint32_t kRadianceCacheCapacity = 1U << 20U;
+// The entries: 2^21 (256 MB, 8 uvec4 each - light_sample_glsl's CACHE_STRIDE). A fixed size as SHaRC sizes its table
+// (2^22 in its sample - never per level). (Round STOREFULL) A cell whose probes are all taken is never stored, and every
+// path that meets it is traced on, every frame: at 2^20 Slam City Jam's hall (2560 x 1440, Quality) ran 97 % full, 81 % of
+// new cells refused, 220 000 paths a frame traced on (the continued pass 5.5 ms); at 2^21 65 % full, 10 % refused, 50 000
+// (2.5 ms). Foundry 73 -> 30 % full (3.8 -> 2.0 ms). Lighter levels unchanged: Barcelona's plaza was 54 % full before.
+inline constexpr uint32_t kRadianceCacheCapacity = 1U << 21U;
 inline constexpr uint32_t kRadianceCacheProbes = 8;
 inline constexpr float kRadianceCacheCellLeast = 4.0F; // (world units: the cells' least side)
 // (round PERF) the fixed point the cache's sums are kept in (a sample's exposed light x this, rounded at random)
