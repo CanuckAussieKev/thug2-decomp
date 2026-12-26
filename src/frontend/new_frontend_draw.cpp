@@ -92,7 +92,6 @@ void get_screen(const Menu& menu, const TickCycle& frame, float window_width, fl
         dl->AddRectFilled(ImVec2(0.0F, frame.get_y(kDesignHeight)), ImVec2(window_width, window_height),
                           get_col(kGround));
     }
-    noise_layer(ctx, window_width, window_height);
     wipe(dl, menu, {.width = window_width, .height = window_height});
     dl->PopTextureID();
 }
@@ -166,7 +165,6 @@ void restyled(const mirror::Tracker& tracker, const TickCycle& frame, float wind
     case mirror::Kind::kNone:
         break;
     }
-    noise_layer(ctx, window_width, window_height);
     dl->PopTextureID();
 }
 

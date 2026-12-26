@@ -109,7 +109,17 @@ std::string describe(const OrderCode& command)
         return text;
     }
     case Op::kScreenshot:
-        return "screenshot";
+        return command.target.empty() ? std::string("screenshot") : "screenshot " + command.target;
+    case Op::kWhere:
+        return "where";
+    case Op::kSkater:
+        return "skater";
+    case Op::kStill:
+        return "still " + std::to_string(command.frames);
+    case Op::kStillObject:
+        return "still_object " + command.target;
+    case Op::kObjects:
+        return "objects";
     case Op::kScore:
         return "score " + std::to_string(command.frames);
     case Op::kBail:
