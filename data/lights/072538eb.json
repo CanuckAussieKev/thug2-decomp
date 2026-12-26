@@ -2,6 +2,14 @@
   "version": 1,
   "scene": "072538eb",
   "level": "MainMenu",
+  "sun": {
+    "toward": [
+      0,
+      0.008727,
+      0.999962
+    ],
+    "from": "by hand: the game's own heading, 0.5 degrees up"
+  },
   "lights": [
     {
       "id": "strip-light-1",
