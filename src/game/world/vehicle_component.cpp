@@ -500,8 +500,6 @@ const maths::Vec4& wheel_place(std::span<const render::HierarchyNode> geometry, 
 void* skeleton_of(ObjectModule* skeleton) { return core::down_cast<objects::BoneRigModule>(skeleton)->bone_rig(); }
 // The viewport's camera (0x004A09C0; null if none), its position (0x00485A00) and matrix (0x00485A10).
 void* viewport_camera(int viewport) { return render::fetch_live_camera(viewport); }
-// 0x0041A730 (not rewritten yet): the rotation of a node's angles.
-void matrix_from_angles(maths::Mat4* matrix, const maths::Vec4* angles) { matrix->init_from_angles(*angles); }
 
 void clear_to_w1(maths::Vec4& v) { v = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F}; }
 
@@ -1081,7 +1079,8 @@ void DrivableModule::glide_to_node(script::Struct* node)
     level_nodes::fetch_place(node, &pos);
     level_nodes::read_turn_angles(node, &angles);
     maths::Mat4 matrix;
-    matrix_from_angles(&matrix, &angles);
+    // (NOT ORIGINAL, round TWINTH18: in its game's order in a career of a game that differed - init_from_node_angles)
+    matrix.init_from_node_angles(angles, maths::Mat4::NodeAngles::kCar);
     // How far the body's origin sits above the ground: the wheels' rest heights (sagged by their share of the
     // weight) less their radii, averaged (always four wheels).
     const maths::X87 count = as_unsigned(chassis_.wheel_count);

@@ -159,6 +159,23 @@ Mat4& Mat4::init_from_angles_zxy(const Vec4& angles)
     return *this;
 }
 
+namespace {
+bool g_node_angles_zxy = false; // (set_node_angles_zxy)
+} // namespace
+
+void set_node_angles_zxy(bool on) { g_node_angles_zxy = on; }
+
+Mat4& Mat4::init_from_node_angles(const Vec4& angles, NodeAngles who)
+{
+    if (!g_node_angles_zxy) {
+        return init_from_angles(angles);
+    }
+    if (who == NodeAngles::kObject && angles.z == 0.0F && angles.y == 0.0F) {
+        return reset_to_identity(); // (THPS3's test: z, y, z)
+    }
+    return init_from_angles_zxy(angles);
+}
+
 // 0x0041A640
 Mat4& Mat4::reset_to_identity()
 {

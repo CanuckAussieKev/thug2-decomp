@@ -478,18 +478,11 @@ bool KinematicsModule::look_at_object(script::Struct* params, script::Script* /*
 void KinematicsModule::face_node(script::Struct* node)
 {
     maths::Mat4& matrix = entity()->basis_frame();
-    core::at(matrix.row, 0) = {.x = 1.0F, .y = 0.0F, .z = 0.0F, .w = 0.0F};
-    core::at(matrix.row, 1) = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 0.0F};
-    core::at(matrix.row, 2) = {.x = 0.0F, .y = 0.0F, .z = 1.0F, .w = 0.0F};
-    core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     maths::Vec4 angles;
     level_nodes::read_turn_angles(node, &angles);
-    if (!(angles.x == 0.0F) || !(angles.y == 0.0F) || !(angles.z == 0.0F)) {
-        maths::Mat4 rotation;
-        maths::matrix_multiply(&matrix, &matrix, &maths::make_pitch_matrix(rotation, angles.x));
-        maths::matrix_multiply(&matrix, &matrix, &maths::make_yaw_matrix(rotation, angles.y));
-        maths::matrix_multiply(&matrix, &matrix, &maths::make_roll_matrix(rotation, angles.z));
-    }
+    // (the identity turned about x, y, z unless all three are 0 - init_from_angles, inline in the original; NOT ORIGINAL,
+    // round TWINTH18: in its game's order and zero test in a career of a game that differed - init_from_node_angles)
+    matrix.init_from_node_angles(angles, maths::Mat4::NodeAngles::kObject);
     entity()->display_matrix() = matrix;
 }
 

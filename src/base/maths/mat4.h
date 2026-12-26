@@ -157,10 +157,27 @@ public:
     // node 0x0049BCC0 and moving object 0x0048A7B0: 0x0040F090, 0x0040EFE0, 0x0040F030 each times 0x0040F7A0) - a THPS3
     // career's skater at a node (career_physics.h kNodeAnglesZxy).
     Mat4& init_from_angles_zxy(const Vec4& angles);
+    // Who is turned by a node's Angles (init_from_node_angles): the source games differ by it.
+    enum class NodeAngles : uint8_t {
+        kSkater, // the skater put at a node (a restart, a level's start)
+        kObject, // a moving object made at its node (THPS3.exe 0x0048A7B0)
+        kCar,    // a car or other vehicle made at its node (THPS3.exe 0x00485E60)
+    };
+    // A node's Angles as a matrix, in the order the running game composed them (set_node_angles_zxy): THUG2's
+    // init_from_angles, or - NOT ORIGINAL (round TWINTH18) - z, x, y (init_from_angles_zxy) in a career of a game that
+    // turned its skater, objects and cars so (THPS3). THPS3's moving objects (0x0048A7B0 at 0x0048A820-0x0048A854) skip
+    // the turns when z, y and z again are 0 - x is never tested: Angles with only x set leave a THPS3 object unturned;
+    // its skater (0x0049BCC0) and cars (0x00485E60) test nothing (all-zero angles give the identity either way). Returns
+    // this.
+    Mat4& init_from_node_angles(const Vec4& angles, NodeAngles who);
     // 0x00416DF0: invert in place assuming the 3x3 part is orthonormal (a rotation): it's transposed and the
     // translation (row 3's x, y, z) becomes -(translation . each old row). The fourth column isn't touched.
     Mat4& invert_orthonormal();
 };
+
+// NOT ORIGINAL (round TWINTH18) - Mat4::init_from_node_angles composes z, x, y (THPS3's order) while on: set by the
+// career's profile (career_physics.h kNodeAnglesZxy); off (THUG2's x, y, z) otherwise.
+void set_node_angles_zxy(bool on);
 
 // Fill `m` with a rotation of `angle` radians about `axis` (normalised internally; a zero axis is used as is).
 Mat4& build_axis_angle_matrix(Mat4& matrix, const Vec4& axis, float angle);

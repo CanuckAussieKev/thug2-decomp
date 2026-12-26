@@ -324,6 +324,7 @@ void use(script::Struct* profile, uint32_t career)
     maths::set_square_up_sums(maths::SquareUpSums::kZyx);           // (round TWIN14: the profile's below)
     maths::set_vector_sums(maths::VectorSums::kThug2);              // (round TWIN15: the profile's below)
     maths::set_acos_in_double(false);                               // (round TWIN17: the profile's below)
+    maths::set_node_angles_zxy(false);                              // (round TWINTH18: the profile's below)
     script::set_random_range_divides(false);                        // (round TWIN19: the profile's below)
     maths::set_mph_in_steps(false);                                 // (round TWIN19: the profile's below)
     maths::set_axis_angle_from_stored_cosine(false);                // (round TWIN19: the profile's below)
@@ -423,6 +424,8 @@ void use(script::Struct* profile, uint32_t career)
                                                                      : maths::VectorSums::kThug2);
     // (round TWINTH13: its vector align's dot product in its game's order)
     maths::set_align_dot_yzx(differs(EngineDifference::kAlignDotSumsYzx));
+    // (round TWINTH18: a node's Angles composed in its game's order - its skater, objects and cars)
+    maths::set_node_angles_zxy(differs(EngineDifference::kNodeAnglesZxy));
     // (round TWIN17: its C runtime's acos)
     maths::set_acos_in_double(differs(EngineDifference::kAcosInDouble));
     // (round TWIN19: its scripts' RandomRange)

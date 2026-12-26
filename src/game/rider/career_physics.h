@@ -893,7 +893,10 @@ enum class EngineDifference : uint8_t {
     // x, y, z (THPS4.exe's 0x00403740 too). A node turned about all three gives a matrix some float steps apart: the
     // twin's can at K 1 - its restart TRG_Restart_Parking_Lot04 (0.741766, -1.570794, -0.000002), the up row
     // bf2cf388,3f3cbe29,3670549b in THPS3 against bf2cf36f,3f3cbe40,35d439bc (each simulated exactly by its order).
-    // Rider::glide_to_node.
+    // Rider::glide_to_node. (round TWINTH18) Every node-angle site through maths::Mat4::init_from_node_angles
+    // (maths::set_node_angles_zxy): the skater (Rider::glide_to_node), moving objects (KinematicsModule::face_node - THPS3's
+    // 0x0048A7B0 zero test z, y, z: an object whose Angles set only x is left unturned, 34 GameObject nodes in THPS3's
+    // levels) and cars (DrivableModule::glide_to_node).
     kNodeAnglesZxy,
     kCount,
 };
