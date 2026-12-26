@@ -529,6 +529,20 @@ bool open_shared()
     return true;
 }
 
+// (round TWINTH19) An idle pad in the replay's format: the port's ID bytes, no button down (bytes 2-3 as the PS2 pad
+// sends them, a bit clear while down), the four sticks centred, no pressure.
+std::array<uint8_t, kPadBytes> neutral_pad()
+{
+    std::array<uint8_t, kPadBytes> pad{};
+    pad[1] = 0x70;
+    pad[sio::kControlButtonsHigh] = 0xFF;
+    pad[sio::kControlButtonsLow] = 0xFF;
+    for (size_t i = 4; i < 8; ++i) {
+        pad[i] = 0x80;
+    }
+    return pad;
+}
+
 void read_replay(const std::string& path)
 {
     State& s = state();
@@ -1362,14 +1376,15 @@ void polled(input::PortPoll& poll)
         }
         copy_stats();
         if (!s.replay.empty()) {
+            // (round TWINTH19) past the replay's last frame a neutral pad - no button, the sticks centred, as the
+            // recorder writes an idle pad - never this machine's own devices: a controller in use elsewhere (sch's K
+            // 11264: a stick pushed in another game while the twin ran on) would steer both games
             const auto found = s.replay.find((static_cast<uint64_t>(s.epoch_index) << 32U) | k);
-            if (found != s.replay.end()) {
-                pad = found->second;
-                std::memcpy(poll.data.data(), pad.data(), bytes);
-                poll.data[sio::kControlButtonsHigh] = static_cast<uint8_t>(~pad[sio::kControlButtonsHigh]);
-                poll.data[sio::kControlButtonsLow] = static_cast<uint8_t>(~pad[sio::kControlButtonsLow]);
-                poll.connected = true;
-            }
+            pad = found != s.replay.end() ? found->second : neutral_pad();
+            std::memcpy(poll.data.data(), pad.data(), bytes);
+            poll.data[sio::kControlButtonsHigh] = static_cast<uint8_t>(~pad[sio::kControlButtonsHigh]);
+            poll.data[sio::kControlButtonsLow] = static_cast<uint8_t>(~pad[sio::kControlButtonsLow]);
+            poll.connected = true;
         }
         std::array<float, 3> at{};
         std::array<float, 3> velocity{};
