@@ -85,7 +85,7 @@ back: the crash is in THUG2's code, which we are rewriting.
 | Crash | Where in THUG2 | What the converters do now | Cost |
 |---|---|---|---|
 | A TrickObject / Cluster on geometry with no drawn sector | ParseNodeArray | Strip the marking (all games) | 2-89 nodes per THAW level aren't trick objects |
-| Visible / Kill / Shatter of collision-only geometry | CFunc_Visible 0x5A5050 | Leave the statement out, or expand `prefix=` to drawn nodes only (THPS3 since PC-THPS3-17: Visible / Invisible / Shatter only - Create / Kill reach the geometry only through CWorldCell calls that skip a null one) | 1-74 statements per THAW level; a few in THPS3 |
+| Visible / Kill / Shatter of collision-only geometry | CFunc_Visible 0x5A5050 | Retired: the engine looks the sector up checked (node_object_cfuncs.cpp checked_scene_sector) - kept as the source wrote them, THPS3 / THPS4 / THUG1 since round REACH6, THAW / THP8 / THPG since round LEFTOUTNX | None |
 | THUG2's Car_Generic01 on a LevelObject | its member calls on missing components | Traffic made a real THUG2 Vehicle | THPS3 cars are THUG2 look-alikes |
 | TriggerType with a bare name | 0x004349B2 | Made THUG2's array form (script_port.triggerType, every game); a form it can't make: left out (false) | THAW's four THUG2-less flags |
 | IsAlive / other commands naming a missing node | CFunc_IsAlive | Parameters naming nodes the level lacks are checked | Statements left out |
@@ -274,7 +274,7 @@ and VC's SJ kill zone (trp_death_SJ) kills, sending you to TRG_Restart_SJ.
 
 **Collision and nodes**
 - Collision face bits 0x4000 and 0x8000 dropped (0x2000, not taggable, kept).
-- Collision-only geometry loses its TrickObject / Cluster marking, and statements naming it are left out (section 3).
+- Collision-only geometry loses its TrickObject / Cluster marking (section 3); statements naming it are kept (round LEFTOUTNX).
 - The Mall: an invisible story blocker across the entrance doors removed (Z_MA_Mall_First_Rail_Blocker).
 - Node flags (pieces THAW makes from `CreatedFromVariable=NODEFLAG_...`): THAW's non-story values, **except 30 flags
   set as THUGPRO's table has them, for online play with THUGPRO - so these areas differ from the real THAW** (TP-40,
@@ -289,7 +289,7 @@ and VC's SJ kill zone (trp_death_SJ) kills, sending you to TRG_Restart_SJ.
 
 **Scripts** (THAW's own; its token stream is THUG2's plus an inline structure token). Left out:
 - RailAccelerate (THAW's rail speed-ups) is ours, from THAW's; its parameters (the rails' rate=) passed on to the loop as THAW's do (`params=<...>`). Its trigger check is THUG2's rail event, grind + onto (`TriggerType [3, 13, -1]`), not THAW's land + onto: THUG2's TriggerType needs every listed event, and a THUG2 rail never trips land (until thaw-railspeed2 the loop never ran - only THUG2's own landing boost was felt).
-- TriggerType with THAW's Smack / Natas / AcidDrop / STALL (false: THUG2 has no such event); IsCreated becomes THUG2's IsAlive name= for converted nodes, false otherwise;
+- TriggerType with THAW's Smack / Natas / AcidDrop / STALL (false: THUG2 has no such event); IsCreated (THAW's reads its first unnamed name) becomes THUG2's IsAlive name= for converted nodes, false for a name the converted level has no node of (and no script gives an object); GetNodeFlag is answered from the level's node flags (nothing in the port changes them: ChangeNodeFlag is left out); THP8 / THPG's GMan_* goal tests as a goal manager with no goal (none is added);
   InManual becomes THUG2's state tag (GetSingleTag state = Skater_InManual).
 - `object:member` calls.
 - Goal commands, screen elements and panels, flags, slow motion, IGC cameras.
