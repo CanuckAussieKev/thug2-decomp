@@ -7,6 +7,7 @@
 
 #include "engine/gfx/cas_options.h"
 
+#include "base/maths/engine_draws.h"
 #include "base/maths/random.h"
 #include "engine/script/param_struct.h"
 #include "engine/gfx/model_appearance.h"
@@ -154,6 +155,7 @@ Struct* pick_random_cas_option(CasFilter cas_filter)
     const auto filter = cas_filter.filter;
     // NOT ORIGINAL (round TWINTH20): THPS4's draw (set_random_part_by_redraw)
     if (g_random_part_by_redraw) {
+        const maths::EngineDraws engine; // (THPS4's object creation draws them, no script running)
         if (Struct* drawn = pick_by_redraw(script::fetch_list(part))) {
             return drawn;
         }

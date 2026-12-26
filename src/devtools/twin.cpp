@@ -21,6 +21,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/format.h"
 #include "base/core/parse_number.h"
+#include "base/maths/engine_draws.h"
 #include "base/maths/random.h"
 #include "devtools/fps_counter.h"
 #include "devtools/screenshot.h"
@@ -460,7 +461,9 @@ maths::RandomStreams* keyed_streams()
     }
     uint32_t script_name = 0;
     uint32_t object = kNoObject;
-    if (const script::Script* running = script::get_running_script()) {
+    if (maths::engine_draws()) {
+        // (round TWINTH20) the engine's own draws, keyed as the source game's: no script, no object (maths::EngineDraws)
+    } else if (const script::Script* running = script::get_running_script()) {
         script_name = source_name_of(running->script_title());
         const objects::Entity* entity = running->entity().get_pull();
         object = entity != nullptr ? entity->ident() : kNoObject;

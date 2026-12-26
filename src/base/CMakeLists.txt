@@ -16,6 +16,7 @@ add_library(thug2_base STATIC
     maths/mat4.cpp
     maths/maths.cpp
     maths/quat_rotation.cpp
+    maths/engine_draws.cpp
     maths/random.cpp
     maths/rigidbody_math.cpp
     maths/rotation_blend.cpp
