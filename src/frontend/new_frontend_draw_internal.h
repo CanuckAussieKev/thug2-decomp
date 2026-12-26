@@ -111,8 +111,8 @@ ImU32 get_col(uint32_t argb, float alpha = 1.0F);
 uint32_t get_mix(uint32_t a, uint32_t b, float blend);
 
 // --- the surfaces' tiles (round GAMEUI: made in the fonts' atlas - new_frontend_draw_text.cpp build_fonts) ---
-enum class Tile : uint8_t { kGrain, kHalftone, kNoise };
-constexpr int kTileCount = 3;
+enum class Tile : uint8_t { kGrain, kHalftone };
+constexpr int kTileCount = 2;
 struct TileUv {
     ImVec2 uv0{}, uv1{};
     float texels = 0.0F; // (its side; 0: not made)
@@ -312,11 +312,10 @@ void wipe(ImDrawList* dl, const Menu& menu, maths::Size window);
 // --- the surfaces (round GAMEUI - new_frontend_draw_surfaces.cpp: the skin's textures and torn paper) ---
 // A tile repeated over `box` (window px) from `origin`, `texel` window px a texel, in `ink` fading to `alpha_right`.
 void tiled(ImDrawList* dl, Tile tile, const maths::Rect& box, maths::Vec2 origin, float texel, Ink ink, float alpha_right);
-// The list column's grip-tape grit and halftone wash; the whole window's film noise.
+// The list column's grip-tape grit and halftone wash.
 void column_surface(ImDrawList* dl, const TickCycle& frame, float alpha);
 // A panel's band (window px - the dialogs'): grit over it, the halftone wash in the skin's ink from its right.
 void band_surface(Ctx& ctx, const maths::Rect& band);
-void noise_layer(Ctx& ctx, float window_width, float window_height);
 // A strip with torn ends (window px); the selection's tape (the strip, grit, a sheen).
 void torn_strip(ImDrawList* dl, const maths::Rect& box, uint32_t seed, ImU32 colour);
 void tape(Ctx& ctx, const maths::Rect& box, uint32_t colour, uint32_t seed);
