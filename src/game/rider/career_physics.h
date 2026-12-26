@@ -197,9 +197,10 @@ enum class EngineDifference : uint8_t {
     kGroundTurnFloatRate,
     // (round PHYS3) Kept to the ground: acos of the turn between the ground's and the hit's planes taken unclamped -
     // past 1 (or -1) by rounding the source game's reach was NaN, every comparison with it false, so the skater stayed
-    // on the ground whatever the distance (THPS3.exe 0x0049ED30's _CIacos at 0x0049F1DC, THPS4.exe 0x004BBD40's
-    // 0x00574AD0). Ported without the NaN: out of [-1, 1] the distance test is skipped. THUG2 clamps to 1: the reach
-    // the Physics_Ground_Snap_Down minimum.
+    // on the ground whatever the distance (THPS3.exe 0x0049ED30's _CIacos at 0x0049F1DC). Ported without the NaN: out
+    // of [-1, 1] the distance test is skipped. THUG2 clamps to 1: the reach the Physics_Ground_Snap_Down minimum.
+    // (round TWINTH16) Not THPS4's: its 0x004BBD40 took acos 0x00574AD0 of the turn 1.00000012 to 0 (the twin's sf2
+    // K 3242: tan 0, the reach the minimum, off the ground) - as THUG2's clamp.
     kGroundSnapAcosUnclamped,
     // (round PHYS3) Kept upright in the air while the display turns about its x or z axis (a script's Rotate) too -
     // only vert air stops it (THPS3.exe 0x004A25A0 calls 0x0049CE20 unless in vert air; THPS4.exe 0x004C0B70 also
@@ -873,6 +874,27 @@ enum class EngineDifference : uint8_t {
     // collision is THUG2's (the wall ride return, the air reach, the push's set_length and its 0.1, the ground's 0.25
     // test, the deflection, the feeler onto the wall). SkaterPhysicsModule::check_side_collision.
     kSidePushDistanceXyz,
+    // (round TWINTH16) The path follower (a car's, a tram's, any object on Obj_FollowPathLinked) measures its lengths
+    // with the vector library's squared length, summed x, y, z: THPS4.exe's 0x004AB2F0-0x004AC91D calls 0x00403940 for
+    // the segment and the distance along it where its tick 0x004ABF60 and corner 0x004ABD20 start a segment, and for the
+    // arc's four lengths (0x004AB450: short of the node, the segment, the half chord, the bisector), and sums the
+    // distance left to the node in its corner test z, x, y (0x004AB930: 0x004AB9F7-0x004ABA05). THUG2's 0x00469B00-
+    // 0x0046AA9F sums them inline z, y, x (or x, z, y). At the 24-bit precision both ran at, the arc's centre and
+    // radius a float step apart: a car on its corner an ulp off now and then (the twin's sch: O 292, car 0xdcc05677,
+    // and every car's arcs after). objects::set_path_lengths_by_helper (path_follower.h).
+    kPathLengthsXyz,
+    // (round TWINTH16) The path follower's arc radius as (short of the node / the bisector) x the half chord: THPS4.exe
+    // 0x004AB450 at 0x004AB718-0x004AB71C (FDIVR short of, FMUL half chord); THUG2's 0x00469B80 (half chord /
+    // bisector) x short of. objects::set_path_radius_short_first (path_follower.h).
+    kPathArcRadiusShortFirst,
+    // (round TWINTH16) The skater put at a node (a restart, a level's start) turned by the node's Angles about z, then
+    // x, then y: THPS3.exe's 0x0049BCC0 (the skater's matrix +0x354: 0x0040F090 z, 0x0040EFE0 x, 0x0040F030 y, each
+    // times 0x0040F7A0) - its moving objects' 0x0048A7B0 and cars' 0x00485E60 compose them so too; THUG2's 0x0041A730
+    // x, y, z (THPS4.exe's 0x00403740 too). A node turned about all three gives a matrix some float steps apart: the
+    // twin's can at K 1 - its restart TRG_Restart_Parking_Lot04 (0.741766, -1.570794, -0.000002), the up row
+    // bf2cf388,3f3cbe29,3670549b in THPS3 against bf2cf36f,3f3cbe40,35d439bc (each simulated exactly by its order).
+    // Rider::glide_to_node.
+    kNodeAnglesZxy,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

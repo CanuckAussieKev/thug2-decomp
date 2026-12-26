@@ -23,6 +23,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/input_component.h"
+#include "engine/objects/path_follower.h"
 #include "engine/objects/signal.h"
 #include "engine/objects/tracker.h"
 #include "engine/render/collision_state.h"
@@ -196,6 +197,9 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "turn_angle_dot_x_y_z",
     "side_collision_any_state",
     "side_push_distance_x_y_z",
+    "path_lengths_x_y_z",
+    "path_arc_radius_short_first",
+    "node_angles_z_x_y",
 }};
 
 struct Profile {
@@ -425,6 +429,9 @@ void use(script::Struct* profile, uint32_t career)
     script::set_random_range_divides(differs(EngineDifference::kRandomRangeDivides));
     maths::set_mph_in_steps(differs(EngineDifference::kMphInSteps));
     maths::set_axis_angle_from_stored_cosine(differs(EngineDifference::kAxisAngleFromStoredCosine));
+    // (round TWINTH16: its path follower's lengths and arc radius as its game worked them)
+    objects::set_path_lengths_by_helper(differs(EngineDifference::kPathLengthsXyz));
+    objects::set_path_radius_short_first(differs(EngineDifference::kPathArcRadiusShortFirst));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

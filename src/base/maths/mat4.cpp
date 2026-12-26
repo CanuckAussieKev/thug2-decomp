@@ -147,6 +147,18 @@ Mat4& Mat4::init_from_angles(const Vec4& angles)
     return *this;
 }
 
+Mat4& Mat4::init_from_angles_zxy(const Vec4& angles)
+{
+    reset_to_identity();
+    if (angles.x != 0.0F || angles.y != 0.0F || angles.z != 0.0F) {
+        Mat4 rotation{};
+        matrix_multiply(this, this, &make_roll_matrix(rotation, angles.z));
+        matrix_multiply(this, this, &make_pitch_matrix(rotation, angles.x));
+        matrix_multiply(this, this, &make_yaw_matrix(rotation, angles.y));
+    }
+    return *this;
+}
+
 // 0x0041A640
 Mat4& Mat4::reset_to_identity()
 {

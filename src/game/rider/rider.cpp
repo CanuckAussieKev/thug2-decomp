@@ -1084,7 +1084,13 @@ void Rider::glide_to_node(uint32_t name)
     mark_jumped_ahead(true);
     maths::Vec4 angles;
     level_nodes::read_turn_angles(node, &angles);
-    basis_frame().init_from_angles(angles);
+    // (NOT ORIGINAL, round TWINTH16: a THPS3 career's skater turned about z, x, then y as THPS3.exe's 0x0049BCC0 -
+    // career_physics.h kNodeAnglesZxy)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kNodeAnglesZxy)) {
+        basis_frame().init_from_angles_zxy(angles);
+    } else {
+        basis_frame().init_from_angles(angles);
+    }
     auto* object = core_physics_->entity();
     core_physics_->display_matrix() = object->basis_frame();
     core_physics_->set_floor_normal(core::at(basis_frame().row, 1));

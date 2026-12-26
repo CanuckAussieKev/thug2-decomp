@@ -52,16 +52,32 @@ void d3dx_multiply(maths::Mat4& out, const maths::Mat4& a, const maths::Mat4& b)
 bool sums_xyz() { return maths::vector_sums() == maths::VectorSums::kXyz; }
 maths::X87 sum_xyz(maths::X87 x, maths::X87 y, maths::X87 z) { return (x + y) + z; }
 
-// The length of a - b, unrounded: (z, y, then x) squared and summed (THUG.exe: x, y, z).
-maths::X87 span_to(const maths::Vec4& a, const maths::Vec4& b)
+// NOT ORIGINAL (round TWINTH16) - THPS4.exe's path follower: set_path_lengths_by_helper / set_path_radius_short_first
+// (path_follower.h).
+bool g_lengths_by_helper = false;
+bool g_radius_short_first = false;
+// A length THPS4.exe measures with its squared length 0x00403940 (x, y, z) where THUG2 sums inline.
+bool helper_sums_xyz() { return sums_xyz() || g_lengths_by_helper; }
+
+// The length of a - b, unrounded: (z, y, then x) squared and summed (THUG.exe: x, y, z; THPS4.exe too where it
+// measures it with its helper - `by_helper`).
+maths::X87 span_to(const maths::Vec4& a, const maths::Vec4& b, bool by_helper = false)
 {
     const maths::X87 x = maths::X87(a.x) - b.x;
     const maths::X87 y = maths::X87(a.y) - b.y;
     const maths::X87 z = maths::X87(a.z) - b.z;
-    if (sums_xyz()) {
+    if (sums_xyz() || (by_helper && g_lengths_by_helper)) {
         return maths::x87fn::sqrt(sum_xyz(x * x, y * y, z * z));
     }
     return maths::x87fn::sqrt((z * z) + (y * y) + (x * x));
+}
+// THPS4.exe's corner test 0x004AB930: the distance left to the node, a - b, summed z, x, then y (0x004AB9F7-0x004ABA05).
+maths::X87 span_to_zxy(const maths::Vec4& a, const maths::Vec4& b)
+{
+    const maths::X87 x = maths::X87(a.x) - b.x;
+    const maths::X87 y = maths::X87(a.y) - b.y;
+    const maths::X87 z = maths::X87(a.z) - b.z;
+    return maths::x87fn::sqrt((z * z) + (x * x) + (y * y));
 }
 // A vector's length, unrounded (0x004023C0's maths: x, y, then z).
 maths::X87 len_of(const maths::Vec4& v)
@@ -79,6 +95,10 @@ maths::X87 get_dot(const maths::Vec4& a, const maths::Vec4& b)
 }
 
 } // namespace
+
+void set_path_lengths_by_helper(bool on) { g_lengths_by_helper = on; }
+bool path_lengths_by_helper() { return g_lengths_by_helper; }
+void set_path_radius_short_first(bool on) { g_radius_short_first = on; }
 
 // 0x0046A1D0
 PathFollower::PathFollower(GameEntity* owner) : owner_(owner)
@@ -153,7 +173,8 @@ bool PathFollower::check_corner()
         if (between < corner_distance_) {
             const maths::X87 cut = between * 0.5;
             cut_ = static_cast<float>(cut);
-            auto left = static_cast<float>(span_to(end_point_, at_point_));
+            auto left = static_cast<float>(g_lengths_by_helper && !sums_xyz() ? span_to_zxy(end_point_, at_point_)
+                                                                              : span_to(end_point_, at_point_));
             if (cut > left) {
                 cut_ = left;
             }
@@ -167,11 +188,11 @@ bool PathFollower::check_corner()
 }
 
 // 0x0046A250
-bool PathFollower::start_segment()
+bool PathFollower::start_segment(bool by_helper)
 {
-    const maths::X87 along = span_to(at_point_, segment_origin_);
+    const maths::X87 along = span_to(at_point_, segment_origin_, by_helper);
     along_ = static_cast<float>(along);
-    byte_count_ = static_cast<float>(span_to(segment_origin_, end_point_));
+    byte_count_ = static_cast<float>(span_to(segment_origin_, end_point_, by_helper));
     along_ = static_cast<float>(along + carry_);
     carry_ = 0.0F;
     maths::Vec4& heading = core::at(tick_.row, 2);
@@ -190,8 +211,10 @@ int PathFollower::compute_arc()
     const maths::X87 dy = maths::X87(at_point_.y) - segment_origin_.y;
     const maths::X87 dz = maths::X87(at_point_.z) - segment_origin_.z;
     bend_point_ = segment_origin_;
-    // (THUG.exe 0x0050FAB0 sums each of this function's squared lengths x, y, z - see sums_xyz)
-    const bool xyz = sums_xyz();
+    // (THUG.exe 0x0050FAB0 sums each of this function's squared lengths x, y, z - see sums_xyz; THPS4.exe 0x004AB450
+    // too, by its helper 0x00403940 - 0x004AB4EF, 0x004AB56E, 0x004AB65E, 0x004AB6CF)
+    const bool thug1 = sums_xyz();
+    const bool xyz = helper_sums_xyz();
     auto short_of = static_cast<float>(
         maths::x87fn::sqrt(xyz ? sum_xyz(dx * dx, dy * dy, dz * dz) : (dz * dz) + (dy * dy) + (dx * dx)));
     const maths::X87 ex = maths::X87(end_point_.x) - segment_origin_.x;
@@ -241,8 +264,10 @@ int PathFollower::compute_arc()
         return 0;
     }
     // (THUG.exe 0x0050FD88-0x0050FDA6: the half chord times the short-of first, stored, then over the bisector)
-    const maths::X87 radius = xyz ? maths::X87(static_cast<float>(maths::X87(half_chord) * short_of)) / bisectorf
-                                  : maths::X87(half_chord) / bisector * short_of;
+    // (THPS4.exe 0x004AB718-0x004AB71C: (short of / bisector) x the half chord - set_path_radius_short_first)
+    const maths::X87 radius = thug1 ? maths::X87(static_cast<float>(maths::X87(half_chord) * short_of)) / bisectorf
+                              : g_radius_short_first ? maths::X87(short_of) / bisector * half_chord
+                                                     : maths::X87(half_chord) / bisector * short_of;
     radius_ = static_cast<float>(radius);
     if (radius == 0.0) {
         return 2;
@@ -269,7 +294,7 @@ int PathFollower::compute_arc()
     const maths::X87 angle = maths::x87fn::acos(get_dot(out, heading));
     arc_angle_ = static_cast<float>(angle);
     // (THUG.exe 0x0050FEBF-0x0050FEDD: the angle stored as a float before it is multiplied by the radius)
-    arc_length_ = static_cast<float>((xyz ? maths::X87(arc_angle_) : angle) * radius_);
+    arc_length_ = static_cast<float>((thug1 ? maths::X87(arc_angle_) : angle) * radius_);
     axis = maths::cross_vec(out, heading);
     if (len_of(axis) == 0.0) {
         return 2;
@@ -483,7 +508,7 @@ bool PathFollower::tick_frame_steps(float distance, const maths::Vec4* direction
         if (blend >= 1.0F) {
             blend = 1.0F;
             carry_ = 0.0F;
-            start_segment();
+            start_segment(false); // (THPS4.exe: its function 0x004AB330, THUG2's sums)
             cur_phase_ = PathFollower::Phase::kStraight;
         }
         maths::Vec4& heading = core::at(tick_.row, 2);
