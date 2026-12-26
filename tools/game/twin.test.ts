@@ -263,6 +263,13 @@ test("each game side names its exe, its copy apart from its install and the care
             .map((s) => s.name),
         ["THUG1"],
     );
+    // (round TWINTH20) THPS3's career start holds its skater in the level's intro: its side runs free skate only
+    assert.deepEqual(
+        Object.values(GAME_SIDES)
+            .filter((s) => s.noCareer !== undefined)
+            .map((s) => s.name),
+        ["THPS3"],
+    );
 });
 
 test("the recorder's ini names the original game and its front-end levels", () => {
