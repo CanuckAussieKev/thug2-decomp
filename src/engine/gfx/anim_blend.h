@@ -12,6 +12,7 @@
 #include "engine/memory/arena_alloc.h"
 #include "base/maths/quat_rotation.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "base/core/checksums.h"
 
 namespace objects {
@@ -149,7 +150,7 @@ public:
     // `all` every timeline's - with `keep_ratio` each one's range times the first's speed per frame of range.
     void set_speed(float speed, bool send, bool all, bool keep_ratio);
     // 0x0047EA40 (not a Ghidra function): the playing timeline's speed per second (unrounded, ST0), 0 without one.
-    double get_speed(script::Struct* params, script::Script* script);
+    maths::X87 get_speed(script::Struct* params, script::Script* script);
     // 0x0047EA80: events on or off (here and on the playing timeline; nothing without one).
     void set_events_on(bool on);
     // 0x0047F000: the object's tags (set_tags_from_struct) set to AnimTags 0x5DB4115F = the structure `anim` names in

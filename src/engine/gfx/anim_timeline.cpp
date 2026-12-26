@@ -118,12 +118,12 @@ bool AnimTimeline::is_accomplished() const
 // clip. The loop is kept for kExactWraps turns (its result, rounding and all, for every ordinary step); past that the
 // remainder is taken with fmod (the same value up to the loop's accumulated rounding), and a time no subtraction can
 // bring into range is held. Each case logs an ERROR once per timeline, naming the clip (the controller adds the object).
-bool AnimTimeline::wrap_time(double* time, bool backwards)
+bool AnimTimeline::wrap_time(maths::X87* time, bool backwards)
 {
     constexpr int kExactWraps = 64;
-    const double start = outset_;
-    const double end = finish_;
-    double t = *time;
+    const maths::X87 start = outset_;
+    const maths::X87 end = finish_;
+    maths::X87 t = *time;
     for (int i = 0; i < kExactWraps; ++i) {
         if (backwards ? !(t < start) : !(t > end)) {
             *time = t;
@@ -135,15 +135,15 @@ bool AnimTimeline::wrap_time(double* time, bool backwards)
         *time = t;
         return true;
     }
-    const double range = end - start;
-    if (!(range > 0.0) || !std::isfinite(t) || (backwards ? t - start + end : t - end + start) == t) {
+    const maths::X87 range = end - start;
+    if (!(range > 0.0) || !std::isfinite(t.value()) || (backwards ? t - start + end : t - end + start) == t) {
         log_wrap_fault(range > 0.0 ? "can't be wrapped into its range (time held)" : "has a reversed range (time held)",
-                       t);
+                       t.value());
         complete_ = false;
         return false;
     }
-    log_wrap_fault("is far outside its range (wrapped by remainder)", t);
-    const double over = std::fmod(backwards ? end - t : t - start, range); // [0, range)
+    log_wrap_fault("is far outside its range (wrapped by remainder)", t.value());
+    const maths::X87 over = std::fmod((backwards ? end - t : t - start).value(), range.value()); // [0, range)
     if (backwards) {
         *time = over == 0.0 ? start : end - over; // [start, end), as the loop's last turn leaves it
     } else {
@@ -166,17 +166,17 @@ void AnimTimeline::log_wrap_fault(const char* what, double time)
 }
 
 // 0x004814B0 (x87: the step and the wrapped time unrounded; the stepped time itself kept as a float)
-double AnimTimeline::next_time()
+maths::X87 AnimTimeline::next_time()
 {
     float stepped = 0.0F; // the time a frame on
     float bound = 0.0F;   // the end it reaches
-    double time = 0.0;
+    maths::X87 time = 0.0;
     complete_ = false;
     if (repeat_mode_ == kWobble) { // (the wobble controller sets the time - WobbleDriver::tick_frame)
         return 0.0;
     }
     if (direction_ == 0) {
-        const double next = (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * speed_) + ongoing_;
+        const maths::X87 next = (maths::X87(frame_clock::get_slomo_frame_seconds()) * kFramesPerSecond * speed_) + ongoing_;
         stepped = static_cast<float>(next);
         complete_ = next > finish_;
         if (outset_ == finish_) {
@@ -184,20 +184,20 @@ double AnimTimeline::next_time()
             time = finish_;
         } else {
             // (wrapped round the end - bounded: wrap_time)
-            time = static_cast<double>(stepped) - finish_ + outset_;
+            time = maths::X87(stepped) - finish_ + outset_;
             if (!wrap_time(&time, false)) {
                 return ongoing_;
             }
             bound = finish_;
         }
     } else if (direction_ == -1) {
-        const double next = ongoing_ - (frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * speed_);
+        const maths::X87 next = ongoing_ - (maths::X87(frame_clock::get_slomo_frame_seconds()) * kFramesPerSecond * speed_);
         stepped = static_cast<float>(next);
         complete_ = next < outset_;
         if (outset_ == finish_) {
             time = finish_;
         } else {
-            time = static_cast<double>(stepped) - outset_ + finish_;
+            time = maths::X87(stepped) - outset_ + finish_;
             if (!wrap_time(&time, true)) {
                 return ongoing_;
             }
@@ -212,8 +212,8 @@ double AnimTimeline::next_time()
     } else if (!complete_ || repeat_mode_ != kCycle) {
         time = stepped;
     }
-    time = std::max<double>(time, outset_);
-    time = std::min<double>(time, finish_);
+    time = std::max<maths::X87>(time, outset_);
+    time = std::min<maths::X87>(time, finish_);
     return time;
 }
 
@@ -222,7 +222,7 @@ void AnimTimeline::advance_clock(float frames)
 {
     const float speed = speed_;
     speed_ = 0.0F;
-    ongoing_ = static_cast<float>(static_cast<double>(frames) + ongoing_);
+    ongoing_ = static_cast<float>(maths::X87(frames) + ongoing_);
     ongoing_ = static_cast<float>(next_time());
     speed_ = speed;
 }

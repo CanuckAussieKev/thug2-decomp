@@ -17,6 +17,7 @@
 #include "engine/gfx/model.h"
 #include "engine/gfx/rig.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/cutscene.h"
 #include "engine/objects/matrix_component.h"
 #include "engine/objects/model_component.h"
@@ -37,6 +38,8 @@
 #include "base/maths/vec4.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr float kFadeStep = 0.02F;
@@ -78,7 +81,7 @@ constexpr float kPartEnd = 0.03343333676457405F; // (0x0064791C)
 
 // The vblank count since the cutscene started, minus the time it was paused, in seconds (the count as an unsigned
 // 64-bit number, over the rate).
-float vblank_seconds(uint64_t vblanks, int rate) { return static_cast<float>(static_cast<double>(vblanks) / rate); }
+float vblank_seconds(uint64_t vblanks, int rate) { return static_cast<float>(X87(vblanks) / rate); }
 
 gsl::owner<render::FrameSource*> new_anim_source() { return new render::FrameSource; }
 void delete_source(gsl::owner<render::FrameSource*> source) { delete source; }
@@ -143,12 +146,12 @@ void CinematicTable::update_time() // (the original was passed the camera, not r
 {
     previous_clock_ = clock_;
     if (script::fetch_int_value(kFixedTime) != 0) {
-        clock_ = static_cast<float>(objects_shared().cutscene_fixed_frame() * static_cast<double>(kFrame));
+        clock_ = static_cast<float>(objects_shared().cutscene_fixed_frame() * X87(kFrame));
     } else if (unknown3474_ != 0U) {
         // a fixed step a frame (looping back at the end)
-        const double time = (static_cast<double>(unknown3470_) * kStep) + clock_;
+        const X87 time = (X87(unknown3470_) * kStep) + clock_;
         clock_ = static_cast<float>(time);
-        if (unknown348c_ > 0.0F && !(time < unknown348c_) && !std::isnan(time)) {
+        if (unknown348c_ > 0.0F && !(time < unknown348c_) && !std::isnan(time.value())) {
             clock_ = loop_start_;
             previous_clock_ = 0.0F;
             script::launch_script(kEndScript, nullptr, nullptr, false, nullptr);
@@ -164,8 +167,8 @@ void CinematicTable::update_time() // (the original was passed the camera, not r
     }
     // the camera and object animations come in parts: the next part when this one's over
     const float length = camera_anim_->duration();
-    if (!(clock_ >= static_cast<double>(kPartEnd) + length)) { // (unordered too)
-        camera_start_ = static_cast<float>(clock_ / (static_cast<double>(length) + kFrame) * kFrame);
+    if (!(clock_ >= X87(kPartEnd) + length)) { // (unordered too)
+        camera_start_ = static_cast<float>(clock_ / (X87(length) + kFrame) * kFrame);
         return;
     }
     unknown3480_ = clock_;
@@ -259,7 +262,7 @@ void CinematicTable::update_object_transforms()
         return;
     }
     anim_list_->get_float_key_pose({.rotations = objects_shared().cutscene_rotations(), .translations = objects_shared().cutscene_translations()}, objects_shared().cutscene_camera_slot().data(),
-                                   static_cast<float>(clock_ - static_cast<double>(camera_start_)),
+                                   static_cast<float>(clock_ - X87(camera_start_)),
                                    0); // (the original passed the animation source's address: not read)
     // the animated objects of the level (not the cutscene's own)
     for (int j = 0; j < anim_list_->bone_count(); ++j) {
@@ -297,10 +300,10 @@ void CinematicTable::update_object_transforms()
             const maths::Vec4& offset = turned;
             const maths::Vec4& at = parent->at_point();
             maths::Vec4& position = object->at_point();
-            position[2] = static_cast<float>(static_cast<double>(at[2]) + offset[2]);
-            position[3] = static_cast<float>(static_cast<double>(at[3]) + offset[3]);
-            position[0] = static_cast<float>(static_cast<double>(offset[0]) + at[0]);
-            position[1] = static_cast<float>(static_cast<double>(at[1]) + offset[1]);
+            position[2] = static_cast<float>(X87(at[2]) + offset[2]);
+            position[3] = static_cast<float>(X87(at[3]) + offset[3]);
+            position[0] = static_cast<float>(X87(offset[0]) + at[0]);
+            position[1] = static_cast<float>(X87(at[1]) + offset[1]);
             position[3] = 1.0F;
             maths::Mat4 joint_mat{};
             static_cast<gfx::Rig*>(skeleton)->read_joint_matrix(kAttachBone, &joint_mat);

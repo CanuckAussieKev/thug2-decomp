@@ -314,7 +314,7 @@ double seconds_for_power(int power)
     spin.power_ = power;
     spin.flag_bits_ = objects::kModelSpinOn | objects::kModelSpinRealTime;
     const auto start = std::chrono::steady_clock::now();
-    volatile double angle = objects::bearing(spin);
+    volatile double angle = objects::bearing(spin).value();
     (void)angle;
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }

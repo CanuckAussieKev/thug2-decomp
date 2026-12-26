@@ -11,6 +11,7 @@
 
 #include "engine/assets/resource_registry.h"
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/gfx/anim_controller.h"
@@ -34,6 +35,8 @@
 #include "base/core/checked_index.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr std::size_t kMatrixDiagonalStride = 5;   // the diagonal of a 4 x 4 matrix is every fifth float
@@ -103,12 +106,12 @@ std::span<float, 3> axis_of(std::span<float, maths::kMatrixFloats> elements, siz
 // out = a x b (x, y and z; each a difference of products, rounded once).
 void cross_into(std::span<float, 3> out, std::span<const float, 3> a, std::span<const float, 3> b)
 {
-    const double x =
-        (static_cast<double>(core::at(a, 1)) * core::at(b, 2)) - (static_cast<double>(core::at(a, 2)) * core::at(b, 1));
-    const double y =
-        (static_cast<double>(core::at(a, 2)) * core::at(b, 0)) - (static_cast<double>(core::at(a, 0)) * core::at(b, 2));
-    const double z =
-        (static_cast<double>(core::at(a, 0)) * core::at(b, 1)) - (static_cast<double>(core::at(a, 1)) * core::at(b, 0));
+    const X87 x =
+        (X87(core::at(a, 1)) * core::at(b, 2)) - (X87(core::at(a, 2)) * core::at(b, 1));
+    const X87 y =
+        (X87(core::at(a, 2)) * core::at(b, 0)) - (X87(core::at(a, 0)) * core::at(b, 2));
+    const X87 z =
+        (X87(core::at(a, 0)) * core::at(b, 1)) - (X87(core::at(a, 1)) * core::at(b, 0));
     core::at(out, 0) = static_cast<float>(x);
     core::at(out, 1) = static_cast<float>(y);
     core::at(out, 2) = static_cast<float>(z);
@@ -119,7 +122,7 @@ void play_on(AnimTimeline* timeline, void* anim, int loop_type, bool backwards)
 {
     const float length = static_cast<gfx::JointClipFrames*>(anim)->duration();
     if (backwards) {
-        play_anim(timeline, 0, static_cast<float>(static_cast<double>(length) - seconds_per_frame()), 0.0F, loop_type,
+        play_anim(timeline, 0, static_cast<float>(X87(length) - seconds_per_frame()), 0.0F, loop_type,
                   0.0F, 1.0F);
     } else {
         play_anim(timeline, 0, 0.0F, length, loop_type, 0.0F, 1.0F);
@@ -142,7 +145,7 @@ bool load_anim(Movie* movie, script::Struct* params)
         int frames = 0;
         params->fetch_int_value(kFrames, &frames, 1);
         movie->set_anim(nullptr);
-        play_anim(&movie->timeline(), 0, 0.0F, static_cast<float>(frames * static_cast<double>(seconds_per_frame())), 0,
+        play_anim(&movie->timeline(), 0, 0.0F, static_cast<float>(frames * X87(seconds_per_frame())), 0,
                   0.0F, 1.0F);
     }
     set_held(movie, 1);
@@ -428,13 +431,13 @@ void CameraAnimMovie::place_camera()
             core::at(pos, i) = look_offset_[i];
         }
         // (x and y stay unrounded; z is stored and squared as its unrounded value times the stored one)
-        double x = static_cast<double>(core::at(pos, 0)) - goal_shift_.x;
-        double y = static_cast<double>(core::at(pos, 1)) - goal_shift_.y;
-        const double z_exact = static_cast<double>(core::at(pos, 2)) - goal_shift_.z;
+        X87 x = X87(core::at(pos, 0)) - goal_shift_.x;
+        X87 y = X87(core::at(pos, 1)) - goal_shift_.y;
+        const X87 z_exact = X87(core::at(pos, 2)) - goal_shift_.z;
         auto z = static_cast<float>(z_exact);
-        const double length = std::sqrt((z_exact * z) + (y * y) + (x * x));
+        const X87 length = maths::x87fn::sqrt((z_exact * z) + (y * y) + (x * x));
         if (length > kFloatZero) {
-            const double inverse = kAnimMoviesOne / length;
+            const X87 inverse = kAnimMoviesOne / length;
             x *= inverse;
             y *= inverse;
             z = static_cast<float>(z * inverse);
@@ -446,12 +449,12 @@ void CameraAnimMovie::place_camera()
         core::at(elements, maths::kMatZw) = 0.0F;
         cross_into(axis_of(elements, 0), axis_of(elements, 1), axis_of(elements, 2));
         core::at(elements, 3) = 0.0F;
-        const double axis_x = core::at(elements, 0);
-        const double axis_y = core::at(elements, 1);
-        const double axis_z = core::at(elements, 2);
-        const double size = std::sqrt((axis_x * axis_x) + (axis_y * axis_y) + (axis_z * axis_z));
+        const X87 axis_x = core::at(elements, 0);
+        const X87 axis_y = core::at(elements, 1);
+        const X87 axis_z = core::at(elements, 2);
+        const X87 size = maths::x87fn::sqrt((axis_x * axis_x) + (axis_y * axis_y) + (axis_z * axis_z));
         if (size > kFloatZero) {
-            const double inverse = kAnimMoviesOne / size;
+            const X87 inverse = kAnimMoviesOne / size;
             core::at(elements, 0) = static_cast<float>(inverse * core::at(elements, 0));
             core::at(elements, 1) = static_cast<float>(inverse * core::at(elements, 1));
             core::at(elements, 2) = static_cast<float>(core::at(elements, 2) * inverse);
