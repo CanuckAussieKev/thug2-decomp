@@ -211,8 +211,8 @@ Vec4 operator*(const Vec4& v, const Mat4& matrix);
 // `rows` 3, w is v.w.
 [[nodiscard]] Vec4 rows_summed_in_order(const Mat4& matrix, const Vec4& v, int rows);
 
-// Standard row-vector matrix product a * b, each element's four products summed in order (D3DXMatrixMultiply's
-// product; for rows 0 and 3 its last bit may differ from matrix_multiply's below). `out` may alias a or b.
+// Standard row-vector matrix product a * b as the game's D3DXMatrixMultiply computes it on the CPUs it runs on (its
+// SSE2 code: matrix_multiply's sums, below). `out` may alias a or b.
 Mat4& get_multiply(Mat4& out, const Mat4& a, const Mat4& b);
 
 // NOT ORIGINAL - D3DXMatrixMultiply in plain C++: out = a * b (row vectors), `out` may alias a or b. The same float

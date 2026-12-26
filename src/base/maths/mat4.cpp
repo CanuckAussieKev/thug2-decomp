@@ -60,18 +60,14 @@ Mat4& make_roll_matrix(Mat4& matrix, float angle)
     return matrix;
 }
 
+// (round PRECISION2) The exe's statically linked D3DXMatrixMultiply (0x005BFA8C) jumps through D3DX's table
+// (0x00684FE4), which its first call fills for the CPU (0x005C3A4A: 3DNow!, else SSE2, else SSE, else the x87 code
+// at 0x005BFA92 - the order of products summed in turn). On every CPU the game runs on now that is the SSE2 code,
+// 0x005DF4AC: rows 0 and 3 sum their four products in pairs, rows 1 and 2 in turn, each step a float - the same
+// operations as d3dx9_43.dll's SSE product, matrix_multiply.
 Mat4& get_multiply(Mat4& out, const Mat4& a, const Mat4& b)
 {
-    Mat4 result{};
-    for (int i = 0; i < 4; ++i) {
-        const Vec4& ra = core::at(a.row, i);
-        Vec4& rr = core::at(result.row, i);
-        for (int j = 0; j < 4; ++j) {
-            rr[j] = (ra[0] * core::at(b.row, 0)[j]) + (ra[1] * core::at(b.row, 1)[j]) +
-                    (ra[2] * core::at(b.row, 2)[j]) + (ra[3] * core::at(b.row, 3)[j]);
-        }
-    }
-    out = result;
+    matrix_multiply(&out, &a, &b);
     return out;
 }
 
