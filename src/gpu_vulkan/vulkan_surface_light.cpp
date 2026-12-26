@@ -2659,9 +2659,6 @@ void surface_light_forget_buffer(const void* buffer)
         if (buffer == nullptr || kept.cel.vertices == buffer || kept.cel.stream == buffer || kept.cel.normals == buffer) {
             kept.cel = {};
         }
-        if (buffer == nullptr || kept.motion.previous == buffer) {
-            kept.motion.previous = nullptr;
-        }
     }
 }
 

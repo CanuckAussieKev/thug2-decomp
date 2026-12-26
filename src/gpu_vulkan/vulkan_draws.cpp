@@ -1578,7 +1578,7 @@ Prepared finish_prepared(Backend& state, const GpuStateBlock& block, const DrawC
     out->motion = shaders.vertex.motion != 0U;
     if (out->motion) {
         // (the positions the frame before: binding 1 - vulkan_motion.h)
-        std::tie(out->previous_buffer, out->previous_offset) = previous_vertices(state, call.vertex_buffer, call.vertex_offset);
+        std::tie(out->previous_buffer, out->previous_offset) = previous_vertices(state, call);
     }
     // (the light store: its flags and emission)
     out->stream = cel_stream_of(state, shaders.vertex.surface, stream_source);
