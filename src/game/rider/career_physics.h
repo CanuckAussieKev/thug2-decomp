@@ -905,6 +905,36 @@ enum class EngineDifference : uint8_t {
     // Obj_Hover Amp=10 Freq=1) drew Rnd(201) in THPS4, Rnd(2000) in ours - each bobbed at another period, and the draw
     // left the game's stream elsewhere for every draw after. objects::set_hover_spread_fixed (motion.h).
     kHoverSpreadFixed,
+    // (round TWINTH19) PreselectRandomPedestrians as THPS4.exe's (0x00517DA0): a part is a candidate unless no_random
+    // or level_specific without this level (no exclude_from_levels test); the pedestrian nodes' own parts are taken
+    // and left out of the draw (allowed_to_pick 0); then num parts drawn as Rnd(the list's size), drawing again while
+    // the part drawn isn't allowed_to_pick (0x00518089-0x005180B5) - no light / tan / dark first, no random_index; at
+    // the end allowed_to_pick and preselected are taken off every part. THUG2's 0x005AB690 draws among the matching
+    // parts first, then the rest. The twin's sch: PreSelectRandomPedMHeads drew Rnd(23) 17 times in THPS4, ours
+    // Rnd(3), Rnd(2), Rnd(3). commands::set_preselect_by_redraw (preload_cfuncs.h).
+    kPreselectByRedraw,
+    // (round TWINTH19) PausePhysics leaves the frame-end square-up running: THPS4.exe's skater update 0x004C8ED0 tests
+    // its paused flag (+0x3258, set by PausePhysics 0x004CF8E2, cleared by UnPausePhysics 0x004CF40E) at 0x004C9481
+    // and, paused, only updates the camera (0x004C948F-0x004C958D) before going on to the update's end, where both
+    // physics matrices ([+0x634]+0x40 and +0x80) are squared up about up (0x00403370 at 0x004C9EB6 / 0x004C9EC9) every
+    // frame. THUG2's PausePhysics (0x00517A80) holds the finalize component too, which squares them up (0x00511080). The
+    // twin's alc at K 4133 / 5514 / 6894 (agt_WaterKill03Script -> SK3_KillSkater_Water's PausePhysics): THPS4's
+    // facing went on alternating 3eaaa865 / 3eaaa866 while paused, ours stood still. objects::set_square_up_while_paused
+    // (finalize_physics.h).
+    kSquareUpWhilePaused,
+    // (round TWINTH19, the user's decision) Moving objects' and peds' updates suspended by distance as THPS4 did:
+    // THPS4.exe's moving-object set-up 0x004A01D1-0x004A0358 - the distance DefaultMovingObjectSuspendDistance x 12
+    // (+0x2A8, its square +0x2AC), never suspended (+0x2A0) unless a Pedestrian or given a SuspendDistance (x 12),
+    // NeverSuspend / the NoLOD integer never, a distance of at most 0.001 the object's lod_dist1 x 12 (+0x5D8, 50 by
+    // default - 0x0049FFA4); its test 0x004A16E0 - not with no viewer (the skate module's +0x8D8: more than one
+    // skater, or a camera of the skater's camera list in use - 0x004F9280), nor in the object's first frames (+0x2A4),
+    // nor with more than one viewport; the camera's distance squared (x, z, y) past the square. A far ped / car / object
+    // runs only the moving object's base update (0x004A1840 with 0: no script, no motion, no animation - its callers
+    // 0x004981A0, 0x00499326, 0x0049B2E3, 0x004AE2D6). THUG2's suspension (the suspend component 0x00434000 /
+    // 0x00434420) runs only in a net game here (dormancy.h). THPS3.exe has none: no SuspendDistance,
+    // DefaultMovingObjectSuspendDistance or NeverSuspend name or checksum.
+    // objects::set_suspend_as_source (dormancy.h); the THPS4 node's own values: the converter's SourceSuspension.
+    kSuspendAsSource,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

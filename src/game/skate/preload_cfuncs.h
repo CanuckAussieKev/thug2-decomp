@@ -21,4 +21,9 @@ bool cfunc_replace_car_textures(script::Struct* params, script::Context context)
 // ported_career.h PortedCareer_AddNodes) go through it too - the model's collision is loaded nowhere else.
 void preload_node_model(script::Struct* node);
 
+// NOT ORIGINAL (round TWINTH19) - PreselectRandomPedestrians as THPS4.exe's (0x00517DA0): candidates without the
+// exclude_from_levels test, the nodes' own parts left out of the draw, num parts drawn by Rnd(the list's size) again
+// until an allowed one - career_physics.h kPreselectByRedraw; off: THUG2's.
+void set_preselect_by_redraw(bool on);
+
 } // namespace commands

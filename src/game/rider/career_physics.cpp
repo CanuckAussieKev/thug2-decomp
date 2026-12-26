@@ -20,6 +20,7 @@
 #include "engine/objects/camera_util.h"
 #include "engine/objects/collision_component.h"
 #include "engine/objects/compositemgr.h"
+#include "engine/objects/dormancy.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/input_component.h"
@@ -36,7 +37,9 @@
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
 #include "game/skate/career_cheats.h"
+#include "game/skate/preload_cfuncs.h"
 #include "game/skate/skate_module.h"
+#include "game/rider/finalize_physics.h"
 #include "game/rider/rider.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
@@ -202,6 +205,9 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "path_arc_radius_short_first",
     "node_angles_z_x_y",
     "hover_spread_fixed",
+    "preselect_by_redraw",
+    "square_up_while_paused",
+    "suspend_as_source",
 }};
 
 struct Profile {
@@ -439,6 +445,12 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_path_radius_short_first(differs(EngineDifference::kPathArcRadiusShortFirst));
     // (round TWINTH18: Obj_Hover's period spread as its game drew it)
     objects::set_hover_spread_fixed(differs(EngineDifference::kHoverSpreadFixed));
+    // (round TWINTH19: the random pedestrians' parts preselected as its game drew them)
+    commands::set_preselect_by_redraw(differs(EngineDifference::kPreselectByRedraw));
+    // (round TWINTH19: the skater's matrices squared up while PausePhysics holds it, as its game did)
+    objects::set_square_up_while_paused(differs(EngineDifference::kSquareUpWhilePaused));
+    // (round TWINTH19: moving objects' and peds' updates suspended by distance as its game did)
+    objects::set_suspend_as_source(differs(EngineDifference::kSuspendAsSource));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

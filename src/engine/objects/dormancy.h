@@ -20,6 +20,12 @@ bool dormancy_by_distance();
 // changes nothing (the rule is on there anyway).
 void force_net_dormancy(bool on);
 [[nodiscard]] bool net_dormancy_forced();
+// NOT ORIGINAL (round TWINTH19) - a THPS4 career's suspension (career_physics.h kSuspendAsSource): moving objects'
+// and peds' updates stop while the camera is further than their game's suspend distance - THPS4.exe's set-up
+// (0x004A01D1-0x004A0358: peds and objects with a SuspendDistance, the default DefaultMovingObjectSuspendDistance, 0 the
+// object's lod_dist1, NeverSuspend / NoLOD never) and test (0x004A16E0, its distance squared x, z, y at 24 bits).
+// Outside a net game only the updates: the drawing still culls nothing by distance, the animation isn't thinned.
+void set_suspend_as_source(bool on);
 // NOT ORIGINAL - the animation LOD counters (frames, interleave 2 and 4) for the simulation check's state hash.
 std::array<int, 3> suspend_counters();
 

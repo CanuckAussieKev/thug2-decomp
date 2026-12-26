@@ -12,6 +12,7 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "game/rider/core_physics.h"
+#include "game/rider/finalize_physics.h"
 #include "game/rider/rider.h"
 #include "game/rider/skater_state.h"
 #include "game/rider/walk_physics.h"
@@ -140,7 +141,14 @@ void RiderBoardPhysics::set_frozen(bool paused)
         freeze_module(static_cast<ObjectModule*>(core_physics_), paused);
         freeze_module(entity()->fetch_module(kSkaterRotate), paused);
         freeze_module(entity()->fetch_module(kSkaterAdjustPhysics), paused);
-        freeze_module(entity()->fetch_module(kSkaterFinalizePhysics), paused);
+        {
+            // NOT ORIGINAL (round TWINTH19): THPS4's update squares the matrices up while paused
+            // (set_square_up_while_paused) - the finalize component left running, doing only that
+            ObjectModule* finalize = entity()->fetch_module(kSkaterFinalizePhysics);
+            const bool square_up = paused && square_up_while_paused();
+            core::down_cast<RiderPhysicsCommit>(finalize)->set_paused(square_up);
+            freeze_module(finalize, paused && !square_up);
+        }
         break;
     case RiderPoseState::PhysicsMode::kWalking:
         freeze_module(entity()->fetch_module(kWalk), paused);
