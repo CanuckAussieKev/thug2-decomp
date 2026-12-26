@@ -99,6 +99,9 @@ struct NodeFacts {
     bool bouncy = false;
     bool linked = false;
     bool has_model = false; // (model= or a profile: something to draw)
+    // (round EDCONTENT3) A LevelObject: the game draws and collides it with the scene sector of its name (the model
+    // component's set_up_mesh, the collision component's configure_from_data) - something to draw without a model.
+    bool drawn_by_sector = false;
 };
 Kind kind_of(const NodeFacts& facts);
 const char* kind_label(Kind kind);
@@ -152,9 +155,14 @@ struct Made {
     V3 pos{};
     float yaw = 0.0F;
     std::vector<fields::Edit> fields;
+    // (round EDCONTENT3) A thing drawn by its sector from another level: the object pack holding that sector
+    // (level_editor_props.h - its sector for `source` is copied as the thing's own); empty: none (its sector, if it is
+    // drawn by one, is this level's of the name `source`).
+    std::string pack;
 };
-// The record's words before its f. fields: make <name 8 hex> <level> <source 8 hex> pos=x,y,z yaw=<radians>; the
-// fields are written by the game side (fields::get_token). Read: those words (false: malformed); `rest` the f. tokens.
+// The record's words before its f. fields: make <name 8 hex> <level> <source 8 hex> pos=x,y,z yaw=<radians>
+// [pack=<id>]; the fields are written by the game side (fields::get_token). Read: those words (false: malformed);
+// `rest` the f. tokens.
 std::string write_made_head(const Made& made);
 bool read_made_head(std::istringstream& in, Made* out, std::vector<std::string>* rest);
 
@@ -166,6 +174,13 @@ bool read_made_head(std::istringstream& in, Made* out, std::vector<std::string>*
 std::string set_stem(const std::string& name);
 // The point a set is placed about: its members' middle across (x, z) and its lowest y.
 V3 pin_anchor_point(const std::vector<V3>& places);
+
+// --- things drawn by their sectors from other levels (round EDCONTENT3) -------------------------------------------
+
+// An object pack's sector cut from its source level's sector `source` (the source's name checksum): the pack's
+// `sectors` with their source names as its manifest spells them (`names` - a name, or 0x<hex> for one the level's file
+// doesn't name: prop_packs/pack.ts makeObjectPack). 0: none.
+uint32_t sector_from(std::span<const uint32_t> sectors, std::span<const std::string> names, uint32_t source);
 
 // --- sounds (round EDCONTENT2) ---------------------------------------------------------------------------------------
 

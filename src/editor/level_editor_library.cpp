@@ -21,6 +21,7 @@
 #include "base/core/down_cast.h"
 #include "base/core/format.h"
 #include "base/core/no_destroy.h"
+#include "editor/level_editor_content.h"
 #include "editor/level_editor_content_rules.h"
 #include "editor/level_editor_fields.h"
 #include "editor/level_editor_hud.h"
@@ -29,6 +30,8 @@
 #include "editor/level_editor_layout.h"
 #include "editor/level_editor_modules.h"
 #include "editor/level_editor_objects.h"
+#include "editor/level_editor_props.h"
+#include "editor/level_editor_scenery.h"
 #include "engine/file/disk_files.h"
 #include "engine/objects/entity.h"
 #include "engine/script/context.h"
@@ -141,23 +144,29 @@ void read_definitions()
         // (the level's sets: its bouncy things by stem, in the file's order)
         std::map<std::string, Definition> sets;
         for (const cr::SourceNode& node : file.nodes) {
-            const cr::Kind kind = cr::kind_of(cr::facts_of(node));
+            const cr::NodeFacts facts = cr::facts_of(node);
+            const cr::Kind kind = cr::kind_of(facts);
             if (kind == cr::Kind::kNone) {
                 continue;
             }
             std::vector<fields::Edit> portable = cr::portable_fields(node, file);
+            const char* node_name = name_in(file, node.name);
+            const std::string spelled = node_name ? std::string(node_name) : "0x" + hex8(node.name);
+            // (drawn by its own sector: alike only with itself - its level and node)
+            const std::string own = facts.drawn_by_sector ? "|" + level + "/" + hex8(node.name) : std::string();
             if (kind == cr::Kind::kBouncy) {
-                const char* node_name = name_in(file, node.name);
                 const std::string stem = cr::set_stem(node_name ? std::string(node_name) : "#" + hex8(node.name));
                 Definition& set = sets[stem];
                 set.kind = kind;
                 set.level = level;
                 set.source = set.members.empty() ? node.name : set.source;
-                set.members.push_back({.source = node.name, .pos = place_of(node, kPos), .yaw = place_of(node, kAngles).y, .fields = portable});
+                set.drawn_by_sector = set.drawn_by_sector || facts.drawn_by_sector;
+                set.name = stem;
+                set.members.push_back({.source = node.name, .pos = place_of(node, kPos), .yaw = place_of(node, kAngles).y, .fields = portable, .name = spelled});
                 set.label = std::string(cr::kind_label(kind)) + ": " + stem;
                 continue;
             }
-            if (!seen.insert(std::to_string(static_cast<int>(kind)) + "|" + cr::definition_key(portable)).second) {
+            if (!seen.insert(std::to_string(static_cast<int>(kind)) + "|" + cr::definition_key(portable) + own).second) {
                 continue;
             }
             // (the names its fields carry kept for the records and the Inspector - its texture's, its profile's...)
@@ -172,7 +181,8 @@ void read_definitions()
             definition.kind = kind;
             definition.level = level;
             definition.source = node.name;
-            const char* node_name = name_in(file, node.name);
+            definition.drawn_by_sector = facts.drawn_by_sector;
+            definition.name = spelled;
             definition.label = std::string(cr::kind_label(kind)) + ": " + (node_name ? node_name : "#" + hex8(node.name));
             if (const fields::Edit* pos = cr::field_of(node, kPos); pos && pos->value.kind == fields::Kind::kVec4) {
                 definition.source_pos = {.x = pos->value.numbers[0], .y = pos->value.numbers[1], .z = pos->value.numbers[2]};
@@ -184,7 +194,7 @@ void read_definitions()
             // (one of each set: alike when its members are, one for one)
             std::string key = std::to_string(static_cast<int>(set.kind));
             for (const Definition::Member& member : set.members) {
-                key += "|" + cr::definition_key(member.fields);
+                key += "|" + cr::definition_key(member.fields) + (set.drawn_by_sector ? "|" + level + "/" + hex8(member.source) : "");
                 for (const fields::Edit& edit : member.fields) {
                     for (const uint32_t name : edit.value.kind == fields::Kind::kName ? std::vector<uint32_t>{edit.value.checksum} : edit.value.list) {
                         if (const char* text = name_in(file, name)) {
@@ -241,6 +251,22 @@ float heading_of_object(const objects::GameEntity* object)
     return std::atan2(forward.x, forward.z);
 }
 
+// The sector a thing drawn by its sector is a copy of: its object pack's (loaded first) for its source, else its
+// level's own of its source's name (0: no pack, or not that one's).
+uint32_t sector_of_made(const cr::Made& made)
+{
+    if (made.pack.empty()) {
+        return made.source;
+    }
+    std::string message;
+    props::Manifest manifest;
+    if (!props::load(made.pack, &message) || !props::find_manifest(made.pack, &manifest)) {
+        get_log("level editor: the object pack %s isn't there: %s", made.pack.c_str(), message.c_str());
+        return 0;
+    }
+    return cr::sector_from(manifest.sectors, manifest.sector_names, made.source);
+}
+
 // A new thing made as `made` says (its assets loaded, its node added, its object created). Null: not made.
 objects::GameEntity* make_live(const cr::Made& made)
 {
@@ -264,7 +290,7 @@ objects::GameEntity* make_live(const cr::Made& made)
     on.value.kind = fields::Kind::kBitMark;
     on.value.on = true;
     fields::put_in(node, kCreatedAtStart, true, on);
-    objects::GameEntity* object = object_edit::make_from_node(node, made.name);
+    objects::GameEntity* object = object_edit::make_from_node(node, made.name, sector_of_made(made));
     if (object) {
         object_edit::turn_about(object, made.pos, made.yaw - heading_of_object(object));
     }
@@ -379,9 +405,10 @@ float view_yaw()
 
 // A new thing's record for `member` of `definition`, at `at`: its fields - a particle system's emitter places moved
 // with it, as a copy's are -, its turn, and a fresh name, noted.
-cr::Made new_made(const Definition& definition, const Definition::Member& member, V3 at)
+cr::Made new_made(const Definition& definition, const Definition::Member& member, V3 at, const std::string& pack)
 {
     cr::Made made;
+    made.pack = pack;
     made.pos = at;
     made.level = definition.level;
     made.source = member.source;
@@ -475,14 +502,17 @@ const std::vector<Definition>& definitions()
     return state().definitions;
 }
 
-objects::GameEntity* place(int index, V3 at, float yaw, std::string* message)
+namespace {
+
+// Whether the level up is the definition's (its things' sectors are the level's own).
+bool level_is(const std::string& level)
 {
-    const std::vector<Definition>& all = definitions();
-    if (index < 0 || std::cmp_greater_equal(index, all.size())) {
-        *message = "No such thing";
-        return nullptr;
-    }
-    const Definition& definition = core::at(all, index);
+    return scenery::world_scene_key(scenery::main_scene()) == hash(level.c_str());
+}
+
+// The definition's things made at `at` (`pack`: their sectors' object pack - empty: the level's own sectors).
+objects::GameEntity* place_from(const Definition& definition, V3 at, float yaw, const std::string& pack, std::string* message)
+{
     // (one thing, or each of a set's members where its level had it about the set's anchor, turned as there)
     std::vector<Definition::Member> members = definition.members;
     if (members.empty()) {
@@ -495,7 +525,8 @@ objects::GameEntity* place(int index, V3 at, float yaw, std::string* message)
         const cr::Made made = new_made(definition, member,
                                        {.x = at.x + member.pos.x - definition.source_pos.x,
                                         .y = at.y + member.pos.y - definition.source_pos.y,
-                                        .z = at.z + member.pos.z - definition.source_pos.z});
+                                        .z = at.z + member.pos.z - definition.source_pos.z},
+                                       pack);
         objects::GameEntity* object = make_live(made);
         if (!object) {
             get_log("level editor: new %s (from %s): a member wasn't made", definition.label.c_str(), definition.level.c_str());
@@ -510,9 +541,71 @@ objects::GameEntity* place(int index, V3 at, float yaw, std::string* message)
         return nullptr;
     }
     set_selection(selection);
-    get_log("level editor: new %s (from %s, %u made) at (%.0f, %.0f, %.0f)", definition.label.c_str(), definition.level.c_str(),
-            static_cast<unsigned>(selection.objects.size()), at.x, at.y, at.z);
+    get_log("level editor: new %s (from %s, %u made%s%s) at (%.0f, %.0f, %.0f)", definition.label.c_str(), definition.level.c_str(),
+            static_cast<unsigned>(selection.objects.size()), pack.empty() ? "" : ", drawn from ", pack.c_str(), at.x, at.y, at.z);
     return first;
+}
+
+} // namespace
+
+objects::GameEntity* place(int index, V3 at, float yaw, std::string* message, bool* pending)
+{
+    const std::vector<Definition>& all = definitions();
+    if (index < 0 || std::cmp_greater_equal(index, all.size())) {
+        *message = "No such thing";
+        return nullptr;
+    }
+    const Definition& definition = core::at(all, index);
+    if (!definition.drawn_by_sector || level_is(definition.level)) {
+        return place_from(definition, at, yaw, {}, message);
+    }
+    // Another level's things drawn by their sectors: their object pack first (cut out once), then placed - if the level
+    // that asked is still up.
+    std::vector<std::string> objects;
+    if (definition.members.empty()) {
+        objects.push_back(definition.name);
+    }
+    for (const Definition::Member& member : definition.members) {
+        objects.push_back(member.name);
+    }
+    const std::string pack = content::object_pack_id(definition.level, definition.name);
+    const int loads = layout::level_loads();
+    // (answered at once when the pack is cut already - then placed here -, else later from the content tools' run)
+    struct Answer {
+        bool returned = false;
+        bool answered = false;
+        bool worked = false;
+    };
+    auto answer = std::make_shared<Answer>();
+    content::ask_object_pack(definition.level, definition.name, objects, [answer, index, at, yaw, pack, loads](bool worked) {
+        if (!answer->returned) {
+            answer->answered = true;
+            answer->worked = worked;
+            return;
+        }
+        std::string later;
+        if (!worked) {
+            hud::get_message("Couldn't cut it out of its level");
+        } else if (layout::level_loads() != loads) {
+            get_log("level editor: %s not placed - another level is up", pack.c_str());
+        } else if (!place_from(core::at(definitions(), index), at, yaw, pack, &later)) {
+            hud::get_message(later);
+        }
+    });
+    answer->returned = true;
+    if (answer->answered) {
+        if (!answer->worked) {
+            *message = "Couldn't cut it out of its level";
+            return nullptr;
+        }
+        return place_from(definition, at, yaw, pack, message);
+    }
+    *message = "Cutting out " + definition.name + " from " + definition.level + "\xE2\x80\xA6";
+    if (pending) {
+        *pending = true;
+    }
+    get_log("level editor: %s waits for its object pack %s", definition.label.c_str(), pack.c_str());
+    return nullptr;
 }
 
 const std::vector<GameSound>& sounds()
@@ -792,7 +885,11 @@ std::string automation(const std::vector<std::string>& words)
         }
         const float yaw = words.size() > 4 ? static_cast<float>(std::atof(words.at(4).c_str()) * 3.14159265358979 / 180.0) : 0.0F;
         std::string message;
-        objects::GameEntity* object = place(index, at, yaw, &message);
+        bool pending = false;
+        objects::GameEntity* object = place(index, at, yaw, &message, &pending);
+        if (pending) {
+            return "ok pending " + message; // (placed once its object pack is cut out: `make made` shows it)
+        }
         return object ? "ok " + hex8(object->ident()) : "error: " + message;
     }
     if (verb == "remove" && words.size() > 2) {

@@ -305,7 +305,7 @@ Kind kind_of(const NodeFacts& facts)
     if (facts.cls != class_game_object() && facts.cls != class_level_object()) {
         return Kind::kNone;
     }
-    if (!facts.has_model) {
+    if (!facts.has_model && !facts.drawn_by_sector) {
         return Kind::kNone; // (nothing to draw: a game object that only runs a script)
     }
     if (facts.bouncy) {
@@ -696,6 +696,7 @@ NodeFacts facts_of(const SourceNode& node)
     const fields::Edit* links = field_of(node, kLinks);
     facts.linked = links && !links->value.list.empty();
     facts.has_model = field_of(node, kModel) != nullptr || field_of(node, kProfile) != nullptr;
+    facts.drawn_by_sector = facts.cls == class_level_object();
     return facts;
 }
 
@@ -785,7 +786,8 @@ std::string definition_key(const std::vector<fields::Edit>& fields)
 std::string write_made_head(const Made& made)
 {
     return "make " + hex8(made.name) + " " + made.level + " " + hex8(made.source) + " pos=" + number_text(made.pos.x) +
-           "," + number_text(made.pos.y) + "," + number_text(made.pos.z) + " yaw=" + number_text(made.yaw);
+           "," + number_text(made.pos.y) + "," + number_text(made.pos.z) + " yaw=" + number_text(made.yaw) +
+           (made.pack.empty() ? std::string() : " pack=" + made.pack);
 }
 
 bool read_made_head(std::istringstream& in, Made* out, std::vector<std::string>* rest)
@@ -817,6 +819,8 @@ bool read_made_head(std::istringstream& in, Made* out, std::vector<std::string>*
             }
             out->yaw = core::at(v, 0);
             has_yaw = true;
+        } else if (word.starts_with("pack=") && word.size() > 5) {
+            out->pack = word.substr(5);
         } else if (word.starts_with("f.")) {
             rest->push_back(word);
         } else {
@@ -824,6 +828,23 @@ bool read_made_head(std::istringstream& in, Made* out, std::vector<std::string>*
         }
     }
     return has_pos && has_yaw;
+}
+
+// --- things drawn by their sectors from other levels ---
+
+uint32_t sector_from(std::span<const uint32_t> sectors, std::span<const std::string> names, uint32_t source)
+{
+    for (size_t i = 0; i < sectors.size() && i < names.size(); ++i) {
+        const std::string& name = core::at(names, i);
+        uint32_t named = 0;
+        if (!(name.starts_with("0x") && parse_uint(name.substr(2), kHexBase, 0xFFFFFFFFU, &named))) {
+            named = hash(name.c_str());
+        }
+        if (named == source) {
+            return core::at(sectors, i);
+        }
+    }
+    return 0;
 }
 
 // --- sets (round EDCONTENT2) ---

@@ -367,6 +367,48 @@ void check_made()
     }
 }
 
+// (round EDCONTENT3) A LevelObject is drawn by the scene sector of its name: a thing without a model field - every
+// bouncy thing of the game's levels is one (the library found none before: "nothing to draw"). Its record keeps the
+// object pack its sector comes from.
+void check_drawn_by_sector()
+{
+    auto name_field = [](const char* key, const char* value) {
+        fields::Edit edit;
+        edit.key = h(key);
+        edit.value.kind = fields::Kind::kName;
+        edit.value.checksum = h(value);
+        return edit;
+    };
+    fields::Edit bouncy;
+    bouncy.key = h("bouncy");
+    bouncy.value.kind = fields::Kind::kBitMark;
+    bouncy.value.on = true;
+    cr::SourceNode ball{.name = h("BO_Bouncy_Ball01"), .fields = {name_field("Class", "LevelObject"), bouncy}};
+    expect(cr::kind_of(cr::facts_of(ball)) == cr::Kind::kBouncy, "a bouncy LevelObject without a model: bouncy (its sector draws it)");
+    cr::SourceNode bench{.name = h("Bench"), .fields = {name_field("Class", "LevelObject")}};
+    expect(cr::kind_of(cr::facts_of(bench)) == cr::Kind::kObject, "a LevelObject without a model or a path: an object");
+    cr::SourceNode script{.name = h("Thing"), .fields = {name_field("Class", "GameObject"), bouncy}};
+    expect(cr::kind_of(cr::facts_of(script)) == cr::Kind::kNone, "a game object without a model: still nothing to draw");
+    cr::Made made;
+    made.name = 0x00ABCDEFU;
+    made.level = "TR";
+    made.source = 0x12345678U;
+    made.pack = "pp_tr_tr_cone_objects";
+    const std::string head = cr::write_made_head(made);
+    expect(head == "make 00ABCDEF TR 12345678 pos=0,0,0 yaw=0 pack=pp_tr_tr_cone_objects", "a record with its pack: " + head);
+    std::istringstream in(head.substr(5));
+    cr::Made read;
+    std::vector<std::string> rest;
+    expect(cr::read_made_head(in, &read, &rest) && read.pack == made.pack, "and its pack read back");
+    std::istringstream empty("00ABCDEF TR 12345678 pos=0,0,0 yaw=0 pack=");
+    expect(!cr::read_made_head(empty, &read, &rest), "an empty pack= refused");
+    const std::vector<uint32_t> sectors = {h("pp_tr_cone_objects"), h("pp_tr_cone_objects_1")};
+    const std::vector<std::string> names = {"TR_Cone_01", "0x0000BEEF"};
+    expect(cr::sector_from(sectors, names, h("TR_Cone_01")) == sectors.at(0) && cr::sector_from(sectors, names, 0xBEEFU) == sectors.at(1) &&
+               cr::sector_from(sectors, names, h("TR_Cone_02")) == 0U,
+           "an object pack's sector for a source, named or by its hex; none for another");
+}
+
 // Sets (EDCONTENT2): a bouncy set is the things of one level whose names share a stem, placed about its anchor.
 void check_sets()
 {
@@ -459,6 +501,7 @@ int content_checks()
     check_level_file();
     check_made();
     check_sets();
+    check_drawn_by_sector();
     check_sounds();
     std::printf("content rules: %d passed, %d failed\n", g_checked - g_failed, g_failed);
     return g_failed;

@@ -37,6 +37,7 @@ import {
     installRefusal,
     type LevelFiles,
     levelStructureValues,
+    manifestSources,
     normalOffset,
     objectScaleValue,
     placeSector,
@@ -1852,6 +1853,66 @@ test("bake: (F15) a face's terrain and a mesh's texture / colours go into the ed
     assert.ok(out.warnings.some((w) => /isn't the level's/.test(w)));
     const other = scene.sectors.find((x) => x.checksum === checksum("SecB"))!.meshes[0]!;
     assert.equal(other.buffers[0]![1].readUInt32LE(24), 0xff808080);
+});
+
+test("bake: (EDCONTENT3) things drawn by their sectors - another level's from its object pack, this level's, a copy", () => {
+    const layout = readLayout(
+        [
+            "thug2-decomp layout 2",
+            `scene ${hex(LEVEL)}`,
+            `make ${hex("level_editor_new_1")} TR ${hex("TR_Cone_01")} pos=10,0,20 yaw=0 pack=pp_tr_tr_cone_objects f.Class=n:LevelObject f.bouncy=flag:1`,
+            `make ${hex("level_editor_new_2")} tst ${hex("SecA")} pos=50,0,20 yaw=0 f.Class=n:LevelObject f.bouncy=flag:1`,
+            `copy ${hex("level_editor_copy_1")} ${hex("level_editor_new_1")} 30 0 20 1 0 0 0 1 0 0 0 1`,
+            `make ${hex("level_editor_new_3")} TR ${hex("TR_Cone_09")} pos=0,0,0 yaw=0 pack=pp_tr_tr_cone_objects f.Class=n:LevelObject`,
+        ].join("\n"),
+    );
+    assert.equal(layout.made[0]!.pack, "pp_tr_tr_cone_objects");
+    assert.equal(layout.made[1]!.pack, null);
+    const packScene: Scene = {
+        versions: [1, 1, 1],
+        materials: [],
+        sectors: [sector("pp_tr_tr_cone_objects", [-5, 0, -5])],
+        hierarchyCount: 0,
+        tail: Buffer.alloc(0),
+    };
+    const files: LevelFiles = {
+        ...level(),
+        packs: new Map([
+            [
+                "pp_tr_tr_cone_objects",
+                {
+                    scene: readScene(writeScene(packScene), "pack"),
+                    col: readCol(writeCol({ objects: [collision("pp_tr_tr_cone_objects", [-5, 0, -5])] }), "pack"),
+                    tex: { version: 1, textures: [] },
+                    sources: manifestSources(
+                        `prop-pack 2\nid pp_tr_tr_cone_objects\nkind objects\nsector ${hex("pp_tr_tr_cone_objects").toLowerCase()} pp_tr_tr_cone_objects TR_Cone_01\n`,
+                    ),
+                },
+            ],
+        ]),
+        tex: { version: 1, textures: [] },
+    };
+    const out = bake(layout, files, null);
+    const scene = readScene(writeScene(out.scene), "scn");
+    const col = readCol(writeCol(out.col!), "col");
+    for (const name of ["level_editor_new_1", "level_editor_new_2", "level_editor_copy_1"]) {
+        assert.ok(
+            scene.sectors.some((s) => s.checksum === checksum(name)),
+            `${name}: a sector of its name`,
+        );
+        assert.ok(
+            col.objects.some((o) => o.checksum === checksum(name)),
+            `${name}: its collision`,
+        );
+    }
+    // (in the source's own frame - not moved to the thing's place: its node's Pos puts it there)
+    const own = scene.sectors.find((s) => s.checksum === checksum("level_editor_new_1"))!;
+    assert.ok(Math.abs(own.bbox[0]! + 5) < 1e-3, "the pack's sector where the pack has it");
+    assert.ok(
+        out.warnings.some((w) => /no sector .*TR_Cone_09|no sector [0-9A-F]{8} in pp_tr_tr_cone_objects/.test(w)),
+    );
+    assert.ok(out.report.some((r) => /drawn by their sectors: 3 sectors/.test(r)));
+    assert.ok(out.report.some((r) => /prop packs: pp_tr_tr_cone_objects/.test(r)));
 });
 
 test("bake: (G6) a new thing from another level's definition - a node of its fields, flagged ed_made", () => {
