@@ -30,5 +30,7 @@ bool on();
 void skater_updated(uintptr_t skater);
 // The main loop's pass ended (the frame drawn and presented): the spot sequence's step.
 void pass_end();
+// the update of the landing now (1 = the first after the placing), -1 when not landing - for the recorder's watch=
+int landing_update();
 
 } // namespace twin_spots

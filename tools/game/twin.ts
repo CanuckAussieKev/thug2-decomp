@@ -788,7 +788,9 @@ async function runSpots(o: {
                 .map(([id, ox, oy, oz]) => `still_object ${id} ${ox} ${oy} ${oz}`);
             if (holds.length) await channel.runAll(holds);
             await channel.run(`wait ${holdFrames}`, holdFrames / 10 + 60);
-            await channel.runAll(["console measure on", "still 0"]);
+            // (the world frozen, the holds ended - and the objects put at the original's points once more: an object on a
+            // path took its path's point at its last update, and in the frozen world nothing moves it from there)
+            await channel.runAll(["console measure on", "still 0", ...holds]);
             await channel.run(cameraCommand(orig.camera));
             for (const tod of tods) {
                 if (tod) await channel.run(`console rt tod ${tod}`);

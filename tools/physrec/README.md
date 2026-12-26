@@ -344,14 +344,20 @@ The two games run one after the other (no twin session):
    camera read twice (it must not move), the window's client area saved (PrintWindow): `original\<spot>_original.png`
    and `.json` (the skater's position, heading and state, the camera, the game's own gamma / brightness, what keeps
    moving). The game closes when the list is done.
-2. **Ours** (`-level`, the automation channel): `console hud off` (the clean picture - no HUD, the skater drawn), per
-   spot `teleport ... board` (on its board, still, on the ground below), `console measure on` (the world frozen, every
-   frame drawn), `camera <the original's> fov <its horizontal angle> up <its up>`; per time of day `console rt tod <t>`,
-   `--settle-frames` frames drawn (the exposure, white balance and light build up), `where` (our skater and camera as
-   drawn) and `screenshot <path>` (the frame as presented, PNG).
+2. **Ours** (the automation channel): the same skater as the original's - `skater <career> <name>` in the front end
+   (the side's ported career's skater layer and roster skater, the level in its free-skate form; a side without one is
+   refused - `--thug2-skater` takes the save's), then `level`; `console hud off` (the clean picture - no HUD, the
+   skater drawn); per spot `teleport <where the original's skater landed> board` with `still <hold-frames>` (held as
+   the original's: its position put back and no velocity each frame while its own update runs), the original's moving
+   objects `still_object <id> <x> <y> <z>` (by id - their nodes' checksums - those ours has too), then `console
+   measure on` (the world frozen, every frame drawn), `camera <the original's> fov <its horizontal angle> up <its up>`;
+   per time of day `console rt tod <t>`, `--settle-frames` frames drawn (the exposure, white balance and light build
+   up), `where` (our skater and camera as drawn), `objects` and `screenshot <path>` (the frame as presented, PNG).
 3. Per spot (and time of day): `<spot>[_<tod>]_original.png`, `_ours.png`, `_pair.png` (the original left) and
    `<spot>[_<tod>].json` (both games' skater and camera, the differences, our build, the time of day, our [Graphics]
-   settings, the light file and its sha256). A pair over the limits (skaters more than 1 unit apart, cameras not the
+   settings, the light file and its sha256, the two games' moving objects compared by id: how many both have, those more
+   than 1 unit apart, those only one has - objects on paths keep their path's motion, ours' hold doesn't stop them).
+   A pair over the limits (skaters more than 1 unit apart, cameras not the
    same, pictures of different sizes) goes into `bad\`, listed in report.txt with why.
 
 `--ours-only <run>` does steps 2 and 3 again at that run's stored cameras against its saved originals (into

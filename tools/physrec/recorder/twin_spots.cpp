@@ -428,6 +428,11 @@ void skater_updated(uintptr_t skater)
     if (g_phase == Phase::kLand) {
         const Spot& s = g_spots[g_index];
         const Vec3 pos = vec_at(skater + k.pos);
+        if (g_phase_updates % 60 == 1) { // (how the landing goes: its position, velocity and state)
+            const Vec3 vel = vec_at(skater + k.vel);
+            log("%s: landing - update %d at %.3f %.3f %.3f, velocity %.3f %.3f %.3f, state %d", s.name.c_str(), g_phase_updates,
+                pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, read<int32_t>(skater + k.state));
+        }
         const float off = std::hypot(pos.x - s.x, pos.z - s.z);
         if (off > g_options.slide) {
             fail("slid " + num(off) + " units away before it stood (at " + vec_json(pos) + ")");
@@ -441,8 +446,12 @@ void skater_updated(uintptr_t skater)
             g_phase = Phase::kHold;
             g_phase_updates = 0;
         } else if (g_phase_updates > g_options.land_frames) {
-            fail("not on the ground after " + std::to_string(g_options.land_frames) + " updates (fell? at " +
-                 vec_json(pos) + ", state " + std::to_string(read<int32_t>(skater + k.state)) + ")");
+            // (still where it was put: the game found no floor under it and put it back each update - THPS3's
+            // frame-end ground ray, 0x004A7120 - the spot is outside the level's collision)
+            const bool unmoved = pos.x == s.x && pos.z == s.z && pos.y == s.y + g_options.lift;
+            fail("not on the ground after " + std::to_string(g_options.land_frames) + " updates (" +
+                 (unmoved ? "never moved from where it was put: no floor under it" : "fell?") + " at " + vec_json(pos) +
+                 ", state " + std::to_string(read<int32_t>(skater + k.state)) + ")");
         }
     } else if (g_phase == Phase::kHold) {
         if (!ground) {
@@ -472,6 +481,11 @@ void skater_updated(uintptr_t skater)
             fail("its camera didn't come to rest in " + std::to_string(g_phase_updates) + " updates");
         }
     }
+}
+
+int landing_update()
+{
+    return g_phase == Phase::kLand ? g_phase_updates + 1 : -1;
 }
 
 void pass_end()

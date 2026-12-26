@@ -1746,8 +1746,10 @@ void set_watch(void* skater, bool on)
 
 bool watch_frame()
 {
-    return !g_options.watch.empty() && g_phase == Phase::kRecording && g_frame >= g_options.watch_from &&
-           g_frame <= g_options.watch_to;
+    // (spot pictures: the landing's updates instead - the first after the placing is 1)
+    const int frame = twin_spots::on() ? twin_spots::landing_update() : g_frame;
+    return !g_options.watch.empty() && (g_phase == Phase::kRecording || twin_spots::on()) &&
+           frame >= g_options.watch_from && frame <= g_options.watch_to;
 }
 
 void __fastcall t3_update(void* skater)

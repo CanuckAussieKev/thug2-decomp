@@ -25,6 +25,7 @@
 #include "game/rider/walk_camera.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
+#include "engine/objects/model_component.h"
 #include "engine/objects/motion.h"
 #include "engine/objects/rigidbody_component.h"
 #include "base/core/down_cast.h"
@@ -456,10 +457,22 @@ bool hold_skater(int frames)
 
 bool hold_object(uint32_t id, Vec3 position)
 {
-    if (moving_object(id) == nullptr) {
+    objects::GameEntity* object = moving_object(id);
+    if (object == nullptr) {
         return false;
     }
-    hold().objects.emplace_back(id, maths::Vec4{.x = position.x, .y = position.y, .z = position.z, .w = 1.0F});
+    const maths::Vec4 at{.x = position.x, .y = position.y, .z = position.z, .w = 1.0F};
+    // (put there now as well: an object on a path takes its path's point at its next update, so in a frozen world - the
+    // console's measure - this is where it stays; while the world runs, the frames' holds put it back after its update)
+    object->at_point() = at;
+    object->old_pos() = at;
+    // (and its model drawn there: in a frozen world the model's frame step doesn't run, so it would stay where it was)
+    if (objects::ObjectModule* model = object->fetch_module(objects::MeshInstanceModule::kType)) {
+        model->tick_frame();
+    }
+    if (hold().frames > 0) {
+        hold().objects.emplace_back(id, at);
+    }
     return true;
 }
 
