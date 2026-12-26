@@ -1,5 +1,5 @@
 // NOT ORIGINAL - the new front end's surfaces (ours, round GAMEUI): the textures laid over the screens (grip-tape
-// grain, halftone wash, film noise), the torn paper shapes (stickers, the selection's tape) - every screen draws them
+// grain, halftone wash), the torn paper shapes (stickers, the selection's tape) - every screen draws them
 // through these, with the skin's tokens (new_frontend_style.h). See new_frontend_draw.h.
 
 #include "frontend/new_frontend_draw.h"
@@ -36,7 +36,6 @@ constexpr float kStickerShadow = 3.0F;    // its shadow's drop
 constexpr float kStickerShadowAlpha = 0.55F;
 constexpr float kTapeGrainAlpha = 0.16F;  // the grit showing through the tape
 constexpr float kTapeSheenAlpha = 0.14F;  // the light along its top
-constexpr float kNoiseFps = 12.0F;        // the film noise moves this many times a second
 
 // A hash of a text (a sticker's tilt and tear - the same each frame).
 uint32_t text_seed(const char* text)
@@ -146,19 +145,6 @@ void band_surface(Ctx& ctx, const maths::Rect& band)
     tiled(ctx.dl, Tile::kHalftone, {.x0 = band.x0 + ((band.x1 - band.x0) * 0.45F), .y0 = band.y0, .x1 = band.x1, .y1 = band.y1},
           {.x = band.x1 - (drift * f.current_s(24.0F)), .y = band.y0}, std::max(0.5F, f.scale() * 0.5F),
           {.colour = skin.halftone_ink, .alpha = 0.0F}, wash);
-}
-
-// The whole screen's film noise, faint, stepping a few times a second.
-void noise_layer(Ctx& ctx, float window_width, float window_height)
-{
-    const float amount = style::skin().noise;
-    if (amount <= 0.0F) {
-        return;
-    }
-    const auto step = static_cast<int>(style::now() * kNoiseFps);
-    const maths::Vec2 at{.x = seeded(0x51U, step) * 128.0F, .y = seeded(0x77U, step) * 128.0F};
-    tiled(ctx.dl, Tile::kNoise, {.x0 = 0.0F, .y0 = 0.0F, .x1 = window_width, .y1 = window_height}, at, 1.0F,
-          {.colour = 0xFFFFFFFF, .alpha = amount}, amount);
 }
 
 // A torn strip (window px): straight top and bottom, its ends torn - a few points each, bitten in by up to kTearDepth of

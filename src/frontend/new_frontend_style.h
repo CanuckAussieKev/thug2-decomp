@@ -6,7 +6,7 @@
 #include <string_view>
 
 // NOT ORIGINAL - the new front end's style system (round GAMEUI): one set of tokens every screen draws with - the
-// colours, the surfaces' texture (grip-tape grain, halftone wash, noise), the display face's wear, the motion curves
+// colours, the surfaces' texture (grip-tape grain, halftone wash), the display face's wear, the motion curves
 // (the screen's slam in, the rows' stagger, the selection's snap and bounce, the idle drift and the neon's flicker)
 // and the menu sounds. A set of tokens is a skin; the house skin is THUG2's, and a ported career's entry names its own
 // (the overlay's ported_careers entry `skin` - data, never a per-screen branch). Nothing here draws: the paint code
@@ -37,11 +37,10 @@ struct Skin {
     uint32_t neon;
     uint32_t ground;
     uint32_t halftone_ink;
-    // Surfaces (0 - 1): the grip-tape grain over the column, the halftone wash behind the panels, the noise over the
-    // whole screen; the display face's wear (the specks and scratches baked into its glyphs - 0: clean).
+    // Surfaces (0 - 1): the grip-tape grain over the column, the halftone wash behind the panels; the
+    // display face's wear (the specks and scratches baked into its glyphs - 0: clean).
     float grain;
     float halftone;
-    float noise;
     float wear;
     // Motion: the screen's slam (design px it comes from, the left), the rows' stagger (s between two), the entrance's
     // length (s), the overshoot of every snap (a back-out curve's s; 0: none); the selected row's tilt (degrees) and
