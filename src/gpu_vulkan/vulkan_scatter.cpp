@@ -86,9 +86,12 @@ constexpr float kSunReach = 1.0e5F;     // (units: a sun ray's length)
 constexpr uint32_t kSunRayMask = 0x07U; // (what casts the sun's shadows)
 constexpr std::size_t kLightBytes = 16;
 constexpr uint32_t kLightUnknown = 0xFFFFFFFFU; // (an item's place light not known yet: its words a NaN's)
-// (round FOUNLIGHT) how much of an item's place light a new reading of the radiance cache replaces (an exponential
-// moving average - the cell's light is itself a running mean of ReSTIR GI's update paths)
-constexpr float kPlaceLightBlend = 0.125F;
+// (round FOUNLIGHT) an item's place light is the mean of its readings of the radiance cache - (round BODYMOTION) of this
+// many at the most, then a running one: the first readings count alike, half a second's at 60 frames a second
+constexpr float kPlaceLightReadings = 32.0F;
+constexpr float kPlaceLightCells = 4.0F; // (how far aside a reading's point is moved, in the cache's cells)
+constexpr float kPlaceWayUp = 2.0F;      // (units: how high over the ground the way there is tried)
+constexpr uint32_t kPlaceWayMask = 0x01U; // (the level's own meshes)
 constexpr float kPlaceLift = 0.01F; // (units: the ground's cell looked up a hair above and below the root)
 constexpr float kPi = 3.14159265358979F;
 constexpr uint32_t kByte = 0xFFU;
@@ -192,7 +195,8 @@ layout(std140, set = 0, binding = 4) uniform Params {
     vec4 sun_light;        // (round W2) its light per unit of N.L (linear)
     uvec4 cache_ref;       // (round FOUNLIGHT) xy the radiance cache's address; z 1 when it is there this frame
     vec4 cache_place;      // ... xyz the camera its cells were keyed from; w the angle a cell spans
-    vec4 place_light;      // ... x the frame's pre-exposure; y a new reading's share (kPlaceLightBlend)
+    vec4 place_light;      // ... x the frame's pre-exposure; y the readings its mean takes at the most (kPlaceLightReadings);
+                           // z the frame's number (the readings' random numbers)
 } p;
 layout(set = 0, binding = 9) uniform sampler2D u_air;
 AIR_GLSL
@@ -348,8 +352,11 @@ bool drawn_at(float height, float d) { return height * p.lod.y >= LEAST_PIXELS *
 // (round FOUNLIGHT) And the light of the item's place: the whole light a white diffuser on the ground under it gets
 // (E / pi - its bounce and the lights' own: the disc, the sky, the emitters, the lamps), read from ReSTIR GI's radiance
 // cache at the item's root facing up (vulkan_light_list.h radiance_cache_read_glsl: SHaRC's query - the one lighting
-// path's light where the world's update paths met that ground) and kept as a running mean (kPlaceLightBlend), in the
-// global unit. Before, every item was lit by the open sky's probe wherever it lay (vulkan_light_window.h - since the light
+// path's light where the world's update paths met that ground) and kept as a running mean (kPlaceLightReadings), in the
+// global unit. (round BODYMOTION) Each reading is of the cell of a point moved at random within
+// kPlaceLightCells cells' sides across the ground, where the way there is open (cache_jittered's rule, wider: these
+// readings go through no denoiser): read at the root itself, a patch of items on one cell all took that cell's light,
+// and a cell few paths reach made the whole patch jump (4 x at the skate shop). Before, every item was lit by the open sky's probe wherever it lay (vulkan_light_window.h - since the light
 // field went, round LD2): Foundry's paper and leaves under a roof took the whole sky's light, ~30 x the hall's, and
 // showed as white specks on its floor. An item whose ground has no trusted cell yet keeps what it had (unknown: the
 // open sky's probe and its traced sun, as before).
@@ -370,7 +377,8 @@ void main()
     vec4 a = items[index * 2u];
     vec4 b = items[index * 2u + 1u];
     float seen = p.sun_toward.w > 0.5 ? 1.0 : 0.0;
-    uvec4 kept = lights[index];
+    uvec4 kept = lights[index]; // (x: bit 0 the sun seen, above it the place light's readings)
+    uint readings = isnan(uintBitsToFloat(kept.y)) ? 0u : kept.x >> 1;
 #ifdef TRACED
     if (seen > 0.0) {
         rayQueryEXT q;
@@ -386,17 +394,27 @@ void main()
         vec3 up = vec3(0.0, 1.0, 0.0);
         vec3 bounce;
         vec3 direct;
-        bool found = cache_lookup_whole(a.xyz + up * PLACE_LIFT, up, bounce, direct) ||
-                     cache_lookup_whole(a.xyz - up * PLACE_LIFT, up, bounce, direct);
+        uint rng = path_sequence_start(index, 0u, uint(p.place_light.z), 0x5CA77E12u);
+        vec2 aside = (vec2(path_next(rng), path_next(rng)) * 2.0 - 1.0) * PLACE_CELLS * cache_cell_side(a.xyz);
+        vec3 at = a.xyz + vec3(aside.x, 0.0, aside.y);
+        // (never the light past a wall: the way there open, just over the ground)
+        rayQueryEXT way;
+        rayQueryInitializeEXT(way, u_scene, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, PLACE_MASK,
+                              a.xyz + up * PLACE_WAY_UP, 0.0, vec3(aside.x, 0.0, aside.y), 1.0);
+        while (rayQueryProceedEXT(way)) {
+        }
+        bool found = rayQueryGetIntersectionTypeEXT(way, true) == gl_RayQueryCommittedIntersectionNoneEXT &&
+                     (cache_lookup_whole(at + up * PLACE_LIFT, up, bounce, direct) ||
+                      cache_lookup_whole(at - up * PLACE_LIFT, up, bounce, direct));
         if (found) {
             vec3 now = PLACE_PI * (bounce + direct);
             vec3 before = uintBitsToFloat(kept.yzw);
-            vec3 place = isnan(before.r) ? now : mix(before, now, p.place_light.y);
-            kept.yzw = floatBitsToUint(place);
+            readings = min(readings + 1u, uint(p.place_light.y));
+            kept.yzw = floatBitsToUint(readings == 1u ? now : mix(before, now, 1.0 / float(readings)));
         }
     }
 #endif
-    lights[index] = uvec4(floatBitsToUint(seen), kept.yzw);
+    lights[index] = uvec4((seen > 0.5 ? 1u : 0u) | (readings << 1), kept.yzw);
 }
 )";
 
@@ -443,7 +461,7 @@ void main()
     float turn = float((packed >> 16u) & 255u) / 256.0 * TAU;
     float h = float((packed >> 24u) & 255u) / 255.0;
     vec3 root = a.xyz;
-    float seen = uintBitsToFloat(lights[index].x);
+    float seen = float(lights[index].x & 1u);
     float d = distance(root, p.camera.xyz);
     float scale = drawn_at(b.x, d) ? b.x : 0.0;
     uint vertex = min(kind, 4u) * MESH_VERTICES + uint(gl_VertexIndex);
@@ -916,6 +934,9 @@ std::string place_light_source()
     out += "const uint CACHE_PROBES = " + std::to_string(kRadianceCacheProbes) + "u;\n";
     out += "const float CACHE_CELL_LEAST = " + glsl_float(kRadianceCacheCellLeast) + ";\n";
     out += "const float PLACE_LIFT = " + glsl_float(kPlaceLift) + ";\n";
+    out += "const float PLACE_CELLS = " + glsl_float(kPlaceLightCells) + ";\n";
+    out += "const float PLACE_WAY_UP = " + glsl_float(kPlaceWayUp) + ";\n";
+    out += "const uint PLACE_MASK = " + std::to_string(kPlaceWayMask) + "u;\n";
     out += "const float PLACE_PI = " + glsl_float(kPi) + ";\n";
     out += rt::brdf::brdf_glsl(); // (kPathGlsl's prerequisite)
     out += rt::path::kPathGlsl;
@@ -1545,7 +1566,9 @@ ParamsBlock params_for(const Backend& state, const ViewPlan& plan, const rt::Vie
         block.cache_ref = {static_cast<uint32_t>(address & kLowWord), static_cast<uint32_t>(address >> kWordBits), 1U, 0U};
         block.cache_place = {core::at(list.eye, 0), core::at(list.eye, 1), core::at(list.eye, 2), list.cache_cells};
     }
-    block.place_light = {rt::frame_pre_exposure(), kPlaceLightBlend, 0.0F, 0.0F};
+    constexpr uint64_t kFrameNumbers = 0xFFFFU; // (whole in a float)
+    block.place_light = {rt::frame_pre_exposure(), kPlaceLightReadings,
+                         static_cast<float>(state.frames.serial() & kFrameNumbers), 0.0F};
     return block;
 }
 
