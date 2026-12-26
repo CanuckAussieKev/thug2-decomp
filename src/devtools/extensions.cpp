@@ -70,6 +70,10 @@ class TestViewExtension final : public ext::Extension {
 public:
     void register_script_commands() override { register_script_functions(); }
     void place_camera(gfx::ViewCam* camera, int viewport) override { test_view::place_camera(camera, viewport); }
+    // (round TWINSPOT) the lock's field of view; the clean picture (the console's `hud off`)
+    float view_angle(gfx::ViewCam* camera, float angle) override { return test_view::view_angle(camera, angle); }
+    bool hides_overlays() override { return test_view::clean_picture(); }
+    void menu_frame(modules::FrontEnd* /*front_end*/, bool /*game_owned*/) override { test_view::hold_frame(); }
 };
 } // namespace
 

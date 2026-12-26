@@ -1,9 +1,12 @@
 // The test-automation channel's commands run (devtools/automation.h): the conditions waited for, the front end, jump
 // and camera commands and the start of each order. NOT ORIGINAL.
 
+#include "build_info.h"
 #include "devtools/automation.h"
 #include "devtools/clip.h"
 #include "devtools/console.h"
+#include "devtools/twin.h"
+#include "engine/gfx/screen.h"
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -427,6 +430,17 @@ bool run_collision_probe(Runner& runner, const OrderCode& command)
 }
 
 // viewcam: the camera locked (its position, direction and drift) or let go.
+// (round TWINSPOT) camera ... fov / up: the n-th parameter of that name (0 without one - parse_camera's)
+float camera_option(const OrderCode& command, const char* name, int n)
+{
+    for (const Param& param : command.params) {
+        if (param.name == name && n-- == 0) {
+            return param.real;
+        }
+    }
+    return 0.0F;
+}
+
 bool run_view_cam(Runner& runner, const OrderCode& command)
 {
     if (command.target == "off") {
@@ -463,7 +477,12 @@ bool run_view_cam(Runner& runner, const OrderCode& command)
                     .turn_degrees = command.numbers.size() > kTurnIndex ? ::core::at(command.numbers, kTurnIndex) : 0.0F,
                     .move_frames = command.numbers.size() > kMoveFramesIndex
                                        ? static_cast<uint32_t>(std::max(0.0F, ::core::at(command.numbers, kMoveFramesIndex)))
-                                       : 0U})) {
+                                       : 0U,
+                    .path = {},
+                    .fov = camera_option(command, "fov", 0),
+                    .up = {.x = camera_option(command, "up", 0),
+                           .y = camera_option(command, "up", 1),
+                           .z = camera_option(command, "up", 2)}})) {
         get_fail(runner, "the direction has no horizon (straight up / down)", false);
         return true;
     }
@@ -653,10 +672,54 @@ bool kickoff(Runner& runner, modules::FrontEnd* front_end)
         return true;
     }
     case Op::kScreenshot:
-        if (!sys::screenshot::request_event_shot("automation")) {
+        // (round TWINSPOT: `screenshot <path>` - the PNG there, no sidecar; refused, not dropped, while one is written)
+        if (!sys::screenshot::request_event_shot("automation", command.target)) {
             get_log("automation: screenshot - one is still being written, dropped");
+            if (!command.target.empty()) {
+                get_fail(runner, "a screenshot is still being written - " + command.target + " not taken", false);
+                return true;
+            }
         }
-        get_finish(runner, "ok");
+        get_finish(runner, command.target.empty() ? std::string("ok") : "ok: " + command.target);
+        return true;
+    case Op::kStill:
+        if (frontend::test_view::hold_skater(command.frames)) {
+            get_finish(runner, "ok");
+        } else {
+            get_fail(runner, "not in a level with the skater", false);
+        }
+        return true;
+    case Op::kStillObject: {
+        const auto id = static_cast<uint32_t>(std::strtoul(command.target.c_str(), nullptr, 10));
+        if (frontend::test_view::hold_object(id, {.x = ::core::at(command.numbers, 0), .y = ::core::at(command.numbers, 1),
+                                                  .z = ::core::at(command.numbers, 2)})) {
+            get_finish(runner, "ok");
+        } else {
+            get_fail(runner, "no moving object " + command.target, false);
+        }
+        return true;
+    }
+    case Op::kObjects:
+        get_finish(runner, frontend::test_view::objects_text());
+        return true;
+    case Op::kSkater: {
+        // (in the front end: the skater layer and the roster's skater are what the next level starts with)
+        if (!runner.ready || render::current_level() != 0) {
+            get_fail(runner, "skater: only in the front end, before `level` (waitfor ready first)", false);
+            return true;
+        }
+        const size_t space = command.target.find(' ');
+        std::string failed;
+        if (::devtools::twin::choose_career_skater(command.target.substr(0, space), command.target.substr(space + 1),
+                                                    false, &failed)) {
+            get_finish(runner, "ok: " + command.target);
+        } else {
+            get_fail(runner, failed, false);
+        }
+        return true;
+    }
+    case Op::kWhere:
+        get_finish(runner, frontend::test_view::where_text() + "; build " + THUG2_BUILD_COMMIT);
         return true;
     case Op::kClip:
         sys::clip::request(command.target == "start" ? sys::clip::Request::kStart : sys::clip::Request::kStop);

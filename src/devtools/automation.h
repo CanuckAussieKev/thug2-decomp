@@ -77,7 +77,24 @@ class Struct;
 //   camera <x> <y> <z> <dx> <dy> <dz> [<vx> <vy> <vz>]
 //                                         viewport 0's camera held at that position looking along (dx, dy, dz) every
 //                                         frame (comparable frames), moved by (vx, vy, vz) a game frame if given (a
-//                                         slow exact move: z-fighting shows); `camera off` lets it go
+//                                         slow exact move: z-fighting shows); `camera off` lets it go.
+//                                         (round TWINSPOT) last `fov <degrees>`: the horizontal field of view drawn,
+//                                         at the view's aspect; `up <x> <y> <z>`: the camera's up (its roll) - another
+//                                         game's camera matched (tools/game/twin_spots.ts)
+//   skater <career> <name>                (round TWINSPOT) in the front end, before `level`: that ported career's
+//                                         skater layer in free skate (its levels in their free-skate form) and its
+//                                         roster's skater <name> - an original game's skater in ours (devtools/twin.h
+//                                         choose_career_skater)
+//   still <frames>                        (round TWINSPOT) the local skater held where it is now for that many game
+//                                         frames (0: let go) - its position put back and its velocity zeroed each
+//                                         frame while its own update runs (it settles into its idle); done at once
+//   still_object <id> <x> <y> <z>         (round TWINSPOT) with a `still` on: that moving object (its id a node's
+//                                         checksum, decimal) put back there every frame while the hold lasts
+//   objects                               (round TWINSPOT) the result: the moving objects (a motion or rigid body
+//                                         component) - `<id> <x> <y> <z>` separated by `;`
+//   where                                 (round TWINSPOT) the result: the local skater's position, heading and at
+//                                         row, viewport 0's camera as last drawn (position, direction, up, the field
+//                                         of view drawn) and the build's commit (test_view::where_text)
 //   capture <frames> [folder]             the next <frames> rendered frames (1-600), every one, as frame_0001.png ...
 //                                         in the screenshot folder's <folder> (default series_<time>), with one
 //                                         series.txt (devtools/screenshot.h start_series); done once all are written.
@@ -136,6 +153,8 @@ class Struct;
 //   console <line>                        the developer console's command (console.h), its output logged and the result
 //   screenshot                            a picture as the screenshot key takes it (devtools/screenshot.h: the picture
 //                                         and its sidecar written on a worker thread; the log's "screenshot: saved" line)
+//   screenshot <path>                     (round TWINSPOT) the frame as presented, as a PNG at <path> (its folder made), no
+//                                         sidecar, no cursor mark; refused while another picture is being written
 //   quit                                  the game closes (as its window's close button)
 //   crash <kind>                          a deliberate fault, to check the crash handling (platform/crash.h): access, rtc,
 //                                         crterror, invalidparam, purecall, abort, overrun (the game's /GS box),
@@ -217,7 +236,12 @@ enum class Op : uint8_t {
     kGoal,           // NOT ORIGINAL (round T4GOALS3): goal <name>
     kBail,           // NOT ORIGINAL (round T4GOALS4): bail [script]
     kStick,          // NOT ORIGINAL (round T1GAP5): stick <x> <y> [frames]
-    kLan             // host_lan / join_lan / lan_chat / lan_level (a LAN test - game/online/lan_test.h)
+    kLan,            // host_lan / join_lan / lan_chat / lan_level (a LAN test - game/online/lan_test.h)
+    kWhere,          // NOT ORIGINAL (round TWINSPOT): where - the skater and the drawn camera (test_view::where_text)
+    kSkater,         // NOT ORIGINAL (round TWINSPOT): skater <career> <name> - an original game's skater (twin.h)
+    kStill,          // NOT ORIGINAL (round TWINSPOT): still <frames> - the skater held where it is (test_view::hold_skater)
+    kStillObject,    // NOT ORIGINAL (round TWINSPOT): still_object <id> <x> <y> <z> (test_view::hold_object)
+    kObjects         // NOT ORIGINAL (round TWINSPOT): objects - the moving objects' ids and positions
 };
 enum class Condition : uint8_t { kNone, kReady, kFrontEnd, kInGame, kStageMap, kMenu, kFocus, kNewFrontend, kPathReference, kLan, kLanPlayers };
 

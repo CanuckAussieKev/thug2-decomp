@@ -38,6 +38,7 @@
 #include "physrec_fields.h"
 #include "twin_profiles.h"
 #include "twin_side.h"
+#include "twin_spots.h"
 
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "shell32.lib")
@@ -1745,8 +1746,10 @@ void set_watch(void* skater, bool on)
 
 bool watch_frame()
 {
-    return !g_options.watch.empty() && g_phase == Phase::kRecording && g_frame >= g_options.watch_from &&
-           g_frame <= g_options.watch_to;
+    // (spot pictures: the landing's updates instead - the first after the placing is 1)
+    const int frame = twin_spots::on() ? twin_spots::landing_update() : g_frame;
+    return !g_options.watch.empty() && (g_phase == Phase::kRecording || twin_spots::on()) &&
+           frame >= g_options.watch_from && frame <= g_options.watch_to;
 }
 
 void __fastcall t3_update(void* skater)
@@ -1766,6 +1769,7 @@ void __fastcall t3_update(void* skater)
     g_in_update = true;
     reinterpret_cast<UpdateFn>(kT3Update)(skater);
     g_in_update = false;
+    twin_spots::skater_updated(reinterpret_cast<uintptr_t>(skater));
     if (watch && (!g_options.watch_span || g_frame == g_options.watch_to)) {
         set_watch(skater, false);
     }
@@ -1788,6 +1792,7 @@ void __fastcall t4_update(void* skater)
     g_in_update = true;
     reinterpret_cast<UpdateFn>(kT4Update)(skater);
     g_in_update = false;
+    twin_spots::skater_updated(reinterpret_cast<uintptr_t>(skater));
     if (watch && (!g_options.watch_span || g_frame == g_options.watch_to)) {
         set_watch(skater, false);
     }
@@ -1924,6 +1929,7 @@ void __cdecl t1_pass_end()
 {
     reinterpret_cast<VoidFn>(kT1PassEnd)();
     twin_side::pass_end();
+    twin_spots::pass_end(); // (round TWINSPOT: the spot pictures' step - off unless [spots] on=1)
     frame_end();
 }
 // The loop's message pump (PartyMod's): then the window counted active - the game runs on behind other windows (the
@@ -2439,6 +2445,7 @@ void __cdecl t3_frame_tail()
 void __fastcall t3_first_walk(void* loop, void* /*edx*/, int flag)
 {
     twin_side::pass_end();
+    twin_spots::pass_end(); // (round TWINSPOT: the spot pictures' step - off unless [spots] on=1)
     reinterpret_cast<void(__fastcall*)(void*, void*, int)>(kT3ListWalk)(loop, nullptr, flag);
 }
 // (round PHYS20) THPS4's vblank count one a frame under lock_60 (kT4VblankStepCall): the count the loop's catch-up
@@ -2468,6 +2475,7 @@ void __cdecl t4_frame_length()
 {
     reinterpret_cast<VoidFn>(kT4FrameLength)();
     twin_side::pass_end();
+    twin_spots::pass_end(); // (round TWINSPOT: the spot pictures' step - off unless [spots] on=1)
     frame_end();
 }
 
@@ -2575,6 +2583,10 @@ uint32_t __fastcall t3_script_update(void* script)
 void install_twin_thps()
 {
     const bool t3 = g_game == Game::kThps3;
+    // (round TWINSPOT) the spot pictures - their own run, no twin session ([spots] on=1)
+    if (twin_spots::install(t3 ? twin_profiles::thps3() : twin_profiles::thps4(), twin_ini(), &logf)) {
+        return;
+    }
     if (!twin_side::install(t3 ? twin_profiles::thps3() : twin_profiles::thps4(), twin_ini(), g_options.out_dir, &logf)) {
         return;
     }
@@ -2640,7 +2652,9 @@ void install()
         ok = install_thug2();
     } else if (g_game == Game::kThug1) {
         ok = install_thug1();
-        twin_side::install(twin_profiles::thug1(), twin_ini(), g_options.out_dir, &logf);
+        if (!twin_spots::install(twin_profiles::thug1(), twin_ini(), &logf)) { // (round TWINSPOT: refused - no spot pieces)
+            twin_side::install(twin_profiles::thug1(), twin_ini(), g_options.out_dir, &logf);
+        }
     } else if (g_game == Game::kThps3) {
         ok = ok && redirect(kT3UpdateCall, 0xE8, kT3Update, reinterpret_cast<const void*>(&t3_update), "skater update");
         ok = ok && redirect(kT3InputCall, 0xE8, kT3Input, reinterpret_cast<const void*>(&t3_input), "skater input");
