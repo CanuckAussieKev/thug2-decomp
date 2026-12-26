@@ -898,6 +898,13 @@ enum class EngineDifference : uint8_t {
     // 0x0048A7B0 zero test z, y, z: an object whose Angles set only x is left unturned, 34 GameObject nodes in THPS3's
     // levels) and cars (DrivableModule::glide_to_node).
     kNodeAnglesZxy,
+    // (round TWINTH18) Obj_Hover's period spread a fixed 100 ms either way: THPS4.exe's Obj_Hover (the motion member
+    // functions' case at 0x004A776A) takes the period 1000 / Freq (0x004A77A4-0x004A77AE), then adds Rnd(201) - 100
+    // (0x004A77B3-0x004A77CC, 0x00402BF0) - THUG2's (0x004238D0) period - period / 10 + Rnd(period / 5). The bob itself
+    // (0x004A1C60-0x004A1CA9) is THUG2's 0x00423740. Seen in the twin's sch at O 0: every cash icon (Init_Cash_Icon's
+    // Obj_Hover Amp=10 Freq=1) drew Rnd(201) in THPS4, Rnd(2000) in ours - each bobbed at another period, and the draw
+    // left the game's stream elsewhere for every draw after. objects::set_hover_spread_fixed (motion.h).
+    kHoverSpreadFixed,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

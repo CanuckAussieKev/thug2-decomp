@@ -189,6 +189,9 @@ __declspec(naked) void t4_turn_value()
 // (round TWINTH16) The reach the check allows - tan(acos(turn)) x the distance moved, stored at 0x004BC344 - read when it
 // calls its script value 0x004196D0 for Physics_Ground_Snap_Down at 0x004BC348 (two pushes, the return address: the
 // reach at [ESP+0x20], the tangent at [ESP+0x24], the hit's distance at [ESP+0x28]); ";reach:" / ";tan:" / ";hit_dist:".
+// (round TWINTH18) ";hit_dist:" is not the hit's distance: 0x004BC323 stores that sqrt in the slot the acos (0x004BC330)
+// and then the tangent (0x004BC33E) overwrite - [ESP+0x28] here is the frame's next slot. The tangent is the acos of
+// [ESP+0x10] at 0x004BC327, which need not be the turn the ";turn:" note read at 0x004BC275 (acos-note: below).
 constexpr uintptr_t kT4SnapDownValueCall = 0x004BC348;
 bool g_t4_reach_seen = false;
 float g_t4_reach = 0.0F;
@@ -213,6 +216,48 @@ __declspec(naked) void t4_snap_down_value()
         jmp eax
     }
 }
+// (round TWINTH18) What THPS4's C runtime acos 0x00574AD0 gives for a cosine at or past 1 (or -1): its two physics callers
+// - the ground check's reach (0x004BC32B) and the turn about an axis 0x00405730 (0x004058CF) - redirected through a stub
+// that keeps the argument and the result (the x87 stack as the caller left it, the result back in ST0) and logs
+// "acos-note:" lines into physrec_hook.log when |cosine| >= 1 (turn_angle_acos_unclamped / ground_snap_acos_unclamped).
+constexpr uintptr_t kT4Acos = 0x00574AD0;
+constexpr uintptr_t kT4GroundAcosCall = 0x004BC32B;
+constexpr uintptr_t kT4TurnAcosCall = 0x004058CF;
+void __stdcall t4_acos_note(const double* in, const double* out, uint32_t site)
+{
+    uint64_t in_bits = 0;
+    uint64_t out_bits = 0;
+    std::memcpy(&in_bits, in, sizeof(in_bits));
+    std::memcpy(&out_bits, out, sizeof(out_bits));
+    // |in| >= 1: the exponent at least 1's (0x3FF) - read from the bits, no x87 arithmetic here
+    if (((in_bits >> 52U) & 0x7FFU) >= 0x3FFU) {
+        twin_side::log("acos-note: site %08x cosine %016llx -> %016llx", site, static_cast<unsigned long long>(in_bits),
+                       static_cast<unsigned long long>(out_bits));
+    }
+}
+#define T4_ACOS_STUB(name, site)                                                                                          \
+    __declspec(naked) void name()                                                                                          \
+    {                                                                                                                      \
+        __asm sub esp, 16                                                                                                  \
+        __asm fst qword ptr [esp]                                                                                          \
+        __asm mov eax, 0x00574AD0                                                                                          \
+        __asm call eax                                                                                                     \
+        __asm fstp qword ptr [esp + 8]                                                                                     \
+        __asm pushad                                                                                                       \
+        __asm push site                                                                                                    \
+        __asm lea eax, [esp + 44]                                                                                          \
+        __asm push eax                                                                                                     \
+        __asm lea eax, [esp + 40]                                                                                          \
+        __asm push eax                                                                                                     \
+        __asm call t4_acos_note                                                                                            \
+        __asm popad                                                                                                        \
+        __asm fld qword ptr [esp + 8]                                                                                      \
+        __asm add esp, 16                                                                                                  \
+        __asm ret                                                                                                          \
+    }
+T4_ACOS_STUB(t4_ground_acos, 0x004BC32B)
+T4_ACOS_STUB(t4_turn_acos, 0x004058CF)
+#undef T4_ACOS_STUB
 std::string t4_bits_of(float value)
 {
     uint32_t word = 0;
@@ -497,6 +542,11 @@ bool t4_install_extras(const std::string& /*calls*/)
          ok;
     ok = redirect_call_at(kT4SnapDownValueCall, kT4ScriptValue, reinterpret_cast<const void*>(&t4_snap_down_value),
                           "the ground check's reach") &&
+         ok;
+    // (round TWINTH18) acos-note: lines
+    ok = redirect_call_at(kT4GroundAcosCall, kT4Acos, reinterpret_cast<const void*>(&t4_ground_acos), "the ground check's acos") &&
+         ok;
+    ok = redirect_call_at(kT4TurnAcosCall, kT4Acos, reinterpret_cast<const void*>(&t4_turn_acos), "the turn about an axis' acos") &&
          ok;
     ok = twin_side::redirect_call_at(kT4GroundCheckCall, kT4GroundCheck, reinterpret_cast<const void*>(&t4_ground_check),
                                      "the ground check") &&

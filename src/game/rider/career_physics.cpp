@@ -23,6 +23,7 @@
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/input_component.h"
+#include "engine/objects/motion.h"
 #include "engine/objects/path_follower.h"
 #include "engine/objects/signal.h"
 #include "engine/objects/tracker.h"
@@ -200,6 +201,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "path_lengths_x_y_z",
     "path_arc_radius_short_first",
     "node_angles_z_x_y",
+    "hover_spread_fixed",
 }};
 
 struct Profile {
@@ -435,6 +437,8 @@ void use(script::Struct* profile, uint32_t career)
     // (round TWINTH16: its path follower's lengths and arc radius as its game worked them)
     objects::set_path_lengths_by_helper(differs(EngineDifference::kPathLengthsXyz));
     objects::set_path_radius_short_first(differs(EngineDifference::kPathArcRadiusShortFirst));
+    // (round TWINTH18: Obj_Hover's period spread as its game drew it)
+    objects::set_hover_spread_fixed(differs(EngineDifference::kHoverSpreadFixed));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)
