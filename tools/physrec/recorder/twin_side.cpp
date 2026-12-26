@@ -966,12 +966,11 @@ void set_waiting(const char* text)
 }
 
 // The window's client area put at [twin] window_rect (checked every 60 passes; PartyMod may move it once it has made
-// its device): the frame's size measured, not assumed.
-void place_window()
+// its device): the frame's size measured, not assumed. (round TWINSPOT: the spot run's rect too - keep_window_at)
+void place_window_at(const std::array<int, 4>& r, bool behind)
 {
     static int tries = 0;
     static uint32_t passes = 0;
-    const std::array<int, 4>& r = g_options.window_rect;
     if (r[2] <= 0 || tries >= 20 || ++passes % 60 != 0) {
         return;
     }
@@ -991,12 +990,12 @@ void place_window()
     ++tries;
     const int width = (outer.right - outer.left) + (r[2] - client.right);
     const int height = (outer.bottom - outer.top) + (r[3] - client.bottom);
-    SetWindowPos(window, g_options.window_behind ? HWND_BOTTOM : nullptr, r[0] - (origin.x - outer.left),
-                 r[1] - (origin.y - outer.top), width, height,
-                 SWP_NOACTIVATE | (g_options.window_behind ? 0U : static_cast<UINT>(SWP_NOZORDER)));
+    SetWindowPos(window, behind ? HWND_BOTTOM : nullptr, r[0] - (origin.x - outer.left), r[1] - (origin.y - outer.top),
+                 width, height, SWP_NOACTIVATE | (behind ? 0U : static_cast<UINT>(SWP_NOZORDER)));
     log("twin: the window's client area put at %d,%d %dx%d (it was %ld,%ld %ldx%ld)", r[0], r[1], r[2], r[3], origin.x,
         origin.y, client.right, client.bottom);
 }
+void place_window() { place_window_at(g_options.window_rect, g_options.window_behind); }
 
 // A PNG of 24-bit BGR rows (WIC's encoder; on a thread of its own).
 void write_png(const std::string& path, int width, int height, const std::vector<uint8_t>& bgr)
@@ -1035,13 +1034,25 @@ void write_png(const std::string& path, int width, int height, const std::vector
 #endif
 // The window's client area as it shows now (PrintWindow with the composed content - a Direct3D window's too), written
 // as a PNG by a thread of its own.
+bool grab_client(int* out_width, int* out_height, std::vector<uint8_t>* out_bgr);
 void capture_window(const std::string& path)
+{
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> bgr;
+    if (!grab_client(&width, &height, &bgr)) {
+        log("twin: no window for the shot %s", path.c_str());
+        return;
+    }
+    std::thread(write_png, path, width, height, std::move(bgr)).detach();
+}
+// The client area's pixels (24-bit BGR rows, top down) as the window shows them now.
+bool grab_client(int* out_width, int* out_height, std::vector<uint8_t>* out_bgr)
 {
     HWND window = own_window();
     RECT client{};
     if (window == nullptr || GetClientRect(window, &client) == FALSE || client.right <= 0 || client.bottom <= 0) {
-        log("twin: no window for the shot %s", path.c_str());
-        return;
+        return false;
     }
     const int width = client.right;
     const int height = client.bottom;
@@ -1075,9 +1086,13 @@ void capture_window(const std::string& path)
     }
     DeleteDC(memory);
     ReleaseDC(window, window_dc);
-    if (!bgr.empty()) {
-        std::thread(write_png, path, width, height, std::move(bgr)).detach();
+    if (bgr.empty()) {
+        return false;
     }
+    *out_width = width;
+    *out_height = height;
+    *out_bgr = std::move(bgr);
+    return true;
 }
 std::string g_shot_path; // (the frame's shot, taken at the pass's end - after the frame is drawn and presented)
 std::string g_shot_suffix; // "_thug1.png" / "_thps4.png"...
@@ -1556,6 +1571,20 @@ void pass_end()
         end_with_host("between sim frames");
     }
 }
+
+bool capture_png_now(const std::string& path)
+{
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> bgr;
+    if (!grab_client(&width, &height, &bgr)) {
+        return false;
+    }
+    write_png(path, width, height, bgr);
+    return GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+void keep_window_at(const std::array<int, 4>& rect, bool behind) { place_window_at(rect, behind); }
 
 bool pad_polled(uint8_t* data)
 {

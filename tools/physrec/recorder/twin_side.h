@@ -35,6 +35,39 @@ struct SkaterView {
     Vec3 fwd{};
 };
 
+// (round TWINSPOT) The spot pictures (twin_spots.h): what a game needs for them - the skater's fields a spot writes,
+// the drawn camera, the world's hold, the HUD. A profile missing one can't take spots: the spot run refuses, naming
+// the missing piece (twin_spots.cpp missing_piece).
+struct SpotCamera {
+    Vec3 pos{};   // where the drawn view is from
+    Vec3 fwd{};   // the way it looks (unit)
+    Vec3 up{};    // its up (unit)
+    float tan_x = 0.0F; // tan(half the horizontal field of view) as drawn
+    float tan_y = 0.0F; // tan(half the vertical one)
+};
+struct SpotSkater {
+    // offsets in the skater object (0: the game has none known): position, the last frame's position, the physics
+    // matrix's rows (right, up, at - 16 bytes apart), the display matrix's, the velocity, the physics state and the
+    // byte that skips its update
+    uint32_t pos = 0;
+    uint32_t old_pos = 0;
+    uint32_t mat = 0;
+    uint32_t disp_mat = 0;
+    uint32_t vel = 0;
+    uint32_t state = 0;
+    uint32_t paused = 0;
+    int32_t ground_state = 0; // the state's value while on the ground
+};
+struct Spots {
+    SpotSkater skater;
+    bool (*camera)(SpotCamera* out) = nullptr;        // the camera drawn last (false: none yet)
+    bool (*put_camera)(const SpotCamera& c) = nullptr; // the drawn camera put at a spot's own (null: can't)
+    bool (*freeze)(bool on) = nullptr;                // the whole world held / let go (the game's pause, no menu)
+    bool (*hud)(bool shown) = nullptr;                // the HUD shown / hidden
+    std::string (*display)() = nullptr;               // the game's own gamma / brightness settings, as text
+    std::string moving;                               // what the hold doesn't stop (said in the run's record)
+};
+
 // What the shared layer needs from a game.
 struct Profile {
     const char* game = "";          // the trace's game= and the log's name ("THUG1", "THPS4", "THPS3")
@@ -75,6 +108,7 @@ struct Profile {
     // position's float bits, in the object list's order - ours' -twin-objects lines, written at the same point of the
     // frame, after the K line): each object of the list with its id (object_id) and position. Null: no O lines.
     void (*object_lines)() = nullptr;
+    Spots spots; // (round TWINSPOT) the spot pictures' pieces (none: the game takes no spots)
 };
 
 // The [twin] section of the recorder's ini (on=1 to take part): the shared memory opened, the trace started, the hooks
@@ -106,6 +140,12 @@ void set_pump(PumpFn pump);
 // The process ends on its own (its window closed, the game quit): the trace ended with a "# ended" line and this side
 // marked ended, so the host ends its session at the same frame instead of playing on alone.
 void process_ends();
+
+// (round TWINSPOT) for the spot pictures (twin_spots.cpp): this game's window's client area as it shows now, written as
+// a PNG at once (false: no window or not written); the window's client area kept at `rect` (x, y, w, h; w 0: left
+// where it is), behind the others when `behind`.
+bool capture_png_now(const std::string& path);
+void keep_window_at(const std::array<int, 4>& rect, bool behind);
 
 // --- for the per-game modules ---
 void log(const char* format, ...);

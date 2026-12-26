@@ -235,6 +235,7 @@ constexpr const char* kHelp = "scripts [text]  the scripts running (names holdin
                               "                reflections | fog | front | emission; flicker: each pixel's temporal deviation\n"
                               "                as a heat map (60 frames); sky_seen: the sky samples taken away,\n"
                               "                painted; sky_drawn: none taken; off: the whole frame\n"
+                              "hud on | off    off: a clean picture (no HUD, panels or counters; the skater drawn)\n"
                               "help            this list";
 
 // --- the window ------------------------------------------------------------------------------------------------------
@@ -584,6 +585,16 @@ std::string run_command(const std::string& line)
         get_log("console: measuring %s - %s", word == "on" ? "on - the world frozen, every frame drawn" : "off",
                 world_state().c_str());
         return word == "on" ? "frozen" : "running";
+    }
+    if (command == "hud") {
+        // (round TWINSPOT) the clean picture: no HUD, panels or counters, the skater and the world drawn (photo mode
+        // veils the skater too) - a picture to set beside an original game's with its HUD off
+        const std::string word = lower(rest);
+        if (word != "on" && word != "off") {
+            return "hud on | off";
+        }
+        frontend::test_view::set_clean_picture(word == "off");
+        return word == "off" ? "hud off (a clean picture)" : "hud on";
     }
     if (command == "seed") {
         // (round MIST) The game seeds the C runtime's random sequence from the clock at start-up (app/winmain.cpp - the

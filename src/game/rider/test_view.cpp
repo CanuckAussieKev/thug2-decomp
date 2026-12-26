@@ -30,6 +30,7 @@
 #include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
+#include "base/core/format.h"
 
 namespace frontend::test_view {
 
@@ -120,6 +121,24 @@ std::optional<CameraRows> camera_rows(Vec3 direction)
     }
     const Vec3 back = scale_tool(direction, -1.0F / length);
     Vec3 right = perpendicular({.x = 0.0F, .y = 1.0F, .z = 0.0F}, back);
+    const float rl = len_of(right);
+    if (!(rl > kMinRightLength)) {
+        return std::nullopt;
+    }
+    right = scale_tool(right, 1.0F / rl);
+    Vec3 u = perpendicular(back, right);
+    u = scale_tool(u, 1.0F / len_of(u));
+    return CameraRows{.right = right, .up = u, .back = back};
+}
+
+std::optional<CameraRows> camera_rows_up(Vec3 direction, Vec3 up)
+{
+    const float length = len_of(direction);
+    if (!(length > kMinDirectionLength)) {
+        return std::nullopt;
+    }
+    const Vec3 back = scale_tool(direction, -1.0F / length);
+    Vec3 right = perpendicular(up, back);
     const float rl = len_of(right);
     if (!(rl > kMinRightLength)) {
         return std::nullopt;
@@ -291,9 +310,32 @@ CameraPose camera_pose_at(const CameraHold& hold, uint32_t frames)
                           .z = static_cast<float>((dz * cosine) - (dx * sine))}};
 }
 
+namespace {
+bool has_up(const CameraHold& hold) { return hold.up.x != 0.0F || hold.up.y != 0.0F || hold.up.z != 0.0F; }
+std::optional<CameraRows> hold_rows(const CameraHold& hold, Vec3 direction)
+{
+    return has_up(hold) ? camera_rows_up(direction, hold.up) : camera_rows(direction);
+}
+// (round TWINSPOT) viewport 0's camera as place_camera last saw it, and the field of view last drawn for it
+struct DrawnView {
+    gfx::ViewCam* camera = nullptr;
+    bool seen = false;
+    Vec3 position{};
+    Vec3 forward{};
+    Vec3 up{};
+    float angle = 0.0F;
+    bool clean = false;
+};
+DrawnView& drawn_view()
+{
+    static DrawnView view;
+    return view;
+}
+} // namespace
+
 bool lock_camera(const CameraHold& hold)
 {
-    const std::optional<CameraRows> rows = camera_rows(hold.direction);
+    const std::optional<CameraRows> rows = hold_rows(hold, hold.direction);
     if (!rows) {
         return false;
     }
@@ -302,6 +344,10 @@ bool lock_camera(const CameraHold& hold)
             "%.4f, %.4f) and turning %.4f degrees a frame for %u frames (0: for ever)",
             lock().frame, hold.position.x, hold.position.y, hold.position.z, hold.direction.x, hold.direction.y,
             hold.direction.z, hold.drift.x, hold.drift.y, hold.drift.z, hold.turn_degrees, hold.move_frames);
+    if (hold.fov > 0.0F || has_up(hold)) {
+        get_log("test view: the lock's field of view %.4f degrees (0: the game's), its up (%.5f, %.5f, %.5f)", hold.fov,
+                hold.up.x, hold.up.y, hold.up.z);
+    }
     return true;
 }
 
@@ -329,18 +375,70 @@ bool measuring() { return measuring_flag(); }
 
 void place_camera(gfx::ViewCam* camera, int viewport)
 {
-    if (!lock().on || !camera || viewport != 0) {
+    if (!camera || viewport != 0) {
         return;
     }
-    const CameraPose pose = camera_pose_at(lock().hold, frame_loop::frames_run() - lock().frame);
-    const std::optional<CameraRows> rows = camera_rows(pose.direction);
-    if (!rows) {
-        return; // (a turn keeps the direction's height: never straight up or down once locked)
+    DrawnView& drawn = drawn_view();
+    drawn.camera = camera;
+    if (lock().on) {
+        const CameraPose pose = camera_pose_at(lock().hold, frame_loop::frames_run() - lock().frame);
+        const std::optional<CameraRows> rows = hold_rows(lock().hold, pose.direction);
+        if (rows) { // (a turn keeps the direction's height: never straight up or down once locked)
+            camera->set_at_point(get_row(pose.position, 1.0F));
+            core::at(camera->basis_frame().row, 0) = get_row(rows->right, 0.0F);
+            core::at(camera->basis_frame().row, 1) = get_row(rows->up, 0.0F);
+            core::at(camera->basis_frame().row, 2) = get_row(rows->back, 0.0F);
+        }
     }
-    camera->set_at_point(get_row(pose.position, 1.0F));
-    core::at(camera->basis_frame().row, 0) = get_row(rows->right, 0.0F);
-    core::at(camera->basis_frame().row, 1) = get_row(rows->up, 0.0F);
-    core::at(camera->basis_frame().row, 2) = get_row(rows->back, 0.0F);
+    const maths::Vec4& at = camera->at_point();
+    const maths::Vec4& up = core::at(camera->basis_frame().row, 1);
+    const maths::Vec4& back = core::at(camera->basis_frame().row, 2);
+    drawn.seen = true;
+    drawn.position = {.x = at.x, .y = at.y, .z = at.z};
+    drawn.forward = {.x = -back.x, .y = -back.y, .z = -back.z};
+    drawn.up = {.x = up.x, .y = up.y, .z = up.z};
+}
+
+float view_angle(gfx::ViewCam* camera, float angle)
+{
+    DrawnView& drawn = drawn_view();
+    if (camera == nullptr || camera != drawn.camera) {
+        return angle;
+    }
+    const float used = lock().on && lock().hold.fov > 0.0F ? lock().hold.fov : angle;
+    drawn.angle = used;
+    return used;
+}
+
+void set_clean_picture(bool on)
+{
+    drawn_view().clean = on;
+    get_log("test view: the clean picture %s (no HUD, no panels, no counters; the skater drawn)", on ? "on" : "off");
+}
+
+bool clean_picture() { return drawn_view().clean; }
+
+std::string where_text()
+{
+    std::string out;
+    if (objects::Rider* skater = local_skater()) {
+        const maths::Vec4& at = skater->at_point();
+        const maths::Vec4& ahead = core::at(skater->basis_frame().row, 2);
+        const double heading = std::atan2(static_cast<double>(ahead.x), static_cast<double>(ahead.z)) * kDegreesPerHalfTurn /
+                               std::numbers::pi;
+        out += text::format("skater %.4f %.4f %.4f heading %.4f at %.5f %.5f %.5f", at.x, at.y, at.z, heading, ahead.x,
+                            ahead.y, ahead.z);
+    } else {
+        out += "skater none";
+    }
+    if (const DrawnView& drawn = drawn_view(); drawn.seen) {
+        out += text::format("; camera %.4f %.4f %.4f dir %.6f %.6f %.6f up %.6f %.6f %.6f fov %.4f", drawn.position.x,
+                            drawn.position.y, drawn.position.z, drawn.forward.x, drawn.forward.y, drawn.forward.z, drawn.up.x,
+                            drawn.up.y, drawn.up.z, drawn.angle);
+    } else {
+        out += "; camera none";
+    }
+    return out;
 }
 
 void register_script_functions()

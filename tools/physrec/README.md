@@ -314,3 +314,47 @@ skaters' velocities part (with the next frames' speeds and ours' K line there), 
 differs or how many each drew. `--names` names checksums from the words of the files given (the ported career's
 scripts: `<game>\thug2-decomp-thug1`). Exit code 0 when nothing differs, 1 when something does, 2 when the traces
 can't be compared.
+
+## Spot pictures: an original game and ours photographed at the same places (round TWINSPOT)
+
+For measuring the original's look against ours: given a list of spots, the skater is put at each one in both games,
+held still, both drawn from the original's own camera, and one picture saved from each. The original is the truth:
+its camera as drawn (position, direction, up, field of view) is read and ours is put there.
+
+```
+node tools/game/twin.ts --game-side thps3 --game C:\Games\THUG2-4 --spots <file> [--out <folder>] [--tod noon,night]
+     [--settle-frames 300] [--graphics-from <ini>] [--size 1280x720] [--monitor N] [--level foun]
+     [--original-level load_foun] [--hold-frames 120] [--lift 12]
+node tools/game/twin.ts --game-side thps3 --game C:\Games\THUG2-4 --ours-only <an earlier run's folder> [--tod ...]
+```
+
+The spots file: a line a spot, `<name> <x> <y> <z> <heading>` (degrees, 0 = +z, 90 = +x - ours' `teleport`), `#`
+comments; after the heading `camera <x> <y> <z> <dx> <dy> <dz>` gives the spot a camera of its own (the original's
+profile must be able to put its camera: THPS3's can't yet - refused). Or a JSON list of
+`{"name", "at": [x, y, z], "look_towards_xz": [x, z]}` (heading = atan2(dx, dz) towards the point).
+
+The two games run one after the other (no twin session):
+1. **The original** (the side's copy, the recorder's `[spots]` section - recorder/twin_spots.h). Per spot: the
+   skater's position and last position put `lift` above the spot, its physics and display matrices to the heading's
+   standing rows (ours' test_view.cpp standing_rows), no velocity; its own updates bring it down onto the ground (3
+   updates in a row in the ground state; a spot that slides more than 24 units or hasn't stood after 240 updates
+   fails); then held where it landed (position, last position and velocity put back after each of `hold_frames`
+   updates, while its camera settles behind it; leaving the ground fails it); then the world held by the game's own
+   pause (THPS3: PauseGame's 0x00449EB0 - no menu), the HUD off (THPS3: TogglePanel's flag), 30 passes drawn, the
+   camera read twice (it must not move), the window's client area saved (PrintWindow): `original\<spot>_original.png`
+   and `.json` (the skater's position, heading and state, the camera, the game's own gamma / brightness, what keeps
+   moving). The game closes when the list is done.
+2. **Ours** (`-level`, the automation channel): `console hud off` (the clean picture - no HUD, the skater drawn), per
+   spot `teleport ... board` (on its board, still, on the ground below), `console measure on` (the world frozen, every
+   frame drawn), `camera <the original's> fov <its horizontal angle> up <its up>`; per time of day `console rt tod <t>`,
+   `--settle-frames` frames drawn (the exposure, white balance and light build up), `where` (our skater and camera as
+   drawn) and `screenshot <path>` (the frame as presented, PNG).
+3. Per spot (and time of day): `<spot>[_<tod>]_original.png`, `_ours.png`, `_pair.png` (the original left) and
+   `<spot>[_<tod>].json` (both games' skater and camera, the differences, our build, the time of day, our [Graphics]
+   settings, the light file and its sha256). A pair over the limits (skaters more than 1 unit apart, cameras not the
+   same, pictures of different sizes) goes into `bad\`, listed in report.txt with why.
+
+`--ours-only <run>` does steps 2 and 3 again at that run's stored cameras against its saved originals (into
+`<run>\ours-<time>`): what to run after a light change. A game side whose profile lacks a piece the spots need
+(twin_side.h `Spots`: the skater's fields, the drawn camera, the hold, the HUD) is refused, naming it - THPS4's and
+THUG1's have none yet.

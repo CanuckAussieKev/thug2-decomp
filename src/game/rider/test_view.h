@@ -70,7 +70,15 @@ struct CameraHold {
     float turn_degrees = 0.0F;
     uint32_t move_frames = 0;
     std::vector<CameraPose> path{};
+    // (round TWINSPOT - another game's camera matched: tools/game/twin_spots.ts) the horizontal field of view drawn, in
+    // degrees, at the view's own aspect (0: the game's), and the camera's up (zero: the level horizon) - an original
+    // game's camera with a roll is drawn with it
+    float fov = 0.0F;
+    Vec3 up = {.x = 0.0F, .y = 0.0F, .z = 0.0F};
 };
+// (round TWINSPOT) A camera's rows for a view direction and an up (the up made square to it); none for a zero
+// direction or an up along it.
+std::optional<CameraRows> camera_rows_up(Vec3 direction, Vec3 up);
 // A sidecar's text's [camera path] section, a line a view - "<game frame>:  <position>  <direction>": a pose a game frame
 // from the first line's to the last's (a frame without a line: the pose before it). Empty: no such section, or no
 // pose in it.
@@ -101,6 +109,18 @@ void set_measuring(bool on);
 [[nodiscard]] bool measuring();
 // The renderer, a viewport's camera before it's drawn (render_pc/draw_frame.cpp): placed while locked.
 void place_camera(gfx::ViewCam* camera, int viewport);
+// (round TWINSPOT) The renderer's field of view for a camera being drawn: the lock's (CameraHold::fov) for the camera
+// place_camera last held, else `angle` as it is.
+float view_angle(gfx::ViewCam* camera, float angle);
+// (round TWINSPOT) A clean picture: the 2D pass and everything drawn over the frame left out (the HUD, the panels,
+// the counters - the extension's hides_overlays) while the skater and the world are drawn as they are (photo mode
+// veils the skater too). The console's `hud off | on`.
+void set_clean_picture(bool on);
+[[nodiscard]] bool clean_picture();
+// (round TWINSPOT) Where things are now, one line: the local skater's position, heading (degrees, 0 = +z, 90 = +x),
+// its at row and physics state, and viewport 0's camera as last drawn - its position, view direction, up and the
+// field of view drawn (the lock's, else the camera's). The automation channel's `where`.
+std::string where_text();
 // TeleportSkaterStanding (sys/main.cpp, after the game's own commands).
 void register_script_functions();
 
