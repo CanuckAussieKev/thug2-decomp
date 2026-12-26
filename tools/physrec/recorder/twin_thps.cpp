@@ -159,8 +159,85 @@ void t4_note(uintptr_t skater, const std::string& note)
     }
     g_t4_notes += note;
 }
+// (round TWINTH16) The ground check's turn - the facing aligned to the hit's plane and to the ground's, dotted x, z, y and
+// stored at 0x004BC263 ([ESP+0x10] of 0x004BBD40's frame) - and how far the facing points into the hit (stored at
+// 0x004BC217, [ESP+0x18]): read when the check calls its script value 0x004196D0 at 0x004BC275 (cdecl, two pushes, then
+// the return address: the turn at [ESP+0x1C], into at [ESP+0x24]); ";turn:" / ";into:" as ours' gc= note.
+constexpr uintptr_t kT4TurnValueCall = 0x004BC275;
+constexpr uintptr_t kT4ScriptValue = 0x004196D0;
+bool g_t4_turn_seen = false;
+float g_t4_turn = 0.0F;
+float g_t4_into = 0.0F;
+void __stdcall t4_note_turn(const uint8_t* callee_esp)
+{
+    std::memcpy(&g_t4_turn, callee_esp + 0x1C, sizeof(g_t4_turn));
+    std::memcpy(&g_t4_into, callee_esp + 0x24, sizeof(g_t4_into));
+    g_t4_turn_seen = true;
+}
+__declspec(naked) void t4_turn_value()
+{
+    __asm {
+        pushad
+        lea eax, [esp + 32]
+        push eax
+        call t4_note_turn
+        popad
+        mov eax, 0x004196D0 // kT4ScriptValue
+        jmp eax
+    }
+}
+// (round TWINTH16) The reach the check allows - tan(acos(turn)) x the distance moved, stored at 0x004BC344 - read when it
+// calls its script value 0x004196D0 for Physics_Ground_Snap_Down at 0x004BC348 (two pushes, the return address: the
+// reach at [ESP+0x20], the tangent at [ESP+0x24], the hit's distance at [ESP+0x28]); ";reach:" / ";tan:" / ";hit_dist:".
+constexpr uintptr_t kT4SnapDownValueCall = 0x004BC348;
+bool g_t4_reach_seen = false;
+float g_t4_reach = 0.0F;
+float g_t4_tan = 0.0F;
+float g_t4_hit_dist = 0.0F;
+void __stdcall t4_note_reach(const uint8_t* callee_esp)
+{
+    std::memcpy(&g_t4_reach, callee_esp + 0x20, sizeof(g_t4_reach));
+    std::memcpy(&g_t4_tan, callee_esp + 0x24, sizeof(g_t4_tan));
+    std::memcpy(&g_t4_hit_dist, callee_esp + 0x28, sizeof(g_t4_hit_dist));
+    g_t4_reach_seen = true;
+}
+__declspec(naked) void t4_snap_down_value()
+{
+    __asm {
+        pushad
+        lea eax, [esp + 32]
+        push eax
+        call t4_note_reach
+        popad
+        mov eax, 0x004196D0 // kT4ScriptValue
+        jmp eax
+    }
+}
+std::string t4_bits_of(float value)
+{
+    uint32_t word = 0;
+    std::memcpy(&word, &value, sizeof(word));
+    char text[16];
+    std::snprintf(text, sizeof(text), "%08x", word);
+    return text;
+}
+std::string t4_turn_text()
+{
+    if (!g_t4_turn_seen) {
+        return {};
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "(%.9g);into:", static_cast<double>(g_t4_turn));
+    std::string reach;
+    if (g_t4_reach_seen) {
+        reach = ";reach:" + t4_bits_of(g_t4_reach) + ";tan:" + t4_bits_of(g_t4_tan) + ";hit_dist:" + t4_bits_of(g_t4_hit_dist);
+    }
+    return ";turn:" + t4_bits_of(g_t4_turn) + text + t4_bits_of(g_t4_into) + reach;
+}
 void __fastcall t4_ground_check(uintptr_t skater)
 {
+    g_t4_turn_seen = false;
+    g_t4_reach_seen = false;
     const uintptr_t phys = read<uintptr_t>(skater + kT4Physics);
     std::string entry;
     if (phys != 0) {
@@ -175,7 +252,7 @@ void __fastcall t4_ground_check(uintptr_t skater)
         t4_note(skater, entry + ";hit_n:" + bits_text(skater + kT4FeelerHitNormal, 3) +
                             ";hit_at:" + bits_text(skater + kT4FeelerHitAt, 3) + text + ";now:" + bits_text(phys, 3) +
                             ";start:" + bits_text(skater + kT4FeelerStart, 3) + ";end:" + bits_text(skater + kT4FeelerEnd, 3) +
-                            ";facing_now:" + bits_text(phys + 0x60, 3));
+                            ";facing_now:" + bits_text(phys + 0x60, 3) + t4_turn_text());
     }
 }
 void __fastcall t4_frame_end_feeler(uintptr_t skater, void* /*edx*/, int flag)
@@ -413,6 +490,13 @@ bool t4_install_extras(const std::string& /*calls*/)
                           "the velocity along the facing") &&
          ok;
     ok = redirect_call_at(kT4LeanPushCall, kT4LeanPush, reinterpret_cast<const void*>(&t4_lean_push), "the lean off a wall") &&
+         ok;
+    // (round TWINTH16) gc= turn / into
+    ok = redirect_call_at(kT4TurnValueCall, kT4ScriptValue, reinterpret_cast<const void*>(&t4_turn_value),
+                          "the ground check's turn") &&
+         ok;
+    ok = redirect_call_at(kT4SnapDownValueCall, kT4ScriptValue, reinterpret_cast<const void*>(&t4_snap_down_value),
+                          "the ground check's reach") &&
          ok;
     ok = twin_side::redirect_call_at(kT4GroundCheckCall, kT4GroundCheck, reinterpret_cast<const void*>(&t4_ground_check),
                                      "the ground check") &&
