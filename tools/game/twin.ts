@@ -759,8 +759,10 @@ async function runSpots(o: {
             // (where the original's skater stood once landed - the original is the truth; the world frozen at once, so
             // ours doesn't roll off it)
             const [x, y, z] = orig.skater.pos;
-            await channel.run(`teleport ${x} ${y} ${z} ${orig.skater.heading ?? s.heading} board`);
-            await channel.run("console measure on");
+            const teleport = `teleport ${x} ${y} ${z} ${orig.skater.heading ?? s.heading} board`;
+            // (both in one write: the channel runs the next line the frame after - waiting for the status file between
+            // them let it roll on for several frames)
+            await channel.runAll([teleport, "console measure on"]);
             await channel.run(cameraCommand(orig.camera));
             for (const tod of tods) {
                 if (tod) await channel.run(`console rt tod ${tod}`);

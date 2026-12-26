@@ -61,6 +61,10 @@ int g_passes = 0;         // passes since the phase began
 float g_landed[3] = {0, 0, 0};
 bool g_frozen = false;
 SpotCamera g_camera_before{};
+SpotCamera g_camera_last{};
+int g_camera_still = 0;                 // updates in a row its camera hasn't moved (held)
+constexpr int kStillUpdates = 30;
+constexpr int kMostCameraUpdates = 600; // (past hold_frames)
 int g_ok = 0;
 int g_failed = 0;
 
@@ -416,6 +420,7 @@ void skater_updated(uintptr_t skater)
             g_landed[0] = pos.x;
             g_landed[1] = pos.y;
             g_landed[2] = pos.z;
+            g_camera_still = 0;
             log("%s: on the ground after %d updates at %.3f %.3f %.3f (%.2f units from the spot across)", s.name.c_str(),
                 g_phase_updates, pos.x, pos.y, pos.z, off);
             g_phase = Phase::kHold;
@@ -433,9 +438,23 @@ void skater_updated(uintptr_t skater)
         put_vec(skater + k.pos, g_landed[0], g_landed[1], g_landed[2]);
         put_vec(skater + k.old_pos, g_landed[0], g_landed[1], g_landed[2]);
         put_vec(skater + k.vel, 0.0F, 0.0F, 0.0F);
-        if (g_phase_updates >= g_options.hold_frames) {
+        // (then held on until its camera has stopped: the same to 0.001 for kStillUpdates updates in a row - a camera
+        // that swings round from the last spot takes longer than one that was already behind it)
+        SpotCamera now;
+        if (g_profile.spots.camera(&now)) {
+            const float moved = std::fabs(now.pos.x - g_camera_last.pos.x) + std::fabs(now.pos.y - g_camera_last.pos.y) +
+                                std::fabs(now.pos.z - g_camera_last.pos.z) + std::fabs(now.fwd.x - g_camera_last.fwd.x) +
+                                std::fabs(now.fwd.y - g_camera_last.fwd.y) + std::fabs(now.fwd.z - g_camera_last.fwd.z);
+            g_camera_still = moved < 1e-3F ? g_camera_still + 1 : 0;
+            g_camera_last = now;
+        }
+        if (g_phase_updates >= g_options.hold_frames && g_camera_still >= kStillUpdates) {
+            log("%s: held %d updates, its camera still for %d", g_spots[g_index].name.c_str(), g_phase_updates,
+                g_camera_still);
             g_phase = Phase::kFreeze;
             g_passes = 0;
+        } else if (g_phase_updates >= g_options.hold_frames + kMostCameraUpdates) {
+            fail("its camera didn't come to rest in " + std::to_string(g_phase_updates) + " updates");
         }
     }
 }

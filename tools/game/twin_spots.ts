@@ -294,9 +294,15 @@ export class Channel {
         }
     }
     // One command: its result (throws when it failed, was refused, the game went or the time ran out).
-    async run(command: string, seconds = 120): Promise<string> {
-        fs.appendFileSync(path.join(this.game, "thug2-decomp-commands.txt"), `${command}\n`);
-        this.lines += 1;
+    run(command: string, seconds = 120): Promise<string> {
+        return this.runAll([command], seconds);
+    }
+    // Commands written at once (run on consecutive frames): the last one's result (only its failure is seen - the
+    // caller checks what the others did, e.g. with `where`).
+    async runAll(commands: readonly string[], seconds = 120): Promise<string> {
+        fs.appendFileSync(path.join(this.game, "thug2-decomp-commands.txt"), commands.map((c) => `${c}\n`).join(""));
+        this.lines += commands.length;
+        const command = commands.join(" / ");
         const end = Date.now() + seconds * 1000;
         while (Date.now() < end) {
             const s = this.status();
