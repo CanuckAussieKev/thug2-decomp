@@ -535,8 +535,6 @@ void count_ray(float reach)
     }
 }
 const uint LIGHT_RAYS = 15u;     // world, objects, alpha-tested, drawn apart (round PG) - the reference's light rays
-const uint LIGHT_RAYS_ON_OBJECT = 13u; // (an object's pixel: the world's and what is drawn apart - its low-poly body
-                                       // doesn't shadow itself)
 
 float ray_offset(vec3 p) { return 0.02 + 2.0e-5 * max(abs(p.x), max(abs(p.y), abs(p.z))); }
 vec3 world_at(vec2 pixel, float depth)
@@ -1111,7 +1109,7 @@ vec3 seen_ray(Surface s, LightPoint lp)
         reach = lp.reach;
     }
     vec3 from = brdf_ray_toward(start, s.ng, s.lift, dir, reach);
-    return ray_light_leaving(s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS, from, s.ng, dir, reach);
+    return ray_light_leaving(LIGHT_RAYS, from, s.ng, dir, reach);
 }
 // (round FLICK1 - rt_dev.h di_unshadowed) the shading's answer: every light point seen when asked (the held sample's
 // visibility taken out, to tell it from its weight's walk)
@@ -2523,7 +2521,7 @@ void main()
     LightPoint lp;
     if (s.valid && r.entry != 0u && light_point(r.entry - 1u, r.uv, s, lp)) {
         vec3 origin = s.at + s.ng * ray_offset(s.at);
-        uint mask = s.object ? LIGHT_RAYS_ON_OBJECT : LIGHT_RAYS;
+        uint mask = LIGHT_RAYS;
         rays = 1u;
 #if PROBE_MODE == 2
         stopped = lp.reach * (origin.x + float(mask)) == 12345.0 ? 1u : 0u;
