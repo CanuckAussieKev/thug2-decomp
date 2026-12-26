@@ -42,6 +42,7 @@ struct Options {
     std::array<int, 4> window_rect{};
     bool window_behind = false;
     bool quit = true;
+    uint32_t level = 0; // ([physrec] level's checksum: the spots begin once it is the game's level)
 };
 
 enum class Phase { kOff, kWaitLevel, kPlace, kLand, kHold, kFreeze, kDone };
@@ -53,7 +54,7 @@ std::vector<Spot> g_spots;
 Phase g_phase = Phase::kOff;
 size_t g_index = 0;
 uintptr_t g_skater = 0;
-int g_updates = 0;        // the skater's updates (not paused) since the level's first
+int g_updates = 0;        // the skater's updates (not paused) since the spots' level came up
 int g_phase_updates = 0;  // ... since the phase began
 int g_ground_run = 0;     // updates in a row on the ground
 int g_passes = 0;         // passes since the phase began
@@ -96,7 +97,7 @@ void put_vec(uintptr_t at, float x, float y, float z)
 Vec3 vec_at(uintptr_t at) { return {read<float>(at), read<float>(at + 4), read<float>(at + 8)}; }
 
 // The piece of the profile the spots need that this game hasn't ("" when it has them all).
-std::string missing_piece(const twin_side::Spots& s, bool any_camera)
+std::string missing_piece(const twin_side::Spots& s, uint32_t (*level)(), uintptr_t checksum, bool any_camera)
 {
     const twin_side::SpotSkater& k = s.skater;
     if (k.pos == 0) return "the skater's position";
@@ -106,6 +107,7 @@ std::string missing_piece(const twin_side::Spots& s, bool any_camera)
     if (k.vel == 0) return "the skater's velocity";
     if (k.state == 0) return "the skater's physics state";
     if (s.camera == nullptr) return "the drawn camera (position, direction, field of view)";
+    if (level == nullptr || checksum == 0) return "the level's checksum (when the spots' level is up)";
     if (s.freeze == nullptr) return "the world's hold (the game's pause)";
     if (s.hud == nullptr) return "the HUD's switch";
     if (any_camera && s.put_camera == nullptr) return "a way to put the drawn camera (a spot line gives a camera)";
@@ -354,7 +356,7 @@ bool install(const twin_side::Profile& profile, const std::string& ini_path, twi
     for (const Spot& s : g_spots) {
         any_camera = any_camera || s.has_camera;
     }
-    if (const std::string missing = missing_piece(g_profile.spots, any_camera); !missing.empty()) {
+    if (const std::string missing = missing_piece(g_profile.spots, g_profile.level, g_profile.checksum, any_camera); !missing.empty()) {
         const std::string why = std::string(g_profile.game) + "'s profile has no " + missing +
                                 " (tools/physrec/recorder/twin_profiles.h): no spot pictures from it";
         log("REFUSED - %s", why.c_str());
@@ -364,6 +366,17 @@ bool install(const twin_side::Profile& profile, const std::string& ini_path, twi
         }
         return false;
     }
+    std::array<char, 256> level{};
+    GetPrivateProfileStringA("physrec", "level", "", level.data(), static_cast<DWORD>(level.size()), ini_path.c_str());
+    if (level[0] == 0) {
+        log("REFUSED - no [physrec] level= (the level the spots are in)");
+        write_file(g_options.out + "refused.txt", "no [physrec] level= (the level the spots are in)\n");
+        if (g_options.quit) {
+            TerminateProcess(GetCurrentProcess(), 3);
+        }
+        return false;
+    }
+    g_options.level = reinterpret_cast<uint32_t(__cdecl*)(const char*)>(g_profile.checksum)(level.data());
     g_phase = Phase::kWaitLevel;
     log("on: %zu spots, settle %d, lift %.1f, land within %d, hold %d, held %d passes before each picture; out %s",
         g_spots.size(), g_options.settle, g_options.lift, g_options.land_frames, g_options.hold_frames,
@@ -383,6 +396,12 @@ void skater_updated(uintptr_t skater)
         return; // (paused: the update didn't run)
     }
     g_skater = skater;
+    // (the level's start moves the skater to its restart: the spots' updates count once the level is the one asked
+    // for - the front end's skater's don't)
+    if (g_phase == Phase::kWaitLevel && g_profile.level() != g_options.level) {
+        g_updates = 0;
+        return;
+    }
     ++g_updates;
     ++g_phase_updates;
     const bool ground = read<int32_t>(skater + k.state) == k.ground_state;
@@ -438,7 +457,7 @@ void pass_end()
     switch (g_phase) {
     case Phase::kWaitLevel:
         if (g_skater != 0 && g_updates >= g_options.settle) {
-            log("the level is up (%d skater updates): the first spot", g_updates);
+            log("the level is up (0x%08x; %d skater updates in it): the first spot", g_profile.level(), g_updates);
             g_phase = Phase::kPlace;
         }
         break;

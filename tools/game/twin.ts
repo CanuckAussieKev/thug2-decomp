@@ -532,8 +532,8 @@ function processAlive(pid: number): boolean {
     try {
         process.kill(pid, 0);
         return true;
-    } catch {
-        return false;
+    } catch (e) {
+        return (e as NodeJS.ErrnoException).code === "EPERM"; // (not ours to signal: there all the same)
     }
 }
 function stampNow(): string {
@@ -618,12 +618,20 @@ async function runSpots(o: {
             fs.cpSync(o.source, o.copy, { recursive: true });
         }
         const partymod = path.join(o.copy, "partymod.ini");
+        const partymodBefore = fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : null;
         fs.writeFileSync(
             partymod,
-            windowedPartymod(
-                fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : "",
-                o.asked.width,
-                o.asked.height,
+            // (PlayIntro=0: its intro movies play through DirectShow, not PlayMovie - skip_movies can't skip them, and
+            // the game makes no frame until they end)
+            setIniValue(
+                windowedPartymod(
+                    fs.existsSync(partymod) ? fs.readFileSync(partymod, "utf8") : "",
+                    o.asked.width,
+                    o.asked.height,
+                ),
+                "Miscellaneous",
+                "PlayIntro",
+                "0",
             ),
         );
         const ini = path.join(o.copy, "physrec-spots.ini");
@@ -671,6 +679,8 @@ async function runSpots(o: {
         if (pid === null) exitWith(`${o.side.name} didn't start`);
         const deadline = Date.now() + (180 + 30 * spots.length) * 1000;
         while (processAlive(pid) && Date.now() < deadline) await sleep(1000);
+        // (the copy's partymod.ini as it was: the twin sessions keep their own settings)
+        if (!processAlive(pid) && partymodBefore !== null) fs.writeFileSync(partymod, partymodBefore);
         if (processAlive(pid)) {
             process.kill(pid);
             exitWith(
@@ -683,7 +693,12 @@ async function runSpots(o: {
             exitWith(
                 `${o.side.name} closed before its spots were done - its log: ${path.join(o.copy, "twin", "physrec_hook.log")}`,
             );
-        fs.copyFileSync(path.join(o.copy, "twin", "physrec_hook.log"), path.join(originalDir, "physrec_hook.log"));
+        // (this run's part of the recorder's log - it appends)
+        const hookLog = fs.readFileSync(path.join(o.copy, "twin", "physrec_hook.log"), "utf8");
+        fs.writeFileSync(
+            path.join(originalDir, "physrec_hook.log"),
+            hookLog.slice(Math.max(0, hookLog.lastIndexOf("--- physrec_hook loaded"))),
+        );
         say(`${o.side.name}: ${fs.readFileSync(path.join(originalDir, "done.txt"), "utf8").trim()}`);
     }
     const originals = new Map<string, OriginalRecord>();
@@ -741,8 +756,10 @@ async function runSpots(o: {
             if (!orig?.camera) continue;
             await channel.run("console measure off");
             await channel.run("camera off");
-            await channel.run(`teleport ${s.x} ${s.y} ${s.z} ${s.heading} board`);
-            await channel.run("wait 2");
+            // (where the original's skater stood once landed - the original is the truth; the world frozen at once, so
+            // ours doesn't roll off it)
+            const [x, y, z] = orig.skater.pos;
+            await channel.run(`teleport ${x} ${y} ${z} ${orig.skater.heading ?? s.heading} board`);
             await channel.run("console measure on");
             await channel.run(cameraCommand(orig.camera));
             for (const tod of tods) {
