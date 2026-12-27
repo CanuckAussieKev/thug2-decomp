@@ -1,9 +1,10 @@
-// Texture projections on PC: see pc_texture_projection.h. The maths follows the original's x87 code: double precision
+// Texture projections on PC: see pc_texture_projection.h. The maths follows the original's x87 code: maths::X87
 // where it keeps values in registers, floats where it stores them.
 
 #include "render_pc/pc_texture_projection.h"
 #include "engine/sys/frame_blend.h"
 #include "base/maths/view_transforms.h"
+#include "base/maths/x87.h"
 #include "base/core/cursor.h"
 #include "render_pc/geom.h"
 
@@ -38,6 +39,8 @@
 #include <bit>
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kProjectionBatchLimit = 10;
 constexpr uint32_t kRgbMask = 0xFFFFFF;
@@ -87,10 +90,10 @@ void push_vertex(const ProjectedVertex& vertex)
 }
 
 uint32_t opaque(uint32_t colour) { return (colour & kRgbMask) | kOpaqueAlpha; }
-float to_uv(float coordinate) { return static_cast<float>((static_cast<double>(coordinate) + 1.0F) * kHalf); }
+float to_uv(float coordinate) { return static_cast<float>((X87(coordinate) + 1.0F) * kHalf); }
 float from_uv(float uv)
 {
-    const double value = uv;
+    const X87 value = uv;
     return static_cast<float>(value + value - 1.0F);
 }
 
@@ -267,18 +270,18 @@ bool project_triangle(PcTextureProjection* projector, ProjectionBatch*& batch, M
         const auto& p0 = v0.position;
         const auto& p1 = v1.position;
         const auto& p2 = v2.position;
-        const double e1z = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
-        const double e1y = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
-        const double e1x = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
-        auto e2z = static_cast<float>(static_cast<double>(core::at(p2, 2)) - core::at(p0, 2));
-        auto e2y = static_cast<float>(static_cast<double>(core::at(p2, 1)) - core::at(p0, 1));
-        const double e2x = static_cast<double>(core::at(p2, 0)) - core::at(p0, 0);
+        const X87 e1z = X87(core::at(p1, 2)) - core::at(p0, 2);
+        const X87 e1y = X87(core::at(p1, 1)) - core::at(p0, 1);
+        const X87 e1x = X87(core::at(p1, 0)) - core::at(p0, 0);
+        auto e2z = static_cast<float>(X87(core::at(p2, 2)) - core::at(p0, 2));
+        auto e2y = static_cast<float>(X87(core::at(p2, 1)) - core::at(p0, 1));
+        const X87 e2x = X87(core::at(p2, 0)) - core::at(p0, 0);
         auto cz = static_cast<float>((e2y * e1x) - (e2x * e1y));
         auto cy = static_cast<float>((e2x * e1z) - (e2z * e1x));
-        const double cx = (e2z * e1y) - (e2y * e1z);
-        const double total = (static_cast<double>(cy) * cy) + (static_cast<double>(cz) * cz) + (cx * cx);
+        const X87 cx = (e2z * e1y) - (e2y * e1z);
+        const X87 total = (X87(cy) * cy) + (X87(cz) * cz) + (cx * cx);
         effects_state().set_split_area_limit(
-            static_cast<float>(total / (static_cast<double>(projector->fineness()) * kFinenessScale)));
+            static_cast<float>(total / (X87(projector->fineness()) * kFinenessScale)));
         effects_state().vertex_stack() = VertexStack{}; // (emptied)
         effects_state().vertex_stack().set_vertex_size(sizeof(ProjectedVertex));
         push_vertex(v0);

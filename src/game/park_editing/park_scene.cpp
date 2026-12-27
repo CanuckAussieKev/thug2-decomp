@@ -25,9 +25,12 @@
 #include "base/core/checked_index.h"
 #include "game/park_editing/park_editing_state.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include <gsl/pointers>
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -170,18 +173,18 @@ void ParkAssembler::move_light_source(const maths::Vec4* position, int index)
 
 uint32_t ParkAssembler::sample_light_colour(const maths::Vec4* position, uint32_t rgba)
 {
-    const auto red = static_cast<float>((rgba & 0xFF) * static_cast<double>(core::at(ambient_, 0)));
-    const auto green = static_cast<float>(((rgba >> 8) & 0xFF) * static_cast<double>(core::at(ambient_, 1)));
-    const double blue = ((rgba >> 16) & 0xFF) * static_cast<double>(core::at(ambient_, 2)); // (kept unrounded)
-    double sum = 0.0;
+    const auto red = static_cast<float>((rgba & 0xFF) * X87(core::at(ambient_, 0)));
+    const auto green = static_cast<float>(((rgba >> 8) & 0xFF) * X87(core::at(ambient_, 1)));
+    const X87 blue = ((rgba >> 16) & 0xFF) * X87(core::at(ambient_, 2)); // (kept unrounded)
+    X87 sum = 0.0;
     for (int i = 0; i < light_total_; ++i) {
-        const double dx = static_cast<double>(position->x) - core::at(lights_, i).x;
-        const double dz = static_cast<double>(position->z) - core::at(lights_, i).z;
+        const X87 dx = X87(position->x) - core::at(lights_, i).x;
+        const X87 dz = X87(position->z) - core::at(lights_, i).z;
         sum += 1.0 / ((dz * dz) + (dx * dx) + kLightDistance);
     }
     sum *= kChannelMaxValue;
     // (over 255 is 255; the original's _ftol otherwise, NaN included)
-    auto channel = [](double value) {
+    auto channel = [](X87 value) {
         return value > kChannelMaxValue ? uint32_t{kChannelByteMax} : uint32_t{static_cast<uint8_t>(static_cast<int>(value))};
     };
     return (rgba & kAlphaMask) | channel((sum * core::at(falloff_, 0)) + red) |
@@ -468,13 +471,13 @@ void ParkAssembler::load_source_pieces(int /*unused*/)
         const maths::BBox* box = get_local_bounds(sector);
         const maths::Vec4& min = box->min;
         const maths::Vec4& max = box->max;
-        int cells = static_cast<int>((static_cast<double>(max.x) - min.x + kSizeSlack) * kInverseCell);
+        int cells = static_cast<int>((X87(max.x) - min.x + kSizeSlack) * kInverseCell);
         cells = std::max(cells, 1);
-        source->extent().x = static_cast<float>(cells * static_cast<double>(kGridPitch));
-        cells = static_cast<int>((static_cast<double>(max.z) - min.z + kSizeSlack) * kInverseCell);
+        source->extent().x = static_cast<float>(cells * X87(kGridPitch));
+        cells = static_cast<int>((X87(max.z) - min.z + kSizeSlack) * kInverseCell);
         cells = std::max(cells, 1);
-        source->extent().z = static_cast<float>(cells * static_cast<double>(kGridPitch));
-        const double height = static_cast<double>(max.y) - min.y;
+        source->extent().z = static_cast<float>(cells * X87(kGridPitch));
+        const X87 height = X87(max.y) - min.y;
         source->extent().y = static_cast<float>(height);
         if (height < kGridStepUp && height > 0.0) {
             source->extent().y = kGridStepUp; // (at least a step high)

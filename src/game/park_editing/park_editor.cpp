@@ -12,6 +12,7 @@
 #include "game/park_editing/piece_menu.h"
 #include "game/front_end/front_end.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/entity_hub.h"
 #include "engine/objects/tracker.h"
@@ -36,6 +37,8 @@
 #include "base/maths/vec4.h"
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -136,13 +139,13 @@ void rebuild_after_load(ParkLayout* manager)
 }
 
 // The stick's dead zone: +-50 taken off, then 1/78 of the rest (the original keeps the result in a register).
-double dead_zone(float value)
+X87 dead_zone(float value)
 {
     if (value > kStickDeadZone) {
-        return (static_cast<double>(value) - kStickDeadZone) * kStickScale;
+        return (X87(value) - kStickDeadZone) * kStickScale;
     }
     if (value < -kStickDeadZone) {
-        return (static_cast<double>(value) + kStickDeadZone) * kStickScale;
+        return (X87(value) + kStickDeadZone) * kStickScale;
     }
     return 0.0;
 }
@@ -155,12 +158,12 @@ struct XzOut {
 
 // The left stick's move turned by the camera's angle (radians): x = cos * b + sin * a, z = cos * a - sin * b,
 // the sine rounded to float first - as the original computes them.
-void turn_move(double angle, double a, double b, XzOut xz)
+void turn_move(X87 angle, X87 a, X87 b, XzOut xz)
 {
     auto* const x = xz.x;
     auto* const z = xz.z;
-    const double sine = static_cast<float>(std::sin(angle));
-    const double cosine = std::cos(angle);
+    const X87 sine = static_cast<float>(maths::x87fn::sin(angle));
+    const X87 cosine = maths::x87fn::cos(angle);
     *x = static_cast<float>((cosine * b) + (sine * a));
     *z = static_cast<float>((cosine * a) - (sine * b));
 }
@@ -383,10 +386,10 @@ bool ParkBuilderMode::is_inside_park(maths::Vec4 pos, float margin)
     const ParkLayout* manager = hub();
     const CellBox bounds = manager->build_area();
     const maths::Vec4 corner = park_editing::ParkLayout::cell_to_world_pos(bounds, &size);
-    const double x = pos.x;
-    const double z = pos.z;
-    return static_cast<double>(corner.x) + margin < x && x < static_cast<double>(size.x) + corner.x - margin &&
-           static_cast<double>(corner.z) + margin < z && z < static_cast<double>(size.z) + corner.z - margin;
+    const X87 x = pos.x;
+    const X87 z = pos.z;
+    return X87(corner.x) + margin < x && x < X87(size.x) + corner.x - margin &&
+           X87(corner.z) + margin < z && z < X87(size.z) + corner.z - margin;
 }
 
 // 0x0058DF80
@@ -561,14 +564,14 @@ void ParkBuilderMode::tick_frame()
     maths::Mat4 rotation{};
     maths::matrix_multiply(
         &camera, &camera,
-        &maths::make_pitch_matrix(rotation, static_cast<float>(camera_tilt_ * -static_cast<double>(kAngleScaleToRad))));
+        &maths::make_pitch_matrix(rotation, static_cast<float>(camera_tilt_ * -X87(kAngleScaleToRad))));
     maths::matrix_multiply(
         &camera, &camera,
-        &maths::make_yaw_matrix(rotation, static_cast<float>(camera_angle_ * static_cast<double>(kAngleScaleToRad))));
+        &maths::make_yaw_matrix(rotation, static_cast<float>(camera_angle_ * X87(kAngleScaleToRad))));
     const maths::Vec4& cursor_pos = get_cursor()->at_point();
-    core::at(camera.row, 3).x = static_cast<float>(static_cast<double>(core::at(camera.row, 3).x) + get_cursor()->at_point().x);
-    core::at(camera.row, 3).y = static_cast<float>(static_cast<double>(core::at(camera.row, 3).y) + kCameraHeight);
-    core::at(camera.row, 3).z = static_cast<float>(static_cast<double>(cursor_pos.z) + core::at(camera.row, 3).z);
+    core::at(camera.row, 3).x = static_cast<float>(X87(core::at(camera.row, 3).x) + get_cursor()->at_point().x);
+    core::at(camera.row, 3).y = static_cast<float>(X87(core::at(camera.row, 3).y) + kCameraHeight);
+    core::at(camera.row, 3).z = static_cast<float>(X87(cursor_pos.z) + core::at(camera.row, 3).z);
     if (auto* cam = core::down_cast<objects::GameEntity>(objects::ObjectHubBase::look_up_entity(kParkedCam))) {
         cam->at_point() = core::at(camera.row, 3);
         cam->basis_frame() = camera;
@@ -583,33 +586,33 @@ void ParkBuilderMode::tick_frame()
     const uint32_t now = frame_clock::get_time();
     const int elapsed = static_cast<int>(now - static_cast<uint32_t>(last_time_));
     last_time_ = static_cast<int>(now);
-    const double seconds = static_cast<double>(elapsed) * kMillisecond;
+    const X87 seconds = X87(elapsed) * kMillisecond;
 
     // The left stick moves the cursor (turned by the camera's angle).
-    const double move_y = dead_zone(pad_ly_);
+    const X87 move_y = dead_zone(pad_ly_);
     pad_ly_ = static_cast<float>(move_y);
-    const double move_x = dead_zone(pad_lx_);
+    const X87 move_x = dead_zone(pad_lx_);
     pad_lx_ = static_cast<float>(move_x);
-    const double step_x = move_x * move_speed_ * seconds;
-    const double step_y = move_y * move_speed_ * seconds;
+    const X87 step_x = move_x * move_speed_ * seconds;
+    const X87 step_y = move_y * move_speed_ * seconds;
     float offset_cell_x = 0.0F;
     float offset_cell_z = 0.0F;
-    turn_move(static_cast<double>(camera_angle_) * kAngleScaleToRad, step_y, step_x,
+    turn_move(X87(camera_angle_) * kAngleScaleToRad, step_y, step_x,
               {.x = &offset_cell_x, .z = &offset_cell_z});
 
     // The right stick turns (0-360) and tilts (10-90) the camera.
-    const double turn_y = dead_zone(pad_ry_);
+    const X87 turn_y = dead_zone(pad_ry_);
     pad_ry_ = static_cast<float>(turn_y);
-    const double turn_x = dead_zone(pad_rx_);
+    const X87 turn_x = dead_zone(pad_rx_);
     pad_rx_ = static_cast<float>(turn_x);
-    const double angle = (turn_x * turn_speed_ * seconds) + camera_angle_;
+    const X87 angle = (turn_x * turn_speed_ * seconds) + camera_angle_;
     camera_angle_ = static_cast<float>(angle);
     if (angle < 0.0) {
         camera_angle_ = static_cast<float>(angle + kFullTurn);
     } else if (angle >= kFullTurn) {
         camera_angle_ = static_cast<float>(angle - kFullTurn);
     }
-    const double tilt = camera_tilt_ - (seconds * (turn_y * turn_speed_));
+    const X87 tilt = camera_tilt_ - (seconds * (turn_y * turn_speed_));
     camera_tilt_ = static_cast<float>(tilt);
     if (tilt < kMinTilt) {
         camera_tilt_ = kMinTilt;
@@ -648,14 +651,14 @@ void ParkBuilderMode::tick_frame()
 
     // Zooming (not with a gap).
     if (((actions_ & kCommandZoomOut) != 0U) && !is_gap_tool(get_cursor())) {
-        const double distance = static_cast<double>(orbit_radius_) + kZoomStep;
+        const X87 distance = X87(orbit_radius_) + kZoomStep;
         orbit_radius_ = static_cast<float>(distance);
         if (distance > kMaxDistance) {
             orbit_radius_ = kMaxDistance;
         }
     }
     if (((actions_ & kCommandZoomIn) != 0U) && !is_gap_tool(get_cursor())) {
-        const double distance = static_cast<double>(orbit_radius_) - kZoomStep;
+        const X87 distance = X87(orbit_radius_) - kZoomStep;
         orbit_radius_ = static_cast<float>(distance);
         if (distance < kMinDistance) {
             orbit_radius_ = kMinDistance;

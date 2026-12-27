@@ -16,6 +16,7 @@
 #include <array>
 #include <vector>
 
+#include "base/maths/x87.h"
 #include "engine/gfx/anim_controller.h"
 #include "engine/gfx/custom_anim_key.h"
 
@@ -99,7 +100,7 @@ public:
     // 0x00481B40: starts fading out over `period` if playing (true); a period of 0 stops it at once.
     bool start_fade(float period);
     // 0x00481B80: its weight - 1 playing, the fade times its scale fading, 0 off (ST0, unrounded).
-    double get_weight();
+    maths::X87 get_weight();
     // 0x00481FB0: a controller made from `params` (its "type"; null for an unknown one) and added by its
     // "priority" (500, FlipRotate 100).
     AnimDriver* attach_controller(script::Struct* params);

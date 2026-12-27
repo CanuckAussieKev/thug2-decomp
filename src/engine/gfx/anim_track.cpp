@@ -25,6 +25,8 @@
 
 namespace gfx {
 
+using maths::X87;
+
 constexpr double kFramesPerSecond = 60.0;
 constexpr float kFramesPerSecondFloat = 60.0F;
 constexpr int kDefaultPriority = 500;
@@ -54,7 +56,7 @@ constexpr int kLoopWobble = AnimTimeline::kWobble;
 constexpr int kNotMine = 2;
 
 // The original's _ftol (0x006236FC): truncated towards zero.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // --- calls into code not rewritten here ---
 // An event's set-up, arming and firing.
@@ -139,11 +141,11 @@ void AnimTrack::tick_track()
 {
     set_complete(false);
     if (cur_phase_ == AnimTrack::State::kFading) {
-        // (x87 at 53 bits: the frame's share of the rate, taken off the weight left; the comparisons use the
+        // (x87: the frame's share of the rate, taken off the weight left; the comparisons use the
         // unrounded result)
-        double step = frame_clock::get_slomo_frame_seconds() * kFramesPerSecond;
+        X87 step = frame_clock::get_slomo_frame_seconds() * kFramesPerSecond;
         step *= fade_rate_;
-        const double left = static_cast<double>(fade_left_) - step;
+        const X87 left = X87(fade_left_) - step;
         fade_left_ = static_cast<float>(left);
         if (left <= 0.0 || left * fade_scale_ < 0.0) {
             cur_phase_ = AnimTrack::State::kOff;
@@ -171,11 +173,11 @@ bool AnimTrack::start_fade(float period)
 }
 
 // 0x00481B80
-double AnimTrack::get_weight()
+X87 AnimTrack::get_weight()
 {
     switch (cur_phase_) {
     case AnimTrack::State::kFading:
-        return static_cast<double>(fade_scale_) * fade_left_;
+        return X87(fade_scale_) * fade_left_;
     case AnimTrack::State::kPlaying:
         return 1.0;
     case AnimTrack::State::kOff:
@@ -217,7 +219,7 @@ void AnimTrack::load_events(uint32_t anim)
         if (!entry->fetch_int_value(kFrame, &frame, 0)) {
             float seconds = 0.0F;
             entry->fetch_float(kTime, &seconds, 1);
-            frame = get_truncated(static_cast<double>(seconds) * kFramesPerSecond);
+            frame = get_truncated(X87(seconds) * kFramesPerSecond);
         }
         uint32_t type = 0; // (the original's is left as it was found on the stack when missing - an assert)
         entry->read_hash_value(kEvent, &type, 1);
@@ -235,8 +237,8 @@ void AnimTrack::fire_events(float from, float to)
         return;
     }
     // (frames: compared unrounded, passed on as floats)
-    const double first = static_cast<double>(from) * 60.0;
-    const double last = static_cast<double>(to) * 60.0;
+    const X87 first = X87(from) * 60.0;
+    const X87 last = X87(to) * 60.0;
     auto first_frame = static_cast<float>(first);
     auto last_frame = static_cast<float>(last);
     const bool looped = direction() == 0 ? first > last : last > first;
@@ -320,8 +322,8 @@ int AnimTrack::invoke_method_by_name(uint32_t name, Struct* params, script::Scri
         load_events(this->anim());
         float current = 0.0F;
         if (sync) {
-            // (x87 at 53 bits: the place on the old timeline in proportion, rounded once)
-            auto place = static_cast<double>(ongoing());
+            // (x87: the place on the old timeline in proportion, stored once)
+            auto place = X87(ongoing());
             set_ongoing(0.0F);
             current = static_cast<float>(place / finish() * duration);
         }

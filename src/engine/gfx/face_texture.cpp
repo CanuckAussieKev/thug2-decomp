@@ -18,6 +18,7 @@
 #include "engine/script/param_struct.h"
 #include "engine/script/context.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/span_copy.h"
 #include <gsl/pointers>
 #include <iterator>
@@ -29,6 +30,8 @@
 #include "formats/face_skin_format.h"
 
 namespace gfx {
+
+using maths::X87;
 
 // NOT ORIGINAL: the face's layout as the network's check reads it (formats/face_skin_format.h)
 static_assert(FaceSkin::kTexelEdge == face_skin_format::kImageBytes && sizeof(FaceAnchors) == face_skin_format::kPointsBytes &&
@@ -147,7 +150,7 @@ void draw_over(render::BitmapTexture* texture, render::BitmapTexture* overlay, u
 // The C runtime's _ftol (0x006236FC): truncated to a 64-bit integer, the low half kept. NOT ORIGINAL in form: a value
 // with no 64-bit integer (inf, NaN - a face point on its nose's x divides by zero) gives what the x87 gave, its
 // "integer indefinite" 0x8000000000000000, whose low half is 0 (C++ leaves the conversion undefined).
-int ftol(double value)
+int ftol(X87 value)
 {
     constexpr double kInt64Range = 9223372036854775808.0; // 2^63
     if (!(value > -kInt64Range && value < kInt64Range)) {
@@ -261,15 +264,15 @@ bool fit_face_texture(render::BitmapTexture* texture, const FaceAnchors* points,
     const int model_eyes_y = (core::at(model.left_eye_, 1) + core::at(model.right_eye_, 1)) >> 1;
     const int eyes_y = ((core::at(face.left_eye_, 1) + core::at(face.right_eye_, 1)) >> 1) + dy;
     // The scales of the sides right of, above and below the nose (x87 quotients rounded to floats).
-    auto scale_right = static_cast<float>(static_cast<double>(get_width(texture) - core::at(face.nose_slot_, 0) - dx) /
-                                          static_cast<double>(core::at(face.right_eye_, 0) - core::at(face.nose_slot_, 0)));
-    auto scale_up = static_cast<float>(static_cast<double>(dy + nose_y) / static_cast<double>(dy - eyes_y + nose_y));
-    auto scale_down = static_cast<float>(static_cast<double>(get_height(texture) - dy - nose_y) /
-                                         static_cast<double>(core::at(face.mouth_part_, 1) - nose_y));
+    auto scale_right = static_cast<float>(X87(get_width(texture) - core::at(face.nose_slot_, 0) - dx) /
+                                          X87(core::at(face.right_eye_, 0) - core::at(face.nose_slot_, 0)));
+    auto scale_up = static_cast<float>(X87(dy + nose_y) / X87(dy - eyes_y + nose_y));
+    auto scale_down = static_cast<float>(X87(get_height(texture) - dy - nose_y) /
+                                         X87(core::at(face.mouth_part_, 1) - nose_y));
 
     // Left of the nose (its quotient kept at the x87's precision)
-    const double scale_left =
-        static_cast<double>(core::at(face.nose_slot_, 0) + dx) / static_cast<double>(core::at(face.nose_slot_, 0) - core::at(face.left_eye_, 0));
+    const X87 scale_left =
+        X87(core::at(face.nose_slot_, 0) + dx) / X87(core::at(face.nose_slot_, 0) - core::at(face.left_eye_, 0));
     int amount = ftol((scale_left * (core::at(model.left_eye_, 0) - dx - core::at(face.left_eye_, 0))) + kRoundHalf);
     if (amount < 0) {
         get_stretch(texture, model_nose_x, 0, amount);
@@ -278,7 +281,7 @@ bool fit_face_texture(render::BitmapTexture* texture, const FaceAnchors* points,
     }
     // Right of it
     amount =
-        ftol((static_cast<double>(core::at(model.right_eye_, 0) - dx - core::at(face.right_eye_, 0)) * scale_right) +
+        ftol((X87(core::at(model.right_eye_, 0) - dx - core::at(face.right_eye_, 0)) * scale_right) +
              kRoundHalf);
     if (amount >= 0) {
         get_stretch(texture, model_nose_x, 0, amount);
@@ -286,7 +289,7 @@ bool fit_face_texture(render::BitmapTexture* texture, const FaceAnchors* points,
         stack_on(texture, model_nose_x, 0, amount, use_colour, colour);
     }
     // Above it
-    amount = ftol((static_cast<double>(model_eyes_y - eyes_y) * scale_up) + kRoundHalf);
+    amount = ftol((X87(model_eyes_y - eyes_y) * scale_up) + kRoundHalf);
     if (amount < 0) {
         get_stretch(texture, model_nose_y, 1, amount);
     } else {
@@ -294,7 +297,7 @@ bool fit_face_texture(render::BitmapTexture* texture, const FaceAnchors* points,
     }
     // Below it
     amount =
-        ftol((static_cast<double>(core::at(model.mouth_part_, 1) - dy - core::at(face.mouth_part_, 1)) * scale_down) +
+        ftol((X87(core::at(model.mouth_part_, 1) - dy - core::at(face.mouth_part_, 1)) * scale_down) +
              kRoundHalf);
     if (amount >= 0) {
         get_stretch(texture, model_nose_y, 1, amount);

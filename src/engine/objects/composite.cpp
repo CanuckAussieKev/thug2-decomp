@@ -32,8 +32,11 @@
 #include "engine/memory/mem.h"
 #include "base/core/checksums.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 
 namespace objects {
+
+using maths::X87;
 
 using script::Array;
 using script::MemberFunctionEntry;
@@ -110,49 +113,49 @@ void matrix_to_quat(std::array<float, 4>& quat, const maths::Mat4* matrix)
 // A manager's object list.
 memory::ListNode* manager_object_list(ObjectHubBase* manager) { return manager->fetch_object_set(); }
 // maths::fast_a_cos (0x00403EF0) as its callers here see it: the x87 result is used before it is rounded to a float.
-double fast_a_cos_unrounded(float value)
+X87 fast_a_cos_unrounded(float value)
 {
-    const double a0 = kCompositeAcosA0;
-    const double a1 = kCompositeAcosA1;
-    const double a2 = kCompositeAcosA2;
-    const double a3 = kCompositeAcosA3;
-    const double pi = maths::kPi;
+    const X87 a0 = kCompositeAcosA0;
+    const X87 a1 = kCompositeAcosA1;
+    const X87 a2 = kCompositeAcosA2;
+    const X87 a3 = kCompositeAcosA3;
+    const X87 pi = maths::kPi;
     if (value < 0.0F) {
-        const double x = -static_cast<double>(value);
-        const double root = std::sqrt(1.0 - x);
+        const X87 x = -X87(value);
+        const X87 root = maths::x87fn::sqrt(1.0 - x);
         return pi - (((((((x * a3) + a2) * x) - a1) * x) + a0) * root);
     }
-    const double x = value;
-    const double root = std::sqrt(1.0 - x);
+    const X87 x = value;
+    const X87 root = maths::x87fn::sqrt(1.0 - x);
     return ((((((x * a3) + a2) * x) - a1) * x) + a0) * root;
 }
-// a x b in double precision, each component rounded once; w = 0.
+// a x b on the x87, each component stored once; w = 0.
 maths::Vec4 perpendicular(const maths::Vec4& a, const maths::Vec4& b)
 {
-    return {.x = static_cast<float>((static_cast<double>(a.y) * b.z) - (static_cast<double>(a.z) * b.y)),
-            .y = static_cast<float>((static_cast<double>(a.z) * b.x) - (static_cast<double>(a.x) * b.z)),
-            .z = static_cast<float>((static_cast<double>(a.x) * b.y) - (static_cast<double>(a.y) * b.x)),
+    return {.x = static_cast<float>((X87(a.y) * b.z) - (X87(a.z) * b.y)),
+            .y = static_cast<float>((X87(a.z) * b.x) - (X87(a.x) * b.z)),
+            .z = static_cast<float>((X87(a.x) * b.y) - (X87(a.y) * b.x)),
             .w = 0.0F};
 }
 
-// |v| as the original's x87 code works it out: (x*x + y*y) + z*z in double precision, not rounded to a float.
-double len_of(const maths::Vec4& v)
+// |v| as the original's x87 code works it out: (x*x + y*y) + z*z in registers, not stored to a float.
+X87 len_of(const maths::Vec4& v)
 {
     const auto x = v.x;
     const auto y = v.y;
     const auto z = v.z;
-    const double x2 = static_cast<double>(x) * x;
-    const double y2 = static_cast<double>(y) * y;
-    const double z2 = static_cast<double>(z) * z;
-    return std::sqrt(x2 + y2 + z2);
+    const X87 x2 = X87(x) * x;
+    const X87 y2 = X87(y) * y;
+    const X87 z2 = X87(z) * z;
+    return maths::x87fn::sqrt(x2 + y2 + z2);
 }
 
-// pos += row * scale, as the original rounds it: the x and y products stay in double precision, the z and w ones
+// pos += row * scale, as the original rounds it: the x and y products stay in registers, the z and w ones
 // are rounded to floats first.
 void add_scaled(maths::Vec4& pos, const maths::Vec4& row, float scale)
 {
-    const double x = static_cast<double>(scale) * row.x;
-    const double y = static_cast<double>(scale) * row.y;
+    const X87 x = X87(scale) * row.x;
+    const X87 y = X87(scale) * row.y;
     const float z = scale * row.z;
     const float w = scale * row.w;
     pos.x = static_cast<float>(x + pos.x);
@@ -396,6 +399,23 @@ void GameEntity::hold_off(bool suspend)
     }
 }
 
+void GameEntity::hold_off_keeping(bool suspend, bool (*kept)(uint32_t kind))
+{
+    if (suspend == ((composite_flags_ & kCompositeFlagSuspended) != 0)) {
+        return;
+    }
+    if (suspend) {
+        composite_flags_ |= kCompositeFlagSuspended;
+    } else {
+        composite_flags_ &= ~kCompositeFlagSuspended;
+    }
+    for (ObjectModule* component = attached_modules_; component; component = component->following()) {
+        if (!suspend || !kept(component->kind_tag())) {
+            component->hold_off(suspend);
+        }
+    }
+}
+
 // 0x0045E4C0
 void GameEntity::mark_jumped_ahead(bool teleport_components)
 {
@@ -633,10 +653,10 @@ bool GameEntity::obj_get_distance_to_object(Struct* params, Script* script) cons
     auto* other = core::down_cast<GameEntity>(find_object(name));
     float distance = 0.0F;
     if (other) {
-        const double dx = static_cast<double>(at_point_.x) - other->at_point_.x;
-        const double dy = static_cast<double>(at_point_.y) - other->at_point_.y;
-        const double dz = static_cast<double>(at_point_.z) - other->at_point_.z;
-        distance = static_cast<float>(std::sqrt((dz * dz) + (dy * dy) + (dx * dx)) * kInchesToFeet);
+        const X87 dx = X87(at_point_.x) - other->at_point_.x;
+        const X87 dy = X87(at_point_.y) - other->at_point_.y;
+        const X87 dz = X87(at_point_.z) - other->at_point_.z;
+        distance = static_cast<float>(maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx)) * kInchesToFeet);
     }
     script->args()->push_float(checksums::Name{kDistanceResult}, distance);
     return true;
@@ -646,8 +666,8 @@ bool GameEntity::obj_get_distance_to_object(Struct* params, Script* script) cons
 bool GameEntity::obj_moving_backward(Struct* /*params*/, Script* /*script*/)
 {
     const maths::Vec4& at = core::at(basis_frame_.row, 2);
-    double along = (static_cast<double>(vel_.z) * at.z) + (static_cast<double>(vel_.y) * at.y);
-    along += static_cast<double>(vel_.x) * at.x;
+    X87 along = (X87(vel_.z) * at.z) + (X87(vel_.y) * at.y);
+    along += X87(vel_.x) * at.x;
     return along < 0.0;
 }
 
@@ -656,7 +676,7 @@ bool GameEntity::obj_speed_near(Struct* params, Script* /*script*/)
 {
     float speed = 0.0F;
     params->fetch_float(kUnnamed, &speed, 0);
-    return std::fabs(len_of({.x = vel_.x, .y = vel_.y, .z = vel_.z}) - speed) < kSpeedTolerance;
+    return maths::x87fn::fabs(len_of({.x = vel_.x, .y = vel_.y, .z = vel_.z}) - speed) < kSpeedTolerance;
 }
 
 // 0x0045E310 / 0x0045E380: whether the speed is above / below the unnamed float (0 if missing).
@@ -708,21 +728,21 @@ bool GameEntity::obj_get_collision(Struct* params, Script* /*script*/)
     const maths::Vec4& right = core::at(basis_frame_.row, 0);
     const maths::Vec4& up = core::at(basis_frame_.row, 1);
     const maths::Vec4& at = core::at(basis_frame_.row, 2);
-    // The start: pos + up * height + at * distance + right * shift (x87: some sums kept at 53 bits, as below).
+    // The start: pos + up * height + at * distance + right * shift (x87: some sums kept in registers, as below).
     const float offset_cell_x = shift * right.x;
     const float shift_y = shift * right.y;
     const float offset_cell_z = shift * right.z;
-    const double shift_w = static_cast<double>(shift) * right.w;
+    const X87 shift_w = X87(shift) * right.w;
     const float at_x = distance * at.x;
     const float at_y = distance * at.y;
-    const double at_z = static_cast<double>(distance) * at.z;
-    const double at_w = static_cast<double>(distance) * at.w;
+    const X87 at_z = X87(distance) * at.z;
+    const X87 at_w = X87(distance) * at.w;
     const float up_x = height * up.x;
     const float up_y = height * up.y;
-    const double up_z = static_cast<double>(height) * up.z;
-    const double up_w = static_cast<double>(height) * up.w;
+    const X87 up_z = X87(height) * up.z;
+    const X87 up_w = X87(height) * up.w;
     auto w1 = static_cast<float>(up_w + at_point_.w);
-    const double z1 = up_z + at_point_.z;
+    const X87 z1 = up_z + at_point_.z;
     float y1 = up_y + at_point_.y;
     float x1 = up_x + at_point_.x;
     w1 = static_cast<float>(w1 + at_w);
@@ -736,15 +756,15 @@ bool GameEntity::obj_get_collision(Struct* params, Script* /*script*/)
     // The end: `length` along the right (side), down (down) or ahead.
     if (params->has_bare_flag(kSide)) {
         for (int i = 0; i < 4; ++i) {
-            end[i] = static_cast<float>((static_cast<double>(length) * right[i]) + end[i]);
+            end[i] = static_cast<float>((X87(length) * right[i]) + end[i]);
         }
     } else if (params->has_bare_flag(kDown)) {
         for (int i = 0; i < 4; ++i) {
-            end[i] = static_cast<float>(end[i] - (static_cast<double>(length) * up[i]));
+            end[i] = static_cast<float>(end[i] - (X87(length) * up[i]));
         }
     } else {
         for (int i = 0; i < 4; ++i) {
-            end[i] = static_cast<float>((static_cast<double>(length) * at[i]) + end[i]);
+            end[i] = static_cast<float>((X87(length) * at[i]) + end[i]);
         }
     }
     const bool hit_any = feeler.get_hit_shape(true, false);
@@ -785,10 +805,10 @@ bool GameEntity::obj_get_orientation(Struct* /*params*/, Script* script)
     float x = core::at(display_matrix_.row, 2).x;
     float y = core::at(display_matrix_.row, 2).y;
     float z = core::at(display_matrix_.row, 2).z;
-    const double length =
-        std::sqrt((static_cast<double>(z) * z) + (static_cast<double>(y) * y) + (static_cast<double>(x) * x));
+    const X87 length =
+        maths::x87fn::sqrt((X87(z) * z) + (X87(y) * y) + (X87(x) * x));
     if (length > 0.0) {
-        const double scale = 1.0 / length;
+        const X87 scale = 1.0 / length;
         x = static_cast<float>(x * scale);
         y = static_cast<float>(y * scale);
         z = static_cast<float>(z * scale);
@@ -806,11 +826,11 @@ bool GameEntity::obj_get_dist_to_node(Struct* params, Script* script) const
     params->read_hash_value(kUnnamed, &name, 0);
     maths::Vec4 node_pos;
     get_position_from_structure(fetch_vertex(name, 1), &node_pos);
-    const double dx = static_cast<double>(at_point_.x) - node_pos.x;
-    const double dy = static_cast<double>(at_point_.y) - node_pos.y;
-    const double dz = static_cast<double>(at_point_.z) - node_pos.z;
+    const X87 dx = X87(at_point_.x) - node_pos.x;
+    const X87 dy = X87(at_point_.y) - node_pos.y;
+    const X87 dz = X87(at_point_.z) - node_pos.z;
     script->args()->push_float(checksums::Name{kDist},
-                               static_cast<float>(std::sqrt((dz * dz) + (dy * dy) + (dx * dx))));
+                               static_cast<float>(maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx))));
     return true;
 }
 
@@ -834,8 +854,8 @@ bool GameEntity::obj_get_orientation_to_object(Struct* params, Script* script)
                                 .z = other->at_point_.z - at_point_.z,
                                 .w = 0.0F};
         to_other.make_unit();
-        const double sum = (static_cast<double>(to_other.z) * right.z) + (static_cast<double>(to_other.y) * right.y);
-        dot = static_cast<float>(sum + (static_cast<double>(to_other.x) * right.x));
+        const X87 sum = (X87(to_other.z) * right.z) + (X87(to_other.y) * right.y);
+        dot = static_cast<float>(sum + (X87(to_other.x) * right.x));
         angle = static_cast<float>((fast_a_cos_unrounded(dot) * kDegreesPerRadian) - kQuarterTurnDeg);
     }
     script->args()->push_float(checksums::Name{kDotProd}, dot);
@@ -854,7 +874,7 @@ bool GameEntity::obj_set_orientation(Struct* params, Script* /*script*/)
         core::at(matrix.row, 0) = {.x = 1.0F, .y = 0.0F, .z = 0.0F, .w = 0.0F};
         core::at(matrix.row, 1) = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 0.0F};
         core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
-        if (std::fabs(value.y) > kNearlyVertical) {
+        if (maths::x87fn::fabs(value.y) > kNearlyVertical) {
             core::at(matrix.row, 1) = {.x = 1.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
         }
         core::at(matrix.row, 2) = {.x = value.x, .y = value.y, .z = value.z, .w = 0.0F};
@@ -868,9 +888,9 @@ bool GameEntity::obj_set_orientation(Struct* params, Script* /*script*/)
         return true;
     }
     if (params->fetch_vec(kQuat, &value, 0)) {
-        double sum = (static_cast<double>(value.z) * value.z) + (static_cast<double>(value.y) * value.y);
-        sum += static_cast<double>(value.x) * value.x;
-        const std::array<float, 4> quat = {{value.x, value.y, value.z, static_cast<float>(std::sqrt(1.0 - sum))}};
+        X87 sum = (X87(value.z) * value.z) + (X87(value.y) * value.y);
+        sum += X87(value.x) * value.x;
+        const std::array<float, 4> quat = {{value.x, value.y, value.z, static_cast<float>(maths::x87fn::sqrt(1.0 - sum))}};
         quat_to_matrix(quat, &basis_frame_);
         display_matrix_ = basis_frame_;
         return true;
@@ -920,10 +940,10 @@ GameEntity* GameEntity::find_nearest_object_of_type(uint32_t type)
     GameEntity* nearest = object;
     float nearest_distance = kFarAway;
     for (; object; object = core::down_cast<GameEntity>(search.next_item_of_type())) {
-        const double dx = static_cast<double>(object->at_point_.x) - at_point_.x;
-        const double dy = static_cast<double>(object->at_point_.y) - at_point_.y;
-        const double dz = static_cast<double>(object->at_point_.z) - at_point_.z;
-        const double distance = std::sqrt((dz * dz) + (dy * dy) + (dx * dx));
+        const X87 dx = X87(object->at_point_.x) - at_point_.x;
+        const X87 dy = X87(object->at_point_.y) - at_point_.y;
+        const X87 dz = X87(object->at_point_.z) - at_point_.z;
+        const X87 distance = maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx));
         if (object != this && distance < nearest_distance) {
             nearest_distance = static_cast<float>(distance);
             nearest = object;
@@ -945,7 +965,7 @@ bool GameEntity::obj_nearest_outside_angle(Struct* params, Script* /*script*/)
     angle *= kRadiansPerDegree;
     const maths::Vec4 offset = {.x = other->at_point_.x - at_point_.x, .y = other->at_point_.y - at_point_.y,
                                 .z = other->at_point_.z - at_point_.z, .w = other->at_point_.w - at_point_.w};
-    return std::fabs(maths::get_angle_in_plane(basis_frame_, offset, 2, 1)) > angle;
+    return maths::x87fn::fabs(maths::get_angle_in_plane(basis_frame_, offset, 2, 1)) > angle;
 }
 
 } // namespace objects

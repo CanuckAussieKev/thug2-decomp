@@ -17,10 +17,13 @@
 #include "game/skate/game_mode.h"
 #include "game/skate/point_tally.h"
 #include "base/core/down_cast.h"
+#include "base/maths/x87.h"
 #include "base/core/checked_index.h"
 #include "game/online/net_game_state.h"
 
 namespace commands {
+
+using maths::X87;
 
 namespace {
 constexpr float kNoHitDistance = 1000000.0F;
@@ -134,7 +137,7 @@ bool cfunc_get_colliding_player_and_team(script::Struct* params, script::Context
     params->fetch_int_value(kSkipTeam, &exclude_team, 1);
     float radius = 0.0F;
     params->fetch_float(kRadius, &radius, 1);
-    const double inches = static_cast<double>(radius) * 12.0F; // x87: the square taken before rounding
+    const X87 inches = X87(radius) * 12.0F; // x87: the square taken before rounding
     auto radius_squared = static_cast<float>(inches * inches);
     online::Hub* net = online::net_game_state().online_hub();
     for (int i = 0; i < get_skate()->count_riders(); ++i) {
@@ -152,10 +155,10 @@ bool cfunc_get_colliding_player_and_team(script::Struct* params, script::Context
         if (info->team() != exclude_team && (info->is_carrying_flag() != 0)) {
             continue;
         }
-        const double dx = static_cast<double>(skater->at_point().x) - object->at_point().x;
-        const double dy = static_cast<double>(skater->at_point().y) - object->at_point().y;
-        const double dz = static_cast<double>(skater->at_point().z) - object->at_point().z;
-        const double distance_squared = (dz * dz) + (dx * dx) + (dy * dy);
+        const X87 dx = X87(skater->at_point().x) - object->at_point().x;
+        const X87 dy = X87(skater->at_point().y) - object->at_point().y;
+        const X87 dz = X87(skater->at_point().z) - object->at_point().z;
+        const X87 distance_squared = (dz * dz) + (dx * dx) + (dy * dy);
         if (distance_squared < radius_squared && distance_squared < nearest) {
             nearest = static_cast<float>(distance_squared);
             player = skater->ident();

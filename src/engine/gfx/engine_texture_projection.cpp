@@ -1,5 +1,5 @@
-// The engine's texture projection (see engine_texture_projection.h). The x87 arithmetic is followed at 53 bits: what
-// the original keeps on the FPU stays a double here, what it stores is rounded to a float there.
+// The engine's texture projection (see engine_texture_projection.h). The x87 arithmetic is followed as it rounds: what
+// the original keeps on the FPU stays a maths::X87 here, what it stores is rounded to a float there.
 
 #include "engine/gfx/engine_texture_projection.h"
 
@@ -15,6 +15,7 @@
 #include "engine/gfx/texture_dict.h"
 #include "engine/gfx/viewport.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/shape_tests.h"
 #include "engine/render/coll_grid.h"
 #include "engine/render/coll_obj.h"
@@ -27,6 +28,8 @@
 #include "base/maths/vec4.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kProjectedSlotCount = 128;
 constexpr float kDefaultFieldOfView = 60.0F;
@@ -56,7 +59,7 @@ constexpr uint32_t kTexture = 0x7D99F28DU;   // Texture
 
 namespace {
 
-float get_f(double value) { return static_cast<float>(value); }
+float get_f(X87 value) { return static_cast<float>(value); }
 
 // The camera of the first active viewport (0x004A09C0; null if none) and its position (0x00485A00).
 void* first_camera() { return fetch_live_camera(0); }
@@ -137,7 +140,7 @@ void TextureProjection::configure_from_data(script::Struct* params)
     params->fetch_vec(kOffset, vector(&shift_), 0);
     angle_ = 0.0F;
     params->fetch_float(kANGLE, &angle_, 0);
-    angle_ = get_f(static_cast<double>(angle_) * kDegreesToRadians); // degrees to radians (0x00645464)
+    angle_ = get_f(X87(angle_) * kDegreesToRadians); // degrees to radians (0x00645464)
     uint32_t texture = 0;
     params->read_hash_value(kTexture, &texture, 1);
     blend_mode_ = kBlend; // "blend"
@@ -168,10 +171,10 @@ void TextureProjection::configure_from_data(script::Struct* params)
 // 0x0049FEF0
 void TextureProjection::update_matrix()
 {
-    const maths::Vec4 target = {.x = get_f(static_cast<double>(world_direction_.x) + anchor_point_.x),
-                                .y = get_f(static_cast<double>(world_direction_.y) + anchor_point_.y),
-                                .z = get_f(static_cast<double>(world_direction_.z) + anchor_point_.z),
-                                .w = get_f(static_cast<double>(world_direction_.w) + anchor_point_.w)};
+    const maths::Vec4 target = {.x = get_f(X87(world_direction_.x) + anchor_point_.x),
+                                .y = get_f(X87(world_direction_.y) + anchor_point_.y),
+                                .z = get_f(X87(world_direction_.z) + anchor_point_.z),
+                                .w = get_f(X87(world_direction_.w) + anchor_point_.w)};
     const maths::Vec4 up = {.x = 0.0F, .y = 1.0F, .z = 0.0F, .w = 0.0F};
     maths::Mat4 view{};
     maths::create_look_at_matrix(view, anchor_point_, target, up);
@@ -193,41 +196,41 @@ void TextureProjection::tick_frame(objects::GameEntity* object)
     maths::Mat4 matrix{};
     matrix = object->display_matrix();
     const maths::Vec4& pos = object->at_point();
-    double ox = shift_.x;
-    double oy = shift_.y;
-    double const oz = shift_.z;
-    // the position: the object's plus the offset through its matrix (x kept at 53 bits but for the third row's
+    X87 ox = shift_.x;
+    X87 oy = shift_.y;
+    X87 const oz = shift_.z;
+    // the position: the object's plus the offset through its matrix (x kept in registers but for the third row's
     // term; y, z, w rounded at each step; w's third term unrounded)
-    double x = (static_cast<double>(core::at(matrix.row, 0).x) * ox) + pos.x;
-    x += static_cast<double>(core::at(matrix.row, 1).x) * oy;
-    x += get_f(static_cast<double>(core::at(matrix.row, 2).x) * oz);
+    X87 x = (X87(core::at(matrix.row, 0).x) * ox) + pos.x;
+    x += X87(core::at(matrix.row, 1).x) * oy;
+    x += get_f(X87(core::at(matrix.row, 2).x) * oz);
     auto rounded = [&](int column) {
         const float projected =
-            get_f(get_f(get_f(core::at(matrix.row, 0)[column] * ox) + static_cast<double>(pos[column])) +
-                  static_cast<double>(get_f(core::at(matrix.row, 1)[column] * oy)));
+            get_f(get_f(get_f(core::at(matrix.row, 0)[column] * ox) + X87(pos[column])) +
+                  X87(get_f(core::at(matrix.row, 1)[column] * oy)));
         return projected;
     };
-    const float y = get_f(static_cast<double>(rounded(1)) + get_f(static_cast<double>(core::at(matrix.row, 2).y) * oz));
-    const float z = get_f(static_cast<double>(rounded(2)) + get_f(static_cast<double>(core::at(matrix.row, 2).z) * oz));
-    const float w = get_f(static_cast<double>(rounded(3)) + (static_cast<double>(core::at(matrix.row, 2).w) * oz));
+    const float y = get_f(X87(rounded(1)) + get_f(X87(core::at(matrix.row, 2).y) * oz));
+    const float z = get_f(X87(rounded(2)) + get_f(X87(core::at(matrix.row, 2).z) * oz));
+    const float w = get_f(X87(rounded(3)) + (X87(core::at(matrix.row, 2).w) * oz));
     anchor_point_ = {.x = get_f(x), .y = y, .z = z, .w = w};
     world_direction_ = direction_ * matrix;
 
     if (modules::viewport_count() == 1 && first_camera()) {
         const maths::Vec4* camera = viewer_location(first_camera());
-        const double dx = static_cast<double>(anchor_point_.x) - camera->x;
-        const double dy = static_cast<double>(anchor_point_.y) - camera->y;
-        const double dz = static_cast<double>(anchor_point_.z) - camera->z;
-        const double reach = view_distance_;
+        const X87 dx = X87(anchor_point_.x) - camera->x;
+        const X87 dy = X87(anchor_point_.y) - camera->y;
+        const X87 dz = X87(anchor_point_.z) - camera->z;
+        const X87 reach = view_distance_;
         if (!(reach * reach > (dx * dx) + (dz * dz) + (dy * dy))) {
             return; // (too far, or NaN)
         }
         // a sphere half the range ahead - along the object-space direction, as the original -, as big as that plus
         // the size
-        const double half = static_cast<double>(range_) * 0.5F;
-        const maths::Vec4 centre = {.x = get_f(static_cast<double>(get_f(half * direction_.x)) + anchor_point_.x),
-                                    .y = get_f(static_cast<double>(get_f(half * direction_.y)) + anchor_point_.y),
-                                    .z = get_f(static_cast<double>(get_f(half * direction_.z)) + anchor_point_.z),
+        const X87 half = X87(range_) * 0.5F;
+        const maths::Vec4 centre = {.x = get_f(X87(get_f(half * direction_.x)) + anchor_point_.x),
+                                    .y = get_f(X87(get_f(half * direction_.y)) + anchor_point_.y),
+                                    .z = get_f(X87(get_f(half * direction_.z)) + anchor_point_.z),
                                     .w = get_f((half * direction_.w) + anchor_point_.w)};
         if (sphere_out_of_view(&centre, get_f(half + extent_))) {
             return;
@@ -235,18 +238,18 @@ void TextureProjection::tick_frame(objects::GameEntity* object)
     }
     update_matrix();
     // the line along the range, its box grown by 2.5 sizes
-    const double range = range_;
+    const X87 range = range_;
     const maths::Vec4 end = {.x = get_f((range * world_direction_.x) + anchor_point_.x),
-                             .y = get_f(static_cast<double>(get_f(range * world_direction_.y)) + anchor_point_.y),
-                             .z = get_f(static_cast<double>(get_f(range * world_direction_.z)) + anchor_point_.z),
-                             .w = get_f(static_cast<double>(get_f(range * world_direction_.w)) + anchor_point_.w)};
+                             .y = get_f(X87(get_f(range * world_direction_.y)) + anchor_point_.y),
+                             .z = get_f(X87(get_f(range * world_direction_.z)) + anchor_point_.z),
+                             .w = get_f(X87(get_f(range * world_direction_.w)) + anchor_point_.w)};
     const maths::Seg line(anchor_point_, end);
     maths::BBox box(line.start);
     box.append_spot(line.end);
-    double grow = static_cast<double>(extent_) * kGrowFactor; // (0x00649C1C)
+    X87 grow = X87(extent_) * kGrowFactor; // (0x00649C1C)
     maths::BBox reach;
     reach.min = {.x = get_f(box.min.x - grow), .y = get_f(box.min.y - grow), .z = get_f(box.min.z - grow), .w = 1.0F};
-    grow = static_cast<double>(extent_) * kGrowFactor;
+    grow = X87(extent_) * kGrowFactor;
     reach.max = {.x = get_f(box.max.x + grow), .y = get_f(box.max.y + grow), .z = get_f(box.max.z + grow), .w = 1.0F};
     const std::span<CollGrid* const> grids = grids_along_line(&line);
     int count = 0;

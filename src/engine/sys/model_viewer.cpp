@@ -12,6 +12,7 @@
 
 #include "engine/memory/arena_alloc.h"
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "base/core/stubs.h"
@@ -51,6 +52,8 @@
 #include <gsl/pointers>
 
 namespace modules {
+
+using maths::X87;
 
 namespace {
 
@@ -131,10 +134,10 @@ float dead_zone(float value)
 {
     constexpr float kScale = 0.012820513F; // 0x0064EBEC (1 / 78)
     if (value > kDeadZone) {
-        return static_cast<float>((static_cast<double>(value) - kDeadZoneDouble) * kScale);
+        return static_cast<float>((X87(value) - kDeadZoneDouble) * kScale);
     }
     if (value < -kDeadZone) {
-        return static_cast<float>((static_cast<double>(value) + kDeadZoneDouble) * kScale);
+        return static_cast<float>((X87(value) + kDeadZoneDouble) * kScale);
     }
     return 0.0F;
 }
@@ -372,12 +375,12 @@ void move_object_local(objects::GameEntity* object, const maths::Vec4* offset)
     basis = object->basis_frame();
     const maths::Vec4& v = *offset;
     auto along = [&](int column) {
-        return (static_cast<double>(core::at(basis.row, 2)[column]) * v.z) + (static_cast<double>(core::at(basis.row, 0)[column]) * v.x) +
-               (static_cast<double>(core::at(basis.row, 1)[column]) * v.y);
+        return (X87(core::at(basis.row, 2)[column]) * v.z) + (X87(core::at(basis.row, 0)[column]) * v.x) +
+               (X87(core::at(basis.row, 1)[column]) * v.y);
     };
-    const double x = along(0) + object->at_point().x;
-    const double y = along(1) + object->at_point().y;
-    const double z = along(2) + object->at_point().z;
+    const X87 x = along(0) + object->at_point().x;
+    const X87 y = along(1) + object->at_point().y;
+    const X87 z = along(2) + object->at_point().z;
     object->at_point().z = static_cast<float>(z);
     object->at_point().x = static_cast<float>(x);
     object->at_point().y = static_cast<float>(y);
@@ -487,8 +490,8 @@ bool Viewer::place_camera(script::Struct* params)
     float z = 0.0F;
     if (params->fetch_vec("ViewerObjPos", &at, 0)) {
         x = at.x;
-        y = static_cast<float>(static_cast<double>(at.y) + kDefaultViewHeight);
-        z = static_cast<float>(static_cast<double>(at.z) + 100.0);
+        y = static_cast<float>(X87(at.y) + kDefaultViewHeight);
+        z = static_cast<float>(X87(at.z) + 100.0);
     } else {
         x = 0.0F;
         y = kDefaultViewHeightF;
@@ -508,7 +511,7 @@ void free_camera_task(ViewerTask* task)
     const uint32_t last = last_time();
     const uint32_t elapsed = frame_clock::get_time() - last;
     last_time() += elapsed;
-    auto seconds = static_cast<float>(static_cast<double>(static_cast<int>(elapsed)) * kMillisecondsToSeconds);
+    auto seconds = static_cast<float>(X87(static_cast<int>(elapsed)) * kMillisecondsToSeconds);
     if ((viewer->actions() & Viewer::kCommandToggleMode) != 0U) {
         viewer->set_mode_sel(viewer->entity() && viewer->mode_sel() == 0 ? 1 : 0);
     }
@@ -525,7 +528,7 @@ void free_camera_task(ViewerTask* task)
                 // Up / down: about its own x axis.
                 const maths::Vec4 axis = {.x = 1.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
                 auto angle =
-                    static_cast<float>(static_cast<double>(rotate_velocity()) * viewer->pad_ly() * seconds * kDegrees);
+                    static_cast<float>(X87(rotate_velocity()) * viewer->pad_ly() * seconds * kDegrees);
                 camera->basis_frame().turn_in_own_frame(axis, angle);
             }
             if (viewer->pad_lx() != 0.0F) {
@@ -533,7 +536,7 @@ void free_camera_task(ViewerTask* task)
                 maths::Mat4 matrix{};
                 matrix = camera->basis_frame();
                 auto angle =
-                    static_cast<float>(static_cast<double>(rotate_velocity()) * viewer->pad_lx() * seconds * -kDegrees);
+                    static_cast<float>(X87(rotate_velocity()) * viewer->pad_lx() * seconds * -kDegrees);
                 maths::Mat4 rotation{};
                 maths::get_multiply(matrix, matrix, maths::make_yaw_matrix(rotation, angle));
                 camera->basis_frame() = matrix;
@@ -542,7 +545,7 @@ void free_camera_task(ViewerTask* task)
             viewer->entity()->change_spin({.z = viewer->pad_lx(), .x = viewer->pad_ly()});
         }
         if (viewer->pad_rx() != 0.0F || viewer->pad_ry() != 0.0F) {
-            const double step = static_cast<double>(movement_velocity()) * seconds;
+            const X87 step = X87(movement_velocity()) * seconds;
             const maths::Vec4 offset = {.x = static_cast<float>(step * viewer->pad_rx()),
                                         .y = 0.0F,
                                         .z = static_cast<float>(step * viewer->pad_ry()),
@@ -553,14 +556,14 @@ void free_camera_task(ViewerTask* task)
     // (from here on the original doesn't check for the camera object)
     if ((viewer->actions() & Viewer::kCommandShoulderA) != 0U) {
         const maths::Vec4 offset = {.x = 0.0F,
-                                    .y = static_cast<float>(static_cast<double>(movement_velocity()) * seconds),
+                                    .y = static_cast<float>(X87(movement_velocity()) * seconds),
                                     .z = 0.0F,
                                     .w = 1.0F};
         move_object_local(camera, &offset);
     }
     if ((viewer->actions() & Viewer::kCommandShoulderB) != 0U) {
         const maths::Vec4 offset = {.x = 0.0F,
-                                    .y = static_cast<float>(-(static_cast<double>(movement_velocity()) * seconds)),
+                                    .y = static_cast<float>(-(X87(movement_velocity()) * seconds)),
                                     .z = 0.0F,
                                     .w = 1.0F};
         move_object_local(camera, &offset);
@@ -568,10 +571,10 @@ void free_camera_task(ViewerTask* task)
     if (script::fetch_int_value(kNoRoll) == 0) {
         constexpr float kHalfDegrees = 0.008726646F; // 0x00648800 (pi / 360)
         if ((viewer->actions() & Viewer::kCommandRollLeft) != 0U) {
-            get_roll(camera, static_cast<float>(static_cast<double>(rotate_velocity()) * seconds * -kHalfDegrees));
+            get_roll(camera, static_cast<float>(X87(rotate_velocity()) * seconds * -kHalfDegrees));
         }
         if ((viewer->actions() & Viewer::kCommandRollRight) != 0U) {
-            get_roll(camera, static_cast<float>(static_cast<double>(rotate_velocity()) * seconds * kHalfDegrees));
+            get_roll(camera, static_cast<float>(X87(rotate_velocity()) * seconds * kHalfDegrees));
         }
     }
     camera->composite_flags() &= ~objects::kCompositeFlagPaused;

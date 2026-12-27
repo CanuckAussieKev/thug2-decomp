@@ -10,6 +10,7 @@
 #include <gsl/assert>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "base/core/dbg.h"
 #include "game/world/trick_objects.h"
 #include "engine/script/cscript.h"
@@ -29,6 +30,8 @@
 #include "base/core/checked_index.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr unsigned kByteMask = 0xFF;
@@ -90,7 +93,7 @@ void copy_text(std::span<char> to, const char* from)
     core::at(to, at) = '\0';
 }
 // The original's _ftol (0x006236FC): truncated toward zero.
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The rest of the component (0x0051EA90-0x00521B8F) and its neighbours, not rewritten here.
 bool is_pad_held(MoveExecutor* self, uint32_t button) { return self->is_key_held(button); }
@@ -118,7 +121,7 @@ void collect_names(script::Struct* params, int& count, std::span<uint32_t> array
 void exit_combo(MoveExecutor* self)
 {
     const modules::PointTally* score = self->get_score();
-    if (truncate(static_cast<double>(score->pot()) * score->multiplier()) == 0) {
+    if (truncate(X87(score->pot()) * score->multiplier()) == 0) {
         return;
     }
     gsl::owner<script::Struct*> params = script::spawn_param_bag();
@@ -138,9 +141,9 @@ void exit_combo(MoveExecutor* self)
 // less the skater's spin_count_slop, with 0.1 to spare.
 bool spin_counts(MoveExecutor* self, bool full_turn)
 {
-    const float spin = std::fabs(self->spin_total());
-    const double slop = read_tuning_float(checksums::Name{kSpinCountSlop}, 1, static_cast<GameEntity*>(self->entity()));
-    const double threshold = (static_cast<double>(full_turn ? kFullTurn : kHalfTurn) - slop) + kSpinMargin;
+    const float spin = maths::x87fn::fabs(self->spin_total());
+    const X87 slop = read_tuning_float(checksums::Name{kSpinCountSlop}, 1, static_cast<GameEntity*>(self->entity()));
+    const X87 threshold = (X87(full_turn ? kFullTurn : kHalfTurn) - slop) + kSpinMargin;
     return threshold <= spin;
 }
 
@@ -183,7 +186,7 @@ int MoveExecutor::invoke_method_by_name(uint32_t name, script::Struct* params, s
         quick_getup_done_ = false;
         return 1;
     case kGetActualSpin:
-        script->args()->push_float(checksums::Name{kSpin}, static_cast<float>(truncate(std::fabs(spin_total_))));
+        script->args()->push_float(checksums::Name{kSpin}, static_cast<float>(truncate(maths::x87fn::fabs(spin_total_))));
         return 1;
     case kSetManualTricks:
         collect_names(params, manual_.count_, manual_.arrays_);
@@ -216,9 +219,9 @@ int MoveExecutor::invoke_method_by_name(uint32_t name, script::Struct* params, s
     }
     case kGetSpin: {
         const float spin = spin_total_;
-        const double slop = read_tuning_float(checksums::Name{kSpinCountSlop}, 1, static_cast<GameEntity*>(entity()));
-        const int turns = truncate(slop + std::fabs(spin)) / 180;
-        script->args()->push_float(checksums::Name{kSpin}, static_cast<float>(turns * static_cast<double>(kHalfTurn)));
+        const X87 slop = read_tuning_float(checksums::Name{kSpinCountSlop}, 1, static_cast<GameEntity*>(entity()));
+        const int turns = truncate(slop + maths::x87fn::fabs(spin)) / 180;
+        script->args()->push_float(checksums::Name{kSpin}, static_cast<float>(turns * X87(kHalfTurn)));
         return 1;
     }
     case kClearTrickQueue:
@@ -257,7 +260,7 @@ int MoveExecutor::invoke_method_by_name(uint32_t name, script::Struct* params, s
         params->read_hash_value(kSlot, &slot, 0);
         uint32_t trick = 0;
         params->read_hash_value(kTrick, &trick, 0);
-        trick_lists_->insert_pair(checksums::Name{slot}, {.x = kTrickMapKind, .y = static_cast<float>(static_cast<double>(trick))});
+        trick_lists_->insert_pair(checksums::Name{slot}, {.x = kTrickMapKind, .y = static_cast<float>(X87(trick))});
         return 1;
     }
     case kClearPanelBailed:
@@ -505,7 +508,7 @@ int MoveExecutor::display_trick(script::Struct* params)
             deferred_flags_ |= 4;
         }
     } else if (params->fetch_int_value(kAddSpin, &add_spin, 0) && same_trick_shown(this, score)) {
-        const double spin = static_cast<double>(add_spin) + spin_total_;
+        const X87 spin = X87(add_spin) + spin_total_;
         spin_total_ = static_cast<float>(spin);
         if (entity()->is_local_skater() != 0U) {
             score->advance_turn(truncate(spin));
@@ -573,7 +576,7 @@ void MoveExecutor::score_displayed_trick(modules::PointTally* score, uint32_t fl
             const float multiplier = score->robot_factor();
             debug::printf("RAIL score %d * %2.3f = %d\n", trick_score, static_cast<double>(multiplier),
                           truncate(static_cast<double>(trick_score) * multiplier)); // "RAIL score %d * %2.3f = %d\n"
-            trick_score_ = truncate(static_cast<double>(trick_score_) * multiplier);
+            trick_score_ = truncate(X87(trick_score_) * multiplier);
         }
     }
     const char* trick_name = &core::at(trick_name_, 0);

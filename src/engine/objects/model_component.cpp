@@ -1,7 +1,7 @@
 // The model component (GameObjects::MeshInstanceModule): its display turns (ModelSpin / ModelSpinAxis), the display matrix and
 // the smaller members - see model_component.h. From the disassembly of 0x00420070-0x00420A46 and 0x004213E0-0x004219EC.
 // The x87 roundings are kept: values the original stores are rounded to float, the ones it keeps on the FPU stack are
-// worked in double.
+// worked as maths::X87.
 
 #include "engine/objects/model_component.h"
 #include "wire/message_ids.h"
@@ -15,6 +15,7 @@
 #include "engine/gfx/light_manager.h"
 #include "engine/gfx/model.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/net/net_app.h"
 #include "engine/net/net_client.h"
@@ -35,6 +36,8 @@
 
 namespace objects {
 
+using maths::X87;
+
 namespace {
 constexpr double kHalf = 0.5;
 constexpr float kPivotHeight = 30.0F;
@@ -46,7 +49,7 @@ constexpr float kLerpRateScale = 0.02F;            // 0x00646124
 constexpr double kTwoTo32 = 4294967296.0;          // 0x006453B4
 
 // The original's _ftol (0x006236FC): truncated towards zero, the low 32 bits of the 64-bit result.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // render::RenderModel (not rewritten yet): hide it (0x00494B70), a geom hidden or shown (0x00494800), its texture `src`
 // replaced (0x00493E80), geom `index` (0x00494640), the bone volumes (0x00492FC0) and a line tested against them
@@ -106,7 +109,7 @@ void send_to_server(GameEntity* object, MessageHead message_head, void* data)
 } // namespace
 
 // 0x00420590
-double bearing(ModelSpin& spin)
+X87 bearing(ModelSpin& spin)
 {
     if ((spin.flag_bits_ & kModelSpinOn) == 0) {
         return 0.0;
@@ -114,25 +117,25 @@ double bearing(ModelSpin& spin)
     const int elapsed = ((spin.flag_bits_ & kModelSpinRealTime) != 0)
                             ? static_cast<int>(frame_clock::get_time() - spin.outset_)
                             : frame_clock::game_clock_time_since(static_cast<int>(spin.outset_));
-    auto elapsed_time = static_cast<double>(elapsed);
+    auto elapsed_time = X87(elapsed);
     if (elapsed < 0) {
         elapsed_time += kTwoTo32; // (as unsigned)
     }
     if (elapsed_time > spin.period_) { // (a NaN period never ends)
         if ((spin.flag_bits_ & kModelSpinHold) != 0) {
-            return static_cast<double>(spin.range_) + spin.base_;
+            return X87(spin.range_) + spin.base_;
         }
         spin.flag_bits_ &= ~kModelSpinOn;
         return 0.0;
     }
     if (spin.power_ == 0) {
-        return (static_cast<double>(spin.range_) / spin.period_ * elapsed_time) + spin.base_;
+        return (X87(spin.range_) / spin.period_ * elapsed_time) + spin.base_;
     }
-    const double phase = elapsed_time / spin.period_ * kHalfPi;
+    const X87 phase = elapsed_time / spin.period_ * kHalfPi;
     if (spin.power_ < 0) {
-        return ((1.0 - std::sin(kHalfPi - phase)) * spin.range_) + spin.base_;
+        return ((1.0 - maths::x87fn::sin(kHalfPi - phase)) * spin.range_) + spin.base_;
     }
-    double sine = std::sin(phase);
+    X87 sine = maths::x87fn::sin(phase);
     for (int i = spin.power_ - 1; i > 0; --i) {
         sine *= sine;
     }
@@ -328,12 +331,12 @@ void MeshInstanceModule::apply_brightness(render::ProbeRay* feeler, bool lerp, f
         return;
     }
     void* lights = model_lights(mesh_instance_.get());
-    const auto value = static_cast<double>(feeler->get_hit_vertex_value());
+    const auto value = X87(feeler->get_hit_vertex_value());
     if (!lights) {
         set_global_brightness(static_cast<float>(value));
         return;
     }
-    const double doubled = value + value;
+    const X87 doubled = value + value;
     brightness_ = static_cast<float>(doubled);
     if (lerp) {
         lights_lerp_brightness(lights, static_cast<float>(doubled * kHalf), rate * kLerpRateScale);
@@ -376,7 +379,7 @@ void MeshInstanceModule::rotate_display(float duration, float start, float end, 
     net::NetMessageInfo message;
     sent.period = get_truncated(period);
     sent.start = static_cast<int16_t>(get_truncated(start));
-    sent.range = static_cast<int16_t>(get_truncated(static_cast<double>(end) - start));
+    sent.range = static_cast<int16_t>(get_truncated(X87(end) - start));
     sent.power = power;
     sent.object_id = static_cast<uint8_t>(entity()->ident());
     sent.hold = static_cast<uint8_t>(hold);

@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "base/maths/x87.h"
+
 namespace maths {
 
 // The game has two independent pseudo-random streams with the same algorithm. Rnd and signed_spread share the
@@ -17,8 +19,8 @@ int rnd(int limit);
 int roll_side_stream(int limit);
 // Random float in roughly [-range, range), from the first stream.
 float signed_spread(float range);
-// The same unrounded, as the original's x87 callers use it.
-double plus_or_minus_exact(float range);
+// The same as the x87 leaves it in ST0 (not stored), as the original's x87 callers use it.
+X87 plus_or_minus_exact(float range);
 
 // NOT ORIGINAL - both streams' state (add, mul, value each), read and put back as a whole: a demo starts its run from
 // the state it was recorded with (devtools/demo.h).

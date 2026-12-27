@@ -25,6 +25,7 @@
 #include <gsl/pointers>
 #include <array>
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/cursor.h"
 #include "engine/gfx/vertex_view.h"
 #include "base/core/packed_colour.h"
@@ -35,6 +36,8 @@
 #include "base/maths/trig.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr float kByteMax = 255.0F;
 constexpr int kDefaultTypeIndex = 12; // the emitter type used for any other type: newflat
@@ -78,7 +81,7 @@ void* default_pixel_shader() { return core::at(pixel_shaders(), kPixelShader964)
 // The frame's draw counts: draws, triangles.
 
 // _ftol: truncated to a 64-bit integer, its low half.
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 void set_material(MaterialRef* material) { material->hand_in(); } // (its set-up)
 
@@ -86,10 +89,10 @@ void set_material(MaterialRef* material) { material->hand_in(); } // (its set-up
 // and u = r x (a, b, c), then normalised (maths::Vec4::make_unit).
 void camera_axes(maths::Vec4& right, maths::Vec4& u)
 {
-    const double row0_z = core::at(renderer().view_matrix().row, 0).z;
-    const double row1_z = core::at(renderer().view_matrix().row, 1).z;
-    const double row2_z = core::at(renderer().view_matrix().row, 2).z;
-    const double b0 = row1_z * 0.0F;
+    const X87 row0_z = core::at(renderer().view_matrix().row, 0).z;
+    const X87 row1_z = core::at(renderer().view_matrix().row, 1).z;
+    const X87 row2_z = core::at(renderer().view_matrix().row, 2).z;
+    const X87 b0 = row1_z * 0.0F;
     right.x = static_cast<float>(b0 - row2_z);
     right.y = static_cast<float>((row2_z * 0.0F) - (row0_z * 0.0F));
     right.z = static_cast<float>(row0_z - b0);
@@ -112,7 +115,7 @@ constexpr std::size_t kQuadVertexBytes = 0x18;
 
 static_assert(sizeof(QuadVertex) == kQuadVertexBytes, "layout must match the original");
 
-uint8_t clamped_byte(double value)
+uint8_t clamped_byte(X87 value)
 {
     if (value < 0.0F) {
         value = 0.0F;
@@ -130,18 +133,18 @@ uint32_t* lerp_colour(const EmitterInstance& system, uint32_t* out, const colour
 {
     const std::array<float, 4>& colour_scale = system.colour_scale();
     const float brightness = system.brightness();
-    const double red = static_cast<double>(core::at(colour_scale, 0)) * brightness;
-    const double green = static_cast<double>(core::at(colour_scale, 1)) * brightness;
+    const X87 red = X87(core::at(colour_scale, 0)) * brightness;
+    const X87 green = X87(core::at(colour_scale, 1)) * brightness;
     auto lerp = [&](int channel) {
         return static_cast<uint8_t>(
             core::at(from, channel) +
-            truncate(static_cast<double>(core::at(to, channel) - core::at(from, channel)) * blend));
+            truncate(X87(core::at(to, channel) - core::at(from, channel)) * blend));
     };
     const uint8_t blue_byte = lerp(2);
     const uint8_t green_byte = lerp(1);
     const uint8_t red_byte = lerp(0);
     const uint8_t alpha_byte = lerp(3);
-    const double blue = static_cast<double>(core::at(colour_scale, 2)) * brightness;
+    const X87 blue = X87(core::at(colour_scale, 2)) * brightness;
     std::array<uint8_t, 4> bytes = {
         {clamped_byte(blue * blue_byte), clamped_byte(green * green_byte), clamped_byte(red * red_byte), alpha_byte}};
     std::memcpy(out, bytes.data(), 4);
@@ -154,13 +157,13 @@ void emit_for_frame(EmitterInstance& system, float& accumulator)
     if (!(system.emit_rate() > 0.0F)) {
         return;
     }
-    const double owed = (static_cast<double>(system.emit_rate()) * (1.0F / 60.0F)) + accumulator; // (0x006463B8)
+    const X87 owed = (X87(system.emit_rate()) * (1.0F / 60.0F)) + accumulator; // (0x006463B8)
     accumulator = static_cast<float>(owed);
     if (owed < 1.0F || owed != owed) {
         return;
     }
     system.get_emit(truncate(owed));
-    accumulator = static_cast<float>(accumulator - static_cast<double>(truncate(accumulator)));
+    accumulator = static_cast<float>(accumulator - X87(truncate(accumulator)));
 }
 
 // Which colours a particle `life` of the way through its life is between, and how far.
@@ -175,11 +178,11 @@ ColourSpan colour_span(const EmitterInstance& system, float life)
     ColourSpan span{.from = core::Cursor<const uint32_t>(system.start_colour()), .to = core::Cursor<const uint32_t>(system.end_colour()), .t = life};
     if (colour_mid >= 0.0F) {
         if (life < colour_mid) {
-            span.t = static_cast<float>(static_cast<double>(life) / colour_mid);
+            span.t = static_cast<float>(X87(life) / colour_mid);
             span.to = core::Cursor<const uint32_t>(system.mid_colour());
         } else {
             span.t =
-                static_cast<float>((static_cast<double>(life) - colour_mid) / (1.0F - static_cast<double>(colour_mid)));
+                static_cast<float>((X87(life) - colour_mid) / (1.0F - X87(colour_mid)));
             span.from = core::Cursor<const uint32_t>(system.mid_colour());
         }
     }
@@ -233,12 +236,12 @@ void free_material(SimpleMaterial* material)
 void aligned_axes(const EmitterInstance& system, maths::Vec4& right, maths::Vec4& u)
 {
     const maths::Vec4& align_to = system.align_to();
-    const double ax = align_to.x;
-    const double ay = align_to.y;
-    const double az = align_to.z;
-    double axis_p = 0.0F;
-    double axis_q = 1.0F; // (up: y - or x when alignTo is y itself)
-    const double dot = (az * 0.0F) + (ax * 0.0F) + ay;
+    const X87 ax = align_to.x;
+    const X87 ay = align_to.y;
+    const X87 az = align_to.z;
+    X87 axis_p = 0.0F;
+    X87 axis_q = 1.0F; // (up: y - or x when alignTo is y itself)
+    const X87 dot = (az * 0.0F) + (ax * 0.0F) + ay;
     if (1.0F == dot) {
         axis_p = 1.0F, axis_q = 0.0F;
     }
@@ -354,13 +357,13 @@ void PcNewFlatParticles::render()
             uint32_t quads = 0;
             if (index < particle_count()) {
                 for (;;) {
-                    auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
-                    const double across =
-                        ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
+                    auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
+                    const X87 across =
+                        ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
                          life) +
                         core::at(particle->start_size_, 0);
-                    const double up =
-                        ((static_cast<double>(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) *
+                    const X87 up =
+                        ((X87(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) *
                          life) +
                         core::at(particle->start_size_, 1);
                     float cx = 0.0F;
@@ -369,9 +372,9 @@ void PcNewFlatParticles::render()
                     if (emitter_independent()) {
                         cx = place[0], cy = place[1], cz = place[2];
                     } else {
-                        cx = static_cast<float>(static_cast<double>(at_point().x) + place[0]);
-                        cy = static_cast<float>(static_cast<double>(place[1]) + at_point().y);
-                        cz = static_cast<float>(static_cast<double>(place[2]) + at_point().z);
+                        cx = static_cast<float>(X87(at_point().x) + place[0]);
+                        cy = static_cast<float>(X87(place[1]) + at_point().y);
+                        cz = static_cast<float>(X87(place[2]) + at_point().z);
                     }
                     auto rx = static_cast<float>(right.x * across);
                     auto ry = static_cast<float>(right.y * across);
@@ -383,37 +386,37 @@ void PcNewFlatParticles::render()
                     const ColourSpan span = colour_span(*this, life);
                     const uint32_t colour = get_colour(*this, *span.from, *span.to, span.t);
 
-                    const double dx = static_cast<double>(cx) - rx;
-                    const double dy = static_cast<double>(cy) - ry;
-                    const double dz = static_cast<double>(cz) - rz;
+                    const X87 dx = X87(cx) - rx;
+                    const X87 dy = X87(cy) - ry;
+                    const X87 dz = X87(cz) - rz;
                     auto fdx = static_cast<float>(dx);
                     auto fdy = static_cast<float>(dy);
                     auto fdz = static_cast<float>(dz);
-                    const double sz = static_cast<double>(rz) + cz;
-                    auto fsx = static_cast<float>(static_cast<double>(rx) + cx);
-                    auto fsy = static_cast<float>(static_cast<double>(ry) + cy);
+                    const X87 sz = X87(rz) + cz;
+                    auto fsx = static_cast<float>(X87(rx) + cx);
+                    auto fsy = static_cast<float>(X87(ry) + cy);
                     auto fsz = static_cast<float>(sz);
-                    vertex[0] = {.x = static_cast<float>(static_cast<double>(fdx) + ux),
-                                 .y = static_cast<float>(static_cast<double>(fdy) + uy),
+                    vertex[0] = {.x = static_cast<float>(X87(fdx) + ux),
+                                 .y = static_cast<float>(X87(fdy) + uy),
                                  .z = static_cast<float>(dz + uz),
                                  .colour = colour,
                                  .u = 0.0F,
                                  .v = 0.0F};
-                    vertex[1] = {.x = static_cast<float>(static_cast<double>(fsx) + ux),
-                                 .y = static_cast<float>(static_cast<double>(fsy) + uy),
+                    vertex[1] = {.x = static_cast<float>(X87(fsx) + ux),
+                                 .y = static_cast<float>(X87(fsy) + uy),
                                  .z = static_cast<float>(sz + uz),
                                  .colour = colour,
                                  .u = 1.0F,
                                  .v = 0.0F};
-                    vertex[2] = {.x = static_cast<float>(static_cast<double>(fsx) - ux),
-                                 .y = static_cast<float>(static_cast<double>(fsy) - uy),
-                                 .z = static_cast<float>(static_cast<double>(fsz) - uz),
+                    vertex[2] = {.x = static_cast<float>(X87(fsx) - ux),
+                                 .y = static_cast<float>(X87(fsy) - uy),
+                                 .z = static_cast<float>(X87(fsz) - uz),
                                  .colour = colour,
                                  .u = 1.0F,
                                  .v = 1.0F};
-                    vertex[3] = {.x = static_cast<float>(static_cast<double>(fdx) - ux),
-                                 .y = static_cast<float>(static_cast<double>(fdy) - uy),
-                                 .z = static_cast<float>(static_cast<double>(fdz) - uz),
+                    vertex[3] = {.x = static_cast<float>(X87(fdx) - ux),
+                                 .y = static_cast<float>(X87(fdy) - uy),
+                                 .z = static_cast<float>(X87(fdz) - uz),
                                  .colour = colour,
                                  .u = 0.0F,
                                  .v = 1.0F};
@@ -468,31 +471,31 @@ void place_of(const EmitterInstance* system, int index, std::span<float, 3> out)
     if (system->emitter_independent()) {
         core::at(out, 0) = position[0], core::at(out, 1) = position[1], core::at(out, 2) = position[2];
     } else {
-        core::at(out, 0) = static_cast<float>(static_cast<double>(system->at_point().x) + position[0]);
-        core::at(out, 1) = static_cast<float>(static_cast<double>(position[1]) + system->at_point().y);
-        core::at(out, 2) = static_cast<float>(static_cast<double>(position[2]) + system->at_point().z);
+        core::at(out, 0) = static_cast<float>(X87(system->at_point().x) + position[0]);
+        core::at(out, 1) = static_cast<float>(X87(position[1]) + system->at_point().y);
+        core::at(out, 2) = static_cast<float>(X87(position[2]) + system->at_point().z);
     }
 }
 
 // Across the path from p0 to p1 and the camera's direction (a, b, c): (p1 - p0) x (a, b, c), normalised when it has
 // a length. The ribbon's first segment rounds every component first; the later ones keep z unrounded.
-void get_across(std::span<const float, 3> p0, std::span<const float, 3> p1, double a, double b, double coef_c,
+void get_across(std::span<const float, 3> p0, std::span<const float, 3> p1, X87 a, X87 b, X87 coef_c,
                 bool first, std::span<float, 3> normal)
 {
-    const double dx = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
-    const double dy = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
-    const double dz = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
+    const X87 dx = X87(core::at(p1, 0)) - core::at(p0, 0);
+    const X87 dy = X87(core::at(p1, 1)) - core::at(p0, 1);
+    const X87 dz = X87(core::at(p1, 2)) - core::at(p0, 2);
     core::at(normal, 0) = static_cast<float>((coef_c * dy) - (b * dz));
     core::at(normal, 1) = static_cast<float>((a * dz) - (coef_c * dx));
-    double z = (b * dx) - (a * dy);
+    X87 z = (b * dx) - (a * dy);
     core::at(normal, 2) = static_cast<float>(z);
     if (first) {
         z = core::at(normal, 2);
     }
-    const double length = std::sqrt((static_cast<double>(core::at(normal, 0)) * core::at(normal, 0)) + (z * z) +
-                                    (static_cast<double>(core::at(normal, 1)) * core::at(normal, 1)));
+    const X87 length = maths::x87fn::sqrt((X87(core::at(normal, 0)) * core::at(normal, 0)) + (z * z) +
+                                    (X87(core::at(normal, 1)) * core::at(normal, 1)));
     if (length > 0.0F) {
-        const double inverse = 1.0F / length;
+        const X87 inverse = 1.0F / length;
         core::at(normal, 0) = static_cast<float>(core::at(normal, 0) * inverse);
         core::at(normal, 1) = static_cast<float>(core::at(normal, 1) * inverse);
         core::at(normal, 2) = static_cast<float>(inverse * z);
@@ -517,11 +520,11 @@ PcFlatRibbonParticles::PcFlatRibbonParticles(uint32_t name, int particle_cap, ui
 PcFlatRibbonParticles::~PcFlatRibbonParticles() { free_material(material); }
 
 // The ribbons (untextured): each particle's segments as quads, in batches of the dynamic vertex buffer.
-void PcFlatRibbonParticles::draw_ribbons(const std::array<double, 3>& view_z, uint32_t particle_bytes)
+void PcFlatRibbonParticles::draw_ribbons(const std::array<X87, 3>& view_z, uint32_t particle_bytes)
 {
-    const double row0_z = core::at(view_z, 0);
-    const double row1_z = core::at(view_z, 1);
-    const double row2_z = core::at(view_z, 2);
+    const X87 row0_z = core::at(view_z, 0);
+    const X87 row1_z = core::at(view_z, 1);
+    const X87 row2_z = core::at(view_z, 2);
     // The ribbons.
     core::Cursor<const FlexibleParticle> particle(particle_list());
     int remaining = (segments() - 1) * particle_count() * 4;
@@ -535,7 +538,7 @@ void PcFlatRibbonParticles::draw_ribbons(const std::array<double, 3>& view_z, ui
         auto vertex = os_layer::lock_vertices<TrailVertex>(remaining, &buffer, &first_vertex, &room);
         if (index < particle_count()) {
             for (uint32_t bytes = particle_bytes; bytes <= kMaxBatchBytes; bytes += particle_bytes) {
-                auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
+                auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
                 std::array<float, 3> p0{};
                 std::array<float, 3> p1{};
                 std::array<float, 3> normal{};
@@ -543,7 +546,7 @@ void PcFlatRibbonParticles::draw_ribbons(const std::array<double, 3>& view_z, ui
                 place_of(this, max_particles() + index, p1);
                 get_across(p0, p1, row0_z, row1_z, row2_z, true, normal);
                 auto w = static_cast<float>(
-                    ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
+                    ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
                      life) +
                     core::at(particle->start_size_, 0));
                 const ColourSpan span = colour_span(*this, life);
@@ -552,18 +555,18 @@ void PcFlatRibbonParticles::draw_ribbons(const std::array<double, 3>& view_z, ui
                 uint32_t previous_colour = untextured_colour(*this, get_colour(*this, *from++, *to++, span.t));
 
                 // The head end's edge points.
-                double n0w = static_cast<double>(core::at(normal, 0)) * w;
-                double n1w = static_cast<double>(w) * core::at(normal, 1);
-                double n2w = static_cast<double>(w) * core::at(normal, 2);
-                auto o0 = static_cast<float>(static_cast<double>(static_cast<float>(n0w)) * width);
+                X87 n0w = X87(core::at(normal, 0)) * w;
+                X87 n1w = X87(w) * core::at(normal, 1);
+                X87 n2w = X87(w) * core::at(normal, 2);
+                auto o0 = static_cast<float>(X87(static_cast<float>(n0w)) * width);
                 auto o1 = static_cast<float>(width * n1w);
-                std::array<float, 3> previous_a = {{static_cast<float>(static_cast<double>(o0) + core::at(p0, 0)),
-                                                    static_cast<float>(static_cast<double>(o1) + core::at(p0, 1)),
+                std::array<float, 3> previous_a = {{static_cast<float>(X87(o0) + core::at(p0, 0)),
+                                                    static_cast<float>(X87(o1) + core::at(p0, 1)),
                                                     static_cast<float>((width * n2w) + core::at(p0, 2))}};
                 std::array<float, 3> previous_b = {
-                    {static_cast<float>(static_cast<double>(core::at(p0, 0)) - o0),
-                     static_cast<float>(static_cast<double>(core::at(p0, 1)) - o1),
-                     static_cast<float>(core::at(p0, 2) - (width * static_cast<double>(static_cast<float>(n2w))))}};
+                    {static_cast<float>(X87(core::at(p0, 0)) - o0),
+                     static_cast<float>(X87(core::at(p0, 1)) - o1),
+                     static_cast<float>(core::at(p0, 2) - (width * X87(static_cast<float>(n2w))))}};
 
                 for (int k = 1; k < segments(); ++k) {
                     const uint32_t colour = untextured_colour(*this, get_colour(*this, *from++, *to++, span.t));
@@ -571,18 +574,18 @@ void PcFlatRibbonParticles::draw_ribbons(const std::array<double, 3>& view_z, ui
                         place_of(this, (max_particles() * k) + index, p1);
                         get_across(p0, p1, row0_z, row1_z, row2_z, false, normal);
                     }
-                    n0w = static_cast<double>(core::at(normal, 0)) * w;
-                    n1w = static_cast<double>(w) * core::at(normal, 1);
-                    n2w = static_cast<double>(w) * core::at(normal, 2);
-                    o0 = static_cast<float>(static_cast<double>(static_cast<float>(n0w)) * width);
+                    n0w = X87(core::at(normal, 0)) * w;
+                    n1w = X87(w) * core::at(normal, 1);
+                    n2w = X87(w) * core::at(normal, 2);
+                    o0 = static_cast<float>(X87(static_cast<float>(n0w)) * width);
                     o1 = static_cast<float>(width * n1w);
-                    std::array<float, 3> next_b = {{static_cast<float>(static_cast<double>(core::at(p1, 0)) - o0),
-                                                    static_cast<float>(static_cast<double>(core::at(p1, 1)) - o1),
+                    std::array<float, 3> next_b = {{static_cast<float>(X87(core::at(p1, 0)) - o0),
+                                                    static_cast<float>(X87(core::at(p1, 1)) - o1),
                                                     static_cast<float>(core::at(p1, 2) - (width * n2w))}};
-                    auto o2 = static_cast<float>(width * static_cast<double>(static_cast<float>(n2w)));
-                    std::array<float, 3> next_a = {{static_cast<float>(static_cast<double>(o0) + core::at(p1, 0)),
-                                       static_cast<float>(static_cast<double>(o1) + core::at(p1, 1)),
-                                       static_cast<float>(static_cast<double>(o2) + core::at(p1, 2))}};
+                    auto o2 = static_cast<float>(width * X87(static_cast<float>(n2w)));
+                    std::array<float, 3> next_a = {{static_cast<float>(X87(o0) + core::at(p1, 0)),
+                                       static_cast<float>(X87(o1) + core::at(p1, 1)),
+                                       static_cast<float>(X87(o2) + core::at(p1, 2))}};
                     vertex[0] = {.x = core::at(previous_a, 0), .y = core::at(previous_a, 1), .z = core::at(previous_a, 2), .colour = previous_colour};
                     vertex[1] = {.x = core::at(previous_b, 0), .y = core::at(previous_b, 1), .z = core::at(previous_b, 2), .colour = previous_colour};
                     vertex[2] = {.x = core::at(next_a, 0), .y = core::at(next_a, 1), .z = core::at(next_a, 2), .colour = colour};
@@ -627,9 +630,9 @@ void PcFlatRibbonParticles::render()
     if (particle_count() <= 0) {
         return;
     }
-    const double row0_z = core::at(renderer().view_matrix().row, 0).z;
-    const double row1_z = core::at(renderer().view_matrix().row, 1).z;
-    const double row2_z = core::at(renderer().view_matrix().row, 2).z;
+    const X87 row0_z = core::at(renderer().view_matrix().row, 0).z;
+    const X87 row1_z = core::at(renderer().view_matrix().row, 1).z;
+    const X87 row2_z = core::at(renderer().view_matrix().row, 2).z;
     maths::Vec4 right;
     maths::Vec4 u;
     camera_axes(right, u);
@@ -655,9 +658,9 @@ void PcFlatRibbonParticles::render()
         auto vertex = os_layer::lock_vertices<QuadVertex>(remaining, &buffer, &first_vertex, &room);
         if (index < particle_count()) {
             for (uint32_t bytes = sizeof(QuadVertex); bytes <= kMaxBatchBytes; bytes += sizeof(QuadVertex)) {
-                auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
-                const double size =
-                    (((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
+                auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
+                const X87 size =
+                    (((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
                       life) +
                      core::at(particle->start_size_, 0)) *
                     width * 5.0F; // (0x006469AC)
@@ -666,47 +669,47 @@ void PcFlatRibbonParticles::render()
                 auto r2 = static_cast<float>(right.z * size);
                 auto u0 = static_cast<float>(u.x * size);
                 auto u1 = static_cast<float>(u.y * size);
-                const double u2 = u.z * size;
+                const X87 u2 = u.z * size;
                 const core::Cursor<const float> position(position_array(), 3 * index);
-                double px = 0.0;
-                double py = 0.0;
+                X87 px = 0.0;
+                X87 py = 0.0;
                 float pz = 0.0F;
                 if (emitter_independent()) {
                     px = position[0], py = position[1], pz = position[2];
                 } else {
-                    px = static_cast<double>(at_point().x) + position[0];
-                    py = static_cast<double>(position[1]) + at_point().y;
-                    pz = static_cast<float>(static_cast<double>(position[2]) + at_point().z);
+                    px = X87(at_point().x) + position[0];
+                    py = X87(position[1]) + at_point().y;
+                    pz = static_cast<float>(X87(position[2]) + at_point().z);
                 }
-                const double e0 = px + r0;
+                const X87 e0 = px + r0;
                 auto e1 = static_cast<float>(py + r1);
-                auto e2 = static_cast<float>(static_cast<double>(pz) + r2);
+                auto e2 = static_cast<float>(X87(pz) + r2);
                 auto g0 = static_cast<float>(px - r0);
-                const double g1 = py - r1;
-                const double g2 = static_cast<double>(pz) - r2;
+                const X87 g1 = py - r1;
+                const X87 g2 = X87(pz) - r2;
                 auto g1f = static_cast<float>(g1);
                 const ColourSpan span = colour_span(*this, life);
                 const uint32_t colour = get_colour(*this, *span.from, *span.to, span.t);
                 vertex[0] = {.x = static_cast<float>(e0 - u0),
-                             .y = static_cast<float>(static_cast<double>(e1) - u1),
+                             .y = static_cast<float>(X87(e1) - u1),
                              .z = static_cast<float>(e2 - u2),
                              .colour = colour,
                              .u = 0.0F,
                              .v = 0.0F};
-                vertex[1] = {.x = static_cast<float>(static_cast<double>(g0) - u0),
-                             .y = static_cast<float>(static_cast<double>(g1f) - u1),
+                vertex[1] = {.x = static_cast<float>(X87(g0) - u0),
+                             .y = static_cast<float>(X87(g1f) - u1),
                              .z = static_cast<float>(g2 - u2),
                              .colour = colour,
                              .u = 1.0F,
                              .v = 0.0F};
-                vertex[2] = {.x = static_cast<float>(static_cast<double>(g0) + u0),
-                             .y = static_cast<float>(static_cast<double>(g1f) + u1),
+                vertex[2] = {.x = static_cast<float>(X87(g0) + u0),
+                             .y = static_cast<float>(X87(g1f) + u1),
                              .z = static_cast<float>(g2 + u2),
                              .colour = colour,
                              .u = 1.0F,
                              .v = 1.0F};
-                vertex[3] = {.x = static_cast<float>(static_cast<double>(static_cast<float>(e0)) + u0),
-                             .y = static_cast<float>(static_cast<double>(e1) + u1),
+                vertex[3] = {.x = static_cast<float>(X87(static_cast<float>(e0)) + u0),
+                             .y = static_cast<float>(X87(e1) + u1),
                              .z = static_cast<float>(e2 + u2),
                              .colour = colour,
                              .u = 0.0F,
@@ -777,21 +780,21 @@ void PcGlowParticles::render()
         uint32_t words = 0;
         const int total = particle_count();
         for (uint32_t budget = particle_words; index < total && budget <= kMaxBatchBytes; budget += particle_words) {
-            auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
-            const double across =
-                ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
+            auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
+            const X87 across =
+                ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
                 core::at(particle->start_size_, 0);
-            const double up =
-                ((static_cast<double>(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) * life) +
+            const X87 up =
+                ((X87(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) * life) +
                 core::at(particle->start_size_, 1);
             std::array<float, 3> place_copy{};
             if (emitter_independent()) {
                 core::at(place_copy, 0) = place[0], core::at(place_copy, 1) = place[1],
                                      core::at(place_copy, 2) = place[2];
             } else {
-                core::at(place_copy, 0) = static_cast<float>(static_cast<double>(at_point().x) + place[0]);
-                core::at(place_copy, 1) = static_cast<float>(static_cast<double>(place[1]) + at_point().y);
-                core::at(place_copy, 2) = static_cast<float>(static_cast<double>(place[2]) + at_point().z);
+                core::at(place_copy, 0) = static_cast<float>(X87(at_point().x) + place[0]);
+                core::at(place_copy, 1) = static_cast<float>(X87(place[1]) + at_point().y);
+                core::at(place_copy, 2) = static_cast<float>(X87(place[2]) + at_point().z);
             }
             auto rx = static_cast<float>(right.x * across);
             auto ry = static_cast<float>(right.y * across);
@@ -805,63 +808,63 @@ void PcGlowParticles::render()
             for (int k = 0; k < 3; ++k) {
                 core::at(colours, k) = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t));
             }
-            const double w = glow_width();
+            const X87 w = glow_width();
 
             // The rings' points at angle 0: outer (r sin, u cos, times the width), inner.
-            const double sine_zero = std::sin(0.0);
-            const double cosine_zero = std::cos(0.0);
+            const X87 sine_zero = maths::x87fn::sin(0.0);
+            const X87 cosine_zero = maths::x87fn::cos(0.0);
             std::array<float, 3> outer{};
             std::array<float, 3> inner{};
             {
-                const double ry_s = static_cast<float>(ry * sine_zero);
-                const double rz_s = static_cast<float>(rz * sine_zero);
+                const X87 ry_s = static_cast<float>(ry * sine_zero);
+                const X87 rz_s = static_cast<float>(rz * sine_zero);
                 core::at(outer, 0) = static_cast<float>((rx * sine_zero * w) + core::at(place_copy, 0));
                 core::at(outer, 1) = static_cast<float>((ry_s * w) + core::at(place_copy, 1));
                 core::at(outer, 2) =
-                    static_cast<float>(static_cast<double>(static_cast<float>(rz_s * w)) + core::at(place_copy, 2));
-                const double uy_c = static_cast<float>(uy * cosine_zero);
-                const double uz_c = static_cast<float>(uz * cosine_zero);
+                    static_cast<float>(X87(static_cast<float>(rz_s * w)) + core::at(place_copy, 2));
+                const X87 uy_c = static_cast<float>(uy * cosine_zero);
+                const X87 uz_c = static_cast<float>(uz * cosine_zero);
                 core::at(outer, 0) = static_cast<float>((ux * cosine_zero * w) + core::at(outer, 0));
                 core::at(outer, 1) = static_cast<float>((uy_c * w) + core::at(outer, 1));
-                core::at(outer, 2) = static_cast<float>(static_cast<double>(static_cast<float>(uz_c * w)) + core::at(outer, 2));
+                core::at(outer, 2) = static_cast<float>(X87(static_cast<float>(uz_c * w)) + core::at(outer, 2));
                 core::at(inner, 0) = static_cast<float>((rx * sine_zero) + core::at(place_copy, 0));
-                core::at(inner, 1) = static_cast<float>(static_cast<double>(static_cast<float>(ry * sine_zero)) +
+                core::at(inner, 1) = static_cast<float>(X87(static_cast<float>(ry * sine_zero)) +
                                                         core::at(place_copy, 1));
-                core::at(inner, 2) = static_cast<float>(static_cast<double>(static_cast<float>(rz * sine_zero)) +
+                core::at(inner, 2) = static_cast<float>(X87(static_cast<float>(rz * sine_zero)) +
                                                         core::at(place_copy, 2));
                 core::at(inner, 0) = static_cast<float>((ux * cosine_zero) + core::at(inner, 0));
                 core::at(inner, 1) =
-                    static_cast<float>(static_cast<double>(static_cast<float>(uy * cosine_zero)) + core::at(inner, 1));
+                    static_cast<float>(X87(static_cast<float>(uy * cosine_zero)) + core::at(inner, 1));
                 core::at(inner, 2) =
-                    static_cast<float>(static_cast<double>(static_cast<float>(uz * cosine_zero)) + core::at(inner, 2));
+                    static_cast<float>(X87(static_cast<float>(uz * cosine_zero)) + core::at(inner, 2));
             }
-            auto step = static_cast<float>(maths::kTwoPi / static_cast<double>(segments())); // (0x0064545C)
+            auto step = static_cast<float>(maths::kTwoPi / X87(segments())); // (0x0064545C)
             for (int i = 1; i <= segments(); ++i) {
-                const double angle = static_cast<double>(i) * step;
-                const double si = std::sin(angle);
-                const double ci = std::cos(angle);
+                const X87 angle = X87(i) * step;
+                const X87 si = maths::x87fn::sin(angle);
+                const X87 ci = maths::x87fn::cos(angle);
                 std::array<float, 3> next_outer{};
                 std::array<float, 3> next_inner{};
-                const double rsw = rx * si * w;
-                const double r1 = static_cast<double>(static_cast<float>(ry * si)) * w;
-                const double r2 =
-                    static_cast<double>(static_cast<float>(static_cast<double>(static_cast<float>(rz * si)) * w)) +
+                const X87 rsw = rx * si * w;
+                const X87 r1 = X87(static_cast<float>(ry * si)) * w;
+                const X87 r2 =
+                    X87(static_cast<float>(X87(static_cast<float>(rz * si)) * w)) +
                     core::at(place_copy, 2);
                 auto cosine = static_cast<float>(ci);
-                const double usw = ux * ci * w;
-                const double u1 = static_cast<double>(static_cast<float>(uy * ci)) * w;
-                auto u2 = static_cast<float>(static_cast<double>(static_cast<float>(uz * ci)) * w);
+                const X87 usw = ux * ci * w;
+                const X87 u1 = X87(static_cast<float>(uy * ci)) * w;
+                auto u2 = static_cast<float>(X87(static_cast<float>(uz * ci)) * w);
                 core::at(next_outer, 0) = static_cast<float>(usw + static_cast<float>(rsw + core::at(place_copy, 0)));
                 core::at(next_outer, 1) = static_cast<float>(u1 + (r1 + core::at(place_copy, 1)));
                 core::at(next_outer, 2) = static_cast<float>(u2 + r2);
-                const double x = (rx * si) + core::at(place_copy, 0);
-                const double y = static_cast<double>(static_cast<float>(ry * si)) + core::at(place_copy, 1);
-                auto z = static_cast<float>(static_cast<double>(static_cast<float>(rz * si)) + core::at(place_copy, 2));
-                core::at(next_inner, 0) = static_cast<float>((ux * static_cast<double>(cosine)) + x);
+                const X87 x = (rx * si) + core::at(place_copy, 0);
+                const X87 y = X87(static_cast<float>(ry * si)) + core::at(place_copy, 1);
+                auto z = static_cast<float>(X87(static_cast<float>(rz * si)) + core::at(place_copy, 2));
+                core::at(next_inner, 0) = static_cast<float>((ux * X87(cosine)) + x);
                 core::at(next_inner, 1) =
-                    static_cast<float>(static_cast<double>(static_cast<float>(uy * static_cast<double>(cosine))) + y);
+                    static_cast<float>(X87(static_cast<float>(uy * X87(cosine))) + y);
                 core::at(next_inner, 2) =
-                    static_cast<float>(static_cast<double>(static_cast<float>(uz * static_cast<double>(cosine))) + z);
+                    static_cast<float>(X87(static_cast<float>(uz * X87(cosine))) + z);
                 vertex[0] = {.x = core::at(place_copy, 0),
                              .y = core::at(place_copy, 1),
                              .z = core::at(place_copy, 2),
@@ -928,7 +931,7 @@ void PcLineParticles::render()
         uint32_t lines = 0;
         auto vertex = os_layer::lock_vertices<TrailVertex>(particle_count() * 2, &buffer, &first_vertex, &room);
         while (index < particle_count()) {
-            auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
+            auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
             std::array<float, 3> p0{};
             std::array<float, 3> p1{};
             place_of(this, index, p0);
@@ -997,7 +1000,7 @@ void PcTriangleParticles::render()
             static_cast<uint32_t>((particle_count() - index) * kTriangleSteps), &buffer, &first_vertex, &room);
         uint32_t triangles = 0;
         while (index < particle_count() && (triangles + 1) * kTriangleSteps <= room) {
-            const auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
+            const auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
             const ColourSpan span = colour_span(*this, life);
             for (int k = 0; k < kTriangleSteps; ++k) {
                 std::array<float, 3> place{};
@@ -1045,9 +1048,9 @@ void PcRibbonParticles::render()
     if (particle_count() <= 0) {
         return;
     }
-    const double row0_z = core::at(renderer().view_matrix().row, 0).z;
-    const double row1_z = core::at(renderer().view_matrix().row, 1).z;
-    const double row2_z = core::at(renderer().view_matrix().row, 2).z;
+    const X87 row0_z = core::at(renderer().view_matrix().row, 0).z;
+    const X87 row1_z = core::at(renderer().view_matrix().row, 1).z;
+    const X87 row2_z = core::at(renderer().view_matrix().row, 2).z;
     const bool textured = core::at(material->material()->textures(), 0) != nullptr;
     const uint32_t stride = textured ? sizeof(QuadVertex) : sizeof(TrailVertex);
     set_material(material->material());
@@ -1071,55 +1074,55 @@ void PcRibbonParticles::render()
         uint32_t triangles = 0;
         const gpu::VertexWriter out = locked_writer(remaining, stride, &buffer, &first_vertex, &room);
         while (index < particle_count()) {
-            auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
-            double hx = 0.0;
-            double hy = 0.0;
+            auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
+            X87 hx = 0.0;
+            X87 hy = 0.0;
             float hz = 0.0F;
             std::array<float, 3> tail_copy{};
             if (emitter_independent()) {
                 hx = head[0], hy = head[1], hz = head[2];
                 core::at(tail_copy, 0) = tail[0], core::at(tail_copy, 1) = tail[1], core::at(tail_copy, 2) = tail[2];
             } else {
-                hx = static_cast<double>(at_point().x) + head[0];
-                hy = static_cast<double>(head[1]) + at_point().y;
-                hz = static_cast<float>(static_cast<double>(head[2]) + at_point().z);
-                core::at(tail_copy, 0) = static_cast<float>(static_cast<double>(at_point().x) + tail[0]);
-                core::at(tail_copy, 1) = static_cast<float>(static_cast<double>(tail[1]) + at_point().y);
-                core::at(tail_copy, 2) = static_cast<float>(static_cast<double>(tail[2]) + at_point().z);
+                hx = X87(at_point().x) + head[0];
+                hy = X87(head[1]) + at_point().y;
+                hz = static_cast<float>(X87(head[2]) + at_point().z);
+                core::at(tail_copy, 0) = static_cast<float>(X87(at_point().x) + tail[0]);
+                core::at(tail_copy, 1) = static_cast<float>(X87(tail[1]) + at_point().y);
+                core::at(tail_copy, 2) = static_cast<float>(X87(tail[2]) + at_point().z);
             }
             // Across the ribbon: (tail - head) x the camera's direction, normalised when it has a length.
             auto dx = static_cast<float>(core::at(tail_copy, 0) - hx);
             auto dy = static_cast<float>(core::at(tail_copy, 1) - hy);
-            auto dz = static_cast<float>(static_cast<double>(core::at(tail_copy, 2)) - hz);
-            double n0 = (dy * row2_z) - (dz * row1_z);
-            double n1 = (dz * row0_z) - (row2_z * dx);
+            auto dz = static_cast<float>(X87(core::at(tail_copy, 2)) - hz);
+            X87 n0 = (dy * row2_z) - (dz * row1_z);
+            X87 n1 = (dz * row0_z) - (row2_z * dx);
             auto n2 = static_cast<float>((row1_z * dx) - (dy * row0_z));
-            const double length = std::sqrt((n0 * n0) + (static_cast<double>(n2) * n2) + (n1 * n1));
+            const X87 length = maths::x87fn::sqrt((n0 * n0) + (X87(n2) * n2) + (n1 * n1));
             if (length > 0.0F) {
-                const double inverse = 1.0F / length;
+                const X87 inverse = 1.0F / length;
                 n0 *= inverse;
                 n1 *= inverse;
                 n2 = static_cast<float>(n2 * inverse);
             }
             auto w = static_cast<float>(
-                ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
+                ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
                 core::at(particle->start_size_, 0));
-            const double n0w = n0 * w;
-            const double n1w = n1 * w;
-            const double n2w = static_cast<double>(n2) * w;
+            const X87 n0w = n0 * w;
+            const X87 n1w = n1 * w;
+            const X87 n2w = X87(n2) * w;
             auto f0 = static_cast<float>(n0w);
             auto f1 = static_cast<float>(n1w);
             auto f2 = static_cast<float>(n2w);
             const std::array<std::array<float, 3>, 4> corners = {
                 {{static_cast<float>(f0 + hx), static_cast<float>(f1 + hy), static_cast<float>(n2w + hz)},
                  {static_cast<float>(hx - f0), static_cast<float>(hy - f1),
-                  static_cast<float>(static_cast<double>(hz) - f2)},
-                 {static_cast<float>(static_cast<double>(core::at(tail_copy, 0)) - f0),
-                  static_cast<float>(static_cast<double>(core::at(tail_copy, 1)) - f1),
-                  static_cast<float>(static_cast<double>(core::at(tail_copy, 2)) - f2)},
-                 {static_cast<float>(static_cast<double>(f0) + core::at(tail_copy, 0)),
-                  static_cast<float>(static_cast<double>(f1) + core::at(tail_copy, 1)),
-                  static_cast<float>(static_cast<double>(f2) + core::at(tail_copy, 2))}}};
+                  static_cast<float>(X87(hz) - f2)},
+                 {static_cast<float>(X87(core::at(tail_copy, 0)) - f0),
+                  static_cast<float>(X87(core::at(tail_copy, 1)) - f1),
+                  static_cast<float>(X87(core::at(tail_copy, 2)) - f2)},
+                 {static_cast<float>(X87(f0) + core::at(tail_copy, 0)),
+                  static_cast<float>(X87(f1) + core::at(tail_copy, 1)),
+                  static_cast<float>(X87(f2) + core::at(tail_copy, 2))}}};
             const ColourSpan span = colour_span(*this, life);
             std::array<uint32_t, 2> colours{};
             for (int k = 0; k < 2; ++k) {
@@ -1174,11 +1177,11 @@ uint32_t PcRibbonTrailParticles::head_colour(uint32_t from, uint32_t to, float b
     auto lerp = [&](int channel) {
         return static_cast<uint8_t>(
             core::at(from_bytes, channel) +
-            truncate(static_cast<double>(core::at(to_bytes, channel) - core::at(from_bytes, channel)) * blend));
+            truncate(X87(core::at(to_bytes, channel) - core::at(from_bytes, channel)) * blend));
     };
     std::array<uint8_t, 4> bytes = {{lerp(2), lerp(1), lerp(0), lerp(3)}};
     for (int k = 0; k < 3; ++k) {
-        core::at(bytes, k) = static_cast<uint8_t>(truncate(static_cast<double>(core::at(bytes, k)) * brightness()));
+        core::at(bytes, k) = static_cast<uint8_t>(truncate(X87(core::at(bytes, k)) * brightness()));
     }
     uint32_t colour = 0;
     std::memcpy(&colour, bytes.data(), 4);
@@ -1205,9 +1208,9 @@ void PcRibbonTrailParticles::render()
     if (particle_count() <= 0) {
         return;
     }
-    const double row0_z = core::at(renderer().view_matrix().row, 0).z;
-    const double row1_z = core::at(renderer().view_matrix().row, 1).z;
-    const double row2_z = core::at(renderer().view_matrix().row, 2).z;
+    const X87 row0_z = core::at(renderer().view_matrix().row, 0).z;
+    const X87 row1_z = core::at(renderer().view_matrix().row, 1).z;
+    const X87 row2_z = core::at(renderer().view_matrix().row, 2).z;
     set_material(material->material());
     set_vertex_format(kFvfXyz | kFvfDiffuse);
     set_pixel_shader(core::at(pixel_shaders(), kPixelShader95c), material->material());
@@ -1222,78 +1225,78 @@ void PcRibbonTrailParticles::render()
         uint32_t triangles = 0;
         auto vertex = os_layer::lock_vertices<TrailVertex>(remaining, &buffer, &first_vertex, &room);
         while (index < particle_count()) {
-            auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
+            auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
             std::array<float, 3> p0{};
             std::array<float, 3> p1{};
             std::array<float, 3> normal{};
             place_of(this, index, p0);
             place_of(this, max_particles() + index, p1);
             {
-                const double dx = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
-                const double dy = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
-                const double dz = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
+                const X87 dx = X87(core::at(p1, 0)) - core::at(p0, 0);
+                const X87 dy = X87(core::at(p1, 1)) - core::at(p0, 1);
+                const X87 dz = X87(core::at(p1, 2)) - core::at(p0, 2);
                 core::at(normal, 0) = static_cast<float>((dy * row2_z) - (dz * row1_z));
                 core::at(normal, 1) = static_cast<float>((dz * row0_z) - (row2_z * dx));
                 core::at(normal, 2) = static_cast<float>((row1_z * dx) - (dy * row0_z));
-                const double length = std::sqrt((static_cast<double>(core::at(normal, 2)) * core::at(normal, 2)) +
-                                                (static_cast<double>(core::at(normal, 1)) * core::at(normal, 1)) +
-                                                (static_cast<double>(core::at(normal, 0)) * core::at(normal, 0)));
+                const X87 length = maths::x87fn::sqrt((X87(core::at(normal, 2)) * core::at(normal, 2)) +
+                                                (X87(core::at(normal, 1)) * core::at(normal, 1)) +
+                                                (X87(core::at(normal, 0)) * core::at(normal, 0)));
                 if (length > 0.0F) {
-                    const double inverse = 1.0F / length;
+                    const X87 inverse = 1.0F / length;
                     for (float& component : normal) {
                         component = static_cast<float>(component * inverse);
                     }
                 }
             }
             auto w = static_cast<float>(
-                ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
+                ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
                 core::at(particle->start_size_, 0));
             const ColourSpan span = colour_span(*this, life);
             core::Cursor<const uint32_t> from(span.from);
             core::Cursor<const uint32_t> to(span.to);
             uint32_t previous_colour = head_colour(*from++, *to++, span.t);
-            double n0w = static_cast<double>(core::at(normal, 0)) * w;
-            double n1w = static_cast<double>(core::at(normal, 1)) * w;
-            double n2w = static_cast<double>(core::at(normal, 2)) * w;
+            X87 n0w = X87(core::at(normal, 0)) * w;
+            X87 n1w = X87(core::at(normal, 1)) * w;
+            X87 n2w = X87(core::at(normal, 2)) * w;
             auto f0 = static_cast<float>(n0w);
             auto f1 = static_cast<float>(n1w);
             auto f2 = static_cast<float>(n2w);
-            std::array<float, 3> previous_plus = {{static_cast<float>(static_cast<double>(f0) + core::at(p0, 0)),
-                                      static_cast<float>(static_cast<double>(f1) + core::at(p0, 1)),
+            std::array<float, 3> previous_plus = {{static_cast<float>(X87(f0) + core::at(p0, 0)),
+                                      static_cast<float>(X87(f1) + core::at(p0, 1)),
                                       static_cast<float>(n2w + core::at(p0, 2))}};
-            std::array<float, 3> previous_minus = {{static_cast<float>(static_cast<double>(core::at(p0, 0)) - f0),
-                                       static_cast<float>(static_cast<double>(core::at(p0, 1)) - f1),
-                                       static_cast<float>(static_cast<double>(core::at(p0, 2)) - f2)}};
+            std::array<float, 3> previous_minus = {{static_cast<float>(X87(core::at(p0, 0)) - f0),
+                                       static_cast<float>(X87(core::at(p0, 1)) - f1),
+                                       static_cast<float>(X87(core::at(p0, 2)) - f2)}};
             for (int k = 1; k < steps(); ++k) {
                 const uint32_t colour = untextured_colour(*this, get_colour(*this, *from++, *to++, span.t));
                 if (k > 1) {
                     place_of(this, (max_particles() * k) + index, p1);
-                    const double dx = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
-                    const double dy = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
-                    const double dz = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
+                    const X87 dx = X87(core::at(p1, 0)) - core::at(p0, 0);
+                    const X87 dy = X87(core::at(p1, 1)) - core::at(p0, 1);
+                    const X87 dz = X87(core::at(p1, 2)) - core::at(p0, 2);
                     core::at(normal, 0) = static_cast<float>((dy * row2_z) - (dz * row1_z));
                     core::at(normal, 1) = static_cast<float>((dz * row0_z) - (row2_z * dx));
-                    const double z = (row1_z * dx) - (dy * row0_z);
+                    const X87 z = (row1_z * dx) - (dy * row0_z);
                     core::at(normal, 2) = static_cast<float>(z);
-                    const double length =
-                        std::sqrt((z * z) + (static_cast<double>(core::at(normal, 1)) * core::at(normal, 1)) +
-                                  (static_cast<double>(core::at(normal, 0)) * core::at(normal, 0)));
+                    const X87 length =
+                        maths::x87fn::sqrt((z * z) + (X87(core::at(normal, 1)) * core::at(normal, 1)) +
+                                  (X87(core::at(normal, 0)) * core::at(normal, 0)));
                     if (length > 0.0F) {
-                        const double inverse = 1.0F / length;
+                        const X87 inverse = 1.0F / length;
                         core::at(normal, 0) = static_cast<float>(core::at(normal, 0) * inverse);
                         core::at(normal, 1) = static_cast<float>(core::at(normal, 1) * inverse);
                         core::at(normal, 2) = static_cast<float>(z * inverse);
                     }
                 }
-                n0w = static_cast<double>(core::at(normal, 0)) * w;
-                n1w = static_cast<double>(core::at(normal, 1)) * w;
-                n2w = static_cast<double>(core::at(normal, 2)) * w;
+                n0w = X87(core::at(normal, 0)) * w;
+                n1w = X87(core::at(normal, 1)) * w;
+                n2w = X87(core::at(normal, 2)) * w;
                 f0 = static_cast<float>(n0w), f1 = static_cast<float>(n1w), f2 = static_cast<float>(n2w);
-                std::array<float, 3> plus = {{static_cast<float>(static_cast<double>(f0) + core::at(p1, 0)), static_cast<float>(n1w + core::at(p1, 1)),
+                std::array<float, 3> plus = {{static_cast<float>(X87(f0) + core::at(p1, 0)), static_cast<float>(n1w + core::at(p1, 1)),
                                  static_cast<float>(n2w + core::at(p1, 2))}};
-                std::array<float, 3> minus = {{static_cast<float>(static_cast<double>(core::at(p1, 0)) - f0),
-                                  static_cast<float>(static_cast<double>(core::at(p1, 1)) - f1),
-                                  static_cast<float>(static_cast<double>(core::at(p1, 2)) - f2)}};
+                std::array<float, 3> minus = {{static_cast<float>(X87(core::at(p1, 0)) - f0),
+                                  static_cast<float>(X87(core::at(p1, 1)) - f1),
+                                  static_cast<float>(X87(core::at(p1, 2)) - f2)}};
                 vertex[0] = {.x = core::at(previous_plus, 0), .y = core::at(previous_plus, 1), .z = core::at(previous_plus, 2), .colour = previous_colour};
                 vertex[1] = {.x = core::at(previous_minus, 0), .y = core::at(previous_minus, 1), .z = core::at(previous_minus, 2), .colour = previous_colour};
                 vertex[2] = {.x = core::at(minus, 0), .y = core::at(minus, 1), .z = core::at(minus, 2), .colour = colour};
@@ -1373,13 +1376,13 @@ void PcShadedParticles::render()
         auto vertex = os_layer::lock_vertices<QuadVertex>(remaining, &buffer, &first_vertex, &room);
         if (index < particle_count()) {
             for (uint32_t bytes = sizeof(QuadVertex); bytes <= kMaxBatchBytes; bytes += sizeof(QuadVertex)) {
-                auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
-                const double across =
-                    ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
+                auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
+                const X87 across =
+                    ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
                      life) +
                     core::at(particle->start_size_, 0);
-                const double up =
-                    ((static_cast<double>(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) *
+                const X87 up =
+                    ((X87(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) *
                      life) +
                     core::at(particle->start_size_, 1);
                 std::array<float, 3> place_copy{};
@@ -1387,9 +1390,9 @@ void PcShadedParticles::render()
                     core::at(place_copy, 0) = place[0], core::at(place_copy, 1) = place[1],
                                          core::at(place_copy, 2) = place[2];
                 } else {
-                    core::at(place_copy, 0) = static_cast<float>(static_cast<double>(at_point().x) + place[0]);
-                    core::at(place_copy, 1) = static_cast<float>(static_cast<double>(place[1]) + at_point().y);
-                    core::at(place_copy, 2) = static_cast<float>(static_cast<double>(place[2]) + at_point().z);
+                    core::at(place_copy, 0) = static_cast<float>(X87(at_point().x) + place[0]);
+                    core::at(place_copy, 1) = static_cast<float>(X87(place[1]) + at_point().y);
+                    core::at(place_copy, 2) = static_cast<float>(X87(place[2]) + at_point().z);
                 }
                 auto rx = static_cast<float>(right.x * across);
                 auto ry = static_cast<float>(right.y * across);
@@ -1426,39 +1429,39 @@ void PcShadedParticles::render()
                         break;
                     }
                 }
-                const double e0 = static_cast<double>(rx) + core::at(place_copy, 0);
-                const double e1 = static_cast<double>(ry) + core::at(place_copy, 1);
-                const double e2 = static_cast<double>(rz) + core::at(place_copy, 2);
+                const X87 e0 = X87(rx) + core::at(place_copy, 0);
+                const X87 e1 = X87(ry) + core::at(place_copy, 1);
+                const X87 e2 = X87(rz) + core::at(place_copy, 2);
                 auto e0f = static_cast<float>(e0);
                 auto e1f = static_cast<float>(e1);
                 auto e2f = static_cast<float>(e2);
-                const double g0 = static_cast<double>(core::at(place_copy, 0)) - rx;
-                const double g1 = static_cast<double>(core::at(place_copy, 1)) - ry;
-                const double g2 = static_cast<double>(core::at(place_copy, 2)) - rz;
+                const X87 g0 = X87(core::at(place_copy, 0)) - rx;
+                const X87 g1 = X87(core::at(place_copy, 1)) - ry;
+                const X87 g2 = X87(core::at(place_copy, 2)) - rz;
                 auto g0f = static_cast<float>(g0);
                 auto g1f = static_cast<float>(g1);
                 auto g2f = static_cast<float>(g2);
-                vertex[0] = {.x = static_cast<float>(static_cast<double>(e0f) - ux),
-                             .y = static_cast<float>(static_cast<double>(e1f) - uy),
+                vertex[0] = {.x = static_cast<float>(X87(e0f) - ux),
+                             .y = static_cast<float>(X87(e1f) - uy),
                              .z = static_cast<float>(e2 - uz),
                              .colour = core::at(colours, 0),
                              .u = u0,
                              .v = v0};
-                vertex[1] = {.x = static_cast<float>(static_cast<double>(g0f) - ux),
-                             .y = static_cast<float>(static_cast<double>(g1f) - uy),
+                vertex[1] = {.x = static_cast<float>(X87(g0f) - ux),
+                             .y = static_cast<float>(X87(g1f) - uy),
                              .z = static_cast<float>(g2 - uz),
                              .colour = core::at(colours, 1),
                              .u = u1,
                              .v = v0};
-                vertex[2] = {.x = static_cast<float>(static_cast<double>(g0f) + ux),
-                             .y = static_cast<float>(static_cast<double>(g1f) + uy),
-                             .z = static_cast<float>(static_cast<double>(g2f) + uz),
+                vertex[2] = {.x = static_cast<float>(X87(g0f) + ux),
+                             .y = static_cast<float>(X87(g1f) + uy),
+                             .z = static_cast<float>(X87(g2f) + uz),
                              .colour = core::at(colours, 2),
                              .u = u1,
                              .v = v1};
-                vertex[3] = {.x = static_cast<float>(static_cast<double>(e0f) + ux),
-                             .y = static_cast<float>(static_cast<double>(e1f) + uy),
-                             .z = static_cast<float>(static_cast<double>(e2f) + uz),
+                vertex[3] = {.x = static_cast<float>(X87(e0f) + ux),
+                             .y = static_cast<float>(X87(e1f) + uy),
+                             .z = static_cast<float>(X87(e2f) + uz),
                              .colour = core::at(colours, 3),
                              .u = u0,
                              .v = v1};
@@ -1533,49 +1536,49 @@ void PcSmoothParticles::render()
         uint32_t triangles = 0;
         auto vertex = os_layer::lock_vertices<QuadVertex>(remaining, &buffer, &first_vertex, &room);
         while (index < particle_count()) {
-            auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
-            const double across =
-                ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
+            auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
+            const X87 across =
+                ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
                 core::at(particle->start_size_, 0);
             auto up = static_cast<float>(
-                ((static_cast<double>(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) * life) +
+                ((X87(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) * life) +
                 core::at(particle->start_size_, 1));
             std::array<float, 3> place_copy{};
             if (emitter_independent()) {
                 core::at(place_copy, 0) = place[0], core::at(place_copy, 1) = place[1],
                                      core::at(place_copy, 2) = place[2];
             } else {
-                core::at(place_copy, 0) = static_cast<float>(static_cast<double>(at_point().x) + place[0]);
-                core::at(place_copy, 1) = static_cast<float>(static_cast<double>(place[1]) + at_point().y);
-                core::at(place_copy, 2) = static_cast<float>(static_cast<double>(place[2]) + at_point().z);
+                core::at(place_copy, 0) = static_cast<float>(X87(at_point().x) + place[0]);
+                core::at(place_copy, 1) = static_cast<float>(X87(place[1]) + at_point().y);
+                core::at(place_copy, 2) = static_cast<float>(X87(place[2]) + at_point().z);
             }
             auto rx = static_cast<float>(right.x * across);
             auto ry = static_cast<float>(right.y * across);
             auto rz = static_cast<float>(right.z * across);
-            const double ux = static_cast<double>(u.x) * up;
-            auto uy = static_cast<float>(static_cast<double>(u.y) * up);
-            auto uz = static_cast<float>(static_cast<double>(u.z) * up);
-            const double g0 = static_cast<double>(core::at(place_copy, 0)) - rx;
-            const double g1 = static_cast<double>(core::at(place_copy, 1)) - ry;
-            const double g2 = static_cast<double>(core::at(place_copy, 2)) - rz;
+            const X87 ux = X87(u.x) * up;
+            auto uy = static_cast<float>(X87(u.y) * up);
+            auto uz = static_cast<float>(X87(u.z) * up);
+            const X87 g0 = X87(core::at(place_copy, 0)) - rx;
+            const X87 g1 = X87(core::at(place_copy, 1)) - ry;
+            const X87 g2 = X87(core::at(place_copy, 2)) - rz;
             auto g0f = static_cast<float>(g0);
             auto g1f = static_cast<float>(g1);
             auto g2f = static_cast<float>(g2);
-            const double e0 = static_cast<double>(rx) + core::at(place_copy, 0);
-            const double e1 = static_cast<double>(ry) + core::at(place_copy, 1);
+            const X87 e0 = X87(rx) + core::at(place_copy, 0);
+            const X87 e1 = X87(ry) + core::at(place_copy, 1);
             auto e0f = static_cast<float>(e0);
             auto e1f = static_cast<float>(e1);
-            auto e2f = static_cast<float>(static_cast<double>(rz) + core::at(place_copy, 2));
+            auto e2f = static_cast<float>(X87(rz) + core::at(place_copy, 2));
             // The four corners (each with a triangle to the centre).
             const std::array<std::array<float, 3>, 4> corners = {
-                {{static_cast<float>(g0f + ux), static_cast<float>(static_cast<double>(g1f) + uy),
+                {{static_cast<float>(g0f + ux), static_cast<float>(X87(g1f) + uy),
                   static_cast<float>(g2 + uz)},
-                 {static_cast<float>(e0f + ux), static_cast<float>(static_cast<double>(e1f) + uy),
-                  static_cast<float>(static_cast<double>(e2f) + uz)},
-                 {static_cast<float>(e0f - ux), static_cast<float>(static_cast<double>(e1f) - uy),
-                  static_cast<float>(static_cast<double>(e2f) - uz)},
-                 {static_cast<float>(g0f - ux), static_cast<float>(static_cast<double>(g1f) - uy),
-                  static_cast<float>(static_cast<double>(g2f) - uz)}}};
+                 {static_cast<float>(e0f + ux), static_cast<float>(X87(e1f) + uy),
+                  static_cast<float>(X87(e2f) + uz)},
+                 {static_cast<float>(e0f - ux), static_cast<float>(X87(e1f) - uy),
+                  static_cast<float>(X87(e2f) - uz)},
+                 {static_cast<float>(g0f - ux), static_cast<float>(X87(g1f) - uy),
+                  static_cast<float>(X87(g2f) - uz)}}};
             static constexpr std::array<std::array<float, 2>, 4> kUv = {{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
             // The centre's colour and the edge's.
             const ColourSpan span = colour_span(*this, life);
@@ -1651,9 +1654,9 @@ void PcSmoothRibbonParticles::render()
     if (particle_count() <= 0) {
         return;
     }
-    const double row0_z = core::at(renderer().view_matrix().row, 0).z;
-    const double row1_z = core::at(renderer().view_matrix().row, 1).z;
-    const double row2_z = core::at(renderer().view_matrix().row, 2).z;
+    const X87 row0_z = core::at(renderer().view_matrix().row, 0).z;
+    const X87 row1_z = core::at(renderer().view_matrix().row, 1).z;
+    const X87 row2_z = core::at(renderer().view_matrix().row, 2).z;
     set_material(material->material());
     set_vertex_format(kFvfXyz | kFvfDiffuse);
     set_pixel_shader(core::at(pixel_shaders(), kPixelShader95c), material->material());
@@ -1671,7 +1674,7 @@ void PcSmoothRibbonParticles::render()
         auto vertex = os_layer::lock_vertices<TrailVertex>(remaining, &buffer, &first_vertex, &room);
         if (index < particle_count()) {
             for (uint32_t bytes = kSmoothRibbonStep; bytes <= kMaxBatchBytes; bytes += kSmoothRibbonStep) {
-                auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
+                auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
                 std::array<float, 3> head_copy{};
                 std::array<float, 3> tail_copy{};
                 if (emitter_independent()) {
@@ -1681,48 +1684,48 @@ void PcSmoothRibbonParticles::render()
                                         core::at(tail_copy, 2) = tail[2];
                 } else {
                     for (int k = 0; k < 3; ++k) {
-                        core::at(head_copy, k) = static_cast<float>(static_cast<double>(head[k]) + at_point()[k]);
-                        core::at(tail_copy, k) = static_cast<float>(static_cast<double>(tail[k]) + at_point()[k]);
+                        core::at(head_copy, k) = static_cast<float>(X87(head[k]) + at_point()[k]);
+                        core::at(tail_copy, k) = static_cast<float>(X87(tail[k]) + at_point()[k]);
                     }
                 }
-                auto dx = static_cast<float>(static_cast<double>(core::at(tail_copy, 0)) - core::at(head_copy, 0));
-                auto dy = static_cast<float>(static_cast<double>(core::at(tail_copy, 1)) - core::at(head_copy, 1));
-                auto dz = static_cast<float>(static_cast<double>(core::at(tail_copy, 2)) - core::at(head_copy, 2));
-                double n0 = (dy * row2_z) - (dz * row1_z);
-                double n1 = (dz * row0_z) - (row2_z * dx);
+                auto dx = static_cast<float>(X87(core::at(tail_copy, 0)) - core::at(head_copy, 0));
+                auto dy = static_cast<float>(X87(core::at(tail_copy, 1)) - core::at(head_copy, 1));
+                auto dz = static_cast<float>(X87(core::at(tail_copy, 2)) - core::at(head_copy, 2));
+                X87 n0 = (dy * row2_z) - (dz * row1_z);
+                X87 n1 = (dz * row0_z) - (row2_z * dx);
                 auto n2 = static_cast<float>((row1_z * dx) - (dy * row0_z));
-                const double length = std::sqrt((n0 * n0) + (static_cast<double>(n2) * n2) + (n1 * n1));
+                const X87 length = maths::x87fn::sqrt((n0 * n0) + (X87(n2) * n2) + (n1 * n1));
                 if (length > 0.0F) {
-                    const double inverse = 1.0F / length;
+                    const X87 inverse = 1.0F / length;
                     n0 *= inverse;
                     n1 *= inverse;
                     n2 = static_cast<float>(n2 * inverse);
                 }
                 auto w = static_cast<float>(
-                    ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
+                    ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
                      life) +
                     core::at(particle->start_size_, 0));
-                const double n0w = n0 * w;
-                const double n1w = n1 * w;
-                const double n2w = static_cast<double>(n2) * w;
+                const X87 n0w = n0 * w;
+                const X87 n1w = n1 * w;
+                const X87 n2w = X87(n2) * w;
                 auto f0 = static_cast<float>(n0w);
                 auto f1 = static_cast<float>(n1w);
                 auto f2 = static_cast<float>(n2w);
                 const std::array<float, 3> plus_head = {
-                    {static_cast<float>(static_cast<double>(f0) + core::at(head_copy, 0)),
-                     static_cast<float>(static_cast<double>(f1) + core::at(head_copy, 1)),
+                    {static_cast<float>(X87(f0) + core::at(head_copy, 0)),
+                     static_cast<float>(X87(f1) + core::at(head_copy, 1)),
                      static_cast<float>(n2w + core::at(head_copy, 2))}};
                 const std::array<float, 3> minus_head = {
-                    {static_cast<float>(static_cast<double>(core::at(head_copy, 0)) - f0),
-                     static_cast<float>(static_cast<double>(core::at(head_copy, 1)) - f1),
-                     static_cast<float>(static_cast<double>(core::at(head_copy, 2)) - f2)}};
+                    {static_cast<float>(X87(core::at(head_copy, 0)) - f0),
+                     static_cast<float>(X87(core::at(head_copy, 1)) - f1),
+                     static_cast<float>(X87(core::at(head_copy, 2)) - f2)}};
                 const std::array<float, 3> minus_tail = {
-                    {static_cast<float>(static_cast<double>(core::at(tail_copy, 0)) - f0),
-                     static_cast<float>(static_cast<double>(core::at(tail_copy, 1)) - f1),
-                     static_cast<float>(static_cast<double>(core::at(tail_copy, 2)) - f2)}};
+                    {static_cast<float>(X87(core::at(tail_copy, 0)) - f0),
+                     static_cast<float>(X87(core::at(tail_copy, 1)) - f1),
+                     static_cast<float>(X87(core::at(tail_copy, 2)) - f2)}};
                 const std::array<float, 3> plus_tail = {
-                    {static_cast<float>(static_cast<double>(f0) + core::at(tail_copy, 0)),
-                     static_cast<float>(static_cast<double>(f1) + core::at(tail_copy, 1)),
+                    {static_cast<float>(X87(f0) + core::at(tail_copy, 0)),
+                     static_cast<float>(X87(f1) + core::at(tail_copy, 1)),
                      static_cast<float>(n2w + core::at(tail_copy, 2))}};
                 const ColourSpan span = colour_span(*this, life);
                 std::array<uint32_t, 4> colours{};
@@ -1820,16 +1823,16 @@ void PcSmoothStarParticles::render()
         uint32_t triangles = 0;
         auto vertex = os_layer::lock_vertices<TrailVertex>(remaining, &buffer, &first_vertex, &room);
         if (index < particle_count()) {
-            auto sin0 = static_cast<float>(std::sin(0.0));
-            auto cos0 = static_cast<float>(std::cos(0.0));
+            auto sin0 = static_cast<float>(maths::x87fn::sin(0.0));
+            auto cos0 = static_cast<float>(maths::x87fn::cos(0.0));
             for (;;) {
-                auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
-                const double across =
-                    ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
+                auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
+                const X87 across =
+                    ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
                      life) +
                     core::at(particle->start_size_, 0);
-                const double up_size =
-                    ((static_cast<double>(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) *
+                const X87 up_size =
+                    ((X87(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) *
                      life) +
                     core::at(particle->start_size_, 1);
                 std::array<float, 3> place_copy{};
@@ -1837,9 +1840,9 @@ void PcSmoothStarParticles::render()
                     core::at(place_copy, 0) = place[0], core::at(place_copy, 1) = place[1],
                                          core::at(place_copy, 2) = place[2];
                 } else {
-                    core::at(place_copy, 0) = static_cast<float>(static_cast<double>(at_point().x) + place[0]);
-                    core::at(place_copy, 1) = static_cast<float>(static_cast<double>(place[1]) + at_point().y);
-                    core::at(place_copy, 2) = static_cast<float>(static_cast<double>(place[2]) + at_point().z);
+                    core::at(place_copy, 0) = static_cast<float>(X87(at_point().x) + place[0]);
+                    core::at(place_copy, 1) = static_cast<float>(X87(place[1]) + at_point().y);
+                    core::at(place_copy, 2) = static_cast<float>(X87(place[2]) + at_point().z);
                 }
                 const std::array<float, 3> rv = {{static_cast<float>(right.x * across),
                                                   static_cast<float>(right.y * across),
@@ -1852,82 +1855,82 @@ void PcSmoothStarParticles::render()
                 for (int k = 0; k < 3; ++k) {
                     core::at(colours, k) = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t));
                 }
-                const double w = star_extent();
+                const X87 w = star_extent();
                 // The outer point at angle 0 (the previous one for the first segment).
                 std::array<float, 3> outer{};
                 {
-                    const double x = static_cast<double>(core::at(rv, 0)) * sin0;
-                    const double y = static_cast<double>(core::at(rv, 1)) * sin0;
-                    auto z = static_cast<float>(static_cast<double>(core::at(rv, 2)) * sin0);
+                    const X87 x = X87(core::at(rv, 0)) * sin0;
+                    const X87 y = X87(core::at(rv, 1)) * sin0;
+                    auto z = static_cast<float>(X87(core::at(rv, 2)) * sin0);
                     auto ox =
-                        static_cast<float>(static_cast<double>(static_cast<float>(x * w)) + core::at(place_copy, 0));
+                        static_cast<float>(X87(static_cast<float>(x * w)) + core::at(place_copy, 0));
                     auto oy = static_cast<float>((y * w) + core::at(place_copy, 1));
-                    const double oz = (static_cast<double>(z) * w) + core::at(place_copy, 2);
-                    const double ux = static_cast<double>(cos0) * core::at(uv, 0);
-                    const double uy = static_cast<double>(core::at(uv, 1)) * cos0;
-                    auto uz = static_cast<float>(static_cast<double>(core::at(uv, 2)) * cos0);
-                    core::at(outer, 0) = static_cast<float>(static_cast<double>(static_cast<float>(ux * w)) + ox);
+                    const X87 oz = (X87(z) * w) + core::at(place_copy, 2);
+                    const X87 ux = X87(cos0) * core::at(uv, 0);
+                    const X87 uy = X87(core::at(uv, 1)) * cos0;
+                    auto uz = static_cast<float>(X87(core::at(uv, 2)) * cos0);
+                    core::at(outer, 0) = static_cast<float>(X87(static_cast<float>(ux * w)) + ox);
                     core::at(outer, 1) = static_cast<float>((uy * w) + oy);
                     core::at(outer, 2) =
-                        static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(uz) * w)) + oz);
+                        static_cast<float>(X87(static_cast<float>(X87(uz) * w)) + oz);
                 }
                 for (int i = 0, k = 1; i < segments(); ++i, k += 2) {
-                    auto step = static_cast<float>(kFullCircleDegrees / (static_cast<double>(segments()) + segments()));
+                    auto step = static_cast<float>(kFullCircleDegrees / (X87(segments()) + segments()));
                     // The point between this segment's two outer points, out at the star's width.
-                    const double angle1 = static_cast<double>(k) * step * kDegrees;
-                    const double s1 = std::sin(angle1);
-                    const double c1 = std::cos(angle1);
+                    const X87 angle1 = X87(k) * step * kDegrees;
+                    const X87 s1 = maths::x87fn::sin(angle1);
+                    const X87 c1 = maths::x87fn::cos(angle1);
                     auto s1f = static_cast<float>(s1);
                     std::array<float, 3> tip{};
                     {
-                        const double x = core::at(rv, 0) * s1 * w;
-                        const double y = static_cast<double>(static_cast<float>(core::at(rv, 1) * s1)) * w;
-                        auto z = static_cast<float>(static_cast<double>(static_cast<float>(core::at(rv, 2) * s1)) * w);
+                        const X87 x = core::at(rv, 0) * s1 * w;
+                        const X87 y = X87(static_cast<float>(core::at(rv, 1) * s1)) * w;
+                        auto z = static_cast<float>(X87(static_cast<float>(core::at(rv, 2) * s1)) * w);
                         core::at(tip, 0) = static_cast<float>(x + core::at(place_copy, 0));
                         core::at(tip, 1) = static_cast<float>(y + core::at(place_copy, 1));
-                        core::at(tip, 2) = static_cast<float>(static_cast<double>(z) + core::at(place_copy, 2));
-                        const double ux = core::at(uv, 0) * c1 * w;
-                        const double uy = static_cast<double>(static_cast<float>(core::at(uv, 1) * c1)) * w;
-                        auto uz = static_cast<float>(static_cast<double>(static_cast<float>(core::at(uv, 2) * c1)) * w);
+                        core::at(tip, 2) = static_cast<float>(X87(z) + core::at(place_copy, 2));
+                        const X87 ux = core::at(uv, 0) * c1 * w;
+                        const X87 uy = X87(static_cast<float>(core::at(uv, 1) * c1)) * w;
+                        auto uz = static_cast<float>(X87(static_cast<float>(core::at(uv, 2) * c1)) * w);
                         core::at(tip, 0) = static_cast<float>(ux + core::at(tip, 0));
                         core::at(tip, 1) = static_cast<float>(uy + core::at(tip, 1));
-                        core::at(tip, 2) = static_cast<float>(static_cast<double>(uz) + core::at(tip, 2));
+                        core::at(tip, 2) = static_cast<float>(X87(uz) + core::at(tip, 2));
                     }
                     // The next outer point.
-                    const double angle2 = static_cast<double>(k + 1) * step * kDegrees;
-                    const double s2 = std::sin(angle2);
-                    const double c2 = std::cos(angle2);
+                    const X87 angle2 = X87(k + 1) * step * kDegrees;
+                    const X87 s2 = maths::x87fn::sin(angle2);
+                    const X87 c2 = maths::x87fn::cos(angle2);
                     std::array<float, 3> next{};
-                    double next_y = 0.0;
+                    X87 next_y = 0.0;
                     {
-                        const double x = core::at(rv, 0) * s2 * w;
-                        const double y = static_cast<double>(static_cast<float>(core::at(rv, 1) * s2)) * w;
-                        auto z = static_cast<float>(static_cast<double>(static_cast<float>(core::at(rv, 2) * s2)) * w);
+                        const X87 x = core::at(rv, 0) * s2 * w;
+                        const X87 y = X87(static_cast<float>(core::at(rv, 1) * s2)) * w;
+                        auto z = static_cast<float>(X87(static_cast<float>(core::at(rv, 2) * s2)) * w);
                         auto nx = static_cast<float>(x + core::at(place_copy, 0));
-                        const double ny = y + core::at(place_copy, 1);
-                        auto nz = static_cast<float>(static_cast<double>(z) + core::at(place_copy, 2));
-                        const double ux = core::at(uv, 0) * c2 * w;
-                        auto uy = static_cast<float>(static_cast<double>(static_cast<float>(core::at(uv, 1) * c2)) * w);
-                        auto uz = static_cast<float>(static_cast<double>(static_cast<float>(core::at(uv, 2) * c2)) * w);
+                        const X87 ny = y + core::at(place_copy, 1);
+                        auto nz = static_cast<float>(X87(z) + core::at(place_copy, 2));
+                        const X87 ux = core::at(uv, 0) * c2 * w;
+                        auto uy = static_cast<float>(X87(static_cast<float>(core::at(uv, 1) * c2)) * w);
+                        auto uz = static_cast<float>(X87(static_cast<float>(core::at(uv, 2) * c2)) * w);
                         core::at(next, 0) = static_cast<float>(ux + nx);
-                        next_y = static_cast<double>(uy) + ny;
+                        next_y = X87(uy) + ny;
                         core::at(next, 1) = static_cast<float>(next_y);
-                        core::at(next, 2) = static_cast<float>(static_cast<double>(uz) + nz);
+                        core::at(next, 2) = static_cast<float>(X87(uz) + nz);
                     }
                     // The inner point at angle 1 (unscaled).
                     std::array<float, 3> inner{};
                     {
-                        const double x = (static_cast<double>(core::at(rv, 0)) * s1f) + core::at(place_copy, 0);
-                        auto ry = static_cast<float>(static_cast<double>(core::at(rv, 1)) * s1f);
-                        auto rz = static_cast<float>(static_cast<double>(core::at(rv, 2)) * s1f);
-                        auto iy = static_cast<float>(static_cast<double>(ry) + core::at(place_copy, 1));
-                        auto iz = static_cast<float>(static_cast<double>(rz) + core::at(place_copy, 2));
+                        const X87 x = (X87(core::at(rv, 0)) * s1f) + core::at(place_copy, 0);
+                        auto ry = static_cast<float>(X87(core::at(rv, 1)) * s1f);
+                        auto rz = static_cast<float>(X87(core::at(rv, 2)) * s1f);
+                        auto iy = static_cast<float>(X87(ry) + core::at(place_copy, 1));
+                        auto iz = static_cast<float>(X87(rz) + core::at(place_copy, 2));
                         auto ux = static_cast<float>(core::at(uv, 0) * c1);
                         auto uy = static_cast<float>(core::at(uv, 1) * c1);
                         auto uz = static_cast<float>(core::at(uv, 2) * c1);
-                        core::at(inner, 0) = static_cast<float>(static_cast<double>(ux) + x);
-                        core::at(inner, 1) = static_cast<float>(static_cast<double>(uy) + iy);
-                        core::at(inner, 2) = static_cast<float>(static_cast<double>(uz) + iz);
+                        core::at(inner, 0) = static_cast<float>(X87(ux) + x);
+                        core::at(inner, 1) = static_cast<float>(X87(uy) + iy);
+                        core::at(inner, 2) = static_cast<float>(X87(uz) + iz);
                     }
                     vertex[0] = {.x = core::at(tip, 0), .y = core::at(tip, 1), .z = core::at(tip, 2), .colour = core::at(colours, 1)};
                     vertex[1] = {.x = core::at(place_copy, 0),
@@ -2017,16 +2020,16 @@ void PcStarParticles::render()
         uint32_t triangles = 0;
         auto vertex = os_layer::lock_vertices<TrailVertex>(remaining, &buffer, &first_vertex, &room);
         if (index < particle_count()) {
-            auto sin0 = static_cast<float>(std::sin(0.0));
-            auto cos0 = static_cast<float>(std::cos(0.0));
+            auto sin0 = static_cast<float>(maths::x87fn::sin(0.0));
+            auto cos0 = static_cast<float>(maths::x87fn::cos(0.0));
             for (;;) {
-                auto life = static_cast<float>(static_cast<double>(particle->age) / particle->lifetime);
-                const double across =
-                    ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
+                auto life = static_cast<float>(X87(particle->age) / particle->lifetime);
+                const X87 across =
+                    ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) *
                      life) +
                     core::at(particle->start_size_, 0);
-                const double up_size =
-                    ((static_cast<double>(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) *
+                const X87 up_size =
+                    ((X87(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) *
                      life) +
                     core::at(particle->start_size_, 1);
                 std::array<float, 3> place_copy{};
@@ -2034,9 +2037,9 @@ void PcStarParticles::render()
                     core::at(place_copy, 0) = place[0], core::at(place_copy, 1) = place[1],
                                          core::at(place_copy, 2) = place[2];
                 } else {
-                    core::at(place_copy, 0) = static_cast<float>(static_cast<double>(at_point().x) + place[0]);
-                    core::at(place_copy, 1) = static_cast<float>(static_cast<double>(place[1]) + at_point().y);
-                    core::at(place_copy, 2) = static_cast<float>(static_cast<double>(place[2]) + at_point().z);
+                    core::at(place_copy, 0) = static_cast<float>(X87(at_point().x) + place[0]);
+                    core::at(place_copy, 1) = static_cast<float>(X87(place[1]) + at_point().y);
+                    core::at(place_copy, 2) = static_cast<float>(X87(place[2]) + at_point().z);
                 }
                 const std::array<float, 3> rv = {{static_cast<float>(right.x * across),
                                                   static_cast<float>(right.y * across),
@@ -2048,63 +2051,63 @@ void PcStarParticles::render()
                 for (int k = 0; k < 3; ++k) {
                     core::at(colours, k) = untextured_colour(*this, get_colour(*this, span.from[k], span.to[k], span.t));
                 }
-                const double w = star_extent();
+                const X87 w = star_extent();
                 // The outer point at angle 0 (the previous one for the first segment).
                 std::array<float, 3> outer{};
                 {
-                    const double x = static_cast<double>(core::at(rv, 0)) * sin0;
-                    const double y = static_cast<double>(core::at(rv, 1)) * sin0;
-                    auto z = static_cast<float>(static_cast<double>(core::at(rv, 2)) * sin0);
+                    const X87 x = X87(core::at(rv, 0)) * sin0;
+                    const X87 y = X87(core::at(rv, 1)) * sin0;
+                    auto z = static_cast<float>(X87(core::at(rv, 2)) * sin0);
                     auto ox =
-                        static_cast<float>(static_cast<double>(static_cast<float>(x * w)) + core::at(place_copy, 0));
+                        static_cast<float>(X87(static_cast<float>(x * w)) + core::at(place_copy, 0));
                     auto oy = static_cast<float>((y * w) + core::at(place_copy, 1));
-                    const double oz = (static_cast<double>(z) * w) + core::at(place_copy, 2);
-                    const double ux = static_cast<double>(cos0) * core::at(uv, 0);
-                    const double uy = static_cast<double>(core::at(uv, 1)) * cos0;
-                    auto uz = static_cast<float>(static_cast<double>(core::at(uv, 2)) * cos0);
-                    core::at(outer, 0) = static_cast<float>(static_cast<double>(static_cast<float>(ux * w)) + ox);
+                    const X87 oz = (X87(z) * w) + core::at(place_copy, 2);
+                    const X87 ux = X87(cos0) * core::at(uv, 0);
+                    const X87 uy = X87(core::at(uv, 1)) * cos0;
+                    auto uz = static_cast<float>(X87(core::at(uv, 2)) * cos0);
+                    core::at(outer, 0) = static_cast<float>(X87(static_cast<float>(ux * w)) + ox);
                     core::at(outer, 1) = static_cast<float>((uy * w) + oy);
                     core::at(outer, 2) =
-                        static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(uz) * w)) + oz);
+                        static_cast<float>(X87(static_cast<float>(X87(uz) * w)) + oz);
                 }
                 for (int k = 1; k <= segments(); ++k) {
                     // The next outer point (out at the width) and the inner one between (unscaled).
-                    const double angle_a = 360.0F / static_cast<double>(segments()) * k * kDegrees;
-                    const double sine_a = std::sin(angle_a);
-                    const double c_a = std::cos(angle_a);
+                    const X87 angle_a = 360.0F / X87(segments()) * k * kDegrees;
+                    const X87 sine_a = maths::x87fn::sin(angle_a);
+                    const X87 c_a = maths::x87fn::cos(angle_a);
                     std::array<float, 3> next{};
                     {
-                        const double x = core::at(rv, 0) * sine_a * w;
-                        const double y = static_cast<double>(static_cast<float>(core::at(rv, 1) * sine_a)) * w;
+                        const X87 x = core::at(rv, 0) * sine_a * w;
+                        const X87 y = X87(static_cast<float>(core::at(rv, 1) * sine_a)) * w;
                         auto z =
-                            static_cast<float>(static_cast<double>(static_cast<float>(core::at(rv, 2) * sine_a)) * w);
+                            static_cast<float>(X87(static_cast<float>(core::at(rv, 2) * sine_a)) * w);
                         auto nx = static_cast<float>(x + core::at(place_copy, 0));
-                        const double ny = y + core::at(place_copy, 1);
-                        auto nz = static_cast<float>(static_cast<double>(z) + core::at(place_copy, 2));
-                        const double ux = core::at(uv, 0) * c_a * w;
-                        auto uy = static_cast<float>(static_cast<double>(static_cast<float>(core::at(uv, 1) * c_a)) * w);
-                        auto uz = static_cast<float>(static_cast<double>(static_cast<float>(core::at(uv, 2) * c_a)) * w);
+                        const X87 ny = y + core::at(place_copy, 1);
+                        auto nz = static_cast<float>(X87(z) + core::at(place_copy, 2));
+                        const X87 ux = core::at(uv, 0) * c_a * w;
+                        auto uy = static_cast<float>(X87(static_cast<float>(core::at(uv, 1) * c_a)) * w);
+                        auto uz = static_cast<float>(X87(static_cast<float>(core::at(uv, 2) * c_a)) * w);
                         core::at(next, 0) = static_cast<float>(ux + nx);
-                        core::at(next, 1) = static_cast<float>(static_cast<double>(uy) + ny);
-                        core::at(next, 2) = static_cast<float>(static_cast<double>(uz) + nz);
+                        core::at(next, 1) = static_cast<float>(X87(uy) + ny);
+                        core::at(next, 2) = static_cast<float>(X87(uz) + nz);
                     }
-                    const double angle_b =
-                        360.0F / (static_cast<double>(segments()) + segments()) * ((2 * k) - 1) * kDegrees;
-                    const double sine_b = std::sin(angle_b);
-                    const double c_b = std::cos(angle_b);
+                    const X87 angle_b =
+                        360.0F / (X87(segments()) + segments()) * ((2 * k) - 1) * kDegrees;
+                    const X87 sine_b = maths::x87fn::sin(angle_b);
+                    const X87 c_b = maths::x87fn::cos(angle_b);
                     std::array<float, 3> inner{};
                     {
-                        const double x = (core::at(rv, 0) * sine_b) + core::at(place_copy, 0);
-                        auto iy = static_cast<float>(static_cast<double>(static_cast<float>(core::at(rv, 1) * sine_b)) +
+                        const X87 x = (core::at(rv, 0) * sine_b) + core::at(place_copy, 0);
+                        auto iy = static_cast<float>(X87(static_cast<float>(core::at(rv, 1) * sine_b)) +
                                                      core::at(place_copy, 1));
-                        auto iz = static_cast<float>(static_cast<double>(static_cast<float>(core::at(rv, 2) * sine_b)) +
+                        auto iz = static_cast<float>(X87(static_cast<float>(core::at(rv, 2) * sine_b)) +
                                                      core::at(place_copy, 2));
                         auto ux = static_cast<float>(core::at(uv, 0) * c_b);
                         auto uy = static_cast<float>(core::at(uv, 1) * c_b);
                         auto uz = static_cast<float>(core::at(uv, 2) * c_b);
-                        core::at(inner, 0) = static_cast<float>(static_cast<double>(ux) + x);
-                        core::at(inner, 1) = static_cast<float>(static_cast<double>(uy) + iy);
-                        core::at(inner, 2) = static_cast<float>(static_cast<double>(uz) + iz);
+                        core::at(inner, 0) = static_cast<float>(X87(ux) + x);
+                        core::at(inner, 1) = static_cast<float>(X87(uy) + iy);
+                        core::at(inner, 2) = static_cast<float>(X87(uz) + iz);
                     }
                     vertex[0] = {.x = core::at(place_copy, 0),
                                  .y = core::at(place_copy, 1),
@@ -2148,13 +2151,13 @@ void PcStarParticles::render()
 // --- glowribbontrail ---
 
 // The colour `t` of the way from `from` to `to` in 4096ths (RGBA bytes in, BGRA out), not scaled.
-uint32_t PcGlowRibbonTrailParticles::fine_colour(uint32_t from, uint32_t to, double blend)
+uint32_t PcGlowRibbonTrailParticles::fine_colour(uint32_t from, uint32_t to, X87 blend)
 {
     const colour::Bytes from_bytes = colour::bytes_of(from);
     const colour::Bytes to_bytes = colour::bytes_of(to);
     auto lerp = [&](int channel) {
         return static_cast<uint8_t>(
-            truncate(((static_cast<double>(core::at(to_bytes, channel) - core::at(from_bytes, channel)) * blend) +
+            truncate(((X87(core::at(to_bytes, channel) - core::at(from_bytes, channel)) * blend) +
                       (core::at(from_bytes, channel) << kFixedPointShift)) *
                      (1.0F / kFixedPointScale)));
     };
@@ -2187,11 +2190,11 @@ void PcGlowRibbonTrailParticles::render()
     if (particle_count() <= 0) {
         return;
     }
-    const double row0_z = core::at(renderer().view_matrix().row, 0).z;
-    const double row1_z = core::at(renderer().view_matrix().row, 1).z;
-    const double row2_z = core::at(renderer().view_matrix().row, 2).z;
+    const X87 row0_z = core::at(renderer().view_matrix().row, 0).z;
+    const X87 row1_z = core::at(renderer().view_matrix().row, 1).z;
+    const X87 row2_z = core::at(renderer().view_matrix().row, 2).z;
     // The camera's across and up directions, not normalised.
-    const double b0 = row1_z * 0.0F;
+    const X87 b0 = row1_z * 0.0F;
     const std::array<float, 3> right = {{static_cast<float>(b0 - row2_z),
                                          static_cast<float>((row2_z * 0.0F) - (row0_z * 0.0F)),
                                          static_cast<float>(row0_z - b0)}};
@@ -2212,7 +2215,7 @@ void PcGlowRibbonTrailParticles::render()
     // life, 0 to 1, goes into a sum in 4096ths (0x004BFB75), so a particle keeps its first colour, and the blending is
     // turned off for the draw (0x004C08B0). THPS4.exe's (0x00451420) takes 0 to 1 and blends: those systems are drawn so.
     const bool as_thps4 = placed_by_scripts();
-    const double whole = as_thps4 ? kFixedPointScale : 1.0;
+    const X87 whole = as_thps4 ? kFixedPointScale : 1.0;
     const auto read_point = [&about](const core::Cursor<const float>& at, std::array<float, 3>& out) {
         for (int k = 0; k < 3; ++k) {
             core::at(out, k) = at[k] + core::at(about, k);
@@ -2231,7 +2234,7 @@ void PcGlowRibbonTrailParticles::render()
     int index = 0;
     while (remaining > 0) {
         for (; index < particle_count(); ++index, ++particle) {
-            const double life = static_cast<double>(particle->age) / particle->lifetime;
+            const X87 life = X87(particle->age) / particle->lifetime;
             const core::Cursor<const float> head_cursor(position_array(), 3 * index);
             std::array<float, 3> p0{};
             read_point(head_cursor, p0);
@@ -2239,100 +2242,100 @@ void PcGlowRibbonTrailParticles::render()
             const core::Cursor<const float> tail_cursor(position_array(), 3 * (max_particles() + index));
             read_point(tail_cursor, p1);
             // Across the trail's first segment, normalised (unrounded).
-            std::array<double, 3> normal{};
+            std::array<X87, 3> normal{};
             {
-                auto dx = static_cast<float>(static_cast<double>(core::at(p1, 0)) - core::at(p0, 0));
-                auto dy = static_cast<float>(static_cast<double>(core::at(p1, 1)) - core::at(p0, 1));
-                auto dz = static_cast<float>(static_cast<double>(core::at(p1, 2)) - core::at(p0, 2));
+                auto dx = static_cast<float>(X87(core::at(p1, 0)) - core::at(p0, 0));
+                auto dy = static_cast<float>(X87(core::at(p1, 1)) - core::at(p0, 1));
+                auto dz = static_cast<float>(X87(core::at(p1, 2)) - core::at(p0, 2));
                 core::at(normal, 0) = (dy * row2_z) - (dz * row1_z);
                 core::at(normal, 1) = (row0_z * dz) - (dx * row2_z);
                 core::at(normal, 2) = (dx * row1_z) - (row0_z * dy);
-                const double length = std::sqrt((core::at(normal, 0) * core::at(normal, 0)) +
+                const X87 length = maths::x87fn::sqrt((core::at(normal, 0) * core::at(normal, 0)) +
                                                 (core::at(normal, 2) * core::at(normal, 2)) +
                                                 (core::at(normal, 1) * core::at(normal, 1)));
                 if (length > 0.0F) {
-                    const double inverse = 1.0F / length;
+                    const X87 inverse = 1.0F / length;
                     core::at(normal, 0) *= inverse;
                     core::at(normal, 1) *= inverse;
                     core::at(normal, 2) *= inverse;
                 }
             }
             auto size0 = static_cast<float>(
-                ((static_cast<double>(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
+                ((X87(core::at(particle->end_size_, 0)) - core::at(particle->start_size_, 0)) * life) +
                 core::at(particle->start_size_, 0));
             auto size1 = static_cast<float>(
-                ((static_cast<double>(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) * life) +
+                ((X87(core::at(particle->end_size_, 1)) - core::at(particle->start_size_, 1)) * life) +
                 core::at(particle->start_size_, 1));
             // The colours (unrounded fraction): the trail's from index 3 on.
             core::Cursor<const uint32_t> from(start_colour());
             core::Cursor<const uint32_t> to(end_colour());
-            double blend = life;
+            X87 blend = life;
             if (colour_mid() >= 0.0F) {
                 if (life < colour_mid()) {
                     blend = life / colour_mid();
                     to = core::Cursor<const uint32_t>(mid_colour());
                 } else {
-                    blend = (life - colour_mid()) / (1.0F - static_cast<double>(colour_mid()));
+                    blend = (life - colour_mid()) / (1.0F - X87(colour_mid()));
                     from = core::Cursor<const uint32_t>(mid_colour());
                 }
             }
             uint32_t previous_colour = untextured_colour(*this, fine_colour(from[3], to[3], blend * whole));
             from += 4;
             to += 4;
-            const double w = span();
+            const X87 w = span();
             // The head end's edge points.
             std::array<float, 3> previous_a{};
             std::array<float, 3> previous_b{};
             {
-                const double n0s = core::at(normal, 0) * size0;
-                const double n1s = core::at(normal, 1) * size0;
+                const X87 n0s = core::at(normal, 0) * size0;
+                const X87 n1s = core::at(normal, 1) * size0;
                 auto f0 = static_cast<float>(n0s);
                 auto f2 = static_cast<float>(core::at(normal, 2) * size0);
-                auto o0 = static_cast<float>(static_cast<double>(f0) * w);
+                auto o0 = static_cast<float>(X87(f0) * w);
                 auto o1 = static_cast<float>(w * n1s);
-                auto o2 = static_cast<float>(w * static_cast<double>(f2));
-                core::at(previous_a, 0) = static_cast<float>(static_cast<double>(o0) + core::at(p0, 0));
-                core::at(previous_a, 1) = static_cast<float>(static_cast<double>(o1) + core::at(p0, 1));
-                core::at(previous_a, 2) = static_cast<float>(static_cast<double>(o2) + core::at(p0, 2));
-                core::at(previous_b, 0) = static_cast<float>(static_cast<double>(core::at(p0, 0)) - o0);
-                core::at(previous_b, 1) = static_cast<float>(static_cast<double>(core::at(p0, 1)) - o1);
-                core::at(previous_b, 2) = static_cast<float>(static_cast<double>(core::at(p0, 2)) - o2);
+                auto o2 = static_cast<float>(w * X87(f2));
+                core::at(previous_a, 0) = static_cast<float>(X87(o0) + core::at(p0, 0));
+                core::at(previous_a, 1) = static_cast<float>(X87(o1) + core::at(p0, 1));
+                core::at(previous_a, 2) = static_cast<float>(X87(o2) + core::at(p0, 2));
+                core::at(previous_b, 0) = static_cast<float>(X87(core::at(p0, 0)) - o0);
+                core::at(previous_b, 1) = static_cast<float>(X87(core::at(p0, 1)) - o1);
+                core::at(previous_b, 2) = static_cast<float>(X87(core::at(p0, 2)) - o2);
             }
             for (int k = 1; k < history_length(); ++k) {
                 const uint32_t colour = untextured_colour(*this, fine_colour(*from++, *to++, blend * whole));
                 if (k > 1) {
                     const core::Cursor<const float> next(position_array(), 3 * ((max_particles() * k) + index));
                     read_point(next, p1);
-                    const double dx = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
-                    const double dy = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
-                    const double dz = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
+                    const X87 dx = X87(core::at(p1, 0)) - core::at(p0, 0);
+                    const X87 dy = X87(core::at(p1, 1)) - core::at(p0, 1);
+                    const X87 dz = X87(core::at(p1, 2)) - core::at(p0, 2);
                     auto m0 = static_cast<float>((dy * row2_z) - (dz * row1_z));
                     auto m1 = static_cast<float>((row0_z * dz) - (dx * row2_z));
                     auto m2 = static_cast<float>((dx * row1_z) - (row0_z * dy));
-                    const double length = std::sqrt((static_cast<double>(m2) * m2) + (static_cast<double>(m1) * m1) +
-                                                    (static_cast<double>(m0) * m0));
+                    const X87 length = maths::x87fn::sqrt((X87(m2) * m2) + (X87(m1) * m1) +
+                                                    (X87(m0) * m0));
                     if (length > 0.0F) {
-                        auto inverse = static_cast<float>(1.0F / static_cast<double>(static_cast<float>(length)));
-                        core::at(normal, 0) = static_cast<double>(m0) * inverse;
-                        core::at(normal, 1) = static_cast<double>(inverse) * m1;
-                        core::at(normal, 2) = static_cast<double>(inverse) * m2;
+                        auto inverse = static_cast<float>(1.0F / X87(static_cast<float>(length)));
+                        core::at(normal, 0) = X87(m0) * inverse;
+                        core::at(normal, 1) = X87(inverse) * m1;
+                        core::at(normal, 2) = X87(inverse) * m2;
                     } else {
                         core::at(normal, 0) = m0, core::at(normal, 1) = m1, core::at(normal, 2) = m2;
                     }
                 }
-                const double n0s = core::at(normal, 0) * size0;
-                const double n1s = core::at(normal, 1) * size0;
+                const X87 n0s = core::at(normal, 0) * size0;
+                const X87 n1s = core::at(normal, 1) * size0;
                 auto f0 = static_cast<float>(n0s);
                 auto f2 = static_cast<float>(core::at(normal, 2) * size0);
-                auto o0 = static_cast<float>(static_cast<double>(f0) * w);
+                auto o0 = static_cast<float>(X87(f0) * w);
                 auto o1 = static_cast<float>(w * n1s);
-                auto o2 = static_cast<float>(w * static_cast<double>(f2));
-                std::array<float, 3> next_c = {{static_cast<float>(static_cast<double>(o0) + core::at(p1, 0)),
-                                                static_cast<float>(static_cast<double>(o1) + core::at(p1, 1)),
-                                                static_cast<float>((w * static_cast<double>(f2)) + core::at(p1, 2))}};
-                std::array<float, 3> next_d = {{static_cast<float>(static_cast<double>(core::at(p1, 0)) - o0),
-                                   static_cast<float>(static_cast<double>(core::at(p1, 1)) - o1),
-                                   static_cast<float>(static_cast<double>(core::at(p1, 2)) - o2)}};
+                auto o2 = static_cast<float>(w * X87(f2));
+                std::array<float, 3> next_c = {{static_cast<float>(X87(o0) + core::at(p1, 0)),
+                                                static_cast<float>(X87(o1) + core::at(p1, 1)),
+                                                static_cast<float>((w * X87(f2)) + core::at(p1, 2))}};
+                std::array<float, 3> next_d = {{static_cast<float>(X87(core::at(p1, 0)) - o0),
+                                   static_cast<float>(X87(core::at(p1, 1)) - o1),
+                                   static_cast<float>(X87(core::at(p1, 2)) - o2)}};
                 vertex[0] = {.x = core::at(previous_a, 0), .y = core::at(previous_a, 1), .z = core::at(previous_a, 2), .colour = previous_colour};
                 vertex[1] = {.x = core::at(previous_b, 0), .y = core::at(previous_b, 1), .z = core::at(previous_b, 2), .colour = previous_colour};
                 vertex[2] = {.x = core::at(next_c, 0), .y = core::at(next_c, 1), .z = core::at(next_c, 2), .colour = colour};
@@ -2348,12 +2351,12 @@ void PcGlowRibbonTrailParticles::render()
 
             // The glow about the head: its colours from the colour fraction gone through the selection again.
             read_point(head_cursor, p0);
-            const std::array<float, 3> rr = {{static_cast<float>(static_cast<double>(core::at(right, 0)) * size0),
-                                              static_cast<float>(static_cast<double>(core::at(right, 1)) * size0),
-                                              static_cast<float>(static_cast<double>(core::at(right, 2)) * size0)}};
-            const std::array<float, 3> uu = {{static_cast<float>(static_cast<double>(core::at(u, 0)) * size1),
-                                 static_cast<float>(static_cast<double>(core::at(u, 1)) * size1),
-                                 static_cast<float>(static_cast<double>(core::at(u, 2)) * size1)}};
+            const std::array<float, 3> rr = {{static_cast<float>(X87(core::at(right, 0)) * size0),
+                                              static_cast<float>(X87(core::at(right, 1)) * size0),
+                                              static_cast<float>(X87(core::at(right, 2)) * size0)}};
+            const std::array<float, 3> uu = {{static_cast<float>(X87(core::at(u, 0)) * size1),
+                                 static_cast<float>(X87(core::at(u, 1)) * size1),
+                                 static_cast<float>(X87(core::at(u, 2)) * size1)}};
             core::Cursor<const uint32_t> glow_from(start_colour());
             core::Cursor<const uint32_t> glow_to(end_colour());
             if (colour_mid() >= 0.0F) {
@@ -2361,7 +2364,7 @@ void PcGlowRibbonTrailParticles::render()
                     blend = blend / colour_mid();
                     glow_to = core::Cursor<const uint32_t>(mid_colour());
                 } else {
-                    blend = (blend - colour_mid()) / (1.0F - static_cast<double>(colour_mid()));
+                    blend = (blend - colour_mid()) / (1.0F - X87(colour_mid()));
                     glow_from = core::Cursor<const uint32_t>(mid_colour());
                 }
             }
@@ -2372,50 +2375,50 @@ void PcGlowRibbonTrailParticles::render()
             std::array<float, 3> outer{};
             std::array<float, 3> inner{};
             {
-                const double r0 = static_cast<double>(core::at(rr, 0)) * 0.0F;
-                const double r1 = static_cast<double>(core::at(rr, 1)) * 0.0F;
-                const double r2 = static_cast<double>(core::at(rr, 2)) * 0.0F;
-                const double x =
-                    static_cast<double>(static_cast<float>(static_cast<double>(static_cast<float>(r0)) * w)) + core::at(p0, 0);
-                core::at(outer, 1) = static_cast<float>(static_cast<double>(static_cast<float>(w * r1)) + core::at(p0, 1));
+                const X87 r0 = X87(core::at(rr, 0)) * 0.0F;
+                const X87 r1 = X87(core::at(rr, 1)) * 0.0F;
+                const X87 r2 = X87(core::at(rr, 2)) * 0.0F;
+                const X87 x =
+                    X87(static_cast<float>(X87(static_cast<float>(r0)) * w)) + core::at(p0, 0);
+                core::at(outer, 1) = static_cast<float>(X87(static_cast<float>(w * r1)) + core::at(p0, 1));
                 core::at(outer, 2) = static_cast<float>((w * r2) + core::at(p0, 2));
-                core::at(outer, 0) = static_cast<float>(x + static_cast<float>(static_cast<double>(core::at(uu, 0)) * w));
-                core::at(outer, 1) = static_cast<float>(static_cast<double>(static_cast<float>(static_cast<double>(core::at(uu, 1)) * w)) +
+                core::at(outer, 0) = static_cast<float>(x + static_cast<float>(X87(core::at(uu, 0)) * w));
+                core::at(outer, 1) = static_cast<float>(X87(static_cast<float>(X87(core::at(uu, 1)) * w)) +
                                               core::at(outer, 1));
-                core::at(outer, 2) = static_cast<float>(static_cast<double>(static_cast<float>(w * core::at(uu, 2))) + core::at(outer, 2));
-                core::at(inner, 0) = static_cast<float>(static_cast<double>(core::at(p0, 0)) + static_cast<float>(r0));
+                core::at(outer, 2) = static_cast<float>(X87(static_cast<float>(w * core::at(uu, 2))) + core::at(outer, 2));
+                core::at(inner, 0) = static_cast<float>(X87(core::at(p0, 0)) + static_cast<float>(r0));
                 core::at(inner, 1) = static_cast<float>(r1 + core::at(p0, 1));
-                const double z = static_cast<double>(static_cast<float>(r2)) + core::at(p0, 2);
-                core::at(inner, 0) = static_cast<float>(static_cast<double>(core::at(uu, 0)) + core::at(inner, 0));
-                core::at(inner, 1) = static_cast<float>(static_cast<double>(core::at(uu, 1)) + core::at(inner, 1));
-                core::at(inner, 2) = static_cast<float>(static_cast<double>(core::at(uu, 2)) + z);
+                const X87 z = X87(static_cast<float>(r2)) + core::at(p0, 2);
+                core::at(inner, 0) = static_cast<float>(X87(core::at(uu, 0)) + core::at(inner, 0));
+                core::at(inner, 1) = static_cast<float>(X87(core::at(uu, 1)) + core::at(inner, 1));
+                core::at(inner, 2) = static_cast<float>(X87(core::at(uu, 2)) + z);
             }
             for (int i = 1; i <= segments(); ++i) {
-                const double angle = static_cast<double>(i) * glow_step_ * 0.0174532924F;
-                auto sine = static_cast<float>(std::sin(angle));
-                auto cs = static_cast<float>(std::cos(angle));
-                const double r0s = static_cast<double>(core::at(rr, 0)) * sine;
-                const double r1s = static_cast<double>(sine) * core::at(rr, 1);
-                const double r2s = static_cast<double>(sine) * core::at(rr, 2);
+                const X87 angle = X87(i) * glow_step_ * 0.0174532924F;
+                auto sine = static_cast<float>(maths::x87fn::sin(angle));
+                auto cs = static_cast<float>(maths::x87fn::cos(angle));
+                const X87 r0s = X87(core::at(rr, 0)) * sine;
+                const X87 r1s = X87(sine) * core::at(rr, 1);
+                const X87 r2s = X87(sine) * core::at(rr, 2);
                 std::array<float, 3> next_outer{};
                 std::array<float, 3> next_inner{};
-                const double x =
-                    static_cast<double>(core::at(p0, 0)) + static_cast<float>(static_cast<double>(static_cast<float>(r0s)) * w);
-                core::at(next_outer, 1) = static_cast<float>(static_cast<double>(static_cast<float>(r1s * w)) + core::at(p0, 1));
+                const X87 x =
+                    X87(core::at(p0, 0)) + static_cast<float>(X87(static_cast<float>(r0s)) * w);
+                core::at(next_outer, 1) = static_cast<float>(X87(static_cast<float>(r1s * w)) + core::at(p0, 1));
                 core::at(next_outer, 2) = static_cast<float>((w * r2s) + core::at(p0, 2));
-                const double u0c = static_cast<double>(core::at(uu, 0)) * cs;
-                const double u1c = static_cast<double>(cs) * core::at(uu, 1);
-                auto u2c = static_cast<float>(static_cast<double>(cs) * core::at(uu, 2));
+                const X87 u0c = X87(core::at(uu, 0)) * cs;
+                const X87 u1c = X87(cs) * core::at(uu, 1);
+                auto u2c = static_cast<float>(X87(cs) * core::at(uu, 2));
                 core::at(next_outer, 0) = static_cast<float>(x + static_cast<float>(u0c * w));
-                core::at(next_outer, 1) = static_cast<float>(static_cast<double>(static_cast<float>(u1c * w)) + core::at(next_outer, 1));
+                core::at(next_outer, 1) = static_cast<float>(X87(static_cast<float>(u1c * w)) + core::at(next_outer, 1));
                 core::at(next_outer, 2) = static_cast<float>(
-                    static_cast<double>(static_cast<float>(static_cast<double>(u2c) * w)) + core::at(next_outer, 2));
-                auto ix = static_cast<float>(static_cast<double>(core::at(p0, 0)) + static_cast<float>(r0s));
+                    X87(static_cast<float>(X87(u2c) * w)) + core::at(next_outer, 2));
+                auto ix = static_cast<float>(X87(core::at(p0, 0)) + static_cast<float>(r0s));
                 auto iy = static_cast<float>(r1s + core::at(p0, 1));
-                const double iz = static_cast<double>(static_cast<float>(r2s)) + core::at(p0, 2);
-                core::at(next_inner, 0) = static_cast<float>(static_cast<double>(static_cast<float>(u0c)) + ix);
-                core::at(next_inner, 1) = static_cast<float>(static_cast<double>(static_cast<float>(u1c)) + iy);
-                core::at(next_inner, 2) = static_cast<float>(static_cast<double>(u2c) + iz);
+                const X87 iz = X87(static_cast<float>(r2s)) + core::at(p0, 2);
+                core::at(next_inner, 0) = static_cast<float>(X87(static_cast<float>(u0c)) + ix);
+                core::at(next_inner, 1) = static_cast<float>(X87(static_cast<float>(u1c)) + iy);
+                core::at(next_inner, 2) = static_cast<float>(X87(u2c) + iz);
                 vertex[0] = {.x = core::at(p0, 0), .y = core::at(p0, 1), .z = core::at(p0, 2), .colour = core::at(glow, 0)};
                 vertex[1] = {.x = core::at(outer, 0), .y = core::at(outer, 1), .z = core::at(outer, 2), .colour = core::at(glow, 1)};
                 vertex[2] = {.x = core::at(next_outer, 0), .y = core::at(next_outer, 1), .z = core::at(next_outer, 2), .colour = core::at(glow, 1)};

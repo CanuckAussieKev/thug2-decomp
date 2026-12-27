@@ -10,6 +10,7 @@
 
 #include "engine/gfx/particle_sets.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/net/session_query.h"
 #include "engine/render/probe_ray.h"
@@ -32,6 +33,8 @@
 #include "base/core/checksums.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr int kMaxShadeAlpha = 0x80;
 constexpr double kGroundProbeDepth = 4800.0;
@@ -417,36 +420,36 @@ void EffectsEmitterModule::configure_from_data(script::Struct* params)
         core::at(orient.row, 0).w = 0.0F;
         if (core::at(orient.row, 2) == up) {
             // (straight up: across from (0, 0, -1))
-            auto scaled = static_cast<float>(static_cast<double>(at.z) * 0.0);
-            core::at(orient.row, 0).x = static_cast<float>((static_cast<double>(at.y) * -1.0) - scaled);
-            core::at(orient.row, 0).y = static_cast<float>(scaled - (static_cast<double>(at.x) * -1.0));
+            auto scaled = static_cast<float>(X87(at.z) * 0.0);
+            core::at(orient.row, 0).x = static_cast<float>((X87(at.y) * -1.0) - scaled);
+            core::at(orient.row, 0).y = static_cast<float>(scaled - (X87(at.x) * -1.0));
             core::at(orient.row, 0).z =
-                static_cast<float>((static_cast<double>(at.x) * 0.0) - (static_cast<double>(at.y) * 0.0));
+                static_cast<float>((X87(at.x) * 0.0) - (X87(at.y) * 0.0));
         } else {
             // (across from (0, 1, 0))
-            const double y0 = static_cast<double>(at.y) * 0.0;
+            const X87 y0 = X87(at.y) * 0.0;
             core::at(orient.row, 0).x = static_cast<float>(y0 - at.z);
             core::at(orient.row, 0).y =
-                static_cast<float>((static_cast<double>(at.z) * 0.0) - (static_cast<double>(at.x) * 0.0));
+                static_cast<float>((X87(at.z) * 0.0) - (X87(at.x) * 0.0));
             core::at(orient.row, 0).z = static_cast<float>(at.x - y0);
         }
         const maths::Vec4& right = core::at(orient.row, 0);
         core::at(orient.row, 1).w = 0.0F;
         core::at(orient.row, 1).x =
-            static_cast<float>((static_cast<double>(at.y) * right.z) - (static_cast<double>(at.z) * right.y));
+            static_cast<float>((X87(at.y) * right.z) - (X87(at.z) * right.y));
         core::at(orient.row, 1).y =
-            static_cast<float>((static_cast<double>(at.z) * right.x) - (static_cast<double>(at.x) * right.z));
+            static_cast<float>((X87(at.z) * right.x) - (X87(at.x) * right.z));
         core::at(orient.row, 1).z =
-            static_cast<float>((static_cast<double>(at.x) * right.y) - (static_cast<double>(at.y) * right.x));
+            static_cast<float>((X87(at.x) * right.y) - (X87(at.y) * right.x));
     }
     for (float& size : particle_params.extent()) {
-        size = static_cast<float>(static_cast<double>(size) * scale);
+        size = static_cast<float>(X87(size) * scale);
     }
     params->fetch_float(kStartRadiusSpread, &core::at(particle_params.radius(), 0), 0);
     params->fetch_float(kMidRadiusSpread, &core::at(particle_params.radius(), 1), 0);
     params->fetch_float(kEndRadiusSpread, &core::at(particle_params.radius(), 2), 0);
     for (float& radius : particle_params.radius()) {
-        radius = static_cast<float>(static_cast<double>(radius) * scale);
+        radius = static_cast<float>(X87(radius) * scale);
     }
     params->fetch_int_value(kMaxStreams, &particle_params.unknown24(), 0);
     params->fetch_float(kEmitRate, &particle_params.rate(), 0);
@@ -456,10 +459,10 @@ void EffectsEmitterModule::configure_from_data(script::Struct* params)
     // The positions and boxes: scaled, then turned by the orientation.
     auto scale_and_turn = [&](std::span<maths::Vec4, 3> v) {
         for (maths::Vec4& element : v) {
-            element = {.x = static_cast<float>(static_cast<double>(element.x) * scale),
-                       .y = static_cast<float>(static_cast<double>(element.y) * scale),
-                       .z = static_cast<float>(static_cast<double>(element.z) * scale),
-                       .w = static_cast<float>(static_cast<double>(element.w) * scale)};
+            element = {.x = static_cast<float>(X87(element.x) * scale),
+                       .y = static_cast<float>(X87(element.y) * scale),
+                       .z = static_cast<float>(X87(element.z) * scale),
+                       .w = static_cast<float>(X87(element.w) * scale)};
         }
         for (maths::Vec4& element : v) {
             maths::Vec4 turned{};
@@ -600,7 +603,7 @@ int EffectsEmitterModule::invoke_method_by_name(uint32_t name, script::Struct* /
         render::ProbeRay feeler;
         const maths::Vec4& at = core::at(effect_handle_->args().at_point(), 0);
         feeler.line().start = {.x = at.x, .y = static_cast<float>(at.y + 1.0F), .z = at.z, .w = at.w};
-        feeler.line().end = {.x = at.x, .y = static_cast<float>(static_cast<double>(at.y) - kGroundProbeDepth), .z = at.z, .w = at.w};
+        feeler.line().end = {.x = at.x, .y = static_cast<float>(X87(at.y) - kGroundProbeDepth), .z = at.z, .w = at.w};
         if (feeler.get_hit_shape(true, false) != 0) {
             value = static_cast<float>(feeler.get_hit_vertex_value() * kVertexValueFactor);
         }

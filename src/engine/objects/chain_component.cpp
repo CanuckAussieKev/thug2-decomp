@@ -15,6 +15,7 @@
 #include "engine/memory/mem.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/pager_message.h"
 #include "engine/objects/skeleton_component.h"
 #include "engine/script/param_struct.h"
@@ -31,6 +32,8 @@
 #include "base/maths/maths.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr float kInitialLinkValue = 3.0F;
@@ -118,7 +121,7 @@ void erase_nodes(ChainComponent::ChainList* list, ChainComponent::Elem* first, C
 }
 ChainComponent::Elem* get_first(ChainComponent::Elem* head) { return head ? head->next : nullptr; }
 
-float get_rounded(double value) { return static_cast<float>(value); }
+float get_rounded(X87 value) { return static_cast<float>(value); }
 
 } // namespace
 
@@ -270,7 +273,7 @@ void ChainComponent::configure_from_data(script::Struct* params)
         for (int j = 0; j < chain->links(); ++j) {
             ChainLink& link = core::at(chain->chain_link(), j);
             link.set_value40(kInitialLinkValue);
-            link.set_byte_count(static_cast<float>(static_cast<double>(length) / segments));
+            link.set_byte_count(static_cast<float>(X87(length) / segments));
             link.at_point() = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
             link.last_pos() = link.at_point();
             link.next_pos() = link.at_point();
@@ -377,16 +380,16 @@ void ChainComponent::tick_frame()
     joint_world_point(bone_rig_, axis_from_bone_, &axis_from);
     joint_world_point(bone_rig_, axis_to_bone_, &axis_to);
     // The plane's axis (y rounded before it's squared; w the rounded difference).
-    const double ax = static_cast<double>(axis_to.x) - axis_from.x;
-    const float ay = get_rounded(static_cast<double>(axis_to.y) - axis_from.y);
-    const double az = static_cast<double>(axis_to.z) - axis_from.z;
-    const float aw = get_rounded(static_cast<double>(axis_to.w) - axis_from.w);
+    const X87 ax = X87(axis_to.x) - axis_from.x;
+    const float ay = get_rounded(X87(axis_to.y) - axis_from.y);
+    const X87 az = X87(axis_to.z) - axis_from.z;
+    const float aw = get_rounded(X87(axis_to.w) - axis_from.w);
     std::array<float, 3> axis = {{get_rounded(ax), ay, get_rounded(az)}};
-    const double axis_length = std::sqrt(((az * az) + (static_cast<double>(ay) * ay)) + (ax * ax));
+    const X87 axis_length = maths::x87fn::sqrt(((az * az) + (X87(ay) * ay)) + (ax * ax));
     if (axis_length > 0.0) {
-        const double inverse = 1.0 / axis_length;
+        const X87 inverse = 1.0 / axis_length;
         core::at(axis, 0) = get_rounded(ax * inverse);
-        core::at(axis, 1) = get_rounded(static_cast<double>(ay) * inverse);
+        core::at(axis, 1) = get_rounded(X87(ay) * inverse);
         core::at(axis, 2) = get_rounded(az * inverse);
     }
 
@@ -396,48 +399,48 @@ void ChainComponent::tick_frame()
         for (int i = chain->links() - 1; i >= 0; --i) {
             ChainLink& link = core::at(chain->chain_link(), i);
             if (chain->move_with_object()) {
-                const double vx = static_cast<double>(velocity.x) * frame;
-                const double vy = static_cast<double>(velocity.y) * frame;
-                const double vz = static_cast<double>(velocity.z) * frame;
+                const X87 vx = X87(velocity.x) * frame;
+                const X87 vy = X87(velocity.y) * frame;
+                const X87 vz = X87(velocity.z) * frame;
                 const float vxf = get_rounded(vx);
                 const float vzf = get_rounded(vz);
-                const float vwf = get_rounded(static_cast<double>(velocity.w) * frame);
-                link.at_point().x = get_rounded(static_cast<double>(vxf) + link.at_point().x);
+                const float vwf = get_rounded(X87(velocity.w) * frame);
+                link.at_point().x = get_rounded(X87(vxf) + link.at_point().x);
                 link.at_point().y = get_rounded(vy + link.at_point().y);
                 link.at_point().z = get_rounded(vz + link.at_point().z);
-                link.at_point().w = get_rounded(static_cast<double>(vwf) + link.at_point().w);
-                link.last_pos().x = get_rounded(static_cast<double>(vxf) + link.last_pos().x);
+                link.at_point().w = get_rounded(X87(vwf) + link.at_point().w);
+                link.last_pos().x = get_rounded(X87(vxf) + link.last_pos().x);
                 link.last_pos().y = get_rounded(vy + link.last_pos().y);
-                link.last_pos().z = get_rounded(static_cast<double>(vzf) + link.last_pos().z);
-                link.last_pos().w = get_rounded(static_cast<double>(vwf) + link.last_pos().w);
+                link.last_pos().z = get_rounded(X87(vzf) + link.last_pos().z);
+                link.last_pos().w = get_rounded(X87(vwf) + link.last_pos().w);
             }
-            const double dx = static_cast<double>(link.at_point().x) - link.last_pos().x;
-            const double dy = static_cast<double>(link.at_point().y) - link.last_pos().y;
-            const float dz = get_rounded(static_cast<double>(link.at_point().z) - link.last_pos().z);
-            const float dw = get_rounded(static_cast<double>(link.at_point().w) - link.last_pos().w);
+            const X87 dx = X87(link.at_point().x) - link.last_pos().x;
+            const X87 dy = X87(link.at_point().y) - link.last_pos().y;
+            const float dz = get_rounded(X87(link.at_point().z) - link.last_pos().z);
+            const float dw = get_rounded(X87(link.at_point().w) - link.last_pos().w);
             const float inverse = get_rounded(1.0 / final_frame_);
             float vx = get_rounded(dx * inverse);
-            const double vy = dy * inverse;
-            const double vz = static_cast<double>(inverse) * dz;
-            const float vw = get_rounded(static_cast<double>(inverse) * dw);
-            const double damping = static_cast<double>(frame) * chain->damping();
+            const X87 vy = dy * inverse;
+            const X87 vz = X87(inverse) * dz;
+            const float vw = get_rounded(X87(inverse) * dw);
+            const X87 damping = X87(frame) * chain->damping();
             const float damped_y = get_rounded(damping * vy);
             const float damped_z = get_rounded(damping * vz);
             const float damped_w = get_rounded(damping * vw);
-            vx = get_rounded(static_cast<double>(vx) - (static_cast<double>(vx) * damping));
+            vx = get_rounded(X87(vx) - (X87(vx) * damping));
             const float vyf = get_rounded(vy - damped_y);
-            const double vzd = vz - damped_z;
-            const double vwd = static_cast<double>(vw) - damped_w;
-            const float step_x = get_rounded(static_cast<double>(vx) * frame);
-            const float step_y = get_rounded(static_cast<double>(vyf) * frame);
+            const X87 vzd = vz - damped_z;
+            const X87 vwd = X87(vw) - damped_w;
+            const float step_x = get_rounded(X87(vx) * frame);
+            const float step_y = get_rounded(X87(vyf) * frame);
             const float step_z = get_rounded(vzd * frame);
-            const double step_w = vwd * frame;
-            link.next_pos().x = get_rounded(static_cast<double>(step_x) + link.at_point().x);
-            link.next_pos().y = get_rounded(static_cast<double>(step_y) + link.at_point().y);
-            link.next_pos().z = get_rounded(static_cast<double>(step_z) + link.at_point().z);
+            const X87 step_w = vwd * frame;
+            link.next_pos().x = get_rounded(X87(step_x) + link.at_point().x);
+            link.next_pos().y = get_rounded(X87(step_y) + link.at_point().y);
+            link.next_pos().z = get_rounded(X87(step_z) + link.at_point().z);
             link.next_pos().w = get_rounded(step_w + link.at_point().w);
-            link.next_pos().y = get_rounded(static_cast<double>(link.next_pos().y) -
-                                            (static_cast<double>(frame) * chain->sag_force() * frame));
+            link.next_pos().y = get_rounded(X87(link.next_pos().y) -
+                                            (X87(frame) * chain->sag_force() * frame));
         }
 
         // The start: bone_start's position plus start_offset turned by the bone, into the world.
@@ -448,24 +451,24 @@ void ChainComponent::tick_frame()
         core::at(bone.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F}; // (turned only)
         const maths::Vec4 turned = chain->start_offset() * bone;
         start = {
-            .x = get_rounded(static_cast<double>(start.x) + turned.x), .y = get_rounded(static_cast<double>(start.y) + turned.y),
-            .z = get_rounded(static_cast<double>(start.z) + turned.z), .w = get_rounded(static_cast<double>(start.w) + turned.w)};
+            .x = get_rounded(X87(start.x) + turned.x), .y = get_rounded(X87(start.y) + turned.y),
+            .z = get_rounded(X87(start.z) + turned.z), .w = get_rounded(X87(start.w) + turned.w)};
         {
             const maths::Mat4& matrix = entity()->display_matrix();
             const maths::Vec4& at = entity()->at_point();
-            const double x = ((static_cast<double>(start.z) * core::at(matrix.row, 2).x) +
-                              (static_cast<double>(start.y) * core::at(matrix.row, 1).x)) +
-                             (static_cast<double>(start.x) * core::at(matrix.row, 0).x);
-            const double y = ((static_cast<double>(start.z) * core::at(matrix.row, 2).y) +
-                              (static_cast<double>(start.y) * core::at(matrix.row, 1).y)) +
-                             (static_cast<double>(start.x) * core::at(matrix.row, 0).y);
-            const float z = get_rounded(((static_cast<double>(start.z) * core::at(matrix.row, 2).z) +
-                                         (static_cast<double>(start.y) * core::at(matrix.row, 1).z)) +
-                                        (static_cast<double>(start.x) * core::at(matrix.row, 0).z));
+            const X87 x = ((X87(start.z) * core::at(matrix.row, 2).x) +
+                              (X87(start.y) * core::at(matrix.row, 1).x)) +
+                             (X87(start.x) * core::at(matrix.row, 0).x);
+            const X87 y = ((X87(start.z) * core::at(matrix.row, 2).y) +
+                              (X87(start.y) * core::at(matrix.row, 1).y)) +
+                             (X87(start.x) * core::at(matrix.row, 0).y);
+            const float z = get_rounded(((X87(start.z) * core::at(matrix.row, 2).z) +
+                                         (X87(start.y) * core::at(matrix.row, 1).z)) +
+                                        (X87(start.x) * core::at(matrix.row, 0).z));
             start.x = get_rounded(x + at.x);
             start.y = get_rounded(y + at.y);
-            start.z = get_rounded(static_cast<double>(z) + at.z);
-            start.w = get_rounded(static_cast<double>(start.w) + at.w);
+            start.z = get_rounded(X87(z) + at.z);
+            start.w = get_rounded(X87(start.w) + at.w);
         }
         // The end: bone_end of obj_end, into that object's world, plus this object's velocity over the last frame.
         // (no obj_end: the original's end is whatever its stack held - zero here)
@@ -474,38 +477,38 @@ void ChainComponent::tick_frame()
             bone_position(other->fetch_module(kSkeleton), chain->bone_end(), &end);
             const maths::Mat4& matrix = other->display_matrix();
             const maths::Vec4& at = other->at_point();
-            const double x = ((static_cast<double>(end.y) * core::at(matrix.row, 1).x) +
-                              (static_cast<double>(end.z) * core::at(matrix.row, 2).x)) +
-                             (static_cast<double>(end.x) * core::at(matrix.row, 0).x);
-            const double y = ((static_cast<double>(end.y) * core::at(matrix.row, 1).y) +
-                              (static_cast<double>(end.z) * core::at(matrix.row, 2).y)) +
-                             (static_cast<double>(end.x) * core::at(matrix.row, 0).y);
-            const float z = get_rounded(((static_cast<double>(end.y) * core::at(matrix.row, 1).z) +
-                                         (static_cast<double>(end.z) * core::at(matrix.row, 2).z)) +
-                                        (static_cast<double>(end.x) * core::at(matrix.row, 0).z));
+            const X87 x = ((X87(end.y) * core::at(matrix.row, 1).x) +
+                              (X87(end.z) * core::at(matrix.row, 2).x)) +
+                             (X87(end.x) * core::at(matrix.row, 0).x);
+            const X87 y = ((X87(end.y) * core::at(matrix.row, 1).y) +
+                              (X87(end.z) * core::at(matrix.row, 2).y)) +
+                             (X87(end.x) * core::at(matrix.row, 0).y);
+            const float z = get_rounded(((X87(end.y) * core::at(matrix.row, 1).z) +
+                                         (X87(end.z) * core::at(matrix.row, 2).z)) +
+                                        (X87(end.x) * core::at(matrix.row, 0).z));
             end.x = get_rounded(x + at.x);
             end.y = get_rounded(y + at.y);
-            end.z = get_rounded(static_cast<double>(z) + at.z);
-            const double w = static_cast<double>(end.w) + at.w;
-            const double last_frame = final_frame_;
-            const double carried_x = static_cast<double>(velocity.x) * last_frame;
-            const float carried_y = get_rounded(static_cast<double>(velocity.y) * last_frame);
-            const float carried_z = get_rounded(static_cast<double>(velocity.z) * last_frame);
-            const float carried_w = get_rounded(static_cast<double>(velocity.w) * last_frame);
+            end.z = get_rounded(X87(z) + at.z);
+            const X87 w = X87(end.w) + at.w;
+            const X87 last_frame = final_frame_;
+            const X87 carried_x = X87(velocity.x) * last_frame;
+            const float carried_y = get_rounded(X87(velocity.y) * last_frame);
+            const float carried_z = get_rounded(X87(velocity.z) * last_frame);
+            const float carried_w = get_rounded(X87(velocity.w) * last_frame);
             end.x = get_rounded(carried_x + end.x);
-            end.y = get_rounded(static_cast<double>(carried_y) + end.y);
-            end.z = get_rounded(static_cast<double>(carried_z) + end.z);
-            end.w = get_rounded(static_cast<double>(carried_w) + w);
+            end.y = get_rounded(X87(carried_y) + end.y);
+            end.z = get_rounded(X87(carried_z) + end.z);
+            end.w = get_rounded(X87(carried_w) + w);
         }
 
         // The constraint passes due (iterations_ a second).
-        const double done = static_cast<double>(frame) + step_time_;
+        const X87 done = X87(frame) + step_time_;
         step_time_ = get_rounded(done);
-        auto iterations = static_cast<double>(chain->iterations());
+        auto iterations = X87(chain->iterations());
         if (chain->iterations() < 0) {
             iterations += maths::kUnsignedWrap;
         }
-        auto steps = static_cast<double>(steps_);
+        auto steps = X87(steps_);
         if (steps_ < 0) {
             steps += maths::kUnsignedWrap;
         }
@@ -524,99 +527,99 @@ void ChainComponent::tick_frame()
             for (int i = 1; i < last; ++i) {
                 maths::Vec4& prev = core::at(link, i - 1).next_pos();
                 maths::Vec4& cur = core::at(link, i).next_pos();
-                const double dx = static_cast<double>(cur.x) - prev.x;
-                const double dy = static_cast<double>(cur.y) - prev.y;
-                const double dz = static_cast<double>(cur.z) - prev.z;
-                const double length = std::sqrt(((dx * dx) + (dz * dz)) + (dy * dy));
+                const X87 dx = X87(cur.x) - prev.x;
+                const X87 dy = X87(cur.y) - prev.y;
+                const X87 dz = X87(cur.z) - prev.z;
+                const X87 length = maths::x87fn::sqrt(((dx * dx) + (dz * dz)) + (dy * dy));
                 const float dzf = get_rounded(dz);
-                const float dwf = get_rounded(static_cast<double>(cur.w) - prev.w);
+                const float dwf = get_rounded(X87(cur.w) - prev.w);
                 const float inverse = get_rounded(1.0 / length);
                 const float nx = get_rounded(dx * inverse);
-                const float ny = get_rounded(static_cast<double>(inverse) * dy);
-                const float nz = get_rounded(static_cast<double>(inverse) * dzf);
-                const float nw = get_rounded(static_cast<double>(inverse) * dwf);
-                const float half = get_rounded((static_cast<double>(core::at(link, i).byte_count()) - length) * 0.5);
-                const float cx = get_rounded(static_cast<double>(nx) * half);
-                const double cy = static_cast<double>(half) * ny;
-                const double cz = static_cast<double>(half) * nz;
+                const float ny = get_rounded(X87(inverse) * dy);
+                const float nz = get_rounded(X87(inverse) * dzf);
+                const float nw = get_rounded(X87(inverse) * dwf);
+                const float half = get_rounded((X87(core::at(link, i).byte_count()) - length) * 0.5);
+                const float cx = get_rounded(X87(nx) * half);
+                const X87 cy = X87(half) * ny;
+                const X87 cz = X87(half) * nz;
                 const float czf = get_rounded(cz);
-                const float cw = get_rounded(static_cast<double>(half) * nw);
-                cur.x = get_rounded(static_cast<double>(cx) + cur.x);
+                const float cw = get_rounded(X87(half) * nw);
+                cur.x = get_rounded(X87(cx) + cur.x);
                 cur.y = get_rounded(cy + cur.y);
                 cur.z = get_rounded(cz + cur.z);
-                cur.w = get_rounded(static_cast<double>(cw) + cur.w);
-                prev.x = get_rounded(static_cast<double>(prev.x) - cx);
-                prev.y = get_rounded(static_cast<double>(prev.y) - cy);
-                prev.z = get_rounded(static_cast<double>(prev.z) - czf);
-                prev.w = get_rounded(static_cast<double>(prev.w) - cw);
+                cur.w = get_rounded(X87(cw) + cur.w);
+                prev.x = get_rounded(X87(prev.x) - cx);
+                prev.y = get_rounded(X87(prev.y) - cy);
+                prev.z = get_rounded(X87(prev.z) - czf);
+                prev.w = get_rounded(X87(prev.w) - cw);
                 core::at(link, i).set_value40(0.0F);
             }
             // The last pair: only the link before the end moves.
             {
                 maths::Vec4& prev = core::at(link, last - 1).next_pos();
                 const maths::Vec4& cur = core::at(link, last).next_pos();
-                const double dx = static_cast<double>(cur.x) - prev.x;
-                const double dy = static_cast<double>(cur.y) - prev.y;
-                const double dz = static_cast<double>(cur.z) - prev.z;
-                const double length = std::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
+                const X87 dx = X87(cur.x) - prev.x;
+                const X87 dy = X87(cur.y) - prev.y;
+                const X87 dz = X87(cur.z) - prev.z;
+                const X87 length = maths::x87fn::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
                 const float dzf = get_rounded(dz);
-                const float dwf = get_rounded(static_cast<double>(cur.w) - prev.w);
+                const float dwf = get_rounded(X87(cur.w) - prev.w);
                 const float inverse = get_rounded(1.0 / length);
                 const float nx = get_rounded(dx * inverse);
-                const double ny = dy * inverse;
-                const float nz = get_rounded(static_cast<double>(inverse) * dzf);
-                const float nw = get_rounded(static_cast<double>(inverse) * dwf);
-                const float half = get_rounded((static_cast<double>(core::at(link, last).byte_count()) - length) * 0.5);
-                const float cx = get_rounded(static_cast<double>(nx) * half);
-                const double cy = static_cast<double>(half) * ny;
-                const double cz = static_cast<double>(half) * nz;
-                const float cw = get_rounded(static_cast<double>(half) * nw);
-                prev.x = get_rounded(static_cast<double>(prev.x) - cx);
-                prev.y = get_rounded(static_cast<double>(prev.y) - cy);
-                prev.z = get_rounded(static_cast<double>(prev.z) - cz);
-                prev.w = get_rounded(static_cast<double>(prev.w) - cw);
+                const X87 ny = dy * inverse;
+                const float nz = get_rounded(X87(inverse) * dzf);
+                const float nw = get_rounded(X87(inverse) * dwf);
+                const float half = get_rounded((X87(core::at(link, last).byte_count()) - length) * 0.5);
+                const float cx = get_rounded(X87(nx) * half);
+                const X87 cy = X87(half) * ny;
+                const X87 cz = X87(half) * nz;
+                const float cw = get_rounded(X87(half) * nw);
+                prev.x = get_rounded(X87(prev.x) - cx);
+                prev.y = get_rounded(X87(prev.y) - cy);
+                prev.z = get_rounded(X87(prev.z) - cz);
+                prev.w = get_rounded(X87(prev.w) - cw);
             }
             // The collision range kept to its side of the plane.
             for (int i = chain->collide_first(); i < chain->collide_end(); ++i) {
                 core::at(link, i).set_value40(kFullLinkValue);
-                const double offset = chain->plane_offset();
-                const double px = (static_cast<double>(core::at(axis, 0)) * offset) + plane_point.x;
-                const double py = static_cast<double>(plane_point.y) + get_rounded(offset * core::at(axis, 1));
-                const float pz = get_rounded(static_cast<double>(plane_point.z) + get_rounded(offset * core::at(axis, 2)));
+                const X87 offset = chain->plane_offset();
+                const X87 px = (X87(core::at(axis, 0)) * offset) + plane_point.x;
+                const X87 py = X87(plane_point.y) + get_rounded(offset * core::at(axis, 1));
+                const float pz = get_rounded(X87(plane_point.z) + get_rounded(offset * core::at(axis, 2)));
                 maths::Vec4& cur = core::at(link, i).next_pos();
-                const float dx = get_rounded(static_cast<double>(cur.x) - px);
-                const float dy = get_rounded(static_cast<double>(cur.y) - py);
-                const float dz = get_rounded(static_cast<double>(cur.z) - pz);
+                const float dx = get_rounded(X87(cur.x) - px);
+                const float dy = get_rounded(X87(cur.y) - py);
+                const float dz = get_rounded(X87(cur.z) - pz);
                 float ux = dx;
                 float uy = dy;
-                double uz = dz;
-                const double length = std::sqrt(((static_cast<double>(dx) * dx) + (static_cast<double>(dz) * dz)) +
-                                                (static_cast<double>(dy) * dy));
+                X87 uz = dz;
+                const X87 length = maths::x87fn::sqrt(((X87(dx) * dx) + (X87(dz) * dz)) +
+                                                (X87(dy) * dy));
                 const float lengthf = get_rounded(length);
                 if (length > 0.0) {
-                    const double inverse = 1.0 / lengthf;
+                    const X87 inverse = 1.0 / lengthf;
                     ux = get_rounded(dx * inverse);
                     uy = get_rounded(dy * inverse);
                     uz = inverse * dz;
                 }
-                const double side =
-                    ((static_cast<double>(core::at(axis, 2)) * uz) + (static_cast<double>(uy) * core::at(axis, 1))) +
-                    (static_cast<double>(ux) * core::at(axis, 0));
+                const X87 side =
+                    ((X87(core::at(axis, 2)) * uz) + (X87(uy) * core::at(axis, 1))) +
+                    (X87(ux) * core::at(axis, 0));
                 const bool push = chain->collide_below() ? side > 0.0 : side < 0.0;
                 if (!push) {
                     continue;
                 }
-                const double along =
-                    ((static_cast<double>(dz) * core::at(axis, 2)) + (static_cast<double>(dy) * core::at(axis, 1))) +
-                    (static_cast<double>(dx) * core::at(axis, 0));
-                const double out_x = static_cast<double>(core::at(axis, 0)) * along;
+                const X87 along =
+                    ((X87(dz) * core::at(axis, 2)) + (X87(dy) * core::at(axis, 1))) +
+                    (X87(dx) * core::at(axis, 0));
+                const X87 out_x = X87(core::at(axis, 0)) * along;
                 const float out_y = get_rounded(along * core::at(axis, 1));
                 const float out_z = get_rounded(along * core::at(axis, 2));
                 const float out_w = get_rounded(along * aw);
-                cur.x = get_rounded(static_cast<double>(cur.x) - out_x);
-                cur.y = get_rounded(static_cast<double>(cur.y) - out_y);
-                cur.z = get_rounded(static_cast<double>(cur.z) - out_z);
-                cur.w = get_rounded(static_cast<double>(cur.w) - out_w);
+                cur.x = get_rounded(X87(cur.x) - out_x);
+                cur.y = get_rounded(X87(cur.y) - out_y);
+                cur.z = get_rounded(X87(cur.z) - out_z);
+                cur.w = get_rounded(X87(cur.w) - out_w);
             }
         }
 

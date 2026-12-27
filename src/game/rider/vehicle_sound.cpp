@@ -25,8 +25,11 @@
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr uint32_t kSetSkaterVehicleSounds = 0xB8451886; // SetSkaterVehicleSounds
 constexpr uint32_t kSkaterVehicleSound = 0x1859F772; // SkaterVehicleSound
@@ -66,7 +69,7 @@ constexpr uint32_t kParkEditorOff = 0xD443A2BC;
 
 const float kSpeedScale = std::bit_cast<float>(0x40400000U); // 0x006467A8: 3
 const float kToMph = std::bit_cast<float>(0x3D68BA2FU);      // 0x00646828: 1 / 17.6
-const double kTwoTo32 = 4294967296.0;                        // 0x006453B4 (an unsigned clock difference)
+const X87 kTwoTo32 = 4294967296.0;                        // 0x006453B4 (an unsigned clock difference)
 
 sound::AudioMixer* audio_mixer_handle() { return sound::get_audio_mixer(); }
 
@@ -88,12 +91,12 @@ float get_setting(script::Struct* settings, uint32_t name)
 }
 
 // The object's speed as the original computes it (x, y, then z), unrounded, times 3.
-double get_pace(const maths::Vec4& vel)
+X87 get_pace(const maths::Vec4& vel)
 {
-    const double x = vel.x;
-    const double y = vel.y;
-    const double z = vel.z;
-    return std::sqrt(((x * x) + (y * y)) + (z * z)) * kSpeedScale;
+    const X87 x = vel.x;
+    const X87 y = vel.y;
+    const X87 z = vel.z;
+    return maths::x87fn::sqrt(((x * x) + (y * y)) + (z * z)) * kSpeedScale;
 }
 
 // The clock now (with its offset) less `then`, wrapping as the original's 32-bit sums do.
@@ -108,10 +111,10 @@ int get_now(int clock, int offset)
 }
 
 // An unsigned millisecond difference as a double (the original's FILD and its 2^32 fix for negatives).
-double as_unsigned(int difference) { return difference < 0 ? difference + kTwoTo32 : difference; }
+X87 as_unsigned(int difference) { return difference < 0 ? difference + kTwoTo32 : difference; }
 
 // A fraction kept to [0, 1] as both sounds do it: over 1 -> 1 (compared unrounded); then, rounded, under 0 -> 0.
-float get_fraction(double value)
+float get_fraction(X87 value)
 {
     if (value > 1.0) {
         return 1.0F;
@@ -194,21 +197,21 @@ void SkaterVehicleSoundComponent::tick_engine()
     auto frame = static_cast<float>(frame_clock::get_slomo_frame_seconds());
     auto speed = static_cast<float>(get_pace(entity()->vel()) * kToMph);
     if ((input_->pad_primary().pos_x().held_down() == 0U) || (input_->pad_primary().btn_down().held_down() != 0U)) {
-        speed = static_cast<float>(get_rate(kIdleEngineEffectiveSpeedFactor) * static_cast<double>(speed));
+        speed = static_cast<float>(get_rate(kIdleEngineEffectiveSpeedFactor) * X87(speed));
     }
 
     // The speed eased towards the object's, each step limited by the rates (as the original compares them, a step
     // the wrong way is kept and one the right way isn't).
-    const double follow = get_rate(0x02A7095B);
-    const double eased = ((static_cast<double>(speed_) - speed) * (follow * frame)) + speed;
+    const X87 follow = get_rate(0x02A7095B);
+    const X87 eased = ((X87(speed_) - speed) * (follow * frame)) + speed;
     speed_ = static_cast<float>(eased);
     if (eased < speed) {
-        const double step = static_cast<double>(speed_) + (static_cast<double>(get_rate(0xCA5EFD91)) * frame);
+        const X87 step = X87(speed_) + (X87(get_rate(0xCA5EFD91)) * frame);
         if (!(step > speed_)) {
             speed_ = static_cast<float>(step);
         }
     } else {
-        const double step = static_cast<double>(speed_) - (static_cast<double>(get_rate(0x77C8E7C8)) * frame);
+        const X87 step = X87(speed_) - (X87(get_rate(0x77C8E7C8)) * frame);
         if (!(step < speed_)) {
             speed_ = static_cast<float>(step);
         }
@@ -239,22 +242,22 @@ void SkaterVehicleSoundComponent::tick_engine()
     const int clock = get_clock();
     const int since_shift = get_since(clock, clock_offset(), shifted);
     const float quietest = get_rate(0xBFA32092);
-    const double recovery = (as_unsigned(since_shift) / shift_time * (1.0 - quietest)) + quietest;
+    const X87 recovery = (as_unsigned(since_shift) / shift_time * (1.0 - quietest)) + quietest;
     const float loudness = recovery > 1.0 ? 1.0F : static_cast<float>(recovery);
 
     // The engine's speed: where the speed is between the last gear's shift point and this one's, across this gear's
     // pitch range; eased.
     const int gear = gear_;
-    const double low = (gear != 0) ? core::at(gear_steps_, gear - 1).up_at_ : 0.0;
-    const double across = (static_cast<double>(speed_) - low) / (static_cast<double>(core::at(gear_steps_, gear).up_at_) - low);
+    const X87 low = (gear != 0) ? core::at(gear_steps_, gear - 1).up_at_ : 0.0;
+    const X87 across = (X87(speed_) - low) / (X87(core::at(gear_steps_, gear).up_at_) - low);
     auto target = static_cast<float>(
-        ((static_cast<double>(core::at(gear_steps_, gear).high_rpm_) - core::at(gear_steps_, gear).low_rpm_) * across) +
+        ((X87(core::at(gear_steps_, gear).high_rpm_) - core::at(gear_steps_, gear).low_rpm_) * across) +
         core::at(gear_steps_, gear).low_rpm_);
-    const double ease = static_cast<double>(get_rate(0x3DD9C040)) * frame;
-    rpm_ = static_cast<float>(((static_cast<double>(target) - rpm_) * ease) + rpm_);
+    const X87 ease = X87(get_rate(0x3DD9C040)) * frame;
+    rpm_ = static_cast<float>(((X87(target) - rpm_) * ease) + rpm_);
     const float high_rpm = get_setting(settings_, 0x95DF9449);
     const float low_rpm = get_setting(settings_, 0x05AC84A3);
-    const float rpm = get_fraction((static_cast<double>(rpm_) - low_rpm) / (static_cast<double>(high_rpm) - low_rpm));
+    const float rpm = get_fraction((X87(rpm_) - low_rpm) / (X87(high_rpm) - low_rpm));
 
     sound::VolumeRef volume;
     const sound::AudioMixer* sfx = audio_mixer_handle();
@@ -263,10 +266,10 @@ void SkaterVehicleSoundComponent::tick_engine()
                         nullptr);
     const float loudest = get_setting(settings_, 0x288B029D);
     const float quiet = get_setting(settings_, 0xB8F81277);
-    volume.percent_tweak(static_cast<float>((((static_cast<double>(loudest) - quiet) * rpm) + quiet) * loudness));
+    volume.percent_tweak(static_cast<float>((((X87(loudest) - quiet) * rpm) + quiet) * loudness));
     const float high_pitch = get_setting(settings_, 0x9F46344A);
     const float low_pitch = get_setting(settings_, 0x2660AF3B);
-    auto pitch = static_cast<float>(((static_cast<double>(high_pitch) - low_pitch) * rpm) + low_pitch);
+    auto pitch = static_cast<float>(((X87(high_pitch) - low_pitch) * rpm) + low_pitch);
     if (engine_sound_ == 0U) {
         engine_sound_ =
             sound::AudioMixer::emit_sound(engine_sound_name_, &volume, {.pitch = pitch, .unique_id_ = 0}, nullptr, 0);
@@ -281,16 +284,16 @@ void SkaterVehicleSoundComponent::update_skid()
 {
     float skid = 0.0F;
     if ((input_->pad_primary().btn_down().held_down() != 0U) && core_physics_->state()->cur_phase() == 0) {
-        const double speed = get_pace(entity()->vel());
+        const X87 speed = get_pace(entity()->vel());
         if (!(0.0 > speed)) {
             skid = static_cast<float>(speed);
         }
     }
     const float rate = get_rate(0x95FBE774);
-    const double ease = frame_clock::get_slomo_frame_seconds() * rate;
-    skid_ = static_cast<float>(((static_cast<double>(skid) - skid_) * ease) + skid_);
+    const X87 ease = frame_clock::get_slomo_frame_seconds() * rate;
+    skid_ = static_cast<float>(((X87(skid) - skid_) * ease) + skid_);
     const float loudest_at = get_setting(settings_, 0x28F1AAD0);
-    const float level = get_fraction(static_cast<double>(skid_) / loudest_at);
+    const float level = get_fraction(X87(skid_) / loudest_at);
 
     sound::VolumeRef volume;
     const sound::AudioMixer* sfx = audio_mixer_handle();
@@ -299,10 +302,10 @@ void SkaterVehicleSoundComponent::update_skid()
                         nullptr);
     const float loudest = get_setting(settings_, 0x42EA5746);
     const float quiet = get_setting(settings_, 0x43E6CDF2);
-    volume.percent_tweak(static_cast<float>(((static_cast<double>(loudest) - quiet) * level) + quiet));
+    volume.percent_tweak(static_cast<float>(((X87(loudest) - quiet) * level) + quiet));
     const float high_pitch = get_setting(settings_, 0xE68BE784);
     const float low_pitch = get_setting(settings_, 0x76F8F76E);
-    auto pitch = static_cast<float>(((static_cast<double>(high_pitch) - low_pitch) * level) + low_pitch);
+    auto pitch = static_cast<float>(((X87(high_pitch) - low_pitch) * level) + low_pitch);
     if (!volume.is_audio_off()) {
         if (skid_sound_ == 0U) {
             skid_sound_ =

@@ -23,6 +23,7 @@
 #include "game/goals/objective.h"
 #include "game/goals/goal_manager.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "game/online/net_outbound.h"
 #include "game/online/gamenet_manager.h"
 #include "game/online/hub_roster.h"
@@ -79,6 +80,8 @@
 #include "wire/net_wire.h"
 
 namespace modules {
+
+using maths::X87;
 
 namespace {
 
@@ -240,7 +243,7 @@ objects::StateHistoryMessage* new_message(objects::RiderFrameLog* history, onlin
     change_moment(*message, get_time(*state));
     return message;
 }
-float get_scaled(uint32_t value, float constant) { return static_cast<float>(static_cast<double>(value) * constant); }
+float get_scaled(uint32_t value, float constant) { return static_cast<float>(X87(value) * constant); }
 
 // The relay message: the received one as it is.
 void relay(net::NetMessageInfo& desc, const net::InboundMsgCtx* context)
@@ -516,10 +519,10 @@ int SkateNet::handle_relay_nearby(net::InboundMsgCtx* context)
                 continue;
             }
             // (x87: the differences and the sum unrounded)
-            const double dx = static_cast<double>(to->at_point().x) - from->at_point().x;
-            const double dy = static_cast<double>(to->at_point().y) - from->at_point().y;
-            const double dz = static_cast<double>(to->at_point().z) - from->at_point().z;
-            const double distance = std::sqrt((dz * dz) + (dy * dy) + (dx * dx));
+            const X87 dx = X87(to->at_point().x) - from->at_point().x;
+            const X87 dy = X87(to->at_point().y) - from->at_point().y;
+            const X87 dz = X87(to->at_point().z) - from->at_point().z;
+            const X87 distance = maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx));
             if (!(distance < kNearbyDistance)) {
                 continue;
             }
@@ -1387,7 +1390,7 @@ int SkateNet::on_projectile_msg(net::InboundMsgCtx* context)
         time += conn->is_host_local() ? 0 : static_cast<uint32_t>(conn->ping_probe().average_latency());
     }
     // where it is now: moved along its direction for the time it took (x87: unrounded until stored)
-    const double seconds = static_cast<double>(time) * static_cast<double>(goals::kGoalLifeSecondsPerMillisecond);
+    const X87 seconds = X87(time) * X87(goals::kGoalLifeSecondsPerMillisecond);
     position.x = static_cast<float>((velocity.x * seconds) + position.x);
     position.y = static_cast<float>(position.y + (velocity.y * seconds));
     position.z = static_cast<float>(position.z + (velocity.z * seconds));

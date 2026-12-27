@@ -16,8 +16,11 @@
 #include "base/core/format.h"
 #include "game/park_editing/park_editing_state.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -104,12 +107,12 @@ void ParkLayout::place_meta_piece_in_park(CellBox pos, PieceGroup* meta)
     // Where its pieces go from: the middle of the metapiece in the world (the grid centred on the origin).
     maths::Vec4 origin;
     origin.x = static_cast<float>((((meta->cell_footprint().w * kHalf) + pos.x) * kGridPitch) -
-                                  (static_cast<double>(kGridPitch) * kGridCells * kHalf));
+                                  (X87(kGridPitch) * kGridCells * kHalf));
     origin.z = static_cast<float>((((meta->cell_footprint().l * kHalf) + pos.z) * kGridStepAlong) -
-                                  (static_cast<double>(kGridStepAlong) * kGridCells * kHalf));
-    origin.y = static_cast<float>(pos.y * static_cast<double>(kGridStepUp));
+                                  (X87(kGridStepAlong) * kGridCells * kHalf));
+    origin.y = static_cast<float>(pos.y * X87(kGridStepUp));
     if ((meta->flag_bits() & PieceGroup::kRiserBelow) != 0U) {
-        origin.y = static_cast<float>(static_cast<double>(origin.y) - kRiserBelowDrop);
+        origin.y = static_cast<float>(X87(origin.y) - kRiserBelowDrop);
     }
     origin.w = 1.0F; // (the original leaves w as it was on the stack)
     for (uint32_t i = 0; i < meta->filled_slots(); ++i) {
@@ -117,9 +120,9 @@ void ParkLayout::place_meta_piece_in_park(CellBox pos, PieceGroup* meta)
         meta->get_relative_position(&relative, i);
         auto* piece = core::down_cast<ParkTile>(meta->get_piece(i)); // (a placed metapiece's)
         maths::Vec4 position;
-        position.x = static_cast<float>(static_cast<double>(relative.x) + origin.x);
-        position.z = static_cast<float>(static_cast<double>(relative.z) + origin.z);
-        position.y = static_cast<float>(static_cast<double>(relative.y) + origin.y);
+        position.x = static_cast<float>(X87(relative.x) + origin.x);
+        position.z = static_cast<float>(X87(relative.z) + origin.z);
+        position.y = static_cast<float>(X87(relative.y) + origin.y);
         position.w = 1.0F; // (likewise)
         piece->change_place(&position, 1);
         piece->set_quarter_turns({.rot = (piece->quarter_turns() + meta->quarter_turns()) & 3, .update = 1});

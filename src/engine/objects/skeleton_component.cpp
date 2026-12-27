@@ -9,6 +9,7 @@
 #include <array>
 
 #include "base/core/layout_32bit.h"
+#include "base/maths/x87.h"
 #include "engine/assets/resource_registry.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -40,6 +41,8 @@
 #include <utility>
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr std::size_t kBoneBlockBytes = 0x1C; // (the original's allocation: sizeof on x64)
 static_assert(core::layout_32bit(sizeof(gfx::Rig) == kBoneBlockBytes), "the original allocates this many bytes");
@@ -261,15 +264,15 @@ void BoneRigModule::place_decal_splat(const maths::Vec4* start, const maths::Vec
         to = {.x = from.x - zero, .y = from.y - length, .z = from.z - zero, .w = from.w - length};
     } else {
         const maths::Vec4& delta = *end;
-        const double length_squared =
-            ((static_cast<double>(delta.x) * delta.x) + (static_cast<double>(delta.y) * delta.y)) +
-            (static_cast<double>(delta.z) * delta.z);
+        const X87 length_squared =
+            ((X87(delta.x) * delta.x) + (X87(delta.y) * delta.y)) +
+            (X87(delta.z) * delta.z);
         if (length_squared > 0.0) {
             to = delta;
             raise = false;
         } else {
             // Down the object's up by the length (x's product unrounded, as the x87 leaves it).
-            to = {.x = static_cast<float>(from.x - (static_cast<double>(length) * up.x)),
+            to = {.x = static_cast<float>(from.x - (X87(length) * up.x)),
                   .y = from.y - (length * up.y),
                   .z = from.z - (length * up.z),
                   .w = from.w - (length * up.w)};
@@ -277,20 +280,20 @@ void BoneRigModule::place_decal_splat(const maths::Vec4* start, const maths::Vec
     }
     if (raise) {
         // The start a foot up the object's up (x and y's products unrounded).
-        from.x = static_cast<float>((static_cast<double>(up.x) * maths::kInchesPerFoot) + from.x);
-        from.y = static_cast<float>((static_cast<double>(up.y) * maths::kInchesPerFoot) + from.y);
+        from.x = static_cast<float>((X87(up.x) * maths::kInchesPerFoot) + from.x);
+        from.y = static_cast<float>((X87(up.y) * maths::kInchesPerFoot) + from.y);
         from.z = (up.z * maths::kInchesPerFoot) + from.z;
         from.w = (up.w * maths::kInchesPerFoot) + from.w;
     }
     if (spread > 0.0F) {
         // Scattered along the object's right and at by up to the spread each (the second offset unrounded).
         const float twice = spread + spread;
-        const auto across = static_cast<float>((static_cast<double>(get_rand()) * twice * kOneOverRandMax) - spread);
-        const double along = (static_cast<double>(get_rand()) * twice * kOneOverRandMax) - spread;
+        const auto across = static_cast<float>((X87(get_rand()) * twice * kOneOverRandMax) - spread);
+        const X87 along = (X87(get_rand()) * twice * kOneOverRandMax) - spread;
         const maths::Vec4& right = core::at(entity()->basis_frame().row, 0);
         const maths::Vec4& at = core::at(entity()->basis_frame().row, 2);
-        to.x = static_cast<float>(to.x + (static_cast<double>(across) * right.x));
-        to.y = static_cast<float>(to.y + (static_cast<double>(across) * right.y));
+        to.x = static_cast<float>(to.x + (X87(across) * right.x));
+        to.y = static_cast<float>(to.y + (X87(across) * right.y));
         to.z = to.z + (across * right.z);
         to.w = to.w + (across * right.w);
         to.x = static_cast<float>(to.x + (along * at.x));
@@ -451,7 +454,7 @@ bool BoneRigModule::texture_splat(script::Struct* params, script::Script* /*scri
         if (params->fetch_float(kForward, &forward, 0)) { // forward
             const maths::Vec4& pos = entity()->at_point();
             const maths::Vec4& at = core::at(entity()->basis_frame().row, 2);
-            start = {.x = static_cast<float>((static_cast<double>(forward) * at.x) + pos.x),
+            start = {.x = static_cast<float>((X87(forward) * at.x) + pos.x),
                      .y = (forward * at.y) + pos.y,
                      .z = (forward * at.z) + pos.z,
                      .w = (forward * at.w) + pos.w};
@@ -459,12 +462,12 @@ bool BoneRigModule::texture_splat(script::Struct* params, script::Script* /*scri
     }
     script::VectorValue end = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     params->fetch_vec(kEndPos, &end, 0); // end_pos
-    auto spin = static_cast<float>(static_cast<double>(get_rand()) * maths::kTwoPi * kOneOverRandMax);
+    auto spin = static_cast<float>(X87(get_rand()) * maths::kTwoPi * kOneOverRandMax);
     if (params->has_bare_flag(kAlignForward)) {
         // The object's at's angle about z: acos of its z, on the side of its x (the C runtime's acos, 0x00623630).
         const maths::Vec4& at = core::at(entity()->basis_frame().row, 2);
         const float side = at.x < 0.0F ? -1.0F : 1.0F;
-        spin = static_cast<float>(std::acos(static_cast<double>(at.z)) * side);
+        spin = static_cast<float>(maths::x87fn::acos(X87(at.z)) * side);
     }
     const maths::Vec4 end_vector = {.x = end.x, .y = end.y, .z = end.z, .w = end.w};
     place_decal_splat(&start, &end_vector, bone, {.width = size, .height = height, .spin = spin, .turn = angle, .spread = radius, .lifetime = lifetime, .dropdown_length_ = dropdown_length}, texture,

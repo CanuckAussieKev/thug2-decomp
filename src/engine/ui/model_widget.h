@@ -7,6 +7,7 @@
 #include "engine/ui/screen_element.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/smtptr.h"
 #include "base/maths/vec2.h"
 
@@ -154,6 +155,6 @@ bool layout_for_seen(int viewport, maths::Vec2 seen, maths::Vec2* layout);
 // original), given the element's model corners in its own frame (scaled, before the camera's orientation), its
 // place in the camera's frame and the tangent of half the camera's horizontal angle: the factor its horizontal
 // scale is multiplied by, 1 when unchanged. See model_widget.cpp.
-float widescreen_stretch(const maths::Vec4* corner_list, int count, const maths::Vec4& place, double tan_half_angle);
+float widescreen_stretch(const maths::Vec4* corner_list, int count, const maths::Vec4& place, maths::X87 tan_half_angle);
 
 } // namespace frontend

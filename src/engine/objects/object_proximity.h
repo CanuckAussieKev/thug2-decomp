@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "base/maths/x87.h"
 #include "base/core/layout_32bit.h"
 #include "engine/objects/entity.h"
 #include <gsl/pointers>
@@ -23,6 +24,7 @@ constexpr std::size_t kObjectProximityComponentBytes = 0x30;
 // distance from it. Its script member functions are the table at 0x00682620 (filled at start-up).
 class ObjectProximityComponent final : public ObjectModule {
 public:
+    static constexpr uint32_t kType = 0x1D5B1AE6; // objectproximity
     ObjectProximityComponent(const ObjectProximityComponent&) = delete;
     ObjectProximityComponent& operator=(const ObjectProximityComponent&) = delete;
     // 0x004EC420: a new one (0 if out of memory).
@@ -40,7 +42,7 @@ public:
 
     // 0x004EC3C0: the squared distance from the local skater (unrounded, in ST0), its id into `skaterId`; no local
     // skater, or this object is it: 0x55CE224C (about 2.8e13).
-    double local_skater_distance_squared(uint32_t* skater_id);
+    maths::X87 local_skater_distance_squared(uint32_t* skater_id);
     // 0x004EC560 (vtable slot 1): the events of the radii given (non-zero): inner - the local skater in it
     // 0x7048029A (and 0xF5B2A042), another skater 0xF5B2A042; outer - outside it 0x91BCAD1D; inner avoid - in it
     // 0xD69BD3DE; outer avoid - outside it 0x35FDAFAE; attention - in it 0xA06C9031, else 0x9C1CDE7A. One distance

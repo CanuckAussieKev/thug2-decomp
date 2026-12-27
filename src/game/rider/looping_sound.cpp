@@ -23,10 +23,13 @@
 #include "game/rider/skater_state.h"
 #include "game/rider/physics_control.h"
 #include "base/core/down_cast.h"
+#include "base/maths/x87.h"
 #include "base/core/checked_index.h"
 #include "platform/run_log.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr uint32_t kSkaterLoopingSoundName = 0xB5F1E9D2; // SkaterLoopingSound
 } // namespace
@@ -66,7 +69,7 @@ bool terrain_sound(surface_kind::SoundInfo* entry, int terrain, uint8_t table)
     return surface_kind::get_terrain_sound(entry,
                                            {.terrain = static_cast<uint8_t>(terrain), .table = table, .value = 0.0F});
 }
-double sound_volume(const surface_kind::SoundInfo* entry, float percent)
+X87 sound_volume(const surface_kind::SoundInfo* entry, float percent)
 {
     return surface_kind::get_scaled_volume(entry, percent, false);
 }
@@ -294,10 +297,10 @@ void RiderRollingAudio::tick_frame()
             speed_ratio_ = kCapsizedFraction;
         }
         if (speed_ratio_ > 0.0F) {
-            auto percent = static_cast<float>(static_cast<double>(volume_mult_) * speed_ratio_ * kPercent);
+            auto percent = static_cast<float>(X87(volume_mult_) * speed_ratio_ * kPercent);
             volume.percent_tweak(static_cast<float>(sound_volume(&sound_, percent)));
             pitch = static_cast<float>(
-                ((static_cast<double>(full_speed_pitch(&sound_)) - rest_pitch(&sound_)) * speed_ratio_) +
+                ((X87(full_speed_pitch(&sound_)) - rest_pitch(&sound_)) * speed_ratio_) +
                 rest_pitch(&sound_));
             lean_pitch_angle_ = pitch;
         } else {
@@ -323,9 +326,9 @@ void RiderRollingAudio::tick_frame()
     }
     // Playing: updated when the volume (its first channel) or the pitch moved by more than a half.
     if ((force_update_ == 0U) &&
-        !(std::fabs(static_cast<double>(core::at(volume.lanes(), 0)) - core::at(prev_levels_.lanes(), 0)) >
+        !(maths::x87fn::fabs(X87(core::at(volume.lanes(), 0)) - core::at(prev_levels_.lanes(), 0)) >
           kChangeThreshold) &&
-        !(std::fabs(static_cast<double>(pitch) - prev_pitch_value_) > kChangeThreshold)) {
+        !(maths::x87fn::fabs(X87(pitch) - prev_pitch_value_) > kChangeThreshold)) {
         return;
     }
     core::down_cast<LoopingSoundVolume>(&prev_levels_)->get_assign(&volume);

@@ -26,6 +26,7 @@
 #include "engine/gfx/model_utils.h"
 #include "engine/gfx/rig.h"
 #include "base/maths/maths.h"
+#include "base/maths/x87.h"
 #include "engine/net/net_app.h"
 #include "engine/net/net_client.h"
 #include "engine/net/session_query.h"
@@ -52,6 +53,8 @@
 #include <gsl/assert>
 
 namespace gfx {
+
+using maths::X87;
 
 // Text unknown for the checksums named by use (script method / parameter names).
 constexpr uint8_t kNoWobbleValue = 0xFF;                    // the "last sent" wobble values before anything was sent
@@ -289,12 +292,12 @@ void pass_to_first(BlendChannel* channel, uint32_t name, Struct* params)
 }
 
 // The original's _ftol: truncated towards zero.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The track's fade (start_fade 0x00481B40), weight (0x00481B80, ST0) and operator new (0x00481EE0; the original
 // passes it 0 too).
 bool start_blend_out(AnimTrack* timeline, float period) { return timeline->start_fade(period); }
-double current_weight(AnimTrack* timeline) { return timeline->get_weight(); }
+X87 current_weight(AnimTrack* timeline) { return timeline->get_weight(); }
 void* new_timeline(uint32_t size) { return AnimTrack::operator new(size); }
 
 // An animation's frame data in the anim set (render::get_anim_data 0x0048CF50: its first value the length), the range
@@ -479,14 +482,14 @@ void BlendChannel::update_blend()
         prev_timeline_pos_ = first->ongoing();
     }
     if (period_left_ > 0.0F) {
-        double left = period_left_ - frame_clock::get_slomo_frame_seconds();
+        X87 left = period_left_ - frame_clock::get_slomo_frame_seconds();
         period_left_ = static_cast<float>(left);
         if (!(left > 0.0)) {
             left = 0.0;
         }
         period_left_ = static_cast<float>(left);
-        const double done = left / period_;
-        ongoing_ = static_cast<float>(((static_cast<double>(outset_) - aim_point_) * done) + aim_point_);
+        const X87 done = left / period_;
+        ongoing_ = static_cast<float>(((X87(outset_) - aim_point_) * done) + aim_point_);
     } else {
         ongoing_ = aim_point_;
     }
@@ -576,7 +579,7 @@ void BlendChannel::push_timeline(float period)
             for (memory::ListNode* node = elem(first)->next(); !is_head(node) && node; node = node->next()) {
                 auto* timeline = track_of(node);
                 if (timeline->is_fading()) {
-                    others = static_cast<float>((static_cast<double>(timeline->fade_scale()) * timeline->fade_left()) +
+                    others = static_cast<float>((X87(timeline->fade_scale()) * timeline->fade_left()) +
                                                 others);
                 }
             }
@@ -642,7 +645,7 @@ void BlendChannel::fetch_pose(int index, Stance* pose, float* weight)
             }
         }
     }
-    const double w = current_weight(timeline); // (null when not found: a crash, as the original)
+    const X87 w = current_weight(timeline); // (null when not found: a crash, as the original)
     auto rounded = static_cast<float>(w);
     if (!(w <= 0.0)) {
         skeleton_of(bone_rig_); // (read and not used)
@@ -845,7 +848,7 @@ void BlendChannel::set_speed(float speed, bool send, bool all, bool keep_ratio)
     if (!first) {
         return;
     }
-    if (!all && std::abs((static_cast<double>(first->speed()) * kFramesPerSecond) - speed) <
+    if (!all && maths::x87fn::fabs((X87(first->speed()) * kFramesPerSecond) - speed) <
                     kSpeedSameTolerance) { // (0x00645D6C)
         return;
     }
@@ -872,11 +875,11 @@ void BlendChannel::set_speed(float speed, bool send, bool all, bool keep_ratio)
         float current = 0.0F;
         float end = 0.0F;
         get_first(this)->get_times(&start, &current, &end);
-        auto ratio = static_cast<float>(speed / (static_cast<double>(end) - start));
+        auto ratio = static_cast<float>(speed / (X87(end) - start));
         for (memory::ListNode* node = timelines_.next(); !is_head(node) && node; node = node->next()) {
             auto* timeline = track_of(node);
             timeline->get_times(&start, &current, &end);
-            timeline->set_speed(static_cast<float>((static_cast<double>(end) - start) * ratio * kSecondsPerFrame));
+            timeline->set_speed(static_cast<float>((X87(end) - start) * ratio * kSecondsPerFrame));
         }
     } else {
         memory::ListNode* node = timelines_.next();
@@ -891,13 +894,13 @@ void BlendChannel::set_speed(float speed, bool send, bool all, bool keep_ratio)
 }
 
 // 0x0047EA40
-double BlendChannel::get_speed(Struct* /*params*/, script::Script* /*script*/)
+X87 BlendChannel::get_speed(Struct* /*params*/, script::Script* /*script*/)
 {
     const AnimTrack* first = get_first(this);
     if (!first) {
         return 0.0;
     }
-    return static_cast<double>(first->speed()) * kFramesPerSecond;
+    return X87(first->speed()) * kFramesPerSecond;
 }
 
 // 0x0047EA80
@@ -1094,7 +1097,7 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
     } else {
         float percent = 0.0F;
         if (params->fetch_float(kBlendperiodpercent, &percent, 0)) { // (of the anim's length)
-            blend = static_cast<float>(percent * static_cast<double>(kPercentToFraction) * *anim_length(lookup_key_ + anim));
+            blend = static_cast<float>(percent * X87(kPercentToFraction) * *anim_length(lookup_key_ + anim));
         } else {
             params->fetch_float(kBlendPeriod, &blend, 0); // BlendPeriod
         }
@@ -1104,7 +1107,7 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
     float from = 0.0F;
     float start = 0.0F; // the time the new one starts at
     bool sync = true;
-    double fraction = 0.0;
+    X87 fraction = 0.0;
     if (params->has_bare_flag(kSyncToPreviousAnim)) { // SyncToPreviousAnim: as far through as the playing one
         float current = 0.0F;
         float ends = 0.0F;
@@ -1125,7 +1128,7 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
         objects::get_channel_times(this, &ends, &current, &ends);
         float playing_length = *anim_length(lookup_key_ + playing);
         params->fetch_float(kEffectivePreviousAnimDuration, &playing_length, 0);
-        fraction = maths::confine(static_cast<float>((static_cast<double>(playing_length) - current) / playing_length),
+        fraction = maths::confine(static_cast<float>((X87(playing_length) - current) / playing_length),
                                   0.0F, 1.0F);
     } else {
         sync = false;
@@ -1134,7 +1137,7 @@ uint32_t BlendChannel::play_anim_from_script(Struct* params, script::Script* scr
     if (sync) {
         start = static_cast<float>(fraction * length);
         if (params->has_bare_flag(kBackwards)) {
-            start = static_cast<float>(-(static_cast<double>(length) - start));
+            start = static_cast<float>(-(X87(length) - start));
         }
         speed = static_cast<float>(get_speed(nullptr, nullptr));
     }
@@ -1229,7 +1232,7 @@ int BlendChannel::invoke_method_by_name(uint32_t name, Struct* params, script::S
         uint32_t anim = 0;
         params->read_hash_value(kAnim, &anim, 0);
         if (has_value(anim)) {
-            script->args()->push_float(checksums::Name{kLength}, std::fabs(fetch_value(anim))); // length
+            script->args()->push_float(checksums::Name{kLength}, maths::x87fn::fabs(fetch_value(anim))); // length
         }
         return 1;
     }
@@ -1243,7 +1246,7 @@ int BlendChannel::invoke_method_by_name(uint32_t name, Struct* params, script::S
             float end = 0.0F;
             timeline->get_times(&start, &current, &end);
             const float larger = start > end ? start : end;
-            timeline->set_speed(static_cast<float>(larger / static_cast<double>(duration) * kSecondsPerFrame));
+            timeline->set_speed(static_cast<float>(larger / X87(duration) * kSecondsPerFrame));
         }
         return 1;
     }
@@ -1370,15 +1373,15 @@ int BlendChannel::wait_anim(Struct* params)
         time = divide
                    ? static_cast<float>((((static_cast<double>(end) - start) * time) / kPercentDivisor) + start)
                    : static_cast<float>(
-                         ((static_cast<double>(end) - start) * time * static_cast<double>(kPercentToFraction)) + start);
+                         ((X87(end) - start) * time * X87(kPercentToFraction)) + start);
     } else if (!params->has_bare_flag(kSecond) && !params->has_bare_flag(kSeconds)) { // (Seconds: as it is)
         time = divide ? static_cast<float>(static_cast<double>(time) / kMillisecondsPerSecond)
                       : time * kMillisecondsToSeconds;
     }
     const bool forwards = start <= end;
     // (x87: rounded once to a float; a NaN kept as it is - not negated)
-    auto sum = [](float a, float b) { return static_cast<float>(static_cast<double>(a) + b); };
-    auto difference = [](float a, float b) { return static_cast<float>(static_cast<double>(a) - b); };
+    auto sum = [](float a, float b) { return static_cast<float>(X87(a) + b); };
+    auto difference = [](float a, float b) { return static_cast<float>(X87(a) - b); };
     if (params->has_bare_flag(kRelative)) {
         wait_time_ = forwards ? sum(time, current) : difference(current, time);
     } else if (params->has_bare_flag(kFromEnd)) { // FromEnd
@@ -1418,8 +1421,8 @@ int BlendChannel::time_passed(Struct* params)
     time = anim_times_divide()
                ? static_cast<float>(static_cast<double>(time) / kSourceFramesPerSecond)
                : time * kSecondsPerFrame; // (NOT ORIGINAL, round TWIN7PHYS: the division as wait_anim's)
-    auto now = static_cast<float>(static_cast<double>(current) - start);
-    auto before = static_cast<float>(static_cast<double>(prev_timeline_pos_) - start);
+    auto now = static_cast<float>(X87(current) - start);
+    auto before = static_cast<float>(X87(prev_timeline_pos_) - start);
     if (now == time) {
         return 1;
     }

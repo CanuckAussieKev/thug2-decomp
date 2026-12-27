@@ -14,9 +14,12 @@
 #include "base/core/no_destroy.h"
 #include "game/park_editing/park_editing_state.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "formats/park_map_format.h"
 
 namespace park_editing {
+
+using maths::X87;
 
 memory::PoolPair& clipboard_entry_pools()
 {
@@ -236,23 +239,23 @@ void ClipboardEntry::show_preview(uint8_t centre_x, int /*height*/, uint8_t cent
     const int dx = pos_x_ - centre_x;
     const int dz = depth_cell_ - centre_z;
     const auto x = static_cast<float>((((w_ - 1) * 0.5) + dx) * kGridPitch);
-    const double z = (((l_ - 1) * 0.5) + dz) * kGridStepAlong;
-    const double radians = static_cast<double>(angle) * kRadiansPerDegree;
-    const auto sine = static_cast<float>(std::sin(radians));
-    const double cosine = std::cos(radians);
+    const X87 z = (((l_ - 1) * 0.5) + dz) * kGridStepAlong;
+    const X87 radians = X87(angle) * kRadiansPerDegree;
+    const auto sine = static_cast<float>(maths::x87fn::sin(radians));
+    const X87 cosine = maths::x87fn::cos(radians);
     const auto turned_x = static_cast<float>((z * sine) + (x * cosine));
-    const double turned_z = (z * cosine) - (static_cast<double>(x) * sine);
+    const X87 turned_z = (z * cosine) - (X87(x) * sine);
     // (The original adds an offset whose w it never sets - stack garbage - to the position's: the position's w kept.)
     maths::Vec4 at;
     at.w = position.w;
     at.z = static_cast<float>(position.z + turned_z);
     at.x = position.x + turned_x;
-    at.y = static_cast<float>((y_ * static_cast<double>(kGridStepUp)) + position.y);
+    at.y = static_cast<float>((y_ * X87(kGridStepUp)) + position.y);
     if (!preview_) {
         preview_ = ParkLayout::singleton()->make_placed_piece(piece_group_, kPreviewBuildFlags);
         preview_->flag_bits() |= PieceGroup::kCursor;
     }
-    preview_->change_place(at, static_cast<float>((quarter_turns_ * static_cast<double>(kQuarterTurnDegrees)) + angle));
+    preview_->change_place(at, static_cast<float>((quarter_turns_ * X87(kQuarterTurnDegrees)) + angle));
 }
 
 // --- CClipboard ---
@@ -547,7 +550,7 @@ bool Clipboard::show_at(BuildPointer* cursor)
         void* copy = get_new_rail(get_rail_editor());
         duplicate_rail_path(copy, rail);
         place_rail(copy, &centre, &at,
-                   static_cast<float>(cursor->quarter_turns() * static_cast<double>(kQuarterTurnDegrees)));
+                   static_cast<float>(cursor->quarter_turns() * X87(kQuarterTurnDegrees)));
         transform_rail1(copy, rail_origin(), rail_origin(), 0.0F);
         transform_rail2(copy, rail_origin(), rail_origin(), 0.0F);
     }

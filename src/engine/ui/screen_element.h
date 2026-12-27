@@ -5,6 +5,7 @@
 #include <array>
 
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/smtptr.h"
 #include "base/maths/vec2.h"
@@ -159,9 +160,9 @@ public:
     // 0x004A8940: kFocusSent set (1) or cleared (else), with its event, when it changes.
     void set_focus_sent(int sent);
     // 0x004A87A0 / 0x004A87B0: the element's width / height on the 640x480 layout (+0x160 times +0x144, +0x164
-    // times +0x148; returned unrounded in ST0, as the original's x87 product - hence double).
-    [[nodiscard]] double get_layout_width() const;
-    [[nodiscard]] double get_layout_height() const;
+    // times +0x148; returned unrounded in ST0, as the original's x87 product - hence maths::X87).
+    [[nodiscard]] maths::X87 get_layout_width() const;
+    [[nodiscard]] maths::X87 get_layout_height() const;
 
     // --- parameter helpers ---
     // 0x004A8C80: a position from Pos (a pair: relative adds the position morphed to, proportional is a fraction

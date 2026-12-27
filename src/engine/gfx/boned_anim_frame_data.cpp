@@ -17,6 +17,7 @@
 #include "engine/gfx/anim_cache.h"
 #include "engine/gfx/custom_anim_key.h"
 #include "base/maths/maths.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "formats/byte_stream.h"
 #include "engine/objects/walk_lerp.h"
@@ -26,6 +27,8 @@
 #include <gsl/pointers>
 
 namespace gfx {
+
+using maths::X87;
 
 // The key tables' size in shorts (256 entries of four).
 constexpr std::size_t kShortKeyTableSize = 1024;
@@ -84,7 +87,7 @@ BonedAnimFrameDataState& boned_anim_frame_data_state()
 constexpr double kQuatUnit = 1.0 / 16384.0; // (0x006487C8)
 constexpr double kTransUnit = 1.0 / 32.0;   // (0x006487CC)
 
-float get_scaled(int16_t value, double unit) { return static_cast<float>(value * unit); }
+float get_scaled(int16_t value, X87 unit) { return static_cast<float>(value * unit); }
 
 uint16_t get_word(KeyCursor cursor) { return static_cast<uint16_t>(cursor[0] | (cursor[1] << kBitsPerByte)); }
 uint16_t get_word(std::span<const uint8_t> bytes, size_t at)
@@ -116,21 +119,21 @@ struct QuatPart {
     float z{};
 };
 
-// w from x, y, z: the square root of what's left of 1 (x87 at 53 bits, in this order), negative with bit 15 of the
+// w from x, y, z: the square root of what's left of 1 (x87, in this order), negative with bit 15 of the
 // time word.
 float quat_w(QuatPart part, uint16_t time, bool nan_to_zero)
 {
     const auto x = part.x;
     const auto y = part.y;
     const auto z = part.z;
-    double left = 1.0 - (static_cast<double>(x) * x);
-    left -= static_cast<double>(y) * y;
-    left -= static_cast<double>(z) * z;
+    X87 left = 1.0 - (X87(x) * x);
+    left -= X87(y) * y;
+    left -= X87(z) * z;
     // (0x004838D0 tests "below 0 or unordered" - NaN gives 0; the others only "below 0")
     if (nan_to_zero ? !(left >= 0.0) : left < 0.0) {
         left = 0.0;
     }
-    const double w = std::sqrt(left);
+    const X87 w = maths::x87fn::sqrt(left);
     return static_cast<float>(((time & kTimeSignBit) != 0) ? -w : w);
 }
 
@@ -480,33 +483,33 @@ void interpolate_float_quat(std::span<float, 4> out, FloatKey* a, const FloatKey
     }
     const auto& from_value = a->value;
     const auto& to_value = b->value;
-    // (x87 at 53 bits, in the original's order: w, x, z, y)
-    double dot = (static_cast<double>(core::at(from_value, 3)) * core::at(to_value, 3)) +
-                 (static_cast<double>(core::at(from_value, 0)) * core::at(to_value, 0));
-    dot += static_cast<double>(core::at(to_value, 2)) * core::at(from_value, 2);
-    dot += static_cast<double>(core::at(from_value, 1)) * core::at(to_value, 1);
+    // (x87, in the original's order: w, x, z, y)
+    X87 dot = (X87(core::at(from_value, 3)) * core::at(to_value, 3)) +
+                 (X87(core::at(from_value, 0)) * core::at(to_value, 0));
+    dot += X87(core::at(to_value, 2)) * core::at(from_value, 2);
+    dot += X87(core::at(from_value, 1)) * core::at(to_value, 1);
     if (dot < 0.0) {
         for (int i = 0; i < 4; ++i) {
             core::at(a->value, i) = -core::at(b->value, i);
         }
     }
     // x and w stay unrounded; y and z are rounded to floats on the way.
-    const double x =
-        ((static_cast<double>(core::at(to_value, 0)) - core::at(from_value, 0)) * blend) + core::at(from_value, 0);
-    auto y = static_cast<float>(((static_cast<double>(core::at(to_value, 1)) - core::at(from_value, 1)) * blend) +
+    const X87 x =
+        ((X87(core::at(to_value, 0)) - core::at(from_value, 0)) * blend) + core::at(from_value, 0);
+    auto y = static_cast<float>(((X87(core::at(to_value, 1)) - core::at(from_value, 1)) * blend) +
                                 core::at(from_value, 1));
-    auto z = static_cast<float>(((static_cast<double>(core::at(to_value, 2)) - core::at(from_value, 2)) * blend) +
+    auto z = static_cast<float>(((X87(core::at(to_value, 2)) - core::at(from_value, 2)) * blend) +
                                 core::at(from_value, 2));
-    const double w =
-        ((static_cast<double>(core::at(to_value, 3)) - core::at(from_value, 3)) * blend) + core::at(from_value, 3);
-    double sum = (w * w) + (static_cast<double>(z) * z);
-    sum += static_cast<double>(y) * y;
+    const X87 w =
+        ((X87(core::at(to_value, 3)) - core::at(from_value, 3)) * blend) + core::at(from_value, 3);
+    X87 sum = (w * w) + (X87(z) * z);
+    sum += X87(y) * y;
     sum += x * x;
-    double length = std::sqrt(sum);
+    X87 length = maths::x87fn::sqrt(sum);
     if (length == 0.0) {
-        length = static_cast<double>(kTinyLength); // 0.00001f
+        length = X87(kTinyLength); // 0.00001f
     }
-    const double scale = 1.0 / length;
+    const X87 scale = 1.0 / length;
     core::at(out, 0) = static_cast<float>(scale * x);
     core::at(out, 1) = static_cast<float>(y * scale);
     core::at(out, 2) = static_cast<float>(z * scale);
@@ -524,7 +527,7 @@ void interpolate_float_trans(std::span<float, 4> out, const FloatKey* a, const F
     }
     for (int i = 0; i < 3; ++i) {
         core::at(out, i) = static_cast<float>(
-            ((static_cast<double>(core::at(b->value, i)) - core::at(a->value, i)) * blend) + core::at(a->value, i));
+            ((X87(core::at(b->value, i)) - core::at(a->value, i)) * blend) + core::at(a->value, i));
     }
     core::at(out, 3) = 1.0F;
 }
@@ -633,8 +636,8 @@ bool JointClipFrames::arm_events() const
 // 0x00482F40
 bool JointClipFrames::fire_events(float from, float to, void* target, int flag) const
 {
-    auto from_frame = static_cast<float>(static_cast<double>(from) * kClipFrameRate);
-    auto to_frame = static_cast<float>(static_cast<double>(to) * kClipFrameRate);
+    auto from_frame = static_cast<float>(X87(from) * kClipFrameRate);
+    auto to_frame = static_cast<float>(X87(to) * kClipFrameRate);
     const int count = event_count_;
     for (int i = 0; i < count; ++i) {
         UserClipKey* event = core::at(events(), i);
@@ -1053,7 +1056,7 @@ bool JointClipFrames::get_float_key_pose(PoseOut pose_out, void* /*unused*/, flo
 {
     const auto rotations = pose_out.rotations;
     const auto translations = pose_out.translations;
-    auto quat_frame = static_cast<float>(static_cast<double>(time) * kClipFrameRate);
+    auto quat_frame = static_cast<float>(X87(time) * kClipFrameRate);
     const float trans_frame = quat_frame;
     // (kept from bone to bone when a bone's search finds nothing)
     const uint8_t* quat_from = quat_keys_;
@@ -1092,7 +1095,7 @@ bool JointClipFrames::get_float_key_pose(PoseOut pose_out, void* /*unused*/, flo
                 quat_from = key;
                 quat_to = after;
                 quat_t =
-                    static_cast<float>((static_cast<double>(quat_frame) - from) / (static_cast<double>(to) - from));
+                    static_cast<float>((X87(quat_frame) - from) / (X87(to) - from));
                 break;
             }
         }
@@ -1112,7 +1115,7 @@ bool JointClipFrames::get_float_key_pose(PoseOut pose_out, void* /*unused*/, flo
                 trans_from = key;
                 trans_to = after;
                 trans_t =
-                    static_cast<float>((static_cast<double>(trans_frame) - from) / (static_cast<double>(to) - from));
+                    static_cast<float>((X87(trans_frame) - from) / (X87(to) - from));
                 break;
             }
         }
@@ -1173,7 +1176,7 @@ bool cached_rotation(PoseFrames& pose, int bone, std::span<float, 4> rotation)
             pose.quat_frame = static_cast<float>(to);
         }
         auto blend =
-            static_cast<float>((static_cast<double>(pose.quat_frame) - from) / (static_cast<double>(to) - from));
+            static_cast<float>((X87(pose.quat_frame) - from) / (X87(to) - from));
         interpolate_float_quat(rotation, &key_a, &key_b, blend);
     }
     anim_format::store_float_key(first, key_a); // (its values flipped in place when needed)
@@ -1208,7 +1211,7 @@ void decompressed_rotation(const PoseFrames& pose, const BoneKeys& keys, int bon
         auto to = static_cast<float>(quat_key_time(short_b.time));
         if (pose.quat_frame >= from && pose.quat_frame <= to) {
             blend =
-                static_cast<float>((static_cast<double>(pose.quat_frame) - from) / (static_cast<double>(to) - from));
+                static_cast<float>((X87(pose.quat_frame) - from) / (X87(to) - from));
             break;
         }
     }
@@ -1251,7 +1254,7 @@ bool cached_translation(PoseFrames& pose, int bone, std::span<float, 4> translat
     } else if (pose.trans_frame >= from) { // (before the first key: left as it was)
         pose.trans_frame = maths::confine(pose.trans_frame, from, to);
         auto blend =
-            static_cast<float>((static_cast<double>(pose.trans_frame) - from) / (static_cast<double>(to) - from));
+            static_cast<float>((X87(pose.trans_frame) - from) / (X87(to) - from));
         interpolate_float_trans(translation, &key_a, &key_b, blend);
         if (add) {
             add_before();
@@ -1291,7 +1294,7 @@ void decompressed_translation(const PoseFrames& pose, const BoneKeys& keys, int 
         const int to = trans_key_time(short_b.time);
         if (static_cast<float>(to) >= pose.trans_frame) {
             blend =
-                static_cast<float>((static_cast<double>(pose.trans_frame) - from) / (static_cast<double>(to) - from));
+                static_cast<float>((X87(pose.trans_frame) - from) / (X87(to) - from));
             break;
         }
     }
@@ -1312,7 +1315,7 @@ bool JointClipFrames::fetch_pose(std::span<maths::QuatRotation> rotations, std::
                                  std::span<uint8_t> valid, float time, int cursor, FrameSource* source)
 {
     PoseFrames pose{.cursor = cursor, .source = source, .flag_bits = flag_bits_};
-    pose.quat_frame = static_cast<float>(static_cast<double>(time) * kClipFrameRate);
+    pose.quat_frame = static_cast<float>(X87(time) * kClipFrameRate);
     pose.trans_frame = pose.quat_frame;
     // (each bone's keys from where the bone before's end in the runs, its size's bytes)
     const std::span<const uint8_t> quat_run = rotation_key_run();

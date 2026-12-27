@@ -238,7 +238,7 @@ void scalar_cases(Corpus& corpus, CorpusDraws draws)
         results.put(t_rnd, maths::rnd(random_limit), random_limit);
         results.put(t_rnd, maths::roll_side_stream(random_limit), random_limit);
         results.put(t_spread, maths::signed_spread(value), value);
-        results.put(t_spread_exact, maths::plus_or_minus_exact(value), value);
+        results.put(t_spread_exact, maths::plus_or_minus_exact(value).value(), value);
     }
     corpus.section("base/maths scalars end");
 }

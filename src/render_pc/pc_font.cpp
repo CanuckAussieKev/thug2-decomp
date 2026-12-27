@@ -11,12 +11,15 @@
 #include "engine/gfx/engine_text.h"
 #include "render_pc/text.h"
 #include "base/core/down_cast.h"
+#include "base/maths/x87.h"
 #include "base/core/checked_index.h"
 #include "engine/gfx/screen_2d.h"
 #include "base/maths/rect.h"
 #include <gsl/pointers>
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kFontColourCount = 16;
 constexpr double kLayerScale = 1.0 / 65536.0;
@@ -146,7 +149,7 @@ void PcText::update_priority()
 {
     text->change_rank(rank());
     if (z_enabled()) {
-        text->set_z(static_cast<float>(static_cast<double>(std::bit_cast<uint32_t>(layer())) * kLayerScale));
+        text->set_z(static_cast<float>(X87(std::bit_cast<uint32_t>(layer())) * kLayerScale));
     } else {
         text->set_z(0.0F);
     }

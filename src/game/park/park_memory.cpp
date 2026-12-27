@@ -22,11 +22,14 @@
 #include "base/core/ints.h"
 #include "base/core/layout_32bit.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/no_destroy.h"
 #include <gsl/pointers>
 #include <gsl/assert>
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 constexpr double kParkMemoryFullUsage{0.95};
@@ -130,15 +133,15 @@ void delete_pool(memory::PoolPair& pair)
     core::at(pair.pools(), pair.current()) = nullptr;
 }
 
-// 1 - used fraction style figures: the x87 code rounds the free amount to a float, divides in double.
-double get_usage(float base, int free, int total)
+// 1 - used fraction style figures: the x87 code rounds the free amount to a float, divides on the x87.
+X87 get_usage(float base, int free, int total)
 {
-    return base - (static_cast<double>(static_cast<float>(free)) / total);
+    return base - (X87(static_cast<float>(free)) / total);
 }
 
 // A value measured and the one stored.
 struct MaxSample {
-    double value{};
+    X87 value{};
     float stored{};
 };
 
@@ -159,7 +162,7 @@ float pool_usage(memory::PoolPair& pair, const char* base_name, const int& items
     const int count = pool->num();
     const int used = pool->taken_count();
     const int base = get_memory_value(base_name, -1);
-    return static_cast<float>(static_cast<double>(items) / (count - used - base));
+    return static_cast<float>(X87(items) / (count - used - base));
 }
 
 } // namespace
@@ -366,14 +369,14 @@ MemoryStats* get_memory_stats(MemoryStats* out)
     if (stats.main_heap_free_ > 0) {
         auto free = static_cast<float>(stats.main_heap_free_);
         const int base = get_memory_value("main_heap_base", -1); // "main_heap_base"
-        main_usage = static_cast<float>(1.0 - (static_cast<double>(free) / base));
+        main_usage = static_cast<float>(1.0 - (X87(free) / base));
     }
     stats.main_heap_usage_ = main_usage;
     stats.max_usage_ = main_usage;
 
     auto park_free = static_cast<float>(stats.park_heap_free_);
-    const double park =
-        1.0 - (static_cast<double>(park_free) / get_memory_value("park_heap_base", -1)); // "park_heap_base"
+    const X87 park =
+        1.0 - (X87(park_free) / get_memory_value("park_heap_base", -1)); // "park_heap_base"
     stats.park_heap_usage_ = static_cast<float>(park);
     update_max(stats, {.value = park, .stored = stats.park_heap_usage_});
 
@@ -382,8 +385,8 @@ MemoryStats* get_memory_stats(MemoryStats* out)
         top_down_unclaimed -= main_block_x64_room(); // (the main block's region: the same room)
     }
     auto top_down_free = static_cast<float>(top_down_unclaimed);
-    const double top_down =
-        2.0 - (static_cast<double>(top_down_free) / get_memory_value("top_down_required", -1)); // "top_down_required"
+    const X87 top_down =
+        2.0 - (X87(top_down_free) / get_memory_value("top_down_required", -1)); // "top_down_required"
     stats.top_down_usage_ = static_cast<float>(top_down);
     if (top_down > stats.max_usage_) {
         stats.max_usage_ = stats.top_down_usage_;
@@ -401,7 +404,7 @@ MemoryStats* get_memory_stats(MemoryStats* out)
     stats.max_usage_ = std::max(stats.max_usage_, stats.array_usage_);
 
     auto dma = static_cast<float>(dma_pieces());
-    const double dma_usage = static_cast<double>(dma) / get_memory_value("max_dma_pieces", -1); // "max_dma_pieces"
+    const X87 dma_usage = X87(dma) / get_memory_value("max_dma_pieces", -1); // "max_dma_pieces"
     stats.dma_usage_ = static_cast<float>(dma_usage);
     update_max(stats, {.value = dma_usage, .stored = stats.dma_usage_});
 
@@ -413,7 +416,7 @@ MemoryStats* get_memory_stats(MemoryStats* out)
 bool main_heap_has_room(int count, int size)
 {
     const int free = get_attributes().main_heap_free_ - (count * size * kFloorPieceMem);
-    const double usage = get_usage(1.0F, free, get_memory_value("main_heap_base", -1)); // "main_heap_base"
+    const X87 usage = get_usage(1.0F, free, get_memory_value("main_heap_base", -1)); // "main_heap_base"
     return !(usage >= kParkMemoryFullUsage);                                  // 0.95 (unordered: true)
 }
 
@@ -432,7 +435,7 @@ bool pieces_fit(int first, int last)
     if (get_attributes().park_heap_free_ < park || get_attributes().main_heap_free_ < main) {
         return false;
     }
-    const double usage = get_usage(1.0F, get_attributes().main_heap_free_ - main,
+    const X87 usage = get_usage(1.0F, get_attributes().main_heap_free_ - main,
                                    get_memory_value("main_heap_base", -1)); // "main_heap_base"
     return !(usage >= kParkMemoryNearlyFullUsage);               // 0.9 (unordered: true)
 }

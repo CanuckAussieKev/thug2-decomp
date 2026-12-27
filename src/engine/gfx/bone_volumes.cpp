@@ -13,6 +13,7 @@
 #include "engine/gfx/rig.h"
 #include "engine/lists/key_map.h"
 #include "base/maths/shape_tests.h"
+#include "base/maths/x87.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
 #include "engine/script/param_struct.h"
@@ -23,6 +24,8 @@
 #include "base/maths/trig.h"
 
 namespace gfx {
+
+using maths::X87;
 
 constexpr std::size_t kBoneVolumeCount = 64;
 constexpr float kSphereVolumeFactor = 4.18879032F; // 4/3 pi, rounded as the original has it
@@ -101,17 +104,17 @@ maths::Capsule get_between(const maths::Vec4& from, const maths::Vec4& to, float
     return {from, offset, radius};
 }
 
-// A capsule's volume as the original's 0x00403390 leaves it in ST0 (to 53 bits, rounded only when stored - our
+// A capsule's volume as the original's 0x00403390 leaves it in ST0 (not stored - our
 // Capsule::Loudness rounds to a float on the way): the cylinder's (length r^2 pi), then the sphere's (r^3 4/3 pi).
-double capsule_volume(const maths::Capsule& capsule)
+X87 capsule_volume(const maths::Capsule& capsule)
 {
-    const double dx = static_cast<double>(capsule.line.end.x) - capsule.line.start.x;
-    const double dy = static_cast<double>(capsule.line.end.y) - capsule.line.start.y;
-    const double dz = static_cast<double>(capsule.line.end.z) - capsule.line.start.z;
-    const double length = std::sqrt((dz * dz) + (dx * dx) + (dy * dy));
-    const double radius = capsule.radius;
-    return (length * radius * radius * static_cast<double>(maths::kPi)) +
-           (radius * radius * radius * static_cast<double>(kSphereVolumeFactor));
+    const X87 dx = X87(capsule.line.end.x) - capsule.line.start.x;
+    const X87 dy = X87(capsule.line.end.y) - capsule.line.start.y;
+    const X87 dz = X87(capsule.line.end.z) - capsule.line.start.z;
+    const X87 length = maths::x87fn::sqrt((dz * dz) + (dx * dx) + (dy * dy));
+    const X87 radius = capsule.radius;
+    return (length * radius * radius * X87(maths::kPi)) +
+           (radius * radius * radius * X87(kSphereVolumeFactor));
 }
 
 // The array of `count` volumes, zeroed (no memory: a crash, as the original).
@@ -217,7 +220,7 @@ uint32_t BoneVolumes::segment_hits_bone(const maths::Seg* segment, Rig* skeleton
             return 0;
         }
         if (bone_hit) {
-            bone_hit->distance = static_cast<float>(std::sqrt(static_cast<double>(distance_squared)));
+            bone_hit->distance = static_cast<float>(maths::x87fn::sqrt(X87(distance_squared)));
         }
         return bone;
     }
@@ -238,7 +241,7 @@ uint32_t BoneVolumes::segment_hits_bone(const maths::Seg* segment, Rig* skeleton
         if (!volume) {
             continue;
         }
-        double radius = static_cast<double>(largest_scale(bone_state)) * volume->capsule_.radius;
+        X87 radius = X87(largest_scale(bone_state)) * volume->capsule_.radius;
         if (radius < 0.0 || radius == 0.0) { // (NaN goes on)
             continue;
         }
@@ -257,7 +260,7 @@ uint32_t BoneVolumes::segment_hits_bone(const maths::Seg* segment, Rig* skeleton
         }
     }
     if (bone_hit) {
-        bone_hit->distance = static_cast<float>(std::sqrt(static_cast<double>(nearest)));
+        bone_hit->distance = static_cast<float>(maths::x87fn::sqrt(X87(nearest)));
     }
     if (bone_hit) {
         bone_hit->t = nearest_t;

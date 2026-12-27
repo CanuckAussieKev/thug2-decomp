@@ -17,6 +17,7 @@
 #include "engine/gfx/scene_lights.h"
 #include "engine/gfx/rig.h"
 #include "base/maths/quat_rotation.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/cutscene.h"
 #include "engine/objects/model_component.h"
@@ -39,6 +40,8 @@
 #include <gsl/pointers>
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr int kPoseCapacity = 128;                 // bones a cutscene object's pose holds
@@ -103,15 +106,15 @@ void quat_to_matrix(std::span<float, 4> quat, std::span<const float, 4> translat
     core::at(quat, 0) = -core::at(quat, 0);
     core::at(quat, 1) = -core::at(quat, 1);
     core::at(quat, 2) = -core::at(quat, 2);
-    const double xx = static_cast<double>(core::at(quat, 0)) * core::at(quat, 0);
-    const double yy = static_cast<double>(core::at(quat, 1)) * core::at(quat, 1);
-    const double zz = static_cast<double>(core::at(quat, 2)) * core::at(quat, 2);
-    const double zy = static_cast<double>(core::at(quat, 2)) * core::at(quat, 1);
-    const double zx = static_cast<double>(core::at(quat, 2)) * core::at(quat, 0);
-    const double yx = static_cast<double>(core::at(quat, 1)) * core::at(quat, 0);
-    auto wx = static_cast<float>(static_cast<double>(core::at(quat, 3)) * core::at(quat, 0));
-    auto wy = static_cast<float>(static_cast<double>(core::at(quat, 3)) * core::at(quat, 1));
-    const double wz = static_cast<double>(core::at(quat, 3)) * core::at(quat, 2);
+    const X87 xx = X87(core::at(quat, 0)) * core::at(quat, 0);
+    const X87 yy = X87(core::at(quat, 1)) * core::at(quat, 1);
+    const X87 zz = X87(core::at(quat, 2)) * core::at(quat, 2);
+    const X87 zy = X87(core::at(quat, 2)) * core::at(quat, 1);
+    const X87 zx = X87(core::at(quat, 2)) * core::at(quat, 0);
+    const X87 yx = X87(core::at(quat, 1)) * core::at(quat, 0);
+    auto wx = static_cast<float>(X87(core::at(quat, 3)) * core::at(quat, 0));
+    auto wy = static_cast<float>(X87(core::at(quat, 3)) * core::at(quat, 1));
+    const X87 wz = X87(core::at(quat, 3)) * core::at(quat, 2);
     core::at(matrix, 0) = static_cast<float>(1.0F - ((zz + yy) * kQuaternionTwo));
     core::at(matrix, 1) = static_cast<float>((wz + yx) * kQuaternionTwo);
     core::at(matrix, 2) = static_cast<float>((zx - wy) * kQuaternionTwo);
@@ -175,9 +178,9 @@ std::span<float, 4> read_colour(std::span<float, 4> out, script::Struct* params,
             colour->fetch_int_value(kGreen, &green, 1);
             colour->fetch_int_value(kBlue, &blue, 1);
             core::at(out, 3) = 1.0F;
-            core::at(out, 0) = static_cast<float>(red * static_cast<double>(kPercentToFraction));
-            core::at(out, 1) = static_cast<float>(green * static_cast<double>(kPercentToFraction));
-            core::at(out, 2) = static_cast<float>(blue * static_cast<double>(kPercentToFraction));
+            core::at(out, 0) = static_cast<float>(red * X87(kPercentToFraction));
+            core::at(out, 1) = static_cast<float>(green * X87(kPercentToFraction));
+            core::at(out, 2) = static_cast<float>(blue * X87(kPercentToFraction));
             return out;
         }
     }
@@ -331,7 +334,7 @@ void CinematicTable::refresh_viewer(void* camera)
     std::array<float, 4> translation{};
     bool flag = false;
     camera_anim_->get_float_key_pose({.rotations = rotation, .translations = translation}, &flag,
-                                     static_cast<float>(clock_ - static_cast<double>(camera_start_)),
+                                     static_cast<float>(clock_ - X87(camera_start_)),
                                      0); // (the original passed the animation source's address: not read)
     std::memcpy(position, translation.data(), kQuadBytes);
     std::array<float, 4> origin = {{0.0F, 0.0F, 0.0F, 1.0F}};
@@ -370,12 +373,12 @@ void CinematicTable::update_object_poses()
         auto count = static_cast<uint32_t>(rig->get_num_bones());
         std::memcpy(cutscene_data_state().object_pose_translations_.data(), rig->payload()->bind_translations(), count * kQuadBytes);
         // (within the first twelfth of a second, without the source)
-        if (clock_ - static_cast<double>(unknown3480_) < kMinFrameSeconds) {
+        if (clock_ - X87(unknown3480_) < kMinFrameSeconds) {
             source = nullptr;
         }
         static_cast<gfx::JointClipFrames*>(animation)->get_frames(
             cutscene_data_state().object_pose_rotations_, cutscene_data_state().object_pose_translations_, objects_shared().cutscene_camera_slot(),
-            static_cast<float>(clock_ - static_cast<double>(camera_start_)), -1, source);
+            static_cast<float>(clock_ - X87(camera_start_)), -1, source);
         skeleton->tick_frame(cutscene_data_state().object_pose_rotations_.data(), cutscene_data_state().object_pose_translations_.data());
     }
 }

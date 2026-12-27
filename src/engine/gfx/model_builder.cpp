@@ -16,6 +16,7 @@
 #include "engine/gfx/rig.h"
 #include "engine/gfx/texture_dict.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
@@ -31,6 +32,8 @@
 #include "base/core/checksums.h"
 
 namespace gfx {
+
+using maths::X87;
 
 namespace {
 
@@ -167,8 +170,8 @@ bool fetch_script(script::Struct* bag, uint32_t name, script::ParamScript* out, 
 inline void unused_appearance_call(ModelLook* /*unused*/, int /*unused*/) {}
 
 // The colour's three parts as the model takes them: h as it is, s and v as fractions of their percentages.
-float get_percent(int value) { return static_cast<float>(static_cast<double>(value) * kPercent); }
-float percent_of(float value) { return static_cast<float>(static_cast<double>(value) * kPercent); }
+float get_percent(int value) { return static_cast<float>(X87(value) * kPercent); }
+float percent_of(float value) { return static_cast<float>(X87(value) * kPercent); }
 // A colour added to a slot: h, s, v and use_default_hsv = 0.
 void add_colour(script::Struct* slot, int hue, int saturation, int v)
 {
@@ -645,9 +648,9 @@ bool ModelAssembler::apply_bone_sizing(uint32_t part, uint32_t cast_part)
         const uint32_t bone = bones->fetch_part(i);
         built_skeleton()->fetch_bone_sizing(bone, &scale);
         bool local = true;
-        scale.x = static_cast<float>(static_cast<double>(x) * kPercent * scale.x);
-        scale.y = static_cast<float>(static_cast<double>(y) * kPercent * scale.y);
-        scale.z = static_cast<float>(static_cast<double>(z) * kPercent * scale.z);
+        scale.x = static_cast<float>(X87(x) * kPercent * scale.x);
+        scale.y = static_cast<float>(X87(y) * kPercent * scale.y);
+        scale.z = static_cast<float>(X87(z) * kPercent * scale.z);
         if (script::Array* nonlocal = script::fetch_list(kNonlocalBones)) {
             for (uint32_t j = 0; j < nonlocal->extent(); ++j) {
                 if (nonlocal->fetch_part(j) == bone) {
@@ -781,16 +784,16 @@ bool ModelAssembler::choose_uv_shift(checksums::Name part_name, uint32_t materia
     maths::Mat4 uv{};
     uv.reset_to_identity();
     // about the texture's middle: moved there, scaled, turned, moved back
-    core::at(uv.row, 3).x = static_cast<float>(static_cast<double>(core::at(uv.row, 3).x) - kHalf);
-    core::at(uv.row, 3).y = static_cast<float>(static_cast<double>(core::at(uv.row, 3).y) - kHalf);
+    core::at(uv.row, 3).x = static_cast<float>(X87(core::at(uv.row, 3).x) - kHalf);
+    core::at(uv.row, 3).y = static_cast<float>(X87(core::at(uv.row, 3).y) - kHalf);
     const float size = percent_of(scale);
     uv.scale_tool(maths::Vec4{.x = size, .y = size, .z = size, .w = 1.0F});
     uv.spin_by(maths::Vec4{.x = 0.0F, .y = 0.0F, .z = 1.0F, .w = 1.0F},
-               static_cast<float>(static_cast<double>(rotation) * kDegrees));
-    core::at(uv.row, 3).x = static_cast<float>(static_cast<double>(core::at(uv.row, 3).x) + kHalf);
-    core::at(uv.row, 3).y = static_cast<float>(static_cast<double>(core::at(uv.row, 3).y) + kHalf);
-    uv.offset_local(maths::Vec4{.x = static_cast<float>(static_cast<double>(u) * kPercent),
-                                .y = static_cast<float>(static_cast<double>(v) * kPercent),
+               static_cast<float>(X87(rotation) * kDegrees));
+    core::at(uv.row, 3).x = static_cast<float>(X87(core::at(uv.row, 3).x) + kHalf);
+    core::at(uv.row, 3).y = static_cast<float>(X87(core::at(uv.row, 3).y) + kHalf);
+    uv.offset_local(maths::Vec4{.x = static_cast<float>(X87(u) * kPercent),
+                                .y = static_cast<float>(X87(v) * kPercent),
                                 .z = 0.0F,
                                 .w = 0.0F});
     built_model()->choose_uv_matrix(material, pass, &uv);

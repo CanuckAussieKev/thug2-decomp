@@ -2,6 +2,8 @@
 
 #include "engine/objects/suspend_component.h"
 
+#include "base/maths/x87.h"
+
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -12,6 +14,7 @@
 #include "engine/net/session_query.h"
 #include "engine/gfx/model.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
@@ -25,6 +28,10 @@
 #include "engine/objects/camera_lookaround.h"
 #include "engine/sys/mlp.h"
 #include "engine/objects/model_component.h"
+#include "engine/objects/object_proximity.h"
+#include "engine/objects/shadow_component.h"
+#include "engine/objects/sound_component.h"
+#include "engine/objects/display_matrix_component.h"
 #include <gsl/pointers>
 #include <array>
 #include "base/core/down_cast.h"
@@ -34,6 +41,8 @@
 #include <bit>
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr float kNearLodDistance = 50.0F;
 constexpr uint32_t kObjResetNoSuspendCount = 0xA0B7E09B; // Obj_ResetNoSuspendCount
@@ -75,9 +84,27 @@ constexpr uint32_t kNoLod = 0x95EDC6F6;                                         
 constexpr std::array<uint32_t, 4> kLodDist = {{0x4EEDFAE7, 0xD7E4AB5D, 0xA0E39BCB, 0x3E870E68}}; // lod_dist1-4
 
 constexpr float kLod2Beyond1 = 75.0F; // 0x006465FC
+constexpr uint32_t kClass = 0x12B4E660;      // Class
+constexpr uint32_t kPedestrian = 0xA0DFAC98; // Pedestrian
+constexpr uint32_t kSourceSuspension = 0x5852C82C; // SourceSuspension (NOT ORIGINAL: the THPS4 converter's)
+constexpr float kSourceMinimumDistance = 0.001F; // (set_suspend_as_source: THPS4.exe's 0x00589844)
+bool g_suspend_as_source = false;              // (set_suspend_as_source)
 constexpr int kCheckFrames = DormancyModule::kCheckFrames;
 // The distances that mean no LOD (1000000 - 1000003): lod_dist3 at its no-LOD value means the model is always drawn.
 const std::array<uint32_t, 4> kNoLodBits = {{0x49742400, 0x49742410, 0x49742420, 0x49742430}};
+
+// NOT ORIGINAL (round TWINTH20) - what of a far object THPS4.exe still ran (set_suspend_as_source): its moving objects'
+// updates (0x00496A60, 0x004981A0, 0x004AE2C8...) call only the base update 0x004A1840 with 0 when 0x004A16E0 says far -
+// no script (0x00412B90), no motion (+0x2B4's path, rotation, hover - 0x004A1AD5 on), no animation. It still runs the
+// radii (0x004A92A0 at 0x004A1895: SkaterInRadius / SkaterOutOfRadius flagged), the exception step (vtable +0x50 at
+// 0x004A189E - ours: GameEntity::tick_frame's, which a held object runs too), the object's sound slots (0x00424280 at
+// 0x004A18A3: their volume / pitch slides, a positional sound started in range), the model's drawing (0x004A2030), its
+// shadow (+0x614 slots +0x10 / +0x14) and drawn matrix (0x004A2260 at 0x004A1A2A). Ours: those components left running.
+bool runs_while_far_as_source(uint32_t kind)
+{
+    return kind == ObjectProximityComponent::kType || kind == AudioEmitterModule::kType ||
+           kind == MeshInstanceModule::kType || kind == GroundShadowModule::kType || kind == FaceHeadingModule::kType;
+}
 
 int& frame_count() { return suspend_component_state().suspend_frame_count_; }
 int& interleave2_count() { return suspend_component_state().suspend_interleave2_count_; }
@@ -115,7 +142,7 @@ void DormancyModule::publish_method_table()
 DormancyModule::DormancyModule()
 {
     set_kind_tag(kType);
-    const double distance = static_cast<double>(script::fetch_float(kDefaultSuspendDistance)) * maths::kInchesPerFoot;
+    const X87 distance = X87(script::fetch_float(kDefaultSuspendDistance)) * maths::kInchesPerFoot;
     suspend_distance_ = static_cast<float>(distance);
     suspend_distance_squared_ = static_cast<float>(distance * distance);
 }
@@ -126,19 +153,67 @@ DormancyModule::~DormancyModule() = default;
 // 0x00433E50
 void DormancyModule::tick_frame() { ObjectModule::hold_off(true); }
 
+// NOT ORIGINAL (round TWINTH19) - set_suspend_as_source's set-up: THPS4.exe's moving object (0x004A01D1-0x004A0358) from
+// the node's SourceSuspension (its THPS4 node's Class, SuspendDistance, lod_dist1 and NeverSuspend - the THPS4
+// converter's; none: an object THPS4 hadn't, never suspended): the default distance (DefaultMovingObjectSuspendDistance
+// feet), never suspended unless a Pedestrian or given a SuspendDistance (feet), NeverSuspend; a distance of 0 the
+// object's lod_dist1 (feet, 50 without one - 0x0049FFA4; 1000000 with the script integer NoLOD, which also keeps it from
+// ever being suspended).
+void DormancyModule::configure_as_source(script::Struct* params)
+{
+    never_suspend_ = true;
+    script::Struct* source = nullptr;
+    if (!params->read_sub_struct(kSourceSuspension, &source, 0) || !source) {
+        return;
+    }
+    const bool no_lod = script::fetch_int_value(kNoLod) != 0;
+    float lod = kNearLodDistance;
+    source->fetch_float(core::at(kLodDist, 0), &lod, 0);
+    const float lod_distance = no_lod ? std::bit_cast<float>(core::at(kNoLodBits, 0))
+                                      : static_cast<float>(lod * maths::X87(maths::kInchesPerFoot));
+    float distance = static_cast<float>(script::fetch_float(kDefaultSuspendDistance) * maths::X87(maths::kInchesPerFoot));
+    uint32_t node_class = 0;
+    source->read_hash_value(kClass, &node_class, 0);
+    never_suspend_ = node_class != kPedestrian;
+    float given = 0.0F;
+    if (source->fetch_float(kSuspendDistance, &given, 0)) {
+        distance = static_cast<float>(given * maths::X87(maths::kInchesPerFoot));
+        never_suspend_ = false;
+    }
+    if (source->has_bare_flag(kNeverSuspend)) {
+        never_suspend_ = true;
+    }
+    if (!(distance > kSourceMinimumDistance)) {
+        distance = lod_distance;
+    }
+    if (no_lod) {
+        never_suspend_ = true;
+    }
+    suspend_distance_ = distance;
+    suspend_distance_squared_ = static_cast<float>(maths::X87(distance) * distance);
+}
+
+void set_suspend_as_source(bool on) { g_suspend_as_source = on; }
+
+bool suspend_as_source() { return g_suspend_as_source; }
+
 // 0x00434000
 void DormancyModule::configure_from_data(script::Struct* params)
 {
-    if (params->fetch_float(kSuspendDistance, &suspend_distance_, 0)) {
+    // NOT ORIGINAL (round TWINTH19): the career's game's suspension (set_suspend_as_source); the LOD distances below
+    // stay THUG2's - with them the drawing, which never culls by distance outside a net game (dormancy.h)
+    if (g_suspend_as_source) {
+        configure_as_source(params);
+    } else if (params->fetch_float(kSuspendDistance, &suspend_distance_, 0)) {
         if (suspend_distance_ == 0.0F && !params->fetch_float(core::at(kLodDist, 0), &suspend_distance_, 0)) {
             suspend_distance_ = script::fetch_float(kDefaultSuspendDistance);
         }
         never_suspend_ = false;
-        const double distance = static_cast<double>(suspend_distance_) * maths::kInchesPerFoot;
+        const X87 distance = X87(suspend_distance_) * maths::kInchesPerFoot;
         suspend_distance_ = static_cast<float>(distance);
         suspend_distance_squared_ = static_cast<float>(distance * distance);
     }
-    if (params->has_bare_flag(kNeverSuspend)) {
+    if (!g_suspend_as_source && params->has_bare_flag(kNeverSuspend)) {
         never_suspend_ = true;
     }
     if (script::fetch_int_value(kNoLod) != 0) {
@@ -154,8 +229,8 @@ void DormancyModule::configure_from_data(script::Struct* params)
     params->fetch_float(core::at(kLodDist, 1), &core::at(lod, 1), 0);
     params->fetch_float(core::at(kLodDist, 2), &core::at(lod, 2), 0);
     params->fetch_float(core::at(kLodDist, 3), &core::at(lod, 3), 0);
-    const double first = static_cast<double>(core::at(lod, 0)) * maths::kInchesPerFoot;
-    const double second = static_cast<double>(core::at(lod, 1)) * maths::kInchesPerFoot;
+    const X87 first = X87(core::at(lod, 0)) * maths::kInchesPerFoot;
+    const X87 second = X87(core::at(lod, 1)) * maths::kInchesPerFoot;
     core::at(lod, 0) = static_cast<float>(first);
     core::at(lod, 1) = static_cast<float>(second);
     core::at(lod, 2) = core::at(lod, 2) * maths::kInchesPerFoot;
@@ -200,13 +275,13 @@ bool DormancyModule::wants_animating(float* distance_squared)
         *distance_squared = distance;
     }
     bool animate = true;
-    const double lod = core::at(lod_distances_, 0);
+    const X87 lod = core::at(lod_distances_, 0);
     if (distance > lod * lod) { // (not a number: as within)
         animate = false;
     } else {
         const float skip_every2 = script::fetch_float(0xDB120FB5);  // AnimLODInterleave2
-        const double skip_every4 = script::fetch_float(0x3271AA80); // AnimLODInterleave4
-        auto within2 = static_cast<float>(static_cast<double>(skip_every2) * skip_every2);
+        const X87 skip_every4 = script::fetch_float(0x3271AA80); // AnimLODInterleave4
+        auto within2 = static_cast<float>(X87(skip_every2) * skip_every2);
         if (distance > skip_every4 * skip_every4) {
             animate = (++interleave4_count() & 3) == 0;
         } else if (distance > within2) {
@@ -233,7 +308,7 @@ void DormancyModule::refresh_shown_state()
             core::down_cast<MeshInstanceModule>(mesh_instance_)->level_object()) {
             visible = true;
         } else {
-            const double lod = core::at(lod_distances_, 1);
+            const X87 lod = core::at(lod_distances_, 1);
             if (distance_squared_ < lod * lod) {
                 // In view: its bounding sphere where the object is.
                 maths::Vec4 sphere{};
@@ -310,7 +385,9 @@ void suspend_task(tasks::Task<SuspendTaskHolder>* /*task*/)
     // The camera the distances are measured from: the skate module's viewer position, none when it has no camera (the
     // original reads its flag for each component; nothing in the loop changes it).
     const maths::Vec4* viewer = game_hooks().suspend_viewer();
-    const bool by_distance = dormancy_by_distance();
+    // (NOT ORIGINAL - round TWINTH19: or the career's game's suspension - set_suspend_as_source)
+    const bool as_source = g_suspend_as_source && !dormancy_by_distance();
+    const bool by_distance = dormancy_by_distance() || as_source;
     auto* component = core::down_cast<DormancyModule>(object_hub_slot()->find_first_module_of_kind(DormancyModule::kType));
     while (component) {
         component->set_distance_squared(0.0F);
@@ -326,18 +403,33 @@ void suspend_task(tasks::Task<SuspendTaskHolder>* /*task*/)
             } else if (by_distance) { // (not original: only in a net game - dormancy_by_distance)
                 const maths::Vec4& pos = component->entity()->at_point();
                 const maths::Vec4& at = *viewer;
-                const double dx = static_cast<double>(pos.x) - at.x;
-                const double dy = static_cast<double>(pos.y) - at.y;
-                const double dz = static_cast<double>(pos.z) - at.z;
-                const double distance_squared = ((dz * dz) + (dy * dy)) + (dx * dx);
-                component->set_distance_squared(static_cast<float>(distance_squared));
-                component->set_far(distance_squared > component->suspend_distance_squared());
+                if (as_source) {
+                    // THPS4.exe 0x004A16E0: (x, z, then y) at the game thread's 24 bits, against the squared distance;
+                    // the distance kept for the suspension only (the animation isn't thinned by it - THPS4's far
+                    // object skips its animation with the rest of its update, 0x004A1945-0x004A19B4)
+                    const maths::X87 dx = maths::X87(pos.x) - at.x;
+                    const maths::X87 dy = maths::X87(pos.y) - at.y;
+                    const maths::X87 dz = maths::X87(pos.z) - at.z;
+                    const maths::X87 distance_squared = ((dx * dx) + (dz * dz)) + (dy * dy);
+                    component->set_far(distance_squared > maths::X87(component->suspend_distance_squared()));
+                } else {
+                    const X87 dx = X87(pos.x) - at.x;
+                    const X87 dy = X87(pos.y) - at.y;
+                    const X87 dz = X87(pos.z) - at.z;
+                    const X87 distance_squared = ((dz * dz) + (dy * dy)) + (dx * dx);
+                    component->set_distance_squared(static_cast<float>(distance_squared));
+                    component->set_far(distance_squared > component->suspend_distance_squared());
+                }
             }
         }
         GameEntity* object = component->entity();
         const bool suspended = (object->composite_flags() & kCompositeFlagSuspended) != 0;
         if (component->far() && !suspended) {
-            object->hold_off(true);
+            if (as_source) {
+                object->hold_off_keeping(true, &runs_while_far_as_source);
+            } else {
+                object->hold_off(true);
+            }
         } else if (!component->far() && suspended) {
             object->hold_off(false);
         }

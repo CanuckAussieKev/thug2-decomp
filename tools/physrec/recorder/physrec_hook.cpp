@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1285,6 +1286,49 @@ constexpr uintptr_t kT4ListToData = 0x40 - 0x4;
 // pass decided, the host's pad taken), and the bytes it hands back written as the device update would have made them:
 // the sticks, the pressures (payload +4.. = control byte +8..), the held buttons' word and its presses / releases from
 // the frame before's. Not replaced (a menu, this window focused): the device's own pad stays.
+// (round TWINTH20) What the device update does to the pad after taking its bytes, done again on the twin's (it ran on
+// the device's own before the dispatch this goes in at): with the port's analog pad (type 7) not read raw - THPS4
+// [[server]+0x12C] != 1 (0x00428C9C), THPS3 [[server+4]+0xC8] != 1 (0x004C10B7) - the buttons' pressures from the held
+// buttons (THPS4 the table 0x0059F0B8 inline at 0x00428CDC, THPS3 0x004C12F0), the sticks' dead zone (within 50 of the
+// centre: centred - THPS4 inline at 0x00428D0E, THPS3 0x004C1160) and the left stick as the pad: THPS4's 0x00428F40
+// (when [[0x005CD264]+0xF4], 0x00428B80) its directions' bits and pressures, THPS3's 0x004C12A0 the pressures. Before,
+// THPS4's skater, steering by the pad's bits, never turned on a full left stick: the bits were the device's own.
+using PadStepFn = void(__fastcall*)(void* payload, void* edx);
+void thps_pad_steps(uint8_t* p)
+{
+    const auto payload = reinterpret_cast<uintptr_t>(p);
+    if (g_game == Game::kThps4) {
+        const uintptr_t server = payload - 0x40;
+        if (read<uint32_t>(read<uintptr_t>(server) + 0x12C) == 1) {
+            return;
+        }
+        uint32_t buttons = 0;
+        std::memcpy(&buttons, p + kPayloadButtons, 4);
+        for (uintptr_t entry = 0x0059F0B8; read<int32_t>(entry) > 0; entry += 8) {
+            p[read<uint32_t>(entry + 4)] = (buttons & read<uint32_t>(entry)) != 0U ? 0xFF : 0;
+        }
+        for (int i = 0; i < 4; ++i) {
+            if (std::abs(0x80 - static_cast<int>(p[i])) <= 0x32) {
+                p[i] = 0x80;
+            }
+        }
+        const uintptr_t options = read<uintptr_t>(0x005CD264);
+        if (options != 0 && read<uint8_t>(options + 0xF4) != 0) {
+            reinterpret_cast<PadStepFn>(0x00428F40)(p, nullptr);
+        }
+        return;
+    }
+    if (g_game == Game::kThps3) {
+        const uintptr_t server = payload - 0x44;
+        if (read<uint32_t>(read<uintptr_t>(server + 4) + 0xC8) == 1) {
+            return;
+        }
+        reinterpret_cast<PadStepFn>(0x004C12F0)(p, nullptr);
+        reinterpret_cast<PadStepFn>(0x004C1160)(p, nullptr);
+        reinterpret_cast<PadStepFn>(0x004C12A0)(p, nullptr);
+    }
+}
+
 void twin_pad_thps(uintptr_t payload)
 {
     auto* p = reinterpret_cast<uint8_t*>(payload);
@@ -1301,10 +1345,12 @@ void twin_pad_thps(uintptr_t payload)
     data[1] = 0x70;
     data[2] = static_cast<uint8_t>(~(own & 0xFFU));
     data[3] = static_cast<uint8_t>(~(own >> 8U));
-    data[4] = p[2];
-    data[5] = p[3];
-    data[6] = p[0];
-    data[7] = p[1];
+    // (round TWINTH20: the payload's sticks are the port's bytes 4-7 in order - right x, y, left x, y: THPS4 0x00428CC5,
+    // THPS3 0x004C10DD, as THUG2's device. Swapped before: the twin's left stick was these games' right stick.)
+    data[4] = p[0];
+    data[5] = p[1];
+    data[6] = p[2];
+    data[7] = p[3];
     for (int i = 0; i < 12; ++i) {
         data[static_cast<size_t>(8 + i)] = p[4 + i];
     }
@@ -1312,10 +1358,10 @@ void twin_pad_thps(uintptr_t payload)
         std::memcpy(&held, p + kPayloadButtons, 4);
         return;
     }
-    p[0] = data[6];
-    p[1] = data[7];
-    p[2] = data[4];
-    p[3] = data[5];
+    p[0] = data[4];
+    p[1] = data[5];
+    p[2] = data[6];
+    p[3] = data[7];
     for (int i = 0; i < 12; ++i) {
         p[4 + i] = data[static_cast<size_t>(8 + i)];
     }
@@ -1331,6 +1377,7 @@ void twin_pad_thps(uintptr_t payload)
     std::memcpy(p + kPayloadCurrent, &buttons, 4);
     std::memcpy(p + kPayloadPrevious, &previous, 4);
     held = buttons;
+    thps_pad_steps(p);
 }
 // The pad for port 0's handlers: the twin's, or an input script's.
 void pad_for_handlers(uintptr_t payload)

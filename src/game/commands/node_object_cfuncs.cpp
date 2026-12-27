@@ -17,6 +17,7 @@
 #include "engine/gfx/engine_geom.h"
 #include "engine/assets/resource_registry.h"
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "base/core/no_destroy.h"
 #include "base/core/dbg.h"
 #include "engine/memory/manager.h"
@@ -111,6 +112,8 @@ constexpr uint32_t kVelZ = 0x8F89F141U;        // vel_z
 } // namespace
 
 namespace commands {
+
+using maths::X87;
 
 namespace {
 constexpr float kNodeObjectMinimumArea{5000.0F};
@@ -235,16 +238,16 @@ void fit_viewer_camera(render::WorldScene* scene, float scale, const maths::Vec4
     }
     const maths::Vec4& lo = box.min;
     const maths::Vec4& hi = box.max;
-    const double half = gfx::kHalf; // (0.5)
+    const X87 half = gfx::kHalf; // (0.5)
     maths::Vec4 centre;
-    centre.x = static_cast<float>((static_cast<double>(hi.x) + lo.x) * half);
-    centre.y = static_cast<float>((static_cast<double>(hi.y) + lo.y) * half);
-    centre.z = static_cast<float>(static_cast<float>(static_cast<double>(hi.z) + lo.z) * half);
-    centre.w = static_cast<float>(static_cast<float>(static_cast<double>(hi.w) + lo.w) * half);
-    const double dx = static_cast<double>(hi.x) - lo.x;
-    const double dy = static_cast<double>(hi.y) - lo.y;
-    const double dz = static_cast<double>(hi.z) - lo.z;
-    const double size = std::sqrt((dz * dz) + (dy * dy) + (dx * dx));
+    centre.x = static_cast<float>((X87(hi.x) + lo.x) * half);
+    centre.y = static_cast<float>((X87(hi.y) + lo.y) * half);
+    centre.z = static_cast<float>(static_cast<float>(X87(hi.z) + lo.z) * half);
+    centre.w = static_cast<float>(static_cast<float>(X87(hi.w) + lo.w) * half);
+    const X87 dx = X87(hi.x) - lo.x;
+    const X87 dy = X87(hi.y) - lo.y;
+    const X87 dz = X87(hi.z) - lo.z;
+    const X87 size = maths::x87fn::sqrt((dz * dz) + (dy * dy) + (dx * dx));
     auto distance = static_cast<float>(size);
     if (size < gfx::kThousand) { // (1000)
         distance = kMinimumCameraDistance;
@@ -256,7 +259,7 @@ void fit_viewer_camera(render::WorldScene* scene, float scale, const maths::Vec4
             frame_row[column] = row == column ? 1.0F : 0.0F;
         }
     }
-    const double to_radians = kDegreeToRadianRatio;
+    const X87 to_radians = kDegreeToRadianRatio;
     auto turn = [&](maths::Mat4& (*create)(maths::Mat4&, float), float degrees) {
         maths::Mat4 rotation;
         create(rotation, static_cast<float>(degrees * to_radians));
@@ -265,14 +268,14 @@ void fit_viewer_camera(render::WorldScene* scene, float scale, const maths::Vec4
     turn(&maths::make_pitch_matrix, angle_x);
     turn(&maths::make_yaw_matrix, angle_y);
     turn(&maths::make_roll_matrix, angle_z);
-    const double back = static_cast<double>(distance) * scale * scale;
+    const X87 back = X87(distance) * scale * scale;
     const maths::Vec4& at = core::at(frame.row, 2);
     auto bx = static_cast<float>(back * at.x);
     auto by = static_cast<float>(back * at.y);
     auto bz = static_cast<float>(back * at.z);
-    camera->at_point().x = static_cast<float>(static_cast<double>(bx) + centre.x);
-    camera->at_point().y = static_cast<float>(static_cast<double>(by) + centre.y);
-    camera->at_point().z = static_cast<float>(static_cast<double>(bz) + centre.z);
+    camera->at_point().x = static_cast<float>(X87(bx) + centre.x);
+    camera->at_point().y = static_cast<float>(X87(by) + centre.y);
+    camera->at_point().z = static_cast<float>(X87(bz) + centre.z);
     camera->at_point().w = static_cast<float>((back * at.w) + centre.w);
 }
 
@@ -1159,10 +1162,10 @@ bool cfunc_shatter(script::Struct* params, script::Context context)
     if (params->has_bare_flag(kShatterVelocityFlag)) {
         params->fetch_float(kScale, &scale, 0); // "scale"
         const maths::Vec4& v = core::down_cast<objects::GameEntity>(context.entity().get_pull())->vel();
-        velocity.x = static_cast<float>(static_cast<double>(scale) * v.x);
-        velocity.y = static_cast<float>(static_cast<double>(scale) * v.y);
-        velocity.z = static_cast<float>(static_cast<double>(scale) * v.z);
-        velocity.w = static_cast<float>(static_cast<double>(scale) * v.w);
+        velocity.x = static_cast<float>(X87(scale) * v.x);
+        velocity.y = static_cast<float>(X87(scale) * v.y);
+        velocity.z = static_cast<float>(X87(scale) * v.z);
+        velocity.w = static_cast<float>(X87(scale) * v.w);
     } else {
         params->fetch_float(kVelX, &velocity.x, 1);
         params->fetch_float(kVelY, &velocity.y, 1);

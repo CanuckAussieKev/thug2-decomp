@@ -480,4 +480,8 @@ private:
 // it: hit, the face it hit becomes the cached triangle and the point is the feeler's. Whether anything was hit.
 bool get_ground_hit(std::array<maths::Vec4, 3>& triangle, const maths::Vec4* end, const maths::Vec4* start, maths::Vec4* out);
 
+// NOT ORIGINAL (round TWINTH18) - Obj_Hover's period spread a fixed 100 ms either way (period + Rnd(201) - 100), as
+// THPS4.exe's (0x004A77B3-0x004A77CC) - career_physics.h kHoverSpreadFixed; off: THUG2's.
+void set_hover_spread_fixed(bool on);
+
 } // namespace objects

@@ -8,6 +8,7 @@
 #include <array>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "engine/memory/slab_bank.h"
 #include "base/maths/mat4.h"
 #include "base/maths/random.h"
@@ -30,6 +31,8 @@
 #include "platform/run_log.h"
 
 namespace commands {
+
+using maths::X87;
 
 namespace {
 constexpr std::size_t kVoiceNameBytes = 128;
@@ -64,14 +67,14 @@ const uint32_t kSkaterVoice = checksums::hash_from_text("skater_voice");
 const uint32_t kFirstNameVoice = checksums::hash_from_text("first_name");
 
 // The C runtime's _ftol (0x006236FC): truncated to a 64-bit integer, the low half kept.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 
 // The matrix turned about Y by `degrees` (the rotation: degrees in radians, rounded to float): m = m * rotation, or
 // with `before` m = rotation * m.
 void turn_about_y(maths::Mat4& matrix, float degrees, bool before)
 {
-    auto radians = static_cast<float>(static_cast<double>(degrees) * kDegreeToRadianRatio); // pi / 180
+    auto radians = static_cast<float>(X87(degrees) * kDegreeToRadianRatio); // pi / 180
     maths::Mat4 rotation{};
     const maths::Mat4& turn = maths::make_yaw_matrix(rotation, radians);
     if (before) {
@@ -117,9 +120,9 @@ bool cfunc_get_skater_velocity(script::Struct* params, script::Context context)
     context.args()->put_int(checksums::Name{kVelZ}, ftol(velocity.z));
     params->fetch_float(kScale, &scale, 0);
     velocity.y = 0.0F;
-    // x87: z * z + x * x and its root in double
-    const double speed =
-        std::sqrt((static_cast<double>(velocity.z) * velocity.z) + (static_cast<double>(velocity.x) * velocity.x));
+    // x87: z * z + x * x and its root in registers
+    const X87 speed =
+        maths::x87fn::sqrt((X87(velocity.z) * velocity.z) + (X87(velocity.x) * velocity.x));
     float x = 0.0F;
     float y = 0.0F;
     float z = 0.0F;
@@ -153,9 +156,9 @@ bool cfunc_get_skater_velocity(script::Struct* params, script::Context context)
             z = core::at(matrix.row, 2).z;
         }
     }
-    context.args()->put_int(checksums::Name{kScaledX}, ftol(static_cast<double>(x) * scale));
-    context.args()->put_int(checksums::Name{kScaledY}, ftol(static_cast<double>(y) * scale));
-    context.args()->put_int(checksums::Name{kScaledZ}, ftol(static_cast<double>(z) * scale));
+    context.args()->put_int(checksums::Name{kScaledX}, ftol(X87(x) * scale));
+    context.args()->put_int(checksums::Name{kScaledY}, ftol(X87(y) * scale));
+    context.args()->put_int(checksums::Name{kScaledZ}, ftol(X87(z) * scale));
     return true;
 }
 

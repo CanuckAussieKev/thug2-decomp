@@ -1,7 +1,7 @@
 // The projectile components (GameObjects::ShotImpactModule, GameObjects::ProjectileProximityComponent): see
 // projectile_components.h. From the disassembly of 0x004F2F10-0x004F37AD (0x004F2F20 isn't a Ghidra function). The
 // x87 roundings are kept: values the original stores are rounded to float, the ones it keeps on the FPU stack are
-// worked in double.
+// worked as maths::X87.
 
 #include "game/world/projectile_components.h"
 
@@ -35,10 +35,13 @@
 #include "wire/play_messages.h"
 #include "formats/byte_stream.h"
 #include "base/core/down_cast.h"
+#include "base/maths/x87.h"
 #include "game/online/net_game_state.h"
 #include "wire/message_ids.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr int kScorePerSize = 10;
@@ -130,7 +133,7 @@ void ShotImpactModule::tick_frame()
     if (net->in_net_game() && projectile_type_ != kFireball && !net->players_can_collide()) {
         return;
     }
-    auto reach = static_cast<float>(static_cast<double>(radius_) + kReach);
+    auto reach = static_cast<float>(X87(radius_) + kReach);
     if (suspend_->is_far() || hit_) {
         return;
     }
@@ -157,10 +160,10 @@ void ShotImpactModule::tick_frame()
             continue;
         }
         const GameEntity* object = entity();
-        const double dz = static_cast<double>(skater->at_point().z) - object->at_point().z;
-        const double dy = static_cast<double>(skater->at_point().y) - object->at_point().y;
-        const double dx = static_cast<double>(skater->at_point().x) - object->at_point().x;
-        if (!(std::sqrt((dx * dx) + (dy * dy) + (dz * dz)) < reach)) {
+        const X87 dz = X87(skater->at_point().z) - object->at_point().z;
+        const X87 dy = X87(skater->at_point().y) - object->at_point().y;
+        const X87 dx = X87(skater->at_point().x) - object->at_point().x;
+        if (!(maths::x87fn::sqrt((dx * dx) + (dy * dy) + (dz * dz)) < reach)) {
             continue;
         }
 
@@ -259,11 +262,11 @@ void ProjectileProximityComponent::tick_frame()
         }
         const auto& pos = projectile.pos;
         const maths::Vec4& at = entity()->at_point();
-        const double middle = static_cast<double>(at.y) + kAbovePed;
-        auto dz = static_cast<float>(static_cast<double>(pos[2]) - at.z);
-        const double dy = pos[1] - middle;
-        const double dx = static_cast<double>(pos[0]) - at.x;
-        if (!((dx * dx) + (dy * dy) + (static_cast<double>(dz) * dz) <= reach_squared_)) {
+        const X87 middle = X87(at.y) + kAbovePed;
+        auto dz = static_cast<float>(X87(pos[2]) - at.z);
+        const X87 dy = pos[1] - middle;
+        const X87 dx = X87(pos[0]) - at.x;
+        if (!((dx * dx) + (dy * dy) + (X87(dz) * dz) <= reach_squared_)) {
             continue;
         }
         // In reach: the ped is hit.

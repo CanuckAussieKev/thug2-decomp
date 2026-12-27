@@ -13,6 +13,7 @@
 #include <gsl/assert>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "base/core/dbg.h"
 #include "engine/objects/anim_blender.h"
 #include "engine/objects/control_pad.h"
@@ -47,6 +48,8 @@
 #include "base/core/checked_index.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr int kEventRing = 100;                  // events kept in the queue's ring
@@ -240,7 +243,7 @@ void MoveExecutor::update_buttons()
 }
 
 // 0x00522030
-double MoveExecutor::get_bash_speed()
+X87 MoveExecutor::get_bash_speed()
 {
     auto period = static_cast<uint32_t>(skater::career_physics::fetch_int(kBashPeriod));
     int mashes = 0;
@@ -254,13 +257,13 @@ double MoveExecutor::get_bash_speed()
             event->flags = kAllEventFlags;
         }
     });
-    auto speed = static_cast<float>(static_cast<double>(skater::career_physics::fetch_float(kBashSpeedupFactor)) * mashes);
-    const double most = static_cast<double>(skater::career_physics::fetch_float(kBashMaxPercentSpeedup)) * kPercent;
+    auto speed = static_cast<float>(X87(skater::career_physics::fetch_float(kBashSpeedupFactor)) * mashes);
+    const X87 most = X87(skater::career_physics::fetch_float(kBashMaxPercentSpeedup)) * kPercent;
     return (speed > most ? most : speed) + 1.0F;
 }
 
 // 0x00522170
-double MoveExecutor::count_triangle_bashes()
+X87 MoveExecutor::count_triangle_bashes()
 {
     auto period = static_cast<uint32_t>(skater::career_physics::fetch_int(kBashPeriod));
     int mashes = 0;
@@ -745,7 +748,7 @@ void MoveExecutor::set_extra_tricks(script::Struct* params, script::Script* /*sc
     if (params->fetch_float(kDuration, &duration, 0)) {
         extra_.forever_ = false;
         extra_.start_ = frame_clock::get_time();
-        extra_.duration_ = static_cast<int>(static_cast<int64_t>(static_cast<double>(duration) * kFrameMs));
+        extra_.duration_ = static_cast<int>(static_cast<int64_t>(X87(duration) * kFrameMs));
     }
     int& count = extra_.count_;
     count = 0;
