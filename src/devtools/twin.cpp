@@ -156,6 +156,11 @@ struct State {
     uint32_t sim_frames = 0; // frames published in the epoch
     DWORD wait_started = 0;
     bool waiting = false;
+    // (round TWINTH23) the original's last frame while this game waits for it: since when (0: not watched yet), which
+    // frame and at which of its passes (held_at_prompt; a new frame starts the watch again)
+    DWORD out_of_frames_since = 0;
+    uint32_t out_of_frames_frame = 0;
+    uint32_t out_of_frames_passes = 0;
     std::array<uint32_t, 2> draws{};
     // the skater's position at each of the epoch's frames (the pad read's), for the live distance check
     std::vector<std::array<float, 3>> positions;
@@ -1151,6 +1156,27 @@ void decide()
     s.gap = 0;
 }
 
+// (round TWINTH23) The original held outside its sim frames for good while this game waits for it: its passes run on
+// (it lives, its main loop turns) but no new frame of the epoch comes for kPromptHoldMs and kPromptHoldPasses - a prompt
+// waiting for a button nobody presses (THPS3's "All Goals Complete - Press X to Continue": a goal got mid-run completing
+// the level - GoalViewAllGoalCompleteCheck -> EndGameGoalsComplete's WaitForControllerPressedXNoDebounce, which no
+// recorded pad answers). A pause or load in the same level is shorter. True: the session ends (no pair left waiting).
+constexpr DWORD kPromptHoldMs = 20000;
+constexpr uint32_t kPromptHoldPasses = 600;
+bool held_at_prompt()
+{
+    State& s = state();
+    const uint32_t frame = load_word(other().sim_frames);
+    const uint32_t passes = load_word(other().passes);
+    if (s.out_of_frames_since == 0 || frame != s.out_of_frames_frame) {
+        s.out_of_frames_since = GetTickCount();
+        s.out_of_frames_frame = frame;
+        s.out_of_frames_passes = passes;
+        return false;
+    }
+    return GetTickCount() - s.out_of_frames_since > kPromptHoldMs && passes - s.out_of_frames_passes > kPromptHoldPasses;
+}
+
 // The barrier (twin_channel.h): true once this side is through it.
 bool barrier_step(bool* synced)
 {
@@ -1226,10 +1252,15 @@ bool lockstep_ready()
         }
         if (!behind) {
             s.waiting = false;
+            s.out_of_frames_since = 0;
             return true;
         }
         // (round T1TWIN4: THUG1 behind and gone or silent - no frame without it; held until it beats again or pace() ends
         // the session - before, this ran the frame alone)
+        if (held_at_prompt()) {
+            end_without_thug1("it holds outside its frames - a prompt waits for a button");
+            return false;
+        }
         if (!other_alive()) {
             state().held_text = text::format("TWIN: %s doesn't answer", s.options.original.c_str());
             return false;

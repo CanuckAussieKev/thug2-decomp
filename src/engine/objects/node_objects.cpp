@@ -127,6 +127,8 @@ GameEntity* create_game_object(script::Struct* params, int /*unused*/)
 {
     GameEntity* object =
         entity_hub_handle()->spawn_entity_from_node(script::fetch_list(kGameObjectComponents), params, false);
+    // (not original - set_first_update_by_class: a level object's or game object's node, THPS3's game object)
+    object->mark_first_update(GameEntity::FirstUpdate::kScriptOnly);
     object->attach_module(new_game_object_component_a());
     script::launch_script(kGameObjectScript, params, object, false, nullptr);
     object->attach_module(new_game_object_component_b());

@@ -316,6 +316,24 @@ bool GameEntity::tick_script_late()
     return true;
 }
 
+// NOT ORIGINAL (round TWINTH23) - compositemgr.h set_first_update_by_class.
+namespace {
+bool& first_update_by_class_on()
+{
+    static bool on = false;
+    return on;
+}
+} // namespace
+void set_first_update_by_class(bool on) { first_update_by_class_on() = on; }
+bool first_update_by_class() { return first_update_by_class_on(); }
+
+void GameEntity::mark_first_update(FirstUpdate first)
+{
+    if (first_update_by_class()) {
+        first_update_ = first;
+    }
+}
+
 // 0x0045D920
 void GameEntity::tick_frame()
 {
@@ -330,7 +348,22 @@ void GameEntity::tick_frame()
     }
     const TickingScope ticking(this); // (not original - GameEntity::ticking)
     const OwnFrame own_frame(this);   // (not original - not deleted under this frame: Entity::in_own_frame)
+    // (not original - set_first_update_by_class: the first un-suspended update of a node's object cut short by its class)
+    FirstUpdate first = FirstUpdate::kWhole;
     if ((composite_flags_ & kCompositeFlagSuspended) == 0U) {
+        first = first_update_;
+        first_update_ = FirstUpdate::kWhole;
+    }
+    if (first == FirstUpdate::kNothing) {
+        return;
+    }
+    if ((composite_flags_ & kCompositeFlagSuspended) == 0U && first != FirstUpdate::kComponentsOnly) {
+        if (first == FirstUpdate::kScriptOnly) {
+            if (own_script()) {
+                script::host().tick_frame(own_script());
+            }
+            return;
+        }
         if (script_runs_late()) {
             // (not original: a component runs them - tick_script_late; if none did, after the components)
             g_late_script_pending = this;

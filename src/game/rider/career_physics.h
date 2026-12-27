@@ -960,6 +960,28 @@ enum class EngineDifference : uint8_t {
     // TRG_Ped_Gen_03 20.09 under its node by THPS4's frame 0; ours' stayed at the node. objects::
     // set_stick_to_ground_at_once (motion.h).
     kStickToGroundAtOnce,
+    // (round TWINTH23) A goal's time limit is the game's run clock: THPS3.exe has no goal manager - its run's 2:00 is the
+    // game mode's clock (default_time_limit), ResetClock (0x0041EBB0: the clock module's +0x60 ms zeroed, 0x00449CE0)
+    // and UnpauseClock in GameFlow_StartRun; the clock module's task (0x0044A1A0 -> 0x0044A2C0) adds ftol(frame x
+    // 1000) at 0x0044A38F before the spawned scripts' update (0x00428360) - and ShouldEndRun (0x00422040 ->
+    // 0x00433D40) ends the run once the clock's whole seconds reach the limit, exactly (no 20 ms over: THUG2's
+    // 0x00553EA0). The time left beeps from the skate module's task (0x00436920 -> 0x00437D10, ahead of the clock's:
+    // the time left before the frame's step), as the game mode's beeps (0x00437C80: start 10 s, rate 10 - each beep the
+    // next a tenth sooner, at least 0.2 s), timer_beeps' gate, with the time left the limit - the clock's ms x 0.001F
+    // (in doubles). THUG2's goals beep once a second under 10 s. The classic run goal stands in for THPS3's clock
+    // (goals::Objective::reset_timer / tick_frame).
+    kGoalClockIsRunClock,
+    // (round TWINTH23) An object's first update by its class: THPS3.exe gives each of its node objects a task of its own
+    // whose first un-suspended call is short - a game object's (Class 0x395585FC, made by 0x004847A0 -> 0x00483320; its
+    // task 0x00484790) runs its script (0x00427940) and only marks +0x41E (0 -> 1), skipping the base update 0x0048B630
+    // (the last position kept, the motion at vtable +0x2C, the model) - so a Create's teleport shows at once and its move
+    // starts a frame later; a pedestrian's (0x00494FA0 -> 0x00494480, task 0x00494ED0) runs neither the script nor the
+    // update, marking +0x428 (and +0x42A = 0); a vehicle's (0x00485760 -> 0x004849E0, task 0x00485020 -> 0x00484DB0)
+    // runs no script, marking +0x3CC, but its motion 0x00484C00. The marks are zeroed by the constructors only. Their
+    // tasks join the running list (0x004107E0), so the first call comes in the pass that made them (TWINTH9:
+    // kNewObjectsUpdateSameFrame). THUG2's GameEntity::tick_frame runs the script and every component from the first
+    // update. objects::set_first_update_by_class (compositemgr.h).
+    kFirstUpdateByClass,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

@@ -96,6 +96,13 @@ private:
 // load, a Create from a spawned script): its first update then comes in that frame, after the task that made it, not
 // in the next frame's walk. Off (every other mode): THUG2's - the next frame.
 void set_new_objects_update_same_frame(bool on);
+// NOT ORIGINAL (round TWINTH23) - a career whose game cut an object's first update short by the object's class
+// (career_physics.h EngineDifference kFirstUpdateByClass - THPS3's): a game object, pedestrian or vehicle made from a
+// node is marked when made (GameEntity::mark_first_update) and its first un-suspended update (GameEntity::tick_frame)
+// runs only its script (a game object), nothing (a pedestrian) or only its components (a vehicle). Off: THUG2's - the
+// whole update from the first; nothing is marked.
+void set_first_update_by_class(bool on);
+bool first_update_by_class();
 
 // 0x0045F6D0: the logic task's code: Update on its data (the manager).
 void composite_object_manager_task(tasks::Task<EntityHub>* task);

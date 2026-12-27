@@ -147,6 +147,7 @@ void spawn_pedestrian(script::Struct* params)
     add_base_components(ped);
     add_motion_components(ped);
     ped->change_species(kObjectTypePed);
+    ped->mark_first_update(GameEntity::FirstUpdate::kNothing); // (not original - set_first_update_by_class)
     object_hub_slot()->enrol_subject(ped);
     level_nodes::fetch_place(params, &ped->at_point());
     add_node_components(ped, params);
@@ -197,6 +198,7 @@ void spawn_automobile(script::Struct* params)
     gsl::owner<objects::GameEntity*> car{memory::make_owned<GameEntity>()};
     add_base_components(car);
     car->change_species(kObjectTypeCar);
+    car->mark_first_update(GameEntity::FirstUpdate::kComponentsOnly); // (not original - set_first_update_by_class)
     gsl::owner<ObjectModule*> dynamics = new_component<AutomobileDynamicsModule, kAutomobileDynamicsBytes>();
     car->attach_module(dynamics);
     // NOT ORIGINAL (round BATCH12): a THPS3 vehicle's wheels turn by THPS3's rules (the THPS3 converter's THPS3Wheels).

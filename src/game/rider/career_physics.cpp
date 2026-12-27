@@ -212,6 +212,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "random_part_by_redraw",
     "level_reset_at_run_start",
     "stick_to_ground_at_once",
+    "goal_clock_is_run_clock",
+    "first_update_by_class",
 }};
 
 struct Profile {
@@ -351,6 +353,7 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_cam_anim_skip_gate(nullptr);                      // (round PHYS21: the profile's below)
     objects::set_object_exists_reads_id_zero(false);               // (round LIONS2: the profile's below)
     objects::set_new_objects_update_same_frame(false);             // (round TWINTH9: the profile's below)
+    objects::set_first_update_by_class(false);               // (round TWINTH23: the profile's below)
     sound::AudioMixer::set_object_sound_range_from_wave(false);    // (round SOUNDDROP: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
@@ -459,6 +462,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_random_part_by_redraw(differs(EngineDifference::kRandomPartByRedraw));
     // (round TWINTH22: an object stuck to the ground put on it at once, as its game did)
     objects::set_stick_to_ground_at_once(differs(EngineDifference::kStickToGroundAtOnce));
+    // (round TWINTH23: an object's first update steps no script, as its game's)
+    objects::set_first_update_by_class(differs(EngineDifference::kFirstUpdateByClass));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

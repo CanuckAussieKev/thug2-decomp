@@ -50,6 +50,11 @@ constexpr int kStageFlagMask = 31;             // a stage's bit among the 32 fla
 constexpr int kDefaultLaunchAltitude = 10000;
 constexpr float kGoalRunMinusMilliseconds{-1000.0F};
 constexpr float kGoalRunInchesToFeet{0.083333336F};
+// (round TWINTH23) THPS3's run clock beeps (0x00437D10 -> 0x00437C80): from 10 s left, each beep the next a tenth
+// sooner; the clock's ms as seconds (0x0058DB70)
+constexpr float kRunClockBeepStart{10.0F};
+constexpr float kRunClockBeepRate{10.0F};
+constexpr float kRunClockSecondsPerMs{0.001F};
 
 using namespace goal_calls;
 using namespace goal_names;
@@ -235,12 +240,22 @@ bool Objective::tick_frame()
     }
     // (NOT ORIGINAL, round LEFTOUT34B: not while the run clock is paused - goal_manager.h goal_timers_paused)
     if (has_time_limit() && seconds_remaining_ >= 1 && !goal_timers_paused()) {
+        const bool run_clock = goal_clock_is_run_clock();
+        if (run_clock && game_mode_timer_beeps()) {
+            // (NOT ORIGINAL, round TWINTH23 - goal_manager.h goal_clock_is_run_clock) The game mode's beeps, from the
+            // time left before this frame's step: the limit - the clock's ms x 0.001F (THPS3.exe 0x00437D10, in its
+            // skate module's task, ahead of the clock's step) - in place of the beep each second below.
+            const int limit = (seconds_remaining_ + elapsed_) / kMillisecondsPerSecond;
+            const auto left = static_cast<float>(X87(limit) - (X87(elapsed_) * X87(kRunClockSecondsPerMs)));
+            modules::Skate::timer_beep({.time_left_ = left, .start_time_ = kRunClockBeepStart, .rate = kRunClockBeepRate},
+                                       "timer_runout_beep");
+        }
         const int before = seconds_remaining_;
         seconds_remaining_ +=
             truncate(frame_clock::get_slomo_frame_seconds() * kGoalRunMinusMilliseconds); // (-1000)
         elapsed_ += truncate(frame_clock::get_slomo_frame_seconds() * gfx::kThousand);       // (1000)
         // The last ten seconds beep each second.
-        if (seconds_remaining_ < kBeepWindowMilliseconds &&
+        if (!run_clock && seconds_remaining_ < kBeepWindowMilliseconds &&
             before / kMillisecondsPerSecond > seconds_remaining_ / kMillisecondsPerSecond && timer_beeps() &&
             game_mode_timer_beeps()) {
             script::launch_script(kTimerRunoutBeep, nullptr, nullptr, false, nullptr);
