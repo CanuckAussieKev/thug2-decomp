@@ -157,6 +157,11 @@ bool cfunc_show_menu(script::Struct* params, script::Context context); // Ported
 // waypoints, horse spots, ped arrows... are its scripts, not THUG2's of the same name (or, for the horse and tour spots,
 // none at all).
 [[nodiscard]] uint32_t hook_script(const char* name, uint32_t original);
+// NOT ORIGINAL (round TWINTH22) - hook_script the other way round: the source game's name of `script` when the active
+// career's entry has a `script_prefix` and the script's name is that prefix + a name (thps4_GenericProWaiting ->
+// GenericProWaiting, the converter's rename), else 0 (no career, no prefix, a name not known or not prefixed). For the
+// twin's keyed random streams (devtools/twin.cpp source_name_of), which name a consumer as the source game does.
+[[nodiscard]] uint32_t unprefixed_source_name(uint32_t script);
 // THUG2's goals' saved states (its saves' GoalManagerParams): the goal manager's, or while a career is active the ones
 // put aside.
 [[nodiscard]] script::Struct* thug2_goal_data();

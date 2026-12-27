@@ -329,6 +329,8 @@ public:
     // The fields other code reads and sets.
     uint32_t& motion_flags() { return motion_flags_; }
     [[nodiscard]] uint32_t motion_flags() const { return motion_flags_; }
+    // NOT ORIGINAL (round TWINTH26) - the point Obj_StorePos stored (a THPS3 ped's dodge: game/world/ped_avoid.h).
+    [[nodiscard]] const maths::Vec4& stored_pos() const { return stored_.pos; }
     uint32_t& motion_flags2() { return motion_flags2_; }
     [[nodiscard]] uint32_t motion_flags2() const { return motion_flags2_; }
     void assign_path_acceleration(float value) { path_.acceleration = value; }
@@ -483,5 +485,20 @@ bool get_ground_hit(std::array<maths::Vec4, 3>& triangle, const maths::Vec4* end
 // NOT ORIGINAL (round TWINTH18) - Obj_Hover's period spread a fixed 100 ms either way (period + Rnd(201) - 100), as
 // THPS4.exe's (0x004A77B3-0x004A77CC) - career_physics.h kHoverSpreadFixed; off: THUG2's.
 void set_hover_spread_fixed(bool on);
+// NOT ORIGINAL (round TWINTH24) - Obj_Hover's bob phased by the stopwatch's ms clock (frame_clock::get_time: the vblank
+// count x 1000 / 60) as THPS4.exe's (0x004A1C60, its 0x00543E40) - career_physics.h kHoverOnMsClock; off: THUG2's game
+// clock.
+void set_hover_on_ms_clock(bool on);
+// NOT ORIGINAL (round TWINTH22) - Obj_StickToGround's ground (stick_to_ground) as THPS4.exe's 0x004A8600, which every
+// one of its moving objects' classes has at vtable +0x54 (Obj_StickToGround calls it at once, 0x004A7237; the path
+// follower each frame, 0x004A0D3F): the right row up x at made a unit, a line from |DistAbove| x 12 over the position to
+// |DistBelow| x 12 under it (the sums unrounded), the cached triangle first (0x0041CFA0) else the world's (0x005061B0),
+// and the object PUT AT THE HIT - no three-feeler form (THUG2's cars) and no ground offset eased in afterwards (THUG2's
+// 0x00425F40 keeps the height to make up, which Update closes at 384 in/s^2) - career_physics.h kStickToGroundAtOnce;
+// off: THUG2's.
+void set_stick_to_ground_at_once(bool on);
+// NOT ORIGINAL (round TWINTH26) - THPS3's / THPS4's Obj_StopMovingAndRotating (KinematicsModule::invoke_method_by_name)
+// as a script symbol (a member function by name) - once at start-up, before the scripts load.
+void register_added_motion_members();
 
 } // namespace objects

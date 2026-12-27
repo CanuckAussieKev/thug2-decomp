@@ -851,5 +851,9 @@ bool goal_timers_paused()
     return run_clock_paused() &&
            !skater::career_physics::differs(skater::career_physics::EngineDifference::kGoalTimersOffRunClock);
 }
+bool goal_clock_is_run_clock()
+{
+    return skater::career_physics::differs(skater::career_physics::EngineDifference::kGoalClockIsRunClock);
+}
 
 } // namespace goals

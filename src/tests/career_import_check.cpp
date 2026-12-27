@@ -141,11 +141,14 @@ int medal_of(const career_import::CareerPart& imported, const char* goal)
     return -1;
 }
 
-script::Struct* career_entry(const std::vector<const char*>& goals)
+script::Struct* career_entry(const std::vector<const char*>& goals, const char* load = nullptr)
 {
     script::Struct* entry = script::new_struct();
     script::Struct* level = script::new_struct();
     level->append_array_ref(h("goals"), name_array(goals));
+    if (load != nullptr) {
+        level->put_name_key("load_script", h(load));
+    }
     entry->append_array_ref(h("levels"), struct_array({level}));
     entry->append_array_ref(h("stat_names"), struct_array({row({}, {{"name", "air"}}), row({}, {{"name", "ollie"}})}));
     entry->put_int("stat_floor", 5);
@@ -287,6 +290,10 @@ void thps3()
     goals[3 * 2] = 0x6U;      // Rio (level 3): silver and gold bits
     std::vector<uint32_t> levels(32, 0);
     levels[(2 * 2) + 1] = 1U << (51 - 32); // Canada's GOAL_STAT_POINT5
+    // (round TWINTH24) Foundry's own numbered flags 15 and 53 (a THPS3 save's STAT_SET / valve flags); 55 its named
+    // stat point
+    levels[1 * 2] = 1U << 15;
+    levels[(1 * 2) + 1] = (1U << (53 - 32)) | (1U << (55 - 32));
     // hawk (the first): flag 100 (shared) set; flag 10 not. The current skater (burnquist): 10 set, 100 not.
     // (round PERSKATER: hawk has a goal of its own - Foundry's goal 2, which the current skater hasn't won)
     std::vector<uint32_t> hawk_goals(32, 0);
@@ -318,9 +325,18 @@ void thps3()
                                          row({{"level", 3}, {"bit", 2}, {"medal", 1}}, {{"goal", "rio_classic_goal_Competition"}}),
                                          row({{"level", 3}, {"bit", 1}, {"medal", 2}}, {{"goal", "rio_classic_goal_Competition"}}),
                                          row({{"level", 3}, {"bit", 0}, {"medal", 3}}, {{"goal", "rio_classic_goal_Competition"}})}));
-    spec->append_array_ref(h("level_flag_bits"), struct_array({row({{"level", 2}, {"bit", 51}}, {{"flag", "can_stat_point_5"}})}));
+    spec->append_array_ref(h("level_flag_bits"), struct_array({row({{"level", 2}, {"bit", 51}}, {{"flag", "can_stat_point_5"}}),
+                                                               row({{"level", 1}, {"bit", 55}}, {{"flag", "foun_stat_point_1"}})}));
+    // (round TWINTH24) Foundry's level structure: its load script, its source level number (THPS3's LevelNum_Foundry)
+    script::Struct* foundry = script::new_struct();
+    foundry->put_name_key("load_script", h("Load_foun"));
+    foundry->put_int("source_career_level", 1);
+    script::SymbolTableEntry* level_symbol = script::create_symbol(h("Level_foun"));
+    level_symbol->set_type(script::QbValueKind::kStruct);
+    level_symbol->value() = script::Cell::of(foundry);
     script::Struct* entry = career_entry({"foun_classic_goal_HighScore", "foun_classic_goal_ProScore",
-                                          "foun_classic_goal_SickScore", "rio_classic_goal_Competition"});
+                                          "foun_classic_goal_SickScore", "rio_classic_goal_Competition"},
+                                         "Load_foun");
     career_import::Imported imported;
     std::string why;
     check(career_import::read(spec, entry, file, &imported, &why), "THPS3: a good save reads (" + why + ")");
@@ -330,6 +346,12 @@ void thps3()
     check(has_flag(imported, "ported_career_open_can"), "THPS3: a flag below 100 from the current skater's career");
     check(has_flag(imported, "LEVEL_UNLOCKED_WAREHOUSE"), "THPS3: a flag from 100 on from the first skater's career");
     check(has_flag(imported, "can_stat_point_5"), "THPS3: a level flag bit");
+    check(has_flag(imported, "foun_stat_point_1"), "THPS3: a career level's named flag bit");
+    const auto has_numbered = [&imported](int bit) {
+        return std::ranges::find(imported.flags, career_import::level_flag_key(h("Load_foun"), bit)) != imported.flags.end();
+    };
+    check(has_numbered(15) && has_numbered(53), "THPS3: a career level's other LevelFlags bits its numbered flags");
+    check(!has_numbered(55) && !has_numbered(16), "THPS3: a named bit no numbered flag, a clear bit none");
     int value = 0;
     check(imported.stats->fetch_int_value(h("air"), &value, 0) && value == 6, "THPS3: the current skater's stats");
     check(imported.params->is_vacant(), "THPS3: no goal manager parameters");
@@ -362,8 +384,13 @@ void thps3()
     const script::StructPtr own_flags = script::make_struct();
     own_flags->put_int("ported_career_open_can", 1);
     own_flags->put_int("LEVEL_UNLOCKED_WAREHOUSE", 1);
+    own_flags->put_int(checksums::Name{career_import::level_flag_key(h("Load_foun"), 15)}, 1);
     script::Struct* written = script::new_struct();
-    career_import::write_one_career(spec, won_goals, own_flags.get(), 32, 32, 8, written);
+    career_import::write_one_career(spec, entry, won_goals, own_flags.get(), 32, 32, 8, written);
+    script::Array* level_words = nullptr;
+    check(written->fetch_list(h("LevelFlags"), &level_words, 0) && level_words->extent() == 32 &&
+              level_words->fetch_part(1 * 2) == (1U << 15) && level_words->fetch_part((1 * 2) + 1) == 0U,
+          "THPS3 .cas: a career level's numbered flag its LevelFlags bit");
     script::Array* goal_words = nullptr;
     script::Array* global_words = nullptr;
     check(written->fetch_list(h("GoalFlags"), &goal_words, 0) && goal_words->extent() == 32 &&

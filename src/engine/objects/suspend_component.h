@@ -99,6 +99,13 @@ public:
     int& frames_before_lod() { return frames_before_lod_; }
     [[nodiscard]] int frames_before_lod() const { return frames_before_lod_; }
 
+    // NOT ORIGINAL (round TWINTH25) - set_suspend_as_source's far test, made by the object at the start of its own update
+    // (GameEntity::set_own_far_test) as THPS4.exe's 0x004A16E0: never while the object's first-frames counter isn't 0;
+    // else its distance squared to the viewer of that moment against the suspend distance. The object suspended or
+    // woken at once, so a far object doesn't move this frame. `base_update`: the update runs the object's update proper,
+    // which takes one off the counter (0x004A2260 at 0x004A2469, called by the base update 0x004A1840 at 0x004A1ACA).
+    void test_far_as_source(bool base_update);
+
 private:
     // NOT ORIGINAL (round TWINTH19) - configure_from_data's suspension under set_suspend_as_source (THPS4.exe's).
     void configure_as_source(script::Struct* params);
@@ -115,6 +122,10 @@ private:
     std::array<float, 4> lod_distances_{}; // +0x34 (inches)
     int frames_before_lod_{3}; // +0x44
     uint32_t unused48_{};    // +0x48
+    // NOT ORIGINAL (round TWINTH25) - set_suspend_as_source's first-frames counter, THPS4's moving object's +0x2A4: 3
+    // from its constructor (0x0049F721), 3 again and one off at once when its node's object is made (vtable +0x4C,
+    // 0x004A2240 -> 0x004A2260(1)) - so 2; one off per update proper.
+    int source_counter_{2};
 };
 
 // 0x00433E20: a new frame for the animation LOD counters (0x006951B0 counts frames; 0x006951B4 starts each frame at

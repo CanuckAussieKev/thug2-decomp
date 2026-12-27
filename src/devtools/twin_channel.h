@@ -31,8 +31,8 @@ namespace devtools::twin {
 constexpr uint32_t kMagic = 0x4E495754; // "TWIN"
 // (3: Side::input / input_seq - THUG1's own pad, merged into the frames' pads - and Side::gate, round T1TWIN3; 4:
 // Side::vblanks / vblanks_seq, round T1TURNMS; 5: Side::global_flags / global_flags_seq, round TWIN6; 6: Side::stats /
-// stats_count / stats_seq, round TWINTH5)
-#define TWIN_CHANNEL_VERSION 6
+// stats_count / stats_seq, round TWINTH5; 7: Side::progress..., round TWINTH22)
+#define TWIN_CHANNEL_VERSION 7
 constexpr uint32_t kVersion = TWIN_CHANNEL_VERSION; // (2: Side::skater, the shots - round T1TWIN2)
 // Stamped into both programs' files (the host's exe, the recorder's DLL) so tools/game/twin.ts can compare them before
 // it starts either: the text THUG-TWIN-CHANNEL-VERSION=<n>; (each program logs it, which keeps it linked in).
@@ -59,6 +59,13 @@ constexpr int kGapPasses = 2;              // passes without a skater update tha
 constexpr size_t kGlobalFlagWords = 16;
 // (version 6) the most stats a side publishes (THPS3 / THPS4 have ten, the physics replayer reads up to 16)
 constexpr size_t kStatSlots = 16;
+// (version 7) a career's progress (Side::progress): the most goal ids / career words a side publishes
+constexpr size_t kProgressSlots = 512;
+constexpr uint32_t kProgressNone = 0;
+constexpr uint32_t kProgressGoals = 1; // a goal manager's: goal points, the total earned, the ids of the goals won (THPS4)
+constexpr uint32_t kProgressWords = 2; // a career's bit words: GoalFlags 32, LevelFlags 32, GlobalFlags 8, the first
+                                       // skater's GlobalFlags 8 (THPS3 - the recorder's header `career`, round PHYS21)
+constexpr size_t kProgressGoalWords = 32, kProgressLevelWords = 32, kProgressGlobalWords = 8;
 constexpr int kHost = 0;                   // side[0]: our game
 constexpr int kOriginal = 1;               // side[1]: the original THUG1
 
@@ -117,6 +124,19 @@ struct Side {
     uint32_t stats_count;
     std::array<uint32_t, kStatSlots> stats; // (float bits)
     uint32_t stats_seq;
+    // (version 7, round TWINTH22) its career's progress as the pass that meets the barrier has it - what decides which
+    // goal peds, goal objects and pick-ups its level makes: `progress_kind` (kProgressGoals / kProgressWords; none:
+    // kProgressNone), `goal_points` / `total_goal_points` (kProgressGoals), `progress_count` words of `progress` (the
+    // goals won's ids, or the career's words in kProgressWords' order); `progress_seq` the epoch_seq it waited with + 1
+    // (0: none yet), written last. THPS3 / THPS4 write it; with --career the host waits for it at the first barrier the
+    // original meets in its level, before ours' level starts, and makes it its career's (twin.cpp - the physics
+    // replayer's ported_career::put_replay_progress).
+    uint32_t progress_kind;
+    int32_t goal_points;
+    int32_t total_goal_points;
+    uint32_t progress_count;
+    std::array<uint32_t, kProgressSlots> progress;
+    uint32_t progress_seq;
 };
 
 // The frame's pad from two sides' devices (both in the port's format: bytes 2 / 3 the buttons, a bit clear while down;

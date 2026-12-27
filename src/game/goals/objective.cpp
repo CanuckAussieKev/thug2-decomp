@@ -80,7 +80,10 @@ void Objective::reset_timer()
     if (args_->fetch_int_value(kTime, &seconds, 0)) {
         seconds_remaining_ = seconds;
     }
-    seconds_remaining_ = (seconds_remaining_ * kMillisecondsPerSecond) + kClockSlackMilliseconds;
+    // (NOT ORIGINAL, round TWINTH23: a career whose run clock the goals stand in for has its seconds exactly -
+    // goal_manager.h goal_clock_is_run_clock)
+    seconds_remaining_ = (seconds_remaining_ * kMillisecondsPerSecond) +
+                         (goal_clock_is_run_clock() ? 0 : kClockSlackMilliseconds);
     cur_phase_ &= ~Objective::State::kNoTimeLimit;
 }
 

@@ -658,11 +658,7 @@ void Skate::restart_level()
 void Skate::reset_level()
 {
     online::Hub* net = online::online_hub();
-    tidy_up();
-    commands::cfunc_parse_node_array(nullptr, script::Context());
-    count_stage(false); // (NOT ORIGINAL, round TPFIX2: stage_counts)
-    run_over_ = false;
-    objects::trick_spot_hub()->apply_player_graffiti();
+    reset_level_objects();
     goals::GoalManager* goals = goals::get_objective_board();
     if (net->in_net_game()) {
         goals->revoke_every_clear();
@@ -672,6 +668,39 @@ void Skate::reset_level()
     goals->spawn_objective_props();
     gfx::tod_manager()->clear_dead_objects();
     script::launch_script(kResetLevel, nullptr, nullptr, false, nullptr);
+}
+
+// (the first part of 0x00566900 - reset_level_objects in skate_module.h)
+void Skate::reset_level_objects()
+{
+    tidy_up();
+    commands::cfunc_parse_node_array(nullptr, script::Context());
+    count_stage(false); // (NOT ORIGINAL, round TPFIX2: stage_counts)
+    run_over_ = false;
+    objects::trick_spot_hub()->apply_player_graffiti();
+}
+
+namespace {
+// (0x00566ED0's frame) `reset` run with the calling script not spawned while the level resets - its flag put back after
+template <class Reset> void reset_for_script(script::Context context, Reset reset)
+{
+    uint8_t spawned = 0;
+    if (context) {
+        spawned = context.spawn_flags() & script::kScriptFlagSpawned;
+        context.spawn_flags() &= ~script::kScriptFlagSpawned;
+    }
+    memory::enter_heap_scope(memory::bottom_up_heap());
+    reset();
+    memory::leave_heap_scope();
+    if (context) {
+        context.spawn_flags() = static_cast<uint8_t>((context.spawn_flags() & ~script::kScriptFlagSpawned) | spawned);
+    }
+}
+} // namespace
+
+void Skate::reset_level_objects_from_script(script::Context context)
+{
+    reset_for_script(context, [] { sole()->reset_level_objects(); });
 }
 
 // 0x00566A60
@@ -782,18 +811,7 @@ bool Skate::cfunc_launch_game(script::Struct* /*params*/, script::Context /*cont
 bool Skate::cfunc_reset_level(script::Struct* /*params*/, script::Context context)
 {
     // (the calling script isn't spawned while the level resets: its flag put back after)
-    uint8_t spawned = 0;
-    Skate* skate = sole();
-    if (context) {
-        spawned = context.spawn_flags() & script::kScriptFlagSpawned;
-        context.spawn_flags() &= ~script::kScriptFlagSpawned;
-    }
-    memory::enter_heap_scope(memory::bottom_up_heap());
-    skate->reset_level();
-    memory::leave_heap_scope();
-    if (context) {
-        context.spawn_flags() = static_cast<uint8_t>((context.spawn_flags() & ~script::kScriptFlagSpawned) | spawned);
-    }
+    reset_for_script(context, [] { sole()->reset_level(); });
     return true;
 }
 

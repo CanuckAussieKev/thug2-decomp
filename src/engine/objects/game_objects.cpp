@@ -77,6 +77,7 @@ constexpr uint32_t kObjectTypeCrown = 0xD2156C50;
 constexpr uint32_t kContactBoxMin = 0x47C0A0B3; // ContactBoxMin
 constexpr uint32_t kThps3Wheels = 0xAE81CAAD; // THPS3Wheels (a node flag)
 constexpr uint32_t kCarContact = 0x52C612B6;    // CarContact (a component)
+constexpr uint32_t kPedAvoid = 0xE1AEC277;      // Thps3PedAvoid (a component - NOT ORIGINAL, round TWINTH26)
 
 constexpr uint32_t kTriggerScript = 0x2CA8A299;    // TriggerScript
 constexpr uint32_t kParams = 0x7031F10C;           // params
@@ -146,7 +147,13 @@ void spawn_pedestrian(script::Struct* params)
     gsl::owner<objects::GameEntity*> ped{memory::make_owned<GameEntity>()};
     add_base_components(ped);
     add_motion_components(ped);
+    // (not original - THPS3's Ped_AvoidSkater, after the motion: its ped ran the dodge after its base update and
+    // before its animation, 0x00494ED0)
+    if (ObjectModule* avoid = object_hub_slot()->spawn_module(kPedAvoid)) {
+        ped->attach_module(avoid);
+    }
     ped->change_species(kObjectTypePed);
+    ped->mark_first_update(GameEntity::FirstUpdate::kNothing); // (not original - set_first_update_by_class)
     object_hub_slot()->enrol_subject(ped);
     level_nodes::fetch_place(params, &ped->at_point());
     add_node_components(ped, params);
@@ -197,6 +204,7 @@ void spawn_automobile(script::Struct* params)
     gsl::owner<objects::GameEntity*> car{memory::make_owned<GameEntity>()};
     add_base_components(car);
     car->change_species(kObjectTypeCar);
+    car->mark_first_update(GameEntity::FirstUpdate::kComponentsOnly); // (not original - set_first_update_by_class)
     gsl::owner<ObjectModule*> dynamics = new_component<AutomobileDynamicsModule, kAutomobileDynamicsBytes>();
     car->attach_module(dynamics);
     // NOT ORIGINAL (round BATCH12): a THPS3 vehicle's wheels turn by THPS3's rules (the THPS3 converter's THPS3Wheels).

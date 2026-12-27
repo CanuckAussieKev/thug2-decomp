@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <span>
@@ -1952,6 +1953,23 @@ uint32_t hook_script(const char* name, uint32_t original)
     return script::script_exists(brought) ? brought : original;
 }
 
+uint32_t unprefixed_source_name(uint32_t script)
+{
+    static const uint32_t kScriptPrefix = name_hash("script_prefix");
+    const uint32_t career = state().career;
+    script::Struct* entry = career != 0U ? career_entry(career) : nullptr;
+    const char* prefix = nullptr;
+    if (entry == nullptr || !entry->fetch_text(kScriptPrefix, &prefix, 0) || prefix == nullptr || prefix[0] == '\0') {
+        return 0U;
+    }
+    const char* name = script::look_up_hash_name(script);
+    const std::size_t length = std::strlen(prefix);
+    if (name == nullptr || std::strlen(name) <= length || std::strncmp(name, prefix, length) != 0) {
+        return 0U;
+    }
+    return name_hash(name + length);
+}
+
 script::Struct* thug2_goal_data()
 {
     State& s = state();
@@ -2895,8 +2913,9 @@ namespace {
 // level flag words: 256 bits each level; its ResetLevelFlags clears the first 64 as each level loads). THUG2's commands
 // of those names read the level number of THUG2's own career, which a ported level hasn't. The career keeps each as an
 // entry of its flags - saved with the next write of its file, not at every change: a script sets some by every trick.
-// level= asks for another level's flag by its number, as THUG2's own GetFlag / UnSetFlag do.
-constexpr int kLevelFlagBits = 256;
+// level= asks for another level's flag by its number, as THUG2's own GetFlag / UnSetFlag do. (round TWINTH24: the key is
+// career_import's level_flag_key - a save import's LevelFlags bits and an export write the same flags)
+constexpr int kLevelFlagBits = career_import::kLevelFlagCount;
 
 bool level_flag_param(script::Struct* params, uint32_t* name)
 {
@@ -2910,7 +2929,7 @@ bool level_flag_param(script::Struct* params, uint32_t* name)
     static const uint32_t kLevelParam = name_hash("level");
     params->fetch_int_value(kLevelParam, &level, 0);
     const uint32_t where = level >= 0 ? static_cast<uint32_t>(level) : modules::Skate::sole()->pending_level();
-    *name = name_hash(text::format("level_flag:%08x:%d", where, flag).c_str());
+    *name = career_import::level_flag_key(where, flag);
     return true;
 }
 } // namespace
@@ -5159,9 +5178,15 @@ bool cfunc_stats_to_set(script::Struct* /*params*/, script::Context context)
 // NOT ORIGINAL (round T3SHOP2) - PortedCareer_RunStarted: a ported career's run started (gameflow.qb GameFlow_StartRun,
 // put there by the pipeline - career_menus.ts addStatsReminder): the career's game's random streams at a run's start
 // (skater::career_physics::run_started - THPS3's ReplayInit). Always true.
-bool cfunc_run_started(script::Struct* /*params*/, script::Context /*context*/)
+// (round TWINTH22) Then, in a career whose game had kLevelResetAtRunStart, the level's objects reset as its
+// GameFlow_StartRun's ResetLevel did after ReplayInit (modules::Skate::reset_level_objects - THPS3.exe 0x004397A0).
+bool cfunc_run_started(script::Struct* /*params*/, script::Context context)
 {
     skater::career_physics::run_started();
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kLevelResetAtRunStart)) {
+        get_log("ported career: the level reset at the run's start (its game's ResetLevel)");
+        modules::Skate::reset_level_objects_from_script(context);
+    }
     return true;
 }
 

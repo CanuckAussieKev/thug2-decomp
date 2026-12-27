@@ -32,6 +32,7 @@ struct State {
     bool due{};                       // +0x490: run the level's intro (ShouldRunIntroScript answers it once)
     script::Script* script{};         // +0x494: the intro script (null: none)
     uint32_t script_name{};           // (for the log)
+    bool suppressed{};                // (NOT ORIGINAL: suppress_for_twin)
 };
 
 State& state()
@@ -86,12 +87,15 @@ void level_loading(uint32_t level)
 
 void level_tidied() { drop_script(); }
 
+void suppress_for_twin(bool on) { state().suppressed = on; }
+
 // THPS3's ShouldRunIntroScript (0x00422AD0).
 bool cfunc_should_run_intro_script(script::Struct* /*params*/, script::Context /*context*/)
 {
     State& s = state();
     const modules::FrontEnd* front_end = modules::front_end_instance().get();
-    if (!goals::game_mode()->is_true(kShouldRunIntroCamera) || (front_end != nullptr && front_end->is_paused())) {
+    if (!goals::game_mode()->is_true(kShouldRunIntroCamera) || (front_end != nullptr && front_end->is_paused()) ||
+        s.suppressed) {
         s.due = false;
     }
     // (THPS3 also clears it while a replay plays back - DAT_00850BC0 & 6: THUG2 plays none)

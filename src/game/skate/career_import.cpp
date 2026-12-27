@@ -17,8 +17,14 @@
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/script/struct_buffer.h"
+#include "game/skate/resident_front_end.h"
 
 namespace career_import {
+
+uint32_t level_flag_key(uint32_t load, int bit)
+{
+    return checksums::hash_from_text(text::format("level_flag:%08x:%d", load, bit).c_str());
+}
 
 namespace {
 
@@ -184,6 +190,33 @@ std::vector<uint32_t> career_goals(script::Struct* entry)
     return out;
 }
 
+// (round TWINTH24) A career level by its source game's level number: the number its load script's CareerStartLevel set
+// (the level structure's source_career_level - THPS3's LevelNum_<x>, THPS4's / THUG1's level_number), which indexes the
+// save's LevelFlags, and its load script, which keys its numbered flags (level_flag_key).
+struct NumberedLevel {
+    int number = 0;
+    uint32_t load = 0;
+};
+std::vector<NumberedLevel> numbered_levels(script::Struct* entry)
+{
+    static const uint32_t kLoadScript = name_hash("load_script");
+    static const uint32_t kSourceCareerLevel = name_hash("source_career_level");
+    std::vector<NumberedLevel> out;
+    script::Array* levels = list_in(entry, kLevels);
+    for (uint32_t i = 0; levels != nullptr && i < levels->extent(); ++i) {
+        script::Struct* level = levels->struct_at(i);
+        NumberedLevel one;
+        if (level == nullptr || !level->read_hash_value(kLoadScript, &one.load, 0) || one.load == 0U) {
+            continue;
+        }
+        script::Struct* structure = ported_career::resident_front_end::level_structure(one.load);
+        if (structure != nullptr && structure->fetch_int_value(kSourceCareerLevel, &one.number, 0) && one.number >= 0) {
+            out.push_back(one);
+        }
+    }
+    return out;
+}
+
 // A won goal's saved state as the goal manager keeps it (goal_data: Objective::restore_save_block; a competition's
 // ContestObjective's - its gotBronze always written: missing, it reads as a medal).
 void put_won(CareerPart* out, uint32_t goal, int medal)
@@ -321,7 +354,31 @@ struct Bits {
     int level_words = 0;
     int shared_from = -1;
     script::Struct* first_career = nullptr;
+    std::vector<NumberedLevel> levels; // (round TWINTH24) the career's levels by their source number
 };
+
+// (round TWINTH24) Whether bit `bit` of level `level`'s LevelFlags is one of the spec's named flags (level_flag_bits).
+bool named_level_bit(script::Struct* spec, int level, int bit)
+{
+    script::Array* rows = list_in(spec, kLevelFlagBits);
+    for (uint32_t i = 0; rows != nullptr && i < rows->extent(); ++i) {
+        script::Struct* row = rows->struct_at(i);
+        int its_level = 0;
+        int its_bit = 0;
+        if (row != nullptr && row->fetch_int_value(kLevel, &its_level, 0) && its_level == level &&
+            row->fetch_int_value(kBit, &its_bit, 0) && its_bit == bit) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The bits a level has in LevelFlags (level_words words, at most the level's numbered flags).
+int level_flag_bits_of(int level_words)
+{
+    return std::min(level_words * static_cast<int>(kWordBits), kLevelFlagCount);
+}
+
 void read_bits(const Bits& b, script::Struct* career, const std::vector<uint32_t>& goals, CareerPart* out)
 {
     script::Array* flag_map = list_in(b.spec, kGlobalFlags);
@@ -364,6 +421,20 @@ void read_bits(const Bits& b, script::Struct* career, const std::vector<uint32_t
             row->read_hash_value(kFlag, &flag, 0) &&
             bit_set(list_in(career, kLevelFlags), static_cast<uint32_t>((level * b.level_words * static_cast<int>(kWordBits)) + bit))) {
             out->flags.push_back(flag);
+        }
+    }
+    // (round TWINTH24) every other bit of a career level's LevelFlags: that level's numbered flag - THPS3's SetFlag
+    // (0x004BB260) of the career module's level, which the career copy runs as PortedCareer_SetLevelFlag flag=<n>
+    // (Foundry's STAT_SET_<x> - the stat point set CreateTrickPoints2 picks once -, CJR_FLAG_GEN_OPEN, the valve peds
+    // freed...). Before, only the named bits came across: a THPS3 save's Foundry drew another stat point set and its
+    // freed peds stood at their valves.
+    const int per_level = level_flag_bits_of(b.level_words);
+    for (const NumberedLevel& level : b.levels) {
+        for (int bit = 0; bit < per_level; ++bit) {
+            const auto at = static_cast<uint32_t>((level.number * b.level_words * static_cast<int>(kWordBits)) + bit);
+            if (bit_set(list_in(career, kLevelFlags), at) && !named_level_bit(b.spec, level.number, bit)) {
+                out->flags.push_back(level_flag_key(level.load, bit));
+            }
         }
     }
 }
@@ -464,7 +535,8 @@ bool read(script::Struct* spec, script::Struct* entry, std::span<const uint8_t> 
     spec->fetch_int_value(kSharedFlagsFrom, &shared_from, 0);
 
     const std::vector<uint32_t> goals = career_goals(entry);
-    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = shared_from, .first_career = first_career};
+    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = shared_from, .first_career = first_career,
+                    .levels = numbered_levels(entry)};
     read_bits(bits, career, goals, out);
     int records = 0;
     if (spec->fetch_int_value(kGoalRecords, &records, 0) && records != 0) {
@@ -549,7 +621,8 @@ void read_one_skater(script::Struct* spec, script::Struct* entry, script::Struct
 {
     int level_words = 0;
     spec->fetch_int_value(kLevelWords, &level_words, 0);
-    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = -1, .first_career = nullptr};
+    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = -1, .first_career = nullptr,
+                    .levels = numbered_levels(entry)};
     script::Struct* career = struct_in(skater, kSkaterCareerStruct);
     if (career != nullptr) {
         out->career = true;
@@ -597,12 +670,13 @@ void read_career_words(script::Struct* spec, script::Struct* entry, const Career
     int shared_from = -1;
     spec->fetch_int_value(kLevelWords, &level_words, 0);
     spec->fetch_int_value(kSharedFlagsFrom, &shared_from, 0);
-    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = shared_from, .first_career = first.get()};
+    const Bits bits{.spec = spec, .level_words = level_words, .shared_from = shared_from, .first_career = first.get(),
+                    .levels = numbered_levels(entry)};
     read_bits(bits, career.get(), career_goals(entry), out);
 }
 
-void write_one_career(script::Struct* spec, const std::map<uint32_t, int>& won, script::Struct* flags, int goal_words,
-                      int level_words_total, int global_words, script::Struct* out)
+void write_one_career(script::Struct* spec, script::Struct* entry, const std::map<uint32_t, int>& won,
+                      script::Struct* flags, int goal_words, int level_words_total, int global_words, script::Struct* out)
 {
     int level_words = 0;
     int shared_from = -1;
@@ -653,6 +727,15 @@ void write_one_career(script::Struct* spec, const std::map<uint32_t, int>& won, 
         if (row != nullptr && row->fetch_int_value(kLevel, &level, 0) && row->fetch_int_value(kBit, &bit, 0) &&
             row->read_hash_value(kFlag, &flag, 0) && has_flag(flag)) {
             set_bit(&level_flags, (level * level_bits) + bit);
+        }
+    }
+    // (round TWINTH24) and each career level's numbered flags its bits (read_bits' rule the other way)
+    const int per_level = level_flag_bits_of(level_words);
+    for (const NumberedLevel& level : numbered_levels(entry)) {
+        for (int bit = 0; bit < per_level; ++bit) {
+            if (!named_level_bit(spec, level.number, bit) && has_flag(level_flag_key(level.load, bit))) {
+                set_bit(&level_flags, (level.number * level_bits) + bit);
+            }
         }
     }
     put_words(out, kGoalFlags, goal_flags);

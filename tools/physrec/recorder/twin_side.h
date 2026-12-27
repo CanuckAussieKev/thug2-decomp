@@ -73,6 +73,15 @@ struct Spots {
     std::vector<std::pair<uint32_t, Vec3>> (*objects)() = nullptr;
 };
 
+// (round TWINTH22) A career's progress (twin_channel.h Side::progress): `kind` kProgressGoals (goal points, the total
+// earned, `words` the ids of the goals won) or kProgressWords (`words` the career's bit words in that order).
+struct CareerProgress {
+    uint32_t kind = 0;
+    int32_t goal_points = 0;
+    int32_t total_goal_points = 0;
+    std::vector<uint32_t> words;
+};
+
 // What the shared layer needs from a game.
 struct Profile {
     const char* game = "";          // the trace's game= and the log's name ("THUG1", "THPS4", "THPS3")
@@ -103,6 +112,12 @@ struct Profile {
     // (round TWINTH5) the skater's stats (put on ours' skater at frame 0): how many written (0: none published)
     int (*stats)(uintptr_t skater, std::array<float, 16>* out) = nullptr;
     bool (*score)(uintptr_t skater, std::array<int32_t, 3>* out) = nullptr; // total, pot, last landed (T lines)
+    // (round TWINTH22) the career's progress (published at the barrier: with --career ours plays it - false: none)
+    bool (*career_progress)(CareerProgress* out) = nullptr;
+    // (round TWINTH22) The script whose start ends the game's run (0: none) - THPS3's EndRunScript, its levels' once_on_exit
+    // (levels.qb master_level_list), which a career's timed run starts at 2:00 and whose EndGame then waits for X: the
+    // twin's session ends there (twin_side.cpp end_at_run_end), so no prompt waits on a pad nobody presses.
+    uint32_t run_end_script = 0;
     std::string (*physics_line)(uintptr_t skater) = nullptr; // the K line's fields (after "K <epoch> <frame>")
     bool (*install_extras)(const std::string& calls) = nullptr; // the game's own hooks (diagnostics), after the shared ones
     // (round TWINTH7) Where the game keeps a registered script command's function, by the name's checksum (0: not

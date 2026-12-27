@@ -32,6 +32,9 @@
 #include "engine/objects/model_component.h"
 #include "engine/objects/object_exceptions.h"
 #include "engine/objects/object_vars.h"
+#include "engine/objects/motion.h"
+#include "game/world/bouncy_object.h"
+#include "game/world/ped_avoid.h"
 #include "engine/sys/debug_mode.h"
 #include "engine/sys/tool_gate.h"
 #include "frontend/mouse_menus.h"
@@ -174,6 +177,9 @@ void register_added_script_commands()
     objects::register_added_shadow_members(); // (THPS3's SwitchOffShadow / SwitchOnShadow - round COMBINEDFE)
     goals::register_run_clock_functions(); // (THPS3's / THPS4's PauseClock / UnPauseClock - round LEFTOUT34B)
     objects::register_added_camera_commands(); // (THPS3's / THPS4's SetSkaterCamLerpReductionTimer - round PHYS23)
+    objects::register_added_motion_members();  // (THPS3's / THPS4's Obj_StopMovingAndRotating - round TWINTH26)
+    objects::PedAvoidModule::register_script_functions(); // (THPS3's Ped_AvoidSkater - round TWINTH26)
+    objects::BouncyObjectModule::register_script_functions(); // (THPS3's BouncyObj_Go... - round TWINTH27)
 }
 
 // (the demos last: a recording takes port 0 as every other source left it; a playback replaces it)

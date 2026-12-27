@@ -164,6 +164,13 @@ public:
     void tidy_up();
     void restart_level();
     void reset_level();
+    // NOT ORIGINAL split (round TWINTH22) - reset_level's first part: the session's objects tidied away, the node array
+    // parsed again, the run not over, the players' graffiti put back - all a THPS3 ResetLevel did (THPS3.exe 0x004397A0:
+    // the clean-up keeping the skaters 0x00438880(1), the node array 0x00419870(0, 0), +0xF2 = 0, the skaters' graffiti
+    // 0x004BFB00); THUG2's reset_level goes on with the goals, their props, the time of day's dead objects and the
+    // reset_level script. `context`: the calling script, kept through the clean-up as cfunc_reset_level keeps it.
+    void reset_level_objects();
+    static void reset_level_objects_from_script(script::Context context);
     void launch_game();
     // 0x00564FD0: the game type loaded into the game mode.
     void set_current_game_type() const;

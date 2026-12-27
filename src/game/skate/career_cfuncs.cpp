@@ -14,6 +14,10 @@
 #include "game/skate/skate_module_calls.h"
 #include "game/skate/career_moves.h"
 #include "game/rider/rider.h"
+#include "game/rider/career_physics.h"
+#include "game/rider/rider_traits.h"
+#include "game/skate/profile_manager.h"
+#include "engine/gfx/model_appearance.h"
 #include "base/core/down_cast.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
@@ -41,6 +45,7 @@ constexpr uint32_t kGoal = 0x032314D1;                // goal
 constexpr uint32_t kFlag = 0x2E0B1465;                // flag
 constexpr uint32_t kIsCareer = 0x1DED1EA4;            // is_career
 constexpr uint32_t kSkaterType = 0xBAF9B341;          // OBJECT_TYPE_SKATER
+constexpr uint32_t kIsFrontend = 0xA6479767;          // is_frontend (round TWINTH25)
 
 // The skate module's calls about the run (no source yet): 0x00567580 every skater idle (in a horse game only the
 // current horse skater counts), 0x00567690 the local skater's first trick started, 0x005676E0 completed;
@@ -283,14 +288,34 @@ bool cfunc_get_global_flag(script::Struct* params, script::Context /*context*/)
 // false.
 bool cfunc_profile_equals(script::Struct* params, script::Context context)
 {
+    // NOT ORIGINAL (round TWINTH25, port decision D-29): a THPS3 career asks as THPS3.exe did - engine difference
+    // kProfileEqualsAsSource (career_physics.h): trickstyle=<style> too, and with no skater the current profile
+    const bool as_source =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kProfileEqualsAsSource);
     if (context) {
         objects::Entity* object = context.entity().get_pull();
         if (object && object->kind_tag() == kSkaterType) {
             auto* rider = core::down_cast<objects::Rider>(object);
+            const int skater = rider->get_skater_number();
             // (NOT ORIGINAL, round T3CAS6: and body_type=<type>, a ported THPS3 career's - career_moves.h)
-            return rider->traits().matches_params(params) &&
-                   ported_career::body_type_matches(rider->get_skater_number(), params);
+            return rider->traits().matches_params(params) && ported_career::body_type_matches(skater, params) &&
+                   (!as_source || ported_career::trick_style_matches(skater, params));
         }
+    }
+    if (as_source) {
+        // (THPS3.exe 0x00421491-0x00421502: in a game of one player or the front end, profile 0 - 0x004385D0(0) -
+        // matched by 0x004AD590; else false)
+        if (is_multiplayer() && !game_mode_is_true(kIsFrontend)) {
+            return false;
+        }
+        objects::RiderIdentity* profile = get_profile_from_params(nullptr); // (the current one)
+        if (profile == nullptr) {
+            return false;
+        }
+        objects::RiderTraits traits;
+        traits.read_from(profile);
+        return traits.matches_params(params) &&
+               ported_career::profile_fields_match(&profile->appearance()->structure(), profile->details_params(), params);
     }
     if (!is_multiplayer()) {
         return false;
