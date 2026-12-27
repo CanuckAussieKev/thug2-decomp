@@ -784,10 +784,32 @@ void wrap_commands()
     wrap_registered_commands(thunks);
 }
 
+// (round TWINTH22) The run's end (Profile::run_end_script started in an epoch): the trace ends there and this game closes
+// - the host's session ends with it ("it closed") - before the run's end screen waits for a button.
+void end_at_run_end(uint32_t name)
+{
+    if (g_profile.run_end_script == 0U || name != g_profile.run_end_script || g_epoch_index < 0 ||
+        load(me().ended) != 0) {
+        return;
+    }
+    log("twin: %s's run ended (its run-end script 0x%08X started at frame %u of epoch %d) - %s closes, the session ends",
+        g_profile.game, name, load(me().sim_frames), g_epoch_index, g_profile.game);
+    if (g_trace != nullptr) {
+        std::fprintf(g_trace, "# ended: the run ended (0x%08x), epoch %d, %u frames\n", name, g_epoch_index,
+                     load(me().sim_frames));
+        std::fflush(g_trace);
+    }
+    store(me().in_sim, 0);
+    store(me().ended, 1);
+    Sleep(500); // (a shot's thread finishing its file)
+    TerminateProcess(GetCurrentProcess(), 0);
+}
+
 // --- the script starts (S lines) ---
 void script_start_line(uint32_t name, void* params, void* object)
 {
     if (g_trace == nullptr) {
+        end_at_run_end(name);
         return;
     }
     std::string line = stamp('S') + " ";
@@ -798,6 +820,7 @@ void script_start_line(uint32_t name, void* params, void* object)
     line += ' ';
     append_struct(line, reinterpret_cast<uintptr_t>(params), 0);
     trace_line(line);
+    end_at_run_end(name);
 }
 using SetScript4Fn = void(__fastcall*)(void* script, void* edx, uint32_t name, void* code, void* params, void* object);
 void __fastcall set_script4(void* script, void* edx, uint32_t name, void* code, void* params, void* object)

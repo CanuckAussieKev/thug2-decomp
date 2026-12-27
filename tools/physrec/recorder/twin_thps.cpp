@@ -1169,6 +1169,7 @@ twin_side::Profile thps3()
     p.install_extras = &t3_install_extras;
     p.stats = &t3_stats;
     p.career_progress = &t3_career_progress;
+    p.run_end_script = 0xA25A5E3AU; // EndRunScript (round TWINTH22: a career run's end - twin_side.h run_end_script)
     p.command_slot = &t3_command_slot;
     p.object_lines = &t3_object_lines;
     // (round TWINSPOT) the spot pictures: thps3.fields' pos / t3.old_pos / mat / t3.disp_mat / vel / state / t3.paused

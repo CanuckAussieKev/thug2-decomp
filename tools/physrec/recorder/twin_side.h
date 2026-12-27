@@ -114,6 +114,10 @@ struct Profile {
     bool (*score)(uintptr_t skater, std::array<int32_t, 3>* out) = nullptr; // total, pot, last landed (T lines)
     // (round TWINTH22) the career's progress (published at the barrier: with --career ours plays it - false: none)
     bool (*career_progress)(CareerProgress* out) = nullptr;
+    // (round TWINTH22) The script whose start ends the game's run (0: none) - THPS3's EndRunScript, its levels' once_on_exit
+    // (levels.qb master_level_list), which a career's timed run starts at 2:00 and whose EndGame then waits for X: the
+    // twin's session ends there (twin_side.cpp end_at_run_end), so no prompt waits on a pad nobody presses.
+    uint32_t run_end_script = 0;
     std::string (*physics_line)(uintptr_t skater) = nullptr; // the K line's fields (after "K <epoch> <frame>")
     bool (*install_extras)(const std::string& calls) = nullptr; // the game's own hooks (diagnostics), after the shared ones
     // (round TWINTH7) Where the game keeps a registered script command's function, by the name's checksum (0: not
