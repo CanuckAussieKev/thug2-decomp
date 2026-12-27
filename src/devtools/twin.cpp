@@ -24,6 +24,7 @@
 #include "base/maths/engine_draws.h"
 #include "base/maths/random.h"
 #include "devtools/fps_counter.h"
+#include "devtools/physrec.h"
 #include "devtools/screenshot.h"
 #include "devtools/twin_channel.h"
 #include "engine/ext/extension.h"
@@ -103,6 +104,11 @@ struct Options {
     std::string level;
     std::string career;
     std::string skater;
+    // (round TWINTH21) -twin-career-mode <game mode>: the level started in that ported career's own mode (THPS4's
+    // portedcareer: its goals, goal peds and career scripts, as the original's career mode the twin's --career starts)
+    // instead of free skate with its skater layer - physrec::begin_career / start_career_level, the replayer's career
+    // start. Empty: free skate.
+    std::string career_mode;
     // (round TWIN6) the ported career's numbered flags (-twin-flags: `<number> <name>` lines - tools/game/twin.ts writes
     // them from the career's global_flags.qb): THUG1's profile flags copied into the career's at each epoch's start
     std::string flags;
@@ -1021,6 +1027,7 @@ void start()
     o.level = option("twin-level", "twin_level");
     o.career = option("twin-career", "twin_career");
     o.skater = option("twin-skater", "twin_skater");
+    o.career_mode = option("twin-career-mode", "twin_career_mode");
     o.flags = option("twin-flags", "twin_flags");
     o.names = option("twin-names", "twin_names");
     o.original = text_or(option("twin-original", "twin_original"), "THUG1");
@@ -1507,6 +1514,22 @@ void menu_tick(modules::FrontEnd* front_end)
     s.level_started = true;
     const Options& o = s.options;
     std::string why;
+    if (!o.career_mode.empty() && !o.career.empty()) {
+        // (round TWINTH21) the career's own mode: begun, its roster's skater chosen, then the level in that mode
+        std::string load = o.level;
+        if (load.rfind("load_", 0) != 0 && load.rfind("Load_", 0) != 0) {
+            load = "Load_" + load;
+        }
+        physrec::begin_career(checksums::hash_from_text(o.career.c_str()));
+        if (!choose_career_skater("", o.skater, false, &why)) {
+            get_log("twin: ERROR - %s - the level isn't started", why.c_str());
+            return;
+        }
+        physrec::start_career_level(checksums::hash_from_text(o.career_mode.c_str()), load);
+        get_log("twin: career %s in its own mode %s, the skater %s, level %s (%s's side in its career mode)",
+                o.career.c_str(), o.career_mode.c_str(), o.skater.c_str(), load.c_str(), o.original.c_str());
+        return;
+    }
     if (!choose_career_skater(o.career, o.skater, true, &why)) {
         get_log("twin: ERROR - %s - the level isn't started", why.c_str());
         return;

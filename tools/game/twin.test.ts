@@ -106,6 +106,16 @@ test("one skater on both sides: THUG1's recorder selects it, ours starts the lev
         "hawk",
     ]);
     assert.deepEqual(ourLevelArgs("nj", null), ["-level", "nj"]);
+    assert.deepEqual(ourLevelArgs("sch", { career: "thps4", skater: "hawk", careerMode: "portedcareer" }), [
+        "-twin-level",
+        "sch",
+        "-twin-career",
+        "thps4",
+        "-twin-skater",
+        "hawk",
+        "-twin-career-mode",
+        "portedcareer",
+    ]);
     assert.doesNotMatch(
         twinIni({
             level: "l",

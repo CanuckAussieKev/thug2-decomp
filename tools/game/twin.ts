@@ -104,6 +104,10 @@ export interface GameSide {
     // (round TWINTH20) why --career can't run this game's side: ours skates free skate (with the career's skater layer),
     // and the original's career start holds its skater where ours' free skate doesn't
     noCareer?: string;
+    // (round TWINTH21) the game mode of its ported career (the overlay's ported_careers: THPS4's portedcareer): with
+    // --career ours starts the level in that mode too (-twin-career-mode - its goals, goal peds and career scripts, as
+    // the original's career mode makes them); a side without one: ours skates free skate with the career's skater layer
+    careerMode?: string;
 }
 export const GAME_SIDES: Readonly<Record<string, GameSide>> = {
     thug1: {
@@ -127,6 +131,7 @@ export const GAME_SIDES: Readonly<Record<string, GameSide>> = {
         originalLevel: "load_sch",
         skater: "hawk",
         career: "thps4",
+        careerMode: "portedcareer",
         atEntry: false,
         profileFlags: false,
         frontEndLevels: "load_skateshop,load_mainmenu,load_cas,load_sk4ed",
@@ -200,10 +205,14 @@ export function twinIni(o: {
 
 // Our side's level start: -level (THUG2's skater layer, the save's skater), or (round T1SKATER) the twin's own start
 // with a career's skater layer and a roster skater - the same skater as THUG1's side.
-export function ourLevelArgs(level: string, one: { career: string; skater: string } | null): string[] {
-    return one === null
-        ? ["-level", level]
-        : ["-twin-level", level, "-twin-career", one.career, "-twin-skater", one.skater];
+// (round TWINTH21) `careerMode`: the career's own game mode (-twin-career-mode) - the level in the career, not free skate.
+export function ourLevelArgs(
+    level: string,
+    one: { career: string; skater: string; careerMode?: string | undefined } | null,
+): string[] {
+    if (one === null) return ["-level", level];
+    const args = ["-twin-level", level, "-twin-career", one.career, "-twin-skater", one.skater];
+    return one.careerMode ? [...args, "-twin-career-mode", one.careerMode] : args;
 }
 
 // (round TWIN6) The career's numbered flags for our side (-twin-flags): `<number> <name>` lines from its converted
@@ -1068,7 +1077,14 @@ function main(): number | Promise<number> {
     // (the game's command line is kept short: the traced commands' default list is both games' own - twin_channel.h)
     if (values.calls) ourArgs.push("-twin-calls", values.calls);
     if (values.objects) ourArgs.push("-twin-objects");
-    ourArgs.push(...ourLevelArgs(level, values["thug2-skater"] ? null : { career: skaterCareer, skater }));
+    const careerMode = values.career && skaterCareer === side.career ? side.careerMode : undefined;
+    ourArgs.push(...ourLevelArgs(level, values["thug2-skater"] ? null : { career: skaterCareer, skater, careerMode }));
+    if (values.career)
+        print(
+            careerMode
+                ? `--career: ours in ${skaterCareer}'s career mode (${careerMode}) too`
+                : `--career: ${name} in its career, ours in free skate with ${skaterCareer}'s skater layer`,
+        );
     if (!values["thug2-skater"] && side.profileFlags) {
         const flags = careerFlagsFile(game, skaterCareer);
         if (fs.existsSync(flags)) {
