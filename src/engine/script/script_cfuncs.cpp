@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
 #include "engine/memory/mem.h"
@@ -46,6 +47,8 @@ constexpr uint32_t kVector = 0xE491B7A4U;   // vector
 } // namespace
 
 namespace commands {
+
+using maths::X87;
 
 namespace {
 constexpr float kScriptFrameMilliseconds{16.666666F};
@@ -133,7 +136,7 @@ size_t get_append(std::array<char, kFormatTextBytes>& buffer, size_t used, const
 }
 
 // _ftol: truncated towards zero, through 64 bits.
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // Wait `ms` milliseconds of the game clock or of frame time.
 void wait_ms(script::Context context, bool real_time, int ms)
@@ -397,7 +400,7 @@ bool cfunc_wait(script::Struct* params, script::Context context)
     params->fetch_float(0U, &value, 0);
     const bool real_time = params->has_bare_flag(kRealTime);
     if (params->has_bare_flag(kSeconds) || params->has_bare_flag(kSecond)) {
-        wait_ms(context, real_time, truncate(static_cast<double>(value) * gfx::kThousand)); // 1000
+        wait_ms(context, real_time, truncate(X87(value) * gfx::kThousand)); // 1000
     } else if (params->has_bare_flag(kGameFrame) || params->has_bare_flag(kGameFrames) ||
                params->has_bare_flag(kGame)) {
         context.get_stall(truncate(value));
@@ -408,10 +411,10 @@ bool cfunc_wait(script::Struct* params, script::Context context)
         }
         if (script::wait_frames_rule() == script::WaitFramesRule::kSixtieths) {
             // NOT ORIGINAL (round T1BAIL - cscript.h WaitFramesRule): THUG1's n x 1000.0 / 60.0
-            wait_ms(context, real_time, truncate(static_cast<double>(value) * kMsPerSecond / kFramesPerSecond));
+            wait_ms(context, real_time, truncate(X87(value) * kMsPerSecond / kFramesPerSecond));
             return true;
         }
-        wait_ms(context, real_time, truncate(static_cast<double>(value) * kScriptFrameMilliseconds)); // 16.67
+        wait_ms(context, real_time, truncate(X87(value) * kScriptFrameMilliseconds)); // 16.67
     } else if (params->has_bare_flag(kOnePerFrame)) {
         context.suspend_until_next_frame(truncate(value));
     } else {

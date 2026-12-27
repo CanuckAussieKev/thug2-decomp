@@ -11,6 +11,7 @@
 #include "engine/gfx/anim_blend.h"
 #include "engine/gfx/anim_cache.h"
 #include "base/maths/quat_rotation.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "formats/anim_format.h"
 #include "formats/byte_stream.h"
@@ -22,6 +23,8 @@
 #include "base/core/no_destroy.h"
 
 namespace gfx {
+
+using maths::X87;
 
 // (the bytes of a key: 8 for a short one, 16 for a full one, 20 for the quaternions' longest form)
 constexpr int kLongKeyBytes = 16;
@@ -119,12 +122,12 @@ void find_keys(std::span<const uint8_t> run, KeyRun key_run, float time, int (*k
             fraction = 0.0F;
             return;
         }
-        const double t0 = keyframe_time(key);
+        const X87 t0 = keyframe_time(key);
         if (!(t0 <= time)) {
             continue;
         }
         const uint8_t* after = &core::at(run, at + kShortKeyBytes);
-        const double t1 = keyframe_time(after);
+        const X87 t1 = keyframe_time(after);
         if (!(t1 >= time)) {
             continue;
         }
@@ -183,22 +186,22 @@ bool JointClipFrames::apply_additive(std::span<maths::QuatRotation> rotations, s
                 ShortKey decoded_key{};
                 std::memcpy(&decoded_key, key.data(), sizeof(decoded_key));
                 const std::array<int16_t, 3>& values = decoded_key.value;
-                const double x = std::get<0>(values) * static_cast<double>(kKeyScale);
-                auto y = static_cast<float>(std::get<1>(values) * static_cast<double>(kKeyScale));
-                auto z = static_cast<float>(std::get<2>(values) * static_cast<double>(kKeyScale));
+                const X87 x = std::get<0>(values) * X87(kKeyScale);
+                auto y = static_cast<float>(std::get<1>(values) * X87(kKeyScale));
+                auto z = static_cast<float>(std::get<2>(values) * X87(kKeyScale));
                 maths::Vec4 target{};
                 if (((flag_bits_ & kTwiceTranslation) != 0U) && ((flag_bits_ & kTranslationKeys) != 0U)) {
-                    auto z_sum = static_cast<float>(static_cast<double>(z) + translation.z);
-                    auto w_sum = static_cast<float>(static_cast<double>(translation.w) + 1.0F);
+                    auto z_sum = static_cast<float>(X87(z) + translation.z);
+                    auto w_sum = static_cast<float>(X87(translation.w) + 1.0F);
                     target.x = static_cast<float>((x + translation.x) + translation.x);
-                    target.y = static_cast<float>((static_cast<double>(y) + translation.y) + translation.y);
-                    target.z = static_cast<float>(static_cast<double>(z_sum) + translation.z);
-                    target.w = static_cast<float>(static_cast<double>(w_sum) + translation.w);
+                    target.y = static_cast<float>((X87(y) + translation.y) + translation.y);
+                    target.z = static_cast<float>(X87(z_sum) + translation.z);
+                    target.w = static_cast<float>(X87(w_sum) + translation.w);
                 } else {
                     target.x = static_cast<float>(x + translation.x);
-                    target.y = static_cast<float>(static_cast<double>(y) + translation.y);
-                    target.z = static_cast<float>(static_cast<double>(z) + translation.z);
-                    target.w = static_cast<float>(static_cast<double>(translation.w) + 1.0F);
+                    target.y = static_cast<float>(X87(y) + translation.y);
+                    target.z = static_cast<float>(X87(z) + translation.z);
+                    target.w = static_cast<float>(X87(translation.w) + 1.0F);
                 }
                 maths::Vec4 moved{};
                 translation = *walk::get_lerp(&moved, &translation, &target, weight);
@@ -335,7 +338,7 @@ void JointClipFrames::build_cache(int format)
             const std::array<int16_t, 3>& values = decoded_key.value;
             std::memcpy(key.data(), translation.data(), 2);
             for (int i = 0; i < 3; ++i) {
-                auto value = static_cast<float>(core::at(values, i) * static_cast<double>(kKeyScale));
+                auto value = static_cast<float>(core::at(values, i) * X87(kKeyScale));
                 std::memcpy(&core::at(key, 4 + (i * 4)), &value, 4);
             }
             source = key;

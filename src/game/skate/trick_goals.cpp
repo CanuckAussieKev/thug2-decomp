@@ -14,6 +14,7 @@
 #include "engine/ui/screen_element_manager.h"
 #include "engine/ui/text_element.h"
 #include "base/maths/random.h"
+#include "base/maths/x87.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/smtptr.h"
 #include "engine/script/cscript.h"
@@ -45,6 +46,8 @@
 THUG2_MSVC_WARNING(disable : 4996) // (the original's strcpy / strcat into its fixed buffers, kept)
 
 namespace goals {
+
+using maths::X87;
 
 namespace {
 constexpr std::size_t kPrefixedNameBytes = 512;
@@ -142,10 +145,10 @@ constexpr uint32_t kSkaterState = 0x43686585;   // SkaterState (the component)
 constexpr uint32_t kSkaterScore = 0xD262802F;   // SkaterScore (the component)
 
 // The red-tricks threshold (0x0064E918): three quarters of max_tricks.
-double three_quarters() { return kTrickGoalsThreeQuarters; }
+X87 three_quarters() { return kTrickGoalsThreeQuarters; }
 
 // The C runtime's _ftol (0x006236FC): truncation, the low 32 bits of the 64-bit result.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 uint32_t get_goal_id(Objective* goal) { return goal->get_objective_key(); }
 // Objective's own Update / Activate (the types' overrides end with them).
@@ -164,7 +167,7 @@ int total_score(modules::PointTally* score) { return score->get_total_score(); }
 int pending_points(modules::PointTally* score)
 {
     auto* tally = score;
-    return ftol(static_cast<double>(tally->pot()) * tally->multiplier());
+    return ftol(X87(tally->pot()) * tally->multiplier());
 }
 // How often the trick (by name / key combo) has been done with this spin, perfect, taps.
 int get_trick_count(modules::PointTally* score, uint32_t trick, int spin, bool perfect, int taps)
@@ -521,7 +524,7 @@ void FallingTricksGoal::drop_move_entry(int index)
     // Red tricks back to normal once the stack is under three quarters full.
     int red = 0;
     args()->fetch_int_value(kRedTricks, &red, 0);
-    if (red == 1 && static_cast<double>(trick_total_ - 1) < static_cast<double>(max_tricks) * three_quarters()) {
+    if (red == 1 && X87(trick_total_ - 1) < X87(max_tricks) * three_quarters()) {
         args()->put_int(checksums::Name{kRedTricks}, 0);
         for (const StackedTrickEntry& entry : tricks_) {
             if (entry.free) {
@@ -758,7 +761,7 @@ void FallingTricksGoal::run_add_script(void* manager, const char* key_combo_text
     }
     auto stack_full = [&]() {
         return !integer_or_flag(args().get(), kTrickTris) && !integer_or_flag(args().get(), kSingleCombo) &&
-               static_cast<double>(max_tricks) * three_quarters() < static_cast<double>(trick_total_);
+               X87(max_tricks) * three_quarters() < X87(trick_total_);
     };
     const uint32_t add_script = stack_full() ? kAddRedTrick : kPushTrickScript;
     run_on(get_spawn(add_script, params), container);
@@ -909,7 +912,7 @@ bool FallingTricksGoal::tick_frame()
     }
     if (is_trick_tris()) {
         if (!core::any(cur_phase() & Objective::State::kNoTimeLimit) &&
-            !(static_cast<double>(seconds_remaining()) > 0.0)) {
+            !(X87(seconds_remaining()) > 0.0)) {
             return base_update(this);
         }
         if (is_frozen()) {
@@ -1031,7 +1034,7 @@ bool TimedScoreRunGoal::is_frozen()
 void TrickBeatGoal::set_beat_pattern(script::Array* pattern, int tempo)
 {
     script::duplicate_array(pattern_, pattern);
-    beat_length_ = static_cast<float>(kTrickGoalsBeatMilliseconds / static_cast<double>(tempo)); // 15000 / tempo
+    beat_length_ = static_cast<float>(kTrickGoalsBeatMilliseconds / X87(tempo)); // 15000 / tempo
 }
 
 // 0x00574990
@@ -1141,7 +1144,7 @@ TrickBeatGoal::TrickBeatGoal(script::Struct* params) : Objective(params)
     int tempo = 0;
     params->fetch_int_value(kTempo, &tempo, 1);
     script::duplicate_array(pattern_, pattern);
-    beat_length_ = static_cast<float>(kTrickGoalsBeatMilliseconds / static_cast<double>(tempo));
+    beat_length_ = static_cast<float>(kTrickGoalsBeatMilliseconds / X87(tempo));
 }
 
 // 0x00574D50
@@ -1165,7 +1168,7 @@ void TrickBeatGoal::pulse_tricks()
         frontend::UiWidget* element = element_by_id(frontend::UiTree::sole(), entry.element);
         script::StructPtr params = script::make_struct();
         auto window = static_cast<float>(window_time_);
-        params->put_int(checksums::Name{kWaitTime}, ftol(window / static_cast<double>(frame_clock::get_time_scale())));
+        params->put_int(checksums::Name{kWaitTime}, ftol(window / X87(frame_clock::get_time_scale())));
         script::Script* script = get_spawn(kPulseTrick, params.get());
         params.reset();
         run_on(script, element);
@@ -1217,11 +1220,11 @@ void TrickBeatGoal::update_beat()
     const int elapsed = frame_clock::game_clock_elapsed() + (objects::clock_offset() - last);
     beat_time_ += elapsed;
     last_time_ += elapsed;
-    auto time = static_cast<double>(beat_time_);
+    auto time = X87(beat_time_);
     if (beat_time_ < 0) {
         time += gfx::kTwoTo32; // (unsigned)
     }
-    const double inverse = 1.0 / slomo;
+    const X87 inverse = 1.0 / slomo;
     auto scale = static_cast<float>(inverse); // (kept as a float; the beat's length uses the unrounded value)
     auto beat = static_cast<float>(inverse * beat_length_);
     if (!(time <= beat)) {
@@ -1238,7 +1241,7 @@ void TrickBeatGoal::update_beat()
                 float pitch = 100.0F;
                 sound->fetch_float(kVol, &volume, 0);
                 sound->fetch_float(kPitch, &pitch, 0);
-                pitch = static_cast<float>(static_cast<double>(pitch) * slomo);
+                pitch = static_cast<float>(X87(pitch) * slomo);
                 sound::VolumeRef level;
                 level.change_muted();
                 core::at(level.lanes(), 0) = volume;
@@ -1250,7 +1253,7 @@ void TrickBeatGoal::update_beat()
             beat_ = 0;
             beat_time_ = 0;
         } else {
-            beat_time_ -= ftol(static_cast<double>(scale) * beat_length_);
+            beat_time_ -= ftol(X87(scale) * beat_length_);
         }
         step = pattern_->struct_at(static_cast<uint32_t>(beat_));
         pulse_ = step->has_bare_flag(kPulse);
@@ -1259,11 +1262,11 @@ void TrickBeatGoal::update_beat()
     // The beat window: half of beat_window_time either side of the beat.
     const int half = window_time_ / 2;
     if (pulse_) {
-        if (!(time <= static_cast<double>(beat) - (static_cast<double>(half) * slomo))) {
+        if (!(time <= X87(beat) - (X87(half) * slomo))) {
             pulse_tricks();
             in_window_ = true;
         }
-    } else if (!(time <= static_cast<double>(half) * slomo)) {
+    } else if (!(time <= X87(half) * slomo)) {
         in_window_ = false;
     }
 }
@@ -1420,7 +1423,7 @@ bool TrickBeatGoal::tick_frame()
     if (is_operative()) {
         is_frozen(); // (the result isn't used)
     }
-    if (is_operative() && (core::any(cur_phase() & Objective::State::kNoTimeLimit) || static_cast<double>(seconds_remaining()) > 0.0) &&
+    if (is_operative() && (core::any(cur_phase() & Objective::State::kNoTimeLimit) || X87(seconds_remaining()) > 0.0) &&
         !is_frozen()) {
         update_beat();
         int used = 0;

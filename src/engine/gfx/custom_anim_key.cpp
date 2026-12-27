@@ -8,6 +8,7 @@
 
 #include "engine/memory/mem.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/quat_rotation.h"
 #include "base/maths/vec4.h"
 #include "formats/anim_format.h"
@@ -25,6 +26,8 @@
 #include "base/core/checksums.h"
 
 namespace gfx {
+
+using maths::X87;
 
 constexpr uint32_t kScriptA = 0x4E917BDAU; // text unknown (a script a key may name; it runs kScriptARedirect instead)
 constexpr uint32_t kScriptARedirect = 0x69F35FA0U; // text unknown
@@ -55,7 +58,7 @@ void UserClipKey::operator delete[](void* memory) { memory::dealloc(memory); }
 // 0x004860C0
 bool UserClipKey::inside_range(float start, float end, bool inclusive)
 {
-    const double frame = tick_;
+    const X87 frame = tick_;
     if (inclusive) {
         if (start < end) {
             return frame >= start && frame <= end;
@@ -153,17 +156,17 @@ CameraKey::CameraKey(int frame, const maths::QuatRotation* rotation, const maths
 // 0x004861D0
 bool CameraKey::inside_range(float start, float end, bool inclusive)
 {
-    const double frame = tick();
+    const X87 frame = tick();
     if (start < end) {
-        if (cut_ ? end > frame : frame < static_cast<double>(end) - 1.0) {
+        if (cut_ ? end > frame : frame < X87(end) - 1.0) {
             return false;
         }
-        if (!(frame >= static_cast<double>(start) - 1.0)) {
+        if (!(frame >= X87(start) - 1.0)) {
             return false;
         }
         return inclusive ? frame <= end : frame < end;
     }
-    if (!(frame <= static_cast<double>(start) + 1.0)) {
+    if (!(frame <= X87(start) + 1.0)) {
         return false;
     }
     return inclusive ? frame >= end : frame > end;

@@ -2,6 +2,7 @@
 
 #include "render_pc/shadow_base.h"
 #include "base/maths/view_transforms.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/mesh_formats.h"
 
 #include <windows.h>
@@ -40,6 +41,8 @@
 #include "base/maths/mat4.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr float kShadowViewportSize = 256.0F;
 constexpr int kProjectedVertexCount = 4096;
@@ -225,10 +228,10 @@ int clip_shadow_triangles(std::span<const uint16_t> indices)
         if ((v0.clip & v1.clip & v2.clip) != 0U) {
             continue; // all outside the same side
         }
-        const double facing = ((static_cast<double>(core::at(v2.projected, 1)) - core::at(v1.projected, 1)) *
-                               (static_cast<double>(core::at(v1.projected, 0)) - core::at(v0.projected, 0))) -
-                              ((static_cast<double>(core::at(v2.projected, 0)) - core::at(v1.projected, 0)) *
-                               (static_cast<double>(core::at(v1.projected, 1)) - core::at(v0.projected, 1)));
+        const X87 facing = ((X87(core::at(v2.projected, 1)) - core::at(v1.projected, 1)) *
+                               (X87(core::at(v1.projected, 0)) - core::at(v0.projected, 0))) -
+                              ((X87(core::at(v2.projected, 0)) - core::at(v1.projected, 0)) *
+                               (X87(core::at(v1.projected, 1)) - core::at(v0.projected, 1)));
         if (facing > kFacingLimit) {
             continue;
         }
@@ -251,11 +254,11 @@ void shadow_texture_matrix(const float* a, const float* b, float* out, const flo
     matrix_inverse(inverse.data(), nullptr, view.data()); // (not used)
     // The shadow viewport (0x0067EF4C: x, y, width, height) as a scale and offset of the -1..1 range; depth 0..2^24.
     std::array<float, maths::kMatrixFloats> scale_bias = {};
-    core::at(scale_bias, 0) = static_cast<float>(static_cast<double>(core::at(shadow_viewport(), 3)) * kHalf);
-    core::at(scale_bias, maths::kMatYy) = static_cast<float>(static_cast<double>(core::at(shadow_viewport(), 2)) * -kHalf);
+    core::at(scale_bias, 0) = static_cast<float>(X87(core::at(shadow_viewport(), 3)) * kHalf);
+    core::at(scale_bias, maths::kMatYy) = static_cast<float>(X87(core::at(shadow_viewport(), 2)) * -kHalf);
     core::at(scale_bias, maths::kMatZz) = std::bit_cast<float>(kDepthScaleBits); // 16777215
-    core::at(scale_bias, maths::kMatTx) = static_cast<float>((static_cast<double>(core::at(shadow_viewport(), 1)) + 1.0) * kHalf);
-    core::at(scale_bias, maths::kMatTy) = static_cast<float>((static_cast<double>(core::at(shadow_viewport(), 0)) + 1.0) * kHalf);
+    core::at(scale_bias, maths::kMatTx) = static_cast<float>((X87(core::at(shadow_viewport(), 1)) + 1.0) * kHalf);
+    core::at(scale_bias, maths::kMatTy) = static_cast<float>((X87(core::at(shadow_viewport(), 0)) + 1.0) * kHalf);
     core::at(scale_bias, maths::kMatTw) = 1.0F;
     std::array<float, maths::kMatrixFloats> matrix{};
     if (first) {

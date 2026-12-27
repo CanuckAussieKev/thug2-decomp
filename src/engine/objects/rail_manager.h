@@ -9,6 +9,7 @@
 #include "base/core/layout_32bit.h"
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "base/core/checksums.h"
 
 // The rail manager (GameObjects::GrindRailHub, 0x0057C170-0x0057EE65): a level's (or a moving object's) grind rails and
@@ -210,9 +211,9 @@ private:
 // 0x0057C260: the box of `a` and `b` (min and max per axis; w 1).
 THUG2_API void box_of(const maths::Vec4* a, const maths::Vec4* b, maths::Vec4* min, maths::Vec4* max);
 // 0x0057C170: the span of four values (the largest minus the smallest).
-double span4(const std::array<float, 4>& values);
+maths::X87 span4(const std::array<float, 4>& values);
 // 0x0057C360: how much the intervals [a, b] and [c, d] overlap: |b - a| + |d - c| (as a float) minus their span.
-double get_overlap(float a, float b, float value_c, float value_d);
+maths::X87 get_overlap(float a, float b, float value_c, float value_d);
 // 0x0057C3A0: whether a, b, c, d step by less than `tolerance` each.
 int nearly_equal4(float a, float b, float value_c, float value_d, float tolerance);
 // 0x0057C600: whether a rail from `a` to `b` can be grabbed: always in a normal level (the park editor's state

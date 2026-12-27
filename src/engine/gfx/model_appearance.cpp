@@ -29,6 +29,7 @@ namespace {
 
 constexpr uint32_t kAppearanceInitStructure = 0xFE54486D; // appearance_init_structure
 constexpr uint32_t kRandomizedDescId = 0xD81C03B0;        // randomized_desc_id
+constexpr uint32_t kFromList = 0xCEA1DA04;                 // from_list (NOT ORIGINAL - ModelLook::resolve_random_parts)
 constexpr uint32_t kShuffleIndex = 0x4B833E64;            // random_index
 constexpr uint32_t kRandomSet = 0x0D7260FD;               // random_set
 constexpr uint32_t kDescId = 0x4BB2084E;                  // desc_id
@@ -151,7 +152,12 @@ void ModelLook::resolve_random_parts()
         const uint32_t part = component->name;
         script::Struct* option = nullptr;
         if (component->value.structure()->has_bare_flag(kRandomizedDescId)) {
-            option = random_cas_option(part, random_set);
+            // NOT ORIGINAL (round TWINTH20) - from_list=<list>: the part drawn from that list (a ported level's people
+            // drawing from their own game's part list - THPS4's, in its order and with its flags, as THPS4 drew them;
+            // its parts are in the slot's own list too, by desc_id, for the model). The slot's list otherwise.
+            uint32_t list = part;
+            component->value.structure()->read_hash_value(kFromList, &list, 0);
+            option = random_cas_option(list, random_set);
         } else {
             int index = 0;
             if (!component->value.structure()->fetch_int_value(kShuffleIndex, &index, 0)) {

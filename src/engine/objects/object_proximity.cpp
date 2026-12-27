@@ -8,6 +8,7 @@
 #include <gsl/pointers>
 #include <array>
 
+#include "base/maths/x87.h"
 #include "engine/memory/mem.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
@@ -18,6 +19,8 @@
 #include "engine/objects/camera_lookaround.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr uint32_t kObjSetInnerRadius = 0x82A0A873; // Obj_SetInnerRadius
 constexpr uint32_t kObjectproximity = 0x1D5B1AE6; // objectproximity
@@ -65,17 +68,17 @@ float far_away()
 bool set_squared_radius(script::Struct* params, float& radius)
 {
     if (params->fetch_float(0U, &radius, 0)) {
-        const double inches = static_cast<double>(radius) * kTwelveInchScale;
+        const X87 inches = X87(radius) * kTwelveInchScale;
         radius = static_cast<float>(inches * inches);
     }
     return true;
 }
 
-double get_distance_squared(const GameEntity* a, const GameEntity* b)
+X87 get_distance_squared(const GameEntity* a, const GameEntity* b)
 {
-    const double dx = static_cast<double>(a->at_point().x) - b->at_point().x;
-    const double dy = static_cast<double>(a->at_point().y) - b->at_point().y;
-    const double dz = static_cast<double>(a->at_point().z) - b->at_point().z;
+    const X87 dx = X87(a->at_point().x) - b->at_point().x;
+    const X87 dy = X87(a->at_point().y) - b->at_point().y;
+    const X87 dz = X87(a->at_point().z) - b->at_point().z;
     return ((dx * dx) + (dz * dz)) + (dy * dy);
 }
 
@@ -97,7 +100,7 @@ ObjectProximityComponent::ObjectProximityComponent() { set_kind_tag(kObjectProxi
 ObjectProximityComponent::~ObjectProximityComponent() = default;
 
 // 0x004EC3C0
-double ObjectProximityComponent::local_skater_distance_squared(uint32_t* skater_id)
+X87 ObjectProximityComponent::local_skater_distance_squared(uint32_t* skater_id)
 {
     GameEntity* skater = game_hooks().home_rider();
     if (!skater || skater == entity()) {
@@ -117,7 +120,7 @@ float ObjectProximityComponent::nearest_skater_distance_squared(uint32_t* skater
         if (!skater || skater == entity()) {
             continue;
         }
-        const double distance = get_distance_squared(skater, entity());
+        const X87 distance = get_distance_squared(skater, entity());
         if (distance < nearest) {
             nearest = static_cast<float>(distance);
             *skater_id = skater->ident();
@@ -146,7 +149,7 @@ void ObjectProximityComponent::tick_frame()
         }
     };
     if (inner_radius_squared_ != 0.0F) {
-        const double local = local_skater_distance_squared(&id);
+        const X87 local = local_skater_distance_squared(&id);
         distance = static_cast<float>(local);
         if (local <= inner_radius_squared_) {
             // The local skater inside: the enter event, and the any-skater one.

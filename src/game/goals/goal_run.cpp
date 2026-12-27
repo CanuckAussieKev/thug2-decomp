@@ -8,6 +8,7 @@
 #include <array>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "base/core/enum_ops.h"
 #include "base/core/dbg.h"
 #include "engine/memory/mem.h"
@@ -37,6 +38,8 @@
 
 namespace goals {
 
+using maths::X87;
+
 namespace {
 constexpr int kBeepWindowMilliseconds = 10000; // the last ten seconds beep each second
 constexpr int kMillisecondsPerSecond = 1000;
@@ -52,7 +55,7 @@ using namespace goal_calls;
 using namespace goal_names;
 
 // The x87 code's float to int conversion (_ftol): truncation.
-int truncate(double value) { return static_cast<int>(value); }
+int truncate(X87 value) { return static_cast<int>(value); }
 
 // A new link (the manager's Allocate, as the original's inlined new).
 GoalEdge* alloc_chain_link()
@@ -249,7 +252,7 @@ bool Objective::tick_frame()
             const auto* score =
                 core::down_cast<objects::Rider>(skater)->get_points_total();
             // (the combo's points: its base score times its multiplier)
-            if (score && truncate(score->pot() * static_cast<double>(score->multiplier())) > 0) {
+            if (score && truncate(score->pot() * X87(score->multiplier())) > 0) {
                 args_->put_name_key(checksums::Name{kNoName}, kChainActiveFlag);
             }
         }
@@ -504,11 +507,11 @@ bool Objective::test_longest_jump()
     // The distance across the ground: the height's square added and taken away again, as the original.
     const maths::Vec4& from = core::down_cast<objects::GameEntity>(object)->at_point();
     const auto& to = skater->at_point();
-    const double dx = static_cast<double>(from.x) - to[0];
-    const double dy = static_cast<double>(from.y) - to[1];
-    const double dz = static_cast<double>(from.z) - to[2];
-    const double down = static_cast<double>(to[1]) - from.y;
-    const double distance = std::sqrt((dz * dz) + (dx * dx) + (dy * dy) - (down * down));
+    const X87 dx = X87(from.x) - to[0];
+    const X87 dy = X87(from.y) - to[1];
+    const X87 dz = X87(from.z) - to[2];
+    const X87 down = X87(to[1]) - from.y;
+    const X87 distance = maths::x87fn::sqrt((dz * dz) + (dx * dx) + (dy * dy) - (down * down));
     auto rounded = static_cast<float>(distance);
     const int feet = truncate(distance * kGoalRunInchesToFeet); // (1/12)
     const int whole = truncate(rounded);
@@ -517,7 +520,7 @@ bool Objective::test_longest_jump()
     args_->put_int(checksums::Name{kCurrentDistanceInches}, inches);
     int record = 0;
     args_->fetch_int_value(kRecord, &record, 0);
-    if (!(static_cast<double>(record) < rounded)) {
+    if (!(X87(record) < rounded)) {
         return false;
     }
     args_->put_int(checksums::Name{kRecord}, whole);

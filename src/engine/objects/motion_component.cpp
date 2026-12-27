@@ -42,6 +42,9 @@ using namespace motion_detail;
 
 namespace {
 constexpr int kBobSpreadDivisor = 10;               // the bob period varies by a tenth
+constexpr int kFixedSpreadDraw = 201;               // (set_hover_spread_fixed: Rnd(201) - 100)
+constexpr int kFixedSpreadHalf = 100;
+bool g_hover_spread_fixed = false; // (set_hover_spread_fixed)
 const uint32_t kLandsWhereStarted = checksums::hash_from_text("lands_where_started"); // NOT ORIGINAL
 constexpr float kJumpSpeed = 150.0F;
 constexpr float kLeapPull = 360.0F; // (negated)
@@ -204,6 +207,8 @@ void KinematicsModule::update_hover()
 
 // --- script member functions ---
 
+void set_hover_spread_fixed(bool on) { g_hover_spread_fixed = on; }
+
 // 0x004237D0
 bool KinematicsModule::obj_store_pos(script::Struct* /*params*/, script::Script* /*script*/)
 {
@@ -254,6 +259,18 @@ bool KinematicsModule::obj_hover(script::Struct* params, script::Script* /*scrip
     params->fetch_float(kFreq, &frequency, 0);
     int period = truncate(maths::X87(kMillisecondsPerSecond) / frequency); // (1000)
     hover_.period = period;
+    // NOT ORIGINAL (round TWINTH18): THPS4's spread (set_hover_spread_fixed - its 0x004A77B3-0x004A77DD)
+    if (g_hover_spread_fixed) {
+        period = static_cast<int>(static_cast<uint32_t>(period) +
+                                  static_cast<uint32_t>(maths::rnd(kFixedSpreadDraw) - kFixedSpreadHalf));
+        hover_.period = period;
+        if (period <= 0) {
+            hover_.period = 1;
+        }
+        motion_flags_ |= kMotionHovering;
+        hover_.base = entity()->at_point().y;
+        return true;
+    }
     // (a tenth either way: period - period / 10 + Rnd(period * 2 / 10), in the original's 32-bit arithmetic)
     const int twice = static_cast<int>(static_cast<uint32_t>(period) * 20U);
     const int random = maths::rnd(twice / 10);

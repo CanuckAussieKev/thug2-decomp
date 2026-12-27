@@ -24,6 +24,7 @@
 #include "game/park_editing/goal_editor.h"
 #include "game/commands/game_cfuncs.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/no_destroy.h"
 #include "game/park_editing/park_editing_state.h"
 #include "base/core/checksums.h"
@@ -32,6 +33,8 @@
 #include <gsl/assert>
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -112,14 +115,14 @@ void world_rectangles(CellBox area, PanelRect* rails, PanelRect* goals)
 {
     maths::Vec4 size;
     const maths::Vec4 corner = park_editing::ParkLayout::cell_to_world_pos(area, &size);
-    rails->x0 = static_cast<float>(static_cast<double>(corner.x) + kRailMargin);
-    rails->z0 = static_cast<float>(static_cast<double>(corner.z) + kRailMargin);
-    rails->x1 = static_cast<float>(static_cast<double>(size.x) + corner.x - kRailMargin);
-    rails->z1 = static_cast<float>(static_cast<double>(size.z) + corner.z - kRailMargin);
+    rails->x0 = static_cast<float>(X87(corner.x) + kRailMargin);
+    rails->z0 = static_cast<float>(X87(corner.z) + kRailMargin);
+    rails->x1 = static_cast<float>(X87(size.x) + corner.x - kRailMargin);
+    rails->z1 = static_cast<float>(X87(size.z) + corner.z - kRailMargin);
     goals->x0 = corner.x;
     goals->z0 = corner.z;
-    goals->x1 = static_cast<float>(static_cast<double>(size.x) + corner.x);
-    goals->z1 = static_cast<float>(static_cast<double>(size.z) + corner.z);
+    goals->x1 = static_cast<float>(X87(size.x) + corner.x);
+    goals->z1 = static_cast<float>(X87(size.z) + corner.z);
 }
 
 // ResizePark's area kept by its kSaveArea flag (a static CellBox: 0x007CE5E0, its guard bit 0x007CE5E8 & 1).

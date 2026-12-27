@@ -1,8 +1,9 @@
-// The PC geom: see geom.h. The maths follows the original's x87 code (values kept in double precision where it keeps
+// The PC geom: see geom.h. The maths follows the original's x87 code (values kept as maths::X87 where it keeps
 // them in registers, rounded to float where it stores them).
 
 #include "render_pc/geom.h"
 #include "base/core/down_cast.h"
+#include "base/maths/x87.h"
 #include "render_pc/pc_mesh.h"
 
 #include <algorithm>
@@ -40,6 +41,8 @@
 #include <gsl/assert>
 
 namespace render {
+
+using maths::X87;
 
 constexpr double kByteMaxDouble = 255.0;
 constexpr int kCopySceneCapacity = 10;
@@ -114,11 +117,11 @@ void get_identity(maths::Mat4* matrix)
 }
 
 // A byte colour channel as the float the meshes keep (x87: the integer times the float 1/255, rounded once).
-float channel_to_float(uint32_t channel) { return static_cast<float>(static_cast<double>(channel) * kPer255); }
+float channel_to_float(uint32_t channel) { return static_cast<float>(X87(channel) * kPer255); }
 // And back (the C runtime's _ftol of the float times 255: truncated).
 uint8_t float_to_channel(float value)
 {
-    return static_cast<uint8_t>(static_cast<int>(static_cast<double>(value) * kByteMaxDouble));
+    return static_cast<uint8_t>(static_cast<int>(X87(value) * kByteMaxDouble));
 }
 
 // NOT ORIGINAL grouping - geom.cpp's state (the original's globals). Made on first use, never destroyed (geom_state()).
@@ -636,7 +639,7 @@ void PcGeom::rotate_y(int turns)
     matrix = instance_->transform();
     core::at(matrix.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     maths::Mat4 rotation{};
-    maths::make_yaw_matrix(rotation, static_cast<float>(static_cast<double>(turns) * kQuarterTurn));
+    maths::make_yaw_matrix(rotation, static_cast<float>(X87(turns) * kQuarterTurn));
     // D3DX (linked library code): rotation = m * rotation
     maths::matrix_multiply(&rotation, &matrix, &rotation);
     core::at(rotation.row, 3) = core::at(instance_->transform().row, 3);
@@ -659,8 +662,8 @@ void PcGeom::change_scale(const maths::Vec4* new_scale)
         for (uint32_t vertex = 0; vertex < mesh->vertex_count(); ++vertex) {
             auto point = vertices.view().point<maths::Vec4>(vertex);
             for (int k = 0; k < 3; ++k) {
-                const double centre_value = centre[k];
-                point[k] = static_cast<float>(((static_cast<double>(point[k]) - centre_value) * (*new_scale)[k]) +
+                const X87 centre_value = centre[k];
+                point[k] = static_cast<float>(((X87(point[k]) - centre_value) * (*new_scale)[k]) +
                                               centre_value);
             }
             vertices.set_point(vertex, 0, point);
@@ -786,21 +789,21 @@ void PcGeom::set_vertices(std::span<const maths::Vec4> in)
             box.append_spot(position);
         }
         get_unlock(get_vertex_buffer(mesh, 0));
-        // the sphere around the box (x87: the half sizes and the centre's z kept in double where the original does)
-        const double dx = static_cast<double>(box.max.x) - box.min.x;
-        const double dy = static_cast<double>(box.max.y) - box.min.y;
-        auto dz = static_cast<float>(static_cast<double>(box.max.z) - box.min.z);
+        // the sphere around the box (x87: the half sizes and the centre's z kept in registers where the original does)
+        const X87 dx = X87(box.max.x) - box.min.x;
+        const X87 dy = X87(box.max.y) - box.min.y;
+        auto dz = static_cast<float>(X87(box.max.z) - box.min.z);
         auto half_x = static_cast<float>(dx * kHalf);
-        auto cx = static_cast<float>(static_cast<double>(box.min.x) + half_x);
+        auto cx = static_cast<float>(X87(box.min.x) + half_x);
         auto cy = static_cast<float>((dy * kHalf) + box.min.y);
-        const double cz = (static_cast<double>(dz) * 0.5) + box.min.z;
+        const X87 cz = (X87(dz) * 0.5) + box.min.z;
         core::at(mesh->centre(), 0) = cx;
         core::at(mesh->centre(), 1) = cy;
         core::at(mesh->centre(), 2) = static_cast<float>(cz);
-        const double ex = static_cast<double>(box.max.x) - cx;
-        const double ey = static_cast<double>(box.max.y) - cy;
-        const double ez = static_cast<double>(box.max.z) - cz;
-        mesh->set_radius(static_cast<float>(std::sqrt((ez * ez) + (ey * ey) + (ex * ex))));
+        const X87 ex = X87(box.max.x) - cx;
+        const X87 ey = X87(box.max.y) - cy;
+        const X87 ez = X87(box.max.z) - cz;
+        mesh->set_radius(static_cast<float>(maths::x87fn::sqrt((ez * ez) + (ey * ey) + (ex * ex))));
     }
 }
 

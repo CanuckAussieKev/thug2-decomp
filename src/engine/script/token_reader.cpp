@@ -17,6 +17,7 @@
 #include "engine/memory/mem.h"
 #include "engine/memory/slab_bank.h"
 #include "base/maths/random.h"
+#include "base/maths/x87.h"
 #include "engine/script/cell.h"
 #include "engine/script/check_hooks.h"
 #include "engine/script/trace_hooks.h"
@@ -45,6 +46,8 @@ constexpr uint32_t kAngles = 0x9D2D0915U; // Angles
 } // namespace
 
 namespace script {
+
+using maths::X87;
 
 namespace {
 constexpr float kParseRandomScale{0.000030525032F};
@@ -441,16 +444,16 @@ Tokens parse_random_range(Tokens token, Component* out, bool deterministic)
     float from = get_as_float(fetch_word32(token + 1));
     float to = get_as_float(fetch_word32(token + kTokenWithWordBytes));
     // (rounded with the game's 0.1 nudge, as the x87 does it)
-    const double nudge = kParseNudge;
-    const double tolerance = gfx::kTinyLength;
+    const X87 nudge = kParseNudge;
+    const X87 tolerance = gfx::kTinyLength;
     auto nearest = [&](float value) {
-        return static_cast<int>(value >= 0.0F || std::isnan(value) ? static_cast<double>(value) + nudge
-                                                                   : static_cast<double>(value) - nudge);
+        return static_cast<int>(value >= 0.0F || std::isnan(value) ? X87(value) + nudge
+                                                                   : X87(value) - nudge);
     };
     int low = nearest(from);
     int high = nearest(to);
-    if (!(std::fabs(static_cast<double>(from) - low) > tolerance) &&
-        !(std::fabs(static_cast<double>(to) - high) > tolerance)) {
+    if (!(maths::x87fn::fabs(X87(from) - low) > tolerance) &&
+        !(maths::x87fn::fabs(X87(to) - high) > tolerance)) {
         // Whole numbers: an integer in [low, high].
         if (low > high) {
             const int swapped = low;
@@ -637,8 +640,8 @@ Tokens add_parameter(Tokens token, uint32_t name, Struct* dest, Struct* args)
         const float z = get_as_float(fetch_word32(token + 9));
         // (a zero vector named 0x9D2D0915 isn't added)
         const float tolerance = render::kOnePercent;
-        if (name != kAngles || !(std::fabs(x) < tolerance) || !(std::fabs(y) < tolerance) ||
-            !(std::fabs(z) < tolerance)) {
+        if (name != kAngles || !(maths::x87fn::fabs(x) < tolerance) || !(maths::x87fn::fabs(y) < tolerance) ||
+            !(maths::x87fn::fabs(z) < tolerance)) {
             dest->put_vec3(checksums::Name{name}, {.x = x, .y = y, .z = z});
         }
         return token + kTokenWithVectorBytes;

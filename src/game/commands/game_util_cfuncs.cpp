@@ -12,6 +12,7 @@
 #include "engine/gfx/debug_lines.h"
 #include "engine/gfx/texture_cfuncs.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/compositemgr.h"
 #include "base/core/checksums.h"
 #include "engine/script/preferences.h"
@@ -35,6 +36,8 @@
 #include <string_view>
 
 namespace commands {
+
+using maths::X87;
 
 namespace {
 // Search defaults: how far a rail point is looked for, and the start of the nearest-distance searches (squared).
@@ -97,14 +100,14 @@ park_editing::RailAuthoring* get_rail_editor() { return park_editing::RailAuthor
 
 // 0x005A9E80 (commands::wrap_angle, texture_cfuncs.cpp): an angle in degrees brought into 0..360. The original reads
 // its x87 result unrounded; ours is the float it returns (the last bits can differ when it adds or takes a turn).
-double wrapped_degrees(float angle) { return commands::wrap_angle(angle); }
+X87 wrapped_degrees(float angle) { return commands::wrap_angle(angle); }
 // The half and whole turns compared and turned with (0x0064B278 180, 0x00645EA8 360).
 float half_turn() { return kGameUtilHalfTurn; }
 float whole_turn() { return kGameUtilWholeTurn; }
 
 // Whether `array` (if any) has the element `name`.
 // The C runtime's _ftol (0x006236FC): truncated to a 64-bit integer, the low half kept.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 bool array_has(Array* array, uint32_t name)
 {
@@ -172,14 +175,14 @@ bool cfunc_interpolate_parameters(script::Struct* params, script::Context contex
         }
         float value = 0.0F;
         if (array_has(angles, name)) {
-            // x87: the wrapped difference, less a whole turn above pi, scaled and added in double
-            double difference = wrapped_degrees(static_cast<float>(static_cast<double>(to) - from));
+            // x87: the wrapped difference, less a whole turn above pi, scaled and added in registers
+            X87 difference = wrapped_degrees(static_cast<float>(X87(to) - from));
             if (difference > half_turn()) {
                 difference = -(whole_turn() - difference);
             }
             value = static_cast<float>(wrapped_degrees(static_cast<float>((difference * fraction) + from)));
         } else {
-            value = static_cast<float>(((static_cast<double>(to) - from) * fraction) + from);
+            value = static_cast<float>(((X87(to) - from) * fraction) + from);
         }
         if (integer) {
             result->put_int(checksums::Name{name}, ftol(value));
@@ -234,7 +237,7 @@ bool cfunc_find_nearest_rail_point(script::Struct* params, script::Context conte
     params->fetch_vec(kPos, &pos, 1);
     float distance = kDefaultRailDistance;
     params->fetch_float(kRailDistance, &distance, 0);
-    auto max_distance_squared = static_cast<float>(static_cast<double>(distance) * distance);
+    auto max_distance_squared = static_cast<float>(X87(distance) * distance);
     uint32_t ignore_rail = 0;
     params->read_hash_value(kIgnoreRailId, &ignore_rail, 0);
     int ignore_index = -1;
@@ -345,7 +348,7 @@ bool cfunc_draw_directional_light_lines(script::Struct* params, script::Context 
     params->fetch_float(kHeading, &heading, 1);
     float pitch = 0.0F;
     params->fetch_float(kPitch, &pitch, 1);
-    pitch = static_cast<float>(pitch * static_cast<double>(kGameUtilMinusDegreesToRadians)); // -pi / 180
+    pitch = static_cast<float>(pitch * X87(kGameUtilMinusDegreesToRadians)); // -pi / 180
     heading = static_cast<float>((kQuarterTurnDegrees - heading) * kDegreeToRadianRatio);                     // pi / 180
     int red = 0;
     params->fetch_int_value(kR, &red, 1);
@@ -355,17 +358,17 @@ bool cfunc_draw_directional_light_lines(script::Struct* params, script::Context 
     params->fetch_int_value(kBlue, &blue, 1);
     const objects::GameEntity* skater = get_skate()->get_home_rider();
     const maths::Vec4& position = skater->at_point();
-    const double above = static_cast<double>(position.y) + 75.0;
-    auto horizontal = static_cast<float>(std::cos(static_cast<double>(pitch)) * kAimLineLength);
+    const X87 above = X87(position.y) + 75.0;
+    auto horizontal = static_cast<float>(maths::x87fn::cos(X87(pitch)) * kAimLineLength);
     maths::Vec4 from;
     from.x = position.x;
     from.y = static_cast<float>(above);
     from.z = position.z;
     from.w = 0.0F;
     maths::Vec4 to;
-    to.x = static_cast<float>((std::cos(static_cast<double>(heading)) * horizontal) + position.x);
-    to.y = static_cast<float>((std::sin(static_cast<double>(pitch)) * kAimLineLength) + above);
-    to.z = static_cast<float>((std::sin(static_cast<double>(heading)) * horizontal) + position.z);
+    to.x = static_cast<float>((maths::x87fn::cos(X87(heading)) * horizontal) + position.x);
+    to.y = static_cast<float>((maths::x87fn::sin(X87(pitch)) * kAimLineLength) + above);
+    to.z = static_cast<float>((maths::x87fn::sin(X87(heading)) * horizontal) + position.z);
     to.w = 0.0F;
     const uint32_t colour = 0xFF000000U | static_cast<uint32_t>(static_cast<uint8_t>(blue)) << 16 |
                             static_cast<uint32_t>(static_cast<uint8_t>(green)) << 8 | static_cast<uint8_t>(red);

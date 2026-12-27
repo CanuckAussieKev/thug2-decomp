@@ -199,8 +199,10 @@ enum class EngineDifference : uint8_t {
     // past 1 (or -1) by rounding the source game's reach was NaN, every comparison with it false, so the skater stayed
     // on the ground whatever the distance (THPS3.exe 0x0049ED30's _CIacos at 0x0049F1DC). Ported without the NaN: out
     // of [-1, 1] the distance test is skipped. THUG2 clamps to 1: the reach the Physics_Ground_Snap_Down minimum.
-    // (round TWINTH16) Not THPS4's: its 0x004BBD40 took acos 0x00574AD0 of the turn 1.00000012 to 0 (the twin's sf2
-    // K 3242: tan 0, the reach the minimum, off the ground) - as THUG2's clamp.
+    // (round TWINTH20) THPS4's too, as its vanilla exe: 0x004BBD40 calls the static CRT acos 0x00574AD0 at 0x004BC32B
+    // unclamped (past 1 the indefinite; _matherr 0x005697E7 returns 0). TWINTH16's "tan 0" (sf2 K 3242) was PartyMod's
+    // replacement of that call, a clamp whose fcom branches without fnstsw / sahf and so always gives 1 - a PartyMod
+    // bug, not ported (THUG1's precedent). The twin, whose THPS4 runs PartyMod, can't check this path.
     kGroundSnapAcosUnclamped,
     // (round PHYS3) Kept upright in the air while the display turns about its x or z axis (a script's Rotate) too -
     // only vert air stops it (THPS3.exe 0x004A25A0 calls 0x0049CE20 unless in vert air; THPS4.exe 0x004C0B70 also
@@ -893,8 +895,54 @@ enum class EngineDifference : uint8_t {
     // x, y, z (THPS4.exe's 0x00403740 too). A node turned about all three gives a matrix some float steps apart: the
     // twin's can at K 1 - its restart TRG_Restart_Parking_Lot04 (0.741766, -1.570794, -0.000002), the up row
     // bf2cf388,3f3cbe29,3670549b in THPS3 against bf2cf36f,3f3cbe40,35d439bc (each simulated exactly by its order).
-    // Rider::glide_to_node.
+    // Rider::glide_to_node. (round TWINTH18) Every node-angle site through maths::Mat4::init_from_node_angles
+    // (maths::set_node_angles_zxy): the skater (Rider::glide_to_node), moving objects (KinematicsModule::face_node - THPS3's
+    // 0x0048A7B0 zero test z, y, z: an object whose Angles set only x is left unturned, 34 GameObject nodes in THPS3's
+    // levels) and cars (DrivableModule::glide_to_node).
     kNodeAnglesZxy,
+    // (round TWINTH18) Obj_Hover's period spread a fixed 100 ms either way: THPS4.exe's Obj_Hover (the motion member
+    // functions' case at 0x004A776A) takes the period 1000 / Freq (0x004A77A4-0x004A77AE), then adds Rnd(201) - 100
+    // (0x004A77B3-0x004A77CC, 0x00402BF0) - THUG2's (0x004238D0) period - period / 10 + Rnd(period / 5). The bob itself
+    // (0x004A1C60-0x004A1CA9) is THUG2's 0x00423740. Seen in the twin's sch at O 0: every cash icon (Init_Cash_Icon's
+    // Obj_Hover Amp=10 Freq=1) drew Rnd(201) in THPS4, Rnd(2000) in ours - each bobbed at another period, and the draw
+    // left the game's stream elsewhere for every draw after. objects::set_hover_spread_fixed (motion.h).
+    kHoverSpreadFixed,
+    // (round TWINTH19) PreselectRandomPedestrians as THPS4.exe's (0x00517DA0): a part is a candidate unless no_random
+    // or level_specific without this level (no exclude_from_levels test); the pedestrian nodes' own parts are taken
+    // and left out of the draw (allowed_to_pick 0); then num parts drawn as Rnd(the list's size), drawing again while
+    // the part drawn isn't allowed_to_pick (0x00518089-0x005180B5) - no light / tan / dark first, no random_index; at
+    // the end allowed_to_pick and preselected are taken off every part. THUG2's 0x005AB690 draws among the matching
+    // parts first, then the rest. The twin's sch: PreSelectRandomPedMHeads drew Rnd(23) 17 times in THPS4, ours
+    // Rnd(3), Rnd(2), Rnd(3). commands::set_preselect_by_redraw (preload_cfuncs.h).
+    kPreselectByRedraw,
+    // (round TWINTH19) PausePhysics leaves the frame-end square-up running: THPS4.exe's skater update 0x004C8ED0 tests
+    // its paused flag (+0x3258, set by PausePhysics 0x004CF8E2, cleared by UnPausePhysics 0x004CF40E) at 0x004C9481
+    // and, paused, only updates the camera (0x004C948F-0x004C958D) before going on to the update's end, where both
+    // physics matrices ([+0x634]+0x40 and +0x80) are squared up about up (0x00403370 at 0x004C9EB6 / 0x004C9EC9) every
+    // frame. THUG2's PausePhysics (0x00517A80) holds the finalize component too, which squares them up (0x00511080). The
+    // twin's alc at K 4133 / 5514 / 6894 (agt_WaterKill03Script -> SK3_KillSkater_Water's PausePhysics): THPS4's
+    // facing went on alternating 3eaaa865 / 3eaaa866 while paused, ours stood still. objects::set_square_up_while_paused
+    // (finalize_physics.h).
+    kSquareUpWhilePaused,
+    // (round TWINTH19, the user's decision) Moving objects' and peds' updates suspended by distance as THPS4 did:
+    // THPS4.exe's moving-object set-up 0x004A01D1-0x004A0358 - the distance DefaultMovingObjectSuspendDistance x 12
+    // (+0x2A8, its square +0x2AC), never suspended (+0x2A0) unless a Pedestrian or given a SuspendDistance (x 12),
+    // NeverSuspend / the NoLOD integer never, a distance of at most 0.001 the object's lod_dist1 x 12 (+0x5D8, 50 by
+    // default - 0x0049FFA4); its test 0x004A16E0 - not with no viewer (the skate module's +0x8D8: more than one
+    // skater, or a camera of the skater's camera list in use - 0x004F9280), nor in the object's first frames (+0x2A4),
+    // nor with more than one viewport; the camera's distance squared (x, z, y) past the square. A far ped / car / object
+    // runs only the moving object's base update (0x004A1840 with 0: no script, no motion, no animation - its callers
+    // 0x004981A0, 0x00499326, 0x0049B2E3, 0x004AE2D6). THUG2's suspension (the suspend component 0x00434000 /
+    // 0x00434420) runs only in a net game here (dormancy.h). THPS3.exe has none: no SuspendDistance,
+    // DefaultMovingObjectSuspendDistance or NeverSuspend name or checksum.
+    // objects::set_suspend_as_source (dormancy.h); the THPS4 node's own values: the converter's SourceSuspension.
+    kSuspendAsSource,
+    // (round TWINTH20) A random pedestrian's randomized part drawn as THPS4.exe's 0x0045E130 (called at its appearance's
+    // randomized_desc_id slots, 0x0045FDBA / 0x0045FE78): no random_set filter; when no part of the list is allowed and
+    // not already_selected, every part's already_selected cleared; then Rnd(the list's size) (0x00402BF0) drawn again
+    // until the part drawn is allow_random and not already_selected. THUG2's 0x00485E20 gathers the allowed parts (by
+    // random_set) and draws Rnd(the fresh ones). objects::set_random_part_by_redraw (cas_options.h).
+    kRandomPartByRedraw,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

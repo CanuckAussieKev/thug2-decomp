@@ -19,12 +19,15 @@
 #include "game/skate/skate_module.h"
 #include "engine/gfx/model_appearance.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/engine_parts.h"
 #include <gsl/pointers>
 #include <span>
 #include <gsl/assert>
 
 namespace commands {
+
+using maths::X87;
 
 constexpr int kByte1Shift = 8;
 constexpr int kByte2Shift = 16;
@@ -110,7 +113,7 @@ uint32_t read_colour(Struct* params, bool* given)
 }
 
 // The C runtime's _ftol (0x006236FC): truncated to a 64-bit integer, the low half kept.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // A new integer array for the converted colour: 3 elements, or 4 with the source's fourth copied.
 gsl::owner<Array*> new_colour_array(Array* source)
@@ -195,8 +198,8 @@ bool cfunc_rotate_texture(script::Struct* params, script::Context /*context*/)
     params->fetch_float(kAngle, &angle, 0);
     render::BitmapTexture* texture = find_texture(name);
     if (texture) {
-        // x87: degrees * (pi / 180, 0x00645464) in double, rounded once
-        auto radians = static_cast<float>(static_cast<double>(angle) * kDegreeToRadianRatio);
+        // x87: degrees * (pi / 180, 0x00645464) in registers, rounded once
+        auto radians = static_cast<float>(X87(angle) * kDegreeToRadianRatio);
         texture->spin_by(radians, {.x = -1.0F, .y = -1.0F});
     }
     return true;
@@ -263,7 +266,7 @@ bool cfunc_hs_vto_rgb(script::Struct* params, script::Context context)
 
     constexpr float kSixtieth = 0x1.111112p-6F;  // 0x006463B8
     constexpr float kNinetieth = 0x1.6c16c2p-7F; // 0x00657CC4
-    double hue = static_cast<int>(hsv->fetch_part(0)) * static_cast<double>(kSixtieth);
+    X87 hue = static_cast<int>(hsv->fetch_part(0)) * X87(kSixtieth);
     auto hue_deg = static_cast<float>(hue);
     if (!(hue < kHueSectors)) {
         hue -= kHueSectors;
@@ -279,13 +282,13 @@ bool cfunc_hs_vto_rgb(script::Struct* params, script::Context context)
         }
         hue_deg = static_cast<float>(hue);
     }
-    auto saturation = static_cast<float>(static_cast<int>(hsv->fetch_part(1)) * static_cast<double>(kNinetieth));
+    auto saturation = static_cast<float>(static_cast<int>(hsv->fetch_part(1)) * X87(kNinetieth));
     if (!(saturation > 0.0F)) {
         saturation = kMinSaturation;
     } else if (saturation > 1.0F) {
         saturation = 1.0F;
     }
-    double v = static_cast<int>(hsv->fetch_part(2)) * static_cast<double>(kSixtieth);
+    X87 v = static_cast<int>(hsv->fetch_part(2)) * X87(kSixtieth);
     if (!(v > 0.0)) {
         v = kMinSaturation;
     } else if (v > 1.0) {
@@ -293,12 +296,12 @@ bool cfunc_hs_vto_rgb(script::Struct* params, script::Context context)
     }
 
     const int sector = ftol(hue_deg);
-    const double fraction = hue_deg - static_cast<double>(sector);
+    const X87 fraction = hue_deg - X87(sector);
     auto low = static_cast<float>((1.0 - saturation) * v);
     auto mid_falling = static_cast<float>((1.0 - (saturation * fraction)) * v);
     auto mid_rising = static_cast<float>((1.0 - ((1.0 - fraction) * saturation)) * v);
     auto value = static_cast<float>(v);
-    switch (static_cast<uint32_t>(ftol(static_cast<double>(sector)))) {
+    switch (static_cast<uint32_t>(ftol(X87(sector)))) {
     case 0:
         red = value;
         green = mid_rising;
@@ -334,9 +337,9 @@ bool cfunc_hs_vto_rgb(script::Struct* params, script::Context context)
     }
 
     gsl::owner<Array*> rgb = new_colour_array(hsv);
-    rgb->set_element(0, static_cast<uint32_t>(ftol(static_cast<double>(red) * kRgbScale)));
-    rgb->set_element(1, static_cast<uint32_t>(ftol(static_cast<double>(green) * kRgbScale)));
-    rgb->set_element(2, static_cast<uint32_t>(ftol(static_cast<double>(blue) * kRgbScale)));
+    rgb->set_element(0, static_cast<uint32_t>(ftol(X87(red) * kRgbScale)));
+    rgb->set_element(1, static_cast<uint32_t>(ftol(X87(green) * kRgbScale)));
+    rgb->set_element(2, static_cast<uint32_t>(ftol(X87(blue) * kRgbScale)));
     context.args()->append_array_ref(kRgb, rgb);
     return true;
 }
@@ -349,9 +352,9 @@ bool cfunc_rg_bto_hsv(script::Struct* params, script::Context context)
     Array* rgb_array = nullptr;
     params->fetch_list(kRgb, &rgb_array, 1);
     constexpr float kScale = 1.0F / 128.0F; // 0x0064A2FC
-    auto red = static_cast<float>(static_cast<int>(rgb_array->fetch_part(0)) * static_cast<double>(kScale));
-    auto green = static_cast<float>(static_cast<int>(rgb_array->fetch_part(1)) * static_cast<double>(kScale));
-    auto blue = static_cast<float>(static_cast<int>(rgb_array->fetch_part(2)) * static_cast<double>(kScale));
+    auto red = static_cast<float>(static_cast<int>(rgb_array->fetch_part(0)) * X87(kScale));
+    auto green = static_cast<float>(static_cast<int>(rgb_array->fetch_part(1)) * X87(kScale));
+    auto blue = static_cast<float>(static_cast<int>(rgb_array->fetch_part(2)) * X87(kScale));
     float max = red;
     float min = red;
     if (green < red) {
@@ -360,23 +363,23 @@ bool cfunc_rg_bto_hsv(script::Struct* params, script::Context context)
     max = std::max(max, green);
     min = std::min(min, blue);
     max = std::max(max, blue);
-    auto delta = static_cast<float>(static_cast<double>(max) - min);
+    auto delta = static_cast<float>(X87(max) - min);
 
     float computed_saturation = 0.0F;
-    double hue = 0.0;
+    X87 hue = 0.0;
     if (max == 0.0F) {
         hue = 0.0;
         computed_saturation = 0.0F;
     } else {
-        computed_saturation = static_cast<float>(static_cast<double>(delta) / max);
+        computed_saturation = static_cast<float>(X87(delta) / max);
         if (computed_saturation == 0.0F) {
             hue = 0.0;
         } else if (red == max) {
-            hue = (static_cast<double>(green) - blue) / delta;
+            hue = (X87(green) - blue) / delta;
         } else if (green == max) {
-            hue = ((static_cast<double>(blue) - red) / delta) + kHueSectorGreenBlue;
+            hue = ((X87(blue) - red) / delta) + kHueSectorGreenBlue;
         } else if (blue == max) {
-            hue = ((static_cast<double>(red) - green) / delta) + kHueSectorBlueRed;
+            hue = ((X87(red) - green) / delta) + kHueSectorBlueRed;
         } else {
             hue = computed_hue;
         }
@@ -384,16 +387,16 @@ bool cfunc_rg_bto_hsv(script::Struct* params, script::Context context)
     hue *= kHueDegreesPerSector;
     computed_hue = static_cast<float>(hue);
     if (hue < 0.0) {
-        computed_hue = static_cast<float>(static_cast<double>(computed_hue) + kHueFull);
+        computed_hue = static_cast<float>(X87(computed_hue) + kHueFull);
     }
     if (computed_hue > kHueFull) {
-        computed_hue = static_cast<float>(static_cast<double>(computed_hue) - kHueFull);
+        computed_hue = static_cast<float>(X87(computed_hue) - kHueFull);
     }
 
     gsl::owner<Array*> hsv = new_colour_array(rgb_array);
     hsv->set_element(0, static_cast<uint32_t>(ftol(computed_hue)));
-    hsv->set_element(1, static_cast<uint32_t>(ftol(static_cast<double>(computed_saturation) * kSaturationScale)));
-    hsv->set_element(2, static_cast<uint32_t>(ftol(static_cast<double>(max) * kValueScale)));
+    hsv->set_element(1, static_cast<uint32_t>(ftol(X87(computed_saturation) * kSaturationScale)));
+    hsv->set_element(2, static_cast<uint32_t>(ftol(X87(max) * kValueScale)));
     context.args()->append_array_ref(kHsv, hsv);
     return true;
 }

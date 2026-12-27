@@ -37,10 +37,24 @@ public:
     // from the object's when the object's still isn't), the display matrix from the physics'; the sound components
     // told the terrain and state, the looping sound the speed as a fraction of the top speed.
     void tick_frame() override;
+    // NOT ORIGINAL (round TWINTH19) - held by PausePhysics with set_square_up_while_paused on: each update squares
+    // the matrices up and does nothing else (RiderBoardPhysics::set_frozen).
+    void set_paused(bool paused) { paused_ = paused; }
 
 private:
+    // The matrices made orthonormal again about up, the physics' replaced by the object's if that needed repair, the
+    // display matrix from the physics' (tick_frame's).
+    void square_up_matrices();
+
     skater::SkaterPhysicsModule* core_physics_{nullptr}; // +0x18 SkaterCorePhysics (0x5BD63B29)
     RiderPoseState* pose_{nullptr};                      // +0x1C SkaterState (0x43686585)
+    bool paused_{false};                                 // NOT ORIGINAL (set_paused)
 };
+
+// NOT ORIGINAL (round TWINTH19) - PausePhysics leaves the skater's frame-end square-up running, as THPS4.exe's skater
+// update (0x004C8ED0: its paused branch 0x004C9481-0x004C958D goes on to the square-ups 0x004C9EB6 / 0x004C9EC9) -
+// career_physics.h kSquareUpWhilePaused; off: THUG2's (the finalize component held with the physics).
+void set_square_up_while_paused(bool on);
+[[nodiscard]] bool square_up_while_paused();
 
 } // namespace objects

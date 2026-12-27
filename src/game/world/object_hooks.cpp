@@ -11,6 +11,7 @@
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/cutscene.h"
+#include "engine/objects/dormancy.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/movie_manager.h"
@@ -43,6 +44,13 @@ VideoHub* object_movies() { return modules::Skate::sole()->object_movies().get()
 const maths::Vec4* suspend_viewer()
 {
     const modules::Skate* skate = modules::Skate::sole();
+    // NOT ORIGINAL (round TWINTH20) - a THPS4 career's suspension (objects::suspend_as_source): THPS4.exe's skate module
+    // (0x004F9280) leaves its viewer off (+0x8D8 = 1, so nothing is suspended - 0x004A16E0) while the skater's camera
+    // animation list (+0x37DC's list at +0x4C, counted by 0x0049D0C0) holds one; ours: the skater camera animations'
+    // queue (PlaySkaterCamAnim's).
+    if (objects::suspend_as_source() && skate->movies() && skate->movies()->any_movies()) {
+        return nullptr;
+    }
     return skate->no_camera() ? nullptr : &skate->viewer_pos();
 }
 

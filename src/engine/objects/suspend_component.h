@@ -100,6 +100,9 @@ public:
     [[nodiscard]] int frames_before_lod() const { return frames_before_lod_; }
 
 private:
+    // NOT ORIGINAL (round TWINTH19) - configure_from_data's suspension under set_suspend_as_source (THPS4.exe's).
+    void configure_as_source(script::Struct* params);
+
     bool never_suspend_{true}; // +0x18
     std::array<uint8_t, 3> pad19{};
     float suspend_distance_;         // +0x1C (inches)

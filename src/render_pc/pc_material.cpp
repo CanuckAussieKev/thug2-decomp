@@ -12,6 +12,7 @@
 #include "engine/gfx/mesh_formats.h"
 #include "engine/memory/manager.h"
 #include "base/maths/trig.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/surface_material.h"
 #include "render_pc/frame_interp.h"
 #include "render_pc/pc_billboards.h"
@@ -33,6 +34,8 @@
 #include "render_pc/water_materials.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kBillboardUvMatrixFloats = 8;
 constexpr float kEnvironmentScale = 0.5F; // the environment map: -1..1 mapped to 0..1
@@ -93,8 +96,8 @@ constexpr uint32_t kPassExplicitUv = 0x4000;   // the UV wibble's matrix is set,
 uint32_t blend_key_colors(int num, int den, const std::array<uint8_t, 4>& from, const std::array<uint8_t, 4>& to)
 {
     static const std::array<int, 4> kOrder = {{3, 0, 1, 2}};
-    const double fraction = static_cast<double>(num) / den;
-    const double rest = 1.0 - fraction;
+    const X87 fraction = X87(num) / den;
+    const X87 rest = 1.0 - fraction;
     uint32_t color = 0;
     for (int k = 0; k < 4; ++k) {
         const auto value = static_cast<uint32_t>(maths::truncate_to_i64((core::at(to, core::at(kOrder, k)) * fraction) +
@@ -105,15 +108,15 @@ uint32_t blend_key_colors(int num, int den, const std::array<uint8_t, 4>& from, 
 }
 
 // The time in seconds the UV wibbles use: the milliseconds (unsigned) times 0.001, stored as a float.
-float wibble_time(uint32_t milliseconds) { return static_cast<float>(static_cast<double>(milliseconds) * kMillisecondsToSeconds); }
+float wibble_time(uint32_t milliseconds) { return static_cast<float>(X87(milliseconds) * kMillisecondsToSeconds); }
 
 // One axis of a UV wibble's offset: the phase-shifted sine times the amplitude plus the velocity's travel, plus 8,
 // less its whole part rounded down to a multiple of 16 - then 8 back the other way (added below 0, taken off
 // otherwise). The v axis is stored as a float before that last step, the u axis isn't.
 float wibble_offset(float time, float frequency, float phase, float amplitude, float velocity, bool store_first)
 {
-    double value = (std::sin((static_cast<double>(time) * frequency) + phase) * amplitude) +
-                   (static_cast<double>(time) * velocity) + kWibbleWrap;
+    X87 value = (maths::x87fn::sin((X87(time) * frequency) + phase) * amplitude) +
+                   (X87(time) * velocity) + kWibbleWrap;
     const auto whole = static_cast<int32_t>(static_cast<uint32_t>(maths::truncate_to_i64(value)) & 0xFFFFFFF0U);
     value -= whole;
     if (store_first) {
@@ -196,7 +199,7 @@ void fill_wibble_matrix(std::span<float, maths::kMatrixFloats> matrix, const UvO
 
 uint32_t factor_channel(float value)
 {
-    return static_cast<uint32_t>(static_cast<int64_t>(static_cast<double>(value) * kByteMaxFloat)) & kLowByteMask;
+    return static_cast<uint32_t>(static_cast<int64_t>(X87(value) * kByteMaxFloat)) & kLowByteMask;
 }
 
 } // namespace

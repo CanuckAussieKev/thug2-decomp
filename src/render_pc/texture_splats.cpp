@@ -1,8 +1,9 @@
 // Texture splats on PC and the projection's geometry helpers: see texture_splats.h. The maths follows the original's
-// x87 code: double precision where it keeps values in registers, floats where it stores them.
+// x87 code: maths::X87 where it keeps values in registers, floats where it stores them.
 
 #include "render_pc/texture_splats.h"
 #include "base/maths/view_transforms.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/mesh_formats.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/engine_splats.h"
@@ -43,6 +44,8 @@
 #include "platform/run_log.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kSplatVertexBufferBytes = 128;
 constexpr int kByte1Shift = 8;
@@ -110,7 +113,7 @@ void push_vertex(const ProjectedVertex& vertex)
 
 // A byte channel's midpoint as the original computes it: a + (b - a) / 2, the division rounding towards 0.
 uint8_t byte_midpoint(uint8_t a, uint8_t b) { return static_cast<uint8_t>(a + ((static_cast<int>(b) - a) / 2)); }
-float midpoint(float a, float b) { return static_cast<float>(((static_cast<double>(b) - a) * kHalf) + a); }
+float midpoint(float a, float b) { return static_cast<float>(((X87(b) - a) * kHalf) + a); }
 
 } // namespace
 
@@ -199,19 +202,19 @@ void draw_texture_splats()
             return;
         }
         for (int j = 0; j <= splats->last; ++j) {
-            double factor = 1.0;
+            X87 factor = 1.0;
             if (!(0.0F == core::at(splats->correction_a_, j) - core::at(splats->correction_b_, j))) {
-                const double ratio =
-                    static_cast<double>(core::at(splats->correction_a_, j)) / core::at(splats->correction_b_, j);
-                const double steps = core::at(splats->correction_steps_, j);
-                const double fraction = (steps - static_cast<int>(core::at(splats->alive, j))) / steps;
+                const X87 ratio =
+                    X87(core::at(splats->correction_a_, j)) / core::at(splats->correction_b_, j);
+                const X87 steps = core::at(splats->correction_steps_, j);
+                const X87 fraction = (steps - static_cast<int>(core::at(splats->alive, j))) / steps;
                 factor = 1.0 / ((fraction * (1.0 - ratio)) + ratio);
             }
             auto& uv = splat_vertex(*splats, j).uv; // (vertex j: the coordinates follow the vertices, not the triangles)
             core::at(uv, 0) = static_cast<float>(
-                ((static_cast<double>(core::at(core::at(splats->uvs, j), 0)) - kHalfF) * factor) + kHalfF);
+                ((X87(core::at(core::at(splats->uvs, j), 0)) - kHalfF) * factor) + kHalfF);
             core::at(uv, 1) = static_cast<float>(
-                ((static_cast<double>(core::at(core::at(splats->uvs, j), 1)) - kHalfF) * factor) + kHalfF);
+                ((X87(core::at(core::at(splats->uvs, j), 1)) - kHalfF) * factor) + kHalfF);
         }
         splats->material->hand_in(); // (the material's set-up)
         set_pixel_shader(core::at(pixel_shaders(), kPixelShader964), splats->material);
@@ -233,15 +236,15 @@ bool segments_intersect(const Segment2& a, const Segment2& b)
     const float dx = b.to.x;
     const float dy = b.to.y;
     // (the stored differences are floats; the rest stays in registers)
-    auto abx = static_cast<float>(static_cast<double>(bx) - ax);
-    auto aby = static_cast<float>(static_cast<double>(by) - ay);
-    const double dcx = static_cast<double>(cx) - dx;
-    const double dcy = static_cast<double>(cy) - dy;
-    auto cax = static_cast<float>(static_cast<double>(ax) - cx);
-    auto cay = static_cast<float>(static_cast<double>(ay) - cy);
+    auto abx = static_cast<float>(X87(bx) - ax);
+    auto aby = static_cast<float>(X87(by) - ay);
+    const X87 dcx = X87(cx) - dx;
+    const X87 dcy = X87(cy) - dy;
+    auto cax = static_cast<float>(X87(ax) - cx);
+    auto cay = static_cast<float>(X87(ay) - cy);
     auto along = static_cast<float>((cax * dcy) - (cay * dcx));
     auto denominator = static_cast<float>((aby * dcx) - (dcy * abx));
-    const double other = (static_cast<double>(cay) * abx) - (static_cast<double>(cax) * aby);
+    const X87 other = (X87(cay) * abx) - (X87(cax) * aby);
     if (denominator > 0.0F) {
         if (along < 0.0F || along > denominator) {
             return false;
@@ -282,37 +285,37 @@ bool triangle_overlaps_screen(float x0, float y0, float x1, float y1, float x2, 
         }
     }
     // a corner inside the triangle: on the inner side of each edge (as the original rounds)
-    const double e0 = static_cast<double>(x2) - x1;
-    const double f0 = static_cast<double>(y2) - y1;
-    auto side0 = static_cast<float>(((static_cast<double>(y0) - y1) * e0) - (f0 * (static_cast<double>(x0) - x1)));
+    const X87 e0 = X87(x2) - x1;
+    const X87 f0 = X87(y2) - y1;
+    auto side0 = static_cast<float>(((X87(y0) - y1) * e0) - (f0 * (X87(x0) - x1)));
     auto e0f = static_cast<float>(e0);
     auto f0f = static_cast<float>(f0);
     for (const auto& corner : corners) {
-        double px = static_cast<double>(core::at(corner, 0)) - x1;
-        double py = static_cast<double>(core::at(corner, 1)) - y1;
+        X87 px = X87(core::at(corner, 0)) - x1;
+        X87 py = X87(core::at(corner, 1)) - y1;
         if (!(((py * e0f) - (f0f * px)) * side0 >= 0.0)) {
             continue;
         }
-        px = static_cast<double>(core::at(corner, 0)) - x2;
-        py = static_cast<double>(core::at(corner, 1)) - y2;
-        const double e1 = static_cast<double>(x0) - x2;
-        const double f1 = static_cast<double>(y0) - y2;
+        px = X87(core::at(corner, 0)) - x2;
+        py = X87(core::at(corner, 1)) - y2;
+        const X87 e1 = X87(x0) - x2;
+        const X87 f1 = X87(y0) - y2;
         auto e1f = static_cast<float>(e1);
         auto f1f = static_cast<float>(f1);
-        auto g1 = static_cast<float>(static_cast<double>(x1) - x2);
-        auto h1 = static_cast<float>(static_cast<double>(y1) - y2);
-        if (!(((py * e1) - (f1f * px)) * ((static_cast<double>(h1) * e1f) - (f1 * g1)) >= 0.0)) {
+        auto g1 = static_cast<float>(X87(x1) - x2);
+        auto h1 = static_cast<float>(X87(y1) - y2);
+        if (!(((py * e1) - (f1f * px)) * ((X87(h1) * e1f) - (f1 * g1)) >= 0.0)) {
             continue;
         }
-        px = static_cast<double>(core::at(corner, 0)) - x0;
-        py = static_cast<double>(core::at(corner, 1)) - y0;
-        const double e2 = static_cast<double>(x1) - x0;
-        const double f2 = static_cast<double>(y1) - y0;
+        px = X87(core::at(corner, 0)) - x0;
+        py = X87(core::at(corner, 1)) - y0;
+        const X87 e2 = X87(x1) - x0;
+        const X87 f2 = X87(y1) - y0;
         auto e2f = static_cast<float>(e2);
         auto f2f = static_cast<float>(f2);
-        auto g2 = static_cast<float>(static_cast<double>(x2) - x0);
-        auto h2 = static_cast<float>(static_cast<double>(y2) - y0);
-        if (((py * e2) - (f2f * px)) * ((static_cast<double>(h2) * e2f) - (f2 * g2)) >= 0.0) {
+        auto g2 = static_cast<float>(X87(x2) - x0);
+        auto h2 = static_cast<float>(X87(y2) - y0);
+        if (((py * e2) - (f2f * px)) * ((X87(h2) * e2f) - (f2 * g2)) >= 0.0) {
             return true;
         }
     }
@@ -337,19 +340,19 @@ bool split_next_triangle(std::vector<uint8_t>& out, const MeshRef* format)
     const auto p1 = gpu::VertexView(v1.data(), size, 1).float3(0);
     const auto p2 = gpu::VertexView(v2.data(), size, 1).float3(0);
     // the edges from v0 and their cross product (as the original: some parts rounded to floats on the way)
-    const double ax = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
-    const double ay = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
-    const double az = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
+    const X87 ax = X87(core::at(p1, 0)) - core::at(p0, 0);
+    const X87 ay = X87(core::at(p1, 1)) - core::at(p0, 1);
+    const X87 az = X87(core::at(p1, 2)) - core::at(p0, 2);
     auto ayf = static_cast<float>(ay);
     auto azf = static_cast<float>(az);
-    auto bxf = static_cast<float>(static_cast<double>(core::at(p2, 0)) - core::at(p0, 0));
-    auto byf = static_cast<float>(static_cast<double>(core::at(p2, 1)) - core::at(p0, 1));
-    const double bz = static_cast<double>(core::at(p2, 2)) - core::at(p0, 2);
+    auto bxf = static_cast<float>(X87(core::at(p2, 0)) - core::at(p0, 0));
+    auto byf = static_cast<float>(X87(core::at(p2, 1)) - core::at(p0, 1));
+    const X87 bz = X87(core::at(p2, 2)) - core::at(p0, 2);
     auto cross_x = static_cast<float>((bz * ay) - (byf * az));
     auto cross_y = static_cast<float>((az * bxf) - (bz * ax));
-    const double cross_z = (ax * byf) - (ay * bxf);
-    const double length_squared =
-        (cross_z * cross_z) + (static_cast<double>(cross_y) * cross_y) + (static_cast<double>(cross_x) * cross_x);
+    const X87 cross_z = (ax * byf) - (ay * bxf);
+    const X87 length_squared =
+        (cross_z * cross_z) + (X87(cross_y) * cross_y) + (X87(cross_x) * cross_x);
     // NOT ORIGINAL: a triangle the stack has no room to split (its four pieces, twelve vertices) is kept as it is
     const bool room = stack.used() + (kSplitPieceVertices * static_cast<std::size_t>(size)) <= stack.data().size();
     const bool split = length_squared > effects_state().split_area_limit();
@@ -361,7 +364,7 @@ bool split_next_triangle(std::vector<uint8_t>& out, const MeshRef* format)
                 "split triangles: the vertex stack is full (%u bytes, %u a vertex) - a triangle (%g %g %g) (%g %g %g) "
                 "(%g %g %g) kept unsplit (its cross product squared %g, the limit %g); noted once",
                 stack.used(), size, core::at(p0, 0), core::at(p0, 1), core::at(p0, 2), core::at(p1, 0), core::at(p1, 1),
-                core::at(p1, 2), core::at(p2, 0), core::at(p2, 1), core::at(p2, 2), length_squared,
+                core::at(p1, 2), core::at(p2, 0), core::at(p2, 1), core::at(p2, 2), length_squared.value(),
                 static_cast<double>(effects_state().split_area_limit()));
         }
     }
@@ -380,8 +383,8 @@ bool split_next_triangle(std::vector<uint8_t>& out, const MeshRef* format)
     std::memcpy(m20.data(), v2.data(), size);
     gpu::VertexWriter(m01.data(), size, 1)
         .set_float3(0, 0, static_cast<float>((ax * kHalf) + core::at(p0, 0)),
-                    static_cast<float>((static_cast<double>(ayf) * kHalf) + core::at(p0, 1)),
-                    static_cast<float>((static_cast<double>(azf) * kHalf) + core::at(p0, 2)));
+                    static_cast<float>((X87(ayf) * kHalf) + core::at(p0, 1)),
+                    static_cast<float>((X87(azf) * kHalf) + core::at(p0, 2)));
     std::array<float, 3> q12{};
     std::array<float, 3> q20{};
     for (int k = 0; k < 3; ++k) {
@@ -486,7 +489,7 @@ void get_multiply(maths::Mat4* out, const maths::Mat4* a, const maths::Mat4* b) 
 // A set's oldest triangle (a free one first: 0x00490CD0, the engine's).
 int oldest_triangle(const TextureSplats* splats) { return oldest_slot(*splats, kSplatCount); }
 // The lifetime in milliseconds (the C runtime's _ftol: truncated).
-int get_milliseconds(float seconds) { return static_cast<int>(static_cast<double>(seconds) * kMillisecondsPerSecond); }
+int get_milliseconds(float seconds) { return static_cast<int>(X87(seconds) * kMillisecondsPerSecond); }
 // A vertex colour as the splats keep it: opaque-ish (alpha 0x80).
 uint32_t splat_color(uint32_t color) { return (color & kRgbMask) | kSplatAlphaBits; }
 
@@ -553,15 +556,15 @@ float ray_direction(SplatParams* params, std::array<float, 3>& direction)
 {
     auto& start = params->start();
     auto& end = params->end();
-    const double dz = static_cast<double>(core::at(end, 2)) - core::at(start, 2);
-    auto dyf = static_cast<float>(static_cast<double>(core::at(end, 1)) - core::at(start, 1));
-    auto dxf = static_cast<float>(static_cast<double>(core::at(end, 0)) - core::at(start, 0));
+    const X87 dz = X87(core::at(end, 2)) - core::at(start, 2);
+    auto dyf = static_cast<float>(X87(core::at(end, 1)) - core::at(start, 1));
+    auto dxf = static_cast<float>(X87(core::at(end, 0)) - core::at(start, 0));
     direction = {{dxf, dyf, static_cast<float>(dz)}};
-    const double length_squared = (static_cast<double>(dxf) * dxf) + (static_cast<double>(dyf) * dyf) + (dz * dz);
-    auto length = static_cast<float>(std::sqrt(length_squared));
-    const double norm = std::sqrt(length_squared);
+    const X87 length_squared = (X87(dxf) * dxf) + (X87(dyf) * dyf) + (dz * dz);
+    auto length = static_cast<float>(maths::x87fn::sqrt(length_squared));
+    const X87 norm = maths::x87fn::sqrt(length_squared);
     if (norm > 0.0) {
-        const double inverse = 1.0 / norm;
+        const X87 inverse = 1.0 / norm;
         core::at(direction, 0) = static_cast<float>(dxf * inverse);
         core::at(direction, 1) = static_cast<float>(dyf * inverse);
         core::at(direction, 2) = static_cast<float>(dz * inverse);
@@ -580,34 +583,34 @@ void splat_projection(SplatParams* params, const std::array<float, 3>& direction
     maths::Mat4 projection{};
     if (params->up()) {
         const std::span<const float, 3> from(params->up(), 3);
-        const double az = static_cast<double>(core::at(start, 2)) - core::at(from, 2);
-        const double ay = static_cast<double>(core::at(start, 1)) - core::at(from, 1);
-        up[0] = static_cast<float>(static_cast<double>(core::at(start, 0)) - core::at(from, 0));
+        const X87 az = X87(core::at(start, 2)) - core::at(from, 2);
+        const X87 ay = X87(core::at(start, 1)) - core::at(from, 1);
+        up[0] = static_cast<float>(X87(core::at(start, 0)) - core::at(from, 0));
         up[1] = static_cast<float>(ay);
         up[2] = static_cast<float>(az);
         up[3] = 1.0F;
-        auto height = static_cast<float>(std::sqrt((static_cast<double>(up[0]) * up[0]) + (ay * ay) + (az * az)));
-        core::at(start, 0) = static_cast<float>(static_cast<double>(core::at(start, 0)) - up[0]);
-        core::at(start, 1) = static_cast<float>(static_cast<double>(core::at(start, 1)) - ay);
-        core::at(start, 2) = static_cast<float>(static_cast<double>(core::at(start, 2)) - az);
-        core::at(start, 3) = static_cast<float>(static_cast<double>(core::at(start, 3)) - 1.0F);
-        core::at(end, 0) = static_cast<float>(static_cast<double>(core::at(end, 0)) - up[0]);
-        core::at(end, 1) = static_cast<float>(static_cast<double>(core::at(end, 1)) - ay);
-        core::at(end, 2) = static_cast<float>(static_cast<double>(core::at(end, 2)) - az);
-        core::at(end, 3) = static_cast<float>(static_cast<double>(core::at(end, 3)) - 1.0F);
+        auto height = static_cast<float>(maths::x87fn::sqrt((X87(up[0]) * up[0]) + (ay * ay) + (az * az)));
+        core::at(start, 0) = static_cast<float>(X87(core::at(start, 0)) - up[0]);
+        core::at(start, 1) = static_cast<float>(X87(core::at(start, 1)) - ay);
+        core::at(start, 2) = static_cast<float>(X87(core::at(start, 2)) - az);
+        core::at(start, 3) = static_cast<float>(X87(core::at(start, 3)) - 1.0F);
+        core::at(end, 0) = static_cast<float>(X87(core::at(end, 0)) - up[0]);
+        core::at(end, 1) = static_cast<float>(X87(core::at(end, 1)) - ay);
+        core::at(end, 2) = static_cast<float>(X87(core::at(end, 2)) - az);
+        core::at(end, 3) = static_cast<float>(X87(core::at(end, 3)) - 1.0F);
         up.make_unit();
         get_look_at(&view, start.data(), end.data(), up.data());
         ortho(&projection, params->size(), height, kSplatNearDepth, length);
     } else {
-        if (std::fabs(core::at(direction, 1)) > kVerticalDirectionThreshold) {
-            double angle = params->angle();
+        if (maths::x87fn::fabs(core::at(direction, 1)) > kVerticalDirectionThreshold) {
+            X87 angle = params->angle();
             if (0.0F == params->angle()) {
-                angle = get_rand() * static_cast<double>(std::bit_cast<float>(kTwoPiBits)) *
+                angle = get_rand() * X87(std::bit_cast<float>(kTwoPiBits)) *
                         std::bit_cast<float>(kPerRandBits); // (2 pi, 1 / 32767)
             }
-            up[0] = static_cast<float>(std::sin(angle));
+            up[0] = static_cast<float>(maths::x87fn::sin(angle));
             up[1] = 0.0F;
-            up[2] = static_cast<float>(std::cos(angle));
+            up[2] = static_cast<float>(maths::x87fn::cos(angle));
         } else {
             up[0] = 0.0F;
             up[1] = 1.0F;
@@ -627,20 +630,20 @@ bool faces_ray(const SplatCast& cast, const std::array<ProjectedVertex, 3>& tria
     const auto& p1 = core::at(triangle, 1).position;
     const auto& p2 = core::at(triangle, 2).position;
     const std::array<float, 3>& direction = cast.direction;
-    const double ez2 = static_cast<double>(core::at(p2, 2)) - core::at(p0, 2);
-    const double ey2 = static_cast<double>(core::at(p2, 1)) - core::at(p0, 1);
-    const double ex2 = static_cast<double>(core::at(p2, 0)) - core::at(p0, 0);
-    const double ez1 = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
-    auto ey1f = static_cast<float>(static_cast<double>(core::at(p1, 1)) - core::at(p0, 1));
-    auto ex1f = static_cast<float>(static_cast<double>(core::at(p1, 0)) - core::at(p0, 0));
+    const X87 ez2 = X87(core::at(p2, 2)) - core::at(p0, 2);
+    const X87 ey2 = X87(core::at(p2, 1)) - core::at(p0, 1);
+    const X87 ex2 = X87(core::at(p2, 0)) - core::at(p0, 0);
+    const X87 ez1 = X87(core::at(p1, 2)) - core::at(p0, 2);
+    auto ey1f = static_cast<float>(X87(core::at(p1, 1)) - core::at(p0, 1));
+    auto ex1f = static_cast<float>(X87(core::at(p1, 0)) - core::at(p0, 0));
     std::array<float, 3> normal = {{static_cast<float>((ez1 * ey2) - (ey1f * ez2)),
                                     static_cast<float>((ex1f * ez2) - (ez1 * ex2)),
                                     static_cast<float>((ey1f * ex2) - (ex1f * ey2))}};
     normalize3(normal.data());
-    const double facing = (static_cast<double>(core::at(normal, 2)) * core::at(direction, 2)) +
-                          (static_cast<double>(core::at(normal, 1)) * core::at(direction, 1)) +
-                          (static_cast<double>(core::at(normal, 0)) * core::at(direction, 0));
-    const double absolute = std::fabs(facing);
+    const X87 facing = (X87(core::at(normal, 2)) * core::at(direction, 2)) +
+                          (X87(core::at(normal, 1)) * core::at(direction, 1)) +
+                          (X87(core::at(normal, 0)) * core::at(direction, 0));
+    const X87 absolute = maths::x87fn::fabs(facing);
     return !(absolute < cast.cone || absolute == cast.cone);
 }
 
@@ -650,17 +653,17 @@ void set_split_area(const std::array<ProjectedVertex, 3>& triangle)
     const auto& p0 = core::at(triangle, 0).position;
     const auto& p1 = core::at(triangle, 1).position;
     const auto& p2 = core::at(triangle, 2).position;
-    const double ez1 = static_cast<double>(core::at(p1, 2)) - core::at(p0, 2);
-    const double ey1 = static_cast<double>(core::at(p1, 1)) - core::at(p0, 1);
-    const double ex1 = static_cast<double>(core::at(p1, 0)) - core::at(p0, 0);
-    auto ez2f = static_cast<float>(static_cast<double>(core::at(p2, 2)) - core::at(p0, 2));
-    auto ey2f = static_cast<float>(static_cast<double>(core::at(p2, 1)) - core::at(p0, 1));
-    const double ex2 = static_cast<double>(core::at(p2, 0)) - core::at(p0, 0);
+    const X87 ez1 = X87(core::at(p1, 2)) - core::at(p0, 2);
+    const X87 ey1 = X87(core::at(p1, 1)) - core::at(p0, 1);
+    const X87 ex1 = X87(core::at(p1, 0)) - core::at(p0, 0);
+    auto ez2f = static_cast<float>(X87(core::at(p2, 2)) - core::at(p0, 2));
+    auto ey2f = static_cast<float>(X87(core::at(p2, 1)) - core::at(p0, 1));
+    const X87 ex2 = X87(core::at(p2, 0)) - core::at(p0, 0);
     auto cz = static_cast<float>((ey2f * ex1) - (ex2 * ey1));
     auto cy = static_cast<float>((ex2 * ez1) - (ez2f * ex1));
-    const double cx = (ez2f * ey1) - (ey2f * ez1);
+    const X87 cx = (ez2f * ey1) - (ey2f * ez1);
     effects_state().set_split_area_limit(static_cast<float>(
-        ((cx * cx) + (static_cast<double>(cy) * cy) + (static_cast<double>(cz) * cz)) * (1.0 / kGreyScale)));
+        ((cx * cx) + (X87(cy) * cy) + (X87(cz) * cz)) * (1.0 / kGreyScale)));
 }
 
 // A split piece kept in the set's triangle `slot`: its places, texture coordinates, colours, base greys, the depth
@@ -720,7 +723,7 @@ void split_and_keep(const SplatCast& cast, const std::array<ProjectedVertex, 3>&
                                                        piece_at(piece_vertices, first + 1),
                                                        piece_at(piece_vertices, first + 2)}};
         auto twice = [&](int piece_index, int axis) {
-            const double value = core::at(core::at(piece, piece_index).uv, axis);
+            const X87 value = core::at(core::at(piece, piece_index).uv, axis);
             return static_cast<float>(value + value - 1.0F);
         };
         if (!triangle_overlaps_screen(twice(0, 0), twice(0, 1), twice(1, 0), twice(1, 1), twice(2, 0), twice(2, 1))) {
@@ -784,9 +787,9 @@ void splat_triangle(SplatCast& cast, const MeshRef* mesh, const gpu::VertexView&
     for (int k = 0; k < 3; ++k) {
         auto& uv = core::at(triangle, k).uv;
         core::at(uv, 0) =
-            static_cast<float>((static_cast<double>(core::at((*core::at(texcoords, k)), 0)) + 1.0F) * kHalfF);
+            static_cast<float>((X87(core::at((*core::at(texcoords, k)), 0)) + 1.0F) * kHalfF);
         core::at(uv, 1) =
-            static_cast<float>((static_cast<double>(core::at((*core::at(texcoords, k)), 1)) + 1.0F) * kHalfF);
+            static_cast<float>((X87(core::at((*core::at(texcoords, k)), 1)) + 1.0F) * kHalfF);
     }
     for (int k = 0; k < 3; ++k) {
         core::at(core::at(splats->uvs, (3 * slot) + k), 0) = core::at(core::at(triangle, k).uv, 0);

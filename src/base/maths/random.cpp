@@ -145,8 +145,8 @@ int roll_side_stream(int limit)
 // 0x00403E80
 float signed_spread(float range) { return static_cast<float>(plus_or_minus_exact(range)); }
 
-// (0x00403E80's result as the x87 leaves it in ST0, unrounded)
-double plus_or_minus_exact(float range)
+// (0x00403E80's result as the x87 leaves it in ST0, not stored)
+X87 plus_or_minus_exact(float range)
 {
     // A sample in [0, 10000), centred on 0 and scaled so that +/-5000 maps to +/-range.
     uint32_t routed = 0;
@@ -163,7 +163,7 @@ double plus_or_minus_exact(float range)
             listener(0, kSpreadSamples, sample);
         }
     }
-    const double centred = static_cast<double>(sample) - 5000.0F;
+    const X87 centred = X87(sample) - 5000.0F;
     return centred * range * kSpreadScale;
 }
 

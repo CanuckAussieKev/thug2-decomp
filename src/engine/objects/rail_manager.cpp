@@ -15,6 +15,7 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/quat_rotation.h"
 #include "base/maths/vec4.h"
 #include "engine/render/probe_ray.h"
@@ -28,6 +29,8 @@
 #include "base/core/checksums.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr double kHalf = 0.5;
@@ -81,23 +84,23 @@ maths::Vec4* xform(const maths::Mat4* matrix, maths::Vec4* out, const maths::Vec
 
 // 0x0057C170
 // The spread of four values: the largest less the smallest.
-double span4(const std::array<float, 4>& values)
+X87 span4(const std::array<float, 4>& values)
 {
     const float value_a = core::at(values, 0);
     const float value_b = core::at(values, 1);
     const float value_c = core::at(values, 2);
     const float value_d = core::at(values, 3);
-    double low = value_a;
+    X87 low = value_a;
     if (value_b < value_a) {
         low = value_b;
     }
-    low = std::min<double>(low, value_c);
-    low = std::min<double>(low, value_d);
-    double high = value_a;
+    low = std::min<X87>(low, value_c);
+    low = std::min<X87>(low, value_d);
+    X87 high = value_a;
     if (value_b > value_a) {
         high = value_b;
     }
-    high = std::max<double>(high, value_c);
+    high = std::max<X87>(high, value_c);
     if (value_d > high) {
         return value_d - low;
     }
@@ -190,18 +193,18 @@ void GrindRailHub::tidy_up()
 }
 
 // 0x0057C360
-double get_overlap(float a, float b, float value_c, float value_d)
+X87 get_overlap(float a, float b, float value_c, float value_d)
 {
     auto lengths =
-        static_cast<float>(std::fabs(static_cast<double>(value_d) - value_c) + std::fabs(static_cast<double>(b) - a));
+        static_cast<float>(maths::x87fn::fabs(X87(value_d) - value_c) + maths::x87fn::fabs(X87(b) - a));
     return lengths - span4({{a, b, value_c, value_d}});
 }
 
 // 0x0057C3A0
 int nearly_equal4(float a, float b, float value_c, float value_d, float tolerance)
 {
-    if (std::fabs(static_cast<double>(a) - b) < tolerance && std::fabs(static_cast<double>(b) - value_c) < tolerance &&
-        std::fabs(static_cast<double>(value_c) - value_d) < tolerance) {
+    if (maths::x87fn::fabs(X87(a) - b) < tolerance && maths::x87fn::fabs(X87(b) - value_c) < tolerance &&
+        maths::x87fn::fabs(X87(value_c) - value_d) < tolerance) {
         return 1;
     }
     return 0;
@@ -261,9 +264,9 @@ RailHit* get_assign(RailHit& hit, const RailHit* other)
 bool nodes_together(const GrindPoint* a, const GrindPoint* b)
 {
     // (NaN counts as near: the original only fails on "greater")
-    return !(std::fabs(static_cast<double>(a->at_point().x) - b->at_point().x) > 1.0) &&
-           !(std::fabs(static_cast<double>(a->at_point().y) - b->at_point().y) > 1.0) &&
-           !(std::fabs(static_cast<double>(a->at_point().z) - b->at_point().z) > 1.0);
+    return !(maths::x87fn::fabs(X87(a->at_point().x) - b->at_point().x) > 1.0) &&
+           !(maths::x87fn::fabs(X87(a->at_point().y) - b->at_point().y) > 1.0) &&
+           !(maths::x87fn::fabs(X87(a->at_point().z) - b->at_point().z) > 1.0);
 }
 
 namespace {
@@ -288,39 +291,39 @@ bool rail_clear(maths::Vec4 a, maths::Vec4 b)
     }
     render::ProbeRay feeler; // (what it hit let go of by its destructor, where the original lets go inline)
     // A quarter of the way from a to b, 6 above (the original's rounding: some sums kept unrounded).
-    const double sum_w = static_cast<double>(b.w) + a.w;
-    const double sum_z = static_cast<double>(b.z) + a.z;
-    auto sum_y = static_cast<float>(static_cast<double>(b.y) + a.y);
-    auto sum_x = static_cast<float>(static_cast<double>(b.x) + a.x);
+    const X87 sum_w = X87(b.w) + a.w;
+    const X87 sum_z = X87(b.z) + a.z;
+    auto sum_y = static_cast<float>(X87(b.y) + a.y);
+    auto sum_x = static_cast<float>(X87(b.x) + a.x);
     auto half_w = static_cast<float>(sum_w * kHalf);
-    const double half_z = sum_z * 0.5;
-    const double half_y = sum_y * 0.5;
+    const X87 half_z = sum_z * 0.5;
+    const X87 half_y = sum_y * 0.5;
     auto half_x = static_cast<float>(sum_x * kHalf);
-    auto to_w = static_cast<float>(static_cast<double>(half_w) - a.w);
+    auto to_w = static_cast<float>(X87(half_w) - a.w);
     auto to_z = static_cast<float>(half_z - a.z);
-    const double to_y = half_y - a.y;
-    const double to_x = static_cast<double>(half_x) - a.x;
+    const X87 to_y = half_y - a.y;
+    const X87 to_x = X87(half_x) - a.x;
     auto quarter_w = static_cast<float>(to_w * kHalf);
     auto quarter_z = static_cast<float>(to_z * kHalf);
     auto quarter_y = static_cast<float>(to_y * kHalf);
-    const double quarter_x = to_x * 0.5;
-    auto at_w = static_cast<float>(static_cast<double>(a.w) + quarter_w);
-    auto at_z = static_cast<float>(static_cast<double>(a.z) + quarter_z);
-    const double at_y = static_cast<double>(a.y) + quarter_y;
-    auto at_x = static_cast<float>(static_cast<double>(a.x) + quarter_x);
+    const X87 quarter_x = to_x * 0.5;
+    auto at_w = static_cast<float>(X87(a.w) + quarter_w);
+    auto at_z = static_cast<float>(X87(a.z) + quarter_z);
+    const X87 at_y = X87(a.y) + quarter_y;
+    auto at_x = static_cast<float>(X87(a.x) + quarter_x);
     auto high_y = static_cast<float>(at_y + kRailRaise);
     // Across the rail (horizontally), 7 long (0x0042BBF0: the length set).
-    maths::Vec4 along = {.x = static_cast<float>(static_cast<double>(b.x) - a.x),
+    maths::Vec4 along = {.x = static_cast<float>(X87(b.x) - a.x),
                          .y = 0.0F,
-                         .z = static_cast<float>(static_cast<double>(b.z) - a.z),
-                         .w = static_cast<float>(static_cast<double>(b.w) - a.w)};
+                         .z = static_cast<float>(X87(b.z) - a.z),
+                         .w = static_cast<float>(X87(b.w) - a.w)};
     along.set_length(kRailAlongLength);
     const float across_x = along.z;
     const float across_y = along.y;
-    const auto across_z = static_cast<float>(-static_cast<double>(along.x));
+    const auto across_z = static_cast<float>(-X87(along.x));
     const float across_w = along.w;
-    auto sub = [](float lhs, float rhs) { return static_cast<float>(static_cast<double>(lhs) - rhs); };
-    auto add = [](float lhs, float rhs) { return static_cast<float>(static_cast<double>(lhs) + rhs); };
+    auto sub = [](float lhs, float rhs) { return static_cast<float>(X87(lhs) - rhs); };
+    auto add = [](float lhs, float rhs) { return static_cast<float>(X87(lhs) + rhs); };
     const maths::Vec4 minus = {.x = sub(at_x, across_x), .y = sub(high_y, across_y), .z = sub(at_z, across_z), .w = sub(at_w, across_w)};
     const maths::Vec4 plus = {.x = add(across_x, at_x), .y = add(across_y, high_y), .z = add(across_z, at_z), .w = add(across_w, at_w)};
     // Anything across it (either way): not clear.
@@ -343,7 +346,7 @@ bool rail_clear(maths::Vec4 a, maths::Vec4 b)
         return true;
     }
     auto base = static_cast<float>(high_y - kRailRaise);
-    auto height_one = static_cast<float>(static_cast<double>(feeler.contact_pos().y) - base);
+    auto height_one = static_cast<float>(X87(feeler.contact_pos().y) - base);
     // And from the other.
     top = minus;
     bottom = {.x = minus.x, .y = static_cast<float>(minus.y - kRailDrop), .z = minus.z, .w = static_cast<float>(minus.w + 1.0)};
@@ -351,13 +354,13 @@ bool rail_clear(maths::Vec4 a, maths::Vec4 b)
     if (feeler.get_hit_shape(true, false) == 0) {
         return true;
     }
-    const double height_two = static_cast<double>(feeler.contact_pos().y) - base;
+    const X87 height_two = X87(feeler.contact_pos().y) - base;
     // Ground on both sides: clear only if one side is at the rail's height (within 1) or 2 below it.
     if (height_one > -1.0F && height_two > -1.0) { // (NaN: on to the next test)
         return false;
     }
-    double higher = 0.0;
-    double lower = 0.0;
+    X87 higher = 0.0;
+    X87 lower = 0.0;
     if (height_one < height_two) {
         higher = static_cast<float>(height_two);
         lower = height_one;
@@ -416,48 +419,48 @@ int GrindPoint::get_wall_side(const maths::Vec4* direction)
     const maths::Vec4 next_point = succ_->at_point_;
     render::ProbeRay feeler; // (what it hit let go of by its destructor, where the original lets go inline)
     // A quarter of the way along the segment, 6 below it (the original's rounding: some sums kept unrounded).
-    auto sum_y = static_cast<float>(static_cast<double>(next_point.y) + this_point.y);
-    auto sum_x = static_cast<float>(static_cast<double>(next_point.x) + this_point.x);
-    auto half_w = static_cast<float>((static_cast<double>(next_point.w) + this_point.w) * kHalf);
-    const double half_z = (static_cast<double>(next_point.z) + this_point.z) * 0.5;
-    const double half_y = sum_y * 0.5;
+    auto sum_y = static_cast<float>(X87(next_point.y) + this_point.y);
+    auto sum_x = static_cast<float>(X87(next_point.x) + this_point.x);
+    auto half_w = static_cast<float>((X87(next_point.w) + this_point.w) * kHalf);
+    const X87 half_z = (X87(next_point.z) + this_point.z) * 0.5;
+    const X87 half_y = sum_y * 0.5;
     auto half_x = static_cast<float>(sum_x * kHalf);
-    auto to_w = static_cast<float>(half_w - static_cast<double>(this_point.w));
+    auto to_w = static_cast<float>(half_w - X87(this_point.w));
     auto to_z = static_cast<float>(half_z - this_point.z);
-    const double to_y = half_y - this_point.y;
-    const double to_x = static_cast<double>(half_x) - this_point.x;
+    const X87 to_y = half_y - this_point.y;
+    const X87 to_x = X87(half_x) - this_point.x;
     auto quarter_w = static_cast<float>(to_w * kHalf);
     auto quarter_z = static_cast<float>(to_z * kHalf);
     auto quarter_y = static_cast<float>(to_y * kHalf);
-    const double quarter_x = to_x * 0.5;
-    auto at_w = static_cast<float>(static_cast<double>(this_point.w) + quarter_w);
-    auto at_z = static_cast<float>(static_cast<double>(this_point.z) + quarter_z);
-    const double at_y = static_cast<double>(this_point.y) + quarter_y;
+    const X87 quarter_x = to_x * 0.5;
+    auto at_w = static_cast<float>(X87(this_point.w) + quarter_w);
+    auto at_z = static_cast<float>(X87(this_point.z) + quarter_z);
+    const X87 at_y = X87(this_point.y) + quarter_y;
     auto at_x = static_cast<float>(quarter_x + this_point.x);
     auto low_y = static_cast<float>(at_y - kRailRaise);
     // Across the segment (horizontally), 4 long.
-    const double dw = static_cast<double>(next_point.w) - this_point.w;
-    auto dz = static_cast<float>(static_cast<double>(next_point.z) - this_point.z);
-    const double dx = static_cast<double>(next_point.x) - this_point.x;
+    const X87 dw = X87(next_point.w) - this_point.w;
+    auto dz = static_cast<float>(X87(next_point.z) - this_point.z);
+    const X87 dx = X87(next_point.x) - this_point.x;
     auto dx_stored = static_cast<float>(dx);
     float across_y = 0.0F;
     float across_x = dz;
-    const double length = std::sqrt((dx * dx) + (static_cast<double>(dz) * dz));
-    double along_x = dx;
+    const X87 length = maths::x87fn::sqrt((dx * dx) + (X87(dz) * dz));
+    X87 along_x = dx;
     if (length > 0.0) {
-        const double scale = 4.0 / length;
+        const X87 scale = 4.0 / length;
         along_x = dx * scale;
         across_y = static_cast<float>(0.0 * scale);
         across_x = static_cast<float>(dz * scale);
     }
     auto across_z = static_cast<float>(-along_x);
-    const maths::Vec4 from = {.x = static_cast<float>(static_cast<double>(across_x) + at_x),
-                              .y = static_cast<float>(static_cast<double>(across_y) + low_y),
-                              .z = static_cast<float>(static_cast<double>(across_z) + at_z), .w = static_cast<float>(dw + at_w)};
-    const maths::Vec4 to = {.x = static_cast<float>(static_cast<double>(at_x) - across_x),
-                            .y = static_cast<float>(static_cast<double>(low_y) - across_y),
-                            .z = static_cast<float>(static_cast<double>(at_z) - across_z),
-                            .w = static_cast<float>(static_cast<double>(at_w) - dw)};
+    const maths::Vec4 from = {.x = static_cast<float>(X87(across_x) + at_x),
+                              .y = static_cast<float>(X87(across_y) + low_y),
+                              .z = static_cast<float>(X87(across_z) + at_z), .w = static_cast<float>(dw + at_w)};
+    const maths::Vec4 to = {.x = static_cast<float>(X87(at_x) - across_x),
+                            .y = static_cast<float>(X87(low_y) - across_y),
+                            .z = static_cast<float>(X87(at_z) - across_z),
+                            .w = static_cast<float>(X87(at_w) - dw)};
     feeler.change_strand(&from, &to);
     const bool hit_one_way = feeler.get_hit_shape(true, false) != 0;
     const maths::Vec4 start = feeler.line().start;
@@ -467,9 +470,9 @@ int GrindPoint::get_wall_side(const maths::Vec4* direction)
     int side = 0;
     if (hit_one_way != hit_other_way) {
         side = hit_one_way ? -1 : 1;
-        const double dot = (static_cast<double>(dx_stored) * direction->x) +
-                           (((static_cast<double>(next_point.y) - this_point.y) * direction->y) +
-                            (static_cast<double>(dz) * direction->z));
+        const X87 dot = (X87(dx_stored) * direction->x) +
+                           (((X87(next_point.y) - this_point.y) * direction->y) +
+                            (X87(dz) * direction->z));
         if (dot < 0.0) {
             side = -side;
         }
@@ -570,16 +573,16 @@ void GrindRailHub::remove_overlaps() const
         const maths::Vec4 a_start = grind_a->at_point();
         const maths::Vec4 a_end = a_next->at_point();
         // Its direction (each step stored as a float, as the original), made unit length.
-        auto dx = static_cast<float>(static_cast<double>(a_end.x) - a_start.x);
-        auto dy = static_cast<float>(static_cast<double>(a_end.y) - a_start.y);
-        auto dz = static_cast<float>(static_cast<double>(a_end.z) - a_start.z);
+        auto dx = static_cast<float>(X87(a_end.x) - a_start.x);
+        auto dy = static_cast<float>(X87(a_end.y) - a_start.y);
+        auto dz = static_cast<float>(X87(a_end.z) - a_start.z);
         const float raw_x = dx;
         const float raw_y = dy;
         const float raw_z = dz;
-        const double length =
-            std::sqrt((static_cast<double>(dy) * dy) + (static_cast<double>(dx) * dx) + (static_cast<double>(dz) * dz));
+        const X87 length =
+            maths::x87fn::sqrt((X87(dy) * dy) + (X87(dx) * dx) + (X87(dz) * dz));
         if (length > 0.0) {
-            const double inverse = 1.0 / length;
+            const X87 inverse = 1.0 / length;
             dx = static_cast<float>(dx * inverse);
             dy = static_cast<float>(dy * inverse);
             dz = static_cast<float>(dz * inverse);
@@ -607,29 +610,29 @@ void GrindRailHub::remove_overlaps() const
             }
             const maths::Vec4 b_start = grind_b->at_point();
             const maths::Vec4 b_end = b_next->at_point();
-            maths::Vec4 along = {.x = static_cast<float>(static_cast<double>(b_end.x) - b_start.x),
-                                 .y = static_cast<float>(static_cast<double>(b_end.y) - b_start.y),
-                                 .z = static_cast<float>(static_cast<double>(b_end.z) - b_start.z),
-                                 .w = static_cast<float>(static_cast<double>(b_end.w) - b_start.w)};
+            maths::Vec4 along = {.x = static_cast<float>(X87(b_end.x) - b_start.x),
+                                 .y = static_cast<float>(X87(b_end.y) - b_start.y),
+                                 .z = static_cast<float>(X87(b_end.z) - b_start.z),
+                                 .w = static_cast<float>(X87(b_end.w) - b_start.w)};
             along.make_unit();
-            const double dot = (static_cast<double>(along.y) * dy) + (static_cast<double>(along.x) * dx) +
-                               (static_cast<double>(along.z) * dz);
+            const X87 dot = (X87(along.y) * dy) + (X87(along.x) * dx) +
+                               (X87(along.z) * dz);
             // Parallel (or opposite) to within about 8 degrees.
             if (!(dot < -kParallelDot) && !(dot > kParallelDot)) {
                 continue;
             }
-            const maths::Vec4 offset = {.x = static_cast<float>(static_cast<double>(b_start.x) - a_start.x),
-                                        .y = static_cast<float>(static_cast<double>(b_start.y) - a_start.y),
-                                        .z = static_cast<float>(static_cast<double>(b_start.z) - a_start.z),
-                                        .w = static_cast<float>(static_cast<double>(b_start.w) - a_start.w)};
+            const maths::Vec4 offset = {.x = static_cast<float>(X87(b_start.x) - a_start.x),
+                                        .y = static_cast<float>(X87(b_start.y) - a_start.y),
+                                        .z = static_cast<float>(X87(b_start.z) - a_start.z),
+                                        .w = static_cast<float>(X87(b_start.w) - a_start.w)};
             maths::Vec4 direction = {
-                .x = raw_x, .y = raw_y, .z = raw_z, .w = static_cast<float>(static_cast<double>(a_end.w) - a_start.w)};
+                .x = raw_x, .y = raw_y, .z = raw_z, .w = static_cast<float>(X87(a_end.w) - a_start.w)};
             direction.make_unit();
             maths::Vec4 apart = offset;
             apart.flatten_onto_plane(direction);
-            const double distance =
-                std::sqrt((static_cast<double>(apart.x) * apart.x) + (static_cast<double>(apart.z) * apart.z) +
-                          (static_cast<double>(apart.y) * apart.y));
+            const X87 distance =
+                maths::x87fn::sqrt((X87(apart.x) * apart.x) + (X87(apart.z) * apart.z) +
+                          (X87(apart.y) * apart.y));
             if (!(distance < kRailJoinDistance)) {
                 continue;
             }
@@ -712,19 +715,19 @@ bool GrindRailHub::is_operative(uint32_t name) const
 bool GrindRailHub::find_ladder(const maths::Vec4* pos, float radius, float height, bool up, void* checker,
                                LadderHit* result, GrindPoint** found)
 {
-    auto radius_squared = static_cast<float>(static_cast<double>(radius) * radius);
+    auto radius_squared = static_cast<float>(X87(radius) * radius);
     for (int index = num_; index != 0;) {
         GrindPoint* node = &core::at(node_run(), --index);
         if (((node->flag_bits() & kRailFlagLadder) == 0U) || ((node->flag_bits() & kRailFlagActive) == 0U)) {
             continue;
         }
-        if (std::fabs(static_cast<double>(node->at_point().x) - pos->x) > radius ||
-            std::fabs(static_cast<double>(node->at_point().z) - pos->z) > radius ||
-            std::fabs(static_cast<double>(node->at_point().y) - pos->y) > height) {
+        if (maths::x87fn::fabs(X87(node->at_point().x) - pos->x) > radius ||
+            maths::x87fn::fabs(X87(node->at_point().z) - pos->z) > radius ||
+            maths::x87fn::fabs(X87(node->at_point().y) - pos->y) > height) {
             continue;
         }
-        const double dx = static_cast<double>(node->at_point().x) - pos->x;
-        const double dz = static_cast<double>(node->at_point().z) - pos->z;
+        const X87 dx = X87(node->at_point().x) - pos->x;
+        const X87 dz = X87(node->at_point().z) - pos->z;
         if ((dz * dz) + (dx * dx) > radius_squared) {
             continue;
         }
@@ -758,7 +761,7 @@ bool GrindRailHub::find_ladder_on_line(const maths::Vec4* start, const maths::Ve
     maths::Vec4 min;
     maths::Vec4 max;
     box_of(&line.start, &line.end, &min, &max);
-    const double snap = script::fetch_float(kClimbMaxSnap);
+    const X87 snap = script::fetch_float(kClimbMaxSnap);
     min.x = static_cast<float>(min.x - snap);
     float best = kFarthestStart;
     min.y = static_cast<float>(min.y - snap);
@@ -832,14 +835,14 @@ bool GrindRailHub::find_rail(const maths::Vec4* start, const maths::Vec4* end, c
     maths::Vec4 min;
     maths::Vec4 max;
     box_of(&line.start, &line.end, &min, &max);
-    min.x = static_cast<float>(static_cast<double>(min.x) - margin);
+    min.x = static_cast<float>(X87(min.x) - margin);
     float best = kFarthestStart;
-    min.y = static_cast<float>(static_cast<double>(min.y) - margin);
-    min.z = static_cast<float>(static_cast<double>(min.z) - margin);
-    max.x = static_cast<float>(static_cast<double>(max.x) + margin);
-    max.y = static_cast<float>(static_cast<double>(max.y) + margin);
-    max.z = static_cast<float>(static_cast<double>(max.z) + margin);
-    auto margin_squared = static_cast<float>(static_cast<double>(margin) * margin);
+    min.y = static_cast<float>(X87(min.y) - margin);
+    min.z = static_cast<float>(X87(min.z) - margin);
+    max.x = static_cast<float>(X87(max.x) + margin);
+    max.y = static_cast<float>(X87(max.y) + margin);
+    max.z = static_cast<float>(X87(max.z) + margin);
+    auto margin_squared = static_cast<float>(X87(margin) * margin);
     for (int index = 0; index < num_; ++index) {
         GrindPoint* node = &core::at(node_run(), index);
         if (((node->flag_bits() & kRailFlagLadder) != 0U) || ((node->flag_bits() & kRailFlagNoClimbing) != 0U) ||
@@ -867,9 +870,9 @@ bool GrindRailHub::find_rail(const maths::Vec4* start, const maths::Vec4* end, c
             continue;
         }
         // Distance along `direction` counts a third.
-        const double along = (static_cast<double>(apart.z) * direction->z) +
-                             (static_cast<double>(apart.y) * direction->y) +
-                             (static_cast<double>(apart.x) * direction->x);
+        const X87 along = (X87(apart.z) * direction->z) +
+                             (X87(apart.y) * direction->y) +
+                             (X87(apart.x) * direction->x);
         if (along > 0.0) {
             apart -= static_cast<float>(along * kTwoThirds) * *direction;
         }
@@ -910,9 +913,9 @@ bool GrindRailHub::find_joining_rail(const GrindPoint* from, uint32_t exclude_fl
     for (int index = 0; index < num_; ++index) {
         GrindPoint* node = &core::at(node_run(), index);
         // (the tests as the original's: NaN passes them)
-        if (std::fabs(static_cast<double>(node->at_point().x) - from->at_point().x) > 1.0 ||
-            std::fabs(static_cast<double>(node->at_point().y) - from->at_point().y) > 1.0 ||
-            std::fabs(static_cast<double>(node->at_point().z) - from->at_point().z) > 1.0) {
+        if (maths::x87fn::fabs(X87(node->at_point().x) - from->at_point().x) > 1.0 ||
+            maths::x87fn::fabs(X87(node->at_point().y) - from->at_point().y) > 1.0 ||
+            maths::x87fn::fabs(X87(node->at_point().z) - from->at_point().z) > 1.0) {
             continue;
         }
         const GrindPoint* next = node->succ();
@@ -1062,15 +1065,15 @@ bool GrindRailHub::find_grind_rail(const maths::Vec4* start, const maths::Vec4* 
     maths::Vec4 max;
     box_of(&line.start, &line.end, &min, &max);
     const float snap = script::fetch_float(kRailMaxSnap);
-    min.x = static_cast<float>(static_cast<double>(min.x) - snap);
+    min.x = static_cast<float>(X87(min.x) - snap);
     float best = kNearestStart;
     GrindPoint* best_node = nullptr;
     bool any = false;
-    min.y = static_cast<float>(static_cast<double>(min.y) - snap);
-    min.z = static_cast<float>(static_cast<double>(min.z) - snap);
-    max.x = static_cast<float>(static_cast<double>(max.x) + snap);
-    max.y = static_cast<float>(static_cast<double>(max.y) + snap);
-    max.z = static_cast<float>(static_cast<double>(max.z) + snap);
+    min.y = static_cast<float>(X87(min.y) - snap);
+    min.z = static_cast<float>(X87(min.z) - snap);
+    max.x = static_cast<float>(X87(max.x) + snap);
+    max.y = static_cast<float>(X87(max.y) + snap);
+    max.z = static_cast<float>(X87(max.z) + snap);
     maths::Vec4 best_point;
     for (int index = 0; index < num_; ++index) {
         GrindPoint* node = &core::at(node_run(), index);
@@ -1104,14 +1107,14 @@ bool GrindRailHub::find_grind_rail(const maths::Vec4* start, const maths::Vec4* 
             seg_direction.y = 0.0F;
             rail_dir.make_unit();
             seg_direction.make_unit();
-            auto alignment = static_cast<float>(std::fabs((static_cast<double>(seg_direction.x) * rail_dir.x) +
-                                                          (static_cast<double>(seg_direction.z) * rail_dir.z) +
-                                                          (static_cast<double>(seg_direction.y) * rail_dir.y)));
+            auto alignment = static_cast<float>(maths::x87fn::fabs((X87(seg_direction.x) * rail_dir.x) +
+                                                          (X87(seg_direction.z) * rail_dir.z) +
+                                                          (X87(seg_direction.y) * rail_dir.y)));
             if (seg_direction.x == 0.0F && seg_direction.z == 0.0F && alignment == 0.0F &&
                 !rail_search.straight_down_unaligned) {
                 alignment = 1.0F;
             }
-            auto score = static_cast<float>((kAlignmentBias - static_cast<double>(alignment)) * distance);
+            auto score = static_cast<float>((kAlignmentBias - X87(alignment)) * distance);
             auto reach = static_cast<float>((kAlignmentReach - alignment) * distance);
             if (side != 0) {
                 const maths::Vec4 direction = *end - *start;
@@ -1122,7 +1125,7 @@ bool GrindRailHub::find_grind_rail(const maths::Vec4* start, const maths::Vec4* 
             if (!(score < best)) {
                 continue;
             }
-            if (min_alignment != 1.0F && std::fabs(alignment) < min_alignment) {
+            if (min_alignment != 1.0F && maths::x87fn::fabs(alignment) < min_alignment) {
                 continue;
             }
             best = score;
@@ -1142,17 +1145,17 @@ bool GrindRailHub::find_grind_rail(const maths::Vec4* start, const maths::Vec4* 
             maths::Vec4 direction = *end - *start;
             const maths::Vec4& unit = direction.make_unit();
             const maths::Vec4 along = unit;
-            const double projection = (static_cast<double>(offset.x) * along.x) +
-                                      (static_cast<double>(offset.z) * along.z) +
-                                      (static_cast<double>(offset.y) * along.y);
+            const X87 projection = (X87(offset.x) * along.x) +
+                                      (X87(offset.z) * along.z) +
+                                      (X87(offset.y) * along.y);
             offset -= static_cast<float>(projection) * along;
-            const double distance =
-                std::sqrt((static_cast<double>(offset.x) * offset.x) + (static_cast<double>(offset.y) * offset.y) +
-                          (static_cast<double>(offset.z) * offset.z));
+            const X87 distance =
+                maths::x87fn::sqrt((X87(offset.x) * offset.x) + (X87(offset.y) * offset.y) +
+                          (X87(offset.z) * offset.z));
             if (distance > snap) {
                 continue;
             }
-            const double twice = distance + distance;
+            const X87 twice = distance + distance;
             if (best < twice) {
                 continue;
             }

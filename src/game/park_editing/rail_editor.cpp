@@ -12,6 +12,7 @@
 #include <gsl/assert>
 
 #include "base/core/checksums.h"
+#include "base/maths/x87.h"
 #include "base/core/dbg.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
@@ -33,6 +34,8 @@
 #include "base/maths/vec4.h"
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace rail_editor_internal {
 
@@ -171,11 +174,11 @@ void EditedRailPoint::get_pack(std::array<uint16_t, kPackedPointWords>& record) 
     if (level_y_ < 0.0F) {
         core::at(record, 3) = 0;
     } else {
-        core::at(record, 3) = static_cast<uint16_t>(static_cast<int>(static_cast<double>(level_y_) * kHeightPackScale));
+        core::at(record, 3) = static_cast<uint16_t>(static_cast<int>(X87(level_y_) * kHeightPackScale));
     }
-    core::at(record, 0) = static_cast<uint16_t>(static_cast<int>(static_cast<double>(at_point_.x) * kPositionPackScale));
-    core::at(record, 1) = static_cast<uint16_t>(static_cast<int>(static_cast<double>(at_point_.y) * kPositionPackScale));
-    core::at(record, 2) = static_cast<uint16_t>(static_cast<int>(static_cast<double>(at_point_.z) * kPositionPackScale));
+    core::at(record, 0) = static_cast<uint16_t>(static_cast<int>(X87(at_point_.x) * kPositionPackScale));
+    core::at(record, 1) = static_cast<uint16_t>(static_cast<int>(X87(at_point_.y) * kPositionPackScale));
+    core::at(record, 2) = static_cast<uint16_t>(static_cast<int>(X87(at_point_.z) * kPositionPackScale));
 }
 
 // --- CEditedRail --------------------------------------------------------------------------------------------------
@@ -263,9 +266,9 @@ bool EditedRail::find_nearest_point(const maths::Vec4* position, maths::Vec4* po
         if (i == skip) {
             continue;
         }
-        const double dx = static_cast<double>(rail_point->at_point().x) - position->x;
-        const double dz = static_cast<double>(rail_point->at_point().z) - position->z;
-        const double distance_sqr = (dx * dx) + (dz * dz);
+        const X87 dx = X87(rail_point->at_point().x) - position->x;
+        const X87 dz = X87(rail_point->at_point().z) - position->z;
+        const X87 distance_sqr = (dx * dx) + (dz * dz);
         if (distance_sqr < best) {
             best = static_cast<float>(distance_sqr);
             *point = rail_point->at_point();
@@ -861,13 +864,13 @@ void RailAuthoring::unpack()
             if (EditedRailPoint* rail_point = rail->append_rail_vertex()) {
                 rail_point->set_has_post(core::at(record, 4) != 0);
                 rail_point->set_level_y(
-                    static_cast<float>(static_cast<double>(core::at(record, 3)) * kHeightUnpackScale));
+                    static_cast<float>(X87(core::at(record, 3)) * kHeightUnpackScale));
                 rail_point->at_point().x = static_cast<float>(
-                    static_cast<double>(static_cast<int16_t>(core::at(record, 0))) * kPositionUnpackScale);
+                    X87(static_cast<int16_t>(core::at(record, 0))) * kPositionUnpackScale);
                 rail_point->at_point().y = static_cast<float>(
-                    static_cast<double>(static_cast<int16_t>(core::at(record, 1))) * kPositionUnpackScale);
+                    X87(static_cast<int16_t>(core::at(record, 1))) * kPositionUnpackScale);
                 rail_point->at_point().z = static_cast<float>(
-                    static_cast<double>(static_cast<int16_t>(core::at(record, 2))) * kPositionUnpackScale);
+                    X87(static_cast<int16_t>(core::at(record, 2))) * kPositionUnpackScale);
             }
         }
     }

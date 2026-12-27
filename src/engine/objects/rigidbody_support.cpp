@@ -2,8 +2,9 @@
 // the member function table and three of its members, the pushers' reach, Finalize, Sleep, the world points, the
 // damping and the check for sleep; and the components' shared vtable slot 11 (dispatch_script_method).
 //
-// The original's arithmetic is x87 code at 53-bit precision: what it keeps on the FPU stack is a double here, what
-// it stores to memory a float - each value rounded where the original rounds it, and sums keep its grouping.
+// The original's arithmetic is x87 code: what it keeps on the FPU stack is a maths::X87 here (each operation
+// rounded by the precision in force - the game thread's 24 bits), what it stores to memory a float - each value
+// rounded where the original rounds it, and sums keep its grouping.
 
 #include <cmath>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include "engine/gfx/sector.h"
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/rigidbody_component.h"
 #include "engine/objects/smtptr.h"
@@ -31,6 +33,8 @@
 #include "engine/objects/objects_shared.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 
 constexpr int kMatrixRowBytes = 16;                // four floats
@@ -69,15 +73,15 @@ constexpr float kFrameSeconds = 1.0F / 60;     // 0x006463B8
 constexpr float kSettledDistanceSqr = 2304.0F; // 0x006463DC (48 squared)
 constexpr float kDieAfterSettling = 1.5F;      // (an immediate)
 
-double get_wide(float value) { return value; }
-float get_narrow(double value) { return static_cast<float>(value); }
+X87 get_wide(float value) { return value; }
+float get_narrow(X87 value) { return static_cast<float>(value); }
 
 // The debug drawing switches (rigidbody_physics.cpp reads them): the shapes, the details.
 
 // The 8 objects rigid bodies feel (smart pointers, 0x00695150) and each one's extra reach (0x006939B0).
 
 // The matrix's element at byte offset `offset` from its start (the original's: row offset / 16, column 4 bytes each).
-double get_m(const maths::Mat4& matrix, int offset)
+X87 get_m(const maths::Mat4& matrix, int offset)
 {
     return core::at(matrix.row, offset / kMatrixRowBytes)[(offset % kMatrixRowBytes) / 4];
 }
@@ -157,7 +161,7 @@ void BodyDynamicsModule::seal()
     for (int i = 0; std::cmp_less(i, shape_.spring_count); ++i) {
         Spring& spring = core::at(spring_run(), i);
         const maths::Vec4& point = spring.point;
-        const double x = ((get_wide(point.y) * get_m(basis, 0x10)) + (get_wide(point.x) * get_m(basis, 0x00))) +
+        const X87 x = ((get_wide(point.y) * get_m(basis, 0x10)) + (get_wide(point.x) * get_m(basis, 0x00))) +
                          (get_wide(point.z) * get_m(basis, 0x20));
         const float y =
             get_narrow(((get_wide(point.x) * get_m(basis, 0x04)) + (get_wide(point.z) * get_m(basis, 0x24))) +
@@ -190,22 +194,22 @@ void BodyDynamicsModule::update_world_points()
     for (int i = shape_.contact_count - 1; i >= 0; --i) {
         const maths::Vec4& point = core::at(contact_run(), i);
         maths::Vec4& out = core::at(world_contact_points(), i);
-        const double x = ((get_wide(point.y) * get_m(basis, 0x10)) + (get_wide(point.z) * get_m(basis, 0x20))) +
+        const X87 x = ((get_wide(point.y) * get_m(basis, 0x10)) + (get_wide(point.z) * get_m(basis, 0x20))) +
                          (get_wide(point.x) * get_m(basis, 0x00));
-        const double y = ((get_wide(point.x) * get_m(basis, 0x04)) + (get_wide(point.z) * get_m(basis, 0x24))) +
+        const X87 y = ((get_wide(point.x) * get_m(basis, 0x04)) + (get_wide(point.z) * get_m(basis, 0x24))) +
                          (get_wide(point.y) * get_m(basis, 0x14));
-        const double z = ((get_wide(point.z) * get_m(basis, 0x28)) + (get_wide(point.y) * get_m(basis, 0x18))) +
+        const X87 z = ((get_wide(point.z) * get_m(basis, 0x28)) + (get_wide(point.y) * get_m(basis, 0x18))) +
                          (get_wide(point.x) * get_m(basis, 0x08));
         out = {.x = get_narrow(x), .y = get_narrow(y), .z = get_narrow(z), .w = point.w};
     }
     for (int i = shape_.sphere_count - 1; i >= 0; --i) {
         const maths::Vec4& point = core::at(sphere_run(), i).center;
         maths::Vec4& out = core::at(world_sphere_centers(), i);
-        const double x = ((get_wide(point.y) * get_m(basis, 0x10)) + (get_wide(point.z) * get_m(basis, 0x20))) +
+        const X87 x = ((get_wide(point.y) * get_m(basis, 0x10)) + (get_wide(point.z) * get_m(basis, 0x20))) +
                          (get_wide(point.x) * get_m(basis, 0x00));
-        const double y = ((get_wide(point.x) * get_m(basis, 0x04)) + (get_wide(point.z) * get_m(basis, 0x24))) +
+        const X87 y = ((get_wide(point.x) * get_m(basis, 0x04)) + (get_wide(point.z) * get_m(basis, 0x24))) +
                          (get_wide(point.y) * get_m(basis, 0x14));
-        const double z = ((get_wide(point.x) * get_m(basis, 0x08)) + (get_wide(point.z) * get_m(basis, 0x28))) +
+        const X87 z = ((get_wide(point.x) * get_m(basis, 0x08)) + (get_wide(point.z) * get_m(basis, 0x28))) +
                          (get_wide(point.y) * get_m(basis, 0x18));
         out = {.x = get_narrow(x), .y = get_narrow(y), .z = get_narrow(z), .w = point.w};
     }
@@ -216,11 +220,11 @@ void BodyDynamicsModule::update_world_points()
         }
         const maths::Vec4& point = spring.point;
         maths::Vec4& out = core::at(world_spring_points(), i);
-        const double x = ((get_wide(point.z) * get_m(basis, 0x20)) + (get_wide(point.y) * get_m(basis, 0x10))) +
+        const X87 x = ((get_wide(point.z) * get_m(basis, 0x20)) + (get_wide(point.y) * get_m(basis, 0x10))) +
                          (get_wide(point.x) * get_m(basis, 0x00));
-        const double y = ((get_wide(point.z) * get_m(basis, 0x24)) + (get_wide(point.y) * get_m(basis, 0x14))) +
+        const X87 y = ((get_wide(point.z) * get_m(basis, 0x24)) + (get_wide(point.y) * get_m(basis, 0x14))) +
                          (get_wide(point.x) * get_m(basis, 0x04));
-        const double z = ((get_wide(point.z) * get_m(basis, 0x28)) + (get_wide(point.y) * get_m(basis, 0x18))) +
+        const X87 z = ((get_wide(point.z) * get_m(basis, 0x28)) + (get_wide(point.y) * get_m(basis, 0x18))) +
                          (get_wide(point.x) * get_m(basis, 0x08));
         out = {.x = get_narrow(x), .y = get_narrow(y), .z = get_narrow(z), .w = point.w};
     }
@@ -235,13 +239,13 @@ void get_slow(maths::Vec4& v, float drag)
     if (drag == 0.0F) {
         return;
     }
-    const double speed = std::sqrt(((get_wide(v.x) * v.x) + (get_wide(v.y) * v.y)) + (get_wide(v.z) * v.z));
+    const X87 speed = maths::x87fn::sqrt(((get_wide(v.x) * v.x) + (get_wide(v.y) * v.y)) + (get_wide(v.z) * v.z));
     if (speed <= drag) {
         v = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
         return;
     }
-    const double scale = -(drag / speed);
-    const double dx = scale * v.x;
+    const X87 scale = -(drag / speed);
+    const X87 dx = scale * v.x;
     const float dy = get_narrow(scale * v.y);
     const float dz = get_narrow(scale * v.z);
     const float dw = get_narrow(scale * v.w);
@@ -252,7 +256,7 @@ void get_slow(maths::Vec4& v, float drag)
 }
 
 // x * x + y * y + z * z, as the original sums it.
-double magnitude_squared(const maths::Vec4& v)
+X87 magnitude_squared(const maths::Vec4& v)
 {
     return ((get_wide(v.x) * v.x) + (get_wide(v.y) * v.y)) + (get_wide(v.z) * v.z);
 }
@@ -342,9 +346,9 @@ void BodyDynamicsModule::feel_pushers()
         }
         const float reach = core::at(objects_shared().rigid_body_pusher_reach(), i);
         const maths::Vec4& at = pusher->at_point();
-        const double outer = get_wide(reach) + skater_push_.radius;
-        const double dz = get_wide(at_point_.z) - at.z;
-        const double dx = get_wide(at_point_.x) - at.x;
+        const X87 outer = get_wide(reach) + skater_push_.radius;
+        const X87 dz = get_wide(at_point_.z) - at.z;
+        const X87 dx = get_wide(at_point_.x) - at.x;
         if (outer * outer < (dx * dx) + (dz * dz)) {
             continue;
         }
@@ -358,21 +362,21 @@ void BodyDynamicsModule::feel_pushers()
 
         // Away from the pusher (horizontally), and how they move relative to each other.
         const float ex = get_narrow(get_wide(at_point_.x) - at.x);
-        const double ez = get_wide(at_point_.z) - at.z;
-        const double inverse = 1.0 / std::sqrt((ez * ez) + (get_wide(ex) * ex));
+        const X87 ez = get_wide(at_point_.z) - at.z;
+        const X87 inverse = 1.0 / maths::x87fn::sqrt((ez * ez) + (get_wide(ex) * ex));
         const float nx = get_narrow(get_wide(ex) * inverse);
         const float nz = get_narrow(ez * inverse);
         const float rx = get_narrow(get_wide(pusher->vel().x) - vel_.x);
-        const double ry = get_wide(pusher->vel().y) - vel_.y;
+        const X87 ry = get_wide(pusher->vel().y) - vel_.y;
         const float rz = get_narrow(get_wide(pusher->vel().z) - vel_.z);
-        if (std::fabs(rx) <= kSlow && std::fabs(ry) <= kSlow && std::fabs(rz) <= kSlow) {
+        if (maths::x87fn::fabs(rx) <= kSlow && maths::x87fn::fabs(ry) <= kSlow && maths::x87fn::fabs(rz) <= kSlow) {
             return;
         }
-        const double approach = (std::fabs(ry * kUpShare) + (get_wide(rx) * nx)) + (get_wide(rz) * nz);
+        const X87 approach = (maths::x87fn::fabs(ry * kUpShare) + (get_wide(rx) * nx)) + (get_wide(rz) * nz);
         if (approach <= 0.0) {
             continue;
         }
-        double push = 0.0;
+        X87 push = 0.0;
         if (approach > kHardPush) {
             push = approach + kHardPushAdd;
         } else if (approach > kMidPush) {
@@ -382,37 +386,37 @@ void BodyDynamicsModule::feel_pushers()
         }
 
         // The direction: the relative motion's (horizontal, unit) plus the normal, made unit, tilted up.
-        double horizontal_r = std::sqrt((get_wide(rx) * rx) + (get_wide(rz) * rz));
+        X87 horizontal_r = maths::x87fn::sqrt((get_wide(rx) * rx) + (get_wide(rz) * rz));
         if (horizontal_r == 0.0) {
             horizontal_r = kSlow;
         }
-        const double ih = 1.0 / horizontal_r;
+        const X87 ih = 1.0 / horizontal_r;
         const float ax = get_narrow((get_wide(rx) * ih) + nx);
-        const double az = (get_wide(rz) * ih) + nz;
-        double horizontal_a = std::sqrt((get_wide(ax) * ax) + (az * az));
+        const X87 az = (get_wide(rz) * ih) + nz;
+        X87 horizontal_a = maths::x87fn::sqrt((get_wide(ax) * ax) + (az * az));
         if (horizontal_a == 0.0) {
             horizontal_a = kSlow;
         }
-        const double ig = 1.0 / horizontal_a;
+        const X87 ig = 1.0 / horizontal_a;
         float jz = get_narrow(az * ig);
         const float jx = get_narrow(get_wide(ax) * ig * skater_push_.assent_cos);
         jz = get_narrow(get_wide(jz) * skater_push_.assent_cos);
-        const double size = push * skater_push_.impulse_factor;
+        const X87 size = push * skater_push_.impulse_factor;
         const maths::Vec4 impulse = {.x = get_narrow(get_wide(jx) * size),
                                      .y = get_narrow(get_wide(skater_push_.assent_sin) * size),
                                      .z = get_narrow(get_wide(jz) * size),
                                      .w = 0.0F};
 
         // Where it's applied (from the centre).
-        double px = get_wide(at.x) - at_point_.x;
+        X87 px = get_wide(at.x) - at_point_.x;
         float pz = get_narrow(get_wide(at.z) - at_point_.z);
-        const double across = std::sqrt((px * px) + (get_wide(pz) * pz));
+        const X87 across = maths::x87fn::sqrt((px * px) + (get_wide(pz) * pz));
         if (across > 0.0) {
-            const double scale = skater_push_.application_radius / across;
+            const X87 scale = skater_push_.application_radius / across;
             px = px * scale;
             pz = get_narrow(get_wide(pz) * scale);
         }
-        double py = 0.0;
+        X87 py = 0.0;
         if (dy > 0.0F) {
             py = get_wide(at.y) - at_point_.y;
         } else if (-objects_shared().rigid_body_pusher_height() > dy) {
@@ -427,8 +431,8 @@ void BodyDynamicsModule::feel_pushers()
         vel_.w = get_narrow(size + vel_.w);
         const float tx = get_narrow((get_wide(impulse.z) * py) - (get_wide(pz) * impulse.y));
         const float ty = get_narrow((get_wide(pz) * impulse.x) - (get_wide(impulse.z) * px));
-        const double tz = (get_wide(impulse.y) * px) - (py * impulse.x);
-        const double turn = (get_wide(skater_push_.rotation_factor) * mass_over_moment_) * kTurnShare;
+        const X87 tz = (get_wide(impulse.y) * px) - (py * impulse.x);
+        const X87 turn = (get_wide(skater_push_.rotation_factor) * mass_over_moment_) * kTurnShare;
         const float wx = get_narrow(get_wide(tx) * turn);
         const float wy = get_narrow(get_wide(ty) * turn);
         const float wz = get_narrow(tz * turn);
@@ -448,7 +452,7 @@ void BodyDynamicsModule::feel_pushers()
         const int now = static_cast<int>(frame_clock::get_time());
         if (now - static_cast<int>(sound_timing_.collide_muted_until) > 0 && now - next_collide_sound_time() > 0 &&
             audio_module_ && collide_sound_ptr_) {
-            const double length = std::sqrt(((get_wide(impulse.x) * impulse.x) + (get_wide(impulse.z) * impulse.z)) +
+            const X87 length = maths::x87fn::sqrt(((get_wide(impulse.x) * impulse.x) + (get_wide(impulse.z) * impulse.z)) +
                                             (get_wide(impulse.y) * impulse.y));
             collide_sound_ptr_->push_float(checksums::Name{kPercent}, get_narrow(length * kSoundScale));
             audio_module_->emit_sound(collide_sound_ptr_);

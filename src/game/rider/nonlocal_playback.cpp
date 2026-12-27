@@ -7,6 +7,7 @@
 #include <array>
 
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "wire/message_ids.h"
 #include "base/maths/rotation_blend.h"
 #include "base/maths/vec4.h"
@@ -41,6 +42,8 @@
 #include "engine/render/coll_obj.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr int kMillisecondsPerSecond = 1000;
@@ -106,8 +109,8 @@ float connection_lag(net::AppHost* app, GameEntity* skater, int frame_ms)
     if (frame_ms == 0) {
         return 0.0F;
     }
-    return static_cast<float>(static_cast<double>(static_cast<uint32_t>(latency - frame_ms)) /
-                              static_cast<double>(static_cast<uint32_t>(frame_ms)));
+    return static_cast<float>(X87(static_cast<uint32_t>(latency - frame_ms)) /
+                              X87(static_cast<uint32_t>(frame_ms)));
 }
 
 } // namespace
@@ -124,7 +127,7 @@ void RiderRemoteSync::interpolate()
         // Playback starts at the newest state, a fixed time behind it.
         const int newest = (past_frames_->state_count() - 1) % kHistory;
         sync_frame_ = app->clock();
-        const int delay = static_cast<int>(static_cast<double>(kMsPerSecond) / frame_rate());
+        const int delay = static_cast<int>(X87(kMsPerSecond) / frame_rate());
         SkaterStateHistoryFrame* frame = history_frame(past_frames_, newest);
         play_idx_ = newest;
         sync_time_ = static_cast<int>(history_frame_stamp(frame) - delay);
@@ -187,14 +190,14 @@ void RiderRemoteSync::interpolate()
     // NOT ORIGINAL: two states with the same time stamp (a client may send one - the server takes a stamp equal to
     // the last) are played as the later one (the original divided by zero: a NaN / inf fraction, the skater's matrix
     // and position NaN on every receiver - RT-B-06)
-    auto fraction = span == 0 ? 1.0F : static_cast<float>(static_cast<double>(elapsed) / span);
+    auto fraction = span == 0 ? 1.0F : static_cast<float>(X87(elapsed) / span);
     maths::Vec4 move = frame_position(to) - frame_position(from);
     last_play_pos_ = play_pos_;
 
     // The orientation: slerped, unless the at rows are far apart (then the earlier state's).
     const maths::Vec4 turn = core::at(to->matrix.row, 2) - core::at(from->matrix.row, 2);
-    const double turned = std::sqrt(((static_cast<double>(turn.x) * turn.x) + (static_cast<double>(turn.z) * turn.z)) +
-                                    (static_cast<double>(turn.y) * turn.y));
+    const X87 turned = maths::x87fn::sqrt(((X87(turn.x) * turn.x) + (X87(turn.z) * turn.z)) +
+                                    (X87(turn.y) * turn.y));
     if (turned > kTurnSnap) {
         skater->basis_frame() = snapshot_orientation(from);
         skater->display_matrix() = snapshot_orientation(from);
@@ -209,9 +212,9 @@ void RiderRemoteSync::interpolate()
     }
 
     // The position: interpolated, unless it moved too far (then put at the later state's, standing).
-    const double distance =
-        std::sqrt(((static_cast<double>(move.x) * move.x) + (static_cast<double>(move.y) * move.y)) +
-                  (static_cast<double>(move.z) * move.z));
+    const X87 distance =
+        maths::x87fn::sqrt(((X87(move.x) * move.x) + (X87(move.y) * move.y)) +
+                  (X87(move.z) * move.z));
     if (distance > kTeleportDistance) {
         skater->at_point() = frame_position(to);
         skater->vel() = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
@@ -222,7 +225,7 @@ void RiderRemoteSync::interpolate()
         skater->vel() = (skater->at_point() - last_play_pos_) / frame_seconds_;
         core::at(moves_, updates_ % kHistory) = skater->vel();
         // The velocity: the average of the moves kept - quirk kept: the sum starts from the position, not zero.
-        std::array<double, 4> sum = {{move.x, move.y, move.z, move.w}};
+        std::array<X87, 4> sum = {{move.x, move.y, move.z, move.w}};
         int kept = 0;
         for (; kept < updates_ && kept < kHistory; ++kept) {
             core::at(sum, 0) += core::at(moves_, kept).x;
@@ -231,7 +234,7 @@ void RiderRemoteSync::interpolate()
             core::at(sum, 3) += core::at(moves_, kept).w;
         }
         if (kept > 0) {
-            const double inverse = static_cast<double>(kOne) / kept;
+            const X87 inverse = X87(kOne) / kept;
             auto rounded = static_cast<float>(inverse);
             skater->vel().x = static_cast<float>(inverse * core::at(sum, 0));
             skater->vel().y = static_cast<float>(core::at(sum, 1) * rounded);
@@ -266,7 +269,7 @@ void RiderRemoteSync::get_extrapolate()
 {
     online::Hub* net = online::online_hub();
     net::AppHost* app = client_app();
-    const int frame_ms = static_cast<int>(static_cast<double>(frame_seconds_) * kMsPerSecond);
+    const int frame_ms = static_cast<int>(X87(frame_seconds_) * kMsPerSecond);
     const float lag = connection_lag(app, entity(), frame_ms);
     const int slot = updates_ % kHistory;
     const float dw = play_pos_.w - last_play_pos_.w;
@@ -276,51 +279,51 @@ void RiderRemoteSync::get_extrapolate()
     float dir_x = dx;
     float dir_z = dz;
     // How well the move lines up with this machine's skater's (0 to 1; 0 without one).
-    double alignment = 0.0;
+    X87 alignment = 0.0;
     const online::PlayerRecord* local = net->roster().get_own_player();
     if (local && local->skater()) {
         maths::Vec4 theirs = local->skater()->vel();
         maths::Vec4 mine = {.x = dx, .y = dy, .z = dz, .w = dw};
         theirs.make_unit();
         mine.make_unit();
-        alignment = (((static_cast<double>(mine.x) * theirs.x) + (static_cast<double>(mine.z) * theirs.z)) +
-                     (static_cast<double>(mine.y) * theirs.y) + kOne) *
+        alignment = (((X87(mine.x) * theirs.x) + (X87(mine.z) * theirs.z)) +
+                     (X87(mine.y) * theirs.y) + kOne) *
                     kHalf;
     }
-    const double squared =
-        ((static_cast<double>(dx) * dx) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dz) * dz);
+    const X87 squared =
+        ((X87(dx) * dx) + (X87(dy) * dy)) + (X87(dz) * dz);
     auto squared_rounded = static_cast<float>(squared);
     core::at(speeds_, slot) =
-        static_cast<float>(std::sqrt(squared) / static_cast<double>(static_cast<uint32_t>(frame_ms)) * kSpeedScale);
+        static_cast<float>(maths::x87fn::sqrt(squared) / X87(static_cast<uint32_t>(frame_ms)) * kSpeedScale);
     core::at(lags_, slot) = lag;
     core::at(alignments_, slot) = static_cast<float>(alignment);
     ++updates_;
 
     // The averages over the updates kept.
-    double speeds = 0.0;
-    double lags = 0.0;
-    double alignments = 0.0;
+    X87 speeds = 0.0;
+    X87 lags = 0.0;
+    X87 alignments = 0.0;
     int kept = 0;
     for (; kept < updates_ && kept < kHistory; ++kept) {
         speeds += core::at(speeds_, kept);
         lags += core::at(lags_, kept);
         alignments += core::at(alignments_, kept);
     }
-    const double inverse = static_cast<double>(kOne) / kept;
+    const X87 inverse = X87(kOne) / kept;
     auto rounded = static_cast<float>(inverse);
     auto speed = static_cast<float>(inverse * speeds);
-    const double scale = (rounded * lags) * (alignments * rounded);
+    const X87 scale = (rounded * lags) * (alignments * rounded);
     // On along the last move's direction (flattened: y isn't moved) by the average speed, times the average lag and
     // alignment.
-    const double length = std::sqrt(static_cast<double>(squared_rounded));
+    const X87 length = maths::x87fn::sqrt(X87(squared_rounded));
     if (length > 0.0) {
-        const double to_unit = static_cast<double>(kOne) / length;
+        const X87 to_unit = X87(kOne) / length;
         dir_x = static_cast<float>(dx * to_unit);
         dir_z = static_cast<float>(to_unit * dz);
     }
-    auto move_w = static_cast<float>(static_cast<double>(dw) * speed * scale);
-    auto move_z = static_cast<float>(static_cast<double>(dir_z) * speed * scale);
-    auto move_x = static_cast<float>(static_cast<double>(dir_x) * speed * scale);
+    auto move_w = static_cast<float>(X87(dw) * speed * scale);
+    auto move_z = static_cast<float>(X87(dir_z) * speed * scale);
+    auto move_x = static_cast<float>(X87(dir_x) * speed * scale);
     maths::Vec4& pos = entity()->at_point();
     pos.w += move_w;
     pos.z += move_z;
@@ -338,10 +341,10 @@ void RiderRemoteSync::get_extrapolate()
                               .w = raise_w + play_pos_.w};
     const maths::Vec4 to = {.x = raise_x + pos.x, .y = raise_y + pos.y, .z = raise_z + pos.z, .w = raise_w + pos.w};
     render::ProbeRay feeler;
-    const double ex = static_cast<double>(from.x) - to.x;
-    const double ey = static_cast<double>(from.y) - to.y;
-    const double ez = static_cast<double>(from.z) - to.z;
-    if (std::sqrt(((ez * ez) + (ey * ey)) + (ex * ex)) > kWallCheckReach) {
+    const X87 ex = X87(from.x) - to.x;
+    const X87 ey = X87(from.y) - to.y;
+    const X87 ez = X87(from.z) - to.z;
+    if (maths::x87fn::sqrt(((ez * ez) + (ey * ey)) + (ex * ex)) > kWallCheckReach) {
         return;
     }
     feeler.change_strand(&from, &to);
@@ -366,12 +369,12 @@ GrindPoint* RiderRemoteSync::move_along_rail(GrindPoint* node, float seconds)
     maths::Vec4 p2{};
     rails->get_absolute_pos(&from_point, node);
     rails->get_absolute_pos(&to_point, next);
-    const double sx = static_cast<double>(to_point.x) - from_point.x;
-    const double sy = static_cast<double>(to_point.y) - from_point.y;
-    const double sz = static_cast<double>(to_point.z) - from_point.z;
-    const double sw = static_cast<double>(to_point.w) - from_point.w;
-    auto length = static_cast<float>(std::sqrt(((sx * sx) + (sy * sy)) + (sz * sz)));
-    const double inverse = static_cast<double>(kOne) / length;
+    const X87 sx = X87(to_point.x) - from_point.x;
+    const X87 sy = X87(to_point.y) - from_point.y;
+    const X87 sz = X87(to_point.z) - from_point.z;
+    const X87 sw = X87(to_point.w) - from_point.w;
+    auto length = static_cast<float>(maths::x87fn::sqrt(((sx * sx) + (sy * sy)) + (sz * sz)));
+    const X87 inverse = X87(kOne) / length;
     auto rounded = static_cast<float>(inverse);
     const maths::Vec4 along = {.x = static_cast<float>(inverse * sx), .y = static_cast<float>(rounded * sy),
                                .z = static_cast<float>(rounded * sz), .w = static_cast<float>(rounded * sw)};
@@ -380,13 +383,13 @@ GrindPoint* RiderRemoteSync::move_along_rail(GrindPoint* node, float seconds)
     maths::Vec4 pull = {.x = 0.0F, .y = gravity, .z = 0.0F, .w = 1.0F};
     pull.project_onto(along);
     maths::Vec4& vel = skater->vel();
-    vel.x = static_cast<float>((static_cast<double>(pull.x) * seconds) + vel.x);
-    vel.y = static_cast<float>((static_cast<double>(pull.y) * seconds) + vel.y);
+    vel.x = static_cast<float>((X87(pull.x) * seconds) + vel.x);
+    vel.y = static_cast<float>((X87(pull.y) * seconds) + vel.y);
     vel.z = (pull.z * seconds) + vel.z;
     vel.w = (pull.w * seconds) + vel.w;
     float sign = -1.0F;
-    if (!(((static_cast<double>(along.y) * vel.y) + (static_cast<double>(along.z) * vel.z)) +
-              (static_cast<double>(along.x) * vel.x) <
+    if (!(((X87(along.y) * vel.y) + (X87(along.z) * vel.z)) +
+              (X87(along.x) * vel.x) <
           0.0)) {
         sign = 1.0F;
     }
@@ -420,10 +423,10 @@ GrindPoint* RiderRemoteSync::move_along_rail(GrindPoint* node, float seconds)
         here.make_unit();
         there.make_unit();
         auto cosine =
-            static_cast<float>(((static_cast<double>(there.z) * here.z) + (static_cast<double>(there.y) * here.y)) +
-                               (static_cast<double>(there.x) * here.x));
-        const double limit =
-            std::cos(static_cast<double>(read_tuning_float(checksums::Name{kRailCornerLeaveAngle}, 1, skater)) * kRadiansPerDegree);
+            static_cast<float>(((X87(there.z) * here.z) + (X87(there.y) * here.y)) +
+                               (X87(there.x) * here.x));
+        const X87 limit =
+            maths::x87fn::cos(X87(read_tuning_float(checksums::Name{kRailCornerLeaveAngle}, 1, skater)) * kRadiansPerDegree);
         if (limit > cosine) {
             stopped = true;
         }
@@ -434,11 +437,11 @@ GrindPoint* RiderRemoteSync::move_along_rail(GrindPoint* node, float seconds)
     float overshoot = 0.0F;
     rails->get_absolute_pos(&p1, sign > 0.0F ? node : next);
     const maths::Vec4& pos = skater->at_point();
-    const double dx = static_cast<double>(pos.x) - p1.x;
-    const double dy = static_cast<double>(pos.y) - p1.y;
-    const double dz = static_cast<double>(pos.z) - p1.z;
-    const double distance = std::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
-    if (distance > static_cast<double>(length) + kRailEndSlack) {
+    const X87 dx = X87(pos.x) - p1.x;
+    const X87 dy = X87(pos.y) - p1.y;
+    const X87 dz = X87(pos.z) - p1.z;
+    const X87 distance = maths::x87fn::sqrt(((dz * dz) + (dy * dy)) + (dx * dx));
+    if (distance > X87(length) + kRailEndSlack) {
         overshoot = static_cast<float>(distance - length);
         // (quirk kept: going forward, the segment's own end is checked for being active, not the node beyond it)
         if (!beyond || (((sign > 0.0F ? next : beyond)->flag_bits() & kRailActive) == 0U)) {
@@ -476,8 +479,8 @@ GrindPoint* RiderRemoteSync::move_along_rail(GrindPoint* node, float seconds)
     maths::Vec4 segment = {.x = p2.x - p1.x, .y = p2.y - p1.y, .z = p2.z - p1.z, .w = p2.w - p1.w};
     segment.make_unit();
     sign = -1.0F;
-    if (!(((static_cast<double>(segment.z) * vel.z) + (static_cast<double>(segment.y) * vel.y)) +
-              (static_cast<double>(segment.x) * vel.x) <
+    if (!(((X87(segment.z) * vel.z) + (X87(segment.y) * vel.y)) +
+              (X87(segment.x) * vel.x) <
           0.0)) {
         sign = 1.0F;
     }
@@ -494,18 +497,18 @@ GrindPoint* RiderRemoteSync::move_along_rail(GrindPoint* node, float seconds)
     core::at(basis.row, 0).make_unit();
     const maths::Vec4& right = core::at(basis.row, 0);
     const maths::Vec4& at = core::at(basis.row, 2);
-    auto up_x = static_cast<float>((static_cast<double>(right.z) * at.y) - (static_cast<double>(right.y) * at.z));
-    auto up_y = static_cast<float>((static_cast<double>(right.x) * at.z) - (static_cast<double>(at.x) * right.z));
-    auto up_z = static_cast<float>((static_cast<double>(at.x) * right.y) - (static_cast<double>(right.x) * at.y));
+    auto up_x = static_cast<float>((X87(right.z) * at.y) - (X87(right.y) * at.z));
+    auto up_y = static_cast<float>((X87(right.x) * at.z) - (X87(at.x) * right.z));
+    auto up_z = static_cast<float>((X87(at.x) * right.y) - (X87(right.x) * at.y));
     core::at(basis.row, 1) = {.x = up_x, .y = up_y, .z = up_z, .w = 0.0F};
     core::at(basis.row, 1).make_unit();
     maths::Vec4& position = skater->at_point();
-    position.x = static_cast<float>((static_cast<double>(seconds) * vel.x) + position.x);
-    position.y = static_cast<float>((static_cast<double>(seconds) * vel.y) + position.y);
+    position.x = static_cast<float>((X87(seconds) * vel.x) + position.x);
+    position.y = static_cast<float>((X87(seconds) * vel.y) + position.y);
     position.z = (seconds * vel.z) + position.z;
     position.w = (seconds * vel.w) + position.w;
-    position.x = static_cast<float>((static_cast<double>(heading.x) * overshoot) + position.x);
-    position.y = static_cast<float>((static_cast<double>(heading.y) * overshoot) + position.y);
+    position.x = static_cast<float>((X87(heading.x) * overshoot) + position.x);
+    position.y = static_cast<float>((X87(heading.y) * overshoot) + position.y);
     position.z = static_cast<float>(heading.z * overshoot) + position.z;
     position.w = static_cast<float>(heading.w * overshoot) + position.w;
     return node;
@@ -517,41 +520,41 @@ void RiderRemoteSync::extrapolate_on_rail()
     GrindRailHub* rails = get_level_rails();
     online::Hub* net = online::online_hub();
     net::AppHost* app = client_app();
-    const int frame_ms = static_cast<int>(static_cast<double>(frame_seconds_) * kMsPerSecond);
+    const int frame_ms = static_cast<int>(X87(frame_seconds_) * kMsPerSecond);
     const float lag = connection_lag(app, entity(), frame_ms);
     const int slot = updates_ % kHistory;
     const float dx = play_pos_.x - last_play_pos_.x;
     const float dy = play_pos_.y - last_play_pos_.y;
     const float dz = play_pos_.z - last_play_pos_.z;
     const float dw = play_pos_.w - last_play_pos_.w;
-    double alignment = 0.0;
+    X87 alignment = 0.0;
     const online::PlayerRecord* local = net->roster().get_own_player();
     if (local) { // (its skater isn't checked here)
         maths::Vec4 theirs = local->skater()->vel();
         maths::Vec4 mine = {.x = dx, .y = dy, .z = dz, .w = dw};
         theirs.make_unit();
         mine.make_unit();
-        alignment = (((static_cast<double>(mine.z) * theirs.z) + (static_cast<double>(mine.y) * theirs.y)) +
-                     (static_cast<double>(mine.x) * theirs.x) + kOne) *
+        alignment = (((X87(mine.z) * theirs.z) + (X87(mine.y) * theirs.y)) +
+                     (X87(mine.x) * theirs.x) + kOne) *
                     kHalf;
     }
-    const double squared =
-        ((static_cast<double>(dz) * dz) + (static_cast<double>(dy) * dy)) + (static_cast<double>(dx) * dx);
+    const X87 squared =
+        ((X87(dz) * dz) + (X87(dy) * dy)) + (X87(dx) * dx);
     core::at(speeds_, slot) =
-        static_cast<float>(std::sqrt(squared) / static_cast<double>(static_cast<uint32_t>(frame_ms)) * kSpeedScale);
+        static_cast<float>(maths::x87fn::sqrt(squared) / X87(static_cast<uint32_t>(frame_ms)) * kSpeedScale);
     core::at(lags_, slot) = lag;
     core::at(alignments_, slot) = static_cast<float>(alignment);
     ++updates_;
-    double lags = 0.0;
-    double alignments = 0.0;
+    X87 lags = 0.0;
+    X87 alignments = 0.0;
     int kept = 0;
     for (; kept < updates_ && kept < kHistory; ++kept) {
         lags += core::at(lags_, kept);
         alignments += core::at(alignments_, kept);
     }
-    const double inverse = static_cast<double>(kOne) / kept;
+    const X87 inverse = X87(kOne) / kept;
     // How far along the rail: the frame's length times the average alignment and lag (at most one second's worth).
-    const double ahead = ((inverse * alignments) * (inverse * lags)) * frame_seconds_;
+    const X87 ahead = ((inverse * alignments) * (inverse * lags)) * frame_seconds_;
     auto left = static_cast<float>(ahead);
     if (ahead > kOne) {
         left = kOne;

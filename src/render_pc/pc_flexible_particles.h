@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <array>
 
+#include "base/maths/x87.h"
 #include "engine/gfx/particle_system.h"
 #include "engine/gfx/particle_types.h"
 #include "base/maths/vec4.h"
@@ -88,7 +89,7 @@ public:
 
 private:
     // (Part of 0x004BDDD0, render: the ribbons, along the view matrix's z column `view_z`.)
-    void draw_ribbons(const std::array<double, 3>& view_z, uint32_t particle_bytes);
+    void draw_ribbons(const std::array<maths::X87, 3>& view_z, uint32_t particle_bytes);
 };
 
 // The "glow" type (0x150 bytes, vtable 0x0064A540; the engine's class 0x004995B0 -
@@ -138,7 +139,7 @@ public:
     // 0x004BF7F0 (vtable slot 1): drawn. No emission.
     void render() override;
     // (Inline in Render.)
-    static uint32_t fine_colour(uint32_t from, uint32_t to, double blend);
+    static uint32_t fine_colour(uint32_t from, uint32_t to, maths::X87 blend);
 };
 
 // The "line" type (0x148 bytes, vtable 0x0064A570; the engine's class 0x00499B80 -

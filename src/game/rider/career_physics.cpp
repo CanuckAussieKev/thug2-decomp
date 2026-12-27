@@ -16,13 +16,16 @@
 #include "base/maths/random.h"
 #include "base/maths/vec4.h"
 #include "engine/gfx/anim_blend.h"
+#include "engine/gfx/cas_options.h"
 #include "engine/objects/anim_movies.h"
 #include "engine/objects/camera_util.h"
 #include "engine/objects/collision_component.h"
 #include "engine/objects/compositemgr.h"
+#include "engine/objects/dormancy.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/input_component.h"
+#include "engine/objects/motion.h"
 #include "engine/objects/path_follower.h"
 #include "engine/objects/signal.h"
 #include "engine/objects/tracker.h"
@@ -35,7 +38,9 @@
 #include "engine/sys/stopwatch.h"
 #include "game/skate/career.h"
 #include "game/skate/career_cheats.h"
+#include "game/skate/preload_cfuncs.h"
 #include "game/skate/skate_module.h"
+#include "game/rider/finalize_physics.h"
 #include "game/rider/rider.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
@@ -200,6 +205,11 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "path_lengths_x_y_z",
     "path_arc_radius_short_first",
     "node_angles_z_x_y",
+    "hover_spread_fixed",
+    "preselect_by_redraw",
+    "square_up_while_paused",
+    "suspend_as_source",
+    "random_part_by_redraw",
 }};
 
 struct Profile {
@@ -324,6 +334,7 @@ void use(script::Struct* profile, uint32_t career)
     maths::set_square_up_sums(maths::SquareUpSums::kZyx);           // (round TWIN14: the profile's below)
     maths::set_vector_sums(maths::VectorSums::kThug2);              // (round TWIN15: the profile's below)
     maths::set_acos_in_double(false);                               // (round TWIN17: the profile's below)
+    maths::set_node_angles_zxy(false);                              // (round TWINTH18: the profile's below)
     script::set_random_range_divides(false);                        // (round TWIN19: the profile's below)
     maths::set_mph_in_steps(false);                                 // (round TWIN19: the profile's below)
     maths::set_axis_angle_from_stored_cosine(false);                // (round TWIN19: the profile's below)
@@ -423,6 +434,8 @@ void use(script::Struct* profile, uint32_t career)
                                                                      : maths::VectorSums::kThug2);
     // (round TWINTH13: its vector align's dot product in its game's order)
     maths::set_align_dot_yzx(differs(EngineDifference::kAlignDotSumsYzx));
+    // (round TWINTH18: a node's Angles composed in its game's order - its skater, objects and cars)
+    maths::set_node_angles_zxy(differs(EngineDifference::kNodeAnglesZxy));
     // (round TWIN17: its C runtime's acos)
     maths::set_acos_in_double(differs(EngineDifference::kAcosInDouble));
     // (round TWIN19: its scripts' RandomRange)
@@ -432,6 +445,16 @@ void use(script::Struct* profile, uint32_t career)
     // (round TWINTH16: its path follower's lengths and arc radius as its game worked them)
     objects::set_path_lengths_by_helper(differs(EngineDifference::kPathLengthsXyz));
     objects::set_path_radius_short_first(differs(EngineDifference::kPathArcRadiusShortFirst));
+    // (round TWINTH18: Obj_Hover's period spread as its game drew it)
+    objects::set_hover_spread_fixed(differs(EngineDifference::kHoverSpreadFixed));
+    // (round TWINTH19: the random pedestrians' parts preselected as its game drew them)
+    commands::set_preselect_by_redraw(differs(EngineDifference::kPreselectByRedraw));
+    // (round TWINTH19: the skater's matrices squared up while PausePhysics holds it, as its game did)
+    objects::set_square_up_while_paused(differs(EngineDifference::kSquareUpWhilePaused));
+    // (round TWINTH19: moving objects' and peds' updates suspended by distance as its game did)
+    objects::set_suspend_as_source(differs(EngineDifference::kSuspendAsSource));
+    // (round TWINTH20: the random pedestrians' parts drawn at their creation as its game drew them)
+    objects::set_random_part_by_redraw(differs(EngineDifference::kRandomPartByRedraw));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

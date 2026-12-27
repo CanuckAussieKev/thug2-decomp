@@ -11,6 +11,7 @@
 
 #include "engine/memory/mem.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/quat_rotation.h"
 #include "base/maths/vec4.h"
 #include "engine/script/cell.h"
@@ -27,6 +28,8 @@
 #include "engine/script/declared_calls.h"
 
 namespace level_nodes {
+
+using maths::X87;
 
 using script::Array;
 using script::Struct;
@@ -156,11 +159,11 @@ void fetch_facing(Struct* node, maths::Mat4* out)
         }
         return;
     }
-    // (x87, 53-bit: the squares summed z, y, x in double, w = sqrt(1 - min(sum, 1)) rounded once)
-    double sum = (static_cast<double>(v.z) * v.z) + (static_cast<double>(v.y) * v.y);
-    sum += static_cast<double>(v.x) * v.x;
-    sum = std::min(sum, 1.0);
-    const std::array<float, 4> quat = {{v.x, v.y, v.z, static_cast<float>(std::sqrt(1.0 - sum))}};
+    // (x87: the squares summed z, y, x in registers, w = sqrt(1 - min(sum, 1)) stored once)
+    X87 sum = (X87(v.z) * v.z) + (X87(v.y) * v.y);
+    sum += X87(v.x) * v.x;
+    sum = std::min(sum, X87(1.0));
+    const std::array<float, 4> quat = {{v.x, v.y, v.z, static_cast<float>(maths::x87fn::sqrt(1.0 - sum))}};
     quat_to_matrix(quat, out);
 }
 
@@ -213,11 +216,11 @@ Struct* find_closest_node_with_prefix(uint32_t prefix, const maths::Vec4* pos)
     for (const uint32_t name : names) {
         Struct* node = hub()->fetch_vertex(name, true);
         node_vector(node, kPos, &position); // (NOT ORIGINAL - a missing node: no pos=, above)
-        // (x87, 53-bit: the differences and squares in double, summed z, y, x)
-        const double dx = static_cast<double>(position.x) - pos->x;
-        const double dy = static_cast<double>(position.y) - pos->y;
-        const double dz = static_cast<double>(position.z) - pos->z;
-        double distance = (dz * dz) + (dy * dy);
+        // (x87: the differences and squares in registers, summed z, y, x)
+        const X87 dx = X87(position.x) - pos->x;
+        const X87 dy = X87(position.y) - pos->y;
+        const X87 dz = X87(position.z) - pos->z;
+        X87 distance = (dz * dz) + (dy * dy);
         distance += dx * dx;
         if (distance < best) {
             best = static_cast<float>(distance);

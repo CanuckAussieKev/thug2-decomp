@@ -101,6 +101,9 @@ export interface GameSide {
     atEntry: boolean;
     profileFlags: boolean;
     frontEndLevels?: string;
+    // (round TWINTH20) why --career can't run this game's side: ours skates free skate (with the career's skater layer),
+    // and the original's career start holds its skater where ours' free skate doesn't
+    noCareer?: string;
 }
 export const GAME_SIDES: Readonly<Record<string, GameSide>> = {
     thug1: {
@@ -140,6 +143,11 @@ export const GAME_SIDES: Readonly<Record<string, GameSide>> = {
         atEntry: false,
         profileFlags: false,
         frontEndLevels: "load_shp,load_skateshop,load_mainmenu,load_cas",
+        noCareer:
+            "THPS3's career starts a level with its intro (gameflow.qb: ShouldRunIntroScript -> the level's " +
+            "once_on_startup, e.g. Foundry's bucket intro), its skater paused out of the world (at 0,-2000,0) - " +
+            "ours' free skate has no intro, so THPS3's side never takes a sim frame past its second and ours waits " +
+            "for it (rounds TWINTH18 / TWINTH19's foun runs); run THPS3 in free skate (without --career)",
     },
 };
 
@@ -931,6 +939,7 @@ function main(): number | Promise<number> {
     const skater = values.skater ?? side.skater;
     const skaterCareer = values["skater-career"] ?? side.career;
     const name = side.name;
+    if (values.career && side.noCareer) exitWith(`--career with --game-side ${values["game-side"]}: ${side.noCareer}`);
     const size = values.size === undefined ? null : /^(\d+)x(\d+)$/.exec(values.size);
     if (values.size !== undefined && !size) exitWith(`--size ${values.size}: WxH`);
     if (!["keyed", "frame", "epoch", "off"].includes(values.rng))

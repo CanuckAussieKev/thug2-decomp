@@ -34,6 +34,7 @@ constexpr float kStillSpeed = 1.0F; // 0x006453A8: x and z speeds below this cou
 // The skater state component's state (+0x18), as the core physics' update dispatches on it (0x00510830): 0 ground,
 // 1 air (do_air_physics), 2-5 its other physics (3: a lip trick, which sets the core physics' +0x256 for the frame).
 constexpr int kStateAir = 1, kStateLip = 3;
+bool g_square_up_while_paused = false; // (set_square_up_while_paused)
 
 // The skater's physics value `name` (as get_scaled_value).
 double scaled_physics_value(GameEntity* skater, uint32_t name)
@@ -72,9 +73,28 @@ void RiderPhysicsCommit::seal()
     pose_ = core::down_cast<RiderPoseState>(entity()->fetch_module(kSkaterState));
 }
 
+void set_square_up_while_paused(bool on) { g_square_up_while_paused = on; }
+bool square_up_while_paused() { return g_square_up_while_paused; }
+
+void RiderPhysicsCommit::square_up_matrices()
+{
+    entity()->basis_frame().square_up_axes(1);
+    maths::Mat4& physics_matrix = core_physics_->display_matrix();
+    physics_matrix.square_up_axes(1);
+    if (entity()->basis_frame().restore_right_angles()) {
+        physics_matrix = static_cast<ObjectModule*>(core_physics_)->entity()->basis_frame();
+    }
+    entity()->display_matrix() = physics_matrix;
+}
+
 // 0x00511080
 void RiderPhysicsCommit::tick_frame()
 {
+    // NOT ORIGINAL (round TWINTH19): held by PausePhysics, THPS4's square-up only (set_square_up_while_paused)
+    if (paused_) {
+        square_up_matrices();
+        return;
+    }
     skater::SkaterPhysicsModule* core = core_physics_;
     objects::RiderPoseState* state = pose_;
     // Out of a lip trick (the physics' +0x256: the frame began in one) straight up: into the air with hardly any speed
@@ -103,13 +123,7 @@ void RiderPhysicsCommit::tick_frame()
                                                       skater::collision_events::bits_text(core::at(before.row, 2)));
     }
     skater::collision_events::note_rows(core, "sq"); // (not original: round TWINTH13 - the THPS sides' mx= note)
-    entity()->basis_frame().square_up_axes(1);
-    maths::Mat4& physics_matrix = core->display_matrix();
-    physics_matrix.square_up_axes(1);
-    if (entity()->basis_frame().restore_right_angles()) {
-        physics_matrix = static_cast<ObjectModule*>(core)->entity()->basis_frame();
-    }
-    entity()->display_matrix() = physics_matrix;
+    square_up_matrices();
 
     // The sounds: terrain and state.
     auto* sound = core::down_cast<RiderSfxPlayer>(entity()->fetch_module(kSkaterSound));

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "base/maths/x87.h"
 #include "engine/objects/entity.h"
 #include "wire/message_ids.h"
 #include "game/rider/skater_state.h"
@@ -83,10 +84,10 @@ public:
     void fetch_place(maths::Vec4* out);
     // 0x0051A020: how far ahead of a skater a collision is looked for: the script float 0x25F78481 (0x0D24273B when
     // the object's +0xBC is set), with `driving` times 1 + the script float 0x0A49FF23. Unrounded (x87).
-    double get_collision_reach(bool driving);
+    maths::X87 get_collision_reach(bool driving);
     // 0x0051A080: how close two skaters must come to collide: one of four script floats (the object's +0xBC and the
     // network manager's flag 0x4 pick it), times 1 + 0xEEF4AFB3's number for each of the two that is driving.
-    double fetch_hit_radius(bool my_driving, bool their_driving);
+    maths::X87 fetch_hit_radius(bool my_driving, bool their_driving);
     // 0x0051A150: whether the object is within 96 of the network manager's local skater (+0x6C).
     bool is_near_local_skater();
     // 0x0051A1C0: a network game's skater collisions, against skaters `first` to 7: each skater's frame of

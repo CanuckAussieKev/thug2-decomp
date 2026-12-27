@@ -16,8 +16,11 @@
 #include "game/park_editing/rail_editor.h"
 #include "base/core/checked_index.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 
 namespace park_editing {
+
+using maths::X87;
 
 namespace {
 
@@ -161,23 +164,23 @@ void BuildPointer::tick_frame(CursorStep cursor_step)
     const auto turn_step = cursor_step.turn_step_;
     // Turning: the angle aimed at moves a quarter turn (kept within 0..360, the shown angle following it round),
     // and the box turns with it.
-    // (the sums are kept at double precision past the stores, as the x87 code does)
+    // (the sums are kept in registers past the stores, as the x87 code does)
     if (turn_step > 0) {
-        const double angle = static_cast<double>(target_angle_) + kQuarterTurn;
+        const X87 angle = X87(target_angle_) + kQuarterTurn;
         quarter_turns_ = (quarter_turns_ + 1) & 3;
         target_angle_ = static_cast<float>(angle);
         if (angle > kFullTurn) {
             target_angle_ = static_cast<float>(angle - kFullTurn);
-            angle_ = static_cast<float>(static_cast<double>(angle_) - kFullTurn);
+            angle_ = static_cast<float>(X87(angle_) - kFullTurn);
         }
         swap_width_and_length(cell_footprint_);
     } else if (turn_step < 0) {
-        const double angle = static_cast<double>(target_angle_) - kQuarterTurn;
+        const X87 angle = X87(target_angle_) - kQuarterTurn;
         quarter_turns_ = (quarter_turns_ - 1) & 3;
         target_angle_ = static_cast<float>(angle);
         if (angle < 0.0) {
             target_angle_ = static_cast<float>(angle + kFullTurn);
-            angle_ = static_cast<float>(static_cast<double>(angle_) + kFullTurn);
+            angle_ = static_cast<float>(X87(angle_) + kFullTurn);
         }
         swap_width_and_length(cell_footprint_);
     }
@@ -187,10 +190,10 @@ void BuildPointer::tick_frame(CursorStep cursor_step)
     const float zz = offset_cell_z * offset_cell_z;
     if (!(xx > kDeadZone || zz > kDeadZone) || !(move_time_ <= 0.0F)) {
         shift_by(0, 0);
-    } else if (static_cast<double>(xx) * kAxisDominance < zz) {
+    } else if (X87(xx) * kAxisDominance < zz) {
         shift_by(0, offset_cell_z < 0.0F ? -1 : 1);
         move_time_ = 1.0F;
-    } else if (static_cast<double>(zz) * kAxisDominance < xx) {
+    } else if (X87(zz) * kAxisDominance < xx) {
         shift_by(offset_cell_x < 0.0F ? -1 : 1, 0);
         move_time_ = 1.0F;
     } else {
@@ -204,18 +207,18 @@ void BuildPointer::tick_frame(CursorStep cursor_step)
     maths::Vec4 size;
     const maths::Vec4* world = park_editing::ParkLayout::grid_dims_to_world(&corner, &cell_footprint_, &size);
     aim_point_ = *world;
-    aim_point_.x = static_cast<float>((static_cast<double>(size.x) * kHalf) + aim_point_.x);
-    aim_point_.z = static_cast<float>((static_cast<double>(size.z) * kHalf) + aim_point_.z);
+    aim_point_.x = static_cast<float>((X87(size.x) * kHalf) + aim_point_.x);
+    aim_point_.z = static_cast<float>((X87(size.z) * kHalf) + aim_point_.z);
     if (!(move_time_ > 0.0F)) {
         at_point_ = aim_point_;
         move_time_ = 0.0F;
     } else {
-        at_point_.x = static_cast<float>(((static_cast<double>(aim_point_.x) - at_point_.x) / move_time_ * kSlideStep) +
+        at_point_.x = static_cast<float>(((X87(aim_point_.x) - at_point_.x) / move_time_ * kSlideStep) +
                                          at_point_.x);
-        at_point_.z = static_cast<float>(((static_cast<double>(aim_point_.z) - at_point_.z) / move_time_ * kSlideStep) +
+        at_point_.z = static_cast<float>(((X87(aim_point_.z) - at_point_.z) / move_time_ * kSlideStep) +
                                          at_point_.z);
         at_point_.y = aim_point_.y;
-        const double time = static_cast<double>(move_time_) - kSlideStep;
+        const X87 time = X87(move_time_) - kSlideStep;
         move_time_ = static_cast<float>(time);
         if (time < 0.0) {
             move_time_ = 0.0F;
@@ -224,13 +227,13 @@ void BuildPointer::tick_frame(CursorStep cursor_step)
 
     // The shown angle turns towards the target angle.
     if (angle_ < target_angle_) {
-        const double angle = static_cast<double>(angle_) + kTurnStep;
+        const X87 angle = X87(angle_) + kTurnStep;
         angle_ = static_cast<float>(angle);
         if (angle > target_angle_) {
             angle_ = target_angle_;
         }
     } else if (angle_ > target_angle_) {
-        const double angle = static_cast<double>(angle_) - kTurnStep;
+        const X87 angle = X87(angle_) - kTurnStep;
         angle_ = static_cast<float>(angle);
         if (angle < target_angle_) {
             angle_ = target_angle_;
@@ -238,10 +241,10 @@ void BuildPointer::tick_frame(CursorStep cursor_step)
     }
 
     // Show the paste, or the piece (the rail tool shows none), a little in from the corner.
-    const maths::Vec4 shown = {.x = static_cast<float>(static_cast<double>(at_point_.x) - kShowInset),
-                               .y = static_cast<float>(static_cast<double>(at_point_.y) + kShowInset),
-                               .z = static_cast<float>(static_cast<double>(at_point_.z) - kShowInset),
-                               .w = static_cast<float>(static_cast<double>(at_point_.w) + 1.0)};
+    const maths::Vec4 shown = {.x = static_cast<float>(X87(at_point_.x) - kShowInset),
+                               .y = static_cast<float>(X87(at_point_.y) + kShowInset),
+                               .z = static_cast<float>(X87(at_point_.z) - kShowInset),
+                               .w = static_cast<float>(X87(at_point_.w) + 1.0)};
     if (mode_sel_ == BuildPointer::Mode::kPaste) {
         if (clipboard_) {
             clipboard_->preview_pieces(shown, angle_, clipboard_height_);
@@ -292,8 +295,8 @@ bool BuildPointer::copy_area_to_clipboard()
     const maths::Vec4* world = park_editing::ParkLayout::grid_dims_to_world(&corner, &area, &size);
     const float x0 = world->x;
     const float z0 = world->z;
-    auto x1 = static_cast<float>(static_cast<double>(size.x) + x0);
-    auto z1 = static_cast<float>(static_cast<double>(size.z) + z0);
+    auto x1 = static_cast<float>(X87(size.x) + x0);
+    auto z1 = static_cast<float>(X87(size.z) + z0);
     const int rails = count_rail_points(x0, z0, x1, z1);
     if (rails > free_rail_points()) {
         return false;

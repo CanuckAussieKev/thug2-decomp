@@ -368,6 +368,43 @@ void main()
 }
 )";
 
+// (round METERSPREAD) The meter's samples gathered: METER_SIDE x METER_SIDE groups, each invocation one sample of the
+// grid. The histogram is one group - one of the device's cores -, and read the samples' pixels itself: 768 x 768 fetches
+// in a row there while the rest of the device waited. Spread over the grid's own groups, the histogram reads 64 x 64
+// results; the numbers are the same.
+constexpr const char* kMeterGatherBody = R"(
+layout(local_size_x = METER_EACH, local_size_y = METER_EACH) in;
+void main()
+{
+    uvec2 at = gl_GlobalInvocationID.xy;
+    float grid = float(METER_SIDE * METER_EACH);
+    // (round AE) the sample: the linear mean of METER_TAPS x METER_TAPS pixels spread over its cell (meter_tap_place)
+    // - the frame is metered before the denoiser, and the log of one noisy pixel (a path-traced sample) reads
+    // darker than its light (the log of a mean is not the mean of the logs); averaged first, it is the light
+    float luma = 0.0;
+    float brightest = 0.0;
+    bool beyond = false;
+    float least = 0.0;
+    for (int b = 0; b < METER_TAPS; ++b) {
+        for (int a = 0; a < METER_TAPS; ++a) {
+            vec2 tap = (vec2(at * uint(METER_TAPS) + uvec2(a, b)) + 0.5) / (grid * float(METER_TAPS));
+            ivec2 p = ivec2(pc.meter_rect.xy) + ivec2(tap * pc.meter_rect.zw);
+            vec3 c = texelFetch(u_colour, p, 0).rgb;
+            beyond = beyond || !(max(c.r, max(c.g, c.b)) < kLargest);
+            least = min(least, min(c.r, min(c.g, c.b)));
+            c = finite3(c);
+            float tap_luma = dot(c, kLuma);
+            brightest = max(brightest, tap_luma);
+            luma += tap_luma;
+        }
+    }
+    // (round S2 - the readout) a sample with a pixel at the frame format's largest or beyond (an overflow to
+    // infinity) or not a number, and one with a negative channel: marked; the brightest finite pixel kept
+    u_meter.slots[METER_GATHER_BASE + int(at.y * uint(METER_SIDE * METER_EACH) + at.x)] =
+        vec4(luma / float(METER_TAPS * METER_TAPS), brightest, beyond ? 1.0 : 0.0, least < 0.0 ? 1.0 : 0.0);
+}
+)";
+
 // (added by the low sun's glare; changed by the physical air; round EX: the histogram) The meter (vulkan_hdr.h "The
 // metering"; meter_count / meter_window_mean / meter_key / meter_target_stops / meter_adapt are its twins): one group of
 // METER_SIDE x METER_SIDE invocations, each METER_EACH x METER_EACH of the grid's samples (sample 0 of a multisampled
@@ -437,30 +474,12 @@ void main()
         for (int i = 0; i < METER_EACH; ++i) {
             uvec2 at = gl_LocalInvocationID.xy * uint(METER_EACH) + uvec2(i, j);
             vec2 uv = (vec2(at) + 0.5) / grid;
-            // (round AE) the sample: the linear mean of METER_TAPS x METER_TAPS pixels spread over its cell (meter_tap_place)
-            // - the frame is metered before the denoiser, and the log of one noisy pixel (a path-traced sample) reads
-            // darker than its light (the log of a mean is not the mean of the logs); averaged first, it is the light
-            float luma = 0.0;
-            bool beyond = false;
-            float least = 0.0;
-            for (int b = 0; b < METER_TAPS; ++b) {
-                for (int a = 0; a < METER_TAPS; ++a) {
-                    vec2 tap = (vec2(at * uint(METER_TAPS) + uvec2(a, b)) + 0.5) / (grid * float(METER_TAPS));
-                    ivec2 p = ivec2(pc.meter_rect.xy) + ivec2(tap * pc.meter_rect.zw);
-                    vec3 c = texelFetch(u_colour, p, 0).rgb;
-                    beyond = beyond || !(max(c.r, max(c.g, c.b)) < kLargest);
-                    least = min(least, min(c.r, min(c.g, c.b)));
-                    c = finite3(c);
-                    float tap_luma = dot(c, kLuma);
-                    brightest = max(brightest, tap_luma);
-                    luma += tap_luma;
-                }
-            }
-            luma /= float(METER_TAPS * METER_TAPS);
-            // (round S2 - the readout) a sample with a pixel at the frame format's largest or beyond (an overflow to
-            // infinity) or not a number, and one with a negative channel: counted; the brightest finite pixel kept
-            over += beyond ? 1.0 : 0.0;
-            negative += least < 0.0 ? 1.0 : 0.0;
+            // the sample as the gather pass left it (kMeterGatherBody): its light, its brightest pixel, its marks
+            vec4 gathered = u_meter.slots[METER_GATHER_BASE + int(at.y * uint(METER_SIDE * METER_EACH) + at.x)];
+            float luma = gathered.x;
+            brightest = max(brightest, gathered.y);
+            over += gathered.z;
+            negative += gathered.w;
             // the sample's physical luminance (cd/m^2) counted in its bin with its centre weight
             float physical = luma / pc.night.x * METER_WHITE;
             float stop = physical > 0.0 ? log2(physical) : float(METER_LOWEST_STOP);
@@ -568,7 +587,11 @@ void main()
 // light ReSTIR GI's: visibility.b 0); summed with the meter's centre weight (round FOUNLOOK: the voters' - awb_votes, a glow's light left out - and all of it). The first invocation turns the sum into the target temperature
 // on the Planckian locus, moves the adapted one toward it and writes the slot's CAT16 matrix for the curve's pass.
 constexpr const char* kWhiteMeterBody = R"(
+#ifdef METER_MASK
+layout(local_size_x = METER_EACH, local_size_y = 2 * METER_EACH) in;
+#else
 layout(local_size_x = METER_SIDE, local_size_y = METER_SIDE) in;
+#endif
 layout(set = 0, binding = 0) uniform sampler2D u_lamps;
 layout(set = 0, binding = 1) uniform sampler2D u_visibility;
 layout(set = 0, binding = 2) uniform sampler2D u_depth;
@@ -580,6 +603,32 @@ layout(push_constant) uniform White {
     vec4 misc;   // x: the slot; y: 1 auto white balance on; z: 1 the view's inputs were shaded this frame
     mat4 pixel_to_world;
 } pc;
+#ifdef METER_MASK
+// (round PHOTOMETRY) the metering mask: each of the meter's samples (its METER_TAPS x METER_TAPS taps, meter_tap_place's)
+// its share of taps that see a surface - the depth not the clear: the sky and the void beyond the level are none -
+// for the meter of this view (1 everywhere where the inputs weren't shaded: no depth to tell by).
+// (round METERSPREAD: a dispatch of its own, an invocation the METER_EACH samples of one vec4 - as kMeterGatherBody)
+void main()
+{
+    float grid = float(METER_SIDE * METER_EACH);
+    vec4 shares = vec4(1.0);
+    if (pc.misc.z > 0.5) {
+        for (int i = 0; i < METER_EACH; ++i) {
+            uvec2 at = uvec2(gl_GlobalInvocationID.x * uint(METER_EACH) + uint(i), gl_GlobalInvocationID.y);
+            float seen = 0.0;
+            for (int b = 0; b < METER_TAPS; ++b) {
+                for (int a = 0; a < METER_TAPS; ++a) {
+                    vec2 tap = (vec2(at * uint(METER_TAPS) + uvec2(a, b)) + 0.5) / (grid * float(METER_TAPS));
+                    ivec2 p = ivec2(pc.rect.xy) + ivec2(tap * pc.rect.zw);
+                    seen += texelFetch(u_depth, p, 0).r < 1.0 ? 1.0 : 0.0;
+                }
+            }
+            shares[i] = seen / float(METER_TAPS * METER_TAPS);
+        }
+    }
+    u_meter.slots[METER_MASK_BASE + int(gl_GlobalInvocationID.y * uint(METER_SIDE) + gl_GlobalInvocationID.x)] = shares;
+}
+#else
 shared vec4 s_sum[METER_SIDE * METER_SIDE];
 shared vec4 s_all[METER_SIDE * METER_SIDE]; // (round FOUNLOOK) every sample's light; s_sum the voters' (awb_votes)
 shared uint s_left_out[3]; // (the readout's: samples with no inputs or the sky; the indirect light not GI's; the sun not
@@ -664,29 +713,6 @@ void main()
             }
         }
     }
-    // (round PHOTOMETRY) the metering mask: each of the meter's samples (its METER_TAPS x METER_TAPS taps, meter_tap_place's)
-    // its share of taps that see a surface - the depth not the clear: the sky and the void beyond the level are none -
-    // for the meter of this view (1 everywhere where the inputs weren't shaded: no depth to tell by)
-    for (int j = 0; j < METER_EACH; ++j) {
-        vec4 shares = vec4(1.0);
-        for (int i = 0; i < METER_EACH; ++i) {
-            uvec2 at = gl_LocalInvocationID.xy * uint(METER_EACH) + uvec2(i, j);
-            if (pc.misc.z > 0.5) {
-                float seen = 0.0;
-                for (int b = 0; b < METER_TAPS; ++b) {
-                    for (int a = 0; a < METER_TAPS; ++a) {
-                        vec2 tap = (vec2(at * uint(METER_TAPS) + uvec2(a, b)) + 0.5) / (grid * float(METER_TAPS));
-                        ivec2 p = ivec2(pc.rect.xy) + ivec2(tap * pc.rect.zw);
-                        seen += texelFetch(u_depth, p, 0).r < 1.0 ? 1.0 : 0.0;
-                    }
-                }
-                shares[i] = seen / float(METER_TAPS * METER_TAPS);
-            }
-        }
-        uint index = (gl_LocalInvocationID.y * uint(METER_EACH) + uint(j)) * uint(METER_SIDE * METER_EACH) +
-                     gl_LocalInvocationID.x * uint(METER_EACH);
-        u_meter.slots[METER_MASK_BASE + int(index / 4u)] = shares;
-    }
     s_sum[id] = sum;
     s_all[id] = all_light;
     barrier();
@@ -713,6 +739,7 @@ void main()
         u_meter.slots[7 * METER_SLOTS + slot] = vec4(m[0][2], m[1][2], m[2][2], float(s_left_out[2]));
     }
 }
+#endif
 )";
 
 // (round EX) The local exposure's grid (vulkan_hdr.h "Local exposure"; local_exposure_reference is its twin): a group
@@ -864,7 +891,7 @@ struct HdrState {
     DeviceBuffer lut_buffer;
     // (added by the low sun's glare) the meter: its pipelines (single-sampled, multisampled), its buffer (kMeterSlots
     // vec4s), the viewports' slots
-    std::array<VkPipeline, 2> meter_pipelines{};
+    std::array<VkPipeline, 4> meter_pipelines{}; // (the histogram, the gather - each single-sampled, multisampled)
     DeviceBuffer meter_buffer;
     std::array<MeterSlot, kMeterSlots> meter_slots{};
     uint64_t meter_uses = 0;
@@ -878,6 +905,7 @@ struct HdrState {
     VkDescriptorSetLayout white_set_layout = VK_NULL_HANDLE;
     VkPipelineLayout white_layout = VK_NULL_HANDLE;
     VkPipeline white_pipeline = VK_NULL_HANDLE;
+    VkPipeline mask_pipeline = VK_NULL_HANDLE; // (the metering mask's - the same layout)
     bool white_failed = false;
     bool meter_fresh = false;
     Image white_blank; // (a 1 x 1 single-sampled image bound where a view has no light inputs - not read then)
@@ -1348,6 +1376,8 @@ constexpr double kDaylightAverage = 0.18;
 // white meter, read by the meter of the same view right after it.
 constexpr std::size_t kMeterBands = 8;
 constexpr std::size_t kMeterMaskVec4s = static_cast<std::size_t>(kMeterGrid) * kMeterGrid / 4;
+// ... then (round METERSPREAD) the gather pass's samples, a vec4 each.
+constexpr std::size_t kMeterGatherVec4s = static_cast<std::size_t>(kMeterGrid) * kMeterGrid;
 static_assert(kMeterEach == 4, "the white meter writes a sample row's mask as one vec4");
 double meter_white() { return kSolarIlluminance / rt::sky_exposure(); }
 // (round L) the camera's EV100 at 0 stops: the luminance (cd/m^2) the factor 1 puts at kMeterKey, x 100 / K (12.5)
@@ -1404,6 +1434,7 @@ std::string pass_defines()
     define("CAMERA_EV_AT_ZERO", glsl_real(static_cast<float>(camera_ev_at_zero())));
     define("METER_SLOTS", std::to_string(kMeterSlots));
     define("METER_MASK_BASE", std::to_string(kMeterBands * kMeterSlots));
+    define("METER_GATHER_BASE", std::to_string((kMeterBands * kMeterSlots) + kMeterMaskVec4s));
     define("METER_BINS", std::to_string(kMeterBins));
     define("METER_BINS_PER_STOP", std::to_string(kMeterBinsPerStop));
     define("METER_LOWEST_STOP", std::to_string(kMeterLowestStop));
@@ -1430,7 +1461,7 @@ std::string pass_defines()
 }
 
 // The pass's compute shaders (round EX: the meter, the local exposure's grid and blur).
-enum class ComputeKind : uint8_t { kMeter, kLocalGrid, kLocalBlur };
+enum class ComputeKind : uint8_t { kMeter, kMeterGather, kLocalGrid, kLocalBlur };
 
 // A compute pipeline of the pass for a single-sampled or multisampled copy (made on first use; the layouts are the
 // curve's).
@@ -1438,9 +1469,9 @@ VkPipeline compute_pipeline(Backend& state, ComputeKind kind, bool multisampled,
 {
     HdrState& own = hdr();
     const std::size_t variant = multisampled ? 1 : 0;
-    VkPipeline& made = kind == ComputeKind::kMeter ? core::at(own.meter_pipelines, variant)
-                                                   : core::at(own.local_pipelines,
-                                                              (kind == ComputeKind::kLocalBlur ? 2 : 0) + variant);
+    const bool meter = kind == ComputeKind::kMeter || kind == ComputeKind::kMeterGather;
+    VkPipeline& made = meter ? core::at(own.meter_pipelines, (kind == ComputeKind::kMeterGather ? 2 : 0) + variant)
+                             : core::at(own.local_pipelines, (kind == ComputeKind::kLocalBlur ? 2 : 0) + variant);
     if (made != VK_NULL_HANDLE) {
         return made;
     }
@@ -1449,7 +1480,7 @@ VkPipeline compute_pipeline(Backend& state, ComputeKind kind, bool multisampled,
     }
     const VkDevice device = state.context.device();
     std::string source = "#version 450\n";
-    source += kind == ComputeKind::kMeter ? "#define METER_WRITES\n" : "#define LOCAL_WRITES\n";
+    source += meter ? "#define METER_WRITES\n" : "#define LOCAL_WRITES\n";
     if (multisampled) {
         source += "#define MULTISAMPLED\n";
     }
@@ -1460,6 +1491,9 @@ VkPipeline compute_pipeline(Backend& state, ComputeKind kind, bool multisampled,
         source += rt::kDisplayTransferGlsl;
         source += kCurveGlsl;
         source += kMeterBody;
+        break;
+    case ComputeKind::kMeterGather:
+        source += kMeterGatherBody;
         break;
     case ComputeKind::kLocalGrid:
         source += kLocalGridBody;
@@ -1530,8 +1564,9 @@ bool ensure_meter_buffer(Backend& state)
     // slot's key and window; round U0b: each slot's white balance - the adapted and target temperatures, the estimate's
     // weight, on - and its matrix's three rows)
     constexpr auto kBytes = static_cast<VkDeviceSize>(((kMeterBands * kMeterSlots) + kMeterMaskVec4s) * kSlotBytes);
+    constexpr auto kGatherBytes = static_cast<VkDeviceSize>(kMeterGatherVec4s * kSlotBytes); // (not read back)
     own.meter_fresh = true;
-    return state.memory.create_buffer(kBytes,
+    return state.memory.create_buffer(kBytes + kGatherBytes,
                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
                                           VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                       BufferPlace::kDevice, &own.meter_buffer) &&
@@ -1606,7 +1641,7 @@ void time_meter_slot(std::size_t slot_index, PassConstants* constants)
 
 // The meter recorded over the viewport's copy (in SHADER_READ_ONLY): its slot moved toward the view's target, ready for
 // the curve's pass (a barrier from its write to the fragment shader's read). time_meter_slot first.
-void record_meter(VkCommandBuffer commands, VkPipeline pipeline, const PassConstants* constants)
+void record_meter(VkCommandBuffer commands, VkPipeline gather, VkPipeline pipeline, const PassConstants* constants)
 {
     HdrState& own = hdr();
     const VkBufferMemoryBarrier before{.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
@@ -1620,8 +1655,12 @@ void record_meter(VkCommandBuffer commands, VkPipeline pipeline, const PassConst
                                        .size = VK_WHOLE_SIZE};
     vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &before, 0, nullptr);
-    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, gather);
     vkCmdPushConstants(commands, own.layout, kPassStages, 0, sizeof(PassConstants), constants);
+    vkCmdDispatch(commands, kMeterSide, kMeterSide, 1); // (round METERSPREAD: a group each METER_EACH x METER_EACH samples)
+    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
+                         nullptr, 1, &before, 0, nullptr);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdDispatch(commands, 1, 1, 1);
     VkBufferMemoryBarrier after = before;
     after.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -2715,18 +2754,13 @@ struct WhiteConstants {
 };
 static_assert(sizeof(WhiteConstants) == kPassConstantBytes, "the white meter's push-constant block");
 
-// The white meter's pipeline (made on first use; its own layout: the light inputs and the meter's buffer, pushed).
-VkPipeline white_pipeline(Backend& state, std::string* error)
+// The white meter's bindings and push constants (its two pipelines' - made once).
+bool ensure_white_layouts(VkDevice device, std::string* error)
 {
     HdrState& own = hdr();
-    if (own.white_pipeline != VK_NULL_HANDLE || own.white_failed) {
-        return own.white_pipeline;
+    if (own.white_layout != VK_NULL_HANDLE) {
+        return true;
     }
-    if (!ensure_layouts(state, error)) { // (the sampler)
-        own.white_failed = true;
-        return VK_NULL_HANDLE;
-    }
-    const VkDevice device = state.context.device();
     const auto sampled = [](uint32_t binding) {
         return VkDescriptorSetLayoutBinding{.binding = binding,
                                             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -2748,9 +2782,8 @@ VkPipeline white_pipeline(Backend& state, std::string* error)
     const VkPushConstantRange range{.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT, .offset = 0, .size = sizeof(WhiteConstants)};
     if (vkCreateDescriptorSetLayout(device, &set_info, nullptr, &own.white_set_layout) != VK_SUCCESS) {
         own.white_set_layout = VK_NULL_HANDLE;
-        own.white_failed = true;
         *error = "the white meter's descriptor layout";
-        return VK_NULL_HANDLE;
+        return false;
     }
     const VkPipelineLayoutCreateInfo layout_info{.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
                                                  .pNext = nullptr,
@@ -2761,8 +2794,27 @@ VkPipeline white_pipeline(Backend& state, std::string* error)
                                                  .pPushConstantRanges = &range};
     if (vkCreatePipelineLayout(device, &layout_info, nullptr, &own.white_layout) != VK_SUCCESS) {
         own.white_layout = VK_NULL_HANDLE;
-        own.white_failed = true;
         *error = "the white meter's pipeline layout";
+        return false;
+    }
+    return true;
+}
+
+// The white meter's pipeline (made on first use; its own layout: the light inputs and the meter's buffer, pushed).
+VkPipeline white_pipeline(Backend& state, bool mask, std::string* error)
+{
+    HdrState& own = hdr();
+    VkPipeline& made = mask ? own.mask_pipeline : own.white_pipeline;
+    if (made != VK_NULL_HANDLE || own.white_failed) {
+        return made;
+    }
+    if (!ensure_layouts(state, error)) { // (the sampler)
+        own.white_failed = true;
+        return VK_NULL_HANDLE;
+    }
+    const VkDevice device = state.context.device();
+    if (!ensure_white_layouts(device, error)) {
+        own.white_failed = true;
         return VK_NULL_HANDLE;
     }
     std::string source = "#version 450\n";
@@ -2770,6 +2822,7 @@ VkPipeline white_pipeline(Backend& state, std::string* error)
     source += std::string("#define AWB_LEAST_KELVIN ") + glsl_real(rt::kAwbLeastKelvin) + "\n";
     source += std::string("#define AWB_MOST_KELVIN ") + glsl_real(rt::kAwbMostKelvin) + "\n";
     source += std::string("#define AWB_SECONDS ") + glsl_real(rt::kAwbSeconds) + "\n";
+    source += mask ? "#define METER_MASK\n" : "";
     source += rt::kWhiteBalanceGlsl;
     source += kWhiteMeterBody;
     const VkShaderModule module = make_module(device, ShaderStage::kCompute, source, error);
@@ -2790,14 +2843,14 @@ VkPipeline white_pipeline(Backend& state, std::string* error)
                                            .layout = own.white_layout,
                                            .basePipelineHandle = VK_NULL_HANDLE,
                                            .basePipelineIndex = -1};
-    const VkResult result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &own.white_pipeline);
+    const VkResult result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &made);
     vkDestroyShaderModule(device, module, nullptr);
     if (result != VK_SUCCESS) {
-        own.white_pipeline = VK_NULL_HANDLE;
+        made = VK_NULL_HANDLE;
         own.white_failed = true;
         *error = "vkCreateComputePipelines failed";
     }
-    return own.white_pipeline;
+    return made;
 }
 
 // (round U0b LIGHT COLOUR) The white meter over the view's light inputs (where it was shaded with them this frame), its
@@ -2807,8 +2860,9 @@ bool record_white_meter(Backend& state, VkCommandBuffer commands, const rt::View
 {
     HdrState& own = hdr();
     std::string error;
-    const VkPipeline pipeline = white_pipeline(state, &error);
-    if (pipeline == VK_NULL_HANDLE) {
+    const VkPipeline pipeline = white_pipeline(state, false, &error);
+    const VkPipeline mask = white_pipeline(state, true, &error);
+    if (pipeline == VK_NULL_HANDLE || mask == VK_NULL_HANDLE) {
         if (first_report(state, kReportWhite)) {
             get_log("vulkan: rt_hdr: the white meter couldn't be made (%s) - the white balance stays daylight's",
                     error.c_str());
@@ -2885,6 +2939,9 @@ bool record_white_meter(Backend& state, VkCommandBuffer commands, const rt::View
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdPushConstants(commands, own.white_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(WhiteConstants), &constants);
     vkCmdDispatch(commands, 1, 1, 1);
+    // (the mask: another part of the buffer - no order between the two; the meter's barrier comes after both)
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, mask);
+    vkCmdDispatch(commands, kMeterSide / kMeterEach, kMeterGrid / (2 * kMeterEach), 1);
     ++own.white_passes;
     own.white_estimated += shaded && placed ? 1 : 0;
     return true;
@@ -2920,7 +2977,8 @@ bool record_meter_pass(Backend& state, const rt::ViewDrawn& view)
     const bool multisampled = colour->samples != VK_SAMPLE_COUNT_1_BIT;
     std::string meter_error;
     const VkPipeline meter = compute_pipeline(state, ComputeKind::kMeter, multisampled, &meter_error);
-    if (meter == VK_NULL_HANDLE) {
+    const VkPipeline gather = compute_pipeline(state, ComputeKind::kMeterGather, multisampled, &meter_error);
+    if (meter == VK_NULL_HANDLE || gather == VK_NULL_HANDLE) {
         if (first_report(state, kReportMeter)) {
             get_log("vulkan: rt_hdr: the meter couldn't be made (%s) - the exposure isn't adapted to bright views",
                     meter_error.c_str());
@@ -2988,7 +3046,7 @@ bool record_meter_pass(Backend& state, const rt::ViewDrawn& view)
     bindings.fill(own);
     vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
                               static_cast<uint32_t>(bindings.writes.size()), bindings.writes.data());
-    record_meter(commands, meter, &constants);
+    record_meter(commands, gather, meter, &constants);
     if (colour->layout != colour->resting) {
         Memory::transition(commands, colour, colour->resting);
     }
@@ -3229,6 +3287,9 @@ void release_hdr(Backend& state)
         if (own.white_pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(device, own.white_pipeline, nullptr);
         }
+        if (own.mask_pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, own.mask_pipeline, nullptr);
+        }
         if (own.white_layout != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(device, own.white_layout, nullptr);
         }
@@ -3261,6 +3322,7 @@ void release_hdr(Backend& state)
     own.set_layout = VK_NULL_HANDLE;
     own.sampler = VK_NULL_HANDLE;
     own.white_pipeline = VK_NULL_HANDLE;
+    own.mask_pipeline = VK_NULL_HANDLE;
     own.white_layout = VK_NULL_HANDLE;
     own.white_set_layout = VK_NULL_HANDLE;
     own.white_failed = false;

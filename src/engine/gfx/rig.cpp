@@ -16,6 +16,7 @@
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/quat_rotation.h"
 #include "formats/skeleton_format.h"
 #include "formats/byte_stream.h"
@@ -27,6 +28,8 @@
 #include <bit>
 
 namespace gfx {
+
+using maths::X87;
 
 constexpr uint32_t kNoLimitDistanceBits = 0x7F7FC99EU;
 constexpr int kMat4ByteShift = 6; // 64 bytes to a matrix
@@ -487,19 +490,19 @@ void Rig::blit(const maths::Mat4* world, uint32_t start_colour, uint32_t end_col
 void quat_to_bone_matrix(maths::Mat4* out, const maths::Vec4* translation, std::span<const float, 4> quat, bool mirror,
                          bool swap_z)
 {
-    const double x = core::at(quat, 0);
-    const double y = core::at(quat, 1);
-    const double z = core::at(quat, 2);
-    const double w = core::at(quat, 3);
-    const double xx = x * x;
-    const double yy = y * y;
-    const double zz = z * z;
-    const double zy = z * y;
-    const double zx = z * x;
-    const double yx = y * x;
-    const double xw = static_cast<float>(-(x * w)); // (stored as floats)
-    const double yw = static_cast<float>(-(y * w));
-    const double zw = -(z * w); // (kept)
+    const X87 x = core::at(quat, 0);
+    const X87 y = core::at(quat, 1);
+    const X87 z = core::at(quat, 2);
+    const X87 w = core::at(quat, 3);
+    const X87 xx = x * x;
+    const X87 yy = y * y;
+    const X87 zz = z * z;
+    const X87 zy = z * y;
+    const X87 zx = z * x;
+    const X87 yx = y * x;
+    const X87 xw = static_cast<float>(-(x * w)); // (stored as floats)
+    const X87 yw = static_cast<float>(-(y * w));
+    const X87 zw = -(z * w); // (kept)
     const std::span<float, 16> elements(&core::at(out->row, 0).x, 16);
     core::at(elements, 0) = static_cast<float>(1.0 - ((zz + yy) + (zz + yy)));
     core::at(elements, 1) = static_cast<float>((zw + yx) + (zw + yx));

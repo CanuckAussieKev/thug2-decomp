@@ -12,6 +12,7 @@
 #include "engine/gfx/mesh_records.h"
 #include "engine/memory/manager.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "render_pc/pc_instance.h"
 #include "render_pc/geom.h"
 #include "render_pc/sub_mesh.h"
@@ -44,6 +45,8 @@
 #include "base/core/down_cast.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kLowByteMask = 0xFF;
 constexpr float kByteMaxFloat = 255.0F;
@@ -155,7 +158,7 @@ const maths::Vec4* get_position(const Singleton* instance)
 // A colour channel (0-1) as a byte, as the original's _ftol (truncated through 64 bits).
 uint32_t get_channel(float value)
 {
-    return static_cast<uint32_t>(static_cast<int64_t>(static_cast<double>(value) * kByteMaxFloat)) & kLowByteMask;
+    return static_cast<uint32_t>(static_cast<int64_t>(X87(value) * kByteMaxFloat)) & kLowByteMask;
 }
 
 // The model's lights for the instance's position (the model's +0x2C: plat_apply_scene_lights, with its radius), or the
@@ -564,14 +567,14 @@ void draw_instance_batch(BatchPass batch_pass)
             }
             clear_flag_786e_b4();
             const std::array<float, 3> camera = {{core::at(renderer().render_camera().position, 0), core::at(renderer().render_camera().position, 1), core::at(renderer().render_camera().position, 2)}};
-            const double near_distance = static_cast<double>(script::fetch_float(0x4E7DC608U)) * 12.0F;
+            const X87 near_distance = X87(script::fetch_float(0x4E7DC608U)) * 12.0F;
             auto near_squared = static_cast<float>(near_distance * near_distance);
             for (; index < count; ++index) {
                 Singleton* instance = core::at(visible, index);
                 const maths::Vec4& position = *get_position(instance);
-                const double dx = static_cast<double>(position.x) - core::at(camera, 0);
-                const double dy = static_cast<double>(position.y) - core::at(camera, 1);
-                const double dz = static_cast<double>(position.z) - core::at(camera, 2);
+                const X87 dx = X87(position.x) - core::at(camera, 0);
+                const X87 dy = X87(position.y) - core::at(camera, 1);
+                const X87 dz = X87(position.z) - core::at(camera, 2);
                 renderer().set_near_camera(!((dz * dz) + (dy * dy) + (dx * dx) > near_squared)); // near the camera
                 if (((flags & kRenderOpaque) != 0U) ||
                     (((flags & kRenderTransparent) != 0U) && ((flags & kRenderFlagSkinB) != 0U))) {

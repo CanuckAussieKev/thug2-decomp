@@ -23,6 +23,7 @@
 #include "engine/gfx/viewport.h"
 #include "engine/gfx/viewport_list.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/script/cscript.h"
 #include "engine/script/param_struct.h"
@@ -40,6 +41,8 @@
 #include <gsl/pointers>
 
 namespace sun {
+
+using maths::X87;
 
 constexpr std::size_t kQuadCornerFloats = 12;
 constexpr std::size_t kQuadUvFloats = 8;
@@ -197,11 +200,11 @@ uint32_t query_result(uint8_t /*unused*/)
 void transform_in_place(maths::Vec4* v, const maths::Mat4* matrix) { v->multiply_by(*matrix); }
 
 // The original's _ftol (0x006236FC): truncated towards zero, the low 32 bits.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 // x87's dot product order (0x00402530), unrounded.
-double get_dot(const maths::Vec4& a, const maths::Vec4& b)
+X87 get_dot(const maths::Vec4& a, const maths::Vec4& b)
 {
-    return (static_cast<double>(a.z) * b.z) + (static_cast<double>(a.y) * b.y) + (static_cast<double>(a.x) * b.x);
+    return (X87(a.z) * b.z) + (X87(a.y) * b.y) + (X87(a.x) * b.x);
 }
 script::VectorValue get_value(const maths::Vec4& v) { return {.x = v.x, .y = v.y, .z = v.z, .w = v.w}; }
 gsl::owner<script::Struct*> new_params() { return script::new_struct(); }
@@ -209,7 +212,7 @@ gsl::owner<script::Struct*> new_params() { return script::new_struct(); }
 maths::Vec4 screen_centre() { return {.x = render::kLayoutCentreX, .y = render::kLayoutCentreY, .z = 0.0F, .w = 1.0F}; }
 
 // The sun's colour scaled into bytes for each of the quad's four corners.
-void corner_colors(std::array<std::array<uint8_t, 4>, 4>& colors, double scale)
+void corner_colors(std::array<std::array<uint8_t, 4>, 4>& colors, X87 scale)
 {
     for (int corner = 0; corner < 4; ++corner) {
         for (int i = 0; i < 4; ++i) {
@@ -566,8 +569,8 @@ void render(gfx::ViewCam* camera)
     if (visible == 0) { // (no query, or the sun not seen)
         // not seen: the corona fades out over SunBurst_Out seconds, the lens flare maybe hidden
         const uint32_t unseen = get_since(visible_time());
-        auto fade_time = static_cast<uint32_t>(get_truncated(static_cast<double>(sun_burst_out_time()) * kMillisecondsPerSecond));
-        auto fade = static_cast<float>(static_cast<double>(unseen) / static_cast<double>(fade_time));
+        auto fade_time = static_cast<uint32_t>(get_truncated(X87(sun_burst_out_time()) * kMillisecondsPerSecond));
+        auto fade = static_cast<float>(X87(unseen) / X87(fade_time));
         fade = clamp_to_range(fade, 0.0F, 1.0F);
         if (!extra) {
             hidden_time() = get_now();
@@ -589,7 +592,7 @@ void render(gfx::ViewCam* camera)
         if (!flare_hidden() && !extra) {
             gsl::owner<Struct*> params = new_params();
             params->put_vec3(checksums::Name{kSunPos}, get_value(screen));
-            if (!(static_cast<double>(morph_out_time()) * kMillisecondsPerSecond < static_cast<double>(unseen))) {
+            if (!(X87(morph_out_time()) * kMillisecondsPerSecond < X87(unseen))) {
                 params->push_float(checksums::Name{kMorphTime}, morph_out_time());
             }
             // Not original - the flare's elements faded out by HideLensFlare's own work, no script started: the drawing
@@ -608,7 +611,7 @@ void render(gfx::ViewCam* camera)
         }
         const uint32_t unseen = get_since(hidden_time());
         const float brightness =
-            clamp_to_range(static_cast<float>(static_cast<double>(visible) / 50000.0F), 0.0F, 1.0F);
+            clamp_to_range(static_cast<float>(X87(visible) / 50000.0F), 0.0F, 1.0F);
         (void)brightness; // (worked out, not used)
         corner_colors(colors, kHalf);
         if (get_corona_texture()) {
@@ -619,7 +622,7 @@ void render(gfx::ViewCam* camera)
         if (extra) {
             return;
         }
-        if (static_cast<double>(morph_in_time()) * kMillisecondsPerSecond < static_cast<double>(unseen)) {
+        if (X87(morph_in_time()) * kMillisecondsPerSecond < X87(unseen)) {
             show_flare(&screen, 0.0F);
         } else {
             show_flare(&screen, morph_in_time());

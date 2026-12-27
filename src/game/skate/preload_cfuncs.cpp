@@ -3,6 +3,7 @@
 #include "game/skate/preload_cfuncs.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <new>
@@ -71,10 +72,14 @@ constexpr uint32_t kPickPermitted = 0x355F9467;                                /
 constexpr uint32_t kAllowRandom = 0xF1E3CD22;                                  // allow_random
 constexpr uint32_t kAlreadySelected = 0x92BDDFD9;                              // already_selected
 constexpr uint32_t kShuffleIndex = 0x4B833E64;                                 // random_index
+constexpr uint32_t kPreselected = 0x7399ED41;                                  // preselected (THPS4's)
 constexpr uint32_t kLevelSpecific = 0x3598BF7D;                                // level_specific
 constexpr uint32_t kExcludeFromLevels = 0x94D12F97;                            // exclude_from_levels
 constexpr uint32_t kCasArtist = 0x2A648514;                                    // cas_artist
 constexpr uint32_t kNum = 0x23BC5091;                                          // num
+constexpr uint32_t kRandomizedDescId = 0xD81C03B0;                             // randomized_desc_id
+constexpr uint32_t kFromList = 0xCEA1DA04;                                     // from_list (NOT ORIGINAL)
+constexpr std::size_t kDrawnFromCapacity = 8; // (NOT ORIGINAL) the lists a level's people draw one part from
 constexpr uint32_t kLight = 0x94E5A308, kTan = 0x85AAF0D8, kDark = 0xE4834204; // light, tan, dark
 constexpr uint32_t kCarType = 0x5C0312EB;                                      // OBJECT_TYPE_CAR
 constexpr uint32_t kObjReplaceTexture = 0x83F9BE15;                            // Obj_ReplaceTexture
@@ -132,7 +137,239 @@ void get_choose(script::Struct* option, int index)
     option->put_int(checksums::Name{kShuffleIndex}, index);
 }
 
+bool g_preselect_by_redraw = false; // (set_preselect_by_redraw)
+
+// NOT ORIGINAL (round TWINTH19) - THPS4.exe's PreselectRandomPedestrians (0x00517DA0), for set_preselect_by_redraw:
+// the slot `part`'s parts in the list `list_name` (round TWINTH20: drawn_from).
+void preselect_by_redraw(script::Struct* params, uint32_t part, uint32_t list_name)
+{
+    script::Array* list = script::fetch_list(list_name);
+    const uint32_t size = list->extent();
+    const uint32_t level = modules::Skate::sole()->pending_level();
+    // (0x00517E10) every part neither allowed nor selected
+    for (uint32_t i = 0; i < size; ++i) {
+        script::Struct* option = get_element(list, i);
+        option->erase_module(kPickPermitted);
+        option->put_int(checksums::Name{kAllowRandom}, 0);
+        option->put_int(checksums::Name{kAlreadySelected}, 0);
+    }
+    // (0x00517E53) the candidates: not no_random, and level_specific naming this level if it has one
+    int candidates = 0;
+    for (uint32_t i = 0; i < size; ++i) {
+        script::Struct* option = get_element(list, i);
+        script::Struct* levels = nullptr;
+        bool candidate = false;
+        if (option->has_entry_named(kNoRandom)) {
+            if (option->read_sub_struct(kLevelSpecific, &levels, 0)) {
+                script::dump_to_log(option);
+            }
+        } else {
+            candidate = !option->read_sub_struct(kLevelSpecific, &levels, 0) || levels->has_entry_named(level);
+        }
+        if (candidate) {
+            ++candidates;
+        }
+        option->put_int(checksums::Name{kPickPermitted}, candidate ? 1 : 0);
+        option->put_int(checksums::Name{kPreselected}, 0);
+    }
+    // (0x00517EE4) the pedestrian nodes' own parts: allowed at random, out of the draw
+    level_nodes::start_node_walk(0);
+    for (script::Struct* node = level_nodes::get_next_node(); node; node = level_nodes::get_next_node()) {
+        uint32_t node_class = 0;
+        node->read_hash_value(kClass, &node_class, 0);
+        uint32_t profile_name = 0;
+        if (node_class != kPedestrian || !node->read_hash_value(kProfile, &profile_name, 0)) {
+            continue;
+        }
+        script::Struct* profile = script::read_sub_struct(profile_name);
+        script::Struct* slot = nullptr;
+        uint32_t descriptor_id = 0;
+        if (!profile || !profile->read_sub_struct(part, &slot, 0) || !slot->read_hash_value(kDescId, &descriptor_id, 0)) {
+            continue;
+        }
+        script::Struct* option = customise_choice(list_name, descriptor_id, false);
+        if (!option || option->has_entry_named(kNoRandom)) { // (the original doesn't test for none)
+            continue;
+        }
+        option->put_int(checksums::Name{kAllowRandom}, 1);
+        option->put_int(checksums::Name{kPickPermitted}, 0);
+        option->put_int(checksums::Name{kPreselected}, 1);
+        option->put_int(checksums::Name{kAlreadySelected}, 1);
+    }
+    level_nodes::end_node_walk();
+    // (0x0051803C) num (at most the candidates) drawn from the whole list, again while the part drawn isn't allowed
+    // (none left, the original draws for ever: NOT ORIGINAL - at most the parts still allowed, the same draws whenever
+    // the original finishes)
+    int wanted = candidates;
+    params->fetch_int_value(kNum, &wanted, 0);
+    wanted = std::min(wanted, candidates);
+    int still_allowed = 0;
+    for (uint32_t i = 0; i < size; ++i) {
+        int allowed = 0;
+        get_element(list, i)->fetch_int_value(kPickPermitted, &allowed, 1);
+        still_allowed += allowed != 0 ? 1 : 0;
+    }
+    wanted = std::min(wanted, still_allowed);
+    for (int index = 0; index < wanted; ++index) {
+        int allowed = 0;
+        script::Struct* option = nullptr;
+        while (allowed == 0) {
+            option = get_element(list, static_cast<uint32_t>(maths::rnd(static_cast<int>(size))));
+            option->fetch_int_value(kPickPermitted, &allowed, 1);
+        }
+        option->put_int(checksums::Name{kAllowRandom}, 1);
+        option->put_int(checksums::Name{kPickPermitted}, 0);
+    }
+    // (0x00518103) the marks taken off
+    for (uint32_t i = 0; i < size; ++i) {
+        script::Struct* option = get_element(list, i);
+        option->erase_module(kPickPermitted);
+        option->erase_module(kPreselected);
+    }
+}
+
+// NOT ORIGINAL (round TWINTH20) - the lists the level's pedestrians draw the slot `part` from: their profiles'
+// randomized slots' from_list (ModelLook::resolve_random_parts), each once, in the nodes' order; `count` of them.
+// A level whose people are its own game's (THPS4's ports: THPS4's part lists, in its order and with its flags) draws
+// them from their game's lists, so its parts are preselected there.
+std::array<uint32_t, kDrawnFromCapacity> drawn_from(uint32_t part, std::size_t* count)
+{
+    std::array<uint32_t, kDrawnFromCapacity> lists{};
+    *count = 0;
+    level_nodes::start_node_walk(0);
+    for (script::Struct* node = level_nodes::get_next_node(); node; node = level_nodes::get_next_node()) {
+        uint32_t node_class = 0;
+        uint32_t profile_name = 0;
+        node->read_hash_value(kClass, &node_class, 0);
+        if (node_class != kPedestrian || !node->read_hash_value(kProfile, &profile_name, 0)) {
+            continue;
+        }
+        script::Struct* profile = script::read_sub_struct(profile_name);
+        script::Struct* slot = nullptr;
+        uint32_t list = 0;
+        if (!profile || !profile->read_sub_struct(part, &slot, 0) || !slot->has_bare_flag(kRandomizedDescId) ||
+            !slot->read_hash_value(kFromList, &list, 0)) {
+            continue;
+        }
+        const auto known = std::span(lists).first(*count);
+        if (std::find(known.begin(), known.end(), list) == known.end() && *count < lists.size()) {
+            core::at(lists, *count) = list;
+            ++*count;
+        }
+    }
+    level_nodes::end_node_walk();
+    return lists;
+}
+
+// 0x005AB690's body: the slot `part`'s parts preselected in the list `list_name` (the slot's own list in the original).
+void preselect_parts(script::Struct* params, uint32_t part, uint32_t list_name)
+{
+    // NOT ORIGINAL (round TWINTH19): THPS4's draw (set_preselect_by_redraw)
+    if (g_preselect_by_redraw) {
+        preselect_by_redraw(params, part, list_name);
+        return;
+    }
+    script::Array* list = script::fetch_list(list_name);
+    const uint32_t size = list->extent();
+    const uint32_t level = modules::Skate::sole()->pending_level(); // (the level the parts are chosen for)
+    for (uint32_t i = 0; i < size; ++i) {
+        script::Struct* option = get_element(list, i);
+        option->erase_module(kPickPermitted);
+        option->put_int(checksums::Name{kAllowRandom}, 0);
+        option->put_int(checksums::Name{kAlreadySelected}, 0);
+        option->put_int(checksums::Name{kShuffleIndex}, -1);
+    }
+    int candidates = 0;
+    for (uint32_t i = 0; i < size; ++i) {
+        script::Struct* option = get_element(list, i);
+        script::Struct* levels = nullptr;
+        bool candidate = false;
+        if (option->has_entry_named(kNoRandom)) {
+            if (option->read_sub_struct(kLevelSpecific, &levels, 0)) {
+                script::dump_to_log(option);
+            }
+            candidate = false;
+        } else if (option->read_sub_struct(kLevelSpecific, &levels, 0)) {
+            candidate = levels->has_entry_named(level);
+        } else if (option->read_sub_struct(kExcludeFromLevels, &levels, 0)) {
+            candidate = !levels->has_entry_named(level);
+        } else {
+            candidate = true;
+        }
+        if (candidate) {
+            ++candidates;
+            option->put_int(checksums::Name{kPickPermitted}, 1);
+        } else {
+            option->put_int(checksums::Name{kPickPermitted}, 0);
+            script::fetch_int_value(kCasArtist); // (read and not used)
+        }
+    }
+    level_nodes::start_node_walk(0);
+    for (script::Struct* node = level_nodes::get_next_node(); node; node = level_nodes::get_next_node()) {
+        uint32_t node_class = 0;
+        node->read_hash_value(kClass, &node_class, 0);
+        if (node_class != kPedestrian) {
+            continue;
+        }
+        uint32_t profile_name = 0;
+        if (!node->read_hash_value(kProfile, &profile_name, 0)) {
+            continue;
+        }
+        script::Struct* profile = script::read_sub_struct(profile_name);
+        if (!profile) {
+            continue;
+        }
+        script::Struct* slot = nullptr;
+        if (!profile->read_sub_struct(part, &slot, 0)) {
+            continue;
+        }
+        uint32_t descriptor_id = 0;
+        if (!slot->read_hash_value(kDescId, &descriptor_id, 0)) {
+            continue;
+        }
+        script::Struct* option = customise_choice(list_name, descriptor_id, false);
+        if (!option || option->has_entry_named(kNoRandom)) {
+            continue;
+        }
+        script::fetch_int_value(kCasArtist); // (read and not used)
+        option->put_int(checksums::Name{kAllowRandom}, 1);
+        option->put_int(checksums::Name{kPickPermitted}, 1);
+        option->put_int(checksums::Name{kAlreadySelected}, 1);
+    }
+    level_nodes::end_node_walk();
+    int wanted = candidates;
+    params->fetch_int_value(kNum, &wanted, 0);
+    wanted = std::min(wanted, candidates);
+    std::array<script::Struct*, kMatchingCapacity> matching{};
+    int count = 0;
+    matching_options(list_name, 0, matching, &count);
+    if (count != 0) {
+        get_choose(core::at(matching, maths::rnd(count)), wanted - 1);
+    } else {
+        matching_options(list_name, kLight, matching, &count);
+        get_choose(core::at(matching, maths::rnd(count)), wanted - 1);
+        --wanted;
+        matching_options(list_name, kTan, matching, &count);
+        get_choose(core::at(matching, maths::rnd(count)), wanted - 1);
+        --wanted;
+        matching_options(list_name, kDark, matching, &count);
+        get_choose(core::at(matching, maths::rnd(count)), wanted - 1);
+    }
+    --wanted;
+    for (int index = 0; index < wanted; ++index) {
+        int allowed = 0;
+        script::Struct* option = nullptr;
+        for (bool again = true; again; again = (allowed == 0)) {
+            option = get_element(list, static_cast<uint32_t>(maths::rnd(static_cast<int>(size))));
+            option->fetch_int_value(kPickPermitted, &allowed, 1);
+        }
+        get_choose(option, index);
+    }
+}
+
 } // namespace
+
+void set_preselect_by_redraw(bool on) { g_preselect_by_redraw = on; }
 
 // One vehicle or game object node's model (not "none"; a flag's only in a game of more than one player) loaded and
 // dropped, keeping its data: AllowReplaceTex passed on; unless nocollision, its .col file too (the only place a
@@ -233,6 +470,14 @@ bool cfunc_preload_pedestrians(script::Struct* params, script::Context /*context
         for (const uint32_t list : kPedPartLists) {
             preload_part_list(list);
         }
+        // NOT ORIGINAL (round TWINTH20) - and the lists the level's people draw their parts from (drawn_from)
+        for (const uint32_t part : kPedPartLists) {
+            std::size_t count = 0;
+            const auto lists = drawn_from(part, &count);
+            for (const uint32_t list : std::span(lists).first(count)) {
+                preload_part_list(list);
+            }
+        }
     }
     memory::pop_mem_profile();
     memory::push_mem_profile("Unique Ped Parts");
@@ -288,101 +533,14 @@ bool cfunc_preselect_random_pedestrians(script::Struct* params, script::Context 
 {
     uint32_t part = 0; // (uninitialised in the original when missing)
     params->read_hash_value(kPart, &part, 1);
-    script::Array* list = script::fetch_list(part);
-    const uint32_t size = list->extent();
-    const uint32_t level = modules::Skate::sole()->pending_level(); // (the level the parts are chosen for)
-    for (uint32_t i = 0; i < size; ++i) {
-        script::Struct* option = get_element(list, i);
-        option->erase_module(kPickPermitted);
-        option->put_int(checksums::Name{kAllowRandom}, 0);
-        option->put_int(checksums::Name{kAlreadySelected}, 0);
-        option->put_int(checksums::Name{kShuffleIndex}, -1);
+    // NOT ORIGINAL (round TWINTH20): in the lists the level's people draw the part from, if they name theirs (drawn_from)
+    std::size_t count = 0;
+    const auto lists = drawn_from(part, &count);
+    if (count == 0) {
+        preselect_parts(params, part, part);
     }
-    int candidates = 0;
-    for (uint32_t i = 0; i < size; ++i) {
-        script::Struct* option = get_element(list, i);
-        script::Struct* levels = nullptr;
-        bool candidate = false;
-        if (option->has_entry_named(kNoRandom)) {
-            if (option->read_sub_struct(kLevelSpecific, &levels, 0)) {
-                script::dump_to_log(option);
-            }
-            candidate = false;
-        } else if (option->read_sub_struct(kLevelSpecific, &levels, 0)) {
-            candidate = levels->has_entry_named(level);
-        } else if (option->read_sub_struct(kExcludeFromLevels, &levels, 0)) {
-            candidate = !levels->has_entry_named(level);
-        } else {
-            candidate = true;
-        }
-        if (candidate) {
-            ++candidates;
-            option->put_int(checksums::Name{kPickPermitted}, 1);
-        } else {
-            option->put_int(checksums::Name{kPickPermitted}, 0);
-            script::fetch_int_value(kCasArtist); // (read and not used)
-        }
-    }
-    level_nodes::start_node_walk(0);
-    for (script::Struct* node = level_nodes::get_next_node(); node; node = level_nodes::get_next_node()) {
-        uint32_t node_class = 0;
-        node->read_hash_value(kClass, &node_class, 0);
-        if (node_class != kPedestrian) {
-            continue;
-        }
-        uint32_t profile_name = 0;
-        if (!node->read_hash_value(kProfile, &profile_name, 0)) {
-            continue;
-        }
-        script::Struct* profile = script::read_sub_struct(profile_name);
-        if (!profile) {
-            continue;
-        }
-        script::Struct* slot = nullptr;
-        if (!profile->read_sub_struct(part, &slot, 0)) {
-            continue;
-        }
-        uint32_t descriptor_id = 0;
-        if (!slot->read_hash_value(kDescId, &descriptor_id, 0)) {
-            continue;
-        }
-        script::Struct* option = customise_choice(part, descriptor_id, false);
-        if (!option || option->has_entry_named(kNoRandom)) {
-            continue;
-        }
-        script::fetch_int_value(kCasArtist); // (read and not used)
-        option->put_int(checksums::Name{kAllowRandom}, 1);
-        option->put_int(checksums::Name{kPickPermitted}, 1);
-        option->put_int(checksums::Name{kAlreadySelected}, 1);
-    }
-    level_nodes::end_node_walk();
-    int wanted = candidates;
-    params->fetch_int_value(kNum, &wanted, 0);
-    wanted = std::min(wanted, candidates);
-    std::array<script::Struct*, kMatchingCapacity> matching{};
-    int count = 0;
-    matching_options(part, 0, matching, &count);
-    if (count != 0) {
-        get_choose(core::at(matching, maths::rnd(count)), wanted - 1);
-    } else {
-        matching_options(part, kLight, matching, &count);
-        get_choose(core::at(matching, maths::rnd(count)), wanted - 1);
-        --wanted;
-        matching_options(part, kTan, matching, &count);
-        get_choose(core::at(matching, maths::rnd(count)), wanted - 1);
-        --wanted;
-        matching_options(part, kDark, matching, &count);
-        get_choose(core::at(matching, maths::rnd(count)), wanted - 1);
-    }
-    --wanted;
-    for (int index = 0; index < wanted; ++index) {
-        int allowed = 0;
-        script::Struct* option = nullptr;
-        for (bool again = true; again; again = (allowed == 0)) {
-            option = get_element(list, static_cast<uint32_t>(maths::rnd(static_cast<int>(size))));
-            option->fetch_int_value(kPickPermitted, &allowed, 1);
-        }
-        get_choose(option, index);
+    for (const uint32_t list : std::span(lists).first(count)) {
+        preselect_parts(params, part, list);
     }
     return true;
 }

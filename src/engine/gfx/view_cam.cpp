@@ -10,9 +10,12 @@
 #include "engine/script/param_struct.h"
 #include "engine/objects/entity.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/view_setup.h"
 
 namespace gfx {
+
+using maths::X87;
 
 constexpr double kCounterWrap = 4294967296.0; // 2^32: the clock counter's range
 constexpr double kFarClipScale = 30.0;
@@ -55,7 +58,7 @@ ViewCam::ViewCam() : h_fov_(render::view_setup().base_fov_angle())
     core::at(basis_frame_.row, 3) = {.x = 0.0F, .y = 0.0F, .z = 0.0F, .w = 1.0F};
     if (render::view_setup().distance_clipping()) { // distance clipping (setting 0x007D6444)
         // (the setting as an unsigned number: FILD of a signed one, 2^32 added when negative)
-        auto distance = static_cast<double>(stored_draw_distance_setting());
+        auto distance = X87(stored_draw_distance_setting());
         if (stored_draw_distance_setting() < 0) {
             distance += kCounterWrap;
         }
@@ -73,14 +76,14 @@ ViewCam::ViewCam() : h_fov_(render::view_setup().base_fov_angle())
 // x87 code stores.)
 void ViewCam::refresh_effective_h_fov()
 {
-    const auto half_angle = static_cast<float>(static_cast<double>(h_fov_) * kDegreesToHalfRadians);
-    const double factor = render::fetch_fov_ratio();
-    const double angle =
-        std::atan(factor * (std::tan(static_cast<double>(half_angle)) / unknownc0_)) * kHalfRadiansToDegrees;
+    const auto half_angle = static_cast<float>(X87(h_fov_) * kDegreesToHalfRadians);
+    const X87 factor = render::fetch_fov_ratio();
+    const X87 angle =
+        maths::x87fn::atan(factor * (maths::x87fn::tan(X87(half_angle)) / unknownc0_)) * kHalfRadiansToDegrees;
     corrected_horiz_fov_ = static_cast<float>(angle);
-    const auto tan_adjusted = static_cast<float>(std::tan(angle * kDegreesToHalfRadians));
-    const double default_angle = render::view_setup().base_fov_angle();
-    unknownb4_ = static_cast<float>(tan_adjusted / std::tan(default_angle * kHalf * kRadiansPerDegree));
+    const auto tan_adjusted = static_cast<float>(maths::x87fn::tan(angle * kDegreesToHalfRadians));
+    const X87 default_angle = render::view_setup().base_fov_angle();
+    unknownb4_ = static_cast<float>(tan_adjusted / maths::x87fn::tan(default_angle * kHalf * kRadiansPerDegree));
 }
 
 // 0x00485B40

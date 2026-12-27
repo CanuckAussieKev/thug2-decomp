@@ -4,6 +4,7 @@
 #include "render_pc/draw_frame.h"
 #include "render_pc/frame_interp.h"
 #include "base/maths/view_transforms.h"
+#include "base/maths/x87.h"
 #include "engine/gfx/mesh_formats.h"
 #include "engine/gfx/render_camera.h"
 #include "render_pc/device.h"
@@ -87,6 +88,8 @@
 #include "base/maths/trig.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr float kHalfPixel = 0.5F; // the bars' vertices sit on the pixel edges
 constexpr int kTriangleFan = 6;    // D3DPT_TRIANGLEFAN
@@ -179,7 +182,7 @@ void matrix_rotation_y(maths::Mat4* out, float angle) { maths::matrix_rotation_y
 float atan2_less_quarter_turn(float y, float x)
 {
     constexpr float kQuarterTurn = 1.5707963705062866F;
-    return static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x)) - kQuarterTurn);
+    return static_cast<float>(maths::x87fn::atan2(X87(y), X87(x)) - kQuarterTurn);
 }
 
 constexpr float float_from_bits(uint32_t bits) { return std::bit_cast<float>(bits); }
@@ -223,7 +226,7 @@ void draw_2d_with_black_bars()
     constexpr uint32_t kBlack = 0xFF000000;
     if (back_buffer_aspect > desired_aspect_ratio()) {
         // bars left and right
-        auto width = static_cast<uint32_t>(std::round(static_cast<double>(renderer().display_factor_x() * kLayoutWidth)));
+        auto width = static_cast<uint32_t>(std::round(X87(renderer().display_factor_x() * kLayoutWidth).value()));
         const uint32_t bar_width = (back_buffer_width - width) / 2;
         set_texture(0, nullptr);
         std::array<BarVertex, 4> bar = {{
@@ -257,7 +260,7 @@ void draw_2d_with_black_bars()
         draw_primitive_up(kTriangleFan, 2, bar.data(), sizeof(BarVertex));
     } else if (back_buffer_aspect < desired_aspect_ratio()) {
         // bars top and bottom
-        auto height = static_cast<uint32_t>(std::round(static_cast<double>(renderer().display_factor_y() * kLayoutHeight)));
+        auto height = static_cast<uint32_t>(std::round(X87(renderer().display_factor_y() * kLayoutHeight).value()));
         const uint32_t bar_height = (back_buffer_height - height) / 2;
         set_texture(0, nullptr);
         std::array<BarVertex, 4> bar = {{
@@ -369,23 +372,23 @@ void look_from(const maths::Mat4* orientation, const maths::Vec4* position, Rend
 
 // (degrees to half the angle in radians: the tangent takes the product unrounded, later uses a float)
 constexpr float kHalfDegreeInRadians = 0.008726646F;
-double half_angle_of(float angle) { return static_cast<double>(angle) * kHalfDegreeInRadians; }
+X87 half_angle_of(float angle) { return X87(angle) * kHalfDegreeInRadians; }
 // The height at the near plane for a width there: 1 / (aspect / 1.1).
-float height_factor_of(float aspect) { return static_cast<float>(1.0 / (static_cast<double>(aspect) * kAspectScale)); }
+float height_factor_of(float aspect) { return static_cast<float>(1.0 / (X87(aspect) * kAspectScale)); }
 
 // The view's shape for culling from the lens's angle and aspect (choose_camera's last part).
 ViewShape view_shape_of(ViewShape shape, CameraLens lens)
 {
-    const double half_angle = half_angle_of(lens.angle);
+    const X87 half_angle = half_angle_of(lens.angle);
     const float height_factor = height_factor_of(lens.aspect);
     shape.tan_x_ = maths::runtime32::tan(static_cast<float>(half_angle));
     shape.tan_y_ = -(height_factor * shape.tan_x_);
-    const double tan_x2 = static_cast<double>(shape.tan_x_) * shape.tan_x_;
-    const double tan_y2 = static_cast<double>(shape.tan_y_) * shape.tan_y_;
-    shape.sin_x_ = static_cast<float>(1.0 / std::sqrt((1.0 / tan_x2) + 1.0));
-    shape.sin_y_ = static_cast<float>(1.0 / std::sqrt((1.0 / tan_y2) + 1.0));
-    shape.cos_x_ = static_cast<float>(1.0 / std::sqrt(tan_x2 + 1.0));
-    shape.cos_y_ = static_cast<float>(1.0 / std::sqrt(tan_y2 + 1.0));
+    const X87 tan_x2 = X87(shape.tan_x_) * shape.tan_x_;
+    const X87 tan_y2 = X87(shape.tan_y_) * shape.tan_y_;
+    shape.sin_x_ = static_cast<float>(1.0 / maths::x87fn::sqrt((1.0 / tan_x2) + 1.0));
+    shape.sin_y_ = static_cast<float>(1.0 / maths::x87fn::sqrt((1.0 / tan_y2) + 1.0));
+    shape.cos_x_ = static_cast<float>(1.0 / maths::x87fn::sqrt(tan_x2 + 1.0));
+    shape.cos_y_ = static_cast<float>(1.0 / maths::x87fn::sqrt(tan_y2 + 1.0));
     return shape;
 }
 } // namespace
@@ -415,17 +418,17 @@ void choose_camera(const maths::Mat4* orientation, const maths::Vec4* position, 
     camera.angle = angle;
     if (view_setup().distance_clipping()) { // distance clipping (setting 0x007D6444: 100-595)
         camera.far_z_ =
-            static_cast<float>(static_cast<double>(static_cast<uint32_t>(gfx::draw_distance_setting())) * kDrawDistanceUnit);
+            static_cast<float>(X87(static_cast<uint32_t>(gfx::draw_distance_setting())) * kDrawDistanceUnit);
     }
     // NOT ORIGINAL - [Graphics] draw_distance_scale (engine/gfx/graphics_options.h): the far plane (and with it the
     // distance clipping's cull distance, 0x00786CAC) further out.
     camera.far_z_ = graphics_options::get_scaled(camera.far_z_, graphics_options::get_pull().draw_distance_scale_);
 
-    const double half_angle = half_angle_of(angle);
+    const X87 half_angle = half_angle_of(angle);
     // (the view's width at the near plane: kNearPlaneDistance is twice the original's near plane, 2. Not original: with
     // the editor's ortho views' near plane further out - stored_near_z() - the width there, so the field of view stays
     // the angle; at 2 the same value as the original's tan * 4.)
-    auto width = static_cast<float>(std::tan(half_angle) * kNearPlaneDistance * (static_cast<double>(camera.near_z_) / kDefaultNearZ));
+    auto width = static_cast<float>(maths::x87fn::tan(half_angle) * kNearPlaneDistance * (X87(camera.near_z_) / kDefaultNearZ));
     const float height_factor = height_factor_of(aspect);
     const float height = height_factor * width;
     matrix_perspective(&projection, width, height, camera.near_z_, camera.far_z_);
@@ -540,9 +543,9 @@ void draw_screen_blur()
 
     // The quad covers the screen; the texture is drawn shrunk towards its centre by the blur amount.
     const uint32_t amount = effects_state().screen_blur();
-    auto inset = static_cast<float>((1.0 - (static_cast<double>(amount) * (1.0F / kColourByteMax))) * kHalfFactor);
-    const double inset_u = inset / static_cast<double>(texels_wide); // (the u's are rounded from this, unrounded)
-    auto inset_v = static_cast<float>(inset / static_cast<double>(texels_high));
+    auto inset = static_cast<float>((1.0 - (X87(amount) * (1.0F / kColourByteMax))) * kHalfFactor);
+    const X87 inset_u = inset / X87(texels_wide); // (the u's are rounded from this, unrounded)
+    auto inset_v = static_cast<float>(inset / X87(texels_high));
     auto screen_width = static_cast<float>(presented_width());
     auto screen_height = static_cast<float>(presented_height());
     uint32_t color = kNeutralColour;
@@ -726,10 +729,10 @@ DeviceViewport part_of(const DeviceViewport& whole, const std::array<float, 4>& 
 // Where `part` lies within `whole` (x, y, width, height - 0..1, y down): the pixels as drawn (part_of's rounding).
 std::array<float, 4> rect_within(const DeviceViewport& whole, const DeviceViewport& part)
 {
-    const double width = std::max(1U, whole.width);
-    const double height = std::max(1U, whole.height);
-    return {static_cast<float>((static_cast<double>(part.x) - whole.x) / width),
-            static_cast<float>((static_cast<double>(part.y) - whole.y) / height),
+    const X87 width = std::max(1U, whole.width);
+    const X87 height = std::max(1U, whole.height);
+    return {static_cast<float>((X87(part.x) - whole.x) / width),
+            static_cast<float>((X87(part.y) - whole.y) / height),
             static_cast<float>(part.width / width), static_cast<float>(part.height / height)};
 }
 
@@ -783,7 +786,7 @@ rt::ViewDrawn view_drawn(int index)
         view.fog.on = true;
         view.fog.end = far_z;
         view.fog.start = static_cast<float>(
-            far_z - ((static_cast<double>(far_z) - gfx.render_camera().near_z_) * kNearFadeShare));
+            far_z - ((X87(far_z) - gfx.render_camera().near_z_) * kNearFadeShare));
     } else {
         view.fog.on = gfx.fog_active() != 0;
         view.fog.start = gfx.fog_begin_distance();
@@ -875,8 +878,8 @@ void draw_viewport(int index)
                          std::memcmp(blended_camera->fetch_mat(), &game_basis, sizeof(game_basis)) != 0 ||
                              std::memcmp(blended_camera->fetch_location(), &game_at, sizeof(game_at)) != 0);
     view_setup().set_drawn_viewport(index); // the viewport being drawn
-    const double width = renderer().back_buffer_width();
-    const double height = static_cast<float>(renderer().back_buffer_height());
+    const X87 width = renderer().back_buffer_width();
+    const X87 height = static_cast<float>(renderer().back_buffer_height());
     DeviceViewport vp = renderer().device_viewport();
     vp.x = static_cast<int>(width * view->pos_x());
     vp.y = static_cast<int>(height * view->y());
@@ -906,8 +909,8 @@ void draw_viewport(int index)
             // (a split comparison's: the whole viewport's aspect, the projection cropped to the part's exact pixels)
             view_crop() = {.on = true, .rect = rect_within(whole, part)};
         } else {
-            aspect_scale = static_cast<float>((static_cast<double>(part.width) * whole.height) /
-                                              (static_cast<double>(part.height) * std::max(1U, whole.width)));
+            aspect_scale = static_cast<float>((X87(part.width) * whole.height) /
+                                              (X87(part.height) * std::max(1U, whole.width)));
         }
     }
     // Not original - upscaling (rt_scene.h ViewScale): the world drawn into the viewport's top-left part, jittered; the
@@ -936,8 +939,8 @@ void draw_viewport(int index)
         lens.drawn = {};
         const rt::ViewLens wanted = rt::view_lens();
         if (wanted.on && lens.allowed && !pass_area().on && current_level() != 0 && ext::game_owner() == nullptr) {
-            const double half_angle = static_cast<double>(camera_angle(camera)) * 0.008726646F;
-            const auto tan_x = static_cast<float>(std::tan(half_angle));
+            const X87 half_angle = X87(camera_angle(camera)) * 0.008726646F;
+            const auto tan_x = static_cast<float>(maths::x87fn::tan(half_angle));
             const float tan_y = tan_x / (aspect * kAspectScale);
             const fisheye::Fit fit = fisheye::fit(tan_x, tan_y, wanted.strength, wanted.circle);
             lens.drawn = {.on = true,

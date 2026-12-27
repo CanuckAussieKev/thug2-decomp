@@ -8,6 +8,7 @@
 #include <gsl/pointers>
 
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/render/probe_ray.h"
 #include "engine/objects/trigger_component.h"
 #include "game/skate/skate_module_calls.h"
@@ -23,6 +24,8 @@
 
 namespace objects {
 
+using maths::X87;
+
 namespace {
 
 // The local skater's projectile slots (Rider +0x1C0, five of 0x18 bytes: +0 the name, +4 taken, +8 the position).
@@ -37,7 +40,7 @@ constexpr int kFeelers = 8;
 constexpr int kRestFrames = 10;
 
 
-// One feeler's end x / z: the cosine of the angle as computed (in double), the sine of it rounded to float; z adds
+// One feeler's end x / z: the cosine of the angle as computed (in a register), the sine of it rounded to float; z adds
 // (sin + float(cos)) * 12 rounded to float first.
 // A point on the ground: x and z.
 struct GroundPoint {
@@ -50,12 +53,12 @@ GroundPoint probe_tip(int index, GroundPoint centre)
 {
     const float x = centre.x;
     const float z = centre.z;
-    const double angle = static_cast<double>(index) * kStep;
-    const double cosine = std::cos(angle);
-    const double sine = std::sin(static_cast<double>(static_cast<float>(angle)));
+    const X87 angle = X87(index) * kStep;
+    const X87 cosine = maths::x87fn::cos(angle);
+    const X87 sine = maths::x87fn::sin(X87(static_cast<float>(angle)));
     const auto side = static_cast<float>((sine + static_cast<float>(cosine)) * kReach);
     return {.x = static_cast<float>(((cosine - sine) * kReach) + x),
-            .z = static_cast<float>(z + static_cast<double>(side))};
+            .z = static_cast<float>(z + X87(side))};
 }
 
 } // namespace
@@ -110,7 +113,7 @@ void ProjectileComponent::check_triggers()
     }
     render::ProbeRay feeler;
     const maths::Vec4 pos = entity()->at_point();
-    auto end_w = static_cast<float>(static_cast<double>(pos.w) + kReach);
+    auto end_w = static_cast<float>(X87(pos.w) + kReach);
     for (int i = 0; i < kFeelers; ++i) {
         feeler.line().start = pos;
         feeler.line().end.y = pos.y;

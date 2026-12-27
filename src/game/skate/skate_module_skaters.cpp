@@ -17,6 +17,7 @@
 #include "engine/ext/extension.h"
 #include "engine/memory/arena_alloc.h"
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "base/core/stubs.h"
@@ -95,6 +96,8 @@
 #include <gsl/assert>
 
 namespace modules {
+
+using maths::X87;
 
 namespace {
 
@@ -177,7 +180,7 @@ constexpr std::array<uint32_t, 4> kTeamRestarts = {{0xACD3422F, 0x9AB434CC, 0x5C
 objects::MiscHub* entity_hub_handle() { return static_cast<objects::MiscHub*>(objects::object_hub_slot().get()); }
 
 // The C runtime's _ftol (0x006236FC): truncated toward zero, the low 32 bits of the 64-bit result.
-int ftol(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int ftol(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 memory::Arena* rider_heap_at(int index) { return core::at(memory::Hub::get_pull()->skater_heaps(), index); }
 
 using PlayerSearch = online::PlayerSearch;
@@ -812,9 +815,9 @@ void Skate::update_records()
     const float manual = balance->manual().best_time();
     const float lip_trick = balance->lip().best_time();
     const int tricks = score->best_tricks();
-    new_record_ |= records->grind_record()->try_beat_record({.value = ftol(static_cast<double>(grind) * 100.0), .number = 0});
-    new_record_ |= records->longest_manual()->try_beat_record({.value = ftol(static_cast<double>(manual) * 100.0), .number = 0});
-    new_record_ |= records->longest_lip_trick()->try_beat_record({.value = ftol(static_cast<double>(lip_trick) * 100.0), .number = 0});
+    new_record_ |= records->grind_record()->try_beat_record({.value = ftol(X87(grind) * 100.0), .number = 0});
+    new_record_ |= records->longest_manual()->try_beat_record({.value = ftol(X87(manual) * 100.0), .number = 0});
+    new_record_ |= records->longest_lip_trick()->try_beat_record({.value = ftol(X87(lip_trick) * 100.0), .number = 0});
     new_record_ |= records->biggest_chain()->try_beat_record({.value = tricks, .number = 0});
 }
 
@@ -1142,13 +1145,13 @@ void Skate::front_end_tick(tasks::Task<Skate>* task)
     auto* score = king->rider()->get_points_total();
     const int total = score->get_total_score();
     score->set_grand_total(total -
-                           ftol(frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * static_cast<double>(-kMillisecondsPerFrame)));
+                           ftol(frame_clock::get_slomo_frame_seconds() * kFramesPerSecond * X87(-kMillisecondsPerFrame)));
     const int target = goals::game_mode()->get_first_condition_value();
     const int current = (static_cast<uint8_t>(goals::game_mode()->is_squad_match()) != 0U)
                             ? net->get_squad_points(king->team())
                             : score->get_total_score();
-    modules::Skate::timer_beep({.time_left_ = static_cast<float>(static_cast<double>(target - current) *
-                                                                 static_cast<double>(kMillisecondsToSeconds)),
+    modules::Skate::timer_beep({.time_left_ = static_cast<float>(X87(target - current) *
+                                                                 X87(kMillisecondsToSeconds)),
                                 .start_time_ = kKingBeepStartTime,
                                 .rate = kKingBeepRate},
                                "timer_runout_beep"); // "timer_runout_beep"

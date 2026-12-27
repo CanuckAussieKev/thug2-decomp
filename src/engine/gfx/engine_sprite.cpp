@@ -9,9 +9,12 @@
 #include "engine/memory/mem.h"
 #include "engine/gfx/engine_texture.h"
 #include "base/maths/vec2.h"
+#include "base/maths/x87.h"
 #include <gsl/pointers>
 
 namespace render {
+
+using maths::X87;
 
 constexpr int kNeutralByte = 0x80; // the colour value that leaves a texture as it is (128 of 255)
 
@@ -75,7 +78,7 @@ void BillboardQuad::change_extent(Extent16 extent)
     update_settings();
 }
 
-// 0x0049EE00 (the products at 53 bits - exact for floats -, the quotients rounded to floats once)
+// 0x0049EE00 (the products and quotients on the x87, the quotients stored to floats)
 void BillboardQuad::change_scale(maths::Vec2 scale)
 {
     float xscale = scale.x;
@@ -88,11 +91,11 @@ void BillboardQuad::change_scale(maths::Vec2 scale)
     }
     constexpr float kNarrowest = 1.25F;                            // 0x00649AC4
     constexpr auto kMinHeight = std::bit_cast<float>(0x3F955326U); // 0x00649AC0: 1.1666
-    if (xscale > 0.0F && static_cast<double>(width) * xscale <= kNarrowest) {
-        xscale = static_cast<float>(static_cast<double>(kNarrowest) / width);
+    if (xscale > 0.0F && X87(width) * xscale <= kNarrowest) {
+        xscale = static_cast<float>(X87(kNarrowest) / width);
     }
-    if (yscale > 0.0F && static_cast<double>(height) * yscale <= kMinHeight) {
-        yscale = static_cast<float>(static_cast<double>(kMinHeight) / height);
+    if (yscale > 0.0F && X87(height) * yscale <= kMinHeight) {
+        yscale = static_cast<float>(X87(kMinHeight) / height);
     }
     scale_v_ = yscale;
     scale_h_ = xscale;

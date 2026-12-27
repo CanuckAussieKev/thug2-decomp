@@ -4,6 +4,7 @@
 
 #include "render_pc/pc_fog.h"
 
+#include "base/maths/x87.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/renderer.h"
 #include "engine/gfx/view_setup.h"
@@ -11,6 +12,8 @@
 #include <bit>
 
 namespace render {
+
+using maths::X87;
 
 constexpr double kFogDensityScale = 128.0; // the alpha byte of the fog colour is the density, 128 being 1
 constexpr int kFogConstantRed = 16;        // the pixel shader constants that hold the density, one a colour channel
@@ -34,8 +37,8 @@ void set_fog_distance(float start)
 {
     renderer().set_fog_begin_distance(start);
     // the end: 7200 further with distance clipping (0x007D643A), else four times as far
-    const double end = view_setup().distance_clipping() ? static_cast<double>(start) + 7200.0F
-                                                        : (static_cast<double>(start) * 3.0F) + start;
+    const X87 end = view_setup().distance_clipping() ? X87(start) + 7200.0F
+                                                        : (X87(start) * 3.0F) + start;
     renderer().set_fog_end(static_cast<float>(end));
     gpu().set_render_state(GpuRenderState::kFogStart, std::bit_cast<uint32_t>(renderer().fog_begin_distance()));
     gpu().set_render_state(GpuRenderState::kFogEnd, std::bit_cast<uint32_t>(renderer().fog_end()));
@@ -55,7 +58,7 @@ void set_fog_color(uint32_t rgba)
         }
     }
     // the density (alpha / 128, 0-1) for the pixel shaders' fog constant (0x00786F0C)
-    double density = static_cast<double>(alpha) * (1.0 / kFogDensityScale);
+    X87 density = X87(alpha) * (1.0 / kFogDensityScale);
     if (!(density < 1.0)) {
         density = 1.0;
     } else if (!(density > 0.0)) {

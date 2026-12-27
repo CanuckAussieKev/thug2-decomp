@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/random.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
@@ -17,6 +18,8 @@
 #include "base/maths/vec2.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr int kWobbleSeedRange = 0x400;
@@ -40,7 +43,7 @@ constexpr uint32_t kKeepOrientation = 0xD74A6981; // no_rotate
 float wobble_step() { return kLockObjWobbleStep; }
 
 // The original's _ftol (0x006236FC): truncated towards zero, the low 32 bits of the 64-bit result.
-int get_truncated(double value) { return static_cast<int>(static_cast<int64_t>(value)); }
+int get_truncated(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); }
 
 // The rotation of `angles` (radians) as a matrix (0x0041A730: the identity times RotationX, RotationY, RotationZ).
 void angles_to_matrix(maths::Mat4* matrix, const maths::Vec4* angles) { matrix->init_from_angles(*angles); }
@@ -75,7 +78,7 @@ void PinnedObjectModule::configure_from_data(script::Struct* params)
         target = objects::EntityHub::look_up_entity(entity_label_);
     }
     if (target) {
-        const int priority = get_truncated(static_cast<double>(target->list_link().priority()) - 1.0);
+        const int priority = get_truncated(X87(target->list_link().priority()) - 1.0);
         manager->set_entity_rank(static_cast<Entity*>(entity()), priority);
     }
     lock_flags_ &= ~kLockFlagLag;
@@ -94,13 +97,13 @@ void PinnedObjectModule::configure_from_data(script::Struct* params)
     wobble_seed_ = maths::rnd(kWobbleSeedRange);
     // (the masked time is never negative: the original's 2^32 correction for a negative one never applies)
     const int wobble_tick = static_cast<int>((frame_clock::get_time() + static_cast<uint32_t>(wobble_seed_)) & 0x3FF);
-    auto time = static_cast<double>(wobble_tick);
-    auto step = static_cast<double>(wobble_step());
-    const double wobble = std::sin(time * static_cast<double>(core::at(wobble_, 1)) * step) *
-                          std::sin(time * static_cast<double>(core::at(wobble_, 0)) * step);
+    auto time = X87(wobble_tick);
+    auto step = X87(wobble_step());
+    const X87 wobble = maths::x87fn::sin(time * X87(core::at(wobble_, 1)) * step) *
+                          maths::x87fn::sin(time * X87(core::at(wobble_, 0)) * step);
     lag_ =
-        static_cast<float>(((wobble + 1.0) * (static_cast<double>(lag_max_) - static_cast<double>(lag_min_)) * kHalf) +
-                           static_cast<double>(lag_min_));
+        static_cast<float>(((wobble + 1.0) * (X87(lag_max_) - X87(lag_min_)) * kHalf) +
+                           X87(lag_min_));
     if (params->has_entry_named(kAngles)) {
         lock_flags_ |= kLockFlagAngles;
     } else {

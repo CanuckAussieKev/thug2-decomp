@@ -10,6 +10,7 @@
 
 #include "base/core/dbg.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/script/cscript.h"
 #include "engine/script/names.h"
@@ -33,6 +34,8 @@
 #include "base/core/checksums.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr uint32_t kStatsManagerReInit = 0x82CE30CE; // StatsManager_ReInit
 constexpr uint32_t kSTATSManager = 0x4FF8DAC6; // STATSManager
@@ -162,19 +165,19 @@ int count_tricks(void* score, uint32_t trick, int spin, int perfect, int taps)
 }
 
 // 0x00423680: the distance between two points (z, x, then y; unrounded).
-double span_to(const maths::Vec4& a, const maths::Vec4& b)
+X87 span_to(const maths::Vec4& a, const maths::Vec4& b)
 {
-    const double dx = static_cast<double>(a.x) - b.x;
-    const double dy = static_cast<double>(a.y) - b.y;
-    const double dz = static_cast<double>(a.z) - b.z;
-    return std::sqrt(((dz * dz) + (dx * dx)) + (dy * dy));
+    const X87 dx = X87(a.x) - b.x;
+    const X87 dy = X87(a.y) - b.y;
+    const X87 dz = X87(a.z) - b.z;
+    return maths::x87fn::sqrt(((dz * dz) + (dx * dx)) + (dy * dy));
 }
 
 // a - b, wrapping as the original's 32-bit subtraction.
 int get_minus(int a, int b) { return static_cast<int>(static_cast<uint32_t>(a) - static_cast<uint32_t>(b)); }
 
 // The original's float-to-int (_ftol: towards zero).
-int truncate(double value) { return static_cast<int>(static_cast<int64_t>(value)); } // (the low 32 bits)
+int truncate(X87 value) { return static_cast<int>(static_cast<int64_t>(value)); } // (the low 32 bits)
 
 } // namespace
 
@@ -472,10 +475,10 @@ void AttributeTracker::tick_frame()
         return;
     }
     auto* score = static_cast<modules::PointTally*>(point_tally(skater_));
-    points_held_ = truncate(score->pot() * static_cast<double>(score->multiplier()));
+    points_held_ = truncate(score->pot() * X87(score->multiplier()));
     const float multiplier = score->multiplier();
     multiplier_ = multiplier;
-    path_vertices_ = multiplier == 0.0F ? 0 : truncate(points_held_ / static_cast<double>(multiplier));
+    path_vertices_ = multiplier == 0.0F ? 0 : truncate(points_held_ / X87(multiplier));
 
     const int physics_state = skater_state_->cur_phase();
     cur_phase_ = kStateOther;
@@ -494,18 +497,18 @@ void AttributeTracker::tick_frame()
                 debug::printf("vert_start_score = %i\n", points_held_); // "vert_start_score = %i"
                 air_best_ = 0;
             } else {
-                const double height = static_cast<double>(pos.y) - air_start_.y;
+                const X87 height = X87(pos.y) - air_start_.y;
                 if (height > air_height_) {
                     air_height_ = static_cast<float>(height);
                 }
-                air_score_ = truncate((static_cast<double>(multiplier) - air_start_multiplier_) *
+                air_score_ = truncate((X87(multiplier) - air_start_multiplier_) *
                                       get_minus(path_vertices_, air_start_points_));
                 air_best_ = std::max(air_best_, air_score_);
             }
         } else if (last_state_ == kStateLaunched) {
             if (air_phase_ == 1) {
                 air_end_ = pos;
-                const double gained = static_cast<double>(multiplier_) - air_start_multiplier_;
+                const X87 gained = X87(multiplier_) - air_start_multiplier_;
                 const int air_score = truncate(get_minus(path_vertices_, air_start_points_) * gained);
                 air_score_ = air_score;
                 air_phase_ = 2;
@@ -568,11 +571,11 @@ bool AttributeTracker::goal_met(const Goal& goal, modules::PointTally* score)
     switch (goal.kind_) {
     case kRise:
         meets = jump_phase_ == 2 &&
-                goal.aim_point_ * static_cast<double>(kFeet) <= static_cast<double>(jump_end_.y) - jump_start_.y;
+                goal.aim_point_ * X87(kFeet) <= X87(jump_end_.y) - jump_start_.y;
         break;
     case kDrop:
         meets = jump_phase_ == 2 &&
-                goal.aim_point_ * static_cast<double>(kFeet) <= static_cast<double>(jump_start_.y) - jump_end_.y;
+                goal.aim_point_ * X87(kFeet) <= X87(jump_start_.y) - jump_end_.y;
         break;
     case kAirCombo:
         if (air_phase_ == 2 && air_best_ >= goal.aim_point_) {
@@ -584,16 +587,16 @@ bool AttributeTracker::goal_met(const Goal& goal, modules::PointTally* score)
         }
         break;
     case kAirHeight:
-        meets = air_phase_ != 0 && goal.aim_point_ * static_cast<double>(kFeet) <= air_height_;
+        meets = air_phase_ != 0 && goal.aim_point_ * X87(kFeet) <= air_height_;
         break;
     case kAirValue58:
-        meets = air_phase_ != 0 && goal.aim_point_ <= static_cast<double>(value58_);
+        meets = air_phase_ != 0 && goal.aim_point_ <= X87(value58_);
         break;
     case kComboScore:
         meets = points_held_ >= goal.aim_point_;
         break;
     case kMultiplier:
-        meets = goal.aim_point_ <= static_cast<double>(multiplier_);
+        meets = goal.aim_point_ <= X87(multiplier_);
         break;
     case kCountA80:
         meets = count_a80_ >= goal.aim_point_;
@@ -616,8 +619,8 @@ bool AttributeTracker::goal_met(const Goal& goal, modules::PointTally* score)
         if (jump_phase_ == 2) {
             const maths::Vec4 start = {.x = jump_start_.x, .y = 0.0F, .z = jump_start_.z, .w = 1.0F};
             const maths::Vec4 end = {.x = jump_end_.x, .y = 0.0F, .z = jump_end_.z, .w = 1.0F};
-            const double distance = span_to(end, start);
-            meets = goal.aim_point_ * static_cast<double>(kFeet) <= distance;
+            const X87 distance = span_to(end, start);
+            meets = goal.aim_point_ * X87(kFeet) <= distance;
         }
         break;
     case kAirDistance:
@@ -625,8 +628,8 @@ bool AttributeTracker::goal_met(const Goal& goal, modules::PointTally* score)
             auto target = static_cast<float>(goal.aim_point_);
             air_end_.y = 0.0F;
             air_start_.y = 0.0F;
-            const double distance = span_to(air_end_, air_start_);
-            meets = target * static_cast<double>(kFeet) <= distance;
+            const X87 distance = span_to(air_end_, air_start_);
+            meets = target * X87(kFeet) <= distance;
         }
         break;
     case kScore562370:

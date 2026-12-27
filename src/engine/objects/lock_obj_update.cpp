@@ -1,7 +1,7 @@
 // The lockobj component's construction, destruction and the lock's update (GameObjects::PinnedObjectModule; lock_obj.cpp has its
 // parameters and the update that calls this one). From the disassembly of 0x0041F400-0x0041F51F, 0x0041F760-0x0041FF14
 // and 0x0041FF20. The x87 roundings are kept: values the original stores are rounded to float, the ones it keeps on the
-// FPU stack are worked in double.
+// FPU stack are worked as maths::X87.
 
 #include <cmath>
 #include <cstdint>
@@ -9,6 +9,7 @@
 
 #include "engine/gfx/rig.h"
 #include "base/maths/mat4.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/lock_obj.h"
@@ -20,6 +21,8 @@
 #include "base/core/checked_index.h"
 
 namespace objects {
+
+using maths::X87;
 
 namespace {
 constexpr double kHalf = 0.5;
@@ -157,13 +160,13 @@ void PinnedObjectModule::update_lock()
     if ((lock_flags_ & kLockFlagLag) != 0) {
         // Part of the way there (the roundings where the original stores).
         const float lag = lag_;
-        const double dx = static_cast<double>(pos.x) - object->at_point().x;
-        const double dy = static_cast<double>(pos.y) - object->at_point().y;
+        const X87 dx = X87(pos.x) - object->at_point().x;
+        const X87 dy = X87(pos.y) - object->at_point().y;
         const float dz = pos.z - object->at_point().z;
         const float dw = pos.w - object->at_point().w;
         auto step_x = static_cast<float>(dx * lag);
         auto step_y = static_cast<float>(dy * lag);
-        const double step_z = static_cast<double>(dz) * lag;
+        const X87 step_z = X87(dz) * lag;
         const float step_w = dw * lag;
         const float x = step_x + object->at_point().x;
         const float y = step_y + object->at_point().y;
@@ -174,11 +177,11 @@ void PinnedObjectModule::update_lock()
         // The lag for the next update: as configure_from_data's, with the update's step.
         const int wobble_tick =
             static_cast<int>((frame_clock::get_time() + static_cast<uint32_t>(wobble_seed_)) & 0x3FF);
-        auto time = static_cast<double>(wobble_tick);
-        const double step = update_wobble_step();
-        const double wobble = std::sin(time * static_cast<double>(core::at(wobble_, 1)) * step) *
-                              std::sin(time * static_cast<double>(core::at(wobble_, 0)) * step);
-        lag_ = static_cast<float>(((wobble + 1.0) * (static_cast<double>(lag_max_) - lag_min_) * kHalf) + lag_min_);
+        auto time = X87(wobble_tick);
+        const X87 step = update_wobble_step();
+        const X87 wobble = maths::x87fn::sin(time * X87(core::at(wobble_, 1)) * step) *
+                              maths::x87fn::sin(time * X87(core::at(wobble_, 0)) * step);
+        lag_ = static_cast<float>(((wobble + 1.0) * (X87(lag_max_) - lag_min_) * kHalf) + lag_min_);
     } else {
         object->at_point() = {.x = extra.x + pos.x, .y = extra.y + pos.y, .z = extra.z + pos.z, .w = extra.w + pos.w};
     }

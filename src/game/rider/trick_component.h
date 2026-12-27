@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "base/maths/x87.h"
 #include "engine/objects/entity.h"
 #include "game/world/trick_objects.h"
 #include "base/core/checksums.h"
@@ -287,8 +288,8 @@ public:
     // 0x00522030: button mashing's speed-up: the presses / releases (not triangle) within BashPeriod marked used,
     // x BashSpeedupFactor, at most BashMaxPercentSpeedup %, plus 1 (unrounded). 0x00522170: the triangle ones
     // counted (and marked).
-    double get_bash_speed();
-    double count_triangle_bashes();
+    maths::X87 get_bash_speed();
+    maths::X87 count_triangle_bashes();
     // 0x005230E0: while mashing (BashOn): in the bail's RunOutQuick (or 0xA4B7A992) animation, its speed; else,
     // mashed fast enough, 2 in the state's +0x1C case, or TantrumOff and (once, with a bail end pose)
     // bail_quick_getup.

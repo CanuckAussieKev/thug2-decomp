@@ -39,6 +39,12 @@ void get_matching_cas_options(CasFilter cas_filter, std::span<script::Struct*> o
 // (allow_random, by default unless no_random) and matching `filter` (an option without a filter matches any; filter 0:
 // all), preferring those not already_selected (all of them again once every one has been); marked already_selected.
 script::Struct* pick_random_cas_option(CasFilter cas_filter);
+// NOT ORIGINAL (round TWINTH20) - pick_random_cas_option as THPS4.exe's (0x0045E130): no filter; if no option of the list
+// is allowed at random (allow_random, by default when no_random - THPS4's) and not already_selected, every option's
+// already_selected cleared; then Rnd(the list's size) drawn again until the option drawn is allow_random and not
+// already_selected (none allowed: the original draws for ever - NOT ORIGINAL, THUG2's pick then); marked already_selected.
+// On for a career whose engine has it (career_physics random_part_by_redraw).
+void set_random_part_by_redraw(bool on);
 // 0x00485FC0: with no filter, the option whose random_index is `index` (null if none); with one, the `index`th option
 // allowed at random whose filter is `filter` or none - counted round the list again and again (forever if there's
 // none, or the list is empty: the original's).

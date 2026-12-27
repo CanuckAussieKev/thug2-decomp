@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "base/core/no_destroy.h"
+#include "base/maths/x87.h"
 #include "base/core/parallel_for.h"
 
 #include "base/maths/view_transforms.h"
@@ -47,6 +48,8 @@
 #include <bit>
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kUvFloats = 8;
 constexpr std::size_t kBlendedFloats = 6; // position and normal
@@ -137,12 +140,12 @@ void add_bone(std::span<float, kBlendedFloats> blended, const SkinVertex& v, Bon
     transform_coord(other.data(), v.position.data(), core::at(palette, bone));
     for (int k = 0; k < 3; ++k) {
         core::at(blended, k) =
-            static_cast<float>((static_cast<double>(core::at(other, k)) * weight) + core::at(blended, k));
+            static_cast<float>((X87(core::at(other, k)) * weight) + core::at(blended, k));
     }
     transform_normal(other.data(), v.normal.data(), core::at(palette, bone));
     for (int k = 0; k < 3; ++k) {
         core::at(blended, 3 + k) =
-            static_cast<float>((static_cast<double>(core::at(other, k)) * weight) + core::at(blended, 3 + k));
+            static_cast<float>((X87(core::at(other, k)) * weight) + core::at(blended, 3 + k));
     }
 }
 
@@ -161,7 +164,7 @@ void get_skin(const MeshRef* mesh, uint8_t* out, int bones, std::span<const math
         transform_normal(std::span(blended).subspan(3).data(), v->normal.data(), core::at(palette, core::at(v->bones, 0)));
         if (bones > 1 && !(core::at(v->weights, 0) == 1.0F)) {
             for (float& value : blended) {
-                value = static_cast<float>(static_cast<double>(value) * core::at(v->weights, 0));
+                value = static_cast<float>(X87(value) * core::at(v->weights, 0));
             }
             add_bone(blended, *v, {.bone = core::at(v->bones, 1), .weight = core::at(v->weights, 1)}, palette);
             if (bones > 2 && !(core::at(v->weights, 2) == 0.0F)) {
@@ -394,7 +397,7 @@ void MeshRef::render()
         renderer().set_fog_begin_distance(0.0F);
         renderer().set_fog_end(0.0F);
         auto start = static_cast<float>(
-            end - ((static_cast<double>(end) - renderer().render_camera().near_z_) * kNearFadeShare));
+            end - ((X87(end) - renderer().render_camera().near_z_) * kNearFadeShare));
         toggle_fog(true);
         gpu().set_render_state(GpuRenderState::kFogStart, std::bit_cast<uint32_t>(start));
         gpu().set_render_state(GpuRenderState::kFogEnd, std::bit_cast<uint32_t>(end));
@@ -538,7 +541,7 @@ void MeshRef::render()
             if (renderer().instance_colour_on() != 0U) {
                 for (int k = 0; k < 3; ++k) {
                     core::at(instance, k) = static_cast<float>(core::at(renderer().instance_colour(), k) *
-                                                               static_cast<double>(1.0F / kByteMax));
+                                                               X87(1.0F / kByteMax));
                 }
                 tint = instance.data();
             } else if ((flags_ & 4) != 0U) {

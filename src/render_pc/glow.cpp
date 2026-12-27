@@ -18,11 +18,14 @@
 #include "render_pc/shader_slots.h"
 #include "engine/sys/startup_init.h"
 #include "base/core/checked_index.h"
+#include "base/maths/x87.h"
 #include "base/core/no_destroy.h"
 #include "engine/gfx/renderer.h"
 #include "base/core/packed_colour.h"
 
 namespace render {
+
+using maths::X87;
 
 constexpr std::size_t kGlowQueryCount = 0x400;
 constexpr int kGlowQueryLimit = 0x400;
@@ -95,8 +98,8 @@ void set_quad(const Glow* glow, const std::array<float, 3>& u, const std::array<
         return axis == 1 ? corner.y : corner.z;
     };
     for (int i = 0; i < 3; ++i) {
-        const double across = static_cast<double>(core::at(u, i)) * size;
-        const double up = static_cast<double>(core::at(v, i)) * size;
+        const X87 across = X87(core::at(u, i)) * size;
+        const X87 up = X87(core::at(v, i)) * size;
         coordinate(core::at(quad, 0), i) = static_cast<float>((core::at(glow->position, i) - across) - up);
         coordinate(core::at(quad, 1), i) = static_cast<float>((core::at(glow->position, i) - across) + up);
         coordinate(core::at(quad, 2), i) = static_cast<float>((up + across) + core::at(glow->position, i));
@@ -114,9 +117,9 @@ void update_glows(bool queries)
 {
     // The camera's across and up directions from the view matrix's third column (a, b, c): u = (b*0 - c, c*0 - a*0,
     // a - b*0) and v = u x (a, b, c), each then normalised.
-    const double row0_z = core::at(renderer().view_matrix().row, 0).z;
-    const double row1_z = core::at(renderer().view_matrix().row, 1).z;
-    const double row2_z = core::at(renderer().view_matrix().row, 2).z;
+    const X87 row0_z = core::at(renderer().view_matrix().row, 0).z;
+    const X87 row1_z = core::at(renderer().view_matrix().row, 1).z;
+    const X87 row2_z = core::at(renderer().view_matrix().row, 2).z;
     std::array<float, 3> u{};
     std::array<float, 3> v{};
     core::at(u, 0) = static_cast<float>((row1_z * 0.0F) - row2_z);
@@ -126,12 +129,12 @@ void update_glows(bool queries)
     core::at(v, 1) = static_cast<float>((core::at(u, 2) * row0_z) - (row2_z * core::at(u, 0)));
     core::at(v, 2) = static_cast<float>((row1_z * core::at(u, 0)) - (core::at(u, 1) * row0_z));
     for (std::array<float, 3>* w : {&u, &v}) {
-        const double w0 = core::at(*w, 0);
-        const double w1 = core::at(*w, 1);
-        const double w2 = core::at(*w, 2);
-        const double length = std::sqrt(((w2 * w2) + (w1 * w1)) + (w0 * w0));
+        const X87 w0 = core::at(*w, 0);
+        const X87 w1 = core::at(*w, 1);
+        const X87 w2 = core::at(*w, 2);
+        const X87 length = maths::x87fn::sqrt(((w2 * w2) + (w1 * w1)) + (w0 * w0));
         if (length > 0.0) {
-            const double inverse = 1.0 / length;
+            const X87 inverse = 1.0 / length;
             for (float& component : *w) {
                 component = static_cast<float>(component * inverse);
             }
@@ -203,9 +206,9 @@ void update_glows(bool queries)
             // nothing: the glow drawn at the tick's size)
         } else if (seen) {
             glow->size =
-                static_cast<float>(((static_cast<double>(glow->max_size_) - glow->size) * glow->rate) + glow->size);
+                static_cast<float>(((X87(glow->max_size_) - glow->size) * glow->rate) + glow->size);
         } else {
-            glow->size = static_cast<float>(glow->size - (static_cast<double>(glow->rate) * glow->size));
+            glow->size = static_cast<float>(glow->size - (X87(glow->rate) * glow->size));
         }
         if (glow->size > 0.0F) {
             set_quad(glow, u, v, glow->size, colour::Packed{kFadedGlow});

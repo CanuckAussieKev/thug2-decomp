@@ -9,6 +9,7 @@
 #include "engine/gfx/view_cam.h"
 #include "engine/gfx/viewport.h"
 #include "base/maths/maths.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/emitter_object.h"
 #include "engine/objects/proximity.h"
@@ -24,6 +25,8 @@
 #include "base/core/checked_index.h"
 
 namespace objects {
+
+using maths::X87;
 namespace {
 constexpr int kSoundTypeCount = 8;
 constexpr uint32_t kObjPlaySound = 0xAFA20E18; // Obj_PlaySound
@@ -79,7 +82,7 @@ void* nearest_camera(const maths::Vec4* position, float* distance)
 const maths::Vec4* viewer_location(void* camera) { return static_cast<gfx::ViewCam*>(camera)->fetch_location(); }
 
 // The CRT's _ftol (0x006236FC): truncation, the low 32 bits of the 64-bit result.
-int ftol(double x) { return static_cast<int>(static_cast<int64_t>(x)); }
+int ftol(X87 x) { return static_cast<int>(static_cast<int64_t>(x)); }
 
 // The play parameters play_object_sound takes.
 using sound::SoundParams;
@@ -228,7 +231,7 @@ void AudioEmitterModule::update_waiting_sounds()
         const void* camera = nearest_camera(&at_point_, &distance);
         // (a dropoff of exactly 0 means the default)
         const float dropoff = props.dropoff == 0.0F ? kDefaultDropoff : props.dropoff;
-        if (camera && static_cast<double>(kHearingMargin) + dropoff > distance) {
+        if (camera && X87(kHearingMargin) + dropoff > distance) {
             SoundParams params = {.pitch = props.pitch2, .volume = props.volume2, .dropoff = props.dropoff, .falloff = static_cast<int>(props.falloff)};
             const uint32_t id = audio_mixer_handle()->play_object_sound(props.checksum, &params, this, false, true);
             if (id == 0U) {
@@ -245,7 +248,7 @@ void AudioEmitterModule::update_waiting_sounds()
             props.checksum = 0;
         } else {
             // Looked at again later: the further beyond hearing, the later.
-            const int sooner = ftol((static_cast<double>(distance) - dropoff) * kThousand * kRetryPerDistance);
+            const int sooner = ftol((X87(distance) - dropoff) * kThousand * kRetryPerDistance);
             waiting.time = now - static_cast<uint32_t>(sooner) + kRetryDelay;
         }
     }
@@ -275,9 +278,9 @@ void AudioEmitterModule::emit_sound(script::Struct* params)
         params->fetch_float(kMaxPitch, &max_pitch, 0);  // maxPitch
         params->fetch_float(kMinPitch, &min_pitch, 0);  // minPitch
         params->fetch_float(kPercentName, &percent, 1);    // Percent
-        const double fraction = static_cast<double>(percent) * kPercent;
-        volume = static_cast<float>(((static_cast<double>(max_volume) - min_volume) * fraction) + min_volume);
-        pitch = static_cast<float>(((static_cast<double>(max_pitch) - min_pitch) * fraction) + min_pitch);
+        const X87 fraction = X87(percent) * kPercent;
+        volume = static_cast<float>(((X87(max_volume) - min_volume) * fraction) + min_volume);
+        pitch = static_cast<float>(((X87(max_pitch) - min_pitch) * fraction) + min_pitch);
     }
     if (params->fetch_float(kDropoff, &dropoff, 0)) { // dropoff (feet)
         dropoff = dropoff * maths::kInchesPerFoot;
@@ -332,13 +335,13 @@ void AudioEmitterModule::adjust_sound(script::Struct* params, script::Script* /*
         }
     }
     if (params->fetch_float(kVolumePercent, &loudness_percent, 0)) { // loudness_percent
-        props->volume3 = static_cast<float>(static_cast<double>(loudness_percent) * props->volume2 * kPercent);
+        props->volume3 = static_cast<float>(X87(loudness_percent) * props->volume2 * kPercent);
         if (!params->fetch_float(kVolumeStep, (&props->unknown24), 0)) { // volumeStep
             props->volume = props->volume3;
         }
     }
     if (params->fetch_float(kPitchPercent, &pitch_percent, 0)) { // pitchPercent
-        props->pitch3 = static_cast<float>(static_cast<double>(pitch_percent) * props->pitch2 * kPercent);
+        props->pitch3 = static_cast<float>(X87(pitch_percent) * props->pitch2 * kPercent);
         if (!params->fetch_float(kPitchStep, (&props->unknown20), 0)) { // pitchStep
             props->pitch = props->pitch3;
         }

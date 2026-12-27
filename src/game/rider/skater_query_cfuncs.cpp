@@ -10,6 +10,7 @@
 
 #include "engine/memory/manager.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "game/online/gamenet_manager.h"
 #include "game/online/hub_roster.h"
 #include "engine/net/net_app.h"
@@ -31,6 +32,8 @@
 #include "wire/message_ids.h"
 
 namespace commands {
+
+using maths::X87;
 
 namespace {
 constexpr uint32_t kAllBitsSet = 0xFFFFFFFF; // (text unknown)
@@ -71,20 +74,20 @@ modules::PointTally* component_score_of(objects::GameEntity* skater)
 }
 int total_score(modules::PointTally* score) { return score->get_total_score(); }
 int last_score_landed(modules::PointTally* score) { return score->pot_score(); }
-// The score pot: the base score times the multiplier, truncated (x87 at 53 bits, then the original's _ftol).
+// The score pot: the base score times the multiplier, truncated (x87, then the original's _ftol).
 int score_pot(modules::PointTally* score)
 {
     Expects(score != nullptr);
-    const double pot = static_cast<double>(score->pot()) * score->multiplier();
+    const X87 pot = X87(score->pot()) * score->multiplier();
     return static_cast<int>(static_cast<int64_t>(pot));
 }
-// The local skater's speed: the length of its velocity (as the original's x87: in double).
-double speed_of(objects::GameEntity* skater)
+// The local skater's speed: the length of its velocity (as the original's x87: in registers).
+X87 speed_of(objects::GameEntity* skater)
 {
-    const double x = skater->vel().x;
-    const double y = skater->vel().y;
-    const double z = skater->vel().z;
-    return std::sqrt((x * x) + (y * y) + (z * z));
+    const X87 x = skater->vel().x;
+    const X87 y = skater->vel().y;
+    const X87 z = skater->vel().z;
+    return maths::x87fn::sqrt((x * x) + (y * y) + (z * z));
 }
 // An integer parameter, 0 if missing.
 int integer_or_zero(script::Struct* params)
@@ -525,7 +528,7 @@ bool cfunc_goals_greater_than(script::Struct* params, script::Context /*context*
     if (!params->fetch_float(0U, &goals, 0)) {
         return false;
     }
-    return static_cast<double>(get_career()->count_total_goals()) > goals;
+    return X87(get_career()->count_total_goals()) > goals;
 }
 
 bool cfunc_goals_equal_to(script::Struct* params, script::Context /*context*/)
@@ -534,7 +537,7 @@ bool cfunc_goals_equal_to(script::Struct* params, script::Context /*context*/)
     if (!params->fetch_float(0U, &goals, 0)) {
         return false;
     }
-    return static_cast<double>(get_career()->count_total_goals()) == goals;
+    return X87(get_career()->count_total_goals()) == goals;
 }
 
 // 0x005AD660: ToggleSkaterCamMode [skater=<n>] - skater n's (none or 0: the local player's) skater camera's mode

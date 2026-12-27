@@ -60,18 +60,14 @@ Mat4& make_roll_matrix(Mat4& matrix, float angle)
     return matrix;
 }
 
+// (round PRECISION2) The exe's statically linked D3DXMatrixMultiply (0x005BFA8C) jumps through D3DX's table
+// (0x00684FE4), which its first call fills for the CPU (0x005C3A4A: 3DNow!, else SSE2, else SSE, else the x87 code
+// at 0x005BFA92 - the order of products summed in turn). On every CPU the game runs on now that is the SSE2 code,
+// 0x005DF4AC: rows 0 and 3 sum their four products in pairs, rows 1 and 2 in turn, each step a float - the same
+// operations as d3dx9_43.dll's SSE product, matrix_multiply.
 Mat4& get_multiply(Mat4& out, const Mat4& a, const Mat4& b)
 {
-    Mat4 result{};
-    for (int i = 0; i < 4; ++i) {
-        const Vec4& ra = core::at(a.row, i);
-        Vec4& rr = core::at(result.row, i);
-        for (int j = 0; j < 4; ++j) {
-            rr[j] = (ra[0] * core::at(b.row, 0)[j]) + (ra[1] * core::at(b.row, 1)[j]) +
-                    (ra[2] * core::at(b.row, 2)[j]) + (ra[3] * core::at(b.row, 3)[j]);
-        }
-    }
-    out = result;
+    matrix_multiply(&out, &a, &b);
     return out;
 }
 
@@ -157,6 +153,23 @@ Mat4& Mat4::init_from_angles_zxy(const Vec4& angles)
         matrix_multiply(this, this, &make_yaw_matrix(rotation, angles.y));
     }
     return *this;
+}
+
+namespace {
+bool g_node_angles_zxy = false; // (set_node_angles_zxy)
+} // namespace
+
+void set_node_angles_zxy(bool on) { g_node_angles_zxy = on; }
+
+Mat4& Mat4::init_from_node_angles(const Vec4& angles, NodeAngles who)
+{
+    if (!g_node_angles_zxy) {
+        return init_from_angles(angles);
+    }
+    if (who == NodeAngles::kObject && angles.z == 0.0F && angles.y == 0.0F) {
+        return reset_to_identity(); // (THPS3's test: z, y, z)
+    }
+    return init_from_angles_zxy(angles);
 }
 
 // 0x0041A640
@@ -308,7 +321,7 @@ Mat4& build_axis_angle_matrix(Mat4& matrix, const Vec4& axis, float angle)
     if (g_axis_angle_from_stored_cosine) {
         return build_axis_angle_matrix_stored_cosine(matrix, axis, angle);
     }
-    // As the original's x87 code, rounding where it stores: the axis made unit (x and y kept in double, z rounded
+    // As the original's x87 code, rounding where it stores: the axis made unit (x and y kept in registers, z rounded
     // to float), 1 - cos from the FPU's full-precision cosine, the sine rounded to float, the products as below.
     maths::X87 x = axis.x;
     maths::X87 y = axis.y;
@@ -355,7 +368,7 @@ Mat4& Mat4::operator=(const MatrixProduct& product)
     return *this;
 }
 
-// 0x0040AF60 (x87: each sum in double, rounded once; `in` may be `out`)
+// 0x0040AF60 (x87: the sums kept in registers, each stored once; `in` may be `out`)
 Vec4& Mat4::xform(Vec4& out, const Vec4& in) const
 {
     if (vector_sums() == VectorSums::kXyz) {
@@ -613,7 +626,7 @@ Mat4& Mat4::square_up_axes(int axis)
     return *this;
 }
 
-// 0x00405480 (the lengths at the FPU's 53 bits - row 1's stored as a float first - and each compared with 0.99f,
+// 0x00405480 (the lengths on the FPU, maths::X87 - row 1's stored as a float first - and each compared with 0.99f,
 // 0x00645450: a NaN length counts as long enough)
 bool Mat4::restore_right_angles()
 {
@@ -767,7 +780,7 @@ Mat4& Mat4::operator*=(float scale)
 Mat4& Mat4::set_from_euler_angles(float x, float y, float z)
 {
     // As the original's x87 code: the cosines and sin z stored as floats, sin x and sin y kept on the FPU at full
-    // precision (their products rounded to 53 bits), the sums too until each element is stored; cos x * sin y stored
+    // precision (their products rounded by the precision in force), the sums too until each element is stored; cos x * sin y stored
     // once and reused.
     const float cx = runtime32::cos(x);
     const float cy = runtime32::cos(y);
@@ -804,8 +817,8 @@ struct Skipped {
 };
 
 // Determinant of the 3x3 matrix left after removing row `skip_row` and column `skip_col`, expanded along its
-// first row in the same order as the original: a(ei - fh) - b(di - fg) + c(dh - eg) - on the FPU (53 bits; the
-// float products are exact).
+// first row in the same order as the original: a(ei - fh) - b(di - fg) + c(dh - eg) - on the FPU (maths::X87: each
+// operation rounded by the precision in force).
 maths::X87 minor(const Mat4& matrix, Skipped skipped)
 {
     const auto skip_row = skipped.skip_row_;
@@ -858,7 +871,7 @@ Mat4& Mat4::get_adjugate(const Mat4& source)
     return *this;
 }
 
-// 0x00416DF0 (the dot products summed in double precision)
+// 0x00416DF0 (the dot products summed on the FPU)
 Mat4& Mat4::invert_orthonormal()
 {
     const maths::X87 tx = core::at(row, 3).x;

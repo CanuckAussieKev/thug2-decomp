@@ -12,6 +12,7 @@
 
 #include "engine/gfx/anim_controller.h"
 #include "base/maths/quat_rotation.h"
+#include "base/maths/x87.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/walk_lerp.h"
 #include "engine/objects/entity.h"
@@ -20,6 +21,8 @@
 #include "base/core/checksums.h"
 
 namespace gfx {
+
+using maths::X87;
 
 constexpr int kFourFloatBytes = 16;
 constexpr uint32_t kHold = 0xE035F2F8U;     // Hold
@@ -86,9 +89,9 @@ void blend_bones(Stance& to, Stance& from, BoneBlend bone_blend, bool mark_copie
 std::span<float, 4> interpolate_rotation(std::span<float, 4> out, std::span<const float, 4> from,
                                          std::span<float, 4> to, float blend)
 {
-    const auto from_at = [from](int component) { return static_cast<double>(core::at(from, component)); };
-    const auto to_at = [to](int component) { return static_cast<double>(core::at(to, component)); };
-    double dot = from_at(0) * to_at(0);
+    const auto from_at = [from](int component) { return X87(core::at(from, component)); };
+    const auto to_at = [to](int component) { return X87(core::at(to, component)); };
+    X87 dot = from_at(0) * to_at(0);
     dot += to_at(3) * from_at(3);
     dot += to_at(2) * from_at(2);
     dot += to_at(1) * from_at(1);
@@ -97,20 +100,20 @@ std::span<float, 4> interpolate_rotation(std::span<float, 4> out, std::span<cons
             component = -component;
         }
     }
-    const double x = ((to_at(0) - from_at(0)) * blend) + from_at(0);
-    const double y = ((to_at(1) - from_at(1)) * blend) + from_at(1);
+    const X87 x = ((to_at(0) - from_at(0)) * blend) + from_at(0);
+    const X87 y = ((to_at(1) - from_at(1)) * blend) + from_at(1);
     auto z = static_cast<float>(((to_at(2) - from_at(2)) * blend) + from_at(2));
-    const double w_unrounded = ((to_at(3) - from_at(3)) * blend) + from_at(3);
+    const X87 w_unrounded = ((to_at(3) - from_at(3)) * blend) + from_at(3);
     auto w = static_cast<float>(w_unrounded);
-    double length = (w_unrounded * w) + (static_cast<double>(z) * z);
+    X87 length = (w_unrounded * w) + (X87(z) * z);
     length += y * y;
     length += x * x;
-    const double inverse = 1.0F / std::sqrt(length);
+    const X87 inverse = 1.0F / maths::x87fn::sqrt(length);
     auto rounded = static_cast<float>(inverse);
     core::at(to, 0) = static_cast<float>(inverse * x);
     core::at(to, 1) = static_cast<float>(rounded * y);
-    core::at(to, 2) = static_cast<float>(static_cast<double>(rounded) * z);
-    core::at(to, 3) = static_cast<float>(static_cast<double>(rounded) * w);
+    core::at(to, 2) = static_cast<float>(X87(rounded) * z);
+    core::at(to, 3) = static_cast<float>(X87(rounded) * w);
     std::ranges::copy(to, out.begin());
     return out;
 }
@@ -119,7 +122,7 @@ std::span<float, 4> interpolate_rotation(std::span<float, 4> out, std::span<cons
 void mix_poses(std::span<Stance> poses, std::span<float> weights, int bones, Stance& out, int count)
 {
     core::at(weights, 0) = 1.0F;
-    double others = 0.0;
+    X87 others = 0.0;
     for (int k = 1; k < count; ++k) {
         others += core::at(weights, k);
     }
@@ -131,13 +134,13 @@ void mix_poses(std::span<Stance> poses, std::span<float> weights, int bones, Sta
         if (weight == 0.0F) { // (NaN goes on)
             continue;
         }
-        const double above = static_cast<double>(weight) + taken;
+        const X87 above = X87(weight) + taken;
         int lower = i - 1;
         while (!(core::at(weights, lower) > 0.0F) && !std::isnan(core::at(weights, lower)) && lower > 0) {
             --lower;
         }
-        const double below = core::at(weights, lower);
-        taken = static_cast<float>(static_cast<double>(taken) + core::at(weights, i));
+        const X87 below = core::at(weights, lower);
+        taken = static_cast<float>(X87(taken) + core::at(weights, i));
         auto blend = static_cast<float>(1.0F - (below / (below + above)));
         blend_bones(core::at(poses, lower), core::at(poses, i), {.bones = bones, .t = blend}, false);
     }
@@ -153,7 +156,7 @@ void blend_poses_by_id(std::span<Stance> poses, std::span<float> weights, std::s
                        Stance& out, int count, checksums::Name anim)
 {
     const uint32_t id = anim.value();
-    double others = 0.0;
+    X87 others = 0.0;
     for (int k = 1; k < count; ++k) {
         if (core::at(weights, k) != 0.0F && core::at(ids, k) == id) { // (NaN counts)
             others += core::at(weights, k);
@@ -166,7 +169,7 @@ void blend_poses_by_id(std::span<Stance> poses, std::span<float> weights, std::s
         if (!(weight >= kMinWeight) || core::at(ids, i) != id) {
             continue;
         }
-        const double above = static_cast<double>(weight) + taken;
+        const X87 above = X87(weight) + taken;
         // the next pose down with a weight and the id (the first: any weight). The original's search had no end:
         // with no pose of the id at or below the first it read the words before the arrays and blended into the
         // memory before the poses (the heap block's header and whatever preceded it). It stops at the first pose
@@ -181,8 +184,8 @@ void blend_poses_by_id(std::span<Stance> poses, std::span<float> weights, std::s
         if (lower < 0) {
             continue;
         }
-        const double below = core::at(weights, lower);
-        taken = static_cast<float>(static_cast<double>(taken) + core::at(weights, i));
+        const X87 below = core::at(weights, lower);
+        taken = static_cast<float>(X87(taken) + core::at(weights, i));
         auto blend = static_cast<float>(1.0F - (below / (below + above)));
         blend_bones(core::at(poses, lower), core::at(poses, i), {.bones = bones, .t = blend}, true);
     }

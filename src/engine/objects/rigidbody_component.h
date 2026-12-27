@@ -8,6 +8,7 @@
 #include "base/maths/mat4.h"
 #include "base/maths/quat_rotation.h"
 #include "base/maths/vec4.h"
+#include "base/maths/x87.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/smtptr.h"
 #include "engine/render/coll_cache.h"
@@ -227,7 +228,7 @@ public:
 
     // 0x0042CEE0: the impulse that changes the speed along `normal` at `offset` by 1 (thiscall, the result left
     // unrounded in ST0).
-    [[nodiscard]] double impulse_scale(ImpulseAt impulse_at) const;
+    [[nodiscard]] maths::X87 impulse_scale(ImpulseAt impulse_at) const;
     // 0x0042E980: a bounce at `speed` (faster than the threshold): BounceScript run (CallbackParams and the point,
     // 0x43F454D0, in its parameters), the bounce sound played at Percent of the full speed while 12 voices are free.
     void on_bounce(float speed, const maths::Vec4* point);
