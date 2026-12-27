@@ -17,6 +17,7 @@
 
 #include "base/core/checksums.h"
 #include "base/core/dbg.h"
+#include "base/maths/x87.h"
 #include "engine/memory/manager.h"
 #include "engine/memory/mem.h"
 #include "engine/memory/task_list.h"
@@ -211,9 +212,14 @@ void Skate::timer_beep(TimerBeep timer_beep_in, const char* script)
         return;
     }
     script::launch_script(script, nullptr, nullptr, false);
-    double step = static_cast<double>(next_beep()) / rate;
-    step = std::max(step, static_cast<double>(kMinBeepStep));
-    next_beep() = static_cast<float>(next_beep() - step);
+    // (round TWINTH24) the step and the subtraction in the x87 as the game's precision control rounded them (THPS3's
+    // 0x00437C80: FLD / FDIV DWORD, FCOM the 0.2 floor, FSUB, FSTP DWORD - float operands, the step in a register; at
+    // Direct3D's 24-bit word each result a float's, not the double the step was written as here)
+    maths::X87 step = maths::X87(next_beep()) / rate;
+    if (step < kMinBeepStep) {
+        step = maths::X87(kMinBeepStep);
+    }
+    next_beep() = static_cast<float>(maths::X87(next_beep()) - step);
 }
 
 // 0x00564D50

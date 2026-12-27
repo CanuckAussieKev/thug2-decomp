@@ -2913,8 +2913,9 @@ namespace {
 // level flag words: 256 bits each level; its ResetLevelFlags clears the first 64 as each level loads). THUG2's commands
 // of those names read the level number of THUG2's own career, which a ported level hasn't. The career keeps each as an
 // entry of its flags - saved with the next write of its file, not at every change: a script sets some by every trick.
-// level= asks for another level's flag by its number, as THUG2's own GetFlag / UnSetFlag do.
-constexpr int kLevelFlagBits = 256;
+// level= asks for another level's flag by its number, as THUG2's own GetFlag / UnSetFlag do. (round TWINTH24: the key is
+// career_import's level_flag_key - a save import's LevelFlags bits and an export write the same flags)
+constexpr int kLevelFlagBits = career_import::kLevelFlagCount;
 
 bool level_flag_param(script::Struct* params, uint32_t* name)
 {
@@ -2928,7 +2929,7 @@ bool level_flag_param(script::Struct* params, uint32_t* name)
     static const uint32_t kLevelParam = name_hash("level");
     params->fetch_int_value(kLevelParam, &level, 0);
     const uint32_t where = level >= 0 ? static_cast<uint32_t>(level) : modules::Skate::sole()->pending_level();
-    *name = name_hash(text::format("level_flag:%08x:%d", where, flag).c_str());
+    *name = career_import::level_flag_key(where, flag);
     return true;
 }
 } // namespace
