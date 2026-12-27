@@ -10,6 +10,7 @@
 #include <cstring>
 #include <string>
 
+#include "twin_channel.h"
 #include "twin_profiles.h"
 #include "twin_side.h"
 
@@ -115,6 +116,30 @@ uint32_t t4_level()
 {
     const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
     return skate != 0 ? read<uint32_t>(skate + kT4Level) : 0U;
+}
+// (round TWINTH22) The career's goal progress (twin_channel.h kProgressGoals), as physrec_hook.cpp's header `career`
+// reads it (round PHYS20): the goal manager (skate +0x86C) - its goal points (+0x1C), the total earned (+0x20) and its
+// goals' list (+4: {goal id, goal, next}), a goal won when its vtable +0x44 (0x004EF430, GoalManager_HasWonGoal) says so.
+bool t4_career_progress(twin_side::CareerProgress* out)
+{
+    const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
+    const uintptr_t manager = skate != 0 ? read<uintptr_t>(skate + 0x86C) : 0;
+    if (manager == 0) {
+        return false;
+    }
+    using HasWonFn = bool(__fastcall*)(uintptr_t goal, void* edx);
+    out->kind = devtools::twin::kProgressGoals;
+    out->goal_points = read<int32_t>(manager + 0x1C);
+    out->total_goal_points = read<int32_t>(manager + 0x20);
+    uintptr_t node = read<uintptr_t>(manager + 4);
+    for (int i = 0; node != 0 && i < 1024; ++i) {
+        const auto goal = read<uintptr_t>(node + 4);
+        if (goal != 0 && reinterpret_cast<HasWonFn>(read<uintptr_t>(read<uintptr_t>(goal) + 0x44))(goal, nullptr)) {
+            out->words.push_back(read<uint32_t>(node));
+        }
+        node = read<uintptr_t>(node + 8);
+    }
+    return true;
 }
 void t4_skater_view(uintptr_t skater, twin_side::SkaterView* out)
 {
@@ -613,6 +638,34 @@ constexpr uintptr_t kT3Rnd2 = 0x0040E4C0;
 constexpr uintptr_t kT3Checksum = 0x004110E0;
 constexpr uintptr_t kT3SkateModule = 0x008E1E90;
 constexpr uint32_t kT3Level = 0x48C; // (RequestLevel 0x0043A530: the level asked for)
+// (round TWINTH22) The career's bit words (twin_channel.h kProgressWords), as physrec_hook.cpp's header `career` reads
+// them (round PHYS21): the current skater's Career - the skate module's +0x134 the profiles, the current one at +0x14 +
+// 4 x [+0x1C] (0x004BE3A0), its Career at +0x558 - GoalFlags +4 (32 words), LevelFlags +0x84 (32), GlobalFlags +0x114
+// (8); then the first skater's GlobalFlags (the shared ones' - 0x00420FE0).
+bool t3_career_progress(twin_side::CareerProgress* out)
+{
+    const uintptr_t skate = read<uintptr_t>(kT3SkateModule);
+    const uintptr_t profiles = skate != 0 ? read<uintptr_t>(skate + 0x134) : 0;
+    if (profiles == 0) {
+        return false;
+    }
+    const uintptr_t current = read<uintptr_t>(profiles + 0x14 + (read<uint32_t>(profiles + 0x1C) * 4));
+    const uintptr_t first = read<uintptr_t>(profiles + 0x14);
+    if (current == 0 || first == 0) {
+        return false;
+    }
+    out->kind = devtools::twin::kProgressWords;
+    const auto words = [out](uintptr_t at, size_t count) {
+        for (size_t i = 0; i < count; ++i) {
+            out->words.push_back(read<uint32_t>(at + (i * 4)));
+        }
+    };
+    words(current + 0x558 + 4, devtools::twin::kProgressGoalWords);
+    words(current + 0x558 + 0x84, devtools::twin::kProgressLevelWords);
+    words(current + 0x558 + 0x114, devtools::twin::kProgressGlobalWords);
+    words(first + 0x558 + 0x114, devtools::twin::kProgressGlobalWords);
+    return true;
+}
 // The script (0x398 bytes, made by 0x00427440): SetScript 0x004274A0, thiscall (script, name, params, object) - its name
 // +0x390, its object +0x38C; the update 0x00427940 (fastcall (script)) - THPS3 keeps no running-script global, so the
 // side tracks it (physrec_hook.cpp wraps the update's calls: twin_side::script_running).
@@ -1088,6 +1141,7 @@ twin_side::Profile thps4()
     p.clock_ms = &t4_clock_ms;
     p.physics_line = &t4_physics_line;
     p.stats = &t4_stats;
+    p.career_progress = &t4_career_progress;
     p.install_extras = &t4_install_extras;
     p.object_lines = &t4_object_lines;
     return p;
@@ -1114,6 +1168,7 @@ twin_side::Profile thps3()
     p.physics_line = &t3_physics_line;
     p.install_extras = &t3_install_extras;
     p.stats = &t3_stats;
+    p.career_progress = &t3_career_progress;
     p.command_slot = &t3_command_slot;
     p.object_lines = &t3_object_lines;
     // (round TWINSPOT) the spot pictures: thps3.fields' pos / t3.old_pos / mat / t3.disp_mat / vel / state / t3.paused

@@ -82,6 +82,10 @@ struct Options {
     bool replay_random = true; // replay: the run's random streams put before each update (as our replayer does)
     int replay_start = 0;      // replay: the run's frame the replay starts from (its state put there)
     bool skip_movies = true;   // (round PHYS10) the PlayMovie script command made to return at once: no intro movies
+    // (round TWINTH22) THPS3's ShouldRunIntroScript (0x00422AD0) made to return false: no level intro (gameflow.qb
+    // GameFlow_Startup's once_on_startup - the career's goals screen and goal cameras) - the twin's --career, whose
+    // ours skips the intro too (-twin-skip-intro)
+    bool skip_intro = false;
     // (round PHYS15) a write watch: the debug registers armed over the skater update of frames watch_from..watch_to on
     // up to 4 dwords at skater + watch (hex offsets, comma separated); each write logged with its instruction and the
     // return addresses on the stack (physrec.log, "watch:")
@@ -163,6 +167,7 @@ void read_options()
     o.replay_random = ini_int(path, "replay_random", 1) != 0;
     o.replay_start = ini_int(path, "replay_start", 0);
     o.skip_movies = ini_int(path, "skip_movies", 1) != 0;
+    o.skip_intro = ini_int(path, "skip_intro", 0) != 0;
     o.watch = ini_text(path, "watch", "");
     o.watch_from = ini_int(path, "watch_from", 0);
     o.watch_to = ini_int(path, "watch_to", o.watch_from);
@@ -2554,7 +2559,20 @@ bool load_field_list(const char* file)
 // "PlayMovie" string, the table entry pointing at it, the function beside it in the code) and made to return true at
 // once (MOV AL,1 / RET - the commands are cdecl, the caller pops): the start-up logos and intros, and any movie a
 // level plays, are not shown. In memory only.
+bool patch_command(const char* command, const uint8_t* code, size_t bytes);
 void skip_movies()
+{
+    static const uint8_t kTrue[] = {0xB0, 0x01, 0xC3}; // MOV AL,1 / RET
+    patch_command("PlayMovie", kTrue, sizeof(kTrue));
+}
+// (round TWINTH22) skip_intro: ShouldRunIntroScript returns false (XOR AL,AL / RET) - THPS3's level intro not run.
+void skip_intro()
+{
+    static const uint8_t kFalse[] = {0x32, 0xC0, 0xC3};
+    patch_command("ShouldRunIntroScript", kFalse, sizeof(kFalse));
+}
+// A script command found by its name in the command table and its first bytes made `code` (true: patched).
+bool patch_command(const char* command, const uint8_t* code, size_t bytes)
 {
     const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr));
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
@@ -2562,20 +2580,20 @@ void skip_movies()
     const uintptr_t end = base + nt->OptionalHeader.SizeOfImage;
     const uintptr_t code_start = base + nt->OptionalHeader.BaseOfCode;
     const uintptr_t code_end = code_start + nt->OptionalHeader.SizeOfCode;
-    static const char kName[] = "PlayMovie";
+    const size_t name_size = std::strlen(command) + 1;
     const auto readable = [](uintptr_t at) {
         MEMORY_BASIC_INFORMATION info{};
         return VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof(info)) != 0 && info.State == MEM_COMMIT &&
                (info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0U;
     };
     uintptr_t name = 0;
-    for (uintptr_t at = base; at + sizeof(kName) < end && name == 0; at += 0x1000) {
+    for (uintptr_t at = base; at + name_size < end && name == 0; at += 0x1000) {
         if (!readable(at)) {
             continue;
         }
         const auto* page = reinterpret_cast<const char*>(at);
-        for (size_t i = 0; i + sizeof(kName) <= 0x1000 && at + i + sizeof(kName) < end; ++i) {
-            if (std::memcmp(page + i, kName, sizeof(kName)) == 0 && (i == 0 || page[i - 1] == '\0')) {
+        for (size_t i = 0; i + name_size <= 0x1000 && at + i + name_size < end; ++i) {
+            if (std::memcmp(page + i, command, name_size) == 0 && (i == 0 || page[i - 1] == '\0')) {
                 name = at + i;
                 break;
             }
@@ -2598,13 +2616,13 @@ void skip_movies()
         }
     }
     if (function == 0) {
-        logf("skip_movies: the PlayMovie command wasn't found - movies play");
-        return;
+        logf("patch_command: the %s command wasn't found - left as it is", command);
+        return false;
     }
-    const std::array<uint8_t, 3> code{0xB0, 0x01, 0xC3};
-    logf(write_code(function, code.data(), code.size()) ? "skip_movies: PlayMovie (0x%08X) returns at once"
-                                                         : "skip_movies: PlayMovie (0x%08X) couldn't be patched",
+    const bool done = write_code(function, code, bytes);
+    logf(done ? "patch_command: %s (0x%08X) returns at once" : "patch_command: %s (0x%08X) couldn't be patched", command,
          static_cast<unsigned>(function));
+    return done;
 }
 
 // The ini the twin's [twin] section is read from: PHYSREC_INI's, else physrec.ini beside the DLL.
@@ -2694,6 +2712,9 @@ void install()
     bool ok = true;
     if (g_options.skip_movies) {
         skip_movies();
+    }
+    if (g_options.skip_intro && g_game == Game::kThps3) {
+        skip_intro();
     }
     if (g_game == Game::kThug2) {
         ok = install_thug2();

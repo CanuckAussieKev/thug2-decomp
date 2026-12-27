@@ -210,6 +210,8 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "square_up_while_paused",
     "suspend_as_source",
     "random_part_by_redraw",
+    "level_reset_at_run_start",
+    "stick_to_ground_at_once",
 }};
 
 struct Profile {
@@ -455,6 +457,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_suspend_as_source(differs(EngineDifference::kSuspendAsSource));
     // (round TWINTH20: the random pedestrians' parts drawn at their creation as its game drew them)
     objects::set_random_part_by_redraw(differs(EngineDifference::kRandomPartByRedraw));
+    // (round TWINTH22: an object stuck to the ground put on it at once, as its game did)
+    objects::set_stick_to_ground_at_once(differs(EngineDifference::kStickToGroundAtOnce));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

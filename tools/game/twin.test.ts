@@ -1,15 +1,19 @@
 // The twin session's launcher (twin.ts): the side-by-side layout and the recorder's ini.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { checksum, QbFile } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     careerFlagsFile,
+    careerStartArgs,
     channelMismatch,
     channelVersionOf,
     dispatchedNames,
     flagNumbersText,
+    frameworkNamesText,
     GAME_SIDES,
     type MonitorInfo,
     ourLevelArgs,
@@ -273,13 +277,34 @@ test("each game side names its exe, its copy apart from its install and the care
             .map((s) => s.name),
         ["THUG1"],
     );
-    // (round TWINTH20) THPS3's career start holds its skater in the level's intro: its side runs free skate only
+    // (round TWINTH22) THPS3 and THPS4 run --career in their careers' own modes, with the original's progress; only
+    // THPS3's skips the level's intro (its career intro holds its skater for the goals screen)
     assert.deepEqual(
         Object.values(GAME_SIDES)
-            .filter((s) => s.noCareer !== undefined)
+            .filter((s) => s.careerMode !== undefined && s.careerProgress === true)
             .map((s) => s.name),
-        ["THPS3"],
+        ["THPS4", "THPS3"],
     );
+    assert.equal(GAME_SIDES.thps3?.careerMode, "portedclassic");
+    assert.deepEqual(careerStartArgs(GAME_SIDES.thps3!), ["-twin-career-progress", "-twin-skip-intro"]);
+    assert.deepEqual(careerStartArgs(GAME_SIDES.thps4!), ["-twin-career-progress"]);
+    assert.ok(Object.values(GAME_SIDES).every((s) => s.noCareer === undefined));
+});
+
+test("the recorder's ini skips the original's level intro only when asked", () => {
+    const base = {
+        level: "load_foun",
+        gameType: "career",
+        outDir: "o",
+        session: "s",
+        seed: 1,
+        rng: "keyed",
+        calls: "",
+        mute: true,
+        windowDisplay: 0,
+    };
+    assert.match(twinIni({ ...base, skipIntro: true }), /^skip_intro=1\r$/m);
+    assert.doesNotMatch(twinIni(base), /skip_intro/);
 });
 
 test("the recorder's ini names the original game and its front-end levels", () => {
@@ -299,4 +324,12 @@ test("the recorder's ini names the original game and its front-end levels", () =
     assert.match(text, /the twin session's THPS4 side/);
     assert.match(text, /^front_end_levels=load_skateshop,load_mainmenu\r$/m);
     assert.match(text, /^level=load_sch\r$/m);
+});
+
+test("the overlay's framework names are read as `<ours> <source>` lines (round TWINTH22)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "twinnames-"));
+    assert.equal(frameworkNamesText(dir), "");
+    fs.writeFileSync(path.join(dir, "source_names.txt"), "ported_career_cash_icon init_cash_icon\r\nbad line here\r\n");
+    assert.equal(frameworkNamesText(dir), "ported_career_cash_icon init_cash_icon\r\n");
+    fs.rmSync(dir, { recursive: true });
 });

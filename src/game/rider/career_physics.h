@@ -943,6 +943,23 @@ enum class EngineDifference : uint8_t {
     // until the part drawn is allow_random and not already_selected. THUG2's 0x00485E20 gathers the allowed parts (by
     // random_set) and draws Rnd(the fresh ones). objects::set_random_part_by_redraw (cas_options.h).
     kRandomPartByRedraw,
+    // (round TWINTH22) The level reset at every run's start: THPS3.exe's gameflow.qb GameFlow_StartRun runs ResetLevel
+    // (its CFunction 0x0043A690 -> 0x004397A0) right after ReplayInit in every mode but the park editor - the clean-up
+    // keeping the skaters (0x00438880(1): each skater reset - 0x004AC970 / 0x004ACA10 -, every other object deleted,
+    // the spawned scripts killed - 0x00428270), the node array parsed again (0x00419870(0, 0): the node objects made
+    // again at their nodes, their scripts from the start), the run not over (+0xF2), the skaters' graffiti (0x004BFB00).
+    // THUG2's GameFlow_StartRun runs none (its ResetLevel, 0x00566900, only at a net game's launch and by script).
+    // PortedCareer_RunStarted (THPS3's ReplayInit) then runs modules::Skate::reset_level_objects.
+    kLevelResetAtRunStart,
+    // (round TWINTH22) A moving object stuck to the ground put AT the ground's point at once: THPS4.exe's 0x004A8600
+    // (every moving object class's vtable +0x54 - Obj_StickToGround calls it at 0x004A7237, the path follower each
+    // frame at 0x004A0D3F): the right row up x at, a line from |DistAbove| x 12 over to |DistBelow| x 12 under, the
+    // cached triangle first (0x0041CFA0) else the world (0x005061B0), the position the hit. THUG2's 0x00425F40 keeps
+    // the height to make up as a ground offset that Update closes at 384 in/s^2 (and turns cars on three feelers). Seen
+    // at sch's peds: SK4_PedScript's `Obj_StickToGround distAbove=3 distBelow=6` then `off` at a ped's creation put
+    // TRG_Ped_Gen_03 20.09 under its node by THPS4's frame 0; ours' stayed at the node. objects::
+    // set_stick_to_ground_at_once (motion.h).
+    kStickToGroundAtOnce,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

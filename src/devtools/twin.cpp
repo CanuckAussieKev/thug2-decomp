@@ -61,6 +61,7 @@
 #include "game/rider/skater_state.h"
 #include "game/skate/career_moves.h"
 #include "game/skate/career_profile.h"
+#include "game/skate/level_intro_script.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
@@ -109,6 +110,13 @@ struct Options {
     // instead of free skate with its skater layer - physrec::begin_career / start_career_level, the replayer's career
     // start. Empty: free skate.
     std::string career_mode;
+    // (round TWINTH22) -twin-career-progress: with -twin-career-mode, the original's career progress (twin_channel.h
+    // Side::progress, published at its first barrier in its level) made the career's before ours' level starts - the
+    // goals won, goal points, flags that decide which goal peds, goal objects and pick-ups the level makes
+    // (ported_career::put_replay_progress, as the physics replayer puts a recording's; never saved). -twin-skip-intro:
+    // the level's intro not run (level_intro::suppress_for_twin - THPS3's side skips its own: the recorder's skip_intro).
+    bool career_progress = false;
+    bool skip_intro = false;
     // (round TWIN6) the ported career's numbered flags (-twin-flags: `<number> <name>` lines - tools/game/twin.ts writes
     // them from the career's global_flags.qb): THUG1's profile flags copied into the career's at each epoch's start
     std::string flags;
@@ -1028,6 +1036,9 @@ void start()
     o.career = option("twin-career", "twin_career");
     o.skater = option("twin-skater", "twin_skater");
     o.career_mode = option("twin-career-mode", "twin_career_mode");
+    o.career_progress = command_line_switch("twin-career-progress") || from_ini("twin_career_progress") == "1";
+    o.skip_intro = command_line_switch("twin-skip-intro") || from_ini("twin_skip_intro") == "1";
+    ported_career::level_intro::suppress_for_twin(o.skip_intro);
     o.flags = option("twin-flags", "twin_flags");
     o.names = option("twin-names", "twin_names");
     o.original = text_or(option("twin-original", "twin_original"), "THUG1");
@@ -1495,6 +1506,64 @@ bool choose_career_skater(const std::string& career, const std::string& skater, 
 
 namespace {
 
+// (round TWINTH22) -twin-career-progress: whether the original has published its career's progress (Side::progress_seq
+// - at its first barrier in its level). Logged once a while it waits.
+bool original_progress_ready()
+{
+    State& s = state();
+    if (s.shared == nullptr || load_word(other().progress_seq) != 0U) {
+        return true;
+    }
+    static uint32_t waited = 0;
+    if (waited++ % 600U == 0U) {
+        get_log("twin: waiting for %s's career progress (published as its level is up) before ours' level starts",
+                s.options.original.c_str());
+    }
+    return false;
+}
+
+// The original's career progress made the active career's (ported_career::put_replay_progress - never saved).
+void put_original_progress()
+{
+    State& s = state();
+    const Side& side = other();
+    const uint32_t kind = load_word(side.progress_kind);
+    const auto count = std::min<size_t>(load_word(side.progress_count), kProgressSlots);
+    std::vector<uint32_t> words(count);
+    for (size_t i = 0; i < count; ++i) {
+        core::at(words, i) = load_word(side.progress.at(i));
+    }
+    ported_career::ReplayProgress progress;
+    if (kind == kProgressGoals) {
+        progress.won = words;
+        progress.goal_points = static_cast<int32_t>(load_word(reinterpret_cast<const uint32_t&>(side.goal_points)));
+        progress.total_goal_points =
+            static_cast<int32_t>(load_word(reinterpret_cast<const uint32_t&>(side.total_goal_points)));
+    } else if (kind == kProgressWords &&
+               count == kProgressGoalWords + kProgressLevelWords + (2 * kProgressGlobalWords)) {
+        progress.has_words = true;
+        auto at = words.begin();
+        const auto take = [&at](std::vector<uint32_t>* out, size_t n) {
+            out->assign(at, at + static_cast<std::ptrdiff_t>(n));
+            at += static_cast<std::ptrdiff_t>(n);
+        };
+        take(&progress.words.goal_flags, kProgressGoalWords);
+        take(&progress.words.level_flags, kProgressLevelWords);
+        take(&progress.words.global_flags, kProgressGlobalWords);
+        take(&progress.words.first_global_flags, kProgressGlobalWords);
+    } else {
+        get_log("twin: ERROR - %s's career progress isn't one ours reads (kind %u, %zu words) - the save's plays",
+                s.options.original.c_str(), kind, count);
+        return;
+    }
+    if (!ported_career::put_replay_progress(progress)) {
+        get_log("twin: ERROR - %s's career progress not put (no active career)", s.options.original.c_str());
+        return;
+    }
+    get_log("twin: %s's career progress made the career's (%s, %zu words) - not saved", s.options.original.c_str(),
+            kind == kProgressGoals ? "goals won" : "career words", count);
+}
+
 // (round T1SKATER) The twin's own level start (-twin-level): once the main menu has run kMenuSettleFrames, the career's
 // skater layer begun (-twin-career; the physics replayer's free skate start - devtools/physrec.cpp), its roster's skater
 // chosen (-twin-skater, as a recorded skater is put: career_profile::overlay_bindings), then the level in free skate as
@@ -1520,10 +1589,17 @@ void menu_tick(modules::FrontEnd* front_end)
         if (load.rfind("load_", 0) != 0 && load.rfind("Load_", 0) != 0) {
             load = "Load_" + load;
         }
+        if (o.career_progress && !original_progress_ready()) {
+            s.level_started = false; // (asked again next frame)
+            return;
+        }
         physrec::begin_career(checksums::hash_from_text(o.career.c_str()));
         if (!choose_career_skater("", o.skater, false, &why)) {
             get_log("twin: ERROR - %s - the level isn't started", why.c_str());
             return;
+        }
+        if (o.career_progress) {
+            put_original_progress();
         }
         physrec::start_career_level(checksums::hash_from_text(o.career_mode.c_str()), load);
         get_log("twin: career %s in its own mode %s, the skater %s, level %s (%s's side in its career mode)",

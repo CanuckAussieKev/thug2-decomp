@@ -5159,9 +5159,15 @@ bool cfunc_stats_to_set(script::Struct* /*params*/, script::Context context)
 // NOT ORIGINAL (round T3SHOP2) - PortedCareer_RunStarted: a ported career's run started (gameflow.qb GameFlow_StartRun,
 // put there by the pipeline - career_menus.ts addStatsReminder): the career's game's random streams at a run's start
 // (skater::career_physics::run_started - THPS3's ReplayInit). Always true.
-bool cfunc_run_started(script::Struct* /*params*/, script::Context /*context*/)
+// (round TWINTH22) Then, in a career whose game had kLevelResetAtRunStart, the level's objects reset as its
+// GameFlow_StartRun's ResetLevel did after ReplayInit (modules::Skate::reset_level_objects - THPS3.exe 0x004397A0).
+bool cfunc_run_started(script::Struct* /*params*/, script::Context context)
 {
     skater::career_physics::run_started();
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kLevelResetAtRunStart)) {
+        get_log("ported career: the level reset at the run's start (its game's ResetLevel)");
+        modules::Skate::reset_level_objects_from_script(context);
+    }
     return true;
 }
 

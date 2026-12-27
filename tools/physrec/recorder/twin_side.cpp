@@ -877,6 +877,23 @@ uint32_t barrier(bool* synced)
         }
         store(me().global_flags_seq, seq);
     }
+    // (round TWINTH22) the career's progress, before `want`: with --career the host makes it its career's before its
+    // level starts (it waits for it at this side's first barrier in its level)
+    if (CareerProgress progress; g_profile.career_progress != nullptr && g_profile.career_progress(&progress)) {
+        store(me().progress_seq, 0);
+        const size_t count = (std::min)(progress.words.size(), tw::kProgressSlots);
+        store(me().progress_kind, progress.kind);
+        store(me().progress_count, static_cast<uint32_t>(count));
+        store(reinterpret_cast<uint32_t&>(me().goal_points), static_cast<uint32_t>(progress.goal_points));
+        store(reinterpret_cast<uint32_t&>(me().total_goal_points), static_cast<uint32_t>(progress.total_goal_points));
+        for (size_t i = 0; i < count; ++i) {
+            store(me().progress[i], progress.words[i]);
+        }
+        store(me().progress_seq, seq + 1);
+        log("twin: the career's progress published (%s: %u words, %d goal points, total %d)",
+            progress.kind == tw::kProgressGoals ? "goals won" : "career words", static_cast<unsigned>(count),
+            progress.goal_points, progress.total_goal_points);
+    }
     store(me().want, 1);
     store(me().gate, 1); // (round T1TWIN3: the start gate - this side holds its skater here until the host is too)
     const DWORD started = GetTickCount();
