@@ -8,6 +8,7 @@
 #include "game/park_editing/goal_editor.h"
 #include "game/park_editing/rail_editor.h"
 #include "game/world/avoid.h"
+#include "game/world/bouncy_object.h"
 #include "game/world/car_contact.h"
 #include "game/world/ped_avoid.h"
 #include "engine/objects/bbox_component.h"
@@ -224,6 +225,9 @@ constexpr auto kComponentTypes = std::to_array<ComponentType>({
     // NOT ORIGINAL (round TWINTH26): a THPS3 career's ped dodging the skater (spawn_pedestrian adds it)
     {.type = objects::PedAvoidModule::kType, .create = &create_with<&objects::PedAvoidModule::fabricate>,
      .register_functions_ = nullptr}, // Thps3PedAvoid
+    // NOT ORIGINAL (round TWINTH27): a THPS3 bouncy object (made in a rigid body's place for SourceBouncy nodes)
+    {.type = objects::BouncyObjectModule::kType, .create = &create_with<&objects::BouncyObjectModule::fabricate>,
+     .register_functions_ = nullptr}, // Thps3Bouncy
 });
 
 } // namespace

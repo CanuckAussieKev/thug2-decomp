@@ -216,6 +216,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "first_update_by_class",
     "hover_on_ms_clock",
     "profile_equals_as_source",
+    "skater_after_level_nodes",
 }};
 
 struct Profile {
@@ -356,6 +357,7 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_object_exists_reads_id_zero(false);               // (round LIONS2: the profile's below)
     objects::set_new_objects_update_same_frame(false);             // (round TWINTH9: the profile's below)
     objects::set_first_update_by_class(false);               // (round TWINTH23: the profile's below)
+    objects::set_skater_after_level_nodes(false);            // (round TWINTH27: the profile's below)
     sound::AudioMixer::set_object_sound_range_from_wave(false);    // (round SOUNDDROP: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
     // Direct3D 8 device set it as THUG2's Direct3D 9 one did (base/maths/fpu_precision.h): nothing to change here
@@ -468,6 +470,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_first_update_by_class(differs(EngineDifference::kFirstUpdateByClass));
     // (round TWINTH24: Obj_Hover's bob phased by the ms clock, as its game did)
     objects::set_hover_on_ms_clock(differs(EngineDifference::kHoverOnMsClock));
+    // (round TWINTH27: the skater updated before the level's node objects, as its game's task list ran them)
+    objects::set_skater_after_level_nodes(differs(EngineDifference::kSkaterAfterLevelNodes));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

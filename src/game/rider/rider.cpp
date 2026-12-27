@@ -1556,6 +1556,7 @@ Rider::Rider(int viewport, EntityHub* manager, bool local, RiderSlot rider_slot,
         get_tracker()->register_nickname(kSkater2, this);
     }
     list_link().set_priority(-kListPriority);
+    static_assert(-kListPriority == objects::kRiderListPriority);
     manager->enrol_subject(this);
     view_slot_ = viewport;
     unknown31c_ = 0;

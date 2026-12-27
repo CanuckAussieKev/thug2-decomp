@@ -59,6 +59,7 @@
 #include "engine/script/script_startup.h"
 #include "game/park_editing/park_editor.h"
 #include "engine/objects/compositemgr.h"
+#include "engine/objects/game_hooks.h"
 #include "engine/objects/movie_manager.h"
 #include "engine/script/skate_cfuncs.h"
 #include "game/commands/cag_cfuncs.h"
@@ -747,6 +748,20 @@ bool cfunc_parse_node_array(script::Struct* params, script::Context /*context*/)
     uint32_t object_name = 0;
     for (uint32_t i = 0; i < nodes->extent(); ++i) {
         parse_node(nodes->struct_at(i), i, object_name);
+    }
+    // NOT ORIGINAL (round TWINTH27) - objects::set_skater_after_level_nodes: the skaters the newest objects of the
+    // objects' priority; off, THUG2's priority again (a skater kept from a career that had it)
+    const objects::GameHooks& hooks = objects::game_hooks();
+    for (int i = 0; hooks.rider_count != nullptr && hooks.rider_at != nullptr && i < hooks.rider_count(); ++i) {
+        objects::GameEntity* skater = hooks.rider_at(i);
+        if (skater == nullptr) {
+            continue;
+        }
+        if (objects::skater_after_level_nodes()) {
+            objects::object_hub_slot()->set_entity_rank(skater, objects::kSourceObjectPriority);
+        } else if (skater->list_link().priority() != objects::kRiderListPriority) {
+            objects::object_hub_slot()->set_entity_rank(skater, objects::kRiderListPriority);
+        }
     }
     memory::pop_mem_profile();
     rails->remove_overlaps_in_park();

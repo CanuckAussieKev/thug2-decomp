@@ -978,7 +978,9 @@ enum class EngineDifference : uint8_t {
     kGoalClockIsRunClock,
     // (round TWINTH23) An object's first update by its class: THPS3.exe gives each of its node objects a task of its own
     // whose first un-suspended call is short - a game object's (Class 0x395585FC, made by 0x004847A0 -> 0x00483320; its
-    // task 0x00484790) runs its script (0x00427940) and only marks +0x41E (0 -> 1), skipping the base update 0x0048B630
+    // task 0x00484790 - round TWINTH27: that is THPS3's bouncy object, now game/world/bouncy_object.h's; THPS3's game
+    // object, Class GameObject, is made by 0x00489470 -> 0x00489230, its task 0x00489460 -> 0x00489410, and does the
+    // same with its mark at +0x3CC) runs its script (0x00427940) and only marks +0x41E (0 -> 1), skipping the base update 0x0048B630
     // (the last position kept, the motion at vtable +0x2C, the model) - so a Create's teleport shows at once and its move
     // starts a frame later; a pedestrian's (0x00494FA0 -> 0x00494480, task 0x00494ED0) runs neither the script nor the
     // update, marking +0x428 (and +0x42A = 0); a vehicle's (0x00485760 -> 0x004849E0, task 0x00485020 -> 0x00484DB0)
@@ -1003,6 +1005,16 @@ enum class EngineDifference : uint8_t {
     // ProfileEquals every skater took no set, so the career copy had decided the custom skater's. Ours:
     // career_cfuncs.cpp cfunc_profile_equals.
     kProfileEqualsAsSource,
+    // (round TWINTH27) The skater updated before the level's node objects: THPS3.exe gives each object a task of its
+    // own, all at priority 0 (0x00410520's argument), and its task list puts a new task in front of the ones of its
+    // priority (0x004107E0: before the first whose priority is not above it) - the newest runs first. The skater's task
+    // (0x00472A00, made at 0x00475D23) is made after the level's node objects', so the skater moves before them in each
+    // frame: a bouncy object (0x004843D0) or a vehicle (0x00484C00) tests the skater where he is this frame. Seen in the
+    // twin's foun: Foundry's Barrel_01 knocked in THPS3's frame 1851, ours in 1852 - the skater bit-identical in both.
+    // THUG2's object list is walked by priority, newest first in each (lists::append_vertex), but its skater has priority
+    // -500 (the skater's constructor) - after every object of priority 0. Ours: the skater put at priority 0 once the
+    // level's node objects are made (ParseNodeArray). objects::set_skater_after_level_nodes (compositemgr.h).
+    kSkaterAfterLevelNodes,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

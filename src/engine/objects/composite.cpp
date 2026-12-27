@@ -268,6 +268,7 @@ GameEntity::LateScriptTest g_late_script_test = nullptr; // (not original - set_
 GameEntity* g_late_script_pending = nullptr;             // the object whose frame left its script to a component
 GameEntity::ExceptionStep g_exception_step = nullptr;    // (not original - set_exception_step)
 GameEntity::OwnFarTest g_own_far_test = nullptr;          // (not original - set_own_far_test, round TWINTH25)
+ModuleChoice g_module_choice = nullptr;                   // (not original - set_module_choice, round TWINTH27)
 GameEntity* g_ticking = nullptr;                         // (not original - ticking)
 
 // (not original) g_ticking set to an object over its tick_frame, the one before put back after
@@ -327,6 +328,16 @@ bool& first_update_by_class_on()
 }
 } // namespace
 void set_first_update_by_class(bool on) { first_update_by_class_on() = on; }
+void set_module_choice(ModuleChoice choice) { g_module_choice = choice; }
+namespace {
+bool& skater_after_level_nodes_on()
+{
+    static bool on = false;
+    return on;
+}
+} // namespace
+void set_skater_after_level_nodes(bool on) { skater_after_level_nodes_on() = on; }
+bool skater_after_level_nodes() { return skater_after_level_nodes_on(); }
 bool first_update_by_class() { return first_update_by_class_on(); }
 
 void GameEntity::mark_first_update(FirstUpdate first)
@@ -511,6 +522,9 @@ void GameEntity::create_component_from_structure(Struct* params, Struct* extra)
 {
     uint32_t type = 0; // (missing: 0 - the original read an argument's stack slot, an address no name has)
     params->read_hash_value(kComponent, &type, 1);
+    if (g_module_choice != nullptr) {
+        type = g_module_choice(type, params); // (not original - set_module_choice)
+    }
     ObjectModule* component = spawn_module(type);
     attach_module(component);
     if (!extra) {

@@ -65,6 +65,7 @@
 #include "game/skate/point_tally.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
+#include "game/world/bouncy_object.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
 #include "platform/utf8_text.h"
@@ -965,12 +966,13 @@ std::string physics_line()
 }
 
 // (round TWINTH10) -twin-objects: `O <epoch> <frame> <id> <x> <y> <z>` (float bits) for each object with a motion or
-// rigid body component, in the object list's order, as the frame's pad is read.
+// rigid body component (round TWINTH27: or THPS3's bouncy object), in the object list's order, as the frame's pad is read.
 void object_line(objects::Entity* object, void* /*data*/)
 {
     auto* composite = core::down_cast<objects::GameEntity>(object);
     if (composite->fetch_module(objects::KinematicsModule::kType) == nullptr &&
-        composite->fetch_module(objects::BodyDynamicsModule::kType) == nullptr) {
+        composite->fetch_module(objects::BodyDynamicsModule::kType) == nullptr &&
+        composite->fetch_module(objects::BouncyObjectModule::kType) == nullptr) {
         return;
     }
     const maths::Vec4& at = composite->at_point();
