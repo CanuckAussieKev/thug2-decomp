@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <span>
@@ -1950,6 +1951,23 @@ uint32_t hook_script(const char* name, uint32_t original)
     }
     const uint32_t brought = name_hash((std::string(prefix) + name).c_str());
     return script::script_exists(brought) ? brought : original;
+}
+
+uint32_t unprefixed_source_name(uint32_t script)
+{
+    static const uint32_t kScriptPrefix = name_hash("script_prefix");
+    const uint32_t career = state().career;
+    script::Struct* entry = career != 0U ? career_entry(career) : nullptr;
+    const char* prefix = nullptr;
+    if (entry == nullptr || !entry->fetch_text(kScriptPrefix, &prefix, 0) || prefix == nullptr || prefix[0] == '\0') {
+        return 0U;
+    }
+    const char* name = script::look_up_hash_name(script);
+    const std::size_t length = std::strlen(prefix);
+    if (name == nullptr || std::strlen(name) <= length || std::strncmp(name, prefix, length) != 0) {
+        return 0U;
+    }
+    return name_hash(name + length);
 }
 
 script::Struct* thug2_goal_data()

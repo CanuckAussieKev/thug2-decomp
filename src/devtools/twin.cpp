@@ -443,7 +443,12 @@ uint32_t source_name_of(uint32_t script_name)
         return found->second;
     }
     const uint32_t installed = ported_career::layer_name_of(script_name);
-    return installed != 0U ? installed : script_name;
+    if (installed != 0U) {
+        return installed;
+    }
+    // (round TWINTH22) or a career's goal script the converter renamed by the career's script_prefix (thps4_<name>)
+    const uint32_t unprefixed = ported_career::unprefixed_source_name(script_name);
+    return unprefixed != 0U ? unprefixed : script_name;
 }
 // (round TWINTH9) Outside the sim frames, in a level this side has come into and has no epoch in yet - its load's frame
 // and those before its first sim frame: the epoch that will start there (the shared count's next), else 0. THPS3's and
