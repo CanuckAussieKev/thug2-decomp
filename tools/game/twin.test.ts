@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { checksum, QbFile } from "thug2-level-converter-core/level_port/qb.ts";
 import {
     careerFlagsFile,
+    careerPrefixNamesText,
     careerStartArgs,
     channelMismatch,
     channelVersionOf,
@@ -331,5 +332,25 @@ test("the overlay's framework names are read as `<ours> <source>` lines (round T
     assert.equal(frameworkNamesText(dir), "");
     fs.writeFileSync(path.join(dir, "source_names.txt"), "ported_career_cash_icon init_cash_icon\r\nbad line here\r\n");
     assert.equal(frameworkNamesText(dir), "ported_career_cash_icon init_cash_icon\r\n");
+    fs.rmSync(dir, { recursive: true });
+});
+
+test("a career's prefixed scripts are named by the source's names (round TWINTH23)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "twinprefix-"));
+    assert.equal(careerPrefixNamesText(dir, "thps4"), "");
+    fs.mkdirSync(path.join(dir, "careers"));
+    fs.writeFileSync(path.join(dir, "careers", "thps4.json"), JSON.stringify({ script_prefix: "thps4_" }));
+    fs.mkdirSync(path.join(dir, "levels", "sch"), { recursive: true });
+    const entry = (name: string) => {
+        const id = Buffer.alloc(4);
+        id.writeUInt32LE(checksum(name));
+        return Buffer.concat([Buffer.from([0x2b]), id, Buffer.from(name, "latin1"), Buffer.from([0])]);
+    };
+    const text = Buffer.from("DM_thps4_board01.png", "latin1"); // (a texture name: no 0x2B entry)
+    fs.writeFileSync(
+        path.join(dir, "levels", "sch", "sch_career.qb"),
+        Buffer.concat([text, Buffer.from([0]), entry("thps4_GenericProWaiting"), entry("GenericProWaiting")]),
+    );
+    assert.equal(careerPrefixNamesText(dir, "thps4"), "thps4_GenericProWaiting GenericProWaiting\r\n");
     fs.rmSync(dir, { recursive: true });
 });

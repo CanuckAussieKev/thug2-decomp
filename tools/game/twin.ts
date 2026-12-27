@@ -305,6 +305,47 @@ export function sourceNamesText(convertedFolder: string): string {
     return lines.size ? `${[...lines.values()].join("\r\n")}\r\n` : "";
 }
 
+// (round TWINTH23) The career's own scripts the converter renamed by its script_prefix (careers/<career>.json, e.g.
+// THPS4's "thps4_": thps4_GenericProWaiting for the source's GenericProWaiting) as `<ours> <source>` lines, from the
+// names of the converted levels' *.qb (the career copies define them: levels/sch/sch_career.qb) - so their keyed random
+// streams key by the source's name (in sch the goal peds' GenericProWaiting / ped_walking_wave /
+// GenericPro_PlayAnim_and_vo drew under ours' names). "" without a prefix.
+export function careerPrefixNamesText(convertedFolder: string, career: string): string {
+    const json = path.join(convertedFolder, "careers", `${career}.json`);
+    if (!fs.existsSync(json)) return "";
+    const prefix = (JSON.parse(fs.readFileSync(json, "utf8")) as { script_prefix?: string }).script_prefix;
+    const levels = path.join(convertedFolder, "levels");
+    if (!prefix || !fs.existsSync(levels)) return "";
+    const files = fs
+        .readdirSync(levels)
+        .sort()
+        .map((level) => path.join(levels, level))
+        .filter((dir) => fs.statSync(dir).isDirectory())
+        .flatMap((dir) =>
+            fs
+                .readdirSync(dir)
+                .sort()
+                .filter((file) => file.toLowerCase().endsWith(".qb"))
+                .map((file) => path.join(dir, file)),
+        );
+    // (the names table's entries read straight from the bytes - 0x2B, the checksum, the text and a 0: the source games'
+    // own script files there don't all parse as THUG2's)
+    const lines = new Map<number, string>();
+    const want = Buffer.from(prefix, "latin1");
+    for (const file of files) {
+        const b = fs.readFileSync(file);
+        for (let at = b.indexOf(want); at >= 0; at = b.indexOf(want, at + 1)) {
+            const end = b.indexOf(0, at);
+            if (at < 5 || b[at - 5] !== 0x2b || end < 0) continue;
+            const name = b.subarray(at, end).toString("latin1");
+            if (name.length > prefix.length && /^[\w]+$/.test(name)) {
+                lines.set(b.readUInt32LE(at - 4), `${name} ${name.slice(prefix.length)}`);
+            }
+        }
+    }
+    return lines.size ? `${[...lines.values()].join("\r\n")}\r\n` : "";
+}
+
 // (round TWINTH22) The career framework's `<ours> <source>` lines the pipeline writes into the overlay
 // (thug2-content-pipeline ported_careers.ts SOURCE_NAMES_FILE: ported_career_cash_icon init_cash_icon...), "" without one.
 export const FRAMEWORK_NAMES_FILE = "source_names.txt";
@@ -1134,6 +1175,7 @@ function main(): number | Promise<number> {
     // (round TWINTH22: and the career framework's scripts that run in a source script's place - the overlay's list)
     const names =
         sourceNamesText(path.join(game, `thug2-decomp-${skaterCareer}`)) +
+        careerPrefixNamesText(path.join(game, `thug2-decomp-${skaterCareer}`), skaterCareer) +
         frameworkNamesText(path.join(game, "thug2-decomp-data"));
     if (names) {
         const out = path.join(game, "twin-names.txt");
