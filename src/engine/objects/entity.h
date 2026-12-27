@@ -432,6 +432,13 @@ public:
     // (career_physics.h kExceptionsAtObjectStep).
     using ExceptionStep = void (*)(GameEntity* object);
     static void set_exception_step(ExceptionStep step);
+    // NOT ORIGINAL (round TWINTH25) - a far test an object makes at the start of its own update, before it moves (null:
+    // none - THUG2's suspend task decides after the updates). `base_update`: whether this update runs the object's
+    // update proper (false: a first update its class cuts to nothing - set_first_update_by_class). tick_frame calls it
+    // before the script and the components; what it suspends is held from this update on (set_suspend_as_source:
+    // THPS4.exe's moving objects and peds test 0x004A16E0 first thing in their tasks).
+    using OwnFarTest = void (*)(GameEntity* object, bool base_update);
+    static void set_own_far_test(OwnFarTest test);
     // NOT ORIGINAL (round PHYS19) - the object whose tick_frame is running now (the innermost; null between objects):
     // who drew, for a draw no script made (maths::set_stream_router's rule, career_physics.cpp).
     [[nodiscard]] static GameEntity* ticking();

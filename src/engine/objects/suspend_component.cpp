@@ -193,7 +193,53 @@ void DormancyModule::configure_as_source(script::Struct* params)
     suspend_distance_squared_ = static_cast<float>(maths::X87(distance) * distance);
 }
 
-void set_suspend_as_source(bool on) { g_suspend_as_source = on; }
+namespace {
+// (round TWINTH25) GameEntity::set_own_far_test's test under set_suspend_as_source
+void own_far_test(GameEntity* object, bool base_update)
+{
+    if (dormancy_by_distance()) {
+        return; // (a net game's suspension: the suspend task's)
+    }
+    if (ObjectModule* found = object->fetch_module(DormancyModule::kType)) {
+        core::down_cast<DormancyModule>(found)->test_far_as_source(base_update);
+    }
+}
+} // namespace
+
+void DormancyModule::test_far_as_source(bool base_update)
+{
+    // THPS4.exe 0x004A16E0: no viewer (the skate module's +0x8D8), NeverSuspend (+0x2A0), the counter (+0x2A4) or more
+    // than one player (0x00470220) - not far; else (x, z, then y) at the game thread's 24 bits, against the squared
+    // distance (+0x2AC)
+    const maths::Vec4* viewer = game_hooks().suspend_viewer();
+    bool far = false;
+    if (viewer != nullptr && !never_suspend_ && source_counter_ == 0) {
+        const maths::Vec4& pos = entity()->at_point();
+        const maths::X87 dx = maths::X87(pos.x) - viewer->x;
+        const maths::X87 dy = maths::X87(pos.y) - viewer->y;
+        const maths::X87 dz = maths::X87(pos.z) - viewer->z;
+        const maths::X87 distance_squared = ((dx * dx) + (dz * dz)) + (dy * dy);
+        far = distance_squared > maths::X87(suspend_distance_squared_);
+    }
+    GameEntity* object = entity();
+    const bool suspended = (object->composite_flags() & kCompositeFlagSuspended) != 0;
+    if (far && !suspended) {
+        object->hold_off_keeping(true, &runs_while_far_as_source);
+    } else if (!far && suspended) {
+        object->hold_off(false);
+    }
+    far_ = far;
+    if (!far && base_update && source_counter_ > 0) {
+        --source_counter_;
+    }
+}
+
+void set_suspend_as_source(bool on)
+{
+    g_suspend_as_source = on;
+    // (round TWINTH25: the far test the object's own, before it moves - THPS4's)
+    GameEntity::set_own_far_test(on ? &own_far_test : nullptr);
+}
 
 bool suspend_as_source() { return g_suspend_as_source; }
 
@@ -390,6 +436,14 @@ void suspend_task(tasks::Task<SuspendTaskHolder>* /*task*/)
     const bool by_distance = dormancy_by_distance() || as_source;
     auto* component = core::down_cast<DormancyModule>(object_hub_slot()->find_first_module_of_kind(DormancyModule::kType));
     while (component) {
+        if (as_source) {
+            // (round TWINTH25: the far test is the object's own - test_far_as_source; the model's LOD only here)
+            if (component->mesh_instance() != nullptr) {
+                component->refresh_shown_state();
+            }
+            component = core::down_cast<DormancyModule>(component->next_of_type());
+            continue;
+        }
         component->set_distance_squared(0.0F);
         component->set_far(false);
         if (component->frames_before_check() != 0) {

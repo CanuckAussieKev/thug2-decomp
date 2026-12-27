@@ -267,6 +267,7 @@ namespace {
 GameEntity::LateScriptTest g_late_script_test = nullptr; // (not original - set_late_script_test)
 GameEntity* g_late_script_pending = nullptr;             // the object whose frame left its script to a component
 GameEntity::ExceptionStep g_exception_step = nullptr;    // (not original - set_exception_step)
+GameEntity::OwnFarTest g_own_far_test = nullptr;          // (not original - set_own_far_test, round TWINTH25)
 GameEntity* g_ticking = nullptr;                         // (not original - ticking)
 
 // (not original) g_ticking set to an object over its tick_frame, the one before put back after
@@ -297,6 +298,7 @@ void GameEntity::set_skater_gate(SkaterGate gate) { g_skater_gate = gate; }
 
 void GameEntity::set_late_script_test(LateScriptTest test) { g_late_script_test = test; }
 void GameEntity::set_exception_step(ExceptionStep step) { g_exception_step = step; }
+void GameEntity::set_own_far_test(OwnFarTest test) { g_own_far_test = test; }
 
 bool GameEntity::script_runs_late() { return g_late_script_test != nullptr && g_late_script_test(this); }
 
@@ -348,6 +350,10 @@ void GameEntity::tick_frame()
     }
     const TickingScope ticking(this); // (not original - GameEntity::ticking)
     const OwnFrame own_frame(this);   // (not original - not deleted under this frame: Entity::in_own_frame)
+    if (g_own_far_test != nullptr) {
+        // (not original - set_own_far_test: the far test before the object moves, round TWINTH25)
+        g_own_far_test(this, first_update_ != FirstUpdate::kNothing);
+    }
     // (not original - set_first_update_by_class: the first un-suspended update of a node's object cut short by its class)
     FirstUpdate first = FirstUpdate::kWhole;
     if ((composite_flags_ & kCompositeFlagSuspended) == 0U) {

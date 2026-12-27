@@ -936,6 +936,11 @@ enum class EngineDifference : uint8_t {
     // 0x00434420) runs only in a net game here (dormancy.h). THPS3.exe has none: no SuspendDistance,
     // DefaultMovingObjectSuspendDistance or NeverSuspend name or checksum.
     // objects::set_suspend_as_source (dormancy.h); the THPS4 node's own values: the converter's SourceSuspension.
+    // (round TWINTH25) The test is the object's own, first thing in its task - a far object doesn't move that frame -
+    // and refused while the object's first-frames counter (+0x2A4) isn't 0: 3 from 0x0049F721, 3 and one off at once
+    // from vtable +0x4C (0x004A2240 -> 0x004A2260(1)), one off per update proper (0x004A2260 at 0x004A2469, from the base
+    // update 0x004A1840 at 0x004A1ACA). THUG2's suspend task decides after the updates, a frame later, after 3 LOD
+    // frames. DormancyModule::test_far_as_source (GameEntity::set_own_far_test).
     kSuspendAsSource,
     // (round TWINTH20) A random pedestrian's randomized part drawn as THPS4.exe's 0x0045E130 (called at its appearance's
     // randomized_desc_id slots, 0x0045FDBA / 0x0045FE78): no random_set filter; when no part of the list is allowed and
