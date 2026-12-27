@@ -215,6 +215,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "goal_clock_is_run_clock",
     "first_update_by_class",
     "hover_on_ms_clock",
+    "profile_equals_as_source",
 }};
 
 struct Profile {

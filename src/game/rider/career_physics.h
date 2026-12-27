@@ -989,6 +989,15 @@ enum class EngineDifference : uint8_t {
     // period apart from frame 0 (TRG_CASH_ICON_01 at y -100.30 in THPS4, -88.38 in ours at frame 1).
     // objects::set_hover_on_ms_clock (motion.h).
     kHoverOnMsClock,
+    // (round TWINTH25, port decision D-29) ProfileEquals asks the profile as THPS3.exe's (0x00421440): without a skater
+    // object, in a game of one player (0x0043A060) or with the game mode's is_frontend (0x004342A0), the profile 0
+    // (0x004385D0(0)), else false - THUG2's 0x005AEF60 is false in a game of one player and asks the first skater in
+    // one of more -, and its description test 0x004AD590 knows trickstyle=<style> (the
+    // profile's +0x594, its info's trickstyle) where THUG2's 0x0057FED0 has none (it ignores the key: true for every
+    // style). The career's goal_scripts.qb SetUpSkaterDefaults runs from GameFlow_StartRun with no skater: with THUG2's
+    // ProfileEquals every skater took no set, so the career copy had decided the custom skater's. Ours:
+    // career_cfuncs.cpp cfunc_profile_equals.
+    kProfileEqualsAsSource,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

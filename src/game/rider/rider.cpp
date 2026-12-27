@@ -862,6 +862,8 @@ void Rider::update_from_profile(RiderIdentity* profile)
     traits_.read_from(profile);
     // NOT ORIGINAL (round T3CAS6): its body type as its game's Create-a-Skater names it, for ProfileEquals body_type
     ported_career::note_body_type(skater_number_, &profile->appearance()->structure());
+    // NOT ORIGINAL (round TWINTH25): and its trickstyle, for a THPS3 career's ProfileEquals trickstyle
+    ported_career::note_trick_style(skater_number_, profile->details_params());
     if (is_local_skater() != 0U) {
         core_physics_->state()->set_flag(PoseFlag::kFlipped, traits_.goofy() ? 0 : 1);
         core::down_cast<RiderSpinAndFlip>(fetch_module(kSkaterFlipAndRotate))->apply_flip_to_anims();
