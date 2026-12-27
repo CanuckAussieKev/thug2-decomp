@@ -982,6 +982,13 @@ enum class EngineDifference : uint8_t {
     // kNewObjectsUpdateSameFrame). THUG2's GameEntity::tick_frame runs the script and every component from the first
     // update. objects::set_first_update_by_class (compositemgr.h).
     kFirstUpdateByClass,
+    // (round TWINTH24) Obj_Hover's bob phased by the ms clock: THPS4.exe's moving object update (0x004A1C60-0x004A1CA9)
+    // takes the bob's phase from 0x00543E40 - the vblank count 0x00B1F368 x 1000 / 60, the stopwatch's get_time -
+    // modulo the period; THUG2's 0x00423740 from the game clock (0x0044ECE0 + the offset 0x00696D60), which pauses, runs
+    // at the slow motion and counted on from another start. Seen in the twin's sch: every cash icon's bob a quarter
+    // period apart from frame 0 (TRG_CASH_ICON_01 at y -100.30 in THPS4, -88.38 in ours at frame 1).
+    // objects::set_hover_on_ms_clock (motion.h).
+    kHoverOnMsClock,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

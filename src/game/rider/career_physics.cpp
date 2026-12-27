@@ -214,6 +214,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "stick_to_ground_at_once",
     "goal_clock_is_run_clock",
     "first_update_by_class",
+    "hover_on_ms_clock",
 }};
 
 struct Profile {
@@ -464,6 +465,8 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_stick_to_ground_at_once(differs(EngineDifference::kStickToGroundAtOnce));
     // (round TWINTH23: an object's first update steps no script, as its game's)
     objects::set_first_update_by_class(differs(EngineDifference::kFirstUpdateByClass));
+    // (round TWINTH24: Obj_Hover's bob phased by the ms clock, as its game did)
+    objects::set_hover_on_ms_clock(differs(EngineDifference::kHoverOnMsClock));
 }
 
 bool skater_script_after_tricks(objects::GameEntity* object)

@@ -483,6 +483,10 @@ bool get_ground_hit(std::array<maths::Vec4, 3>& triangle, const maths::Vec4* end
 // NOT ORIGINAL (round TWINTH18) - Obj_Hover's period spread a fixed 100 ms either way (period + Rnd(201) - 100), as
 // THPS4.exe's (0x004A77B3-0x004A77CC) - career_physics.h kHoverSpreadFixed; off: THUG2's.
 void set_hover_spread_fixed(bool on);
+// NOT ORIGINAL (round TWINTH24) - Obj_Hover's bob phased by the stopwatch's ms clock (frame_clock::get_time: the vblank
+// count x 1000 / 60) as THPS4.exe's (0x004A1C60, its 0x00543E40) - career_physics.h kHoverOnMsClock; off: THUG2's game
+// clock.
+void set_hover_on_ms_clock(bool on);
 // NOT ORIGINAL (round TWINTH22) - Obj_StickToGround's ground (stick_to_ground) as THPS4.exe's 0x004A8600, which every
 // one of its moving objects' classes has at vtable +0x54 (Obj_StickToGround calls it at once, 0x004A7237; the path
 // follower each frame, 0x004A0D3F): the right row up x at made a unit, a line from |DistAbove| x 12 over the position to

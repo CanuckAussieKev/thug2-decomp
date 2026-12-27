@@ -45,6 +45,7 @@ constexpr int kBobSpreadDivisor = 10;               // the bob period varies by 
 constexpr int kFixedSpreadDraw = 201;               // (set_hover_spread_fixed: Rnd(201) - 100)
 constexpr int kFixedSpreadHalf = 100;
 bool g_hover_spread_fixed = false; // (set_hover_spread_fixed)
+bool g_hover_on_ms_clock = false;  // (set_hover_on_ms_clock)
 const uint32_t kLandsWhereStarted = checksums::hash_from_text("lands_where_started"); // NOT ORIGINAL
 constexpr float kJumpSpeed = 150.0F;
 constexpr float kLeapPull = 360.0F; // (negated)
@@ -191,7 +192,9 @@ int KinematicsModule::invoke_method_by_name(uint32_t name, script::Struct* param
 void KinematicsModule::update_hover()
 {
     auto period = static_cast<uint32_t>(hover_.period);
-    const uint32_t in_period = static_cast<uint32_t>(game_clock()) % period;
+    // (NOT ORIGINAL, round TWINTH24: THPS4's bob reads the ms clock - set_hover_on_ms_clock)
+    const uint32_t clock = g_hover_on_ms_clock ? frame_clock::get_time() : static_cast<uint32_t>(game_clock());
+    const uint32_t in_period = clock % period;
     const int doubled = static_cast<int>(in_period * 2);
     auto phase = maths::X87(doubled);
     if (doubled < 0) {
@@ -208,6 +211,7 @@ void KinematicsModule::update_hover()
 // --- script member functions ---
 
 void set_hover_spread_fixed(bool on) { g_hover_spread_fixed = on; }
+void set_hover_on_ms_clock(bool on) { g_hover_on_ms_clock = on; }
 
 // 0x004237D0
 bool KinematicsModule::obj_store_pos(script::Struct* /*params*/, script::Script* /*script*/)
