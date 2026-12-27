@@ -29,6 +29,8 @@ void add_node_components(GameEntity* object, script::Struct* node);
 // 0x0057B4E0: a new ped (OBJECT_TYPE_PED) from its node: the base and motion components, registered, at the node's
 // position, the node's components, ped_add_components, Finalize, ped_init_model, its motion's speeds (+0x24 48,
 // +0x28 12, +0x2C 44, +0x34 24, 0x00423C90, the path's +0x94 24, flag 0x400), its model's update, ped_disable_bones.
+// NOT ORIGINAL (round TWINTH26): after its motion components, the component of THPS3's Ped_AvoidSkater
+// (game/world/ped_avoid.h) - idle until a script calls that command, which THUG2's scripts never do; THPS3's peds' do.
 void spawn_pedestrian(script::Struct* params);
 
 // 0x005780E0: a car's components set up: the ones every object of this kind has (0x0057B2F0 / 0x0057B420, with

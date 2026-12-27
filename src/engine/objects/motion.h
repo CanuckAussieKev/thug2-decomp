@@ -329,6 +329,8 @@ public:
     // The fields other code reads and sets.
     uint32_t& motion_flags() { return motion_flags_; }
     [[nodiscard]] uint32_t motion_flags() const { return motion_flags_; }
+    // NOT ORIGINAL (round TWINTH26) - the point Obj_StorePos stored (a THPS3 ped's dodge: game/world/ped_avoid.h).
+    [[nodiscard]] const maths::Vec4& stored_pos() const { return stored_.pos; }
     uint32_t& motion_flags2() { return motion_flags2_; }
     [[nodiscard]] uint32_t motion_flags2() const { return motion_flags2_; }
     void assign_path_acceleration(float value) { path_.acceleration = value; }
@@ -495,5 +497,8 @@ void set_hover_on_ms_clock(bool on);
 // 0x00425F40 keeps the height to make up, which Update closes at 384 in/s^2) - career_physics.h kStickToGroundAtOnce;
 // off: THUG2's.
 void set_stick_to_ground_at_once(bool on);
+// NOT ORIGINAL (round TWINTH26) - THPS3's / THPS4's Obj_StopMovingAndRotating (KinematicsModule::invoke_method_by_name)
+// as a script symbol (a member function by name) - once at start-up, before the scripts load.
+void register_added_motion_members();
 
 } // namespace objects

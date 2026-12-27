@@ -23,6 +23,7 @@
 #include "engine/objects/path_follower.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
+#include "engine/script/names.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/game_clock.h"
@@ -179,6 +180,15 @@ void KinematicsModule::step_wait_state(script::Script* script, uint32_t /*arg*/)
 // 0x004274D0
 int KinematicsModule::invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script)
 {
+    // NOT ORIGINAL (round TWINTH26) - THPS3's / THPS4's Obj_StopMovingAndRotating, which THUG2 dropped: every kind of
+    // motion off at once - THPS3.exe 0x0048E306 (its member dispatch 0x0048D9C0) and THPS4.exe 0x004A6739 zero the motion
+    // flags word (THPS3's +0x160; Obj_StopMoving / Obj_StopRotating clear only their bits). A THPS3 ped about to dodge
+    // the skater stops so (sk3_pedscripts.qb Ped_GettingReadyToAvoidSkater, object.qb DoAvoidSkaterStuff_NoStore);
+    // without it the ped walked on through its dodge.
+    if (name == kObjStopMovingAndRotating) {
+        motion_flags_ = 0U;
+        return 1;
+    }
     if (name != kObjMoveToNode) {
         return 2;
     }
@@ -432,6 +442,13 @@ void KinematicsModule::check_layout()
                       return field.now == field.original;
                   })),
                   "layout must match the original");
+}
+
+// NOT ORIGINAL (round TWINTH26) - motion.h
+void register_added_motion_members()
+{
+    static constexpr std::array<const char*, 1> kAdded = {"Obj_StopMovingAndRotating"};
+    script::publish_method_table(kAdded);
 }
 
 } // namespace objects

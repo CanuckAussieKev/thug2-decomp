@@ -199,6 +199,7 @@ add_library(thug2_game STATIC
     world/vehicle_physics.cpp
     world/vehicle_collision.cpp
     world/car_contact.cpp
+    world/ped_avoid.cpp
     rider/rotation.cpp
     rider/local_net_logic.cpp
     rider/nonlocal_net_logic.cpp
