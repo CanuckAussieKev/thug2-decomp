@@ -14,6 +14,7 @@
 #include "editor/level_editor_lang.h"
 #include "editor/level_editor_goals.h"
 #include "editor/level_editor_hud.h"
+#include "editor/level_editor_script_panel.h"
 #include "imgui.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
@@ -550,6 +551,14 @@ void inspector_section(uint32_t node, ImFont* mono, ImFont* small_font)
         }
         ImGui::SameLine();
     }
+    if (goal.script != ScriptType::kNone) {
+        // (round EDSCRIPTPANEL) its add script and hooks in the Script panel
+        if (ImGui::Button(lang::tr("Show Code##goal"))) {
+            const std::string region = "goal " + goal_id;
+            get_queue([region] { script_panel::open_at_region(region); });
+        }
+        ImGui::SameLine();
+    }
     ImGui::PushStyleColor(ImGuiCol_Button, ui_theme::kDangerButtonColour);
     if (ImGui::Button("Delete goal##goal")) {
         get_queue([goal_id] { drop_out(goal_id); });
@@ -626,6 +635,13 @@ void list_section(ImFont* mono, ImFont* small_font)
         const std::string goal_id = goal.id;
         if (ImGui::SmallButton("Select")) {
             get_queue([goal_id] { choose_one(goal_id, 0); });
+        }
+        if (goal.script != ScriptType::kNone) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(lang::tr("Show Code"))) {
+                const std::string region = "goal " + goal_id;
+                get_queue([region] { script_panel::open_at_region(region); });
+            }
         }
         ImGui::PopID();
     }

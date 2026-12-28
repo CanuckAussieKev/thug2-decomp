@@ -166,6 +166,21 @@ add_library(imgui_backends STATIC
 target_compile_definitions(imgui_backends PUBLIC "IMGUI_IMPL_API=")
 target_link_libraries(imgui_backends PUBLIC imgui PRIVATE sdl3)
 target_compile_options(imgui_backends PRIVATE /W0)
+# --- ImGuiColorTextEdit (Johan A. Goossens' rewrite, MIT, see THIRD_PARTY_NOTICES.md) ----------------------------
+# The level editor's Script panel (src/editor/level_editor_script_panel.cpp): a text editor widget for Dear ImGui -
+# line numbers, find, markers, undo. At commit e09ea63 (2025-06-30), its last for ImGui 1.91.9 (later ones need 1.92).
+# Only TextEditor.cpp (not its diff view); compiled against the exe's ImGui as the plugin's own ImGui code is
+# (imgui_import), warnings off for it alone, as for ImGui.
+FetchContent_Declare(imguicolortextedit
+    URL https://github.com/goossens/ImGuiColorTextEdit/archive/e09ea63411deff13e508ddba9ac19eeeb6a81ecd.tar.gz
+    URL_HASH SHA256=d9b59b87ea6733ac113fdda32b6d5edfe6118db756dbc8f116d63d91a461bdd4
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
+FetchContent_MakeAvailable(imguicolortextedit)
+add_library(imgui_text_edit STATIC ${imguicolortextedit_SOURCE_DIR}/TextEditor.cpp)
+target_include_directories(imgui_text_edit SYSTEM PUBLIC ${imguicolortextedit_SOURCE_DIR})
+target_compile_features(imgui_text_edit PUBLIC cxx_std_17)
+target_link_libraries(imgui_text_edit PUBLIC imgui_import)
+target_compile_options(imgui_text_edit PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>)
 
 # --- stb_image_write 1.16 (Sean Barrett, public domain or MIT, see THIRD_PARTY_NOTICES.md) ---------
 # The screenshot key's PNG writer (src/platform/screenshot_files.cpp): the stb repository at commit 1ee679c (2021-07-12, stb_image_write's last change), headers only.

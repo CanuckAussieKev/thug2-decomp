@@ -34,6 +34,7 @@
 #include "editor/level_editor_playtest.h"
 #include "editor/level_editor_prefs.h"
 #include "editor/level_editor_scenery.h"
+#include "editor/level_editor_script_panel.h"
 #include "editor/level_editor_triggers.h"
 #include "editor/level_editor_transform.h"
 #include "engine/ui/ui_backend.h"
@@ -788,6 +789,7 @@ void tick_cycle(const ShapeMesh& model, const Overlay& overlay)
     triggers::pane({.x = input_routing().layout_.viewport.x, .y = input_routing().layout_.viewport.y, .width = input_routing().layout_.viewport.width, .height = input_routing().layout_.viewport.height}, {.scale = imgui_setup().scale_, .selected_node_ = model.nodes.selected});
     // (UX5: the Problems window, the selected note's window)
     checks::pane({.x = input_routing().layout_.viewport.x, .y = input_routing().layout_.viewport.y, .width = input_routing().layout_.viewport.width, .height = input_routing().layout_.viewport.height}, imgui_setup().scale_, imgui_setup().mono_);
+    script_panel::pane(imgui_setup().scale_, imgui_setup().mono_, imgui_setup().small_); // (EDSCRIPTPANEL - level_editor_script_panel.h)
     notes::pane({.x = input_routing().layout_.viewport.x, .y = input_routing().layout_.viewport.y, .width = input_routing().layout_.viewport.width, .height = input_routing().layout_.viewport.height}, imgui_setup().scale_);
     // (UX9: the gap wizard's and the ground tool's forms, the skateability legend - level_editor_ux9.h)
     ux9::get_windows(input_routing().layout_.viewport.x, input_routing().layout_.viewport.y, input_routing().layout_.viewport.width, input_routing().layout_.viewport.height,

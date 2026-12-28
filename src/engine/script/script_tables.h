@@ -13,8 +13,9 @@ constexpr size_t kMemberFunctionNameCount = 250;
 // holds the pointers.
 void install_command_tables(std::array<NativeCommand, kCFunctionCount>& commands,
                             std::array<const char*, kMemberFunctionNameCount>& member_names);
-std::array<NativeCommand, kCFunctionCount>& cfunction_table();
-std::array<const char*, kMemberFunctionNameCount>& member_function_names();
+// (exported: the level editor's Script panel offers the commands' names as it completes - editor/level_editor_script_panel.cpp)
+THUG2_API std::array<NativeCommand, kCFunctionCount>& cfunction_table();
+THUG2_API std::array<const char*, kMemberFunctionNameCount>& member_function_names();
 
 // The entry of the Function table with this name, or null.
 NativeCommand* find_c_function(const char* name);

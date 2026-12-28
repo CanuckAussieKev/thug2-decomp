@@ -1066,6 +1066,73 @@ Merged merge_file(const std::string& existing, const std::vector<Region>& region
     return merged;
 }
 
+std::vector<FileRegion> file_regions(const std::string& text)
+{
+    std::vector<FileRegion> out;
+    const std::string_view begin = kBegin;
+    const std::string_view end = kEnd;
+    const std::string clean = without_cr(text);
+    FileRegion open;
+    bool in_region = false;
+    uint32_t hash = 0;
+    std::string body;
+    int line_number = 0;
+    std::size_t at = 0;
+    while (at < clean.size()) {
+        std::size_t stop = clean.find('\n', at);
+        stop = stop == std::string::npos ? clean.size() : stop + 1;
+        const std::string line = clean.substr(at, stop - at);
+        at = stop;
+        ++line_number;
+        std::string_view view = line;
+        if (view.ends_with('\n')) {
+            view.remove_suffix(1);
+        }
+        if (view.starts_with(begin)) {
+            const std::vector<std::string> words = record_words(std::string(view.substr(begin.size())));
+            if (in_region || words.size() < 3 || words.at(2).size() != 9 || words.at(2).front() != '#') {
+                break; // (as merge_file would refuse it)
+            }
+            open = {.kind = words.at(0), .key = words.at(1), .begin_line = line_number, .end_line = 0, .by_hand = false, .label = {}};
+            hash = static_cast<uint32_t>(std::strtoul(words.at(2).c_str() + 1, nullptr, 16));
+            body.clear();
+            in_region = true;
+        } else if (view.starts_with(end)) {
+            const std::vector<std::string> words = record_words(std::string(view.substr(end.size())));
+            if (!in_region || words.size() < 2 || words.at(0) != open.kind || words.at(1) != open.key) {
+                break;
+            }
+            open.end_line = line_number;
+            open.by_hand = text_hash(body) != hash;
+            const std::string_view first = std::string_view(body).substr(0, body.find('\n'));
+            open.label = first.starts_with("// ") ? std::string(first.substr(3)) : open.kind + " " + open.key;
+            out.push_back(open);
+            in_region = false;
+        } else if (in_region) {
+            body += line;
+        }
+    }
+    return out;
+}
+
+bool drop_region(std::string* text, const std::string& region)
+{
+    std::string clean = without_cr(*text);
+    const std::string begin = std::string(kBegin) + region + " #";
+    const std::string end = std::string(kEnd) + region + "\n";
+    std::size_t from = clean.find(begin);
+    while (from != std::string::npos && from != 0 && clean.at(from - 1) != '\n') {
+        from = clean.find(begin, from + 1); // (a marker starts its line)
+    }
+    const std::size_t to = from == std::string::npos ? std::string::npos : clean.find(end, from);
+    if (to == std::string::npos) {
+        return false;
+    }
+    clean.erase(from, to + end.size() - from);
+    *text = clean;
+    return true;
+}
+
 std::string file_header(const std::string& title)
 {
     return "// " + title +

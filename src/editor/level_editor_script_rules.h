@@ -181,6 +181,20 @@ struct Merged {
 // kind and key (or dropped when there is none); one edited by hand is kept; new ones go after the last (the commands
 // first, after the file's header). Everything outside the regions is kept as it is. `header`: a new file's top.
 Merged merge_file(const std::string& existing, const std::vector<Region>& regions, const std::string& header);
+// (round EDSCRIPTPANEL) The file's regions as the Script panel shows them: each one's kind and key, its begin and end
+// lines (from 1), whether it was edited by hand (its body no longer hashes to its marker, as merge_file decides) and
+// its label (the body's first line when it is a comment - "TRG_Ped_Soldier: Skater Comes Near" -, else "<kind> <key>").
+// A file merge_file would refuse gives the regions up to the fault.
+struct FileRegion {
+    std::string kind, key;
+    int begin_line = 0, end_line = 0;
+    bool by_hand = false;
+    std::string label;
+};
+std::vector<FileRegion> file_regions(const std::string& text);
+// (round EDSCRIPTPANEL) `text` without the region "<kind> <key>" (its begin line to its end line): what Write Again
+// takes out before the editor writes the region again. False: no such region.
+bool drop_region(std::string* text, const std::string& region);
 // A new file's top (the imports and a line for the modder's own commands).
 std::string file_header(const std::string& title);
 // (round EDSCRIPT2) Whether the level's script file may be written, compiled or loaded now: a level up (`key`, its

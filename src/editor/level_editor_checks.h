@@ -100,6 +100,10 @@ struct Issue {
     bool level_own_ = false; // the level has it as shipped (not the editor's doing)
     std::string record;      // (layout records: the record's line)
     uint32_t key = 0;        // identity (Ignore): the rule, the subject and the detail
+    // (round EDSCRIPTPANEL) a script problem's place in the script file: its line (from 1) or its region ("<kind>
+    // <key>") - Go to opens the Script panel there
+    int script_line = 0;
+    std::string script_region;
 };
 // An issue's identity from its rule, subject (a node, a sector, 0) and a detail text.
 uint32_t issue_key(Rule rule, uint32_t subject, const std::string& detail);

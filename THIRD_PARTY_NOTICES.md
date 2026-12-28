@@ -10,6 +10,7 @@ from this repo include them, so keep these notices with any distributed `thug2-d
 | SDL3 3.2.30 (Sam Lantinga and contributors) - https://github.com/libsdl-org/SDL, release-3.2.30 | downloaded at configure time (FetchContent, SHA-256 checked: the official Visual C++ development package); its SDL3.dll copied next to the exe by the build - the window, the keyboard, the mouse and game controllers | zlib - below |
 | SDL_GameControllerDB, commit 8b2d1a7 (2022-09-06) - https://github.com/mdqinc/SDL_GameControllerDB | gamecontrollerdb.txt, downloaded at configure time and copied into the game folder by the build | zlib - https://github.com/mdqinc/SDL_GameControllerDB/blob/8b2d1a791c8e5004c736e5137699e8e97ae558c5/LICENSE |
 | Dear ImGui 1.91.9b, docking branch (Omar Cornut) - https://github.com/ocornut/imgui | downloaded at configure time (FetchContent); the core, its SDL3 platform backend and Direct3D 9 renderer backend are built into the exe (the level editor's UI) | MIT - below |
+| ImGuiColorTextEdit, commit e09ea63 (Johan A. Goossens) - https://github.com/goossens/ImGuiColorTextEdit | downloaded at configure time (FetchContent, SHA-256 checked); its TextEditor.cpp built into the level editor plugin (the Script panel's text editor) | MIT - below |
 | Inter 4.1 (The Inter Project Authors) - https://github.com/rsms/inter | downloaded at configure time (FetchContent); Inter-Regular and Inter-SemiBold compressed into the exe (the level editor's UI font) | SIL Open Font License 1.1 - below |
 | JetBrains Mono 2.304 (The JetBrains Mono Project Authors) - https://github.com/JetBrains/JetBrainsMono | downloaded at configure time (FetchContent); JetBrainsMono-Regular compressed into the exe (the level editor's numbers and names) | SIL Open Font License 1.1 - below |
 | Anton (The Anton Project Authors), IBM Plex Mono and IBM Plex Sans (IBM Corp.) - from https://github.com/google/fonts (ofl/anton, ofl/ibmplexmono, ofl/ibmplexsans), 2026-10-26 | tools/pipeline/fonts/*.ttf, copied into the data overlay's frontend\fonts by make_menu_level.ts (the new front end's display, mono and body faces; IBMPlexSans-Regular.ttf is the variable IBMPlexSans[wdth,wght].ttf renamed) | SIL Open Font License 1.1 - tools/pipeline/fonts/OFL-*.txt |
@@ -144,6 +145,34 @@ Source: https://github.com/ocornut/imgui (tag v1.91.9b-docking)
 The MIT License (MIT)
 
 Copyright (c) 2014-2025 Omar Cornut
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## ImGuiColorTextEdit (Johan A. Goossens) (MIT)
+
+Source: https://github.com/goossens/ImGuiColorTextEdit (commit e09ea63411deff13e508ddba9ac19eeeb6a81ecd)
+
+```
+MIT License
+
+Copyright (c) 2024-2025 Johan A. Goossens. All rights reserved.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
