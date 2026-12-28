@@ -515,6 +515,11 @@ void MeshRef::render()
         if (own_colour) {
             gpu().set_own_colour(true);
         }
+        // (not original - round CUTEDGE: a blended mesh whose texture is a cut-out)
+        const bool cut_out = !flat && rt_record::cut_out(this);
+        if (cut_out) {
+            gpu().set_cut_out(true);
+        }
         // (not original - round LD4c) a mesh whose light sends from the back of its one-sided material drawn from both
         // faces: the glow shown where its light leaves (rt_light_world.h emits_from_back - an open shade lit inside)
         const bool both_faces = !flat && rt::cel_world().relit && rt_light_world::emits_from_back(vb);
@@ -531,6 +536,9 @@ void MeshRef::render()
         }
         if (own_colour) {
             gpu().set_own_colour(false);
+        }
+        if (cut_out) {
+            gpu().set_cut_out(false);
         }
         water_geometry::after_draw();
         surface_trail::set_current_ground(false);

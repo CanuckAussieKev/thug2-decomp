@@ -45,6 +45,7 @@
 #include "engine/gfx/rt_poses.h"
 #include "engine/gfx/scatter.h"
 #include "engine/gfx/draft/rt_relit.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_sun.h"
 #include "engine/gfx/rt_surface_class.h"
@@ -313,7 +314,8 @@ bool same_material(const rt::Material& a, const rt::Material& b)
            a.colour == b.colour && a.flags == b.flags && a.address_u == b.address_u && a.address_v == b.address_v &&
            a.filter == b.filter && a.reflectivity == b.reflectivity && a.environment_pass == b.environment_pass &&
            a.reflection_class == b.reflection_class && a.reflection_mask == b.reflection_mask &&
-           a.mask_passes == b.mask_passes && a.layers == b.layers && a.least_texel_alpha == b.least_texel_alpha;
+           a.mask_passes == b.mask_passes && a.layers == b.layers && a.least_texel_alpha == b.least_texel_alpha &&
+           a.partial_texels == b.partial_texels && a.partial_tiles == b.partial_tiles;
 }
 
 // The vertex buffer a mesh was last drawn from (MeshRef::render: the current one, then the next is current).
@@ -761,6 +763,12 @@ rt::Material material_of(const MaterialRef* material)
         const rt::RayTracing* rt = rt::ray_tracing();
         const rt::TexelAlpha texels = out.texture != nullptr && rt != nullptr ? rt->texture_alpha(out.texture) : rt::TexelAlpha{};
         out.least_texel_alpha = out.texture == nullptr ? 1.0F : texels.known ? static_cast<float>(texels.least) * kPerByte : 0.0F;
+        out.partial_texels = texels.known && texels.texels > 0
+                                 ? static_cast<float>(texels.partial) / static_cast<float>(texels.texels)
+                                 : 1.0F; // (round CUTEDGE)
+        out.partial_tiles = texels.known && texels.tiles > 0
+                                ? static_cast<float>(texels.partial_tiles) / static_cast<float>(texels.tiles)
+                                : 1.0F;
     }
     reflectivity_of(material, &out);
     // (round LW) water whatever its passes draw of a reflection: the game's water (water_materials.h - the moving
@@ -3593,6 +3601,21 @@ bool own_colour(const MeshRef* mesh)
     const State& st = state();
     const auto made = st.materials.find(mesh->material());
     return made != st.materials.end() && made->second.own_colour_known && made->second.own_colour;
+}
+
+bool cut_out(const MeshRef* mesh)
+{
+    // (rt dev coverage_cut_out 0: such a surface blended as any other - what the rule saves, what it changes)
+    if (backend() == nullptr || mesh->material() == nullptr || !rt::dev::on(rt::dev::Key::kCoverageCutOut)) {
+        return false;
+    }
+    const State& st = state();
+    const auto made = st.materials.find(mesh->material());
+    if (made == st.materials.end() || (made->second.material.flags & rt::kTransparent) == 0U) {
+        return false;
+    }
+    const rt::Material& material = made->second.material;
+    return rt::cut_by_texels(material, rt::vertex_alpha_counts(material) ? least_vertex_alpha(mesh) : 1.0F);
 }
 
 void mesh_released(const MeshRef* mesh)

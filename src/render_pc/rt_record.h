@@ -127,6 +127,9 @@ void mesh_drawn(const MeshRef* mesh);
 // of it was first recorded - the same the rays' instance takes (rt::kOwnColour). False for a world mesh's draw, before
 // the record has seen it as an object's, or without ray tracing.
 [[nodiscard]] bool own_colour(const MeshRef* mesh);
+// (round CUTEDGE - rt_surface_class.h cut_by_texels) Whether `mesh`'s blended draw is a cut-out by its texture
+// (Gpu::set_cut_out), from the material the record made. False before the record has seen it, or without ray tracing.
+[[nodiscard]] bool cut_out(const MeshRef* mesh);
 // The destructors: the mesh / material removed if it was registered.
 void mesh_released(const MeshRef* mesh);
 void material_released(const MaterialRef* material);

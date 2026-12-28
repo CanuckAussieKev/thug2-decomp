@@ -86,11 +86,17 @@ void convert_level(TexelConversion conversion, Extent extent, LevelLayout layout
 std::optional<bool> level_alpha_opaque(uint32_t d3d_format, Extent extent, std::span<const uint8_t> source);
 // The same counted (each texel's alpha decoded the way the device samples it): the least alpha (0 - 255), how many
 // texels are below 255, of how many (the level's).
+inline constexpr uint32_t kAlphaClear = 15;  // (a sixteenth: nothing of the surface shows)
+inline constexpr uint32_t kAlphaSolid = 240; // (a sixteenth under whole: what a compressed texture makes of a solid texel)
+inline constexpr uint32_t kAlphaTile = 16;
 struct LevelAlpha {
     uint32_t least = 255;
     uint32_t below = 0;
     uint32_t texels = 0;
     uint32_t below_half = 0; // (below 128)
+    uint32_t partial = 0;    // (round CUTEDGE) neither clear nor solid: over kAlphaClear, under kAlphaSolid
+    uint32_t tiles = 0;      // (round CUTEDGE) the level in tiles of kAlphaTile texels a side, and those whose mean alpha
+    uint32_t partial_tiles = 0; // is neither: what is left of a shape four levels down (a net's every tile, a seat's outline)
 };
 std::optional<LevelAlpha> level_alpha(uint32_t d3d_format, Extent extent, std::span<const uint8_t> source);
 

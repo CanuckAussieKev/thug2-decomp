@@ -260,6 +260,9 @@ struct Material {
     // (round PT-B - rt_surface_class.h) the least alpha of its texture's texels (0 - 1), as the device samples them
     // (RayTracing::texture_alpha): 1 untextured, 0 not known. With the vertex alpha it decides a blended surface's class.
     float least_texel_alpha = 0.0F;
+    // (round CUTEDGE - rt_surface_class.h cut_by_texels) the share of its texels neither clear nor solid; 1 not known
+    float partial_texels = 1.0F;
+    float partial_tiles = 1.0F; // ... and of its tiles of 16 x 16 texels
 };
 inline constexpr uint32_t kMaskNone = 0;
 inline constexpr uint32_t kMaskClear = 1;  // the reflection shows where the pass's alpha is 0
@@ -326,6 +329,9 @@ struct TexelAlpha {
     uint32_t below = 0;
     uint32_t texels = 0;
     uint32_t below_half = 0; // (texels below 128: drawn below 1 even doubled)
+    uint32_t partial = 0;    // (round CUTEDGE) texels neither clear nor solid (over a sixteenth, under fifteen)
+    uint32_t tiles = 0;         // (round CUTEDGE) its tiles of 16 x 16 texels, and those whose mean alpha is neither
+    uint32_t partial_tiles = 0;
     [[nodiscard]] bool opaque() const { return known && below == 0; }
 };
 

@@ -2159,8 +2159,8 @@ bool keep_draw(Backend& state, const GpuStateBlock& block, const DrawCall& call)
         }
     }
     // (round RR2 - engine/gfx/rt_coverage.h) an alpha-blended draw that writes depth: the pipeline of its part a half or
-    // under, kept with the translation once made
-    if ((kept_key.light & kLightDepthHalf) != 0U) {
+    // under, kept with the translation once made ((round CUTEDGE) a cut-out by its texture has none)
+    if ((kept_key.light & kLightDepthHalf) != 0U && !block.cut_out) {
         VkPipeline* const under_slot = translation_under_pipeline();
         kept.under = under_slot != nullptr && *under_slot != VK_NULL_HANDLE ? *under_slot
                                                                             : under_pipeline(state, kept.prepared.key);
@@ -2340,7 +2340,10 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
     // (round RR2 - engine/gfx/rt_coverage.h) ... and an alpha-blended draw that writes depth lit by the light model: its
     // part a half or under is such a fragment (over the surface behind it), and its fragments above a half trace what is
     // behind them (ff_shaders.cpp surface_behind_traced)
-    const bool covering = coverage != 0U && (fragment.light & kLightInputs) != 0U &&
+    // (round CUTEDGE - engine/gfx/rt_surface_class.h cut_by_texels) Not a cut-out by its texture: its pixels above a half
+    // wholly its own, as a masked material's - nothing is behind a girder's solid part (its texels' 248 of 255 is what
+    // the texture's compression left of 255) -, the edge resolved by the upscaler's jitter.
+    const bool covering = coverage != 0U && !block.cut_out && (fragment.light & kLightInputs) != 0U &&
                           (fragment.surface & (kSurfaceRelit | kSurfaceLit)) != 0U;
     if (((overlay && !guide_over) || covering) && state.pipelines.ray_queries() && cel_scene() != VK_NULL_HANDLE &&
         state.materials.ready() &&

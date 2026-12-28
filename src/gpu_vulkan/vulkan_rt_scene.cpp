@@ -2501,7 +2501,8 @@ rt::TexelAlpha VulkanRayTracing::texture_alpha(GpuTexture* texture) const
         return {};
     }
     return {.known = true, .least = alpha->least, .below = alpha->below, .texels = alpha->texels,
-            .below_half = alpha->below_half};
+            .below_half = alpha->below_half, .partial = alpha->partial,
+            .tiles = alpha->tiles, .partial_tiles = alpha->partial_tiles};
 }
 
 void VulkanRayTracing::remove_mesh(rt::MeshId mesh)

@@ -53,6 +53,7 @@ enum class Key : uint8_t {
     // together before the next draw that writes no depth, 1 all at the view's last draw, 0 each in its place (the
     // round's comparison: the same picture but where a later surface overwrote one, at the price of the switches)
     kCoverageUnderOrder,
+    kCoverageCutOut, // (round CUTEDGE) 0: a blended surface whose texture is a cut-out (rt_surface_class.h cut_by_texels) blended
     // (round FLICK1) one mechanism at a time, for the region-flicker attribution
     kDiGrid,          // 0: ReSTIR DI's candidates from the whole list by power, not from the light grid's cells
     kGiGrid,          // 0: the secondary vertices' / front layer's local-light candidates from the pool, not the cells' picks
