@@ -32,6 +32,7 @@
 #include "engine/file/disk_files.h"
 #include "engine/gfx/screen.h"
 #include "engine/objects/compositemgr.h"
+#include "engine/objects/dormancy.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/input_component.h"
 #include "engine/objects/motion.h"
@@ -507,6 +508,19 @@ maths::RandomStreams* keyed_streams()
     s.key_set = true;
     return &keyed.streams;
 }
+
+// (round TWINTH28) The game seeded its streams (maths::set_seed_listener): every keyed consumer starts again - the
+// recorder's game_seed does the same where the source game seeds (THPS3's run start), so a consumer's draws before a
+// run's start (the level's objects in its load's frames there, in the run's first frame here) count for neither.
+void game_seeded(uint32_t seed)
+{
+    State& s = state();
+    if (!s.keyed.empty()) {
+        get_log("twin: the game seeded its streams (%08x, frame %d) - %zu keyed consumers start again", seed, s.frame,
+                s.keyed.size());
+    }
+    s.keyed.clear();
+}
 void seed_streams(uint32_t value)
 {
     maths::set_random_streams({kSeedAdd, kSeedMul, value, kSeedAdd, kSeedMul, value});
@@ -976,8 +990,15 @@ void object_line(objects::Entity* object, void* /*data*/)
         return;
     }
     const maths::Vec4& at = composite->at_point();
-    trace_line(stamp('O') + text::format(" 0x%08x %08x %08x %08x", composite->ident(), std::bit_cast<uint32_t>(at.x),
-                                         std::bit_cast<uint32_t>(at.y), std::bit_cast<uint32_t>(at.z)));
+    std::string line = stamp('O') + text::format(" 0x%08x %08x %08x %08x", composite->ident(), std::bit_cast<uint32_t>(at.x),
+                                                 std::bit_cast<uint32_t>(at.y), std::bit_cast<uint32_t>(at.z));
+    // (round TWINTH28) and the first-frames counter of a source game's far test (THPS4's +0x2A4: c=, as its O lines)
+    if (objects::suspend_as_source()) {
+        if (const int counter = objects::source_far_counter(composite); counter >= 0) {
+            line += text::format(" c=%d", counter);
+        }
+    }
+    trace_line(line);
 }
 void object_lines()
 {
@@ -1117,6 +1138,7 @@ void start()
     objects::GameEntity::set_skater_gate(&skater_gate);
     maths::set_draw_listener(&note_draw);
     maths::set_keyed_router(&keyed_streams);
+    maths::set_seed_listener(&game_seeded);
     get_log("twin: the host's part is on (trace %s, %zu script commands traced%s%s%s%s)", o.trace.c_str(),
             s.traced_commands.size(), o.record.empty() ? "" : ", recording the pads", o.replay.empty() ? "" : ", replaying",
             o.shots.empty() ? "" : ", paired shots in ", o.shots.c_str());

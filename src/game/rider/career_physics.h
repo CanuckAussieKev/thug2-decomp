@@ -1015,6 +1015,19 @@ enum class EngineDifference : uint8_t {
     // -500 (the skater's constructor) - after every object of priority 0. Ours: the skater put at priority 0 once the
     // level's node objects are made (ParseNodeArray). objects::set_skater_after_level_nodes (compositemgr.h).
     kSkaterAfterLevelNodes,
+    // (round TWINTH28) A moving object's path step divided by the dot of the path's direction and the object's heading:
+    // THPS3.exe's path tick 0x00493EA0 (called by every moving object's path step 0x0048B200 with the heading +0x374
+    // unless Obj_PathHeading is off) takes distance / dot (0x00493EC2-0x00493EF6), 1 when the dot is 0 or unordered;
+    // THUG2's 0x0046A640 (0x0046A66B-0x0046A6A1) and THPS4.exe's 0x004ABF60 (0x004ABF8D-0x004ABFC2) multiply. An object
+    // facing across its path when it starts leaps along it in its first step: seen in the twin's foun, the valve peds
+    // TRG_Ped_Valve_A_Freed / _B_Freed step 0.3347 in THPS3's frame 2 (their heading 1.5708 across a path along z),
+    // ours 0.0004. objects::set_path_step_divides (path_follower.h).
+    kPathStepDividesByHeading,
+    // (round TWINTH28) THPS3's path corners keep their overshoot: past an arc's end (THPS3.exe 0x00493EA0 case 2,
+    // 0x004940C4-0x004940DC) and a blend's (case 3, 0x00494389-0x004943A7: along less twice the length) the distance
+    // left is added to the next straight's along by 0x00493220; THUG2's 0x0046A640 and THPS4's 0x004ABF60 zero it -
+    // Foundry's valve peds leaving a corner (objects::set_path_corner_carry).
+    kPathCornerCarry,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

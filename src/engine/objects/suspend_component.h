@@ -105,6 +105,8 @@ public:
     // woken at once, so a far object doesn't move this frame. `base_update`: the update runs the object's update proper,
     // which takes one off the counter (0x004A2260 at 0x004A2469, called by the base update 0x004A1840 at 0x004A1ACA).
     void test_far_as_source(bool base_update);
+    // NOT ORIGINAL (round TWINTH28) - that counter (dormancy.h source_far_counter).
+    [[nodiscard]] int source_counter() const { return source_counter_; }
 
 private:
     // NOT ORIGINAL (round TWINTH19) - configure_from_data's suspension under set_suspend_as_source (THPS4.exe's).

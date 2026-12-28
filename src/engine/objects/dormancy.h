@@ -29,6 +29,10 @@ void set_suspend_as_source(bool on);
 // Whether it's on (set_suspend_as_source). (round TWINTH20) The game's viewer for it (game_hooks().suspend_viewer) is
 // none while the skater's camera animation list holds an animation - THPS4.exe 0x004F9280 (+0x8D8).
 [[nodiscard]] bool suspend_as_source();
+// NOT ORIGINAL (round TWINTH28) - an object's first-frames counter of that far test (THPS4's +0x2A4: the twin's O lines
+// write it beside THPS4's); -1 when it has no suspend component.
+class GameEntity;
+[[nodiscard]] int source_far_counter(GameEntity* object);
 // NOT ORIGINAL - the animation LOD counters (frames, interleave 2 and 4) for the simulation check's state hash.
 std::array<int, 3> suspend_counters();
 

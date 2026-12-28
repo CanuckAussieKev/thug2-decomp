@@ -93,6 +93,11 @@ struct Profile {
     uintptr_t spread = 0;
     std::array<uint8_t, 5> spread_head{};
     const void* spread_impl = nullptr;
+    // (round TWINTH28) The streams' seed (cdecl void (uint32 value): both streams' add / mul / value set) - replaced by
+    // the shared layer's (the same stores), which also starts every keyed consumer again: the game's reseed (THPS3's run
+    // start, ReplayInit -> 0x00408490) puts each consumer back to its epoch seed, as ours' maths::seed_random; 0: none.
+    uintptr_t seed = 0;
+    std::array<uint8_t, 5> seed_head{};
     uintptr_t checksum = 0;          // cdecl uint32 (const char*): a name's checksum
     uint32_t (*level)() = nullptr;   // the level's checksum (its load script's; 0: none)
     // The running script: the global the script update sets while a script runs (0: the side tracks it itself through

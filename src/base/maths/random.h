@@ -43,6 +43,11 @@ void set_stream_router(StreamRouter router);
 // script and its object, or the object ticking - devtools/twin.h), so that a draw one game makes and the other doesn't
 // moves no one else's numbers. Unlike the router's, its draws are told to the draw listener. Null: not asked.
 void set_keyed_router(StreamRouter router);
+// NOT ORIGINAL (round TWINTH28) - told every seed_random (its seed) while set: a twin session's keyed streams start
+// again where the game seeds its own (devtools/twin.h - a ported THPS3 career's run start, as THPS3.exe's ReplayInit
+// seeded them). Null (the default): nothing told.
+using SeedListener = void (*)(uint32_t seed);
+void set_seed_listener(SeedListener listener);
 
 // NOT ORIGINAL - both streams as seed_random(seed) would leave them, without touching the game's: streams of one's own
 // (the music's - audio/music_player.cpp).

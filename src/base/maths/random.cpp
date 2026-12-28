@@ -49,11 +49,24 @@ int scale_tool(uint32_t sample, int limit)
 
 } // namespace
 
+namespace {
+SeedListener& seed_listener()
+{
+    static SeedListener listener = nullptr;
+    return listener;
+}
+} // namespace
+
+void set_seed_listener(SeedListener listener) { seed_listener() = listener; }
+
 // 0x00403DA0
 void seed_random(uint32_t seed)
 {
     stream1() = {.add = kInitialAdd, .mul = kInitialMul, .value = seed};
     stream2() = {.add = kInitialAdd, .mul = kInitialMul, .value = seed};
+    if (const SeedListener listener = seed_listener()) { // NOT ORIGINAL (random.h set_seed_listener)
+        listener(seed);
+    }
 }
 
 namespace {

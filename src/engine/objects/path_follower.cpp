@@ -56,6 +56,9 @@ maths::X87 sum_xyz(maths::X87 x, maths::X87 y, maths::X87 z) { return (x + y) + 
 // (path_follower.h).
 bool g_lengths_by_helper = false;
 bool g_radius_short_first = false;
+// NOT ORIGINAL (round TWINTH28) - THPS3.exe's path follower: set_path_step_divides (path_follower.h).
+bool g_step_divides = false;
+bool g_corner_carry = false; // (not original - set_path_corner_carry, round TWINTH28)
 // A length THPS4.exe measures with its squared length 0x00403940 (x, y, z) where THUG2 sums inline.
 bool helper_sums_xyz() { return sums_xyz() || g_lengths_by_helper; }
 
@@ -99,6 +102,8 @@ maths::X87 get_dot(const maths::Vec4& a, const maths::Vec4& b)
 void set_path_lengths_by_helper(bool on) { g_lengths_by_helper = on; }
 bool path_lengths_by_helper() { return g_lengths_by_helper; }
 void set_path_radius_short_first(bool on) { g_radius_short_first = on; }
+void set_path_step_divides(bool on) { g_step_divides = on; }
+void set_path_corner_carry(bool on) { g_corner_carry = on; }
 
 // 0x0046A1D0
 PathFollower::PathFollower(GameEntity* owner) : owner_(owner)
@@ -419,7 +424,14 @@ bool PathFollower::tick_frame_steps(float distance, const maths::Vec4* direction
     }
     if (direction) {
         const maths::X87 along = get_dot(core::at(tick_.row, 2), *direction);
-        distance = along == 0.0 ? 1.0F : static_cast<float>(along * distance);
+        if (g_step_divides) {
+            // (not original - set_path_step_divides: THPS3.exe 0x00493EC2-0x00493EF6, the distance over the dot; its
+            // fcom / test ah 0x40 takes an unordered dot as zero too)
+            distance = (along == 0.0 || std::isnan(along.value())) ? 1.0F
+                                                                                : static_cast<float>(distance / along);
+        } else {
+            distance = along == 0.0 ? 1.0F : static_cast<float>(along * distance);
+        }
     }
     switch (cur_phase_) {
     case PathFollower::Phase::kStart:
@@ -475,7 +487,9 @@ bool PathFollower::tick_frame_steps(float distance, const maths::Vec4* direction
         const maths::X87 over = maths::X87(along_) - arc_length_;
         carry_ = static_cast<float>(over);
         arc_step(static_cast<float>(maths::X87(distance) - over));
-        carry_ = 0.0F;
+        if (!g_corner_carry) {
+            carry_ = 0.0F; // (not original - set_path_corner_carry: THPS3.exe keeps it for 0x00493220, 0x004940C4-0x004940DC)
+        }
         start_segment();
         refresh_placement();
         step_ = 0.0F;
@@ -507,7 +521,10 @@ bool PathFollower::tick_frame_steps(float distance, const maths::Vec4* direction
         }
         if (blend >= 1.0F) {
             blend = 1.0F;
-            carry_ = 0.0F;
+            // (not original - set_path_corner_carry: THPS3.exe 0x00494389-0x004943A7 carries the blend's overshoot, along less
+            // twice the length, into the next segment)
+            carry_ = g_corner_carry ? static_cast<float>(maths::X87(along_) - (maths::X87(byte_count_) + byte_count_))
+                                    : 0.0F;
             start_segment(false); // (THPS4.exe: its function 0x004AB330, THUG2's sums)
             cur_phase_ = PathFollower::Phase::kStraight;
         }
