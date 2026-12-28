@@ -311,7 +311,8 @@ layout(std430, set = 0, binding = 9) readonly buffer SkyAlias { uvec2 sky_alias[
 )";
 
 // The passes (PASS_SAMPLE - round PERF2: the surface and the pixel's secondary path, one lobe's; PASS_TEMPORAL: the
-// temporal reuse; PASS_SPATIAL: the spatial reuse and the result; PASS_CACHE / PASS_RESOLVE: the radiance cache's). CHECK: the check's variant - the surface from camera rays, the result
+// temporal reuse; PASS_SPATIAL: the spatial reuse and the result;
+// PASS_INDEPENDENT - round GIONE: the result where nothing is reused; PASS_CACHE / PASS_RESOLVE: the radiance cache's). CHECK: the check's variant - the surface from camera rays, the result
 // accumulated. CLOUD_MAP: the disc's light through the clouds' shadow map.
 constexpr const char* kGiBody = R"(
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -1702,7 +1703,7 @@ void main()
 }
 #endif
 
-#if (defined(PASS_SPATIAL) || defined(PASS_UPSAMPLE)) && !defined(CHECK)
+#if (defined(PASS_SPATIAL) || defined(PASS_INDEPENDENT) || defined(PASS_UPSAMPLE)) && !defined(CHECK)
 // (round DENOISE) The pixel's row of the denoiser's guides (when it runs for this view)
 void put_guide(ivec2 p, Surface s)
 {
@@ -1716,7 +1717,7 @@ void put_guide(ivec2 p, Surface s)
                 : uvec4(0u);
 }
 #endif
-#ifdef PASS_SPATIAL
+#if defined(PASS_SPATIAL) || defined(PASS_INDEPENDENT)
 const float DISOCCLUDED_M = 4.0;            // (round BUDGET2) a history this short ...
 const uint DISOCCLUDED_NEIGHBOURS = 2u;     // ... takes this many spatial neighbours
 void put_result(ivec2 p, uint i, Surface s, vec3 diffuse, vec3 specular, float hit, vec3 full)
@@ -1750,6 +1751,8 @@ void put_result(ivec2 p, uint i, Surface s, vec3 diffuse, vec3 specular, float h
     put_guide(p, s);
 #endif
 }
+#endif
+#ifdef PASS_SPATIAL
 // (round WS) The specular reservoir's spatial reuse and its result: the pixel's reservoir and, for a lobe of
 // SPECULAR_REUSE_ROUGHNESS and more, its neighbours' of the same surface and a like roughness within a radius that
 // shrinks with the lobe, resampled toward this pixel's specular target (each reconnected here, the Jacobian validated;
@@ -2055,6 +2058,85 @@ void main()
 }
 #endif
 
+#ifdef PASS_INDEPENDENT
+// (round GIONE) The pixel's light where nothing is reused (Ray Reconstruction gathers over the frames itself): this frame's
+// own sample, the temporal and the spatial pass's work in one - its target, the boiling filter over the group, what the
+// seen-through surfaces on its way let through (nothing solid stands there: its own ray found it), the result. A pixel's
+// path took one lobe (store_samples: the other reservoir holds none), so there is one sample to load and one ray. No
+// reservoir is kept: the next frame reads none.
+void main()
+{
+    ivec2 local;
+    bool inside = layer_pixel(pass.tiles.xy, local) && all(lessThan(local, cells()));
+    uint i = cell_index(local);
+    Surface s = no_surface();
+    Reservoir c = no_reservoir(0.0);
+    bool take_specular = false;
+    float target = 0.0;
+    vec3 dir = vec3(0.0, 1.0, 0.0);
+    float reach = 0.0;
+    vec3 eye = pass.eye.xyz;
+    if (inside) {
+        s = surface_of(now_at[i], now_more[i]);
+        if (s.valid) {
+            float g_unused;
+            c = load_a(i);
+            target = c.kind != KIND_NONE && c.W > 0.0 ? target_at(s, eye, c, dir, reach, g_unused) : 0.0;
+            if (!(target > 0.0) && max(s.f0.r, max(s.f0.g, s.f0.b)) > 0.0) {
+                c = load_specular(false, i);
+                target = c.kind != KIND_NONE && c.W > 0.0 ? specular_target_at(s, eye, c, dir, reach, g_unused) : 0.0;
+                take_specular = target > 0.0;
+            }
+        }
+    }
+    // (every invocation of the group takes part: no return above. The diffuse samples alone, as the temporal pass filters
+    // them where the specular has no reuse.)
+    if ((pass.counts.w & FLAG_BOILING) != 0u && restir_boiling(take_specular ? 0.0 : good(target * c.W))) {
+        target = 0.0;
+    }
+    if (!inside) {
+        return;
+    }
+    ivec2 p = pass.rect.xy + cell_pixel(local);
+    vec3 diffuse = vec3(0.0);
+    vec3 specular = vec3(0.0);
+    vec3 full = vec3(0.0);
+    float hit = s.valid ? GI_MISS_DISTANCE : 0.0;
+    if (target > 0.0) {
+        ray_leaving_face = take_specular ? vec3(0.0) : s.ng;
+        vec3 light = c.bounce * seen_through(rays_of(s), ray_leaving(s, dir), dir, reach) * c.W;
+        ray_leaving_face = vec3(0.0);
+        vec3 v = view_of(s, eye);
+        vec3 e = brdf_specular_albedo(s.f0, max(dot(s.n, v), 1.0e-4), s.rough);
+        if (take_specular) {
+            hit = c.kind == KIND_SURFACE ? length(c.y - s.at) : GI_MISS_DISTANCE;
+            full = good3(specular_lobe(s, v, dir) * light);
+            specular = good3(full / max(e, vec3(1.0e-4)));
+        } else {
+            diffuse = light * white_lobe(s, dir);
+#ifdef CHECK
+            full = (pass.counts.w & FLAG_SPECULAR_ONLY) != 0u ? vec3(0.0)
+                 : material_of(s).albedo * (1.0 - e) * (max(dot(s.n, dir), 0.0) / PATH_PI) * light;
+#endif
+        }
+    }
+    if (any(isnan(diffuse)) || any(isinf(diffuse)) || any(isnan(specular)) || any(isinf(specular)) || any(isnan(full)) ||
+        any(isinf(full))) {
+        atomicAdd(bad_samples, 1u);
+        diffuse = vec3(0.0);
+        specular = vec3(0.0);
+        full = vec3(0.0);
+    }
+    // (round FA - the debug views: a term left out adds nothing; a sample that saw the sky is the sky's)
+    if ((pass.counts.w & (c.kind == KIND_SKY ? FLAG_NO_SKY : FLAG_NO_DIFFUSE)) != 0u) {
+        diffuse = vec3(0.0);
+    }
+    if ((pass.counts.w & (hit < GI_MISS_DISTANCE ? FLAG_NO_SPECULAR : FLAG_NO_SKY)) != 0u) {
+        specular = vec3(0.0);
+    }
+    put_result(p, i, s, diffuse, specular, hit, full);
+}
+#endif
 #ifdef PASS_UPSAMPLE
 // (round BUDGET) Each pixel's indirect light from the trace grid's four cells nearest it (PASS_SPATIAL's results,
 // demodulated: the diffuse light before the albedo, the specular over E): the cells whose surface is this pixel's
@@ -2143,7 +2225,7 @@ void main()
 #endif
 )";
 
-enum class Shader : uint8_t { kSky, kSample, kTemporal, kSpatial, kCache, kResolve, kContinue, kUpsample };
+enum class Shader : uint8_t { kSky, kSample, kTemporal, kSpatial, kCache, kResolve, kContinue, kUpsample, kIndependent };
 
 std::string float_text(float value) { return text::format("%.9g", static_cast<double>(value)); }
 
@@ -2170,6 +2252,7 @@ std::string shader_source(Shader which, bool check, bool cloud_map, SkyGridSourc
     case Shader::kResolve: source += "#define PASS_RESOLVE\n"; break;
     case Shader::kContinue: source += "#define PASS_CONTINUE\n"; break; // (round PERF5)
     case Shader::kUpsample: source += "#define PASS_UPSAMPLE\n"; break; // (round BUDGET)
+    case Shader::kIndependent: source += "#define PASS_INDEPENDENT\n"; break; // (round GIONE)
     case Shader::kSky: break;
     }
     source += "const uint CACHE_CAPACITY = " + std::to_string(kCacheCapacity) + "u;\n";
@@ -2191,7 +2274,7 @@ std::string shader_source(Shader which, bool check, bool cloud_map, SkyGridSourc
     source += rt::brdf::brdf_glsl();
     source += hit_surface_glsl();
     source += rt::path::kPathGlsl;
-    if (which == Shader::kTemporal) {
+    if (which == Shader::kTemporal || which == Shader::kIndependent) {
         source += restir_denoiser_glsl();
     }
     source += rt_lamp_glsl();
@@ -2361,6 +2444,7 @@ struct GiState {
     std::array<VkPipeline, 4> temporal{}; // [check x 2 + cloud map]
     std::array<VkPipeline, 4> continued{}; // (round PERF5) the paths continued past a cache miss [check x 2 + cloud map]
     std::array<VkPipeline, 2> spatial{};  // [check]
+    std::array<VkPipeline, 2> independent{}; // (round GIONE) both in one where nothing is reused [check]
     VkPipeline upsample = VK_NULL_HANDLE; // (round BUDGET) the game's
     std::array<VkPipeline, 4> cache_update{}; // (round MB) the cache's update paths [check x 2 + cloud]
     VkPipeline resolve = VK_NULL_HANDLE;  // ... and its entries' frame
@@ -2617,6 +2701,13 @@ bool ensure_pipelines(Backend& state, bool check, bool cloud_map, SkyGridSource 
     if (spatial == VK_NULL_HANDLE) {
         spatial = make_compute(device, own.layout, shader_source(Shader::kSpatial, check, false, sky), error);
         if (spatial == VK_NULL_HANDLE) {
+            return false;
+        }
+    }
+    VkPipeline& independent = core::at(own.independent, check ? 1U : 0U);
+    if (independent == VK_NULL_HANDLE) {
+        independent = make_compute(device, own.layout, shader_source(Shader::kIndependent, check, false, sky), error);
+        if (independent == VK_NULL_HANDLE) {
             return false;
         }
     }
@@ -3464,13 +3555,17 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     const bool reuse = !ray_reconstruction_active();
     const uint32_t spatial = check ? (own.overrides.spatial != 0xFFU ? own.overrides.spatial : kSpatialNeighbours)
                                    : dev::count(dev::Key::kGiSpatial, reuse ? kSpatialNeighbours : 0U);
+    const bool temporal = check ? own.overrides.temporal : dev::count(dev::Key::kGiTemporal, reuse ? 1U : 0U) != 0;
+    const bool specular_reuse = check ? own.overrides.specular_reuse : kSpecularReuseInGame;
+    // (round GIONE) nothing reused: the result in one pass, no reservoir kept
+    const bool independent = spatial == 0 && !temporal && !specular_reuse;
     const uint32_t flags = (spatial > 0 ? kFlagSpatial : 0U) |
                            (check && own.accumulate ? kFlagAccumulate : 0U) | (check ? kFlagForced : 0U) |
                            ((check ? own.overrides.permutation : dev::on(dev::Key::kGiPermute)) ? kFlagPermute : 0U) |
                            ((check ? own.overrides.boiling_filter : dev::on(dev::Key::kGiBoiling)) ? kFlagBoiling : 0U) |
                            ((check ? own.overrides.cache : dev::on(dev::Key::kGiCache)) ? kFlagCache : 0U) |
                            ((check ? own.overrides.cache_ends : dev::on(dev::Key::kGiCacheEnds)) ? kFlagCacheEnds : 0U) |
-                           ((check ? own.overrides.specular_reuse : kSpecularReuseInGame) ? kFlagSpecularReuse : 0U) |
+                           (specular_reuse ? kFlagSpecularReuse : 0U) |
                            (check && own.overrides.specular_only ? kFlagSpecularOnly : 0U) | debug_flags(check);
     block.counts = {own.entries, static_cast<uint32_t>(local.lamp_list.size()), static_cast<uint32_t>(own.frames), flags};
     const uint32_t candidates =
@@ -3534,8 +3629,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         }
         const GiLayer& layer = core::at(own.layers, k);
         GiBlock& b = core::at(blocks, k);
-        const bool history = layer.history && invertible && layer.history_check == check &&
-                             (check ? own.overrides.temporal : dev::count(dev::Key::kGiTemporal, reuse ? 1U : 0U) != 0);
+        const bool history = layer.history && invertible && layer.history_check == check && temporal;
         // (round FA - the debug views: layer 1 is the `front` term's)
         const uint32_t terms =
             k == 1 && (debug_terms() & debug_term::kFront) == 0U ? kFlagNoDiffuse | kFlagNoSpecular | kFlagNoSky : 0U;
@@ -3783,7 +3877,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
             vkCmdDispatchIndirect(commands, core::at(own.layers, k).counters.buffer, kContinueArgs);
             step_barrier(false);
         }
-        {
+        if (!independent) {
             const FrameStep step(state.frames, commands,
                                  gpu_markers::section::of_layer(gpu_markers::section::kGiTemporal, k));
             vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -3794,7 +3888,9 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         {
             const FrameStep step(state.frames, commands,
                                  gpu_markers::section::of_layer(gpu_markers::section::kGiSpatial, k));
-            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.spatial, check ? 1U : 0U));
+            // (round GIONE: or the result in one pass, in place of the two)
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              core::at(independent ? own.independent : own.spatial, check ? 1U : 0U));
             dispatch_layer(commands, layer_tiles);
             step_barrier(true);
         }
@@ -3839,7 +3935,8 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
                                                    .dstOffset = VkDeviceSize{row} * kProbeSide * kCellBytes,
                                                    .size = VkDeviceSize{kProbeSide} * kCellBytes};
             }
-            vkCmdCopyBuffer(commands, core::at(own.layers, 0).reservoirs_b.buffer, own.dev_probe.buffer, kProbeSide, rows.data());
+            vkCmdCopyBuffer(commands, (independent ? core::at(own.layers, 0).reservoirs_a : core::at(own.layers, 0).reservoirs_b).buffer,
+                            own.dev_probe.buffer, kProbeSide, rows.data());
             own.dev_probe_at = {x, y};
             own.dev_probe_serial = serial;
         }
@@ -3910,7 +4007,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         if (core::at(layer_inputs_of, k) != nullptr) {
             layer.hit_frame = serial;
         }
-        layer.history = true;
+        layer.history = !independent; // (round GIONE: independent samples keep nothing)
         layer.history_check = check;
     }
     if (invertible) {
@@ -3988,6 +4085,11 @@ void release_restir_gi(Backend& state)
     }
     if (own.upsample != VK_NULL_HANDLE) {
         vkDestroyPipeline(device, own.upsample, nullptr);
+    }
+    for (VkPipeline& pipeline : own.independent) {
+        if (pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, pipeline, nullptr);
+        }
     }
     for (VkPipeline& pipeline : own.spatial) {
         if (pipeline != VK_NULL_HANDLE) {
