@@ -68,6 +68,7 @@
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/level_intro_script.h"
+#include "game/skate/source_commands.h"
 #include "game/skate/gap_checklist.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/preload_cfuncs.h"
@@ -1802,6 +1803,7 @@ void thug2_save_loading() { end_active(); }
 // (round T3TUT2: flags changed from outside a career - cfunc_set_flag's comment)
 namespace {
 std::map<uint32_t, script::StructPtr>& outside_flags();
+uint32_t outside_career(script::Struct* params); // (round TWINTH29: cfunc_goals_won_more_than)
 } // namespace
 void flush_outside_flags(uint32_t career);
 void flush_all_outside_flags();
@@ -2330,16 +2332,31 @@ bool cfunc_get_goal_total(script::Struct* /*params*/, script::Context context)
 // THPS3's GoalsGreaterThan (THPS3.exe 0x0041C760: the goals got in the levels without a competition) and
 // MedalsGreaterThan (0x0041C8E0: the competition levels with a medal) - its unlock tests, as the converter writes them
 // into the career's scripts. A level's entry says competition=1 when it is one.
+// (round TWINTH29) With career=<id> another career's, while it isn't the active one (outside_career): THPS3's
+// MedalsGreaterThan reads the current skater's career whatever the mode (0x0041C8E0 -> 0x004BB0E0 on 0x00438B10's
+// career), as its flag commands do - its levels' free skate copy of EndRun_CheckForLevelsOpen / Goal_CheckProVideoUnlock.
+// That career's goals won are those its file records as rewarded (read_file).
 bool cfunc_goals_won_more_than(script::Struct* params, script::Context /*context*/)
 {
     static const uint32_t kCompetitions = name_hash("competitions");
     static const uint32_t kCompetition = name_hash("competition");
     static const uint32_t kLevelsList = name_hash("levels");
     State& s = state();
-    script::Struct* entry = s.career != 0U ? career_entry(s.career) : nullptr;
+    const uint32_t outside = outside_career(params);
+    const uint32_t career = outside != 0U ? outside : s.career;
+    script::Struct* entry = career != 0U ? career_entry(career) : nullptr;
     if (entry == nullptr) {
         return false;
     }
+    std::optional<career_rewards::Record> outside_rewards;
+    if (outside != 0U) {
+        const script::StructPtr flags = script::make_struct();
+        SavedSkaters saved;
+        outside_rewards = read_file(outside, flags.get(), &saved).rewards;
+    }
+    const auto won_goal = [&](uint32_t goal) {
+        return outside_rewards ? outside_rewards->given(goal) : ever_won(goal);
+    };
     int more_than = 0;
     params->fetch_int_value(0U, &more_than, 0);
     const bool competitions = params->has_bare_flag(kCompetitions);
@@ -2359,7 +2376,7 @@ bool cfunc_goals_won_more_than(script::Struct* params, script::Context /*context
         script::Array* goal_ids = nullptr;
         level->fetch_list(kGoals, &goal_ids, 0);
         for (uint32_t g = 0; goal_ids != nullptr && g < goal_ids->extent(); ++g) {
-            if (ever_won(goal_ids->fetch_part(g))) {
+            if (won_goal(goal_ids->fetch_part(g))) {
                 ++won;
             }
         }
@@ -5294,6 +5311,7 @@ void register_script_functions()
     static const auto kMembers = std::to_array<const char*>({"PortedSetSlotTrick"});
     script::publish_method_table(kMembers);
     career_particles::register_script_functions(); // (round SKATERUI2: THPS4's particle commands)
+    source_commands::register_script_functions(); // (round TWINTH29: THPS3's / THPS4's own commands)
     story::register_script_functions();            // (round T1STORY: THUG1's chapter / stage commands)
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
     objects::set_exception_hook(&objects::RiderTeeterMoves::end_balance_at_exception); // (round CAREERSKATER2)
