@@ -218,7 +218,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "profile_equals_as_source",
     "skater_after_level_nodes",
     "path_step_divides_by_heading",
-    "skater_before_objects", "path_corner_carry",
+    "path_corner_carry",
 }};
 
 struct Profile {
@@ -361,7 +361,6 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_first_update_by_class(false);               // (round TWINTH23: the profile's below)
     objects::set_skater_after_level_nodes(false);            // (round TWINTH27: the profile's below)
     objects::set_path_step_divides(false);                   // (round TWINTH28: the profile's below)
-    objects::set_skater_before_objects(false);               // (round TWINTH28: the profile's below)
     objects::set_path_corner_carry(false);                   // (round TWINTH28: the profile's below)
     sound::AudioMixer::set_object_sound_range_from_wave(false);    // (round SOUNDDROP: the profile's below)
     // (round PHYS8 / PHYS9) the game thread's x87 maths is at 24 bits in every mode - THPS3's RenderWare and THPS4's
@@ -480,7 +479,6 @@ void use(script::Struct* profile, uint32_t career)
     // (round TWINTH28: a moving object's path step over its heading's dot, as its game's path tick divided it)
     objects::set_path_step_divides(differs(EngineDifference::kPathStepDividesByHeading));
     // (round TWINTH28: the skater updated before every object, as its game's task priorities ran it)
-    objects::set_skater_before_objects(differs(EngineDifference::kSkaterBeforeObjects));
     objects::set_path_corner_carry(differs(EngineDifference::kPathCornerCarry));
 }
 

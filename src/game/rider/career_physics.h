@@ -1023,15 +1023,6 @@ enum class EngineDifference : uint8_t {
     // TRG_Ped_Valve_A_Freed / _B_Freed step 0.3347 in THPS3's frame 2 (their heading 1.5708 across a path along z),
     // ours 0.0004. objects::set_path_step_divides (path_follower.h).
     kPathStepDividesByHeading,
-    // (round TWINTH28) The skater updated before every object: THPS4.exe's local skater's logic task is made at priority
-    // 1000 (0x004CD0C0: 0x00405940(1000) at 0x004CD13C; a remote skater's at 0), every object's at 0 (the moving
-    // objects' 0x004968C0 / 0x00496E90 / 0x00498C90 / 0x0049ACE0 / 0x0049AF40 / 0x004AD0B0), and its task list runs in
-    // priority order, the highest first (0x00405DF0 puts a task before the first whose priority is not above its own;
-    // 0x00405C40 walks it once a frame) - the skater moves before every object, whenever either was made. THUG2's skater
-    // has priority -500 (the Rider constructor), after every object of priority 0. Ours: the skater put at
-    // objects::kSourceSkaterFirstPriority once the level's node objects are made (ParseNodeArray).
-    // objects::set_skater_before_objects (compositemgr.h).
-    kSkaterBeforeObjects,
     // (round TWINTH28) THPS3's path corners keep their overshoot: past an arc's end (THPS3.exe 0x00493EA0 case 2,
     // 0x004940C4-0x004940DC) and a blend's (case 3, 0x00494389-0x004943A7: along less twice the length) the distance
     // left is added to the next straight's along by 0x00493220; THUG2's 0x0046A640 and THPS4's 0x004ABF60 zero it -

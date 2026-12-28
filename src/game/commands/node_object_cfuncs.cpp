@@ -757,10 +757,7 @@ bool cfunc_parse_node_array(script::Struct* params, script::Context /*context*/)
         if (skater == nullptr) {
             continue;
         }
-        if (objects::skater_before_objects()) {
-            // (round TWINTH28: objects::set_skater_before_objects - above every object's priority)
-            objects::object_hub_slot()->set_entity_rank(skater, objects::kSourceSkaterFirstPriority);
-        } else if (objects::skater_after_level_nodes()) {
+        if (objects::skater_after_level_nodes()) {
             objects::object_hub_slot()->set_entity_rank(skater, objects::kSourceObjectPriority);
         } else if (skater->list_link().priority() != objects::kRiderListPriority) {
             objects::object_hub_slot()->set_entity_rank(skater, objects::kRiderListPriority);
