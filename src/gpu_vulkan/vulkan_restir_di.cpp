@@ -1138,19 +1138,13 @@ bool light_lit_own(uint e, vec2 uv, Surface s, out LightPoint lp)
     if (bounds[record_at(e) + 1u].w > 0.0) {
         return light_lit_at(e, uv, bounds[record_at(e) + 3u].yzw, s, lp);
     }
-    if (!light_lit_at(e, uv, vec3(1.0), s, lp)) {
-        return false;
-    }
-    uvec4 listed = emitter_entries[light_index(light_entries[e].payload)];
-    HitVertices tri;
-    vec3 emitted;
-    if (!hit_vertices(listed.x, listed.y, tri) ||
-        !hit_emission_of(listed.x, listed.y, instance_material(listed.x), path_triangle_point(uv.x, uv.y).yz, tri, emitted)) {
-        return false;
-    }
-    lp.emitted = max(emitted, vec3(0.0));
-    lp.light *= lp.emitted;
-    return path_luma(lp.light) > 0.0;
+    // (round NEARGLOW) A textured one's: half the emission found this frame in the point's own cell of the triangle's 8 x 8
+    // (PASS_BOUNDS' presampled points: no texel read for a candidate), half the triangle's mean (its listed power's L). The
+    // target only has to be over 0 wherever the light is, and what the sample brings is its point's own texel
+    // (PASS_INDEPENDENT) over this target's odds: unbiased, the sample's weight at most 2 x its texel over the mean.
+    uvec2 cell = min(uvec2(uv * float(PRESAMPLED_SIDE)), uvec2(PRESAMPLED_SIDE - 1u));
+    vec3 near = bounds[record_at(e) + 3u + cell.y * PRESAMPLED_SIDE + cell.x].yzw;
+    return light_lit_at(e, uv, 0.5 * (near + vec3(bounds[2u * e + 1u].y * PATH_PI)), s, lp);
 }
 
 // What of the light gets from it to the surface (the one light ray - vulkan_rt_scene.h ray_light). (Round RR4) A light
