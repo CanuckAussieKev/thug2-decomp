@@ -1228,8 +1228,10 @@ std::string automation(const std::vector<std::string>& words)
         return edit_script(&message) ? "ok " + message : "refused: " + message;
     }
     if (verb == "panel") {
-        if (words.size() > 2) {
-            script_panel::open_at_line(std::atoi(words.at(2).c_str()));
+        // (`script panel line=<n>`: a bare last number of an `fe editor` command is taken as its timeout -
+        // devtools/automation_parse.cpp - so the line is named)
+        if (words.size() > 2 && words.at(2).starts_with("line=")) {
+            script_panel::open_at_line(std::atoi(words.at(2).c_str() + 5));
         } else {
             script_panel::open();
         }
