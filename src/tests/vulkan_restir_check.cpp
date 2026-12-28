@@ -1263,6 +1263,27 @@ void check_device(render::Gpu& gpu, Tally* tally)
             tally->check(read && frames > 0 && rms < kTexturedLampRms,
                          text::format("textured lamp: per-frame relative RMS error %.3f of the mean %.5f (under %.2f)", rms,
                                       lamp_mean, kTexturedLampRms));
+            // (round NEARGLOW) the same by independent samples (the game's under Ray Reconstruction): picked by the
+            // triangle's stored glow near the point, each bringing its point's own texel
+            RunPlan own = lamp_plan;
+            own.temporal = false;
+            own.spatial = 0;
+            own.samples = 1;
+            const Answer apart = restir(gpu, targets, scene, own, region_a, &read);
+            not_finite += apart.not_finite;
+            tally->check(read && agrees(apart.mean, ref_t.mean),
+                         text::format("textured lamp: 1 independent sample a pixel %.5f +- %.5f (%+.2f %%)", apart.mean,
+                                      apart.sigma, 100.0 * (apart.mean - ref_t.mean) / std::max(ref_t.mean, 1e-12)));
+            p.temporal = false;
+            p.spatial = 0;
+            p.samples = 1;
+            error = 0.0;
+            frames = 0;
+            const Answer apart_frames = restir(gpu, targets, scene, p, region_a, &read);
+            not_finite += apart_frames.not_finite;
+            const double apart_rms = frames > 0 ? std::sqrt(error / frames) / std::max(lamp_mean, 1e-12) : 0.0;
+            tally->check(read && frames > 0,
+                         text::format("textured lamp: 1 independent sample's per-frame relative RMS error %.3f", apart_rms));
         }
         for (SceneMesh& mesh : textured) {
             release_mesh(gpu, &mesh);
