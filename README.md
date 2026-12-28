@@ -727,6 +727,8 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `split_maximised` | 0 | The active view fills the panel (F11) |
 | `split_view1`..`split_view4` | | Each view's type and view mode (type + 16 x mode; written by the editor) |
 | `play_sound` | 0 | Music and sound effects while playing (Play / Play from Here); the editor itself is always silent |
+| `script_outside` | 0 | The Inspector's Edit Script opens the level's script in your own text editor (`script_editor`) instead of the Script panel (Window > Script, Alt+S) |
+| `script_editor` | (empty) | The program Open Outside (and `script_outside=1`'s Edit Script) opens the level's script with; empty: the file's own edit program, else Notepad |
 | `stay_above_ground` | 0 | Flying the camera stops above floors instead of going down through them (up through a floor from below still works) |
 | `ui_scale_pct` | 0 | UI scale (%); 0 = automatic for the window size |
 | `autosave_s` | 60 | Seconds between autosaves |

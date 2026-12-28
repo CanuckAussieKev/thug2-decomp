@@ -40,6 +40,8 @@
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_rules.h"
+#include "editor/level_editor_script_panel.h"
+#include "editor/level_editor_script_text.h"
 #include "editor/level_editor_set_rules.h"
 #include "editor/level_editor_sets.h"
 #include "editor/level_editor_triggers.h"
@@ -353,8 +355,8 @@ void write_regions(bool make)
         state().status.by_hand.clear();
         return;
     }
-    const script_rules::Merged merged = script_rules::merge_file(exists ? text : std::string(), regions,
-                                                                 script_rules::file_header(level_title()));
+    const std::string header = script_rules::file_header(level_title());
+    const script_rules::Merged merged = script_rules::merge_file(exists ? text : std::string(), regions, header);
     if (!merged.ok) {
         state().status.failed = true;
         state().status.line = 0;
@@ -375,6 +377,8 @@ void write_regions(bool make)
     }
     get_log("level editor: script file %s written (%u regions, %u edited by hand)", path.c_str(),
             static_cast<unsigned>(regions.size()), static_cast<unsigned>(merged.by_hand.size()));
+    // (round EDSCRIPTPANEL) the Script panel's draft gets the same merge; no draft: the file's text - never asked about
+    script_panel::regions_written(merged.text, regions, header);
 }
 
 void read_scripts_list()
@@ -732,6 +736,8 @@ void play_goals(const std::vector<std::string>& ids)
     }
 }
 
+void ensure_file() { write_regions(true); }
+
 bool edit_script(std::string* message)
 {
     const std::string path = ts_path();
@@ -858,16 +864,11 @@ bool take_back(const std::string& region, std::string* message)
         *message = "No script file";
         return false;
     }
-    std::erase(text, '\r');
-    const std::string begin = "// editor:begin " + region + " #";
-    const std::string end = "// editor:end " + region + "\n";
-    const std::size_t from = text.find(begin);
-    const std::size_t to = from == std::string::npos ? std::string::npos : text.find(end, from);
-    if (to == std::string::npos) {
+    if (!script_rules::drop_region(&text, region)) {
         *message = "Nothing to write again";
         return false;
     }
-    text.erase(from, to + end.size() - from);
+    script_panel::region_taken_back(region); // (the Script panel's draft loses its hand edit too: Write Again asked)
     std::string why;
     if (!fs::write_whole(ts_path(), text, {}, &why)) {
         *message = "The script can't be written";
@@ -888,14 +889,18 @@ std::vector<Problem> problems()
     if (s.failed) {
         out.push_back({.error = true,
                        .text = s.line > 0 ? "Script line " + std::to_string(s.line) + ": " + s.error : "Script: " + s.error,
-                       .node = {}});
+                       .node = {},
+                       .line = s.line,
+                       .region = {}});
     }
     for (const std::string& region : s.by_hand) {
-        out.push_back({.error = false, .text = "Script: " + region + " edited by hand - the editor leaves it", .node = {}});
+        out.push_back({.error = false, .text = "Script: " + region + " edited by hand - the editor leaves it", .node = {}, .line = 0, .region = region});
     }
     for (const std::string& where : s.endless) {
         out.push_back({.error = true, .text = "Script: " + where + " loops for ever without a wait - the game would freeze",
-                       .node = {}});
+                       .node = {},
+                       .line = script_text::line_in(where),
+                       .region = {}});
     }
     script_rules::Facts facts;
     facts.is_object = is_object_name;
@@ -915,7 +920,7 @@ std::vector<Problem> problems()
     for (const Block& block : state().blocks) {
         const std::string why = script_rules::block_problem(block, facts);
         if (!why.empty()) {
-            out.push_back({.error = false, .text = "Block " + block.id + ": " + why, .node = block.owner});
+            out.push_back({.error = false, .text = "Block " + block.id + ": " + why, .node = block.owner, .line = 0, .region = "block " + block.id});
         }
     }
     return out;
@@ -1077,6 +1082,11 @@ void block_editor(const Block& shown)
             changed = true;
         }
         ImGui::SameLine();
+        if (ImGui::SmallButton(lang::tr("Show Code"))) {
+            const std::string region = "block " + block.id;
+            queue([region] { script_panel::open_at_region(region); });
+        }
+        ImGui::SameLine();
         if (ImGui::SmallButton(lang::tr("Delete Block"))) {
             const std::string id = block.id;
             queue([id] {
@@ -1117,11 +1127,7 @@ void inspector_section(ImFont* mono, ImFont* small_font)
     }
     const Status& s = state().status;
     if (ImGui::Button(lang::tr("Edit Script"))) {
-        queue([] {
-            std::string message;
-            edit_script(&message);
-            hud::get_message(message);
-        });
+        queue([] { script_panel::edit_script(); }); // (the Script panel, or the outside program - Preferences)
     }
     ImGui::SameLine();
     if (ImGui::Button(lang::tr("Reload"))) {
@@ -1139,6 +1145,11 @@ void inspector_section(ImFont* mono, ImFont* small_font)
     for (const std::string& region : s.by_hand) {
         ImGui::PushID(region.c_str());
         gui::text_disabled("%s %s", region.c_str(), lang::tr("(edited by hand)"));
+        ImGui::SameLine();
+        if (ImGui::SmallButton(lang::tr("Show Code"))) {
+            const std::string key = region;
+            queue([key] { script_panel::open_at_region(key); });
+        }
         ImGui::SameLine();
         if (ImGui::SmallButton(lang::tr("Write Again"))) {
             const std::string key = region;
@@ -1215,6 +1226,16 @@ std::string automation(const std::vector<std::string>& words)
     }
     if (verb == "edit") {
         return edit_script(&message) ? "ok " + message : "refused: " + message;
+    }
+    if (verb == "panel") {
+        // (`script panel line=<n>`: a bare last number of an `fe editor` command is taken as its timeout -
+        // devtools/automation_parse.cpp - so the line is named)
+        if (words.size() > 2 && words.at(2).starts_with("line=")) {
+            script_panel::open_at_line(std::atoi(words.at(2).c_str() + 5));
+        } else {
+            script_panel::open();
+        }
+        return "ok panel";
     }
     if (verb == "scripts") {
         std::string list;
@@ -1345,7 +1366,7 @@ std::string automation(const std::vector<std::string>& words)
             return "ok " + script_rules::block_record(*found);
         }
     }
-    return "refused: script status|write|reload|edit|scripts|problems|blocks|block add <owner> <when> [arg]|"
+    return "refused: script status|write|reload|edit|panel [line]|scripts|problems|blocks|block add <owner> <when> [arg]|"
            "block step <id> <step>|block clear <id>|block delete <id>|block show <id>|takeback <kind> <key>|run <script>|"
            "goal add <type>|goal set <id> count|name|text <value>";
 }

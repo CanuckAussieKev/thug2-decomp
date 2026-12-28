@@ -45,6 +45,7 @@
 #include "editor/level_editor_ruler.h"
 #include "editor/level_editor_scale.h"
 #include "editor/level_editor_scenery.h"
+#include "editor/level_editor_script_panel.h"
 #include "editor/level_editor_transform.h"
 #include "editor/level_editor_triggers.h"
 #include "editor/level_editor_ui.h"
@@ -471,6 +472,9 @@ void command_keys(const EditorFrame& editor_frame)
     // P: the camera written to the log (position, back, up).
     if (actions::squeezed(actions::kProblems)) {
         checks::toggle_window(); // (UX5) Alt+P: the Problems window (Hammer's Check for Problems key)
+    }
+    if (actions::squeezed(actions::kScriptPanel)) {
+        script_panel::toggle(); // (EDSCRIPTPANEL) Alt+S: the Script panel
     }
     if (actions::squeezed(actions::kLogCamera)) {
         const TickCycle view = fly_camera().frame();

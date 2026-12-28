@@ -650,6 +650,8 @@ std::vector<ActStep> builtins()
                  "Run the world with the skater frozen; press again to stop"),
         get_make("trail_window", "Trails", "Panels", Kind::kPress, {get_k(SDL_SCANCODE_F7)},
                  "Show trails and gaps from test runs"),
+        // (round EDSCRIPTPANEL - level_editor_script_panel.h)
+        get_make("script_panel", "Script", "Panels", Kind::kPress, {get_l('S', kAlt)}, "Edit the level's script"),
     };
     steps.insert(steps.end(), views2.begin(), views2.end());
     // The hints (not rebindable): what the mouse and the modes' own keys do.

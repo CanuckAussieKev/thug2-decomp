@@ -1,0 +1,146 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// NOT ORIGINAL - the level editor's Script panel, the parts that need no game and no UI (ours; see
+// level_editor_script_panel.h - round EDSCRIPTPANEL): how the script file's TypeScript is coloured, which commands it
+// binds and where a new binding goes, what is being typed and what completes it, and the rule between the panel's
+// unsaved text (a draft) and the file on disk. Proved by the editor's check program (src/editor/check/
+// script_text_checks.cpp).
+//
+// Positions are lines from 0 and columns in code points (the file is UTF-8; the panel's widget counts the same for a
+// line without tabs - the files the editor writes have none).
+namespace frontend::level_editor::script_text {
+
+// --- colouring ------------------------------------------------------------------------------------------------------
+
+// What a piece of a line is. Commands are those the file binds (`const { ... } = cmd;`) and, after a dot (on(N.x).
+// Obj_MoveToRelPos), any of the game's; a script name is the string of `script("<name>"`; a node name is `N.<name>`.
+enum class Tok : uint8_t {
+    kSpace,
+    kKeyword,    // const, if, while, function*, yield*...
+    kString,     // "..." and '...'
+    kTemplate,   // `...` (may run over lines)
+    kComment,    // // ... and /* ... */ (may run over lines)
+    kNumber,
+    kCommand,
+    kScriptName,
+    kNodeName,
+    kPunct,
+    kIdentifier,
+};
+struct Words {
+    std::set<std::string> bound;    // the commands the file binds
+    std::set<std::string> commands; // all the game's (members after a dot); empty: none known
+};
+// What came before on the line, for the next token: `script` then `(` makes the next string a script name; a `.`
+// makes the next identifier a member.
+struct Context {
+    int script_step = 0; // 1 after `script`, 2 after its `(`
+    bool after_dot = false;
+};
+// The next token of `rest` (at least one code point): its length, its kind in `tok`; `context` moved on.
+std::size_t next_token(std::u32string_view rest, const Words& words, Context* context, Tok* tok);
+
+// A whole line coloured, carrying a /* comment or a ` template over from the line before (`state`, left for the
+// next line). The panel's widget does the comments and templates itself (its language's markers) and calls
+// next_token for the rest; this is the same rule for a line at once.
+enum class LineState : uint8_t { kCode, kBlockComment, kTemplate };
+struct Span {
+    std::size_t from = 0, length = 0; // code points
+    Tok tok = Tok::kSpace;
+};
+std::vector<Span> colour_line(std::string_view utf8, const Words& words, LineState* state);
+
+std::u32string to_u32(std::string_view utf8);
+std::string to_utf8(std::u32string_view text);
+bool is_word_char(char32_t c);
+
+// --- bindings -------------------------------------------------------------------------------------------------------
+
+// Every name the file binds from cmd (`const { A, B } = cmd;`, over lines too; `A: B` binds B).
+std::set<std::string> bound_names(std::string_view text);
+
+// A change to the text: lines [line, end_line) ... as code points [column on line, end_column on end_line) replaced.
+struct Edit {
+    int line = 0, column = 0;
+    int end_line = 0, end_column = 0;
+    std::string text;
+};
+// The edit that binds `name` on the file's own cmd line: the first `const { ... } = cmd;` outside the editor's
+// regions gets it at its end; none there: a line of its own after the `import ... from "qb"` line. False: bound
+// already (anywhere: the commands region counts - the name is bound).
+bool add_binding(std::string_view text, const std::string& name, Edit* edit);
+// The text with an edit made.
+std::string apply_edit(std::string_view text, const Edit& edit);
+
+// --- completion -----------------------------------------------------------------------------------------------------
+
+// What is being typed at `column` of a line: a command (bare: bound from cmd), a member (after `cmd.` or `).`: no
+// binding needed), a node (after `N.`); none in a string, a comment or after another dot.
+enum class Where : uint8_t { kNone, kCommand, kMember, kNode };
+struct Typed {
+    Where where = Where::kNone;
+    int start = 0;      // the word's first column
+    std::string prefix; // the word up to the column
+};
+Typed typed_at(std::string_view line_utf8, int column);
+
+enum class ItemKind : uint8_t { kCommand, kScript, kNode };
+struct Item {
+    std::string label;
+    ItemKind kind = ItemKind::kCommand;
+    std::string hint;           // the command's parameters, when known
+    bool needs_binding = false; // a bare command the file doesn't bind yet
+};
+struct Sources {
+    std::vector<std::string> commands; // the game's
+    std::vector<std::string> scripts;  // the file's
+    std::vector<std::string> nodes;    // the level's
+    std::set<std::string> bound;
+    const std::map<std::string, std::string>* hints = nullptr; // command -> its parameters
+};
+// What completes `typed`: names starting with the prefix first (any case), then those holding it; scripts before
+// commands for a bare call, nodes before scripts after N.; at most `limit`.
+std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size_t limit);
+
+// The commands' parameters from a commands.d.ts (tools/qbjs/types.ts writes it into thug2-decomp-ts\types: `export
+// declare function <name>(<parameters>): Command;`) - each command's "(<parameters>)".
+std::map<std::string, std::string> parse_command_hints(std::string_view dts);
+
+// --- the file and the draft -----------------------------------------------------------------------------------------
+
+// The panel's text is a draft while it differs from `base` - the file's text as the panel last read, saved or folded
+// it. When the file on disk is seen to change:
+//   - the same as base: nothing (kSame);
+//   - no draft (the panel shows base), or the draft already is what's on disk: the panel takes the disk's (kReload -
+//     the cursor and scroll kept);
+//   - a draft and a different disk: asked (kAsk) - Reload (the disk's) or Keep Mine (base moves to the disk's, the
+//     draft stays and saving writes it). Never silently either side.
+// The editor's own region writes don't ask: write_regions merges the regions into the disk's file AND into the draft
+// (script_rules::merge_file, the same merge: a region as written replaced, one edited by hand kept, the rest untouched),
+// and base moves to the disk's new text - so a block changed while the draft is open is in both, and the draft stays.
+enum class OnDisk : uint8_t { kSame, kReload, kAsk };
+OnDisk on_disk(const std::string& base, const std::string& panel, const std::string& disk);
+
+// The lines `after` changes from `before`: the first line that differs, how many lines of `before` go and the text
+// that comes in their place (whole lines, each with its '\n'). Common lines at both ends are left out, so the cursor
+// above or below a change stays where it was.
+struct LineChange {
+    int line = 0;
+    int old_lines = 0;
+    std::string text;
+    bool same = true;
+};
+LineChange line_change(std::string_view before, std::string_view after);
+
+// The line ("<script>, line <n>" - script_rules::endless_loops) a problem text points at; 0 none.
+int line_in(std::string_view where);
+
+} // namespace frontend::level_editor::script_text

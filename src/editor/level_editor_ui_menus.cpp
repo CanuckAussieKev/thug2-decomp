@@ -259,6 +259,7 @@ void window_menu()
     app::window_menu_panels();
     ImGui::Separator();
     get_item({.id = "problems"});
+    get_item({.id = "script_panel"});
     get_item({.id = "triggers", .label = "Triggers"});
     if (ImGui::MenuItem(lang::tr("Goals"))) {
         reveal_in_inspector(Reveal::kGoals); // (an Inspector section: the Inspector opened there)
