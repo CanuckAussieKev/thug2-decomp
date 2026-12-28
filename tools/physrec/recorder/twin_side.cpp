@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <wincodec.h>
+#include <intrin.h>
 
 #include <algorithm>
 #include <array>
@@ -475,7 +476,9 @@ uint32_t next_sample(int which)
                 *reinterpret_cast<uint32_t*>(s.value));
 }
 int scale(uint32_t sample, int limit) { return static_cast<int>(sample * static_cast<uint32_t>(limit)) >> 16; }
-// (the host's D lines: the consumer, or - - for a draw from the game's own streams)
+// (the host's D lines: the consumer, or - - for a draw from the game's own streams; round TWINTH28: then @<caller>,
+// the address the draw returns to - twin_compare ignores it)
+uintptr_t g_draw_caller = 0;
 void note_draw(int stream, int limit, int result)
 {
     ++g_draws[static_cast<size_t>(stream)];
@@ -489,19 +492,23 @@ void note_draw(int stream, int limit, int result)
         } else {
             line += "- -";
         }
-        trace_line(line + " " + std::to_string(stream) + " " + std::to_string(limit) + " " + std::to_string(result));
+        line += " " + std::to_string(stream) + " " + std::to_string(limit) + " " + std::to_string(result) + " @";
+        append_hex(line, static_cast<uint32_t>(g_draw_caller));
+        trace_line(line);
     }
     g_key_set = false;
 }
 // The games' Rnd / Rnd2 (the same instructions' results: the sample times the limit, a signed shift)
 int __cdecl keyed_rnd(int limit)
 {
+    g_draw_caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
     const int result = scale(next_sample(0), limit);
     note_draw(0, limit, result);
     return result;
 }
 int __cdecl keyed_rnd2(int limit)
 {
+    g_draw_caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
     const int result = scale(next_sample(1), limit);
     note_draw(1, limit, result);
     return result;
@@ -513,6 +520,16 @@ void seed_streams(uint32_t value)
         *reinterpret_cast<uint32_t*>(s.mul) = tw::kSeedMul;
         *reinterpret_cast<uint32_t*>(s.value) = value;
     }
+}
+// (round TWINTH28) The game's own seed (Profile::seed): its stores, then every keyed consumer starts again.
+void __cdecl game_seed(uint32_t value)
+{
+    seed_streams(value);
+    if (!g_keyed.empty()) {
+        log("twin: the game seeded its streams (%08X, epoch %u frame %d) - %u keyed consumers start again", value,
+            g_epoch, g_frame, static_cast<unsigned>(g_keyed.size()));
+    }
+    g_keyed.clear();
 }
 } // namespace
 
@@ -1488,6 +1505,9 @@ bool install(const Profile& profile, const std::string& ini_path, const std::str
     ok = jump_from(profile.rnd[1], profile.rnd_head[1].data(), 5, reinterpret_cast<const void*>(&keyed_rnd2), "Rnd2") && ok;
     if (profile.spread != 0) {
         ok = jump_from(profile.spread, profile.spread_head.data(), 5, profile.spread_impl, "the spread") && ok;
+    }
+    if (profile.seed != 0) {
+        ok = jump_from(profile.seed, profile.seed_head.data(), 5, reinterpret_cast<const void*>(&game_seed), "the seed") && ok;
     }
     if (profile.set_script != 0) {
         const void* wrapper = profile.set_script_args == 3 ? reinterpret_cast<const void*>(&set_script3)

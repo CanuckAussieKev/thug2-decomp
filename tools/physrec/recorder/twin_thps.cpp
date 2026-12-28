@@ -26,7 +26,9 @@ twin_side::Vec3 vec_at(uintptr_t at) { return {read<float>(at), read<float>(at +
 // read here, not called: the walk stamps each object and counts its passes), from the first node (a node: +0x04 the
 // object, 0xFFFFFFFF the list's end; +0x0C the next node); each object's id and position as float bits, ours'
 // -twin-objects format (src/devtools/twin.cpp object_line).
-void object_list_lines(uintptr_t first_node, uint32_t id_at, uint32_t position_at)
+// (round TWINTH28) `note_at`: an int of the object written after the position as c=<value> (0: none) - THPS4's far
+// test counter +0x2A4 (0x004A16E0; set to 3 by 0x0049F721 and by vtable +0x4C, 0x004A2240).
+void object_list_lines(uintptr_t first_node, uint32_t id_at, uint32_t position_at, uint32_t note_at = 0)
 {
     uintptr_t node = first_node;
     for (int count = 0; node != 0 && count < 4096; ++count) {
@@ -42,6 +44,9 @@ void object_list_lines(uintptr_t first_node, uint32_t id_at, uint32_t position_a
             if (c == ',') {
                 c = ' ';
             }
+        }
+        if (note_at != 0) {
+            line += " c=" + std::to_string(read<int32_t>(object + note_at));
         }
         twin_side::trace_line(line);
         node = read<uintptr_t>(node + 0xC);
@@ -624,7 +629,7 @@ void t4_object_lines()
 {
     const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
     if (skate != 0) {
-        object_list_lines(read<uintptr_t>(skate + 0x3C + 0x04 + 0x0C), 0x7C, 0x40);
+        object_list_lines(read<uintptr_t>(skate + 0x3C + 0x04 + 0x0C), 0x7C, 0x40, 0x2A4);
     }
 }
 
@@ -1154,6 +1159,8 @@ twin_side::Profile thps3()
     p.streams = {kT3Stream1, kT3Stream2};
     p.rnd = {kT3Rnd1, kT3Rnd2};
     p.rnd_head = {{{0x8B, 0x0D, 0xC8, 0x10, 0x85}, {0x8B, 0x0D, 0xD0, 0x10, 0x85}}};
+    p.seed = 0x0040E430; // (round TWINTH28: its callers 0x0040A340, the run start 0x00408490, the replay 0x004084F0)
+    p.seed_head = {0x8B, 0x44, 0x24, 0x04, 0xBA};
     p.checksum = kT3Checksum;
     p.level = &t3_level;
     p.running_script = 0; // (tracked: physrec_hook.cpp wraps the script update)

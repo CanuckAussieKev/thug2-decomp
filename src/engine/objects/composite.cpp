@@ -338,6 +338,15 @@ bool& skater_after_level_nodes_on()
 } // namespace
 void set_skater_after_level_nodes(bool on) { skater_after_level_nodes_on() = on; }
 bool skater_after_level_nodes() { return skater_after_level_nodes_on(); }
+namespace {
+bool& skater_before_objects_on()
+{
+    static bool on = false;
+    return on;
+}
+} // namespace
+void set_skater_before_objects(bool on) { skater_before_objects_on() = on; }
+bool skater_before_objects() { return skater_before_objects_on(); }
 bool first_update_by_class() { return first_update_by_class_on(); }
 
 void GameEntity::mark_first_update(FirstUpdate first)

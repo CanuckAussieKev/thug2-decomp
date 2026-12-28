@@ -1,6 +1,7 @@
 // The suspend component and its task (engine/objects/suspend_component.h).
 
 #include "engine/objects/suspend_component.h"
+#include "engine/objects/dormancy.h"
 
 #include "base/maths/x87.h"
 
@@ -242,6 +243,12 @@ void set_suspend_as_source(bool on)
 }
 
 bool suspend_as_source() { return g_suspend_as_source; }
+
+int source_far_counter(GameEntity* object)
+{
+    const auto* dormancy = static_cast<const DormancyModule*>(object->fetch_module(DormancyModule::kType));
+    return dormancy != nullptr ? dormancy->source_counter() : -1;
+}
 
 // 0x00434000
 void DormancyModule::configure_from_data(script::Struct* params)

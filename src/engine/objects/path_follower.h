@@ -137,5 +137,15 @@ void set_path_lengths_by_helper(bool on);
 // helper too (THPS4.exe 0x0049A5D0 at 0x0049A6C3), where THUG2's 0x00468730 sums y, x, z.
 bool path_lengths_by_helper();
 void set_path_radius_short_first(bool on);
+// NOT ORIGINAL (round TWINTH28) - a ported career's path step as its game's (career_physics.h kPathStepDividesByHeading;
+// off: THUG2's 0x0046A66B-0x0046A6A1): THPS3.exe's tick 0x00493EA0 divides the distance by the dot of the segment's
+// direction and the object's heading (0x00493EC2-0x00493EF6) where THUG2 (and THPS4.exe, 0x004ABF8D-0x004ABFC2)
+// multiplies by it - an object facing across its path at the start leaps along it in its first step.
+void set_path_step_divides(bool on);
+// NOT ORIGINAL (round TWINTH28) - a THPS3 career's corners (career_physics.h kPathCornerCarry): the distance past an
+// arc's end (THPS3.exe 0x00493EA0's case 2, 0x004940C4: carry +0xA8 left set for 0x00493220, which adds it to the new segment's
+// along) and past a blend's end (case 3, 0x00494389: along less twice the length) carried into the next straight. THUG2
+// (0x0046A640: +0xAC zeroed before 0x0046A250) and THPS4 (0x004ABF60) drop it.
+void set_path_corner_carry(bool on);
 
 } // namespace objects

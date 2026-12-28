@@ -144,7 +144,7 @@ export function frameDifferences(
 export function readObjectFrames(text: string): Map<string, Map<number, string>> {
     const objects = new Map<string, Map<number, string>>();
     for (const line of text.split(/\r?\n/)) {
-        const m = /^O (-?\d+) (-?\d+) (0x[0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+)\s*$/.exec(line);
+        const m = /^O (-?\d+) (-?\d+) (0x[0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+)(?:\s+\S+=\S+)*\s*$/.exec(line);
         if (!m) continue;
         const id = m[3] ?? "";
         let frames = objects.get(id);

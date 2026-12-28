@@ -112,6 +112,12 @@ inline constexpr int kSourceObjectPriority = 0; // (THPS3.exe's tasks of the ska
 inline constexpr int kRiderListPriority = -500; // (THUG2's skater's: the Rider constructor 0x00582D90)
 void set_skater_after_level_nodes(bool on);
 bool skater_after_level_nodes();
+// NOT ORIGINAL (round TWINTH28) - a career whose game ran its skater's update before every object by its task's
+// priority (career_physics.h EngineDifference kSkaterBeforeObjects - THPS4's): ParseNodeArray puts each skater in the
+// object list at kSourceSkaterFirstPriority, above every object's, so it updates first whenever an object was made.
+inline constexpr int kSourceSkaterFirstPriority = 1000; // (THPS4.exe's local skater's logic task: 0x004CD13C's 1000)
+void set_skater_before_objects(bool on);
+bool skater_before_objects();
 // NOT ORIGINAL (round TWINTH27) - the component type made for a structure (CreateComponentFromStructure,
 // GameEntity::create_component_from_structure): asked with the type the structure names and the structure; it answers
 // the type to make. The game's (game/world/bouncy_object.h): THPS3's bouncy object for a rigid body whose node carries
