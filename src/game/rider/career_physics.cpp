@@ -478,7 +478,7 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_skater_after_level_nodes(differs(EngineDifference::kSkaterAfterLevelNodes));
     // (round TWINTH28: a moving object's path step over its heading's dot, as its game's path tick divided it)
     objects::set_path_step_divides(differs(EngineDifference::kPathStepDividesByHeading));
-    // (round TWINTH28: the skater updated before every object, as its game's task priorities ran it)
+    // (round TWINTH28: a corner's overshoot carried into the next straight, as its game's path tick kept it)
     objects::set_path_corner_carry(differs(EngineDifference::kPathCornerCarry));
 }
 
