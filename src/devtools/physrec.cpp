@@ -510,10 +510,7 @@ void start_career()
     get_log("physrec: %s's career %s (%s) in %s - PortedCareer_Begin, change_gamemode_portedcareer, "
             "level_select_change_level",
             run.run.game.c_str(), career.id, career.mode, load.c_str());
-    gsl::owner<script::Struct*> params = script::new_struct();
-    params->put_name_key(checksums::Name{name_hash("career")}, name_hash(career.id));
-    script::launch_script(name_hash("PortedCareer_Begin"), params, nullptr, false, "PortedCareer_Begin");
-    params->get_clear();
+    begin_career(name_hash(career.id));
     put_recorded_skater();
     // (round PHYS20) the career's goal progress the recording's - what decides whether a goal starts (THPS4's
     // goal_got_trigger gives no goal already won; College's intro ped runs at no goal points) -, never saved
@@ -523,21 +520,7 @@ void start_career()
         get_log("physrec: the run doesn't say its career's progress (recorded before the recorder wrote it) - the career's "
                 "save plays it");
     }
-    params->put_name_key(checksums::Name{name_hash("mode")}, name_hash(career.mode));
-    script::launch_script(name_hash("change_gamemode_portedcareer"), params, nullptr, false,
-                          "change_gamemode_portedcareer");
-    params->get_clear();
-    // (round PHYS17) no level intro: the recorder starts the original's level without its menus, so its level runs
-    // only the settle before frame 0; the career's first-visit intro cameras (classic_mode_play_intro_cams) hold the
-    // skater while the level's scripts run on - Foundry's bucket was ~1600 frames further through its pour cycle at
-    // frame 0. Skipped as a retry skips them (classic_mode_skip_intro).
-    params->put_int(checksums::Name{name_hash("classic_mode_skip_intro")}, 1);
-    commands::cfunc_change(params, script::Context{});
-    params->get_clear();
-    params->put_name_key(checksums::Name{name_hash("level")}, name_hash(load.c_str()));
-    script::spawn_script(name_hash("level_select_change_level"), params);
-    params->get_clear();
-    script::delete_struct(params);
+    start_career_level(name_hash(career.mode), load);
 }
 
 // --- the skater ---
@@ -1217,6 +1200,33 @@ public:
 };
 
 } // namespace
+
+void begin_career(uint32_t career)
+{
+    gsl::owner<script::Struct*> params = script::new_struct();
+    params->put_name_key(checksums::Name{name_hash("career")}, career);
+    script::launch_script(name_hash("PortedCareer_Begin"), params, nullptr, false, "PortedCareer_Begin");
+    script::delete_struct(params);
+}
+
+void start_career_level(uint32_t mode, const std::string& load)
+{
+    gsl::owner<script::Struct*> params = script::new_struct();
+    params->put_name_key(checksums::Name{name_hash("mode")}, mode);
+    script::launch_script(name_hash("change_gamemode_portedcareer"), params, nullptr, false,
+                          "change_gamemode_portedcareer");
+    params->get_clear();
+    // (round PHYS17) no level intro: the recorder starts the original's level without its menus, so its level runs
+    // only the settle before frame 0; the career's first-visit intro cameras (classic_mode_play_intro_cams) hold the
+    // skater while the level's scripts run on - Foundry's bucket was ~1600 frames further through its pour cycle at
+    // frame 0. Skipped as a retry skips them (classic_mode_skip_intro).
+    params->put_int(checksums::Name{name_hash("classic_mode_skip_intro")}, 1);
+    commands::cfunc_change(params, script::Context{});
+    params->get_clear();
+    params->put_name_key(checksums::Name{name_hash("level")}, name_hash(load.c_str()));
+    script::spawn_script(name_hash("level_select_change_level"), params);
+    script::delete_struct(params);
+}
 
 ext::Extension& extension()
 {

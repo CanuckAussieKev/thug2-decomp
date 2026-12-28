@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
-#include <utility>
 
 #include <gsl/pointers>
 
@@ -24,6 +23,7 @@
 #include "game/rider/core_physics.h"
 #include "game/rider/physics_control.h"
 #include "game/rider/skater_state.h"
+#include "game/world/thps3_box_test.h"
 #include "platform/run_log.h"
 
 namespace objects {
@@ -38,13 +38,6 @@ constexpr uint32_t kFlailLeft = 0xB4101D70;            // FlailLeft (an exceptio
 constexpr uint32_t kMinCarHeightDiff = 0xC5960A73;      // min_car_height_diff
 constexpr uint32_t kMinCarHeightDownwards = 0x22C91F00; // min_car_height_downwards
 
-// THPS3's skater's box (THPS3.exe 0x004B5070: +0x6C / +0x5C, its radius +0x8C) - the up axis's ends and the radius.
-constexpr float kSkaterBoxBottom = -40.6938F;
-constexpr float kSkaterBoxTop = 34.1031F;
-constexpr float kSkaterRadius = 39.155F;
-// 0x0048AB90's point: 6 units towards the vehicle (0x0058E0FC), 36 up (0x0058E10C).
-constexpr float kTowards = 6.0F;
-constexpr float kRaise = 36.0F;
 // 0x004AA4E0: 5 up (0x0058DF7C), the speed that knocks down (0x0058D858), the push's extra speed (0x0058E348), the
 // scale (0x0058E9B8), the knock-down's upward speed (200.0).
 constexpr float kLift = 5.0F;
@@ -82,34 +75,6 @@ void rearm_hit(GameEntity* skater)
 
 float dot3(const maths::Vec4& a, const maths::Vec4& b) { return (a.x * b.x) + (a.y * b.y) + (a.z * b.z); }
 
-// The segment from `a` to `b` meets the box (both ends and the box in the same space; the box's faces included).
-bool segment_meets_box(const maths::Vec4& a, const maths::Vec4& b, const maths::Vec4& low, const maths::Vec4& high)
-{
-    float enter = 0.0F;
-    float leave = 1.0F;
-    for (int axis = 0; axis < 3; ++axis) {
-        const float from = a[axis];
-        const float step = b[axis] - from;
-        if (step == 0.0F) {
-            if (from < low[axis] || from > high[axis]) {
-                return false;
-            }
-            continue;
-        }
-        float t0 = (low[axis] - from) / step;
-        float t1 = (high[axis] - from) / step;
-        if (t0 > t1) {
-            std::swap(t0, t1);
-        }
-        enter = std::max(enter, t0);
-        leave = std::min(leave, t1);
-        if (enter > leave) {
-            return false;
-        }
-    }
-    return true;
-}
-
 } // namespace
 
 gsl::owner<ObjectModule*> CarContactModule::fabricate() { return new CarContactModule; }
@@ -122,10 +87,7 @@ void CarContactModule::configure_from_data(script::Struct* params)
 {
     params->fetch_vec(kBoxMinParam, &box_min_, 0);
     params->fetch_vec(kBoxMaxParam, &box_max_, 0);
-    const float dx = box_max_.x - box_min_.x;
-    const float dy = box_max_.y - box_min_.y;
-    const float dz = box_max_.z - box_min_.z;
-    radius_ = 0.5F * maths::x87fn::sqrt((dx * dx) + (dy * dy) + (dz * dz));
+    radius_ = thps3_box::radius_of(box_min_, box_max_); // (0x004FB390)
 }
 
 void CarContactModule::tick_frame()
@@ -152,43 +114,14 @@ void CarContactModule::tick_frame()
     if (hooks.rider_count == nullptr || hooks.rider_at == nullptr) {
         return;
     }
-    const maths::Mat4& frame_of_car = car->basis_frame();
     for (int i = 0; i < hooks.rider_count(); ++i) {
         GameEntity* skater = hooks.rider_at(i);
         if (skater == nullptr || skater->is_local_skater() == 0U) {
             continue;
         }
         rearm_hit(skater);
-        // (0x0048AB90) far apart: no test
-        maths::Vec4 offset = skater->at_point();
-        offset -= pos;
-        if (maths::x87fn::sqrt(dot3(offset, offset)) > 2.0F * (radius_ + kSkaterRadius)) {
-            continue;
-        }
-        // The point: 6 towards the vehicle (horizontally), 36 up; the segment along the skater's up axis.
-        maths::Vec4 towards{.x = -offset.x, .y = 0.0F, .z = -offset.z, .w = 0.0F};
-        const float across = maths::x87fn::sqrt(dot3(towards, towards));
-        if (across > 0.0F) {
-            towards *= kTowards / across;
-        }
-        maths::Vec4 centre = offset;
-        centre += towards;
-        centre.y += kRaise;
-        const maths::Vec4& up = skater->basis_frame().row[1];
-        maths::Vec4 bottom = up;
-        bottom *= kSkaterBoxBottom;
-        bottom += centre;
-        maths::Vec4 top = up;
-        top *= kSkaterBoxTop;
-        top += centre;
-        // In the vehicle's own space (its rotation rows: right, up, at).
-        const auto local = [&frame_of_car](const maths::Vec4& v) {
-            return maths::Vec4{.x = dot3(v, frame_of_car.row[0]),
-                               .y = dot3(v, frame_of_car.row[1]),
-                               .z = dot3(v, frame_of_car.row[2]),
-                               .w = 1.0F};
-        };
-        if (segment_meets_box(local(bottom), local(top), box_min_, box_max_)) {
+        // (0x0048AB90 - game/world/thps3_box_test.h)
+        if (thps3_box::skater_meets(car, box_min_, box_max_, radius_, skater)) {
             hit(skater, velocity);
         }
     }

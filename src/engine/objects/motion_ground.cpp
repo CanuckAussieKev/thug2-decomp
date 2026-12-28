@@ -146,6 +146,12 @@ void KinematicsModule::update_jump()
     jump_.pos = {.x = x, .y = y, .z = z, .w = w};
 }
 
+namespace {
+bool g_stick_to_ground_at_once = false; // (NOT ORIGINAL - set_stick_to_ground_at_once)
+} // namespace
+
+void set_stick_to_ground_at_once(bool on) { g_stick_to_ground_at_once = on; }
+
 // 0x00425F40
 bool KinematicsModule::stick_to_ground()
 {
@@ -154,6 +160,38 @@ bool KinematicsModule::stick_to_ground()
     }
     maths::Mat4& matrix = entity()->basis_frame();
     maths::Vec4& pos = entity()->at_point();
+    if (g_stick_to_ground_at_once) {
+        // NOT ORIGINAL (round TWINTH22) - THPS4.exe's 0x004A8600 (set_stick_to_ground_at_once): the right row, then
+        // the line's ends (x87 sums stored once), the object put at the ground's point
+        const maths::Vec4& up = core::at(matrix.row, 1);
+        const maths::Vec4& at = core::at(matrix.row, 2);
+        core::at(matrix.row, 0) = {.x = static_cast<float>((maths::X87(up.y) * at.z) - (maths::X87(up.z) * at.y)),
+                                   .y = static_cast<float>((maths::X87(up.z) * at.x) - (maths::X87(up.x) * at.z)),
+                                   .z = static_cast<float>((maths::X87(up.x) * at.y) - (maths::X87(up.y) * at.x)),
+                                   .w = 0.0F};
+        core::at(matrix.row, 0).make_unit();
+        const auto w = static_cast<float>(maths::X87(pos.w) + 1.0F);
+        const maths::Vec4 start = {
+            .x = pos.x,
+            .y = static_cast<float>((maths::x87fn::fabs(maths::X87(ground_.above)) * maths::kInchesPerFoot) + pos.y),
+            .z = pos.z,
+            .w = w};
+        const maths::Vec4 end = {
+            .x = pos.x,
+            .y = static_cast<float>(-(maths::x87fn::fabs(maths::X87(ground_.below)) * maths::kInchesPerFoot) + pos.y),
+            .z = pos.z,
+            .w = w};
+        maths::Vec4 hit;
+        if (!get_ground_hit(ground_.triangle, &end, &start, &hit)) {
+            return false;
+        }
+        // (THPS4 puts the whole point, its w the line's - pos.w + 1; the w kept here)
+        pos.x = hit.x;
+        pos.y = hit.y;
+        pos.z = hit.z;
+        ground_offset_ = 0.0F;
+        return true;
+    }
     if (ground_.height_only) {
         // The right axis from up and at, then the ground under it: the height to make up (Update eases it in).
         const maths::Vec4& up = core::at(matrix.row, 1);

@@ -29,6 +29,7 @@ constexpr uint32_t kUseCurrentHeading = 0xFECFFE49; // use_current_heading
 constexpr uint32_t kLandHeight = 0xA1810C27;        // land_height
 constexpr uint32_t kMaxCoords = 0x26AF9DC9;         // FLAG_MAX_COORDS: a vector in 3ds Max's coordinates
 constexpr uint32_t kObjMoveToNode = 0x8819DD8B;     // Obj_MoveToNode
+constexpr uint32_t kObjStopMovingAndRotating = 0x939DF7C7; // Obj_StopMovingAndRotating (NOT ORIGINAL: THPS3 / THPS4)
 constexpr uint32_t kLockObj = 0x5CB5CB7E;           // the lockobj component
 
 // --- the original's arithmetic ---

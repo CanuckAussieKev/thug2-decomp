@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <string>
+
 namespace ext {
 class Extension;
 }
@@ -44,5 +47,13 @@ namespace devtools::physrec {
 // replaces port 0's data).
 ext::Extension& extension();
 input::Source& input_source();
+
+// (round TWINTH21) A ported career's level started in its career mode, as its NEW CAREER does - the replayer's career
+// start and the twin's (-twin-career-mode, devtools/twin.cpp) both run these, with their own steps in between:
+// begin_career runs PortedCareer_Begin career=<career>; start_career_level runs change_gamemode_portedcareer
+// mode=<mode>, skips the career's first-visit intro cameras (classic_mode_skip_intro, as a retry skips them) and
+// spawns level_select_change_level level=<load> (Load_<level>).
+void begin_career(uint32_t career);
+void start_career_level(uint32_t mode, const std::string& load);
 
 } // namespace devtools::physrec

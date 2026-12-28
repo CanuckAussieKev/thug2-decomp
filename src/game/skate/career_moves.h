@@ -145,6 +145,14 @@ void front_end_level_launched(uint32_t level);
 // matches it. True for a description without body_type, so THUG2's ProfileEquals is unchanged.
 void note_body_type(int skater, script::Struct* appearance);
 [[nodiscard]] bool body_type_matches(int skater, script::Struct* params);
+// (round TWINTH25, port decision D-29) THPS3's ProfileEquals trickstyle=<style> (THPS3.exe 0x004AD590 at 0x004AD5F9:
+// the description's trickstyle against the profile's +0x594, its info's `trickstyle`; true for a description without
+// one): noted by Rider::update_from_profile from the profile's info, by skater number - asked only while a career's
+// engine fact profile_equals_as_source is on (career_cfuncs.cpp cfunc_profile_equals).
+void note_trick_style(int skater, script::Struct* info);
+[[nodiscard]] bool trick_style_matches(int skater, script::Struct* params);
+// The same two tests of a profile with no skater (its appearance and info): ProfileEquals asked of the current profile.
+[[nodiscard]] bool profile_fields_match(script::Struct* appearance, script::Struct* info, script::Struct* params);
 // The career's trick set's name (its entry's trick_set), 0 without one.
 [[nodiscard]] uint32_t trick_set_of(script::Struct* entry);
 

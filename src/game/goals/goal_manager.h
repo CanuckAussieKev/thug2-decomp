@@ -292,6 +292,10 @@ void set_run_clock_paused(bool paused);
 // kGoalTimersOffRunClock: THPS4's goals - its run clock was only the game's time limit). THPS3's run clock was its only
 // clock, which the goals' timers stand in for; outside a career the run clock is the level's scripts' and stops them too.
 bool goal_timers_paused();
+// NOT ORIGINAL (round TWINTH23) - whether a goal's time limit is the career's game's run clock (career_physics.h
+// kGoalClockIsRunClock: THPS3's): its seconds exactly, no 20 ms over (Objective::reset_timer), and the game mode's
+// beeps from the time left before the frame's step (Objective::tick_frame).
+bool goal_clock_is_run_clock();
 
 // A won goal's record as VIEW GOALS shows it (goal_manager_update.cpp): none for a goal without a record_type.
 std::optional<std::string> objective_record_text(Objective* goal);

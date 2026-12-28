@@ -855,7 +855,7 @@ Encoded encode_current(script::Struct* entry, const std::string& title, const ch
     info_to_source(looks, profile->details_params(), stats.get(), info.get());
     one->put_sub_struct(kInfo, info.get());
     const script::StructPtr career = script::make_struct();
-    career_import::write_one_career(names, won, flags.get(), goal_words, level_words, global_words, career.get());
+    career_import::write_one_career(names, entry, won, flags.get(), goal_words, level_words, global_words, career.get());
     one->put_sub_struct(kCareer, career.get());
     // (round T3LOAD2: THPS3's own DeckFlags - the decks of its levels got - not a constant)
     out.deck_flags = deck_flags_of(spec, names, flags.get());

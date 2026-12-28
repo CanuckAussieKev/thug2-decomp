@@ -30,7 +30,10 @@
 //   shared_flags_from=<n>                     global flags from n on are the first skater's career's (THPS3 - 0x00420FE0);
 //   global_flags=[{bit flag} ...]             a global flag set -> the career's flag of that name;
 //   goal_bits=[{level bit goal [medal]} ...]  a GoalFlags bit set -> the goal won (a competition's medal bits: its place);
-//   level_flag_bits=[{level bit flag} ...]    a LevelFlags bit set -> the career's flag;
+//   level_flag_bits=[{level bit flag} ...]    a LevelFlags bit set -> the career's flag; (round TWINTH24) every other
+//                                             LevelFlags bit of a career level - its level number the level
+//                                             structure's source_career_level, as the source's CareerStartLevel -
+//                                             is that level's numbered flag (level_flag_key), both ways;
 //   goal_records=1                            the goal manager's saved goals (GoalManagerParams: THPS4's, the form THUG2's
 //                                             goal manager kept - Objective::restore_save_block) of the career's goals;
 //   tier_goals=[...]                          goals whose lock the career's goal tiers decide (never imported unlocked
@@ -41,6 +44,12 @@
 // PERSKATER) And every skater's own part - its stats, and with career=skater its own career - for a career kept per
 // skater (ported_career.h).
 namespace career_import {
+
+// (round T1BRING) A level's own flags by number - THPS3's / THUG1's SetFlag / GetFlag flag=<n> of the level being played,
+// which the converters run as PortedCareer_SetLevelFlag... flag=<n> - are career flags of their own: bit `bit` of the
+// level whose load script is `load` (ported_career.cpp level_flag_param). kLevelFlagCount bits a level (THUG1's 256).
+constexpr int kLevelFlagCount = 256;
+[[nodiscard]] uint32_t level_flag_key(uint32_t load, int bit);
 
 // What a career's goal and flag bits gave: the goals won (goal_data's form), their medals, the flags set.
 struct CareerPart {
@@ -106,9 +115,10 @@ void read_skater_bindings(script::Struct* top, uint32_t skater, script::Struct* 
 // otherwise -, `flags` the flags it has set) as its Career ({GoalFlags LevelFlags GlobalFlags}: `goal_words`,
 // `level_words_total` and `global_words` 32-bit words - THPS3.exe 0x004BB370 writes 32, 32 and 8) - only the bits the
 // spec maps: each goal won its bit (a competition its medal's), each flag its bit. Bits from shared_flags_from on are
-// left clear (the first skater's career holds those - 0x00420FE0).
-void write_one_career(script::Struct* spec, const std::map<uint32_t, int>& won, script::Struct* flags, int goal_words,
-                      int level_words_total, int global_words, script::Struct* out);
+// left clear (the first skater's career holds those - 0x00420FE0). (round TWINTH24) `entry`: the career's entry - its
+// levels' numbered flags their LevelFlags bits too.
+void write_one_career(script::Struct* spec, script::Struct* entry, const std::map<uint32_t, int>& won,
+                      script::Struct* flags, int goal_words, int level_words_total, int global_words, script::Struct* out);
 
 // (round T3CHEATS) A goal's won state put in `goals` (goal_data's form) as a source game's career write sets it (THPS3's
 // SetGoal 0x004BAF60): beaten, its rewards counted given; a competition's better medal kept. True when it wasn't beaten.

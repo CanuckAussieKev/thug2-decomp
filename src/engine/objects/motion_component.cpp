@@ -23,6 +23,7 @@
 #include "engine/objects/path_follower.h"
 #include "engine/script/cscript.h"
 #include "engine/script/host.h"
+#include "engine/script/names.h"
 #include "engine/script/nodes.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/game_clock.h"
@@ -45,6 +46,7 @@ constexpr int kBobSpreadDivisor = 10;               // the bob period varies by 
 constexpr int kFixedSpreadDraw = 201;               // (set_hover_spread_fixed: Rnd(201) - 100)
 constexpr int kFixedSpreadHalf = 100;
 bool g_hover_spread_fixed = false; // (set_hover_spread_fixed)
+bool g_hover_on_ms_clock = false;  // (set_hover_on_ms_clock)
 const uint32_t kLandsWhereStarted = checksums::hash_from_text("lands_where_started"); // NOT ORIGINAL
 constexpr float kJumpSpeed = 150.0F;
 constexpr float kLeapPull = 360.0F; // (negated)
@@ -178,6 +180,15 @@ void KinematicsModule::step_wait_state(script::Script* script, uint32_t /*arg*/)
 // 0x004274D0
 int KinematicsModule::invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script)
 {
+    // NOT ORIGINAL (round TWINTH26) - THPS3's / THPS4's Obj_StopMovingAndRotating, which THUG2 dropped: every kind of
+    // motion off at once - THPS3.exe 0x0048E306 (its member dispatch 0x0048D9C0) and THPS4.exe 0x004A6739 zero the motion
+    // flags word (THPS3's +0x160; Obj_StopMoving / Obj_StopRotating clear only their bits). A THPS3 ped about to dodge
+    // the skater stops so (sk3_pedscripts.qb Ped_GettingReadyToAvoidSkater, object.qb DoAvoidSkaterStuff_NoStore);
+    // without it the ped walked on through its dodge.
+    if (name == kObjStopMovingAndRotating) {
+        motion_flags_ = 0U;
+        return 1;
+    }
     if (name != kObjMoveToNode) {
         return 2;
     }
@@ -191,7 +202,9 @@ int KinematicsModule::invoke_method_by_name(uint32_t name, script::Struct* param
 void KinematicsModule::update_hover()
 {
     auto period = static_cast<uint32_t>(hover_.period);
-    const uint32_t in_period = static_cast<uint32_t>(game_clock()) % period;
+    // (NOT ORIGINAL, round TWINTH24: THPS4's bob reads the ms clock - set_hover_on_ms_clock)
+    const uint32_t clock = g_hover_on_ms_clock ? frame_clock::get_time() : static_cast<uint32_t>(game_clock());
+    const uint32_t in_period = clock % period;
     const int doubled = static_cast<int>(in_period * 2);
     auto phase = maths::X87(doubled);
     if (doubled < 0) {
@@ -208,6 +221,7 @@ void KinematicsModule::update_hover()
 // --- script member functions ---
 
 void set_hover_spread_fixed(bool on) { g_hover_spread_fixed = on; }
+void set_hover_on_ms_clock(bool on) { g_hover_on_ms_clock = on; }
 
 // 0x004237D0
 bool KinematicsModule::obj_store_pos(script::Struct* /*params*/, script::Script* /*script*/)
@@ -428,6 +442,13 @@ void KinematicsModule::check_layout()
                       return field.now == field.original;
                   })),
                   "layout must match the original");
+}
+
+// NOT ORIGINAL (round TWINTH26) - motion.h
+void register_added_motion_members()
+{
+    static constexpr std::array<const char*, 1> kAdded = {"Obj_StopMovingAndRotating"};
+    script::publish_method_table(kAdded);
 }
 
 } // namespace objects

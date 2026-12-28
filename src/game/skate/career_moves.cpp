@@ -56,6 +56,7 @@ const uint32_t kFrontEnd = name_hash("front_end");
 const uint32_t kSwitches = name_hash("switches");
 const uint32_t kBodyType = name_hash("body_type");
 const uint32_t kValue = name_hash("value");
+const uint32_t kTrickStyle = name_hash("trickstyle"); // (round TWINTH25)
 constexpr std::size_t kBodyTypeSkaters = 8;
 
 // (round T3CAS6) each skater's body type (note_body_type), by skater number
@@ -63,6 +64,41 @@ std::array<uint32_t, kBodyTypeSkaters>& body_types()
 {
     static std::array<uint32_t, kBodyTypeSkaters> types{};
     return types;
+}
+
+// (round TWINTH25) each skater's trickstyle (note_trick_style), by skater number
+std::array<uint32_t, kBodyTypeSkaters>& trick_styles()
+{
+    static std::array<uint32_t, kBodyTypeSkaters> styles{};
+    return styles;
+}
+
+// An appearance's body type (its body_type={value=<type>}; 0 for none).
+uint32_t body_type_of(script::Struct* appearance)
+{
+    uint32_t type = 0;
+    script::Struct* body = nullptr;
+    if (appearance != nullptr && appearance->read_sub_struct(kBodyType, &body, 0) && body != nullptr) {
+        body->read_hash_value(kValue, &type, 0);
+    }
+    return type;
+}
+
+// A profile info's trickstyle (0 for none).
+uint32_t trick_style_of(script::Struct* info)
+{
+    uint32_t style = 0;
+    if (info != nullptr) {
+        info->read_hash_value(kTrickStyle, &style, 0);
+    }
+    return style;
+}
+
+// Whether `params` names no `key`, or names `value`.
+bool wanted_or_absent(script::Struct* params, uint32_t key, uint32_t value)
+{
+    uint32_t wanted = 0;
+    return !params->read_hash_value(key, &wanted, 0) || wanted == value;
 }
 
 // The move classes' names in an entry's `moves` (the pipeline's career_moves.ts MOVES), in Move's order.
@@ -728,12 +764,7 @@ void note_body_type(int skater, script::Struct* appearance)
     if (skater < 0 || static_cast<std::size_t>(skater) >= kBodyTypeSkaters) {
         return;
     }
-    uint32_t type = 0;
-    script::Struct* body = nullptr;
-    if (appearance != nullptr && appearance->read_sub_struct(kBodyType, &body, 0) && body != nullptr) {
-        body->read_hash_value(kValue, &type, 0);
-    }
-    core::at(body_types(), static_cast<std::size_t>(skater)) = type;
+    core::at(body_types(), static_cast<std::size_t>(skater)) = body_type_of(appearance);
 }
 
 bool body_type_matches(int skater, script::Struct* params)
@@ -746,6 +777,28 @@ bool body_type_matches(int skater, script::Struct* params)
         return false;
     }
     return core::at(body_types(), static_cast<std::size_t>(skater)) == wanted;
+}
+
+void note_trick_style(int skater, script::Struct* info)
+{
+    if (skater < 0 || static_cast<std::size_t>(skater) >= kBodyTypeSkaters) {
+        return;
+    }
+    core::at(trick_styles(), static_cast<std::size_t>(skater)) = trick_style_of(info);
+}
+
+bool trick_style_matches(int skater, script::Struct* params)
+{
+    if (skater < 0 || static_cast<std::size_t>(skater) >= kBodyTypeSkaters) {
+        return !params->has_entry_named(kTrickStyle);
+    }
+    return wanted_or_absent(params, kTrickStyle, core::at(trick_styles(), static_cast<std::size_t>(skater)));
+}
+
+bool profile_fields_match(script::Struct* appearance, script::Struct* info, script::Struct* params)
+{
+    return wanted_or_absent(params, kBodyType, body_type_of(appearance)) &&
+           wanted_or_absent(params, kTrickStyle, trick_style_of(info));
 }
 
 void drop_career_moves()

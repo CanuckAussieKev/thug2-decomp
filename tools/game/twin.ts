@@ -104,6 +104,18 @@ export interface GameSide {
     // (round TWINTH20) why --career can't run this game's side: ours skates free skate (with the career's skater layer),
     // and the original's career start holds its skater where ours' free skate doesn't
     noCareer?: string;
+    // (round TWINTH21) the game mode of its ported career (the overlay's ported_careers: THPS4's portedcareer): with
+    // --career ours starts the level in that mode too (-twin-career-mode - its goals, goal peds and career scripts, as
+    // the original's career mode makes them); a side without one: ours skates free skate with the career's skater layer
+    careerMode?: string;
+    // (round TWINTH22) with --career: the original's career progress (its goals won, goal points, flags - what decides
+    // which goal peds, goal objects and pick-ups a level makes) put on ours' career before ours' level starts
+    // (-twin-career-progress: the recorder publishes it as the original's level is up - twin_channel.h Side::progress)
+    careerProgress?: boolean;
+    // (round TWINTH22) with --career: neither game runs the level's intro (the recorder's skip_intro - the original's
+    // ShouldRunIntroScript answers false -, ours' -twin-skip-intro): THPS3's career intro holds its skater out of the
+    // world for its goals screen and goal cameras, which ours' career start (classic_mode_skip_intro) doesn't play
+    skipIntro?: boolean;
 }
 export const GAME_SIDES: Readonly<Record<string, GameSide>> = {
     thug1: {
@@ -127,6 +139,8 @@ export const GAME_SIDES: Readonly<Record<string, GameSide>> = {
         originalLevel: "load_sch",
         skater: "hawk",
         career: "thps4",
+        careerMode: "portedcareer",
+        careerProgress: true,
         atEntry: false,
         profileFlags: false,
         frontEndLevels: "load_skateshop,load_mainmenu,load_cas,load_sk4ed",
@@ -143,13 +157,19 @@ export const GAME_SIDES: Readonly<Record<string, GameSide>> = {
         atEntry: false,
         profileFlags: false,
         frontEndLevels: "load_shp,load_skateshop,load_mainmenu,load_cas",
-        noCareer:
-            "THPS3's career starts a level with its intro (gameflow.qb: ShouldRunIntroScript -> the level's " +
-            "once_on_startup, e.g. Foundry's bucket intro), its skater paused out of the world (at 0,-2000,0) - " +
-            "ours' free skate has no intro, so THPS3's side never takes a sim frame past its second and ours waits " +
-            "for it (rounds TWINTH18 / TWINTH19's foun runs); run THPS3 in free skate (without --career)",
+        // (round TWINTH22: --career runs both in THPS3's career - ours in its portedclassic mode -, neither with the
+        // level's intro; TWINTH20 refused it - THPS3's intro held its skater while ours skated free skate)
+        careerMode: "portedclassic",
+        careerProgress: true,
+        skipIntro: true,
     },
 };
+
+// (round TWINTH22) Ours' career-start options with --career in the side's career mode: the original's progress put on
+// ours' career (careerProgress), no level intro (skipIntro).
+export function careerStartArgs(side: GameSide): string[] {
+    return [...(side.careerProgress ? ["-twin-career-progress"] : []), ...(side.skipIntro ? ["-twin-skip-intro"] : [])];
+}
 
 // The recorder's ini for the original's side.
 export function twinIni(o: {
@@ -168,6 +188,7 @@ export function twinIni(o: {
     windowBehind?: boolean;
     shots?: string;
     skater?: string;
+    skipIntro?: boolean; // (round TWINTH22: the original's ShouldRunIntroScript answers false)
     twinExtra?: string[]; // (key=value lines for [twin]: the proof's test options - test_load_delay_ms, fake_input_from / _to)
 }): string {
     return [
@@ -181,6 +202,7 @@ export function twinIni(o: {
         `mute=${o.mute ? 1 : 0}`,
         `window_display=${o.windowDisplay}`,
         "skip_movies=1",
+        ...(o.skipIntro ? ["skip_intro=1"] : []),
         "",
         "[twin]",
         "on=1",
@@ -200,10 +222,14 @@ export function twinIni(o: {
 
 // Our side's level start: -level (THUG2's skater layer, the save's skater), or (round T1SKATER) the twin's own start
 // with a career's skater layer and a roster skater - the same skater as THUG1's side.
-export function ourLevelArgs(level: string, one: { career: string; skater: string } | null): string[] {
-    return one === null
-        ? ["-level", level]
-        : ["-twin-level", level, "-twin-career", one.career, "-twin-skater", one.skater];
+// (round TWINTH21) `careerMode`: the career's own game mode (-twin-career-mode) - the level in the career, not free skate.
+export function ourLevelArgs(
+    level: string,
+    one: { career: string; skater: string; careerMode?: string | undefined } | null,
+): string[] {
+    if (one === null) return ["-level", level];
+    const args = ["-twin-level", level, "-twin-career", one.career, "-twin-skater", one.skater];
+    return one.careerMode ? [...args, "-twin-career-mode", one.careerMode] : args;
 }
 
 // (round TWIN6) The career's numbered flags for our side (-twin-flags): `<number> <name>` lines from its converted
@@ -277,6 +303,65 @@ export function sourceNamesText(convertedFolder: string): string {
         }
     }
     return lines.size ? `${[...lines.values()].join("\r\n")}\r\n` : "";
+}
+
+// (round TWINTH23) The career's own scripts the converter renamed by its script_prefix (careers/<career>.json, e.g.
+// THPS4's "thps4_": thps4_GenericProWaiting for the source's GenericProWaiting) as `<ours> <source>` lines, from the
+// names of the converted levels' *.qb (the career copies define them: levels/sch/sch_career.qb) - so their keyed random
+// streams key by the source's name (in sch the goal peds' GenericProWaiting / ped_walking_wave /
+// GenericPro_PlayAnim_and_vo drew under ours' names). "" without a prefix.
+export function careerPrefixNamesText(convertedFolder: string, career: string): string {
+    const json = path.join(convertedFolder, "careers", `${career}.json`);
+    if (!fs.existsSync(json)) return "";
+    const prefix = (JSON.parse(fs.readFileSync(json, "utf8")) as { script_prefix?: string }).script_prefix;
+    const levels = path.join(convertedFolder, "levels");
+    if (!prefix || !fs.existsSync(levels)) return "";
+    const files = fs
+        .readdirSync(levels)
+        .sort()
+        .map((level) => path.join(levels, level))
+        .filter((dir) => fs.statSync(dir).isDirectory())
+        .flatMap((dir) =>
+            fs
+                .readdirSync(dir)
+                .sort()
+                .filter((file) => file.toLowerCase().endsWith(".qb"))
+                .map((file) => path.join(dir, file)),
+        );
+    // (the names table's entries read straight from the bytes - 0x2B, the checksum, the text and a 0: the source games'
+    // own script files there don't all parse as THUG2's)
+    const lines = new Map<number, string>();
+    const want = Buffer.from(prefix, "latin1");
+    for (const file of files) {
+        const b = fs.readFileSync(file);
+        for (let at = b.indexOf(want); at >= 0; at = b.indexOf(want, at + 1)) {
+            const end = b.indexOf(0, at);
+            if (at < 5 || b[at - 5] !== 0x2b || end < 0) continue;
+            const name = b.subarray(at, end).toString("latin1");
+            if (name.length > prefix.length && /^[\w]+$/.test(name)) {
+                lines.set(b.readUInt32LE(at - 4), `${name} ${name.slice(prefix.length)}`);
+            }
+        }
+    }
+    return lines.size ? `${[...lines.values()].join("\r\n")}\r\n` : "";
+}
+
+// (round TWINTH22) The career framework's `<ours> <source>` lines the pipeline writes into the overlay
+// (thug2-content-pipeline ported_careers.ts SOURCE_NAMES_FILE: ported_career_cash_icon init_cash_icon...), "" without one.
+export const FRAMEWORK_NAMES_FILE = "source_names.txt";
+export function frameworkNamesText(overlay: string): string {
+    const file = path.join(overlay, FRAMEWORK_NAMES_FILE);
+    if (!fs.existsSync(file)) {
+        print(
+            `twin names: no ${file} (an overlay older than round TWINTH22) - the framework's scripts keep ours' names`,
+        );
+        return "";
+    }
+    const lines = fs
+        .readFileSync(file, "utf8")
+        .split(/\r?\n/)
+        .filter((l) => /^\S+ \S+$/.test(l));
+    return lines.length ? `${lines.join("\r\n")}\r\n` : "";
 }
 
 // --- the channel's version (round T1TWIN3) ---
@@ -1054,6 +1139,7 @@ function main(): number | Promise<number> {
             windowBehind: workspace,
             shots,
             ...(values["thug2-skater"] ? {} : { skater }),
+            ...(values.career && side.skipIntro ? { skipIntro: true } : {}),
             twinExtra: [
                 ...(originalTwinIni ? originalTwinIni.split(",") : []),
                 ...(values.objects ? ["objects=1"] : []),
@@ -1068,7 +1154,15 @@ function main(): number | Promise<number> {
     // (the game's command line is kept short: the traced commands' default list is both games' own - twin_channel.h)
     if (values.calls) ourArgs.push("-twin-calls", values.calls);
     if (values.objects) ourArgs.push("-twin-objects");
-    ourArgs.push(...ourLevelArgs(level, values["thug2-skater"] ? null : { career: skaterCareer, skater }));
+    const careerMode = values.career && skaterCareer === side.career ? side.careerMode : undefined;
+    ourArgs.push(...ourLevelArgs(level, values["thug2-skater"] ? null : { career: skaterCareer, skater, careerMode }));
+    if (careerMode) ourArgs.push(...careerStartArgs(side));
+    if (values.career)
+        print(
+            careerMode
+                ? `--career: ours in ${skaterCareer}'s career mode (${careerMode}) too`
+                : `--career: ${name} in its career, ours in free skate with ${skaterCareer}'s skater layer`,
+        );
     if (!values["thug2-skater"] && side.profileFlags) {
         const flags = careerFlagsFile(game, skaterCareer);
         if (fs.existsSync(flags)) {
@@ -1078,7 +1172,11 @@ function main(): number | Promise<number> {
         } else print(`no ${flags}: THUG1's profile flags aren't copied into ours`);
     }
     // (round TWIN18) the source game's names of the converter's renamed scripts, for the keyed random streams
-    const names = sourceNamesText(path.join(game, `thug2-decomp-${skaterCareer}`));
+    // (round TWINTH22: and the career framework's scripts that run in a source script's place - the overlay's list)
+    const names =
+        sourceNamesText(path.join(game, `thug2-decomp-${skaterCareer}`)) +
+        careerPrefixNamesText(path.join(game, `thug2-decomp-${skaterCareer}`), skaterCareer) +
+        frameworkNamesText(path.join(game, "thug2-decomp-data"));
     if (names) {
         const out = path.join(game, "twin-names.txt");
         fs.writeFileSync(out, names);

@@ -24,6 +24,7 @@
 #include "base/maths/engine_draws.h"
 #include "base/maths/random.h"
 #include "devtools/fps_counter.h"
+#include "devtools/physrec.h"
 #include "devtools/screenshot.h"
 #include "devtools/twin_channel.h"
 #include "engine/ext/extension.h"
@@ -60,9 +61,11 @@
 #include "game/rider/skater_state.h"
 #include "game/skate/career_moves.h"
 #include "game/skate/career_profile.h"
+#include "game/skate/level_intro_script.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/ported_career.h"
 #include "game/skate/skate_module.h"
+#include "game/world/bouncy_object.h"
 #include "platform/process_flags.h"
 #include "platform/run_log.h"
 #include "platform/utf8_text.h"
@@ -103,6 +106,18 @@ struct Options {
     std::string level;
     std::string career;
     std::string skater;
+    // (round TWINTH21) -twin-career-mode <game mode>: the level started in that ported career's own mode (THPS4's
+    // portedcareer: its goals, goal peds and career scripts, as the original's career mode the twin's --career starts)
+    // instead of free skate with its skater layer - physrec::begin_career / start_career_level, the replayer's career
+    // start. Empty: free skate.
+    std::string career_mode;
+    // (round TWINTH22) -twin-career-progress: with -twin-career-mode, the original's career progress (twin_channel.h
+    // Side::progress, published at its first barrier in its level) made the career's before ours' level starts - the
+    // goals won, goal points, flags that decide which goal peds, goal objects and pick-ups the level makes
+    // (ported_career::put_replay_progress, as the physics replayer puts a recording's; never saved). -twin-skip-intro:
+    // the level's intro not run (level_intro::suppress_for_twin - THPS3's side skips its own: the recorder's skip_intro).
+    bool career_progress = false;
+    bool skip_intro = false;
     // (round TWIN6) the ported career's numbered flags (-twin-flags: `<number> <name>` lines - tools/game/twin.ts writes
     // them from the career's global_flags.qb): THUG1's profile flags copied into the career's at each epoch's start
     std::string flags;
@@ -142,6 +157,11 @@ struct State {
     uint32_t sim_frames = 0; // frames published in the epoch
     DWORD wait_started = 0;
     bool waiting = false;
+    // (round TWINTH23) the original's last frame while this game waits for it: since when (0: not watched yet), which
+    // frame and at which of its passes (held_at_prompt; a new frame starts the watch again)
+    DWORD out_of_frames_since = 0;
+    uint32_t out_of_frames_frame = 0;
+    uint32_t out_of_frames_passes = 0;
     std::array<uint32_t, 2> draws{};
     // the skater's position at each of the epoch's frames (the pad read's), for the live distance check
     std::vector<std::array<float, 3>> positions;
@@ -429,7 +449,12 @@ uint32_t source_name_of(uint32_t script_name)
         return found->second;
     }
     const uint32_t installed = ported_career::layer_name_of(script_name);
-    return installed != 0U ? installed : script_name;
+    if (installed != 0U) {
+        return installed;
+    }
+    // (round TWINTH22) or a career's goal script the converter renamed by the career's script_prefix (thps4_<name>)
+    const uint32_t unprefixed = ported_career::unprefixed_source_name(script_name);
+    return unprefixed != 0U ? unprefixed : script_name;
 }
 // (round TWINTH9) Outside the sim frames, in a level this side has come into and has no epoch in yet - its load's frame
 // and those before its first sim frame: the epoch that will start there (the shared count's next), else 0. THPS3's and
@@ -941,12 +966,13 @@ std::string physics_line()
 }
 
 // (round TWINTH10) -twin-objects: `O <epoch> <frame> <id> <x> <y> <z>` (float bits) for each object with a motion or
-// rigid body component, in the object list's order, as the frame's pad is read.
+// rigid body component (round TWINTH27: or THPS3's bouncy object), in the object list's order, as the frame's pad is read.
 void object_line(objects::Entity* object, void* /*data*/)
 {
     auto* composite = core::down_cast<objects::GameEntity>(object);
     if (composite->fetch_module(objects::KinematicsModule::kType) == nullptr &&
-        composite->fetch_module(objects::BodyDynamicsModule::kType) == nullptr) {
+        composite->fetch_module(objects::BodyDynamicsModule::kType) == nullptr &&
+        composite->fetch_module(objects::BouncyObjectModule::kType) == nullptr) {
         return;
     }
     const maths::Vec4& at = composite->at_point();
@@ -1021,6 +1047,10 @@ void start()
     o.level = option("twin-level", "twin_level");
     o.career = option("twin-career", "twin_career");
     o.skater = option("twin-skater", "twin_skater");
+    o.career_mode = option("twin-career-mode", "twin_career_mode");
+    o.career_progress = command_line_switch("twin-career-progress") || from_ini("twin_career_progress") == "1";
+    o.skip_intro = command_line_switch("twin-skip-intro") || from_ini("twin_skip_intro") == "1";
+    ported_career::level_intro::suppress_for_twin(o.skip_intro);
     o.flags = option("twin-flags", "twin_flags");
     o.names = option("twin-names", "twin_names");
     o.original = text_or(option("twin-original", "twin_original"), "THUG1");
@@ -1128,6 +1158,27 @@ void decide()
     s.gap = 0;
 }
 
+// (round TWINTH23) The original held outside its sim frames for good while this game waits for it: its passes run on
+// (it lives, its main loop turns) but no new frame of the epoch comes for kPromptHoldMs and kPromptHoldPasses - a prompt
+// waiting for a button nobody presses (THPS3's "All Goals Complete - Press X to Continue": a goal got mid-run completing
+// the level - GoalViewAllGoalCompleteCheck -> EndGameGoalsComplete's WaitForControllerPressedXNoDebounce, which no
+// recorded pad answers). A pause or load in the same level is shorter. True: the session ends (no pair left waiting).
+constexpr DWORD kPromptHoldMs = 20000;
+constexpr uint32_t kPromptHoldPasses = 600;
+bool held_at_prompt()
+{
+    State& s = state();
+    const uint32_t frame = load_word(other().sim_frames);
+    const uint32_t passes = load_word(other().passes);
+    if (s.out_of_frames_since == 0 || frame != s.out_of_frames_frame) {
+        s.out_of_frames_since = GetTickCount();
+        s.out_of_frames_frame = frame;
+        s.out_of_frames_passes = passes;
+        return false;
+    }
+    return GetTickCount() - s.out_of_frames_since > kPromptHoldMs && passes - s.out_of_frames_passes > kPromptHoldPasses;
+}
+
 // The barrier (twin_channel.h): true once this side is through it.
 bool barrier_step(bool* synced)
 {
@@ -1203,10 +1254,15 @@ bool lockstep_ready()
         }
         if (!behind) {
             s.waiting = false;
+            s.out_of_frames_since = 0;
             return true;
         }
         // (round T1TWIN4: THUG1 behind and gone or silent - no frame without it; held until it beats again or pace() ends
         // the session - before, this ran the frame alone)
+        if (held_at_prompt()) {
+            end_without_thug1("it holds outside its frames - a prompt waits for a button");
+            return false;
+        }
         if (!other_alive()) {
             state().held_text = text::format("TWIN: %s doesn't answer", s.options.original.c_str());
             return false;
@@ -1488,6 +1544,64 @@ bool choose_career_skater(const std::string& career, const std::string& skater, 
 
 namespace {
 
+// (round TWINTH22) -twin-career-progress: whether the original has published its career's progress (Side::progress_seq
+// - at its first barrier in its level). Logged once a while it waits.
+bool original_progress_ready()
+{
+    State& s = state();
+    if (s.shared == nullptr || load_word(other().progress_seq) != 0U) {
+        return true;
+    }
+    static uint32_t waited = 0;
+    if (waited++ % 600U == 0U) {
+        get_log("twin: waiting for %s's career progress (published as its level is up) before ours' level starts",
+                s.options.original.c_str());
+    }
+    return false;
+}
+
+// The original's career progress made the active career's (ported_career::put_replay_progress - never saved).
+void put_original_progress()
+{
+    State& s = state();
+    const Side& side = other();
+    const uint32_t kind = load_word(side.progress_kind);
+    const auto count = std::min<size_t>(load_word(side.progress_count), kProgressSlots);
+    std::vector<uint32_t> words(count);
+    for (size_t i = 0; i < count; ++i) {
+        core::at(words, i) = load_word(side.progress.at(i));
+    }
+    ported_career::ReplayProgress progress;
+    if (kind == kProgressGoals) {
+        progress.won = words;
+        progress.goal_points = static_cast<int32_t>(load_word(reinterpret_cast<const uint32_t&>(side.goal_points)));
+        progress.total_goal_points =
+            static_cast<int32_t>(load_word(reinterpret_cast<const uint32_t&>(side.total_goal_points)));
+    } else if (kind == kProgressWords &&
+               count == kProgressGoalWords + kProgressLevelWords + (2 * kProgressGlobalWords)) {
+        progress.has_words = true;
+        auto at = words.begin();
+        const auto take = [&at](std::vector<uint32_t>* out, size_t n) {
+            out->assign(at, at + static_cast<std::ptrdiff_t>(n));
+            at += static_cast<std::ptrdiff_t>(n);
+        };
+        take(&progress.words.goal_flags, kProgressGoalWords);
+        take(&progress.words.level_flags, kProgressLevelWords);
+        take(&progress.words.global_flags, kProgressGlobalWords);
+        take(&progress.words.first_global_flags, kProgressGlobalWords);
+    } else {
+        get_log("twin: ERROR - %s's career progress isn't one ours reads (kind %u, %zu words) - the save's plays",
+                s.options.original.c_str(), kind, count);
+        return;
+    }
+    if (!ported_career::put_replay_progress(progress)) {
+        get_log("twin: ERROR - %s's career progress not put (no active career)", s.options.original.c_str());
+        return;
+    }
+    get_log("twin: %s's career progress made the career's (%s, %zu words) - not saved", s.options.original.c_str(),
+            kind == kProgressGoals ? "goals won" : "career words", count);
+}
+
 // (round T1SKATER) The twin's own level start (-twin-level): once the main menu has run kMenuSettleFrames, the career's
 // skater layer begun (-twin-career; the physics replayer's free skate start - devtools/physrec.cpp), its roster's skater
 // chosen (-twin-skater, as a recorded skater is put: career_profile::overlay_bindings), then the level in free skate as
@@ -1507,6 +1621,29 @@ void menu_tick(modules::FrontEnd* front_end)
     s.level_started = true;
     const Options& o = s.options;
     std::string why;
+    if (!o.career_mode.empty() && !o.career.empty()) {
+        // (round TWINTH21) the career's own mode: begun, its roster's skater chosen, then the level in that mode
+        std::string load = o.level;
+        if (load.rfind("load_", 0) != 0 && load.rfind("Load_", 0) != 0) {
+            load = "Load_" + load;
+        }
+        if (o.career_progress && !original_progress_ready()) {
+            s.level_started = false; // (asked again next frame)
+            return;
+        }
+        physrec::begin_career(checksums::hash_from_text(o.career.c_str()));
+        if (!choose_career_skater("", o.skater, false, &why)) {
+            get_log("twin: ERROR - %s - the level isn't started", why.c_str());
+            return;
+        }
+        if (o.career_progress) {
+            put_original_progress();
+        }
+        physrec::start_career_level(checksums::hash_from_text(o.career_mode.c_str()), load);
+        get_log("twin: career %s in its own mode %s, the skater %s, level %s (%s's side in its career mode)",
+                o.career.c_str(), o.career_mode.c_str(), o.skater.c_str(), load.c_str(), o.original.c_str());
+        return;
+    }
     if (!choose_career_skater(o.career, o.skater, true, &why)) {
         get_log("twin: ERROR - %s - the level isn't started", why.c_str());
         return;

@@ -39,6 +39,11 @@ void level_loading(uint32_t level);
 // Skate::tidy_up: the level's session cleaned up.
 void level_tidied();
 
+// NOT ORIGINAL (round TWINTH22) - while set, ShouldRunIntroScript answers false: the twin's --career with THPS3, whose
+// side has its own ShouldRunIntroScript answer false (the recorder's skip_intro) - both careers start their runs without
+// the level's intro (devtools/twin.cpp -twin-skip-intro). Off in every game.
+void suppress_for_twin(bool on);
+
 bool cfunc_should_run_intro_script(script::Struct* params, script::Context context);
 bool cfunc_spawn_level_script(script::Struct* params, script::Context context);
 bool cfunc_intro_script_finished(script::Struct* params, script::Context context);

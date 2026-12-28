@@ -96,6 +96,28 @@ private:
 // load, a Create from a spawned script): its first update then comes in that frame, after the task that made it, not
 // in the next frame's walk. Off (every other mode): THUG2's - the next frame.
 void set_new_objects_update_same_frame(bool on);
+// NOT ORIGINAL (round TWINTH23) - a career whose game cut an object's first update short by the object's class
+// (career_physics.h EngineDifference kFirstUpdateByClass - THPS3's): a game object, pedestrian or vehicle made from a
+// node is marked when made (GameEntity::mark_first_update) and its first un-suspended update (GameEntity::tick_frame)
+// runs only its script (a game object), nothing (a pedestrian) or only its components (a vehicle). Off: THUG2's - the
+// whole update from the first; nothing is marked.
+void set_first_update_by_class(bool on);
+bool first_update_by_class();
+// NOT ORIGINAL (round TWINTH27) - a career whose game made its skater's update after the level's node objects
+// (career_physics.h EngineDifference kSkaterAfterLevelNodes - THPS3's): ParseNodeArray, once the node objects are made,
+// puts each skater back in the object list at the objects' priority, as its newest object there (set_entity_rank - the
+// list walks by priority, the newest first in each), so the skater updates before them. Off: THUG2's - the skater's
+// priority -500 (Rider's constructor), after every object of priority 0.
+inline constexpr int kSourceObjectPriority = 0; // (THPS3.exe's tasks of the skater and the objects: 0x00410520's 0)
+inline constexpr int kRiderListPriority = -500; // (THUG2's skater's: the Rider constructor 0x00582D90)
+void set_skater_after_level_nodes(bool on);
+bool skater_after_level_nodes();
+// NOT ORIGINAL (round TWINTH27) - the component type made for a structure (CreateComponentFromStructure,
+// GameEntity::create_component_from_structure): asked with the type the structure names and the structure; it answers
+// the type to make. The game's (game/world/bouncy_object.h): THPS3's bouncy object for a rigid body whose node carries
+// THPS3's own parameters (the THPS3 converter's SourceBouncy). Null (the default): the type named.
+using ModuleChoice = uint32_t (*)(uint32_t type, script::Struct* params);
+void set_module_choice(ModuleChoice choice);
 
 // 0x0045F6D0: the logic task's code: Update on its data (the manager).
 void composite_object_manager_task(tasks::Task<EntityHub>* task);

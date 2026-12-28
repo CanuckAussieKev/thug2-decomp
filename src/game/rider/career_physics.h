@@ -936,6 +936,11 @@ enum class EngineDifference : uint8_t {
     // 0x00434420) runs only in a net game here (dormancy.h). THPS3.exe has none: no SuspendDistance,
     // DefaultMovingObjectSuspendDistance or NeverSuspend name or checksum.
     // objects::set_suspend_as_source (dormancy.h); the THPS4 node's own values: the converter's SourceSuspension.
+    // (round TWINTH25) The test is the object's own, first thing in its task - a far object doesn't move that frame -
+    // and refused while the object's first-frames counter (+0x2A4) isn't 0: 3 from 0x0049F721, 3 and one off at once
+    // from vtable +0x4C (0x004A2240 -> 0x004A2260(1)), one off per update proper (0x004A2260 at 0x004A2469, from the base
+    // update 0x004A1840 at 0x004A1ACA). THUG2's suspend task decides after the updates, a frame later, after 3 LOD
+    // frames. DormancyModule::test_far_as_source (GameEntity::set_own_far_test).
     kSuspendAsSource,
     // (round TWINTH20) A random pedestrian's randomized part drawn as THPS4.exe's 0x0045E130 (called at its appearance's
     // randomized_desc_id slots, 0x0045FDBA / 0x0045FE78): no random_set filter; when no part of the list is allowed and
@@ -943,6 +948,73 @@ enum class EngineDifference : uint8_t {
     // until the part drawn is allow_random and not already_selected. THUG2's 0x00485E20 gathers the allowed parts (by
     // random_set) and draws Rnd(the fresh ones). objects::set_random_part_by_redraw (cas_options.h).
     kRandomPartByRedraw,
+    // (round TWINTH22) The level reset at every run's start: THPS3.exe's gameflow.qb GameFlow_StartRun runs ResetLevel
+    // (its CFunction 0x0043A690 -> 0x004397A0) right after ReplayInit in every mode but the park editor - the clean-up
+    // keeping the skaters (0x00438880(1): each skater reset - 0x004AC970 / 0x004ACA10 -, every other object deleted,
+    // the spawned scripts killed - 0x00428270), the node array parsed again (0x00419870(0, 0): the node objects made
+    // again at their nodes, their scripts from the start), the run not over (+0xF2), the skaters' graffiti (0x004BFB00).
+    // THUG2's GameFlow_StartRun runs none (its ResetLevel, 0x00566900, only at a net game's launch and by script).
+    // PortedCareer_RunStarted (THPS3's ReplayInit) then runs modules::Skate::reset_level_objects.
+    kLevelResetAtRunStart,
+    // (round TWINTH22) A moving object stuck to the ground put AT the ground's point at once: THPS4.exe's 0x004A8600
+    // (every moving object class's vtable +0x54 - Obj_StickToGround calls it at 0x004A7237, the path follower each
+    // frame at 0x004A0D3F): the right row up x at, a line from |DistAbove| x 12 over to |DistBelow| x 12 under, the
+    // cached triangle first (0x0041CFA0) else the world (0x005061B0), the position the hit. THUG2's 0x00425F40 keeps
+    // the height to make up as a ground offset that Update closes at 384 in/s^2 (and turns cars on three feelers). Seen
+    // at sch's peds: SK4_PedScript's `Obj_StickToGround distAbove=3 distBelow=6` then `off` at a ped's creation put
+    // TRG_Ped_Gen_03 20.09 under its node by THPS4's frame 0; ours' stayed at the node. objects::
+    // set_stick_to_ground_at_once (motion.h).
+    kStickToGroundAtOnce,
+    // (round TWINTH23) A goal's time limit is the game's run clock: THPS3.exe has no goal manager - its run's 2:00 is the
+    // game mode's clock (default_time_limit), ResetClock (0x0041EBB0: the clock module's +0x60 ms zeroed, 0x00449CE0)
+    // and UnpauseClock in GameFlow_StartRun; the clock module's task (0x0044A1A0 -> 0x0044A2C0) adds ftol(frame x
+    // 1000) at 0x0044A38F before the spawned scripts' update (0x00428360) - and ShouldEndRun (0x00422040 ->
+    // 0x00433D40) ends the run once the clock's whole seconds reach the limit, exactly (no 20 ms over: THUG2's
+    // 0x00553EA0). The time left beeps from the skate module's task (0x00436920 -> 0x00437D10, ahead of the clock's:
+    // the time left before the frame's step), as the game mode's beeps (0x00437C80: start 10 s, rate 10 - each beep the
+    // next a tenth sooner, at least 0.2 s), timer_beeps' gate, with the time left the limit - the clock's ms x 0.001F
+    // (in doubles). THUG2's goals beep once a second under 10 s. The classic run goal stands in for THPS3's clock
+    // (goals::Objective::reset_timer / tick_frame).
+    kGoalClockIsRunClock,
+    // (round TWINTH23) An object's first update by its class: THPS3.exe gives each of its node objects a task of its own
+    // whose first un-suspended call is short - a game object's (Class 0x395585FC, made by 0x004847A0 -> 0x00483320; its
+    // task 0x00484790 - round TWINTH27: that is THPS3's bouncy object, now game/world/bouncy_object.h's; THPS3's game
+    // object, Class GameObject, is made by 0x00489470 -> 0x00489230, its task 0x00489460 -> 0x00489410, and does the
+    // same with its mark at +0x3CC) runs its script (0x00427940) and only marks +0x41E (0 -> 1), skipping the base update 0x0048B630
+    // (the last position kept, the motion at vtable +0x2C, the model) - so a Create's teleport shows at once and its move
+    // starts a frame later; a pedestrian's (0x00494FA0 -> 0x00494480, task 0x00494ED0) runs neither the script nor the
+    // update, marking +0x428 (and +0x42A = 0); a vehicle's (0x00485760 -> 0x004849E0, task 0x00485020 -> 0x00484DB0)
+    // runs no script, marking +0x3CC, but its motion 0x00484C00. The marks are zeroed by the constructors only. Their
+    // tasks join the running list (0x004107E0), so the first call comes in the pass that made them (TWINTH9:
+    // kNewObjectsUpdateSameFrame). THUG2's GameEntity::tick_frame runs the script and every component from the first
+    // update. objects::set_first_update_by_class (compositemgr.h).
+    kFirstUpdateByClass,
+    // (round TWINTH24) Obj_Hover's bob phased by the ms clock: THPS4.exe's moving object update (0x004A1C60-0x004A1CA9)
+    // takes the bob's phase from 0x00543E40 - the vblank count 0x00B1F368 x 1000 / 60, the stopwatch's get_time -
+    // modulo the period; THUG2's 0x00423740 from the game clock (0x0044ECE0 + the offset 0x00696D60), which pauses, runs
+    // at the slow motion and counted on from another start. Seen in the twin's sch: every cash icon's bob a quarter
+    // period apart from frame 0 (TRG_CASH_ICON_01 at y -100.30 in THPS4, -88.38 in ours at frame 1).
+    // objects::set_hover_on_ms_clock (motion.h).
+    kHoverOnMsClock,
+    // (round TWINTH25, port decision D-29) ProfileEquals asks the profile as THPS3.exe's (0x00421440): without a skater
+    // object, in a game of one player (0x0043A060) or with the game mode's is_frontend (0x004342A0), the profile 0
+    // (0x004385D0(0)), else false - THUG2's 0x005AEF60 is false in a game of one player and asks the first skater in
+    // one of more -, and its description test 0x004AD590 knows trickstyle=<style> (the
+    // profile's +0x594, its info's trickstyle) where THUG2's 0x0057FED0 has none (it ignores the key: true for every
+    // style). The career's goal_scripts.qb SetUpSkaterDefaults runs from GameFlow_StartRun with no skater: with THUG2's
+    // ProfileEquals every skater took no set, so the career copy had decided the custom skater's. Ours:
+    // career_cfuncs.cpp cfunc_profile_equals.
+    kProfileEqualsAsSource,
+    // (round TWINTH27) The skater updated before the level's node objects: THPS3.exe gives each object a task of its
+    // own, all at priority 0 (0x00410520's argument), and its task list puts a new task in front of the ones of its
+    // priority (0x004107E0: before the first whose priority is not above it) - the newest runs first. The skater's task
+    // (0x00472A00, made at 0x00475D23) is made after the level's node objects', so the skater moves before them in each
+    // frame: a bouncy object (0x004843D0) or a vehicle (0x00484C00) tests the skater where he is this frame. Seen in the
+    // twin's foun: Foundry's Barrel_01 knocked in THPS3's frame 1851, ours in 1852 - the skater bit-identical in both.
+    // THUG2's object list is walked by priority, newest first in each (lists::append_vertex), but its skater has priority
+    // -500 (the skater's constructor) - after every object of priority 0. Ours: the skater put at priority 0 once the
+    // level's node objects are made (ParseNodeArray). objects::set_skater_after_level_nodes (compositemgr.h).
+    kSkaterAfterLevelNodes,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

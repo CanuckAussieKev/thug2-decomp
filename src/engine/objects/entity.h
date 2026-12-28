@@ -410,6 +410,12 @@ public:
     // while suspended, and nothing more if that killed the object - then the Update of each component that isn't
     // suspended (stopping if the object dies); then at_point_.w = 1 and TELEPORTED cleared.
     void tick_frame();
+    // NOT ORIGINAL (round TWINTH23) - what the next un-suspended tick_frame runs (compositemgr.h
+    // set_first_update_by_class): the whole update (always, unless the rule marked the object when its node made it),
+    // its script only, nothing, or its components only. Back to kWhole once that update has run.
+    enum class FirstUpdate : uint8_t { kWhole, kScriptOnly, kNothing, kComponentsOnly };
+    // Marks a node's object as made, by its class (only while set_first_update_by_class is on).
+    void mark_first_update(FirstUpdate first);
     // NOT ORIGINAL (round PHYSFIX) - an object whose script runs later in its frame than tick_frame's start: a test the
     // game sets (null: none - every object's script first, as the original's). For an object it says yes to, tick_frame
     // leaves the script (and own update) to a component, which calls tick_script_late at its point in the frame
@@ -426,6 +432,13 @@ public:
     // (career_physics.h kExceptionsAtObjectStep).
     using ExceptionStep = void (*)(GameEntity* object);
     static void set_exception_step(ExceptionStep step);
+    // NOT ORIGINAL (round TWINTH25) - a far test an object makes at the start of its own update, before it moves (null:
+    // none - THUG2's suspend task decides after the updates). `base_update`: whether this update runs the object's
+    // update proper (false: a first update its class cuts to nothing - set_first_update_by_class). tick_frame calls it
+    // before the script and the components; what it suspends is held from this update on (set_suspend_as_source:
+    // THPS4.exe's moving objects and peds test 0x004A16E0 first thing in their tasks).
+    using OwnFarTest = void (*)(GameEntity* object, bool base_update);
+    static void set_own_far_test(OwnFarTest test);
     // NOT ORIGINAL (round PHYS19) - the object whose tick_frame is running now (the innermost; null between objects):
     // who drew, for a draw no script made (maths::set_stream_router's rule, career_physics.cpp).
     [[nodiscard]] static GameEntity* ticking();
@@ -537,6 +550,7 @@ private:
     maths::Mat4 display_matrix_{};             // +0xC0
     ObjectModule* attached_modules_ = nullptr; // +0x100
     uint32_t composite_flags_ = 0;             // +0x104 COMPOSITE_FLAG_*
+    FirstUpdate first_update_ = FirstUpdate::kWhole; // (NOT ORIGINAL - set_first_update_by_class)
 };
 
 } // namespace objects
