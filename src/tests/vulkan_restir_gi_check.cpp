@@ -1825,6 +1825,16 @@ void check_device(render::Gpu& gpu, Tally* tally, const std::string& only)
         }
     }
 
+    // (round GIONE) the specular's reuse off too: the game's one pass under Ray Reconstruction (PASS_INDEPENDENT;
+    // last: the cases before keep their random sequences)
+    RunPlan one_pass = alone;
+    one_pass.specular_reuse = false;
+    const Answer single = restir_gi(gpu, targets, everything, lit, one_pass, region_a, &read);
+    not_finite += single.not_finite;
+    tally->check(read && agrees(single.mean, ref_a.mean) && agrees(single.mean, no_reuse.mean),
+                 text::format("still, the initial samples in one pass %.5f +- %.5f (%+.2f %%; the two passes' %+.2f %%)",
+                              single.mean, single.sigma, percent(single.mean, ref_a.mean),
+                              percent(single.mean, no_reuse.mean)));
     tally->check(read && not_finite == 0, text::format("estimates not finite: %u", not_finite));
     tally->check(read, "every run read back");
     const vk::RestirGiStats after = vk::restir_gi_stats();
