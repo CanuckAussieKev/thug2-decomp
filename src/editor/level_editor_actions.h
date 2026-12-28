@@ -203,7 +203,9 @@ constexpr int kProblems = kRulerClear + 1;
 // (UX6: Simulate and the Trail window - level_editor_playtest.h)
 constexpr int kSimulate = kProblems + 1;
 constexpr int kTrailWindow = kSimulate + 1;
-constexpr int kBuiltinCount = kTrailWindow + 1;
+// (round EDSCRIPTPANEL: the Script panel - level_editor_script_panel.h)
+constexpr int kScriptPanel = kTrailWindow + 1;
+constexpr int kBuiltinCount = kScriptPanel + 1;
 
 // The registry, built-ins first (made on first use; their keys read from the ini once - load_keys).
 const std::vector<ActStep>& get_all();

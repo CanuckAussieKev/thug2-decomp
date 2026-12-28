@@ -28,6 +28,7 @@
 #include "base/core/enum_ops.h"
 #include "editor/level_editor.h"
 #include "editor/level_editor_script.h"
+#include "editor/level_editor_script_panel.h"
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_clusters.h"
 #include "editor/level_editor_entities.h"
@@ -908,6 +909,8 @@ void check_scripts(std::vector<Issue>* out)
         issue.severity = problem.error ? Severity::kError : Severity::kWarning;
         issue.text = problem.text;
         issue.node = problem.node.empty() ? 0U : checksums::hash_from_text(problem.node.c_str());
+        issue.script_line = problem.line;
+        issue.script_region = problem.region;
         append_one(out, issue, problem.text);
     }
 }
@@ -1588,6 +1591,16 @@ ImVec4 severity_colour(Severity severity)
 
 void go_to(const Issue& issue)
 {
+    // (a script problem with its place: the Script panel opened there - its line, else its region; a block's own
+    // problem with an owner goes to the owner as before)
+    if (issue.rule == Rule::kScript && issue.node == 0U && (issue.script_line > 0 || !issue.script_region.empty())) {
+        if (issue.script_line > 0) {
+            script_panel::open_at_line(issue.script_line);
+        } else {
+            script_panel::open_at_region(issue.script_region);
+        }
+        return;
+    }
     bool done = false;
     if (issue.node != 0U) {
         done = go_to_node_named(issue.node);
@@ -1674,13 +1687,21 @@ void problems_tab(float scale, ImFont* mono)
             ImGui::PopStyleColor();
         }
         ImGui::TableNextColumn();
-        const bool can_go = (issue.node != 0U) || (issue.sector != 0U) || issue.has_pos_;
+        const bool can_go = (issue.node != 0U) || (issue.sector != 0U) || issue.has_pos_ || issue.script_line > 0 ||
+                            !issue.script_region.empty();
         ImGui::BeginDisabled(!can_go);
         if (ImGui::SmallButton(lang::tr("Go to"))) {
             const Issue copy = issue;
             level_editor_checks_state().queue_.emplace_back([copy] { go_to(copy); });
         }
         ImGui::EndDisabled();
+        if (issue.rule == Rule::kScript && issue.node != 0U && !issue.script_region.empty()) {
+            ImGui::SameLine(); // (a block's problem: Go to its owner, Show Code its region)
+            if (ImGui::SmallButton(lang::tr("Show Code"))) {
+                const std::string region = issue.script_region;
+                level_editor_checks_state().queue_.emplace_back([region] { script_panel::open_at_region(region); });
+            }
+        }
         if (issue.fixable) {
             ImGui::SameLine();
             if (ImGui::SmallButton(lang::tr("Fix"))) {

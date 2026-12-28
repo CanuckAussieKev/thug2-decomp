@@ -249,6 +249,18 @@ line. A `.qb` as new as its `.ts` is loaded as it is (a level made elsewhere pla
 `const { ... } = cmd;` region binds every command the editor's regions call; a hand-written script binds its own on
 a line of its own. src/editor/level_editor_script.h has the rest.
 
+The editor's Script panel (Window > Script, Alt+S; the Inspector's Edit Script, Show Code on a block or a script
+goal, Go to on a script problem) edits the file inside the editor: TypeScript colours (the commands the file binds,
+its script names and `N.` names each their own), the compile error marked on its line, the regions marked in the
+gutter (amber: edited by hand, with Write Again), and completion (the game's commands, the file's scripts, the
+level's node names after `N.`; a command the file doesn't bind yet is added to its own `const { ... } = cmd;` line,
+never inside a region; a command's parameters shown when `tools/qbjs/types.ts` wrote `thug2-decomp-ts\types\
+commands.d.ts` for the game folder). Saving (Ctrl+S) writes the file; the same watcher compiles it. The file is the
+one truth and the panel's unsaved text a draft: a change on disk reloads a panel without a draft (the cursor and the
+view kept) and asks a panel with one (Reload / Keep Mine); the editor's own region writes are merged into the draft
+as into the file, so they never cost it (src/editor/level_editor_script_text.h `on_disk`). Preferences' Edit Scripts
+Outside (`[editor] script_outside=1`) and the panel's Open Outside open it in your own program instead.
+
 ### Trigger data
 
 Some of the engine wants to know what a script does without running it: the gap list (every EndGap a level's nodes'

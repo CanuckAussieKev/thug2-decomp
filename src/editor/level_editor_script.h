@@ -25,8 +25,10 @@ struct ImFont;
 //     without leaving the level, editing or playing), and when the level loads with a .qb older than its .ts; a
 //     .qb as new as its .ts is loaded as it is (no tools needed to play a level made elsewhere).
 //   - A compile error goes into Problems (Script) with its line, and into the log.
-//   - Edit Script opens it in the modder's own editor ([editor] script_editor=, else Windows' "edit" for the file,
-//     else Notepad); it is made first (its header) when there is none.
+//   - Edit Script opens it in the editor's Script panel (round EDSCRIPTPANEL - level_editor_script_panel.h), or with
+//     Preferences' Edit Scripts Outside ([editor] script_outside=1) and the panel's Open Outside in the modder's own
+//     editor ([editor] script_editor=, else Windows' "edit" for the file, else Notepad); it is made first (its header)
+//     when there is none.
 // When the scripts run (the edited copy played: the editor stopped, or the level picked as EDITED): the setup script
 // (ed_script_setup - each object block's handler on its object) after each load, and each script goal's add script
 // (<goal>_add) when the goals are put in play (level_editor_goals.h) - again after a reload.
@@ -55,8 +57,10 @@ struct Status {
 };
 const Status& status();
 
-// Opens the file in the modder's editor (made first if there is none). `message` says what happened.
+// Opens the file in the modder's editor outside (made first if there is none). `message` says what happened.
 bool edit_script(std::string* message);
+// The file made (its header and regions) when there is none.
+void ensure_file();
 // The file written (its regions) and compiled now.
 void reload_now();
 // Each frame (level_editor_frame.cpp tick_level_systems): the file watched, the compile, the setup.
@@ -85,7 +89,9 @@ std::vector<std::string> file_scripts();
 struct Problem {
     bool error = false;
     std::string text;
-    std::string node; // the thing it is about ("" none)
+    std::string node;   // the thing it is about ("" none)
+    int line = 0;       // (round EDSCRIPTPANEL) the file's line it is at (from 1; 0 none)
+    std::string region; // or the region ("<kind> <key>") - the Script panel opens there
 };
 std::vector<Problem> problems();
 
@@ -96,7 +102,7 @@ void tick_frame();
 
 // `fe editor script ...` (automation): status | write | reload | edit | scripts | blocks | block add <owner> <when>
 // [event|goal|radius] | block step <id> <step text> | block clear <id> | block delete <id> | block show <id> |
-// takeback <kind> <key> | run <script> | goal add <type> (a script goal where the view looks) | goal set <id>
+// takeback <kind> <key> | panel [line] (the Script panel opened) | run <script> | goal add <type> (a script goal where the view looks) | goal set <id>
 // count|name|text <value> | gap <start node> <end node> <type> <score> <name> (a gap, its ends on rail points or
 // pieces: level_editor_gap_wizard.h's automation).
 std::string automation(const std::vector<std::string>& words);

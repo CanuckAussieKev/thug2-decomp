@@ -146,6 +146,7 @@ constexpr auto kFlags = std::to_array<BitMark>({
     {.name = "tips_seen", .field = &Values::tips_seen_},
     {.name = "play_sound", .field = &Values::play_sound_},
     {.name = "stay_above_ground", .field = &Values::stay_above_ground_},
+    {.name = "script_outside", .field = &Values::script_outside_},
 });
 
 void read_in()
@@ -293,6 +294,7 @@ void pane(float scale, PaneFonts fonts)
     slider("Autosave Interval", &v.autosave_seconds_, kAutosaveMin, kAutosaveMax, {.format = "%d s", .tip = nullptr});
     slider("Undo Steps", &v.undo_depth_, rules::kLeastUndoDepth, rules::kMostUndoDepth, {.format = "%d", .tip = nullptr});
     check("Sound in Play", &v.play_sound_, "Music and sound effects while playing (the editor itself is always silent)");
+    check("Edit Scripts Outside", &v.script_outside_, "Edit Script opens your own text editor, not the Script panel");
     section("Gizmos");
     ImGui::SetNextItemWidth(kSliderWidth * scale);
     if (ImGui::Combo("Behind Geometry", &v.gizmos_behind_, "X-Ray\0Faded\0Hidden\0")) {

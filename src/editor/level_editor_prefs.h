@@ -36,6 +36,9 @@ struct ImFont;
 //   stay_above_ground=0    flying the camera stops above floors instead of going down through them (going up
 //                          through one from below still works: a way out); framing, teleports and orbits stay free
 //                          (level_editor.cpp get_fly_to)
+//   script_outside=0       (round EDSCRIPTPANEL) the Inspector's Edit Script opens the level's script in the modder's
+//                          own program ([editor] script_editor=, else the file's edit verb, else Notepad) instead of
+//                          the Script panel (level_editor_script_panel.h)
 namespace frontend::level_editor::prefs {
 
 constexpr int kDefaultFlySpeed = 800; // units a second
@@ -65,6 +68,7 @@ struct Values {
     int rail_range_ = kDefaultRailRange;
     bool play_sound_ = false;
     bool stay_above_ground_ = false;
+    bool script_outside_ = false;
     int undo_depth_ = rules::kDefaultUndoDepth;
 };
 
