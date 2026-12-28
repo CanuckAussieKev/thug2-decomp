@@ -427,20 +427,28 @@ float brdf_sheen_d(float nh, float roughness)
     return (2.0 + inverse) * pow(sin2, inverse * 0.5) / (2.0 * BRDF_PI);
 }
 float brdf_sheen_v(float nv, float nl) { return 1.0 / max(4.0 * (nl + nv - nl * nv), 1.0e-4); }
+// brdf_direct's specular lobe x the cosine: `a` brdf_alpha, `compensation` brdf_compensation and `nv` the surface's own.
+vec3 brdf_specular(vec3 f0, float a, vec3 compensation, float nv, vec3 n, vec3 v, vec3 l)
+{
+    float nl = clamp(dot(n, l), 0.0, 1.0);
+    if (!(nl > 0.0)) {
+        return vec3(0.0);
+    }
+    vec3 h = normalize(v + l);
+    return BRDF_PI * brdf_ggx(clamp(dot(n, h), 0.0, 1.0), a) * brdf_visibility(nv, nl, a) * nl *
+           brdf_fresnel(f0, clamp(dot(v, h), 0.0, 1.0)) * compensation;
+}
 vec3 brdf_direct(BrdfMaterial m, vec3 n, vec3 v, vec3 l, vec3 light)
 {
     float nl_raw = dot(n, l);
     float nv = max(dot(n, v), 1.0e-4);
     vec3 h = normalize(v + l);
     float nh = clamp(dot(n, h), 0.0, 1.0);
-    float vh = clamp(dot(v, h), 0.0, 1.0);
-    float a = brdf_alpha(m.roughness);
     vec2 terms = brdf_dfg(nv, m.roughness);
     vec3 e = clamp((m.f0 * terms.x + terms.y) * brdf_compensation(m.f0, terms), 0.0, 1.0);
     float sheen_most = max(m.sheen.r, max(m.sheen.g, m.sheen.b));
     float base = 1.0 - clamp(sheen_most, 0.0, 1.0);
     float nl = clamp(nl_raw, 0.0, 1.0);
-    float lobe = nl > 0.0 ? BRDF_PI * brdf_ggx(nh, a) * brdf_visibility(nv, nl, a) * nl : 0.0;
     float sheen_lobe = nl > 0.0 && sheen_most > 0.0 ? BRDF_PI * brdf_sheen_d(nh, m.sheen_roughness) * brdf_sheen_v(nv, nl) * nl : 0.0;
     vec3 cosine = vec3(nl);
     if (m.curvature_mm > 0.0 && max(m.scatter_mm.r, max(m.scatter_mm.g, m.scatter_mm.b)) > 0.0) {
@@ -448,7 +456,7 @@ vec3 brdf_direct(BrdfMaterial m, vec3 n, vec3 v, vec3 l, vec3 light)
         cosine = mix(vec3(nl), max(vec3(nl_raw) + w, vec3(0.0)) / ((1.0 + w) * (1.0 + w)), step(vec3(1.0e-6), m.scatter_mm));
     }
     vec3 diffuse = m.albedo * (1.0 - e) * cosine;
-    vec3 specular = lobe * brdf_fresnel(m.f0, vh) * brdf_compensation(m.f0, terms);
+    vec3 specular = brdf_specular(m.f0, brdf_alpha(m.roughness), brdf_compensation(m.f0, terms), nv, n, v, l);
     return ((diffuse + specular) * base + sheen_lobe * m.sheen) * light;
 }
 vec3 brdf_ambient(BrdfMaterial m, float nv, vec3 diffuse_light, vec3 specular_light)

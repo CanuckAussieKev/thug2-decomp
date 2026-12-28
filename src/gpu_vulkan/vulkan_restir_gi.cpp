@@ -612,11 +612,20 @@ struct Secondary {
     vec3 white;   // (round BUDGET2) its direct light on a white diffuser (E / pi - next_event's `white`)
     bool ended;   // (round BUDGET2) the path ended at the radiance cache there (bounce and beyond the cache's)
     vec3 emitted; // (round U2) its emission toward the ray's origin (a lobe that owns it takes it - path_lobe_owns_emission)
+#ifdef PASS_SAMPLE
+    uvec2 triangle; // (round HANDHIT) the instance and its primitive the ray met, and where on it: the continued pass's
+    vec2 bary;
+#endif
 };
 Secondary no_secondary()
 {
+#ifdef PASS_SAMPLE
+    return Secondary(false, vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), GI_REACH, vec3(0.0),
+                     0u, vec3(0.0), false, vec3(0.0), uvec2(0u), vec2(0.0));
+#else
     return Secondary(false, vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0), GI_REACH, vec3(0.0),
                      0u, vec3(0.0), false, vec3(0.0));
+#endif
 }
 // (round BUDGET2) Where a path ends at the radiance cache (SHaRC's intended use: its paths end at the first vertex whose
 // cell they reach with a footprint as wide as the cell - the cache's light is then no blurrier than what the path would
@@ -642,7 +651,9 @@ const uint PATH_STEPS = PATH_HIDDEN_MOST + CACHE_MISS_VERTICES + 1u;
 // shader the sample pass held 241 registers, 128 without.
 // (Round BUDGET2) `spread` (ray_spread - FOOTPRINT_NONE: never): the path ends at the radiance cache where the vertex's
 // cell is trusted (cache_lookup_whole) and the ray's footprint there covers it - the vertex's light its reflectance x the
-// cell's whole light, no light sample.
+// cell's whole light, no light sample. (Round HANDHIT) The triangle it met goes with the vertex: the continued pass makes
+// the same vertex from it (secondary_from) - it traced this ray a second time before.
+#if defined(PASS_SAMPLE) || defined(PASS_CACHE)
 Secondary trace_secondary(uint mask, vec3 origin, vec3 dir, float spread, inout uint rng)
 {
     Secondary out_s = no_secondary();
@@ -692,6 +703,8 @@ Secondary trace_secondary(uint mask, vec3 origin, vec3 dir, float spread, inout 
                       cache_lookup_whole(cache_jittered(h.position, ng, jitter), ng, cached, cached_direct);
         out_s.bounce = out_s.reflectance * cached_direct;
         out_s.beyond = cached;
+        out_s.triangle = uvec2(instance, primitive);
+        out_s.bary = bary;
 #else
         out_s.bounce = good3(next_event(h.position + ng * ray_offset(h.position), n, ng, h.lift, v, m, rng, out_s.white));
 #endif
@@ -700,8 +713,33 @@ Secondary trace_secondary(uint mask, vec3 origin, vec3 dir, float spread, inout 
     out_s.skipped = skipped;
     return out_s;
 }
+#endif
 
 #ifdef PASS_CONTINUE
+// (round HANDHIT) The first vertex of a path handed on, from the triangle the sample pass's ray met (its instance's
+// transform and material from its TLAS record): the same surface, and its light sample.
+Secondary secondary_from(uint instance, uint primitive, vec2 bary, uint skipped, vec3 dir, inout uint rng)
+{
+    Secondary out_s = no_secondary();
+    HitSurface h;
+    if (instance >= LIST_INSTANCES ||
+        !hit_surface(instance, primitive, instance_material(instance), bary, instance_transform(instance), dir, h)) {
+        return out_s;
+    }
+    vec3 ng = h.normal;
+    vec3 v = -dir;
+    vec3 n = dot(h.shading_normal, v) > 0.0 ? h.shading_normal : ng;
+    BrdfMaterial m = hit_material(h);
+    out_s.hit = true;
+    out_s.at = h.position;
+    out_s.n = ng;
+    out_s.shading = n;
+    out_s.reflectance = good3(brdf_ambient(m, dot(n, v), vec3(1.0), vec3(1.0)));
+    out_s.emitted = good3(h.emitted);
+    out_s.skipped = skipped;
+    out_s.bounce = good3(next_event(h.position + ng * ray_offset(h.position), n, ng, h.lift, v, m, rng, out_s.white));
+    return out_s;
+}
 // (round PERF5) The path past its first vertex `sec` - a cache miss there: the light beyond it (E / pi at the vertex),
 // each further vertex's direct light + its reflectance x its own bounce (the cache's where trusted, else on). The same
 // steps, numbers and random sequence as one loop from the first ray did.
@@ -883,6 +921,11 @@ uint continue_base() { return pass.trace.x * pass.trace.y * 2u; }
 // instead of tracing again. History reservoirs never carry the marks (store_reservoir writes kind_byte alone).
 const uint SEEN_HERE = 1u;  // (the kind byte's bit 3, >> 27)
 const uint SEEN_WHOLE = 2u; // (bit 4)
+// (round OWNSEEN) SEEN_WHOLE without SEEN_HERE: the reservoir kept is this frame's own candidate - the ray that found it
+// left this surface and met it first, so nothing solid stands between; what the seen-through surfaces let through is
+// still the spatial pass's to trace. Before, a second ray asked it the way was clear (each pixel's, where nothing is
+// reused: under Ray Reconstruction).
+const uint SEEN_OWN = SEEN_WHOLE;
 uint seen_marks(uint i) { return (res_a[i * 2u + 1u].y >> 27) & 3u; }
 
 // What of the light gets from the sample to the surface (the one light ray - vulkan_rt_scene.h ray_light).
@@ -969,6 +1012,16 @@ vec3 seen(Surface s, vec3 dir, float reach)
 {
     vec3 from = ray_leaving(s, dir);
     return ray_light_leaving(rays_of(s), from, s.ng, dir, reach);
+}
+// (round OWNSEEN) the same, `clear`: nothing solid known to stand in the way - the seen-through surfaces alone
+vec3 seen_past(Surface s, vec3 dir, float reach, bool clear)
+{
+    vec3 from = ray_leaving(s, dir);
+    ray_leaving_face = s.ng;
+    vec3 through = !clear && ray_blocked(rays_of(s) & ~RAY_SEEN_THROUGH, from, dir, reach)
+                       ? vec3(0.0) : seen_through(rays_of(s), from, dir, reach);
+    ray_leaving_face = vec3(0.0);
+    return through;
 }
 bool seen_at_all(vec3 through) { return max(through.r, max(through.g, through.b)) > 0.0; }
 // (round GI) whether any of it gets there (a weight's visibility: seen_at_all(seen(...)) without the light's colour -
@@ -1204,9 +1257,11 @@ void main()
 // (continue_path), wavefront style: the long loop out of the sample pass (its registers 241 -> 128) and run densely over
 // the queued paths alone. The queue: after the pixels' reservoirs in res_a, 2 words a path (the pixel and its lobe, its
 // random sequence's state, the candidate's pdf; its direction). (Round BUDGET2) Every path that doesn't END at its first
-// vertex (the radiance cache's whole light there - trace_secondary) is queued, and the continued pass traces its first
-// ray again for the vertex's light sample: the sample pass holds no light sampling (its registers 166 -> 96; ReSTIR GI's
-// samples 1.95 -> 1.03 ms, the continued pass 0.21 -> 0.68 - BO at night, 1707 x 960).
+// vertex (the radiance cache's whole light there - trace_secondary) is queued, and the continued pass takes the vertex's
+// light sample: the sample pass holds no light sampling (its registers 166 -> 96; ReSTIR GI's samples 1.95 -> 1.03 ms, the
+// continued pass 0.21 -> 0.68 - BO at night, 1707 x 960). (Round HANDHIT) The entry holds the triangle the ray met - its
+// instance (24 bits: a TLAS's index fits) and the hidden surfaces passed (8), its primitive, the place on it to 1 / 65535
+// of its edges, the direction octahedral at a float's precision -: the ray isn't traced again.
 const uint CONTINUE_GROUP = 64u; // (local_size_x x local_size_y)
 // The pixel's samples from its candidate (`traced`: the candidate's ray was traced - its pdf over 0 - meeting `sec`, else
 // the sky that way): the chosen lobe's reservoir the candidate where its target is over 0, the other none (M 1 - drawn
@@ -1251,17 +1306,17 @@ void store_samples(uint i, Surface s, bool traced, bool take_specular, vec3 dir,
 #endif
 #ifdef PASS_SAMPLE
 // (round BUDGET2) the queue's entry: the pixel and its lobe, its random sequence's state before the first vertex's light
-// sample, the candidate's pdf; its direction (the continued pass traces the first ray again - the vertex it finds the
-// same)
-void queue_continued(uint i, bool take_specular, uint rng, float pdf, vec3 dir)
+// sample, the candidate's pdf; (round HANDHIT) the triangle its ray met; its direction
+void queue_continued(uint i, bool take_specular, uint rng, float pdf, vec3 dir, Secondary sec)
 {
     uint slot = atomicAdd(continued, 1u);
     if (slot % CONTINUE_GROUP == 0u) {
         atomicAdd(continue_groups, 1u);
     }
     uint at = continue_base() + slot * 2u;
-    res_a[at] = uvec4(i | (take_specular ? 0x80000000u : 0u), rng, floatBitsToUint(pdf), 0u);
-    res_a[at + 1u] = uvec4(floatBitsToUint(dir), 0u);
+    res_a[at] = uvec4(i | (take_specular ? 0x80000000u : 0u), rng, floatBitsToUint(pdf),
+                      (sec.triangle.x & 0xFFFFFFu) | (sec.skipped << 24));
+    res_a[at + 1u] = uvec4(floatBitsToUint(oct_encode(dir)), sec.triangle.y, packUnorm2x16(sec.bary));
 }
 #endif
 
@@ -1352,9 +1407,8 @@ void main()
     ll_cell_candidates = true;
     if (sec.hit && !sec.ended) {
         // (round BUDGET2) a vertex the path doesn't end at: its light sample - and past a cache miss the path - in the
-        // continued paths' pass, which traces the ray again and stores the samples (the light sample's code out of this
-        // pass: its registers)
-        queue_continued(i, take_specular, rng, pdf, dir);
+        // continued paths' pass, which stores the samples (the light sample's code out of this pass: its registers)
+        queue_continued(i, take_specular, rng, pdf, dir, sec);
         return;
     }
     store_samples(i, s, true, take_specular, dir, pdf, sec);
@@ -1377,12 +1431,11 @@ void main()
     uint i = e0.x & 0x7FFFFFFFu;
     bool take_specular = (e0.x & 0x80000000u) != 0u;
     uint rng = e0.y;
-    vec3 dir = uintBitsToFloat(e1.xyz);
+    vec3 dir = oct_decode(uintBitsToFloat(e1.xy));
     Surface s = surface_of(now_at[i], now_more[i]);
-    // (round BUDGET2) the first ray again (the same vertex the sample pass met), its light sample, then past a cache miss
-    // the path
+    // (round HANDHIT) the vertex the sample pass's ray met, its light sample, then past a cache miss the path
     ll_cell_candidates = !take_specular;
-    Secondary sec = trace_secondary(rays_of(s), brdf_ray_start(ray_start(s), s.ng, s.lift, dir), dir, FOOTPRINT_NONE, rng);
+    Secondary sec = secondary_from(e0.w & 0xFFFFFFu, e1.z, unpackUnorm2x16(e1.w), e0.w >> 24, dir, rng);
     if (sec.hit) {
         vec3 cached;
         // (round SQUARES) the first vertex's cell jittered, as the sample pass's (cache_jittered); the continued path's
@@ -1413,7 +1466,8 @@ void main()
 // The pixel's reservoir after its sample and the temporal reuse (stored by main, after the boiling filter); `weight` its
 // sample's contribution (target x W - what the filter compares). (Round WS) Also its specular reservoir and that one's
 // contribution.
-// (Round GI) `marks` / `through`: SEEN_HERE where the reservoir kept is the history's, its ray traced from this surface,
+// (Round GI) `marks` / `through`: SEEN_HERE where the reservoir kept is the history's, its ray traced from this surface
+// (SEEN_OWN: this frame's own candidate),
 // and what that ray let through.
 Reservoir temporal_reservoir(ivec2 local, uint i, out float weight, out Reservoir spec, out float spec_weight,
                              out uint marks, out vec3 through)
@@ -1442,6 +1496,7 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight, out Reservoi
     if (!(chosen > 0.0)) {
         r = no_reservoir(r.M);
     }
+    marks = SEEN_OWN; // (round OWNSEEN: until a history's sample takes its place)
     Reservoir spec_candidate = load_specular(false, i);
     float s_chosen = spec_candidate.kind != KIND_NONE && spec_candidate.W > 0.0
                          ? specular_target_at(s, eye, spec_candidate, c_dir, c_reach, c_g) : 0.0;
@@ -1500,7 +1555,7 @@ Reservoir temporal_reservoir(ivec2 local, uint i, out float weight, out Reservoi
         float w_r = chosen * r.W * r.M;
         float w_h = good(t_h * h.W * jacobian * history_confidence(h.ended, h.M));
         float total = w_r + w_h;
-        Reservoir out_r = no_reservoir(r.M + h.M);
+        Reservoir out_r = no_reservoir(r.M + h.M); // (nothing kept: its marks go with its kind - main)
         if (total > 0.0) {
             float z = 0.0;
             float target = 0.0;
@@ -1941,7 +1996,9 @@ void main()
             ray_from = where[first];
             z_rays &= ~(1u << first);
         }
-        vec3 traced = result_ray || first != 0u ? seen(ray_from, ray_dir, ray_reach) : vec3(0.0);
+        // (round OWNSEEN) this frame's own candidate: its own ray found it
+        bool clear = first == 0u && marks == SEEN_OWN;
+        vec3 traced = result_ray || first != 0u ? seen_past(ray_from, ray_dir, ray_reach, clear) : vec3(0.0);
         vec3 through = result_ray ? traced
                      : ((marks & SEEN_WHOLE) != 0u ? vec3(1.0) : uintBitsToFloat(res_a[continue_base() + i].xyz));
         if (first != 0u && seen_at_all(traced)) {

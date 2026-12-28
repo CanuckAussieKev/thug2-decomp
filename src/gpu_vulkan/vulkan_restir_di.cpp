@@ -959,19 +959,39 @@ struct LightPoint {
 // through the specular lobe - put_result) on a smooth surface came from samples drawn for the diffuse, a lamp landing in
 // the narrow lobe by chance then worth many times its share (round BR's finding for GI). Diffuse and specular stay
 // unbiased (any target that is > 0 wherever the light is); the specular lobe is now sampled where it is bright.
-float light_target(Surface s, vec3 dir, vec3 light)
+// (round ONEPASS) What of the target is the surface's alone, whatever the light: worked out once for its candidates.
+struct Lobe {
+    vec3 v;
+    float nv;
+    float a;
+    vec3 compensation;
+    bool shiny;
+};
+Lobe lobe_of(Surface s)
+{
+    Lobe b = Lobe(vec3(0.0), 0.0, 0.0, vec3(0.0), max(s.f0.r, max(s.f0.g, s.f0.b)) > 0.0);
+    if (b.shiny) {
+        b.v = normalize(pass.eye.xyz - s.at);
+        b.nv = max(dot(s.n, b.v), 1.0e-4);
+        b.a = brdf_alpha(s.rough);
+        b.compensation = brdf_compensation(s.f0, brdf_dfg(b.nv, s.rough));
+    }
+    return b;
+}
+float lobe_target(Lobe b, Surface s, vec3 dir, vec3 light)
 {
     float diffuse = path_luma(light);
-    if (!(max(s.f0.r, max(s.f0.g, s.f0.b)) > 0.0)) {
+    if (!b.shiny) {
         return diffuse;
     }
-    vec3 v = normalize(pass.eye.xyz - s.at);
-    float facing = max(dot(s.n, dir), 1.0e-4);
-    vec3 specular = brdf_direct(brdf_material(vec3(0.0), s.f0, s.rough), s.n, v, dir, light / facing);
+    float facing = dot(s.n, dir);
+    vec3 specular = brdf_specular(s.f0, b.a, b.compensation, b.nv, s.n, b.v, dir) * (light / max(facing, 1.0e-4));
     float both = diffuse + path_luma(max(specular, vec3(0.0)));
     return isnan(both) || isinf(both) ? diffuse : both;
 }
-bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
+float light_target(Surface s, vec3 dir, vec3 light) { return lobe_target(lobe_of(s), s, dir, light); }
+// The point's light, way, reach and pdf, its target left out (light_point: with it) - true where it brings any light.
+bool light_lit(uint e, vec2 uv, Surface s, out LightPoint lp)
 {
     lp = LightPoint(vec3(0.0), 0.0, vec3(0.0, 1.0, 0.0), 0.0, 0.0, vec3(0.0));
     if (e >= pass.counts.x) {
@@ -1017,11 +1037,10 @@ bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
         }
         lp.emitted = max(emitted, vec3(0.0));
         lp.light = lp.emitted * g;
-        lp.target = light_target(s, dir, lp.light);
         lp.dir = dir;
         lp.reach = max(d * 0.999 - ray_offset(y), 0.0);
         lp.pdf = entry.pdf / area;
-        return lp.target > 0.0;
+        return path_luma(lp.light) > 0.0;
     }
     if (kind == LIGHT_LAMP) {
         LightRecord light = lamps[index];
@@ -1037,13 +1056,20 @@ bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
             return false;
         }
         lp.light = max(light.colour.rgb, vec3(0.0)) * g;
-        lp.target = light_target(s, dir, lp.light);
         lp.dir = dir;
         lp.reach = max(d - light.at.w, 0.0);
         lp.pdf = entry.pdf;
-        return lp.target > 0.0;
+        return path_luma(lp.light) > 0.0;
     }
     return false;
+}
+bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
+{
+    if (!light_lit(e, uv, s, lp)) {
+        return false;
+    }
+    lp.target = light_target(s, lp.dir, lp.light);
+    return lp.target > 0.0;
 }
 // (round BUDGET) The same light point from the entry's prepared record (PASS_BOUNDS, once a frame - RTXDI's "prepare
 // lights": its corners in the world) and the emission at the point as it was found (`emitted`: a presampled point's, or
@@ -1051,7 +1077,7 @@ bool light_point(uint e, vec2 uv, Surface s, out LightPoint lp)
 // geometry term and pdf are light_point's exactly. Every resampling target (the candidates, the temporal and spatial
 // reuse) is evaluated with it; the chosen sample's light is light_point's own where it is shaded (PASS_SPATIAL), once a
 // pixel. A lamp's is light_point's (no texel).
-bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
+bool light_lit_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
 {
     lp = LightPoint(vec3(0.0), 0.0, vec3(0.0, 1.0, 0.0), 0.0, 0.0, vec3(0.0));
     if (e >= pass.counts.x) {
@@ -1059,7 +1085,7 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
     }
     LightEntry entry = light_entries[e];
     if (light_kind(entry.payload) != LIGHT_TRIANGLE) {
-        return light_point(e, uv, s, lp);
+        return light_lit(e, uv, s, lp);
     }
     vec3 a = bounds[record_at(e)].xyz;
     vec3 b = bounds[record_at(e) + 1u].xyz;
@@ -1086,26 +1112,33 @@ bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
     }
     lp.emitted = max(emitted, vec3(0.0));
     lp.light = lp.emitted * (cos_here * cos_there / (PATH_PI * d2));
-    lp.target = light_target(s, dir, lp.light);
     lp.dir = dir;
     lp.reach = max(d * 0.999 - ray_offset(y), 0.0);
     lp.pdf = entry.pdf / (0.5 * twice);
+    return path_luma(lp.light) > 0.0;
+}
+bool light_point_at(uint e, vec2 uv, vec3 emitted, Surface s, out LightPoint lp)
+{
+    if (!light_lit_at(e, uv, emitted, s, lp)) {
+        return false;
+    }
+    lp.target = light_target(s, lp.dir, lp.light);
     return lp.target > 0.0;
 }
 
 // (round LEANPICK) light_point for a candidate at the pixel's own point: the triangle from its prepared record, and its
 // emission read there only where the surface and the triangle face each other - and not at all on a triangle that glows
 // evenly (its record's second word w: every presampled point's emission the same to 1 / 64), whose presampled emission
-// stands for it. The target alone: the chosen sample's light is light_point's own, read at its point (PASS_SPATIAL).
-bool light_point_own(uint e, vec2 uv, Surface s, out LightPoint lp)
+// stands for it. The target alone: the chosen sample's light is light_point's own, read at its point (PASS_INDEPENDENT).
+bool light_lit_own(uint e, vec2 uv, Surface s, out LightPoint lp)
 {
     if (e >= pass.counts.x || light_kind(light_entries[e].payload) != LIGHT_TRIANGLE) {
-        return light_point(e, uv, s, lp);
+        return light_lit(e, uv, s, lp);
     }
     if (bounds[record_at(e) + 1u].w > 0.0) {
-        return light_point_at(e, uv, bounds[record_at(e) + 3u].yzw, s, lp);
+        return light_lit_at(e, uv, bounds[record_at(e) + 3u].yzw, s, lp);
     }
-    if (!light_point_at(e, uv, vec3(1.0), s, lp)) {
+    if (!light_lit_at(e, uv, vec3(1.0), s, lp)) {
         return false;
     }
     uvec4 listed = emitter_entries[light_index(light_entries[e].payload)];
@@ -1117,8 +1150,7 @@ bool light_point_own(uint e, vec2 uv, Surface s, out LightPoint lp)
     }
     lp.emitted = max(emitted, vec3(0.0));
     lp.light *= lp.emitted;
-    lp.target = light_target(s, lp.dir, lp.light);
-    return lp.target > 0.0;
+    return path_luma(lp.light) > 0.0;
 }
 
 // What of the light gets from it to the surface (the one light ray - vulkan_rt_scene.h ray_light). (Round RR4) A light
@@ -1225,7 +1257,7 @@ float visible_factor_before(uint cell, uint key)
     }
     return visible_marked(b + VISIBLE_SEEN, key) ? 1.0 : max(HIDDEN_WEIGHT, uintBitsToFloat(visible_words[b + VISIBLE_SHARE_BEFORE]));
 }
-#ifdef PASS_SPATIAL
+#if defined(PASS_SPATIAL) || defined(PASS_INDEPENDENT)
 // What the pixel's ray found of its light, put in its cell's record for this frame: its bit in this frame's seen or hidden
 // mask of the ring (the reads first: most pixels of a cell find what another already put there), the ray counted, and a
 // light it reached with what it brought in the inbox
@@ -1294,7 +1326,7 @@ Reservoir no_reservoir(float m) { return Reservoir(0u, vec2(0.0), 0.0, m, vec3(0
 vec2 kept_uv(vec2 uv) { return round(clamp(uv, 0.0, 1.0) * 65535.0) / 65535.0; }
 float good(float x) { return isnan(x) || isinf(x) ? 0.0 : x; }
 
-#if defined(PASS_TEMPORAL) || defined(PASS_SPATIAL)
+#if defined(PASS_TEMPORAL) || defined(PASS_INDEPENDENT)
 // (round BUDGET) The pixel's initial candidates (round PERF6's PASS_CANDIDATES, now in the temporal pass again - neither
 // traces a ray: the picks no longer go through memory): `kept` the pick's entry + 1, point, the weights' sum and its
 // target, `rng` the pixel's random state after them, `kept_light` the pick's emission.
@@ -1328,7 +1360,10 @@ float cell_real_share(uint cell, uint e)
     if (!(piece.w > 0.0)) {
         return 0.0;
     }
-    uint held = cell_slots_before(cell, floatBitsToUint(piece.y) + 1u) - cell_slots_before(cell, floatBitsToUint(piece.x) + 1u);
+    // (round ONEPASS: the piece's slots are one run, and each says how long it is - slot_held)
+    uint first = cell_slots_before(cell, floatBitsToUint(piece.x) + 1u);
+    uint word = first < pass.grid_cells.w ? cells[cell * pass.grid_cells.w + first].x : 0u;
+    uint held = slot_entry(word) > floatBitsToUint(piece.x) && slot_entry(word) <= floatBitsToUint(piece.y) ? slot_held(word) : 0u;
     return float(held) / float(pass.grid_cells.w) * light_entries[e].pdf / piece.w;
 }
 // (round LEANPICK) the same from the slot the entry was drawn from: its piece's slots counted already (slot_held)
@@ -1388,7 +1423,12 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
         cell_total = uintBitsToFloat(visible_words[visible_base(cell) + VISIBLE_TOTAL]);
     }
     // (round DICE) independent samples: the last candidate from the list by power, every density the technique's real one
+#ifdef PASS_INDEPENDENT
     bool apart = pass.force.w > 0.0;
+#else
+    const bool apart = false;
+#endif
+    Lobe lobe = lobe_of(s); // (round ONEPASS)
     uint by_power = !apart ? 0u : (cell == NO_CELL ? candidates - guided : min(1u, candidates - guided));
     for (uint k = 0u; k < candidates; ++k) {
         float u = path_next(rng);
@@ -1400,18 +1440,26 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
         float slot_weight = 1.0; // (x the list's pdf of the entry: the slot's weight over the list's)
         float cell_density = 0.0;  // (round LD5) the entry's density in the cell's slots (1 / their W) ...
         float guide_density = 0.0; // ... and in the guide table
+        bool reached = k < guided; // (round ONEPASS: in the cell's seen mask - the table's lights all are: their factor is 1)
         if (count != 0u) {
             if (k < guided) {
                 // the table's entry whose running sum passes u
                 uint j = 0u;
-                while (j + 1u < guide_count && uintBitsToFloat(visible_words[guide + 4u * j + 2u]) <= u) {
-                    ++j;
+                for (uint past = guide_count - 1u; j < past;) {
+                    uint middle = (j + past) / 2u;
+                    if (uintBitsToFloat(visible_words[guide + 4u * middle + 2u]) <= u) {
+                        j = middle + 1u;
+                    } else {
+                        past = middle;
+                    }
                 }
                 uint named = visible_words[guide + 4u * j];
                 if (named != 0u && named <= count) {
                     e = named - 1u;
-                    cell_density = cell != NO_CELL ? (cell_total > 0.0 ? cell_weight(e, low, high) / cell_total : 0.0)
-                                                   : light_entries[e].pdf;
+                    if (!apart) { // (round ONEPASS: the real share is asked for below)
+                        cell_density = cell != NO_CELL ? (cell_total > 0.0 ? cell_weight(e, low, high) / cell_total : 0.0)
+                                                       : light_entries[e].pdf;
+                    }
                     guide_density = uintBitsToFloat(visible_words[guide + 4u * j + 1u]);
                     evaluate = true;
                 }
@@ -1432,7 +1480,10 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
                 evaluate = true;
                 cell_density = light_entries[e].pdf;
             }
-            if (guided > 0u && k >= guided && evaluate && visible_marked(visible_base(here) + VISIBLE_SEEN, e)) {
+            if (guided > 0u && k >= guided && evaluate) {
+                reached = visible_marked(visible_base(here) + VISIBLE_SEEN, e);
+            }
+            if (reached && k >= guided) {
                 // (the table's map: open addressing from the light's hash - a light not there meets an empty slot)
                 uint map = visible_base(here) + VISIBLE_MAP;
                 for (uint j = 0u, at = visible_slot(e) % VISIBLE_MAP_SLOTS; j < VISIBLE_MAP_SLOTS; ++j, at = (at + 1u) % VISIBLE_MAP_SLOTS) {
@@ -1458,10 +1509,10 @@ void initial_candidates(ivec2 local, uint turn, Surface s, out uvec4 kept, out u
         }
         LightPoint lp;
         // (round DICE) an independent sample's point is the pixel's own, its emission read there (no point shared)
-        bool got = evaluate && (apart ? light_point_own(e, uv, s, lp) : light_point_at(e, uv, emitted, s, lp));
+        bool got = evaluate && (apart ? light_lit_own(e, uv, s, lp) : light_lit_at(e, uv, emitted, s, lp));
         g_candidates += got ? 1u : 0u;
         if (got && lp.pdf > 0.0) {
-            float target = lp.target * visible_factor(e);
+            float target = lobe_target(lobe, s, lp.dir, lp.light) * (reached ? 1.0 : visible_factor(e));
             // (round LD5 - with a guide table: the balance heuristic's weight, candidates / the sum over both techniques
             // of count x density, in place of the one technique's 1 / density; the list's pdf over lp.pdf is the triangle's
             // area, the point's density on it the same for both)
@@ -1628,7 +1679,7 @@ void main()
 }
 #endif
 
-#ifdef PASS_SPATIAL
+#if defined(PASS_SPATIAL) || defined(PASS_INDEPENDENT)
 // One light sample as the pixel's light: `exact` its light point, `through` what its ray let past, `W` its contribution weight.
 void shade_sample(Surface s, LightPoint exact, vec3 through, float W, out vec3 lamps, out vec3 specular, out vec3 full)
 {
@@ -1670,6 +1721,84 @@ void put_result(ivec2 p, uint i, vec3 lamps, vec3 on_albedo, vec3 specular, vec3
     imageStore(o_specular, p, vec4((pass.counts.w & FLAG_NO_SPECULAR) == 0u ? specular : vec3(0.0), 1.0));
 #endif
 }
+#endif
+#ifdef PASS_INDEPENDENT
+// (round PICKS - kIndependentSamples) The pixel's independent samples: each its own candidates, light and ray, nothing taken
+// from another pixel or frame but what the cell has learned of its lights; the pixel's light their mean. (Round ONEPASS)
+// The whole of it in one pass: nothing is reused, so no surface or reservoir is kept (two passes made for the reuse did it
+// - the pick written, read back and worked out again, the neighbours' arrays held for none).
+void main()
+{
+    ivec2 local;
+    if (!layer_pixel(pass.tiles.xy, local) || any(greaterThanEqual(local, pass.rect.zw))) {
+        return;
+    }
+    ivec2 p = pass.rect.xy + local;
+    uint i = uint(local.y * pass.rect.z + local.x);
+    Surface s = primary_found(local);
+    vec3 lamps = vec3(0.0);
+    vec3 specular = vec3(0.0);
+    vec3 full = vec3(0.0);
+    if (s.valid) {
+        uint here = grid_cell_made(s.at);
+        // (what a ray found goes in the cell's record from one pixel of each 2 x 2, in turn over 4 frames)
+        bool records = here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u &&
+                       (uint(local.x) & 1u) + 2u * (uint(local.y) & 1u) == pass.counts.z % 4u;
+        uint samples = max(uint(abs(pass.force.w)), 1u);
+        for (uint k = 0u; k < samples; ++k) {
+            uvec4 kept;
+            uint unused;
+            vec3 kept_light;
+            initial_candidates(local, k, s, kept, unused, kept_light);
+            float target = uintBitsToFloat(kept.w);
+            LightPoint point;
+            if (kept.x == 0u || !(target > 0.0) || !light_lit(kept.x - 1u, unpackUnorm2x16(kept.y), s, point)) {
+                continue;
+            }
+            vec3 through = seen(s, point);
+            count_ray(point.reach);
+            bool got = seen_at_all(through);
+            vec3 lamps_k = vec3(0.0);
+            if (got) {
+                vec3 specular_k;
+                vec3 full_k;
+                shade_sample(s, point, through, good(uintBitsToFloat(kept.z) / (float(pass.params.x) * target)), lamps_k,
+                             specular_k, full_k);
+                lamps += lamps_k;
+                specular += specular_k;
+                full += full_k;
+            }
+            if (records) {
+                float brought = path_luma(lamps_k);
+                visible_record(here, kept.x - 1u, got, isnan(brought) || isinf(brought) ? 0.0 : brought);
+            }
+        }
+        lamps /= float(samples);
+        specular /= float(samples);
+        full /= float(samples);
+        if (any(isnan(lamps)) || any(isinf(lamps)) || any(isnan(specular)) || any(isinf(specular)) || any(isnan(full)) ||
+            any(isinf(full))) {
+            atomicAdd(bad_samples, 1u);
+            lamps = vec3(0.0);
+            specular = vec3(0.0);
+            full = vec3(0.0);
+        }
+    }
+    if ((pass.counts.w & FLAG_COUNT) != 0u) { // (round PERF6)
+        count_one(DI_COUNT_PIXELS, g_pixel);
+        count_one(DI_COUNT_OUTSIDE, g_miss_outside);
+        count_one(DI_COUNT_UNMADE, g_miss_unmade);
+        count_one(DI_COUNT_CANDIDATES, g_candidates);
+        count_one(DI_COUNT_SPATIAL_RAYS, g_rays);
+        count_one(DI_COUNT_LONG_RAYS, g_long_rays);
+        count_one(DI_COUNT_SPATIAL_THROUGH, g_ray_candidates[1]);
+        count_one(DI_COUNT_SPATIAL_BLOCKED, g_ray_candidates[2]);
+    }
+    vec3 exposed = min(lamps * pass.eye.w, vec3(65504.0));
+    put_result(p, i, exposed, min(exposed * s.albedo, vec3(65504.0)), min(specular * pass.eye.w, vec3(65504.0)), full);
+}
+#endif
+#ifdef PASS_SPATIAL
 void main()
 {
     ivec2 local;
@@ -1841,45 +1970,6 @@ void main()
     if (tried && here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u && turn == pass.counts.z % 4u) {
         float brought = path_luma(lamps);
         visible_record(here, r.entry - 1u, reached, isnan(brought) || isinf(brought) ? 0.0 : brought);
-    }
-    // (round PICKS - kIndependentSamples) the pixel's further samples: each its own candidates, light and ray, nothing taken
-    // from another pixel or frame but what the cell has learned of its lights; the pixel's light their mean
-    uint samples = uint(abs(pass.force.w));
-    for (uint k = 1u; k < samples; ++k) {
-        uvec4 kept;
-        uint unused;
-        vec3 kept_light;
-        initial_candidates(local, k, s, kept, unused, kept_light);
-        float target_k = uintBitsToFloat(kept.w);
-        LightPoint point;
-        LightPoint exact;
-        vec2 uv = unpackUnorm2x16(kept.y);
-        if (kept.x == 0u || !(target_k > 0.0) || !light_point_at(kept.x - 1u, uv, kept_light, s, point) ||
-            !light_point(kept.x - 1u, uv, s, exact)) {
-            continue;
-        }
-        vec3 through = seen(s, point);
-        count_ray(point.reach);
-        bool got = seen_at_all(through);
-        vec3 lamps_k = vec3(0.0);
-        if (got) {
-            vec3 specular_k;
-            vec3 full_k;
-            float W = good(uintBitsToFloat(kept.z) / (float(pass.params.x) * target_k));
-            shade_sample(s, exact, through, W, lamps_k, specular_k, full_k);
-            lamps += lamps_k;
-            specular += specular_k;
-            full += full_k;
-        }
-        if (here != NO_CELL && (pass.counts.w & FLAG_GUIDE) != 0u && turn == pass.counts.z % 4u) {
-            float brought = path_luma(lamps_k);
-            visible_record(here, kept.x - 1u, got, isnan(brought) || isinf(brought) ? 0.0 : brought);
-        }
-    }
-    if (samples > 1u) {
-        lamps /= float(samples);
-        specular /= float(samples);
-        full /= float(samples);
     }
     if (any(isnan(lamps)) || any(isinf(lamps)) || any(isnan(specular)) || any(isinf(specular)) || any(isnan(full)) ||
         any(isinf(full))) {
@@ -2568,7 +2658,7 @@ void main()
 }
 )";
 
-enum class Shader : uint8_t { kScan, kPrimary, kTemporal, kSpatial, kBounds, kCells, kPool, kSplat, kSplatAdd, kProbe };
+enum class Shader : uint8_t { kScan, kPrimary, kTemporal, kSpatial, kIndependent, kBounds, kCells, kPool, kSplat, kSplatAdd, kProbe };
 
 // (round RETHINK0 - engine/gfx/rt_dev.h ray_probe) The ray test pass: after a layer's spatial pass, each pixel's surface
 // and final reservoir read, the reservoir written to the other buffer (dead until the next frame's temporal pass), and
@@ -2665,6 +2755,7 @@ std::string shader_source(Shader which, bool check, uint32_t probe_mode = 0)
     case Shader::kPrimary: source += "#define PASS_PRIMARY\n"; break; // (round PERF6)
     case Shader::kTemporal: source += "#define PASS_TEMPORAL\n"; break;
     case Shader::kSpatial: source += "#define PASS_SPATIAL\n"; break;
+    case Shader::kIndependent: source += "#define PASS_INDEPENDENT\n"; break; // (round ONEPASS)
     case Shader::kBounds: source += "#define PASS_BOUNDS\n"; break;
     case Shader::kCells: source += "#define PASS_CELLS\n"; break;
     case Shader::kSplat: source += "#define PASS_SPLAT\n"; break; // (round SUBPIX)
@@ -2740,15 +2831,16 @@ std::string shader_source(Shader which, bool check, uint32_t probe_mode = 0)
 
 // (round RETHINK0 - rt_dev.h di_shade_ray 0) The spatial pass with its light ray not traced: the chosen light taken as
 // seen (an experiment's pipeline: the pass's cost without its ray; the picture is then unshadowed).
-std::string spatial_source_without_ray()
+std::string source_without_ray(bool independent)
 {
-    std::string source = shader_source(Shader::kSpatial, false);
-    const std::string traced = "vec3 through = shown ? seen(s, chosen_point) : vec3(0.0);";
+    std::string source = shader_source(independent ? Shader::kIndependent : Shader::kSpatial, false);
+    const std::string traced = independent ? "vec3 through = seen(s, point);"
+                                           : "vec3 through = shown ? seen(s, chosen_point) : vec3(0.0);";
     const std::size_t at = source.find(traced);
     if (at == std::string::npos) {
         return {};
     }
-    source.replace(at, traced.size(), "vec3 through = shown ? vec3(1.0) : vec3(0.0);");
+    source.replace(at, traced.size(), independent ? "vec3 through = vec3(1.0);" : "vec3 through = shown ? vec3(1.0) : vec3(0.0);");
     return source;
 }
 
@@ -2895,9 +2987,10 @@ struct RestirState {
     std::array<VkPipeline, 2> primary{};  // (round PERF6) the game's, the check's
     std::array<VkPipeline, 2> temporal{}; // the game's, the check's
     std::array<VkPipeline, 2> spatial{};
+    std::array<VkPipeline, 2> independent{}; // (round ONEPASS) the independent samples' one pass, in place of the two
     // (round RETHINK0) the experiments' pipelines, made when first asked for (rt_dev.h)
     std::array<VkPipeline, kProbeModes + 1> probe{};
-    VkPipeline spatial_without_ray = VK_NULL_HANDLE;
+    std::array<VkPipeline, 2> without_ray{}; // (the spatial pass's, the independent samples')
     float dev_restart = 0.0F;
     VkPipeline bounds_pass = VK_NULL_HANDLE; // (round PT4c) the light grid's
     VkPipeline cells_pass = VK_NULL_HANDLE;
@@ -3157,8 +3250,14 @@ bool ensure_pipelines(Backend& state, bool check, std::string* error)
     }
     if (core::at(own.spatial, variant) == VK_NULL_HANDLE) {
         core::at(own.spatial, variant) = make_compute(device, own.layout, shader_source(Shader::kSpatial, check), error);
+        if (core::at(own.spatial, variant) == VK_NULL_HANDLE) {
+            return false;
+        }
     }
-    return core::at(own.spatial, variant) != VK_NULL_HANDLE;
+    if (core::at(own.independent, variant) == VK_NULL_HANDLE) {
+        core::at(own.independent, variant) = make_compute(device, own.layout, shader_source(Shader::kIndependent, check), error);
+    }
+    return core::at(own.independent, variant) != VK_NULL_HANDLE;
 }
 
 // (round RR4) The primary surfaces' pass alone (the view's, whether or not a lamp is lit by ReSTIR there): the layout and
@@ -4906,19 +5005,21 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
                                   static_cast<uint32_t>(writes.size()), writes.data());
     };
     // (round RETHINK0) the experiments' pipelines (rt_dev.h): the spatial pass without its ray, the ray test pass
-    VkPipeline spatial_pipeline = core::at(own.spatial, variant);
+    VkPipeline spatial_pipeline = core::at(samples > 0 ? own.independent : own.spatial, variant); // (round ONEPASS)
     VkPipeline probe_pipeline = VK_NULL_HANDLE;
     if (!check) {
         std::string why;
         if (!dev::on(dev::Key::kDiShadeRay)) {
-            if (own.spatial_without_ray == VK_NULL_HANDLE) {
-                if (const std::string source = spatial_source_without_ray(); !source.empty()) {
-                    own.spatial_without_ray = make_compute(state.context.device(), own.layout, source, &why);
+            VkPipeline& without = core::at(own.without_ray, samples > 0 ? 1U : 0U);
+            if (without == VK_NULL_HANDLE) {
+                if (const std::string source = source_without_ray(samples > 0); !source.empty()) {
+                    without = make_compute(state.context.device(), own.layout, source, &why);
                 }
             }
-            spatial_pipeline = own.spatial_without_ray != VK_NULL_HANDLE ? own.spatial_without_ray : spatial_pipeline;
+            spatial_pipeline = without != VK_NULL_HANDLE ? without : spatial_pipeline;
         }
-        if (const uint32_t mode = std::min(dev::count(dev::Key::kRayProbe, 0), kProbeModes); mode != 0) {
+        // (the test pass reads the reuse's reservoirs: the independent samples keep none)
+        if (const uint32_t mode = std::min(dev::count(dev::Key::kRayProbe, 0), kProbeModes); mode != 0 && samples == 0) {
             VkPipeline& probe = core::at(own.probe, mode);
             if (probe == VK_NULL_HANDLE) {
                 probe = make_compute(state.context.device(), own.layout, shader_source(Shader::kProbe, false, mode), &why);
@@ -5010,7 +5111,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         // (round PERF6: the primary surfaces are found in their own pass - round RR4: the view's, find_primary_surfaces;
         // here the candidates and the reuse)
         if (lights) {
-            {
+            if (samples == 0) {
                 const FrameStep step(state.frames, commands,
                                      gpu_markers::section::of_layer(gpu_markers::section::kDiTemporal, k)); // (round PF)
                 vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.temporal, variant));
@@ -5033,7 +5134,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
             }
         }
         // this frame's surfaces and reservoirs are the next's history (where its reservoirs were made: lights to reuse)
-        layer.history = lights;
+        layer.history = lights && samples == 0; // (round ONEPASS: independent samples keep nothing)
         layer.history_layout = own.layout_key;
         layer.history_check = check;
         if (k == 0) {
@@ -5089,7 +5190,7 @@ bool record_restir_di_pass(Backend& state, const rt::ViewDrawn& view)
         image->used = serial;
     }
     // (round FLICK1 - rt_dev.h di_probe) the probe: layer 0's kept reservoirs in a window copied each frame of the series
-    if (!check && layer_zero && lights) {
+    if (!check && layer_zero && lights && samples == 0) {
         constexpr uint64_t kProbeWait = 8;
         const float asked = dev::value(dev::Key::kDiProbe);
         if (own.dev_probe_frames != 0 && own.dev_probe_taken == own.dev_probe_frames) {
@@ -5189,7 +5290,7 @@ void release_restir_di(Backend& state)
 {
     RestirState& own = restir_state();
     const VkDevice device = state.context.device();
-    for (std::array<VkPipeline, 2>* set : {&own.primary, &own.temporal, &own.spatial}) {
+    for (std::array<VkPipeline, 2>* set : {&own.primary, &own.temporal, &own.spatial, &own.independent, &own.without_ray}) {
         for (VkPipeline& pipeline : *set) {
             if (pipeline != VK_NULL_HANDLE) {
                 vkDestroyPipeline(device, pipeline, nullptr);
@@ -5202,10 +5303,6 @@ void release_restir_di(Backend& state)
             vkDestroyPipeline(device, pipeline, nullptr);
             pipeline = VK_NULL_HANDLE;
         }
-    }
-    if (own.spatial_without_ray != VK_NULL_HANDLE) {
-        vkDestroyPipeline(device, own.spatial_without_ray, nullptr);
-        own.spatial_without_ray = VK_NULL_HANDLE;
     }
     for (VkPipeline pipeline : {own.scan, own.bounds_pass, own.cells_pass, own.pool_pass, own.splat_pass, own.splat_add_pass}) {
         if (pipeline != VK_NULL_HANDLE) {
