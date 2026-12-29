@@ -150,6 +150,7 @@ add_library(thug2_editor SHARED
     level_editor_node_scripts.cpp
     level_editor_script.cpp
     level_editor_script_text.cpp
+    level_editor_script_editor.cpp
     level_editor_script_panel.cpp
 )
 set_target_properties(thug2_editor PROPERTIES OUTPUT_NAME thug2-level-editor

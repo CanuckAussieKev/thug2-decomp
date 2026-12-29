@@ -52,7 +52,8 @@ struct Status {
     int line = 0;              // its line (0: none)
     std::string error;         // what it said
     std::vector<std::string> by_hand; // regions kept as edited by hand ("block ed_block01")
-    std::vector<std::string> scripts; // the scripts the file defines
+    std::vector<std::string> scripts; // the scripts loaded: those of the text the loaded .qb was compiled from
+    std::vector<std::string> defined; // the scripts the file's text defines now (more than `scripts` while it doesn't compile)
     std::vector<std::string> endless; // its loops that can never wait (script_rules::endless_loops)
 };
 const Status& status();
@@ -61,8 +62,8 @@ const Status& status();
 bool edit_script(std::string* message);
 // The file made (its header and regions) when there is none.
 void ensure_file();
-// The file written (its regions) and compiled now.
-void reload_now();
+// The file written (its regions) and compiled now. False: not written (`why_not`, when given, says why).
+bool reload_now(std::string* why_not = nullptr);
 // Each frame (level_editor_frame.cpp tick_level_systems): the file watched, the compile, the setup.
 void tick();
 // The editor starting / stopping.

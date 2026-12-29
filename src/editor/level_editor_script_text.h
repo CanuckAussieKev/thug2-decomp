@@ -73,9 +73,13 @@ struct Edit {
     int end_line = 0, end_column = 0;
     std::string text;
 };
+// The names the file's own lines bind - its `const { ... } = cmd;` lines outside the editor's regions. The commands
+// region binds only what the editor's regions call and drops a name once none does, so the modder's code counts only
+// on these (a name bound in both is the same command - the compiler accepts it).
+std::set<std::string> own_bound_names(std::string_view text);
 // The edit that binds `name` on the file's own cmd line: the first `const { ... } = cmd;` outside the editor's
-// regions gets it at its end; none there: a line of its own after the `import ... from "qb"` line. False: bound
-// already (anywhere: the commands region counts - the name is bound).
+// regions gets it at its end; none there: a line of its own after the `import ... from "qb"` line. False: the file's
+// own lines bind it already (own_bound_names).
 bool add_binding(std::string_view text, const std::string& name, Edit* edit);
 // The text with an edit made.
 std::string apply_edit(std::string_view text, const Edit& edit);
@@ -113,6 +117,16 @@ std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size
 // The commands' parameters from a commands.d.ts (tools/qbjs/types.ts writes it into thug2-decomp-ts\types: `export
 // declare function <name>(<parameters>): Command;`) - each command's "(<parameters>)".
 std::map<std::string, std::string> parse_command_hints(std::string_view dts);
+
+// --- typing (level_editor_script_editor.h) --------------------------------------------------------------------------
+
+// What the place at `column` of `line` (both from 0) is inside, from the file's start: a string (or a template), a
+// comment, or code.
+enum class Inside : uint8_t { kCode, kString, kComment };
+Inside inside_at(std::string_view text, int line, int column);
+// The line (from 0) of the innermost bracket ( [ { still open at `column` of `line` - the opener a closer typed there
+// belongs to; -1 none. Brackets in strings and comments don't count.
+int opener_line(std::string_view text, int line, int column);
 
 // --- the file and the draft -----------------------------------------------------------------------------------------
 

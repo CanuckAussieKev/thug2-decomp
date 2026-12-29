@@ -246,8 +246,11 @@ everything outside the regions is the modder's own. The editor's tools (`editor-
 `level_port/qbts/compile_qb`) compile it into `<copy>.editor.qb` whenever the file changes - a save in any editor
 reloads it in the level, editing or playing, in either script mode - and a compile error goes into Problems with its
 line. A `.qb` as new as its `.ts` is loaded as it is (a level made elsewhere plays without the tools). The
-`const { ... } = cmd;` region binds every command the editor's regions call; a hand-written script binds its own on
-a line of its own. src/editor/level_editor_script.h has the rest.
+`const { ... } = cmd;` region binds every command the editor's regions call (and drops a name once no region calls
+it); a hand-written script binds its own on a line of its own. As in TypeScript, the file's imports and bindings are
+the module's: a script sees every one, wherever it stands in the file (above or below it, in one line or several); a
+name bound twice is accepted (the editor's region and your own line may both bind it), a name both imported from
+`"qb"` and bound from `cmd` is refused. src/editor/level_editor_script.h has the rest.
 
 The editor's Script panel (Window > Script, Alt+S; the Inspector's Edit Script, Show Code on a block or a script
 goal, Go to on a script problem) edits the file inside the editor: TypeScript colours (the commands the file binds,
@@ -260,6 +263,20 @@ one truth and the panel's unsaved text a draft: a change on disk reloads a panel
 view kept) and asks a panel with one (Reload / Keep Mine); the editor's own region writes are merged into the draft
 as into the file, so they never cost it (src/editor/level_editor_script_text.h `on_disk`). Preferences' Edit Scripts
 Outside (`[editor] script_outside=1`) and the panel's Open Outside open it in your own program instead.
+
+Typing in the panel follows VS Code's defaults (src/editor/level_editor_script_editor.h): brackets and quotes close
+themselves where VS Code's would (before blanks, the line's end or a closer; a quote not after a word or a backslash,
+and not inside a string or a comment), the closer typed over and Backspace in an empty pair taking both; a selection
+typed over by a bracket or a quote is wrapped; Enter keeps the line's indentation, indents after an opener and puts a
+closer right after the cursor on a line of its own, and a closer typed at the start of a line goes to its opener's
+indentation; indentation is four spaces (Tab, Shift+Tab, Ctrl+] / Ctrl+[ on the selected lines; Backspace in the
+indentation goes back a tab stop); Home goes to the first non-blank, then to the line's start; Ctrl+/ comments the
+selected lines; Ctrl+Enter / Ctrl+Shift+Enter open a line below / above; Ctrl+Backspace / Ctrl+Delete take a word;
+a pasted block takes the cursor's indentation; undo goes a word of typing at a time and redo brings the steps back in
+order. The completion list takes Enter and Tab (unless the word is already its choice: then they are a new line and a
+tab), Escape closes it, Ctrl+Space opens it. thug2_editor_check types src/editor/check/typing_corpus.txt - every
+form above and the usual edits - through the panel's own code, and tools/editor_typing.test.ts compiles what comes
+out.
 
 ### Trigger data
 
