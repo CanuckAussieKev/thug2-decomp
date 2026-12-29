@@ -342,12 +342,12 @@ const std::set<std::string>& q_keywords()
 // The words after which a statement's command comes: `if Cmd`, `else if`, `! Cmd`, `{ Cmd`, `obj:Cmd`.
 bool q_command_follows(std::string_view token)
 {
-    return token == "if" || token == "else" || token == "!" || token == "{" || token == ":";
+    return token == "if" || token == "else" || token == "!" || token == ":"; // (not `{`: a structure's first name is a value)
 }
 
 // Q's next token (the rules the grammar's are): // and /* */ comments; "..." and %"..." strings; numbers (and #hex
 // checksums); <name> and <...> parameters; `escaped` names; keywords; a statement's command (its first word, the word
-// after if / ! / { / obj:) - a script of the file in its own colour; `script <name>`'s name; a name in a value's place -
+// after if / else / ! / obj:) - a script of the file in its own colour; `script <name>`'s name; a name in a value's place -
 // a node of the level, a script of the file, else a plain name; everything else punctuation.
 std::size_t q_next_token(std::u32string_view rest, const Words& words, Context* context, Tok* tok)
 {
@@ -754,7 +754,7 @@ std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size
 {
     // (a keyword typed - yield, const, return... - is no name to complete: the list stays shut, so Enter after it is
     // a new line - VS Code's list would show the keyword itself)
-    if (typed.where == Where::kCommand && keywords().contains(typed.prefix)) {
+    if (typed.where == Where::kCommand && (sources.lang == Lang::kQ ? q_keywords() : keywords()).contains(typed.prefix)) {
         return {};
     }
     struct Pool {

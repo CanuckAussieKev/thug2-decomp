@@ -11,6 +11,8 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -177,6 +179,80 @@ void check_q_colours()
     }
 }
 
+// (the shared cases: tools/vscode-neverscript/colours.txt - the TextMate grammar's test reads it too)
+std::string described(std::string_view line, const st::Words& words, st::LineState* state)
+{
+    std::string out;
+    for (const st::Span& span : st::colour_line(line, words, state, sr::Lang::kQ)) {
+        const char* kind = span.tok == st::Tok::kKeyword      ? "key"
+                           : span.tok == st::Tok::kString     ? "str"
+                           : span.tok == st::Tok::kNumber     ? "num"
+                           : span.tok == st::Tok::kComment    ? "com"
+                           : span.tok == st::Tok::kCommand    ? "cmd"
+                           : span.tok == st::Tok::kScriptName ? "scr"
+                           : span.tok == st::Tok::kNodeName   ? "node"
+                                                              : nullptr;
+        if (kind == nullptr) {
+            continue;
+        }
+        std::string text(line.substr(span.from, span.length)); // (ASCII)
+        const std::size_t first = text.find_first_not_of(' ');
+        text = first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(' ') - first + 1);
+        const bool whole = span.tok == st::Tok::kString || span.tok == st::Tok::kComment;
+        std::string word;
+        std::istringstream pieces(text);
+        if (whole) {
+            for (char& c : text) {
+                if (c == ' ') {
+                    c = '\x01';
+                }
+            }
+            std::string shown_text;
+            for (const char c : text) {
+                shown_text += c == '\x01' ? std::string("\xC2\xB7") : std::string(1, c); // (a space as "·")
+            }
+            out += (out.empty() ? "" : " ") + shown_text + "=" + kind;
+            continue;
+        }
+        while (pieces >> word) {
+            out += (out.empty() ? "" : " ") + word + "=" + kind;
+        }
+    }
+    return out;
+}
+
+void check_shared_colours()
+{
+    std::ifstream in(std::string(THUG2_EDITOR_CHECK_DIR) + "/../../../tools/vscode-neverscript/colours.txt", std::ios::binary);
+    std::stringstream whole;
+    whole << in.rdbuf();
+    std::string text = whole.str();
+    std::erase(text, '\r');
+    std::vector<std::pair<std::string, std::string>> cases;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const std::size_t end = text.find('\n', at);
+        const std::string line = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        at = end == std::string::npos ? text.size() : end + 1;
+        if (line.empty() || line.starts_with("#")) {
+            continue;
+        }
+        if (line.starts_with("=> ") && !cases.empty()) {
+            cases.back().second = line.substr(3);
+        } else {
+            cases.emplace_back(line, std::string());
+        }
+    }
+    expect(cases.size() > 15, "Q colours: tools/vscode-neverscript/colours.txt read (" + std::to_string(cases.size()) + " cases)");
+    st::Words words;
+    words.nodes = {"seal01", "fish01"}; // (the objects before ':', the level's nodes to the panel)
+    st::LineState state = st::LineState::kCode;
+    for (const auto& [line, want] : cases) {
+        const std::string got = described(line, words, &state);
+        expect(got == want, "Q colours as the grammar's: " + line + (got == want ? "" : "  -> " + got));
+    }
+}
+
 void check_q_typed()
 {
     const auto where = [](std::string_view line) { return st::typed_at(line, static_cast<int>(line.size()), sr::Lang::kQ).where; };
@@ -198,6 +274,7 @@ int q_checks()
     check_q_faults();
     check_regenerate();
     check_q_colours();
+    check_shared_colours();
     check_q_typed();
     std::printf("q script rules: %d checks, %d failed\n", g_checked, g_failed);
     return g_failed;

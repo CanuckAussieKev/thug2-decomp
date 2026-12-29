@@ -21,7 +21,8 @@
 //
 // compiles <from> into <out.qb> and writes the other language's text, plain (its scripts in order - the editor puts
 // its header and regions round them: src/editor/level_editor_script_rules.h `regenerate`), to <out.other>. Exit 1 and
-// the fault on stderr when <from> doesn't compile (nothing written). Bundled into the editor's tools beside the facts
+// the fault on stderr when <from> doesn't compile (nothing written); exit 3 when the .qb is written but the other
+// language can't say it (core's reader refuses a few literal arrays: docs/q-editing.md). Bundled into the editor's tools beside the facts
 // tool (editor-tools\pipeline\script_facts\q_text.ts - tools/editor_tools.ts FACTS_FILES); the editor runs it for
 // every save of a level's script file.
 import { execFileSync } from "node:child_process";
@@ -169,19 +170,30 @@ export function qbToTs(bytes: Uint8Array): string {
 export type Language = "ts" | "q";
 export const languageOf = (file: string): Language => (/\.ns$/i.test(file) ? "q" : "ts");
 
+// `text` compiled (its .qb's bytes).
+export function compile(
+    text: string,
+    language: Language,
+    options: { ns?: string; near?: string; file?: string; lang?: string } = {},
+): Buffer {
+    if (language === "q") return compileQ(text, options);
+    const lookup = options.lang ? textTable(options.lang) : undefined;
+    return compileQb(text, null, { file: options.file ?? "SCRIPT.editor.ts", ...(lookup ? { text: lookup } : {}) });
+}
+
+// The other language's text, plain, of a .qb compiled from `language`.
+export function otherText(qb: Uint8Array, language: Language, options: { ns?: string; near?: string } = {}): string {
+    return language === "q" ? qbToTs(qb) : qbToQ(qb, options);
+}
+
 // `from` compiled: its .qb, and the other language's text made from it.
 export function sync(
     text: string,
     language: Language,
     options: { ns?: string; near?: string; file?: string; lang?: string } = {},
 ): { qb: Buffer; other: string } {
-    if (language === "q") {
-        const qb = compileQ(text, options);
-        return { qb, other: qbToTs(qb) };
-    }
-    const lookup = options.lang ? textTable(options.lang) : undefined;
-    const qb = compileQb(text, null, { file: options.file ?? "SCRIPT.editor.ts", ...(lookup ? { text: lookup } : {}) });
-    return { qb, other: qbToQ(qb, options) };
+    const qb = compile(text, language, options);
+    return { qb, other: otherText(qb, language, options) };
 }
 
 if (isMain(import.meta.url)) {
@@ -202,28 +214,25 @@ if (isMain(import.meta.url)) {
     const other = value("--other");
     const nsPath = value("--ns");
     const lang = value("--lang");
+    // (both languages' files are UTF-8, as the editor's panel writes them; a Q string's characters go to NeverScript as
+    // the game's 8-bit text - compileQ - and come back from it so)
+    const text = readFileSync(from, "utf8").replaceAll("\r\n", "\n");
+    const options = { near: qbOut, file: basename(from), ...(nsPath ? { ns: nsPath } : {}), ...(lang ? { lang } : {}) };
+    let qb: Buffer;
     try {
-        const text = readFileSync(from, language === "q" ? "latin1" : "utf8").replaceAll("\r\n", "\n");
-        const options = {
-            near: qbOut,
-            file: basename(from),
-            ...(nsPath ? { ns: nsPath } : {}),
-            ...(lang ? { lang } : {}),
-        };
-        if (other === undefined) {
-            const lookup = lang ? textTable(lang) : undefined;
-            const qb =
-                language === "q"
-                    ? compileQ(text, options)
-                    : compileQb(text, null, { file: basename(from), ...(lookup ? { text: lookup } : {}) });
-            writeFileSync(qbOut, qb);
-        } else {
-            const made = sync(text, language, options);
-            writeFileSync(qbOut, made.qb);
-            writeFileSync(other, made.other, language === "q" ? "utf8" : "latin1");
-        }
+        qb = compile(text, language, options);
     } catch (e) {
         console.error(e instanceof QFault ? e.message : (e as Error).message);
         process.exit(1);
+    }
+    writeFileSync(qbOut, qb);
+    if (other !== undefined) {
+        // (the .qb is made: a fault now - a module the other language can't say - exits 3, the .qb kept)
+        try {
+            writeFileSync(other, otherText(qb, language, options), "utf8");
+        } catch (e) {
+            console.error(`q_text: the other language not made: ${(e as Error).message.split("\n")[0]}`);
+            process.exit(3);
+        }
     }
 }

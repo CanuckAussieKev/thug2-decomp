@@ -1,0 +1,27 @@
+{
+    "name": "thug2-neverscript",
+    "displayName": "NeverScript (Q) for THUG2",
+    "description": "Colours Q - NeverScript's text of THUG2's QB scripts - as the THUG2 level editor's Script panel does.",
+    "version": "1.0.0",
+    "private": true,
+    "license": "MIT",
+    "engines": { "vscode": "^1.80.0" },
+    "categories": ["Programming Languages"],
+    "contributes": {
+        "languages": [
+            {
+                "id": "neverscript",
+                "aliases": ["NeverScript (Q)", "Q", "neverscript"],
+                "extensions": [".ns", ".q"],
+                "configuration": "./language-configuration.json"
+            }
+        ],
+        "grammars": [
+            {
+                "language": "neverscript",
+                "scopeName": "source.neverscript",
+                "path": "./syntaxes/neverscript.tmLanguage.json"
+            }
+        ]
+    }
+}

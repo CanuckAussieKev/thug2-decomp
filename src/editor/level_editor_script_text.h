@@ -54,14 +54,14 @@ struct Context {
     int script_step = 0; // 1 after `script`, 2 after its `(`
     bool after_dot = false;
     // (round QEDIT) Q: a token seen on the line (its first word is the statement's command), a command next (after if,
-    // else, !, {, obj:), a value just ended (a '-' straight after it is the operator, else a number's sign)
+    // else, !, obj:), a value just ended (a '-' straight after it is the operator, else a number's sign)
     bool q_seen = false;
     bool q_command_next = false;
     bool q_value_ended = false;
 };
 // The next token of `rest` (at least one code point): its length, its kind in `tok`; `context` moved on. Q (round
 // QEDIT): // and /* */ comments, "..." and %"..." strings, numbers and #hex checksums, <name> parameters, NeverScript's
-// keywords, a statement's command (its first word; after if / else / ! / { / obj:), `script <name>`'s name, a field's
+// keywords, a statement's command (its first word; after if / else / ! / obj:), `script <name>`'s name, a field's
 // name (before '='), a value's name (a node or a script of the file when Words knows it) - the rules of the TextMate
 // grammar tools/vscode-neverscript/syntaxes/neverscript.tmLanguage.json.
 std::size_t next_token(std::u32string_view rest, const Words& words, Context* context, Tok* tok, Lang lang = Lang::kTs);
@@ -122,6 +122,7 @@ struct Item {
     ItemKind kind = ItemKind::kCommand;
     std::string hint;           // the command's parameters, when known
     bool needs_binding = false; // a bare command the file doesn't bind yet
+    std::string suffix;         // (round QEDIT) put after the label: Q's field "=" ("" nothing)
 };
 struct Sources {
     std::vector<std::string> commands; // the game's
@@ -130,6 +131,7 @@ struct Sources {
     std::vector<std::string> nodes;    // the level's
     std::set<std::string> bound;
     bool binds = true; // (round QEDIT) a bare command needs binding from cmd (TypeScript; Q has no bindings)
+    Lang lang = Lang::kTs; // (round QEDIT) whose keywords complete nothing
     const std::map<std::string, std::string>* hints = nullptr; // command -> its parameters (looked for as spelled, then in lower case)
 };
 // What completes `typed`: names starting with the prefix first (any case), then those holding it; scripts before
