@@ -47,6 +47,7 @@
 #include "editor/level_editor.h"
 #include "editor/level_editor_chains.h"
 #include "editor/level_editor_rules.h"
+#include "editor/level_editor_script_rules.h"
 #include "editor/level_editor_layer_rules.h"
 #include "editor/level_editor_set_rules.h"
 #include "editor/level_editor_triggers.h"
@@ -58,7 +59,8 @@ int script_checks();                     // script_checks.cpp
 int script_text_checks();                // script_text_checks.cpp
 int typing_checks();                     // typing_checks.cpp
 int content_checks();                    // content_checks.cpp
-bool print_sample_ts();                  // script_checks.cpp
+bool print_sample(frontend::level_editor::script_rules::Lang lang); // script_checks.cpp
+int q_checks();                          // q_checks.cpp (round QEDIT)
 
 namespace {
 
@@ -487,10 +489,14 @@ void check_sets()
 int main(int argc, char** argv)
 {
     no_error_dialogs();
-    // (`--sample-ts`: the script rules' sample file printed, nothing else - tools/editor_script.test.ts compiles it)
+    // (`--sample-ts` / `--sample-q`: the script rules' sample file printed in TypeScript / Q, nothing else -
+    // tools/editor_script.test.ts and tools/editor_q.test.ts compile them)
     const std::span<char*> args(argv, static_cast<std::size_t>(argc));
     if (args.size() == 2 && std::string_view(core::at(args, 1)) == "--sample-ts") {
-        return print_sample_ts() ? 0 : 1;
+        return print_sample(frontend::level_editor::script_rules::Lang::kTs) ? 0 : 1;
+    }
+    if (args.size() == 2 && std::string_view(core::at(args, 1)) == "--sample-q") {
+        return print_sample(frontend::level_editor::script_rules::Lang::kQ) ? 0 : 1;
     }
     // (`--typing`: the Script panel's typing alone - typing_checks.cpp)
     if (args.size() == 2 && std::string_view(core::at(args, 1)) == "--typing") {
@@ -512,7 +518,7 @@ int main(int argc, char** argv)
     const int work_failures = work_checks();
     const int ui_failures = ui_checks();
     const int make_failures = make_checks();
-    const int script_failures = script_checks() + script_text_checks() + typing_checks();
+    const int script_failures = script_checks() + script_text_checks() + typing_checks() + q_checks();
     const int content_failures = content_checks();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);
     return g_failures == 0 && work_failures == 0 && ui_failures == 0 && make_failures == 0 && script_failures == 0 &&

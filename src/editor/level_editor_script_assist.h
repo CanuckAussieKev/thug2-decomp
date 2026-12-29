@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "editor/level_editor_script_rules.h"
+
 // NOT ORIGINAL - (round EDHINTS) what the Script panel knows of the commands a level's script file calls, and the
 // help it gives from that - signature help, hover, a call's field names in completion, errors as you type - the parts
 // that need no game and no UI (the panel: level_editor_script_panel.h; the widget's side: level_editor_script_editor.h
@@ -19,8 +21,8 @@
 //     player's machine by tools/qbjs/script_facts.ts into thug2-decomp-ts\editor\facts.txt), the lookups, the texts
 //     of a signature / hover / field list, the as-you-type check's timing;
 //   - the syntax: where in a call the cursor is, what word is under the mouse, the file's own scripts - the Syntax
-//     interface; TsSyntax reads the TypeScript form (docs/qb-ts.md). A Q tokenizer implements Syntax the same way (a
-//     call there is `Command field = value Flag`: the "call" is the statement, its fields `name =`, no brackets).
+//     interface; TsSyntax reads the TypeScript form (docs/qb-ts.md), QSyntax (round QEDIT) Q - NeverScript's text
+//     (docs/q-editing.md): a call there is a statement, `Command field=value Flag`, its fields `name=`, no brackets.
 namespace frontend::level_editor::script_assist {
 
 // --- the facts --------------------------------------------------------------------------------------------------------
@@ -30,6 +32,7 @@ enum class Waits : uint8_t { kNo, kYes, kMaybe };
 
 struct FieldFact {
     std::string name;
+    std::string description; // (round QEDIT: room for a written description - another job writes them; not shown yet)
     std::string types; // "int 3, float 1" (most seen first)
     int calls = 0;     // the game's calls that pass it
     std::string value; // a script's default ("" none; "(flag)" a bare default flag)
@@ -37,6 +40,7 @@ struct FieldFact {
 };
 struct CommandFacts {
     std::string name;
+    std::string description; // (round QEDIT: room for a written description, as FieldFact's)
     Kind kind = Kind::kOther;
     Waits waits = Waits::kNo;
     int calls = 0;                       // the game's calls
@@ -104,6 +108,8 @@ public:
     Syntax(Syntax&&) = delete;
     Syntax& operator=(Syntax&&) = delete;
     virtual ~Syntax() = default;
+    // (round QEDIT) the language it reads - the texts below are written in it
+    [[nodiscard]] virtual script_rules::Lang language() const = 0;
     // Positions: a line from 0 and a column in code points.
     [[nodiscard]] virtual CallSite call_at(std::string_view text, int line, int column) const = 0;
     [[nodiscard]] virtual Word word_at(std::string_view text, int line, int column) const = 0;
@@ -114,6 +120,19 @@ public:
 // a qb helper (script, vec, f...) nor a keyword; its fields the { } given to it.
 class TsSyntax final : public Syntax {
 public:
+    [[nodiscard]] script_rules::Lang language() const override { return script_rules::Lang::kTs; }
+    [[nodiscard]] CallSite call_at(std::string_view text, int line, int column) const override;
+    [[nodiscard]] Word word_at(std::string_view text, int line, int column) const override;
+    [[nodiscard]] std::vector<CommandFacts> file_scripts(std::string_view text) const override;
+};
+// (round QEDIT) Q's (NeverScript's text): a statement is a call - its first word the command (after `if`, `else if`,
+// `!`; `obj:Command` on an object), its fields `name=value` at its top level, its other words values and flags; it
+// ends with its line (a `\` at a line's end carries it on); `{` at a line's end after `script`, `if`, `while`... opens
+// a block of statements, any other `{` a structure value. The file's scripts: `script <name> <defaults> {`, the
+// parameters they read `<name>`.
+class QSyntax final : public Syntax {
+public:
+    [[nodiscard]] script_rules::Lang language() const override { return script_rules::Lang::kQ; }
     [[nodiscard]] CallSite call_at(std::string_view text, int line, int column) const override;
     [[nodiscard]] Word word_at(std::string_view text, int line, int column) const override;
     [[nodiscard]] std::vector<CommandFacts> file_scripts(std::string_view text) const override;
@@ -133,14 +152,16 @@ struct Signature {
     std::string about;  // what it is, whether it waits
 };
 constexpr std::size_t kMostSignatureFields = 8;
-Signature signature(const CommandFacts& command, const CallSite& site);
+// Q (round QEDIT): `Command name=int speed=float ... values Flag | Flag` - no brackets, no N.
+Signature signature(const CommandFacts& command, const CallSite& site, script_rules::Lang lang = script_rules::Lang::kTs);
 // What it is: "C function", "Script - scripts\game\x.qb", "Member function (motion)"..., and "Waits" / "Returns at
 // once" / "May wait".
 std::string about(const CommandFacts& command);
 // A field's line: "Speed: int, float - passed 877 times - default 10".
 std::string field_line(const FieldFact& field);
 // The hover's lines for a word (empty: nothing known).
-std::vector<std::string> hover(const Word& word, const Knowledge& knowledge);
+// Q (round QEDIT): names without N.; a value's name that is no node but a command or script told as one.
+std::vector<std::string> hover(const Word& word, const Knowledge& knowledge, script_rules::Lang lang = script_rules::Lang::kTs);
 // The completion list's parameter text for a command: "(name, Speed, time, ...)".
 std::string hint(const CommandFacts& command);
 // The fields that complete a key being typed in a call's braces (the command's, those starting with the prefix

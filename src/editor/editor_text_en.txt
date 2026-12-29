@@ -183,6 +183,7 @@ Colour
 Combo Skate-Tricks	
 Command	
 Command Search	
+Compiling - try again	
 Compiling...	
 Complete	
 Computed from position and heading	
@@ -240,6 +241,8 @@ Delete Block
 Delete Ladder	
 Delete added items; hide original ones	
 Delete the ladder  (Del)	
+Delete this level's script	
+Delete this level's script? Your own code goes with it	
 Delete this point  (Del)	
 Delete unsaved changes from a previous session	
 Deleted	
@@ -273,6 +276,8 @@ Earlier
 Edge Snapping	
 Edit	
 Edit Script	
+Edit in Q, as THUG2 and THUGPRO modders write it	
+Edit in TypeScript	
 Edit the level's script	
 Edit the parameters of the last operation	
 Edited by hand: the editor leaves it	
@@ -816,6 +821,7 @@ Save
 Save As...	
 Save Snapshot	
 Save and restore named versions of the layout	
+Save first	
 Save the changes to %s?	
 Save the edited level	
 Save the level first	
@@ -1015,6 +1021,7 @@ Turn the whole chain round
 Turn this wall's collision off  (Del)	
 Two Players	
 Type a name	
+TypeScript	
 Undo	
 Undo History	
 Undo brings your changes back.	
@@ -1062,6 +1069,8 @@ Wireframe
 World-aligned box	
 Write Again	
 Write the camera position to the log	
+Writing the script in Q...	
+Writing the script in TypeScript...	
 Written again from the blocks	
 Your own code	
 Your own script changes stay.	

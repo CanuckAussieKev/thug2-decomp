@@ -1,0 +1,352 @@
+# NOT ORIGINAL - the Script panel's typing corpus in Q (round QEDIT - NeverScript's text, docs/q-editing.md): what a
+# modder presses for each form of Q and the text that must come out, typed into the panel's own widget with the Q
+# rules (only "..." strings pair; ' and ` are typed as they are; a field completes as `name=`; nothing is bound).
+# Read by thug2_editor_check (typing_checks.cpp - the format is described there) and by tools/editor_q.test.ts, which
+# compiles every case's text with NeverScript's compiler (a case marked nocompile shows a typing rule on text that is
+# no whole script). Keys are typed as a VS Code user types: closers typed, Enter then the body (never the indentation).
+
+=== header
+// a level's scripts, in Q
+
+# --- definitions ------------------------------------------------------------------------------------------------------
+
+=== case a script typed from nothing
+--- keys
+script my_q_test {@Enter@
+Wait 1 seconds@Enter@
+}
+--- expect
+script my_q_test {
+    Wait 1 seconds
+}
+--- cursor 3:2
+
+=== case a script with defaults, an object's command and its fields
+--- keys
+script q_defaults speed=10 name=Ped01 {@Enter@
+Ped01:Obj_MoveToNode name=Path01 speed=15.0@Enter@
+Obj_WaitMove@Enter@
+}
+--- expect
+script q_defaults speed=10 name=Ped01 {
+    Ped01:Obj_MoveToNode name=Path01 speed=15.0
+    Obj_WaitMove
+}
+
+=== case if and else, the braces typed over
+--- keys
+script q_if {@Enter@
+if IsAlive name=Ped01 {@Enter@
+Wait 1 gameframe@Enter@
+} else {@Enter@
+Wait 2 gameframes@Enter@
+}@Enter@
+}
+--- expect
+script q_if {
+    if IsAlive name=Ped01 {
+        Wait 1 gameframe
+    } else {
+        Wait 2 gameframes
+    }
+}
+
+=== case if with a not
+--- keys
+script q_not {@Enter@
+if ! IsAlive name=Ped01 {@Enter@
+SpawnScript q_if@Enter@
+}@Enter@
+}
+--- expect
+script q_not {
+    if ! IsAlive name=Ped01 {
+        SpawnScript q_if
+    }
+}
+
+=== case a loop that breaks
+--- keys
+script q_while {@Enter@
+while {@Enter@
+if IsAlive name=Ped01 {@Enter@
+break@Enter@
+}@Enter@
+Wait 1 gameframe@Enter@
+}@Enter@
+}
+--- expect
+script q_while {
+    while {
+        if IsAlive name=Ped01 {
+            break
+        }
+        Wait 1 gameframe
+    }
+}
+
+=== case a loop run five times
+--- keys
+script q_count {@Enter@
+while {@Enter@
+Wait 1 gameframe@Enter@
+} 5@Enter@
+}
+--- expect
+script q_count {
+    while {
+        Wait 1 gameframe
+    } 5
+}
+
+=== case a switch
+--- keys
+script q_switch x=1 {@Enter@
+switch <x>@Enter@
+@Tab@case 1 {@Enter@
+Wait 1 gameframe@Enter@
+}@Enter@
+@BS@endswitch@Enter@
+}
+--- expect
+script q_switch x=1 {
+    switch <x>
+        case 1 {
+            Wait 1 gameframe
+        }
+    endswitch
+}
+
+=== case a vector in brackets, typed over
+--- keys
+script q_vector {@Enter@
+Fish01:Obj_MoveToRelPos (0.0, 50.0, 0.0) Speed=20.0@Enter@
+}
+--- expect
+script q_vector {
+    Fish01:Obj_MoveToRelPos (0.0, 50.0, 0.0) Speed=20.0
+}
+
+=== case a structure over lines, its string typed over
+--- keys
+script q_goal_add {@Enter@
+GoalManager_AddGoal name=q_goal params={@Enter@
+goal_text="Get the fish"@Enter@
+time=120@Enter@
+}@Enter@
+}
+--- expect
+script q_goal_add {
+    GoalManager_AddGoal name=q_goal params={
+        goal_text="Get the fish"
+        time=120
+    }
+}
+
+=== case an array of names
+--- keys
+script q_array {@Enter@
+SetFlags flags=[got_1 got_2]@Enter@
+}
+--- expect
+script q_array {
+    SetFlags flags=[got_1 got_2]
+}
+
+=== case a string's escaped quotes
+--- keys
+script q_escape {@Enter@
+create_panel_message text="say \"hi\""@Enter@
+}
+--- expect
+script q_escape {
+    create_panel_message text="say \"hi\""
+}
+
+=== case a parameter and a sum in brackets
+--- keys
+script q_param time=1 {@Enter@
+Wait (<time> + 1) seconds@Enter@
+}
+--- expect
+script q_param time=1 {
+    Wait (<time> + 1) seconds
+}
+
+=== case an assignment and a localised string
+--- keys
+script q_assign {@Enter@
+x = 1.5@Enter@
+y = %"hello"@Enter@
+}
+--- expect
+script q_assign {
+    x = 1.5
+    y = %"hello"
+}
+
+=== case a comment typed, and a comment's words complete nothing
+--- keys
+script q_comment {@Enter@
+// Obj_Wa@Enter@
+Wait 1 gameframe@Enter@
+}
+--- expect
+script q_comment {
+    // Obj_Wa
+    Wait 1 gameframe
+}
+
+=== case Ctrl+/ comments a line
+--- start
+script q_toggle {
+    Wait 1 gameframe@|@
+}
+--- keys
+@C-/@
+--- expect
+script q_toggle {
+    // Wait 1 gameframe
+}
+
+# --- completion -------------------------------------------------------------------------------------------------------
+
+=== case a command completed at a statement's start
+--- keys
+script q_complete {@Enter@
+Obj_Wa@Tab@@Enter@
+}
+--- expect
+script q_complete {
+    Obj_WaitMove
+}
+
+=== case a command completed binds nothing in Q
+--- keys
+script q_nobind {@Enter@
+SpawnScr@Tab@ q_complete@Enter@
+}
+--- expect
+script q_nobind {
+    SpawnScript q_complete
+}
+
+=== case a field completed as name=
+--- keys
+script q_field {@Enter@
+Obj_MoveToNode Sp@Tab@15@Enter@
+}
+--- expect
+script q_field {
+    Obj_MoveToNode Speed=15
+}
+
+=== case a field completed before its = adds none
+--- start
+script q_field2 {
+    Obj_MoveToNode Sp@|@=15
+}
+--- keys
+e@Tab@
+--- expect
+script q_field2 {
+    Obj_MoveToNode Speed=15
+}
+
+=== case a node completed after =
+--- keys
+script q_node {@Enter@
+Obj_MoveToNode name=Pa@Tab@@Enter@
+}
+--- expect
+script q_node {
+    Obj_MoveToNode name=Path01
+}
+
+=== case an object's member completed after :
+--- keys
+script q_member {@Enter@
+Ped01:Obj_Mo@Tab@ name=Path01@Enter@
+}
+--- expect
+script q_member {
+    Ped01:Obj_MoveToNode name=Path01
+}
+
+=== case a new script's name completes nothing
+--- options nocompile
+--- keys
+script Obj_Wa@Enter@x
+--- expect
+script Obj_Wa
+x
+--- cursor 2:2
+
+=== case a keyword completes nothing
+--- keys
+script q_keyword {@Enter@
+while@Enter@
+}
+--- expect
+script q_keyword {
+    while
+}
+--- options nocompile
+
+# --- pairs ------------------------------------------------------------------------------------------------------------
+
+=== case a quote pairs, Backspace takes both
+--- options nocompile
+--- keys
+x = "@BS@1
+--- expect
+x = 1
+
+=== case an apostrophe isn't paired in Q
+--- options nocompile
+--- keys
+x = '
+--- expect
+x = '
+
+=== case a backtick isn't paired in Q
+--- options nocompile
+--- keys
+x = `
+--- expect
+x = `
+
+=== case a bracket pairs, Backspace takes both
+--- options nocompile
+--- keys
+Wait (@BS@1
+--- expect
+Wait 1
+
+=== case a closer on a line of white space goes to its opener's indentation
+--- options nocompile
+--- start
+script q_close {
+    if IsAlive {
+        Wait 1 gameframe
+        @|@
+--- keys
+}
+--- expect
+script q_close {
+    if IsAlive {
+        Wait 1 gameframe
+    }
+
+=== case Ctrl+S saves and types no s
+--- start
+script q_save {
+    Wait 1 gameframe@|@
+}
+--- keys
+@C-chr s@
+--- expect
+script q_save {
+    Wait 1 gameframe
+}
+--- saves 1

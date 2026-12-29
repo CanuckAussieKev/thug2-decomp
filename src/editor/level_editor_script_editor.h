@@ -77,6 +77,10 @@ public:
     void set_up();
     // The text set (the history and the typing's state started afresh).
     void set_text(std::string_view text);
+    // (round QEDIT) The text's language: what is a string (Q's "..." alone - its ' and ` close no pair), where a word
+    // completes, what opens the signature (TypeScript: ( , {; Q: a space or = after a command).
+    void set_lang(script_text::Lang lang) { lang_ = lang; }
+    [[nodiscard]] script_text::Lang lang() const { return lang_; }
 
     // The frame's typing, before Render (in the window it is drawn in). `text_focused`: the text - not its find box -
     // had the keyboard last frame (text_has_focus after the last Render).
@@ -182,6 +186,7 @@ private:
     int column_ = 0;                         // and the column those keep
     std::string line_clip_;                  // the clipboard's text when it is a line copied with no selection
     std::string occurrence_word_;            // the word Ctrl+D selected from a bare cursor (its next ones: whole words)
+    script_text::Lang lang_ = script_text::Lang::kTs;
 };
 
 // --- completion -----------------------------------------------------------------------------------------------------

@@ -332,9 +332,11 @@ of another type than the scripts gave it (every field also takes any value), sta
 a helper given the wrong shape in some places (`repeat`, `select`'s arms). The other way: a command not in
 commands.d.ts (one made later, a level's own) is still bound - `cmd` takes any name.
 
-**Q** (NeverScript text, for THUGPRO / vanilla) plugs into the same help: the facts are keyed by command, script and
-field, not by TypeScript; a Q tokenizer implements `script_assist::Syntax` (`call_at`, `word_at`, `file_scripts`) and
-the draft check takes Q's compile command.
+**Q** (NeverScript's text, what vanilla THUG2's and THUGPRO's modders write) has the same help, from the same facts
+(keyed by command, script and field): `script_assist::QSyntax` reads a Q statement as the call, and the draft check
+runs NeverScript's compiler. The level's script is kept in both languages at once - `<copy>.editor.ns` beside the
+`.ts`, the one saved compiled and the other written again from the `.qb` - with a Q / TypeScript switch in the Script
+panel: [q-editing.md](q-editing.md).
 
 thug2_editor_check types src/editor/check/typing_corpus.txt - every form above and the usual edits - and
 typing_corpus_vscode.txt (what a VS Code user presses: every key above, the mouse's clicks, several cursors, the

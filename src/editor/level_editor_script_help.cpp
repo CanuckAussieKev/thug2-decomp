@@ -145,20 +145,33 @@ void tick()
 
 const script_assist::Facts* facts() { return state().facts.get(); }
 
-bool start_draft_check(const std::string& text)
+bool start_draft_check(const std::string& text, script_rules::Lang language)
 {
     HelpState& s = state();
     const uint32_t key = layout::copy_key();
-    if (s.draft_child != 0 || key == 0U || !is_file(in_tools("node.exe")) || !is_file(in_tools(kCompileTool))) {
+    const bool q = language == script_rules::Lang::kQ;
+    if (s.draft_child != 0 || key == 0U || (q ? !is_file(in_tools("ns.exe")) : !is_file(in_tools("node.exe")) || !is_file(in_tools(kCompileTool)))) {
         return false;
     }
     const std::string folder = game_folder_path(kDraftFolder);
     fs::disk().make_folders(folder.c_str());
     const std::string base = make_rules::key_text(key) + ".editor";
     std::string why;
-    if (!fs::write_whole(folder + "\\" + base + ".ts", text, {}, &why)) {
+    if (!fs::write_whole(folder + "\\" + base + (q ? ".ns" : ".ts"), text, {}, &why)) {
         get_log("level editor: ERROR - the draft check couldn't write its copy: %s", why.c_str());
         return false;
+    }
+    s.draft_output.clear();
+    s.draft_done = false;
+    if (q) {
+        // (round QEDIT) Q: NeverScript's compiler alone, as the save's (tools/qbjs/q_text.ts runs it so); its fault
+        // "ERROR <file>(line <n>) - <message>" (script_rules::parse_fault)
+        sys::child_process::Command command;
+        command.program = in_tools("ns.exe");
+        command.arguments = {"-c", base + ".ns", "-o", base + ".qb", "-targetGame", "thug2"};
+        command.folder = folder;
+        s.draft_child = sys::child_process::start(command, &why);
+        return s.draft_child != 0;
     }
     std::vector<std::string> arguments = {base + ".ts", base + ".qb"};
     const std::string lang = game_folder_path("Data\\lang\\en.json");
@@ -178,7 +191,7 @@ bool draft_check_done(bool* failed, int* line, std::string* error)
         return false;
     }
     s.draft_done = false;
-    *failed = s.draft_code != 0;
+    *failed = s.draft_code != 0 || s.draft_output.find("ERROR") != std::string::npos; // (ns says ERROR, at times exiting 0)
     *line = 0;
     error->clear();
     if (*failed && !script_rules::parse_fault(s.draft_output, line, error)) {

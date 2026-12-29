@@ -4,18 +4,26 @@
 import { script, on, cmd, N, vec, f, s } from "qb";
 const { Wait } = cmd; // (the commands your own scripts call)
 
-// editor:begin commands editor #4a50f482
-const { Block, GoalManager_AddGoal, GoalManager_GotCounterObject, GoalManager_HasWonGoal, GoalManager_InitializeGoal, GoalManager_SetGoalFlag, GoalManager_UnlockGoal, KillSpawnedScript, Obj_MoveToNode, Obj_PlayAnim, Obj_PlaySound, Obj_WaitAnimFinished, Obj_WaitMove, SendException, SetEventHandler, SpawnScript, Wait, create, create_panel_message, kill } = cmd;
+// editor:begin commands editor #6bab396c
+const { Block, GoalManager_AddGoal, GoalManager_GotCounterObject, GoalManager_HasWonGoal, GoalManager_InitializeGoal, GoalManager_SetGoalFlag, GoalManager_UnlockGoal, KillSpawnedScript, Obj_ClearObjectException, Obj_MoveToNode, Obj_PlayAnim, Obj_PlaySound, Obj_SetObjectException, Obj_SetOuterRadius, Obj_WaitAnimFinished, Obj_WaitMove, SendException, SetEventHandler, SpawnScript, Wait, create, create_panel_message, kill } = cmd;
 // editor:end commands editor
 
-// editor:begin block ed_block01 #b3349511
+// editor:begin block ed_block01 #3296b055
 // Seal01: Skater Comes Near
 script("ed_block01", function* (p) {
+    yield* Obj_ClearObjectException(N.ObjectInRadius);
     yield* Obj_PlayAnim({ Anim: N.Seal_Wave });
     yield* Obj_WaitAnimFinished();
     yield* on(N.Fish01).Obj_MoveToRelPos(vec(0, 50, 0), { Speed: f(20) });
     yield* SendException(N.ED_FishGo, { name: N.Fish01 });
     yield* create_panel_message({ id: N.ed_say, text: "Nice one!", time: 2500 });
+    yield* Obj_SetOuterRadius(24);
+    yield* Obj_SetObjectException({ Ex: N.ObjectOutofRadius, Scr: N.ed_block01_rearm });
+});
+script("ed_block01_rearm", function* (p) {
+    yield* Obj_ClearObjectException(N.ObjectOutofRadius);
+    yield* Obj_SetOuterRadius(0);
+    yield* Obj_SetObjectException({ Ex: N.ObjectInRadius, Scr: N.ed_block01 });
 });
 // editor:end block ed_block01
 

@@ -288,8 +288,10 @@ park editor or network games).
   104 MB; it builds the DLL with `tools\build_retail_limits.cmd`) and `tools/game/deploy_build.ps1` copies in.
   Export to Retail Install puts the imported levels into a THUG2 install of the original game; "Install the limits
   DLL" puts the DLL beside its THUG2.exe with them, for levels too big for the original game's limits.
-- **Scripts:** each level's own scripts are a TypeScript file, `thug2-decomp-layouts\<level>.editor.ts`, edited in
-  the **Script** panel (Alt+S) or in VS Code: typing as in VS Code, completion, a call's parameters as you type
+- **Scripts:** each level's own scripts are kept in Q (NeverScript's text, what THUG2 and THUGPRO modders write -
+  `thug2-decomp-layouts\<level>.editor.ns`) and in TypeScript (`<level>.editor.ts`) at once: save either and the other
+  is written again from the compiled script - [docs/q-editing.md](docs/q-editing.md); `tools/vscode-neverscript` colours
+  Q in VS Code. Edited in the **Script** panel (Alt+S; a Q / TypeScript switch) or in VS Code: typing as in VS Code, completion, a call's parameters as you type
   (Ctrl+Shift+Space), what a word is under the mouse (Ctrl+K Ctrl+I), errors marked as you type. What it knows of the
   game's commands it reads from your game's own scripts the first time the panel opens; it writes `tsconfig.json` and
   `types\` beside the files for VS Code - [docs/qb-ts.md](docs/qb-ts.md) "The level editor's script file".
@@ -734,6 +736,7 @@ them). Every setting is declared once in the settings model (`src/engine/config/
 | `play_sound` | 0 | Music and sound effects while playing (Play / Play from Here); the editor itself is always silent |
 | `script_outside` | 0 | The Inspector's Edit Script opens the level's script in your own text editor (`script_editor`) instead of the Script panel (Window > Script, Alt+S) |
 | `script_editor` | (empty) | The program Open Outside (and `script_outside=1`'s Edit Script) opens the level's script with; empty: the file's own edit program, else Notepad |
+| `script_lang_<level>` | (none) | The language the Script panel edits that level's script in, `q` or `ts` (its Q / TypeScript switch writes it); none: Q when the level has only a `.ns` or the game runs QB scripts (`[features] ts_scripts=0`), else TypeScript |
 | `stay_above_ground` | 0 | Flying the camera stops above floors instead of going down through them (up through a floor from below still works) |
 | `ui_scale_pct` | 0 | UI scale (%); 0 = automatic for the window size |
 | `autosave_s` | 60 | Seconds between autosaves |

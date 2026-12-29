@@ -187,35 +187,153 @@ std::string fail_with(std::string* why, const std::string& text)
     return text;
 }
 
-// One statement of a script body (four spaces in).
-void statement(std::string* body, const std::string& text) { *body += "    yield* " + text + ";\n"; }
+// --- the regions' code in either language (round QEDIT) -----------------------------------------------------------
+//
+// Each statement the editor writes is a call - [on an object] a command with its arguments, each a field (`key`) or a
+// value given bare - written as the file's language writes it: TypeScript `yield* on(N.obj).Cmd(value, { key:
+// value });`, Q (NeverScript's syntax, docs/neverscript.md) `obj:Cmd value key=value` - the same program either way
+// (tools/editor_q.test.ts compiles the sample of both and compares). Q is written as NeverScript's decompiler writes
+// it (no spaces round `=`, floats with a point, a vector `(x, y, z)`), so a region made again from the .qb reads the same.
 
-// "on(N.x)." for a target, "" for the owner.
-std::string on_prefix(const std::string& target) { return target.empty() ? std::string() : "on(" + name_ref(target) + ")."; }
+// The names NeverScript reads as its keywords (its lexer's list, case as it is): a name spelled so is escaped `name`.
+bool q_keyword(std::string_view name)
+{
+    static constexpr std::array<std::string_view, 18> kWords = {"Begin",  "Repeat", "and",   "break",   "case",    "default",
+                                                                "else",   "endswitch", "if", "or",      "random",  "random2",
+                                                                "random3", "randomrange", "return", "script", "switch", "while"};
+    return std::ranges::find(kWords, name) != kWords.end();
+}
+
+bool plain_name(std::string_view name)
+{
+    if (name.empty() || std::isdigit(static_cast<unsigned char>(name.front())) != 0) {
+        return false;
+    }
+    return std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; });
+}
+
+struct Arg {
+    std::string key; // "" a value given bare
+    std::string value;
+};
+
+struct Out {
+    Lang lang = Lang::kTs;
+
+    [[nodiscard]] bool q() const { return lang == Lang::kQ; }
+    // A name as a value: N.x / x.
+    [[nodiscard]] std::string ref(const std::string& name) const
+    {
+        if (!q()) {
+            return name_ref(name);
+        }
+        return plain_name(name) && !q_keyword(name) ? name : "`" + name + "`";
+    }
+    // An integer where the value is whole, else a float (the same in both: 12, 0.5).
+    [[nodiscard]] static std::string num(float value) { return number_text(value); }
+    // A float where only a float will do: f(10) / 10.0.
+    [[nodiscard]] std::string flt(float value) const
+    {
+        if (!q()) {
+            return float_text(value);
+        }
+        const std::string text = number_text(value);
+        return text.find_first_of(".eE") == std::string::npos ? text + ".0" : text;
+    }
+    [[nodiscard]] std::string vec(Vec3 v) const
+    {
+        return q() ? "(" + flt(v.x) + ", " + flt(v.y) + ", " + flt(v.z) + ")" : vec_text(v);
+    }
+    // A string: TypeScript's literal (\xNN past printable ASCII); Q's bytes as they are, \" and \\ escaped (NeverScript
+    // reads them so).
+    [[nodiscard]] std::string str(const std::string& text) const
+    {
+        if (!q()) {
+            return string_literal(text);
+        }
+        std::string out = "\"";
+        for (const char character : text) {
+            if (character == '"' || character == '\\') {
+                out += '\\';
+            }
+            out += character;
+        }
+        return out + "\"";
+    }
+    // A structure's members (values bare, fields keyed): s(...) / { ... }.
+    [[nodiscard]] std::string call(const std::string& target, const std::string& command, const std::vector<Arg>& args) const
+    {
+        std::string out;
+        if (q()) {
+            out = (target.empty() ? std::string() : ref(target) + ":") + command;
+            for (const Arg& arg : args) {
+                out += " " + (arg.key.empty() ? arg.value : ref(arg.key) + "=" + arg.value);
+            }
+            return out;
+        }
+        out = (target.empty() ? std::string() : "on(" + name_ref(target) + ").") + command + "(";
+        std::string pieces;
+        std::size_t i = 0;
+        while (i < args.size()) {
+            pieces += pieces.empty() ? "" : ", ";
+            if (core::at(args, i).key.empty()) {
+                pieces += core::at(args, i).value;
+                ++i;
+                continue;
+            }
+            std::string fields;
+            for (; i < args.size() && !core::at(args, i).key.empty(); ++i) {
+                fields += (fields.empty() ? "" : ", ") + core::at(args, i).key + ": " + core::at(args, i).value;
+            }
+            pieces += "{ " + fields + " }";
+        }
+        return out + pieces + ")";
+    }
+    // One statement of a script body (`indent` in).
+    void statement(std::string* body, const std::string& call_text, const std::string& indent = "    ") const
+    {
+        *body += q() ? indent + call_text + "\n" : indent + "yield* " + call_text + ";\n";
+    }
+    void call_statement(std::string* body, const std::string& target, const std::string& command, const std::vector<Arg>& args) const
+    {
+        statement(body, call(target, command, args));
+    }
+    [[nodiscard]] std::string script_open(const std::string& name) const
+    {
+        return q() ? "script " + ref(name) + " {\n" : "script(" + string_literal(name) + ", function* (p) {\n";
+    }
+    [[nodiscard]] std::string script_close() const { return q() ? "}\n" : "});\n"; }
+};
 
 void step_statements(const Step& step, const std::string& owner, bool owner_is_object, const Writer& writer,
                      std::string* body)
 {
-    const std::string on = on_prefix(step.target);
+    const Out out{.lang = writer.lang};
+    const std::string& on = step.target;
     const bool own = step.target.empty();
     // (a ped's walk stopped before a move of it: its ped logic would override the move - Writer::walks_path)
     const bool stops_walk = (step.what == Do::kMove || step.what == Do::kPath) && writer.walks_path &&
                             writer.walks_path(own ? owner : step.target);
     if (stops_walk) {
-        statement(body, on + "Ped_StopMoving()");
+        out.call_statement(body, on, "Ped_StopMoving", {});
     }
     switch (step.what) {
-    case Do::kAnim:
-        statement(body, on + "Obj_PlayAnim({ Anim: " + name_ref(step.name) + " }" + (step.cycle ? ", N.Cycle" : "") + ")");
+    case Do::kAnim: {
+        std::vector<Arg> args = {{.key = "Anim", .value = out.ref(step.name)}};
+        if (step.cycle) {
+            args.push_back({.key = {}, .value = out.ref("Cycle")});
+        }
+        out.call_statement(body, on, "Obj_PlayAnim", args);
         if (own && !step.cycle) {
-            statement(body, "Obj_WaitAnimFinished()");
+            out.call_statement(body, {}, "Obj_WaitAnimFinished", {});
         }
         break;
+    }
     case Do::kSound:
         if (!own || owner_is_object) {
-            statement(body, on + "Obj_PlaySound(" + name_ref(step.name) + ")");
+            out.call_statement(body, on, "Obj_PlaySound", {{.key = {}, .value = out.ref(step.name)}});
         } else {
-            statement(body, "PlaySound(" + name_ref(step.name) + ")");
+            out.call_statement(body, {}, "PlaySound", {{.key = {}, .value = out.ref(step.name)}});
         }
         break;
     case Do::kPath: {
@@ -224,41 +342,42 @@ void step_statements(const Step& step, const std::string& owner, bool owner_is_o
             nodes.push_back(step.name);
         }
         for (const std::string& node : nodes) {
-            statement(body, on + "Obj_MoveToNode({ name: " + name_ref(node) + ", speed: " + float_text(step.amount) + " })");
+            out.call_statement(body, on, "Obj_MoveToNode", {{.key = "name", .value = out.ref(node)}, {.key = "speed", .value = out.flt(step.amount)}});
             if (own) {
-                statement(body, "Obj_WaitMove()");
+                out.call_statement(body, {}, "Obj_WaitMove", {});
             }
         }
         break;
     }
     case Do::kMove:
-        statement(body, on + "Obj_MoveToRelPos(" + vec_text(step.offset) + ", { Speed: " + float_text(step.amount) + " })");
+        out.call_statement(body, on, "Obj_MoveToRelPos", {{.key = {}, .value = out.vec(step.offset)}, {.key = "Speed", .value = out.flt(step.amount)}});
         if (own) {
-            statement(body, "Obj_WaitMove()");
+            out.call_statement(body, {}, "Obj_WaitMove", {});
         }
         break;
     case Do::kSetOn:
     case Do::kSetOff:
         // (the set's own switch - level_editor_sets.h: create / kill prefix="<set>")
-        statement(body, std::string(step.what == Do::kSetOn ? "create" : "kill") + "({ prefix: " + string_literal(step.name) + " })");
+        out.call_statement(body, {}, step.what == Do::kSetOn ? "create" : "kill", {{.key = "prefix", .value = out.str(step.name)}});
         break;
     case Do::kSend:
-        statement(body, "SendException(" + name_ref(step.name) + ", { name: " + name_ref(step.target) + " })");
+        out.call_statement(body, {}, "SendException", {{.key = {}, .value = out.ref(step.name)}, {.key = "name", .value = out.ref(step.target)}});
         break;
     case Do::kCount:
-        statement(body, "GoalManager_GotCounterObject({ name: " + name_ref(step.name) + " })");
+        out.call_statement(body, {}, "GoalManager_GotCounterObject", {{.key = "name", .value = out.ref(step.name)}});
         break;
     case Do::kSay:
-        statement(body, "create_panel_message({ id: N.ed_say, text: " + string_literal(step.text) +
-                            ", time: " + std::to_string(kSayMilliseconds) + " })");
+        out.call_statement(body, {}, "create_panel_message",
+                           {{.key = "id", .value = out.ref("ed_say")}, {.key = "text", .value = out.str(step.text)},
+                            {.key = "time", .value = std::to_string(kSayMilliseconds)}});
         break;
     case Do::kWait:
-        statement(body, "Wait(" + float_text(step.amount) + ", N.seconds)");
+        out.call_statement(body, {}, "Wait", {{.key = {}, .value = out.flt(step.amount)}, {.key = {}, .value = out.ref("seconds")}});
         break;
     }
     // (the owner's own move waited for above: then on along its own path)
     if (stops_walk && own && step.walk_on) {
-        statement(body, "Ped_StartMoving()");
+        out.call_statement(body, {}, "Ped_StartMoving", {});
     }
 }
 
@@ -766,45 +885,46 @@ Region block_region(const Block& block, const Writer& writer)
 {
     const bool owner_is_object = writer.is_object && writer.is_object(block.owner);
     const RadiusState* state = owner_is_object && when_needs_object(block.when) ? radius_state(block.when) : nullptr;
+    const Out out{.lang = writer.lang};
     std::string body = when_comment(block);
-    body += "script(" + string_literal(block.id) + ", function* (p) {\n";
+    body += out.script_open(block.id);
     if (state != nullptr) {
-        statement(&body, std::string("Obj_ClearObjectException(") + name_ref(state->in_event) + ")");
+        out.call_statement(&body, {}, "Obj_ClearObjectException", {{.key = {}, .value = out.ref(state->in_event)}});
     }
     for (const Step& step : block.steps) {
         step_statements(step, owner_is_object ? block.owner : std::string(), owner_is_object, writer, &body);
     }
     if (state != nullptr) {
         const std::string rearm = block.id + "_rearm";
-        statement(&body, std::string(state->out_radius) + "(" + number_text(block.radius * kOutRadiusTimes) + ")");
-        statement(&body, "Obj_SetObjectException({ Ex: " + name_ref(state->out_event) + ", Scr: " + name_ref(rearm) + " })");
-        body += "});\n";
-        body += "script(" + string_literal(rearm) + ", function* (p) {\n";
-        statement(&body, std::string("Obj_ClearObjectException(") + name_ref(state->out_event) + ")");
-        statement(&body, std::string(state->out_radius) + "(0)");
-        statement(&body, "Obj_SetObjectException({ Ex: " + name_ref(state->in_event) + ", Scr: " + name_ref(block.id) + " })");
+        out.call_statement(&body, {}, state->out_radius, {{.key = {}, .value = Out::num(block.radius * kOutRadiusTimes)}});
+        out.call_statement(&body, {}, "Obj_SetObjectException", {{.key = "Ex", .value = out.ref(state->out_event)}, {.key = "Scr", .value = out.ref(rearm)}});
+        body += out.script_close();
+        body += out.script_open(rearm);
+        out.call_statement(&body, {}, "Obj_ClearObjectException", {{.key = {}, .value = out.ref(state->out_event)}});
+        out.call_statement(&body, {}, state->out_radius, {{.key = {}, .value = "0"}});
+        out.call_statement(&body, {}, "Obj_SetObjectException", {{.key = "Ex", .value = out.ref(state->in_event)}, {.key = "Scr", .value = out.ref(block.id)}});
     }
-    body += "});\n";
+    body += out.script_close();
     return {.kind = "block", .key = block.id, .body = body};
 }
 
-Region setup_region(const std::vector<Block>& blocks)
+Region setup_region(const std::vector<Block>& blocks, Lang lang)
 {
     // Each object block's handler on its owner (and the proximity radius it reads), run when the edited copy starts.
-    std::string body = "// The blocks' handlers on their objects.\nscript(" + string_literal(kSetupScript) + ", function* (p) {\n";
+    const Out out{.lang = lang};
+    std::string body = "// The blocks' handlers on their objects.\n" + out.script_open(kSetupScript);
     for (const Block& block : blocks) {
         if (!when_needs_object(block.when)) {
             continue;
         }
-        const std::string on = on_prefix(block.owner);
         std::string event;
         switch (block.when) {
         case When::kNear:
-            statement(&body, on + "Obj_SetInnerRadius(" + number_text(block.radius) + ")");
+            out.call_statement(&body, block.owner, "Obj_SetInnerRadius", {{.key = {}, .value = Out::num(block.radius)}});
             event = "ObjectInRadius";
             break;
         case When::kTouched:
-            statement(&body, on + "Obj_SetInnerAvoidRadius(" + number_text(block.radius) + ")");
+            out.call_statement(&body, block.owner, "Obj_SetInnerAvoidRadius", {{.key = {}, .value = Out::num(block.radius)}});
             event = "ObjectInAvoidRadius";
             break;
         case When::kHit:
@@ -814,68 +934,78 @@ Region setup_region(const std::vector<Block>& blocks)
             event = block.event;
             break;
         }
-        statement(&body, on + "Obj_SetObjectException({ Ex: " + name_ref(event) + ", Scr: " + name_ref(block.id) + " })");
+        out.call_statement(&body, block.owner, "Obj_SetObjectException", {{.key = "Ex", .value = out.ref(event)}, {.key = "Scr", .value = out.ref(block.id)}});
     }
-    body += "});\n";
+    body += out.script_close();
     return {.kind = "setup", .key = "blocks", .body = body};
 }
 
-Region goal_region(const GoalScript& goal)
+Region goal_region(const GoalScript& goal, Lang lang)
 {
+    const Out out{.lang = lang};
+    const bool q = out.q();
     std::string fields;
-    auto field = [&](const std::string& key, const std::string& value) { fields += "                " + key + ": " + value + ",\n"; };
-    auto names_list = [](const std::vector<std::string>& names) {
-        std::string out = "[";
+    auto field = [&](const std::string& key, const std::string& value) {
+        fields += q ? "        " + key + "=" + value + "\n" : "                " + key + ": " + value + ",\n";
+    };
+    auto names_list = [&](const std::vector<std::string>& names) {
+        std::string list = "[";
         for (std::size_t i = 0; i < names.size(); ++i) {
-            out += (i ? ", " : "") + name_ref(core::at(names, i));
+            list += (i ? (q ? " " : ", ") : "") + out.ref(core::at(names, i));
         }
-        return out + "]";
+        return list + "]";
     };
     auto flags = [](std::size_t count) {
-        std::vector<std::string> out;
+        std::vector<std::string> made;
         for (std::size_t i = 1; i <= count; ++i) {
-            out.push_back("got_" + std::to_string(i));
+            made.push_back("got_" + std::to_string(i));
         }
-        return out;
+        return made;
     };
     auto with_flags = [&](const std::vector<std::string>& ids) {
-        std::string out = "[";
+        std::string list = "[";
         for (std::size_t i = 0; i < ids.size(); ++i) {
-            out += std::string(i ? ", " : "") + "{ id: " + name_ref(core::at(ids, i)) + ", flag: N.got_" + std::to_string(i + 1) + " }";
+            const std::string flag = out.ref("got_" + std::to_string(i + 1));
+            list += q ? std::string(i ? " " : "") + "{id=" + out.ref(core::at(ids, i)) + " flag=" + flag + "}"
+                      : std::string(i ? ", " : "") + "{ id: " + out.ref(core::at(ids, i)) + ", flag: " + flag + " }";
         }
-        return out + "]";
+        return list + "]";
     };
-    auto cam = [](const Cam& shot) {
+    auto cam = [&](const Cam& shot) {
+        if (q) {
+            return "[{virtual_cam targetid=world targetOffset=" + out.vec(shot.target) + " positionOffset=" + out.vec(shot.position) +
+                   " frames=" + std::to_string(kCamFrames) + " skippable=1 play_hold=1}]";
+        }
         return "[s(N.virtual_cam, { targetid: N.world, targetOffset: " + vec_text(shot.target) +
                ", positionOffset: " + vec_text(shot.position) + ", frames: " + std::to_string(kCamFrames) +
                ", skippable: 1, play_hold: 1 })]";
     };
-    field("goal_text", string_literal(goal.text.empty() ? goal.name : goal.text));
-    field("view_goals_text", string_literal(goal.name));
-    field("goal_description", string_literal(goal.text));
+    field("goal_text", out.str(goal.text.empty() ? goal.name : goal.text));
+    field("view_goals_text", out.str(goal.name));
+    field("goal_description", out.str(goal.text));
     if (!goal.win.empty()) {
-        field("win_message", string_literal(goal.win));
+        field("win_message", out.str(goal.win));
     }
     field("time", std::to_string(goal.time));
-    field("trigger_obj_id", name_ref(goal.pro_node));
-    field("restart_node", name_ref(goal.restart_node));
+    field("trigger_obj_id", out.ref(goal.pro_node));
+    field("restart_node", out.ref(goal.restart_node));
     field("reward_points", std::to_string(goal.reward));
-    field("goal_start_script", name_ref(goal.id + "_start"));
-    field("goal_success_script", name_ref(goal.id + "_won"));
-    field("goal_fail_script", name_ref(goal.id + "_lost"));
-    field("goal_deactivate_script", name_ref(goal.id + "_end"));
+    field("goal_start_script", out.ref(goal.id + "_start"));
+    field("goal_success_script", out.ref(goal.id + "_won"));
+    field("goal_fail_script", out.ref(goal.id + "_lost"));
+    field("goal_deactivate_script", out.ref(goal.id + "_end"));
     if (goal.has_start_cam) {
         field("start_cam_anims", cam(goal.start_cam));
     }
     if (goal.has_win_cam) {
         field("success_cam_anims", cam(goal.win_cam));
     }
-    std::string flagged; // (the type's bare flags after the fields)
+    std::vector<std::string> flagged; // (the type's bare flags after the fields)
     if (goal.kind == "counter") {
         field("number", std::to_string(goal.count));
         field("counter_objects", "[]");
-        field("hud_counter_caption", string_literal(goal.name));
-        flagged += ", N.use_hud_counter";
+        field("hud_counter_caption", out.str(goal.name));
+        flagged.emplace_back("use_hud_counter");
     } else if (goal.kind == "score") {
         field("score", std::to_string(goal.score));
     } else if (goal.kind == "race") {
@@ -888,32 +1018,46 @@ Region goal_region(const GoalScript& goal)
     } else if (goal.kind == "gaps") {
         field("goal_flags", names_list(flags(goal.gaps.size())));
     } else if (goal.kind == "trickspot") {
-        field("trick_object_prefix", string_literal(goal.trick_set));
+        field("trick_object_prefix", out.str(goal.trick_set));
     }
     if (goal.locked) {
-        flagged += ", N.unlocked_by_another";
+        flagged.emplace_back("unlocked_by_another");
     }
     std::string body = "// " + goal.name + ": a " + goal.kind + " goal\n";
-    body += "script(" + string_literal(goal_add_script(goal.id)) + ", function* (p) {\n";
-    body += "    yield* GoalManager_AddGoal({\n        name: " + name_ref(goal.id) + ",\n        params: s(\n            " +
-            name_ref(goal.params_global) + ",\n            {\n" + fields + "            },\n            N.edited_goal" +
-            flagged + ",\n        ),\n    });\n";
-    statement(&body, "GoalManager_InitializeGoal({ name: " + name_ref(goal.id) + " })");
-    body += "});\n";
+    body += out.script_open(goal_add_script(goal.id));
+    if (q) {
+        // (the structure over lines, as TypeScript's: a line end inside a structure is nothing to the game)
+        body += "    GoalManager_AddGoal name=" + out.ref(goal.id) + " params={\n        " + out.ref(goal.params_global) + "\n" + fields +
+                "        " + out.ref("edited_goal") + "\n";
+        for (const std::string& flag : flagged) {
+            body += "        " + out.ref(flag) + "\n";
+        }
+        body += "    }\n";
+    } else {
+        std::string flag_text;
+        for (const std::string& flag : flagged) {
+            flag_text += ", " + out.ref(flag);
+        }
+        body += "    yield* GoalManager_AddGoal({\n        name: " + name_ref(goal.id) + ",\n        params: s(\n            " +
+                name_ref(goal.params_global) + ",\n            {\n" + fields + "            },\n            N.edited_goal" +
+                flag_text + ",\n        ),\n    });\n";
+    }
+    out.call_statement(&body, {}, "GoalManager_InitializeGoal", {{.key = "name", .value = out.ref(goal.id)}});
+    body += out.script_close();
     auto hook = [&](const char* suffix, const std::vector<GoalScript::Spawn>& spawns, const std::vector<std::string>& unlocks) {
-        body += "script(" + string_literal(goal.id + suffix) + ", function* (p) {\n";
+        body += out.script_open(goal.id + suffix);
         for (const std::string& other : unlocks) {
-            statement(&body, "GoalManager_UnlockGoal({ name: " + name_ref(other) + " })");
+            out.call_statement(&body, {}, "GoalManager_UnlockGoal", {{.key = "name", .value = out.ref(other)}});
         }
         for (const GoalScript::Spawn& spawn : spawns) {
-            statement(&body, spawn.object.empty() ? "SpawnScript(" + name_ref(spawn.script) + ")"
-                                                  : on_prefix(spawn.object) + "Obj_SpawnScript(" + name_ref(spawn.script) + ")");
+            out.call_statement(&body, spawn.object, spawn.object.empty() ? "SpawnScript" : "Obj_SpawnScript",
+                               {{.key = {}, .value = out.ref(spawn.script)}});
         }
-        body += "});\n";
+        body += out.script_close();
     };
     auto set_ops = [&](const std::vector<GoalScript::SetOp>& ops, const std::string& indent) {
         for (const GoalScript::SetOp& op : ops) {
-            body += indent + "yield* " + (op.create ? "create" : "kill") + "({ prefix: " + string_literal(op.set) + " });\n";
+            out.statement(&body, out.call({}, op.create ? "create" : "kill", {{.key = "prefix", .value = out.str(op.set)}}), indent);
         }
     };
     std::vector<GoalScript::Spawn> on_start = goal.on_start;
@@ -925,41 +1069,44 @@ Region goal_region(const GoalScript& goal)
     hook("_start", on_start, {});
     if (!goal.start_sets.empty()) {
         // (the sets go in before the blocks the start spawns: put the made ones before the closing line)
-        body.erase(body.size() - std::string("});\n").size());
+        body.erase(body.size() - out.script_close().size());
         set_ops(goal.start_sets, "    ");
-        body += "});\n";
+        body += out.script_close();
     }
     hook("_won", goal.on_won, goal.unlocks);
     hook("_lost", goal.on_lost, {});
     if (goal.kind == "gaps") {
-        body += "script(" + string_literal(goal.id + "_gapwatch") + ", function* (p) {\n";
+        body += out.script_open(goal.id + "_gapwatch");
         for (std::size_t k = 0; k < goal.gaps.size(); ++k) {
-            statement(&body, "SetEventHandler({ Ex: " + name_ref(core::at(goal.gaps, k) + "_Success") + ", Scr: " +
-                                 name_ref(goal.id + "_gap" + std::to_string(k + 1)) + " })");
+            out.call_statement(&body, {}, "SetEventHandler",
+                               {{.key = "Ex", .value = out.ref(core::at(goal.gaps, k) + "_Success")},
+                                {.key = "Scr", .value = out.ref(goal.id + "_gap" + std::to_string(k + 1))}});
         }
-        statement(&body, "Block()");
-        body += "});\n";
+        out.call_statement(&body, {}, "Block", {});
+        body += out.script_close();
         for (std::size_t k = 0; k < goal.gaps.size(); ++k) {
-            body += "script(" + string_literal(goal.id + "_gap" + std::to_string(k + 1)) + ", function* (p) {\n";
-            statement(&body, "GoalManager_SetGoalFlag({ name: " + name_ref(goal.id) + " }, N.got_" + std::to_string(k + 1) + ", 1)");
-            body += "});\n";
+            body += out.script_open(goal.id + "_gap" + std::to_string(k + 1));
+            out.call_statement(&body, {}, "GoalManager_SetGoalFlag",
+                               {{.key = "name", .value = out.ref(goal.id)}, {.key = {}, .value = out.ref("got_" + std::to_string(k + 1))}, {.key = {}, .value = "1"}});
+            body += out.script_close();
         }
     }
-    body += "script(" + string_literal(goal.id + "_end") + ", function* (p) {\n";
+    body += out.script_open(goal.id + "_end");
     if (goal.kind == "gaps") {
-        statement(&body, "KillSpawnedScript({ name: " + name_ref(goal.id + "_gapwatch") + " })");
+        out.call_statement(&body, {}, "KillSpawnedScript", {{.key = "name", .value = out.ref(goal.id + "_gapwatch")}});
     }
     if (goal.keep_sets && !goal.end_sets.empty()) {
-        statement(&body, "SpawnScript(" + name_ref(goal.id + "_end_won") + ")");
-        body += "});\nscript(" + string_literal(goal.id + "_end_won") + ", function* (p) {\n";
-        statement(&body, "Wait(1, N.gameframe)");
-        body += "    if (!(yield* GoalManager_HasWonGoal({ name: " + name_ref(goal.id) + " }))) {\n";
+        out.call_statement(&body, {}, "SpawnScript", {{.key = {}, .value = out.ref(goal.id + "_end_won")}});
+        body += out.script_close() + out.script_open(goal.id + "_end_won");
+        out.call_statement(&body, {}, "Wait", {{.key = {}, .value = "1"}, {.key = {}, .value = out.ref("gameframe")}});
+        const std::string won = out.call({}, "GoalManager_HasWonGoal", {{.key = "name", .value = out.ref(goal.id)}});
+        body += q ? "    if ! " + won + " {\n" : "    if (!(yield* " + won + ")) {\n";
         set_ops(goal.end_sets, "        ");
         body += "    }\n";
     } else {
         set_ops(goal.end_sets, "    ");
     }
-    body += "});\n";
+    body += out.script_close();
     return {.kind = "goal", .key = goal.id, .body = body};
 }
 
@@ -1133,19 +1280,71 @@ bool drop_region(std::string* text, const std::string& region)
     return true;
 }
 
-std::string file_header(const std::string& title)
+std::string file_header(const std::string& title, Lang lang)
 {
-    return "// " + title +
-           ": this level's scripts. The level editor writes its blocks and goals between its begin and end\n"
-           "// lines and writes them again when they change; a region you edit is left as you made it.\n"
-           "// Your own scripts go anywhere outside them.\n"
-           "import { script, on, cmd, N, vec, f, s } from \"qb\";\n"
-           "const { Wait } = cmd; // (the commands your own scripts call)\n\n";
+    const std::string top = "// " + title +
+                            ": this level's scripts. The level editor writes its blocks and goals between its begin and end\n"
+                            "// lines and writes them again when they change; a region you edit is left as you made it.\n"
+                            "// Your own scripts go anywhere outside them.\n";
+    if (lang == Lang::kQ) {
+        return top + "// Q (NeverScript's text). Saving makes the level's TypeScript (.ts) again from this file.\n\n";
+    }
+    return top + "import { script, on, cmd, N, vec, f, s } from \"qb\";\n"
+                 "const { Wait } = cmd; // (the commands your own scripts call)\n\n";
 }
 
-std::vector<std::string> script_names(const std::string& text)
+namespace {
+
+// A Q name as written: `escaped` or plain, up to a blank, `{`, `=` or the line's end.
+std::string q_name_at(std::string_view line, std::size_t at)
+{
+    if (at < line.size() && line.at(at) == '`') {
+        const std::size_t close = line.find('`', at + 1);
+        return std::string(line.substr(at + 1, close == std::string_view::npos ? std::string_view::npos : close - at - 1));
+    }
+    std::size_t end = at;
+    while (end < line.size() && line.at(end) != ' ' && line.at(end) != '\t' && line.at(end) != '{' && line.at(end) != '=' &&
+           line.at(end) != '\r') {
+        ++end;
+    }
+    return std::string(line.substr(at, end - at));
+}
+
+std::vector<std::string_view> text_lines(std::string_view text)
+{
+    std::vector<std::string_view> lines;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const std::size_t end = text.find('\n', at);
+        lines.push_back(text.substr(at, end == std::string_view::npos ? std::string_view::npos : end - at));
+        if (end == std::string_view::npos) {
+            break;
+        }
+        at = end + 1;
+    }
+    return lines;
+}
+
+} // namespace
+
+std::vector<std::string> script_names(const std::string& text, Lang lang)
 {
     std::vector<std::string> names;
+    if (lang == Lang::kQ) {
+        // (`script <name>` at a line's start - a script of the file; in a comment or a string it isn't at the start)
+        for (const std::string_view line : text_lines(text)) {
+            if (line.starts_with("script ") || line.starts_with("script\t")) {
+                const std::size_t at = line.find_first_not_of(" \t", 6);
+                if (at != std::string_view::npos) {
+                    const std::string name = q_name_at(line, at);
+                    if (!name.empty()) {
+                        names.push_back(name);
+                    }
+                }
+            }
+        }
+        return names;
+    }
     const std::string_view lead = "script(\"";
     std::size_t at = 0;
     while ((at = text.find(lead, at)) != std::string::npos) {
@@ -1243,8 +1442,107 @@ bool may_wait_in(const std::string& body, const std::function<bool(const std::st
 
 } // namespace
 
-std::vector<std::string> endless_loops(const std::string& text, const std::function<bool(const std::string&)>& is_command)
+namespace {
+
+const std::set<std::string>& q_statement_words()
 {
+    static const std::set<std::string> kWords = {"if", "else", "while", "Begin", "Repeat", "switch", "case", "default", "endswitch",
+                                                 "random", "random2", "random3", "return", "break", "not", "NOT"};
+    return kWords;
+}
+
+// (round QEDIT) Whether a Q loop body calls something that may wait: each statement's command - its first word, past
+// `if` / `!` / `}` / an object's `name:` - a wait, a script, or not a plain name.
+bool q_may_wait_in(std::string_view body, const std::function<bool(const std::string&)>& is_command)
+{
+    for (std::string_view line : text_lines(body)) {
+        if (const std::size_t comment = line.find("//"); comment != std::string_view::npos) {
+            line = line.substr(0, comment);
+        }
+        std::size_t at = 0;
+        for (;;) {
+            at = line.find_first_not_of(" \t{}!", at);
+            if (at == std::string_view::npos || line.at(at) == '"' || line.at(at) == '<' || line.at(at) == '(' ||
+                std::isdigit(static_cast<unsigned char>(line.at(at))) != 0) {
+                break;
+            }
+            std::size_t end = at;
+            while (end < line.size() && (is_word_char(line.at(end)) || line.at(end) == ':')) {
+                ++end;
+            }
+            std::string name(line.substr(at, end - at));
+            if (const std::size_t colon = name.rfind(':'); colon != std::string::npos) {
+                name = name.substr(colon + 1); // (obj:Command)
+            }
+            if (q_statement_words().contains(name) || name.empty()) {
+                at = end > at ? end : at + 1;
+                if (name == "else" || name == "if" || name == "not" || name == "NOT") {
+                    continue;
+                }
+                break;
+            }
+            const std::size_t after = line.find_first_not_of(" \t", end);
+            if (after != std::string_view::npos && line.at(after) == '=') {
+                break; // (an assignment)
+            }
+            std::string lower = name;
+            std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (lower.find("wait") != std::string::npos || !is_command || !is_command(name)) {
+                return true;
+            }
+            break;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> q_endless_loops(const std::string& text, const std::function<bool(const std::string&)>& is_command)
+{
+    std::vector<std::string> out;
+    const std::vector<std::string_view> lines = text_lines(text);
+    std::string script = "?";
+    std::size_t offset = 0;
+    for (std::size_t k = 0; k < lines.size(); ++k) {
+        const std::string_view line = core::at(lines, k);
+        const std::size_t line_at = offset;
+        offset += line.size() + 1;
+        if (line.starts_with("script ")) {
+            script = q_name_at(line, line.find_first_not_of(' ', 6));
+        }
+        const std::size_t word = line.find_first_not_of(" \t");
+        if (word == std::string_view::npos || line.substr(word, 5) != "while") {
+            continue;
+        }
+        const std::size_t brace = line.find_first_not_of(" \t", word + 5);
+        if (brace == std::string_view::npos || line.at(brace) != '{') {
+            continue;
+        }
+        const std::size_t open = line_at + brace;
+        const std::size_t close = closing(text, open, '{', '}');
+        if (close == std::string::npos) {
+            continue;
+        }
+        // (a count after the closing brace: `while { ... } 5` runs five times)
+        const std::size_t next = text.find_first_not_of(" \t", close + 1);
+        if (next != std::string::npos && text.at(next) != '\n' && text.at(next) != '\r' && text.compare(next, 2, "//") != 0) {
+            continue;
+        }
+        const std::string body = text.substr(open + 1, close - open - 1);
+        if (has_word(body, "break") || has_word(body, "return") || q_may_wait_in(body, is_command)) {
+            continue;
+        }
+        out.push_back(script + ", line " + std::to_string(k + 1));
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<std::string> endless_loops(const std::string& text, const std::function<bool(const std::string&)>& is_command, Lang lang)
+{
+    if (lang == Lang::kQ) {
+        return q_endless_loops(text, is_command);
+    }
     std::vector<std::string> out;
     const std::string_view lead = "while (true)";
     const std::string_view script_lead = "\nscript(\"";
@@ -1283,24 +1581,269 @@ bool may_use_file(uint32_t key, bool refused, bool layout_in_place) { return key
 
 bool parse_fault(const std::string& output, int* line, std::string* message)
 {
-    // compile_qb's TsFault: "<file>.ts:<line>: <message>" (Node prints it after "TsFault [Error]: ").
+    // compile_qb's TsFault: "<file>.ts:<line>: <message>" (Node prints it after "TsFault [Error]: "); (round QEDIT)
+    // tools/qbjs/q_text.ts says NeverScript's fault the same way, "<file>.ns:<line>: <message>", and ns itself says
+    // "ERROR <file>(line <n>) - <message>" (the draft check runs it alone).
     const std::string text = without_cr(output);
-    std::size_t at = 0;
-    while ((at = text.find(".ts:", at)) != std::string::npos) {
-        std::size_t digits = at + 4;
-        std::size_t end = digits;
-        while (end < text.size() && std::isdigit(static_cast<unsigned char>(text.at(end))) != 0) {
-            ++end;
+    if (const std::size_t error = text.find("ERROR "); error != std::string::npos) {
+        const std::size_t open = text.find("(line ", error);
+        const std::size_t stop = text.find('\n', error);
+        if (open != std::string::npos && (stop == std::string::npos || open < stop)) {
+            *line = std::atoi(text.c_str() + open + 6);
+            const std::size_t dash = text.find(" - ", open);
+            *message = dash == std::string::npos || (stop != std::string::npos && dash > stop)
+                           ? std::string()
+                           : text.substr(dash + 3, stop == std::string::npos ? std::string::npos : stop - dash - 3);
+            return *line > 0;
         }
-        if (end > digits && end + 1 < text.size() && text.at(end) == ':' && text.at(end + 1) == ' ') {
-            *line = std::atoi(text.substr(digits, end - digits).c_str());
-            const std::size_t stop = text.find('\n', end);
-            *message = text.substr(end + 2, stop == std::string::npos ? std::string::npos : stop - end - 2);
-            return true;
+    }
+    for (const std::string_view lead : {std::string_view(".ts:"), std::string_view(".ns:")}) {
+        std::size_t at = 0;
+        while ((at = text.find(lead, at)) != std::string::npos) {
+            std::size_t digits = at + lead.size();
+            std::size_t end = digits;
+            while (end < text.size() && std::isdigit(static_cast<unsigned char>(text.at(end))) != 0) {
+                ++end;
+            }
+            if (end > digits && end + 1 < text.size() && text.at(end) == ':' && text.at(end + 1) == ' ') {
+                *line = std::atoi(text.substr(digits, end - digits).c_str());
+                const std::size_t stop = text.find('\n', end);
+                *message = text.substr(end + 2, stop == std::string::npos ? std::string::npos : stop - end - 2);
+                return true;
+            }
+            at = end;
         }
-        at = end;
     }
     return false;
+}
+
+// --- the other language made again (round QEDIT) ------------------------------------------------------------------
+
+namespace {
+
+// A definition of plain text: its name (lower case: QB's names have no case) and its lines.
+struct PlainDef {
+    std::string name;
+    std::string text;
+};
+
+// The name a definition's first line gives: script("x" / global("x" / scriptValue("x#1" (TypeScript); script x / x =
+// (Q). "" none.
+std::string definition_name(std::string_view line, Lang lang)
+{
+    std::string name;
+    if (lang == Lang::kQ) {
+        if (line.starts_with("script ")) {
+            name = q_name_at(line, line.find_first_not_of(' ', 6));
+        } else if (!line.empty() && (line.front() == '`' || std::isalpha(static_cast<unsigned char>(line.front())) != 0 || line.front() == '_' || line.front() == '#')) {
+            name = q_name_at(line, 0);
+        }
+    } else {
+        for (const std::string_view lead : {std::string_view("script(\""), std::string_view("global(\""), std::string_view("scriptValue(\"")}) {
+            if (line.starts_with(lead)) {
+                const std::size_t end = line.find('"', lead.size());
+                name = std::string(line.substr(lead.size(), end == std::string_view::npos ? std::string_view::npos : end - lead.size()));
+                break;
+            }
+        }
+    }
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return name;
+}
+
+// Whether a line at the left margin starts a definition (not a closer of one, not TypeScript's preamble).
+bool starts_definition(std::string_view line, Lang lang)
+{
+    if (line.empty() || line.front() == ' ' || line.front() == '\t' || line.front() == '}' || line.front() == ']' ||
+        line.front() == ')' || line.starts_with("//")) {
+        return false;
+    }
+    return lang == Lang::kQ || (!line.starts_with("import ") && !line.starts_with("const "));
+}
+
+// The plain text's preamble (TypeScript's import and bindings) and its definitions in order.
+void split_plain(const std::string& plain, Lang lang, std::string* preamble, std::vector<PlainDef>* defs)
+{
+    for (const std::string_view line : text_lines(without_cr(plain))) {
+        if (starts_definition(line, lang)) {
+            defs->push_back({.name = definition_name(line, lang), .text = {}});
+        }
+        if (defs->empty()) {
+            if (!line.empty() && !line.starts_with("//")) {
+                *preamble += std::string(line) + "\n";
+            }
+            continue;
+        }
+        defs->back().text += std::string(line) + "\n";
+    }
+    for (PlainDef& def : *defs) {
+        while (def.text.ends_with("\n\n")) {
+            def.text.pop_back();
+        }
+    }
+}
+
+// The identifiers of `const { ... } = cmd;` (over lines) and of `import { ... } from "qb";` in a preamble.
+std::vector<std::string> braced_names(const std::string& preamble, std::string_view opener, std::string_view closer)
+{
+    std::vector<std::string> names;
+    const std::size_t open = preamble.find(opener);
+    if (open == std::string::npos) {
+        return names;
+    }
+    const std::size_t close = preamble.find(closer, open);
+    if (close == std::string::npos) {
+        return names;
+    }
+    std::string name;
+    for (std::size_t i = open + opener.size(); i <= close; ++i) {
+        const char c = i < close ? preamble.at(i) : ',';
+        if (is_word_char(c)) {
+            name += c;
+        } else if (c == ',' || c == '}' || c == '\n' || c == ' ') {
+            if (!name.empty()) {
+                names.push_back(name);
+            }
+            name.clear();
+        }
+    }
+    return names;
+}
+
+// A region as region_text writes it; edited by hand: its marker's hash deliberately not its body's (^1), so the file
+// read again says so as the source did.
+std::string marker_text(const Region& region, bool by_hand)
+{
+    std::string text = region_text(region);
+    if (by_hand) {
+        const std::size_t hash_at = text.find(" #") + 2;
+        std::array<char, 16> hash{};
+        text::format_to(hash, "%08x", text_hash(region.body) ^ 1U);
+        text.replace(hash_at, 8, hash.data());
+    }
+    return text;
+}
+
+} // namespace
+
+std::string regenerate(const std::string& source, Lang source_lang, const std::string& plain, Lang lang, const std::string& title)
+{
+    // The source's regions: what each defines, whether it was edited by hand, its label (its first comment line).
+    struct Held {
+        std::string kind, key, label;
+        bool by_hand = false;
+        std::set<std::string> names;
+        std::string body; // (made: the definitions it holds)
+        bool written = false;
+    };
+    std::vector<Held> held;
+    std::vector<Piece> pieces;
+    std::string why;
+    if (parse_pieces(without_cr(source), &pieces, &why)) {
+        for (const Piece& piece : pieces) {
+            if (!piece.region || piece.kind == "commands") {
+                continue; // (TypeScript's bindings: made again for a TypeScript file below)
+            }
+            Held h{.kind = piece.kind, .key = piece.key, .label = {}, .by_hand = text_hash(piece.text) != piece.hash, .names = {}, .body = {}};
+            const std::string_view first = std::string_view(piece.text).substr(0, piece.text.find('\n'));
+            if (first.starts_with("//")) {
+                h.label = std::string(first) + "\n";
+            }
+            for (const std::string_view line : text_lines(piece.text)) {
+                if (starts_definition(line, source_lang)) {
+                    if (const std::string name = definition_name(line, source_lang); !name.empty()) {
+                        h.names.insert(name);
+                    }
+                }
+            }
+            held.push_back(std::move(h));
+        }
+    }
+    std::string preamble;
+    std::vector<PlainDef> defs;
+    split_plain(plain, lang, &preamble, &defs);
+    auto owner = [&](const std::string& name) -> Held* {
+        for (Held& h : held) {
+            if (h.names.contains(name)) {
+                return &h;
+            }
+        }
+        return nullptr;
+    };
+    for (const PlainDef& def : defs) {
+        if (Held* h = owner(def.name)) {
+            h->body += h->body.empty() ? h->label + def.text : def.text;
+        }
+    }
+    std::vector<Region> made;
+    for (const Held& h : held) {
+        made.push_back({.kind = h.kind, .key = h.key, .body = h.body.empty() ? std::string() : h.body});
+    }
+    std::string out = file_header(title, lang);
+    if (lang == Lang::kTs) {
+        // The import as the header has it, with whatever else the text uses; the file's own line binds what the
+        // definitions outside the regions call (and Wait, as a new file's does); the commands region the rest.
+        std::vector<std::string> imports = braced_names(out, "import {", "}");
+        for (const std::string& name : braced_names(preamble, "import {", "}")) {
+            if (std::ranges::find(imports, name) == imports.end()) {
+                imports.push_back(name);
+            }
+        }
+        std::set<std::string> own = {"Wait"};
+        for (const std::string& name : braced_names(preamble, "const {", "} = cmd")) {
+            for (const PlainDef& def : defs) {
+                if (owner(def.name) == nullptr && has_word(def.text, name)) {
+                    own.insert(name);
+                }
+            }
+        }
+        std::string import_line = "import { ";
+        for (std::size_t i = 0; i < imports.size(); ++i) {
+            import_line += (i ? ", " : "") + core::at(imports, i);
+        }
+        import_line += " } from \"qb\";\n";
+        std::string own_line = "const { ";
+        bool first = true;
+        for (const std::string& name : own) {
+            own_line += (first ? "" : ", ") + name;
+            first = false;
+        }
+        own_line += " } = cmd; // (the commands your own scripts call)\n";
+        const std::size_t import_at = out.find("import {");
+        const std::size_t cmd_end = out.find('\n', out.find("const {", import_at));
+        out = out.substr(0, import_at) + import_line + own_line + out.substr(cmd_end + 1);
+        if (!held.empty()) {
+            const Region commands = commands_region(made, own);
+            if (!commands.body.empty()) {
+                out += marker_text(commands, false) + "\n";
+            }
+        }
+    }
+    auto write_region = [&](Held* h) {
+        if (h->written) {
+            return;
+        }
+        h->written = true;
+        out += marker_text({.kind = h->kind, .key = h->key, .body = h->body}, h->by_hand) + "\n";
+    };
+    for (const PlainDef& def : defs) {
+        if (Held* h = owner(def.name)) {
+            write_region(h);
+        } else {
+            out += def.text + "\n";
+        }
+    }
+    // (a region whose definitions are gone: one edited by hand stays, empty, as the modder left it; else the editor
+    // writes it again)
+    for (Held& h : held) {
+        if (!h.written && h.by_hand) {
+            write_region(&h);
+        }
+    }
+    while (out.ends_with("\n\n")) {
+        out.pop_back();
+    }
+    return out;
 }
 
 } // namespace frontend::level_editor::script_rules

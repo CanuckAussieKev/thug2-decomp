@@ -94,7 +94,10 @@ struct PanelState {
     std::map<uint32_t, Draft> drafts; // other copies' drafts
     ScriptEditor editor;
     bool set_up = false;
-    TextEditor::Language language;
+    TextEditor::Language language;   // TypeScript's
+    TextEditor::Language q_language; // (round QEDIT) Q's - NeverScript's text
+    st::Lang lang = st::Lang::kTs;   // the file's (script_file::language)
+    bool asking_delete = false;
     st::Words words;
     st::Context context;          // (the colouring's: the line being coloured)
     uintptr_t context_line = 0;
@@ -113,6 +116,7 @@ struct PanelState {
     // (round EDHINTS) the help: what is known (the game's facts, the file's own scripts, the level's nodes), the
     // syntax it reads, the as-you-type check
     script_assist::TsSyntax syntax;
+    script_assist::QSyntax q_syntax; // (round QEDIT)
     script_assist::Knowledge knowledge;
     script_editor::Assist assist;
     const script_assist::Facts* facts_seen = nullptr;
@@ -182,7 +186,7 @@ TextEditor::Iterator tokenize(TextEditor::Iterator start, TextEditor::Iterator e
         rest.push_back(static_cast<char32_t>(*it));
     }
     st::Tok tok = st::Tok::kSpace;
-    const std::size_t length = std::max<std::size_t>(1, st::next_token(rest, s.words, &s.context, &tok));
+    const std::size_t length = std::max<std::size_t>(1, st::next_token(rest, s.words, &s.context, &tok, s.lang));
     color = colour_of(tok);
     TextEditor::Iterator stop = start;
     for (std::size_t k = 0; k < length && k < left; ++k) {
@@ -269,13 +273,13 @@ void update_knowledge()
         s.knowledge.node_info = node_info;
         s.knowledge.loaded = [](const std::string& name) { return script::script_exists(checksums::hash_from_text(name.c_str())); };
         s.knowledge.member = [](const std::string& name) { return state().members.contains(script_assist::lower(name)); };
-        s.assist.syntax = &s.syntax;
+        s.assist.syntax = s.lang == st::Lang::kQ ? static_cast<const script_assist::Syntax*>(&s.q_syntax) : &s.syntax;
         s.assist.knowledge = []() -> const script_assist::Knowledge& { return state().knowledge; };
         script_assist::set_translate(&lang::tr);
     }
     if (s.own_of != s.text) {
         s.own_of = s.text;
-        s.knowledge.own = s.syntax.file_scripts(s.text);
+        s.knowledge.own = s.assist.syntax->file_scripts(s.text);
     }
 }
 
@@ -289,7 +293,7 @@ void check_draft()
     if (script_help::draft_check_done(&failed, &line, &error)) {
         script_assist::check_finished(&s.draft, failed, line, error);
     }
-    if (script_assist::check_due(&s.draft, s.text, s.base, platform::ticks_ms()) && script_help::start_draft_check(s.text)) {
+    if (script_assist::check_due(&s.draft, s.text, s.base, platform::ticks_ms()) && script_help::start_draft_check(s.text, s.lang)) {
         script_assist::check_started(&s.draft, s.text);
     }
 }
@@ -315,6 +319,18 @@ void set_up()
         return c < 0x80 && kPunctuation.find(static_cast<char>(c)) != std::string_view::npos;
     };
     language.customTokenizer = tokenize;
+    // (round QEDIT) Q: // and /* */ comments, "..." strings with \ escapes; no template strings
+    TextEditor::Language& q = s.q_language;
+    q.name = "Q";
+    q.singleLineComment = "//";
+    q.commentStart = "/*";
+    q.commentEnd = "*/";
+    q.stringEscape = '\\';
+    q.isPunctuation = [](ImWchar c) {
+        static constexpr std::string_view kPunctuation = "()[]{}<>,.:+-*/=!&|";
+        return c < 0x80 && kPunctuation.find(static_cast<char>(c)) != std::string_view::npos;
+    };
+    q.customTokenizer = tokenize;
     TextEditor::Palette palette = TextEditor::GetDarkPalette();
     auto set = [&](TextEditor::Color which, ImU32 colour) { core::at(palette, static_cast<std::size_t>(which)) = colour; };
     set(TextEditor::Color::keyword, kKeyword);
@@ -331,7 +347,8 @@ void set_up()
     editor.SetTabSize(4);
     editor.SetShowWhitespacesEnabled(false);
     editor.SetShowScrollbarMiniMapEnabled(true);
-    editor.SetLanguage(&s.language);
+    editor.SetLanguage(s.lang == st::Lang::kQ ? &s.q_language : &s.language);
+    editor.set_lang(s.lang);
     editor.SetFindButtonLabel(lang::tr("Find"));
     editor.SetFindAllButtonLabel(lang::tr("Find All"));
     editor.SetReplaceButtonLabel(lang::tr("Replace"));
@@ -383,6 +400,31 @@ void set_up()
 
 // --- the file -------------------------------------------------------------------------------------------------------
 
+std::vector<std::string> node_names();
+
+// (round QEDIT) The panel's language: the widget's colours, typing and help follow it.
+void set_lang(st::Lang lang)
+{
+    PanelState& s = state();
+    const bool same = lang == s.lang;
+    s.lang = lang;
+    s.editor.SetLanguage(lang == st::Lang::kQ ? &s.q_language : &s.language);
+    s.editor.set_lang(lang);
+    if (s.assist.syntax != nullptr) {
+        s.assist.syntax = lang == st::Lang::kQ ? static_cast<const script_assist::Syntax*>(&s.q_syntax) : &s.syntax;
+    }
+    if (!same) {
+        s.words.bound.clear();
+        s.words.scripts.clear();
+        s.own_of.clear();
+        s.regions_of.clear();
+        s.markers_of.clear();
+        s.draft = {};
+        script_editor::close_help(&s.assist);
+        script_editor::close_list(&s.completion);
+    }
+}
+
 // The panel's text set to `text`: as one change of the lines that differ (the cursor and the view kept, undo can
 // take it back), or all at once the first time.
 void show_text(const std::string& text, bool first)
@@ -407,7 +449,7 @@ void load()
 {
     PanelState& s = state();
     const uint32_t key = layout::copy_key();
-    if (s.loaded && key == s.key) {
+    if (s.loaded && key == s.key && s.path == script_file::script_path()) {
         return;
     }
     if (s.loaded && has_draft()) {
@@ -416,12 +458,16 @@ void load()
     s.loaded = false;
     s.asking = false;
     s.key = key;
-    s.path = script_file::ts_path();
+    s.path = script_file::script_path();
+    set_lang(script_file::language());
     if (s.path.empty()) {
         return;
     }
     std::string disk;
     if (!fs::read_text(s.path, &disk)) {
+        if (script_file::file_coming()) {
+            return; // (round QEDIT: made from the other language's first - the panel waits for it)
+        }
         script_file::ensure_file();
         fs::read_text(s.path, &disk);
     }
@@ -497,10 +543,27 @@ void update_regions()
     if (s.regions_of != s.text) {
         s.regions_of = s.text;
         s.regions = script_rules::file_regions(s.text);
-        const std::set<std::string> bound = st::bound_names(s.text);
-        if (bound != s.words.bound) {
-            s.words.bound = bound;
-            s.editor.SetLanguage(&s.language); // (coloured again: what is a command changed)
+        if (s.lang == st::Lang::kQ) {
+            // (round QEDIT) Q colours a value's name as a script of the file / a node of the level
+            std::set<std::string> scripts;
+            for (const std::string& name : script_rules::script_names(s.text, s.lang)) {
+                scripts.insert(script_assist::lower(name));
+            }
+            if (s.words.nodes.empty()) {
+                for (const std::string& name : node_names()) {
+                    s.words.nodes.insert(script_assist::lower(name));
+                }
+            }
+            if (scripts != s.words.scripts) {
+                s.words.scripts = scripts;
+                s.editor.SetLanguage(&s.q_language); // (coloured again)
+            }
+        } else {
+            const std::set<std::string> bound = st::bound_names(s.text);
+            if (bound != s.words.bound) {
+                s.words.bound = bound;
+                s.editor.SetLanguage(&s.language); // (coloured again: what is a command changed)
+            }
         }
     }
     // The compile's fault on its line (the draft's as you type - round EDHINTS), the endless loops on theirs.
@@ -593,7 +656,9 @@ st::Sources completion_sources(const st::Typed& typed, bool fresh)
     PanelState& s = state();
     st::Sources sources;
     sources.commands = s.commands;
-    sources.scripts = script_rules::script_names(s.editor.GetText());
+    sources.scripts = script_rules::script_names(s.editor.GetText(), s.lang);
+    sources.lang = s.lang;
+    sources.binds = s.lang == st::Lang::kTs;
     sources.game_scripts = s.game_scripts;
     if (typed.where == st::Where::kNode) {
         if (fresh || s.nodes.empty()) {
@@ -601,7 +666,9 @@ st::Sources completion_sources(const st::Typed& typed, bool fresh)
         }
         sources.nodes = s.nodes;
     }
-    sources.bound = st::own_bound_names(s.editor.GetText());
+    if (s.lang == st::Lang::kTs) {
+        sources.bound = st::own_bound_names(s.editor.GetText());
+    }
     sources.hints = &s.hints;
     return sources;
 }
@@ -718,6 +785,36 @@ void toolbar()
         script_file::edit_script(&message);
         hud::get_message(message);
     }
+    // (round QEDIT) the language the file is edited in - the other is made again from it on each save
+    ImGui::SameLine();
+    ImGui::BeginDisabled(has_draft());
+    const st::Lang was = s.lang;
+    st::Lang want = was;
+    if (ImGui::RadioButton(lang::tr("Q"), was == st::Lang::kQ)) {
+        want = st::Lang::kQ;
+    }
+    ImGui::SetItemTooltip("%s", lang::tr("Edit in Q, as THUG2 and THUGPRO modders write it"));
+    ImGui::SameLine();
+    if (ImGui::RadioButton(lang::tr("TypeScript"), was == st::Lang::kTs)) {
+        want = st::Lang::kTs;
+    }
+    ImGui::SetItemTooltip("%s", lang::tr("Edit in TypeScript"));
+    ImGui::EndDisabled();
+    if (has_draft() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", lang::tr("Save first"));
+    }
+    if (want != was) {
+        std::string message;
+        if (script_file::set_language(want, &message)) {
+            s.loaded = false; // (the other file read next frame)
+        }
+        hud::get_message(message);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(lang::tr("Delete"))) {
+        s.asking_delete = true;
+    }
+    ImGui::SetItemTooltip("%s", lang::tr("Delete this level's script"));
     if (const script_rules::FileRegion* region = region_at_cursor(); region != nullptr && region->by_hand) {
         ImGui::SameLine();
         if (ImGui::Button(lang::tr("Write Again"))) {
@@ -733,6 +830,26 @@ void toolbar()
 void ask_bar()
 {
     PanelState& s = state();
+    if (s.asking_delete) {
+        // (round QEDIT) both languages' files and the compiled script go; the editor's blocks and goals stay in the
+        // layout and are written into a new file
+        gui::text_colored(ui_theme::kWarningColour, "%s", lang::tr("Delete this level's script? Your own code goes with it"));
+        ImGui::SameLine();
+        if (ImGui::SmallButton(lang::tr("Delete"))) {
+            std::string message;
+            script_file::delete_script(&message);
+            hud::get_message(message);
+            s.drafts.erase(s.key);
+            s.loaded = false;
+            s.open = false;
+            s.asking_delete = false;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton(lang::tr("Cancel"))) {
+            s.asking_delete = false;
+        }
+        return;
+    }
     if (!s.asking) {
         return;
     }
@@ -851,7 +968,15 @@ void pane(float scale, ImFont* mono, ImFont* small_font)
         return;
     }
     if (!s.loaded) {
-        gui::text_disabled("%s", lang::tr("No level"));
+        if (script_file::file_coming()) {
+            // (round QEDIT) the language just switched: its file made from the other's
+            gui::text_disabled("%s", s.lang == st::Lang::kQ ? lang::tr("Writing the script in Q...") : lang::tr("Writing the script in TypeScript..."));
+            if (const script_file::Status& status = script_file::status(); status.failed) {
+                gui::text_colored(ui_theme::kWarningColour, "%s", status.error.c_str());
+            }
+        } else {
+            gui::text_disabled("%s", lang::tr("No level"));
+        }
         ImGui::End();
         s.open = open;
         return;

@@ -1,0 +1,43 @@
+# (round QEDIT) Q's colours, one case a line and the words it colours under it ("=> word=kind ..."; a string or a
+# comment whole). Both colourings read it: tools/neverscript_grammar.test.ts (the TextMate grammar, as VS Code
+# colours a .ns) and the level editor's check program (src/editor/check/q_checks.cpp: the Script panel's colours).
+# Kinds: key (keyword), str (string), num (number), com (comment), cmd (command), scr (a script's name where it is
+# defined), node (an object a command is called on). Plain names, fields, parameters (<name>) and punctuation aren't
+# listed; a line with no "=>" under it colours none. A case's line is read after the ones above it (a block comment
+# runs on). The objects before ':' are the level's nodes to the panel (Seal01, Fish01 here).
+script ed_block01 {
+=> script=key ed_block01=scr
+    Obj_PlayAnim Anim=Seal_Wave Cycle
+=> Obj_PlayAnim=cmd
+    Fish01:Obj_MoveToRelPos (0.0, 50.0, -1.5) Speed=20.0
+=> Fish01=node Obj_MoveToRelPos=cmd 0.0=num 50.0=num -1.5=num 20.0=num
+    if ! GoalManager_HasWonGoal name=ed_goal01 {
+=> if=key GoalManager_HasWonGoal=cmd
+    else if IsAlive name=ed_ped01 {
+=> else=key if=key IsAlive=cmd
+    create_panel_message text="Nice one!" time=2500 // said
+=> create_panel_message=cmd "Nice·one!"=str 2500=num //·said=com
+    printf %"Seals fed \"twice\"" 2
+=> printf=cmd %"Seals·fed·\"twice\""=str 2=num
+    x = (<x> -1)
+=> -1=num
+    y = (<x>-1)
+=> 1=num
+    id = #0x1234abcd
+=> #0x1234abcd=num
+    while {
+=> while=key
+    } 5
+=> 5=num
+    Seal01:Obj_SetObjectException Ex=ObjectInRadius Scr=ed_block01
+=> Seal01=node Obj_SetObjectException=cmd
+    GoalManager_AddGoal name=ed_goal01 params={
+=> GoalManager_AddGoal=cmd
+        goal_flags=[got_1 got_2]
+    }
+    random { 1 { Wait 2 seconds } 1 { Wait 1 seconds } }
+=> random=key 1=num 2=num 1=num 1=num
+/* a block
+=> /*·a·block=com
+   comment */
+=> comment·*/=com

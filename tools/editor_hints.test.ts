@@ -18,12 +18,14 @@ import { commandsDts, QB_DTS, scriptFacts, TSCONFIG } from "./qbjs/script_facts.
 const ROOT = path.join(import.meta.dirname, "..");
 const TSC = path.join(ROOT, "node_modules", "typescript", "bin", "tsc");
 
-// The editor's header for a new file (level_editor_script_rules.cpp file_header): its string literals joined.
+// The editor's header for a new TypeScript file (level_editor_script_rules.cpp file_header): its string literals
+// joined - those of its Q branch (round QEDIT) left out.
 function editorHeader(): string {
     const cpp = fs.readFileSync(path.join(ROOT, "src", "editor", "level_editor_script_rules.cpp"), "utf8");
-    const at = cpp.indexOf("std::string file_header(const std::string& title)");
+    const at = cpp.indexOf("std::string file_header(const std::string& title, Lang lang)");
+    assert.ok(at >= 0, "file_header in level_editor_script_rules.cpp");
     const end = cpp.slice(at).search(/\r?\n\}\r?\n/);
-    const body = cpp.slice(at, at + end);
+    const body = cpp.slice(at, at + end).replace(/if \(lang == Lang::kQ\) \{[\s\S]*?\r?\n {4}\}/, "");
     const literals = [...body.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
     return `${literals[0]}Edited level 00000000${literals.slice(1).join("")}`;
 }

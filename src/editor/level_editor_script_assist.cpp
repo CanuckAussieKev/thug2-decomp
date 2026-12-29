@@ -534,6 +534,457 @@ std::vector<CommandFacts> TsSyntax::file_scripts(std::string_view text) const
     return out;
 }
 
+// --- the Q syntax (round QEDIT) ---------------------------------------------------------------------------------------
+
+namespace {
+
+// NeverScript's statement words: no command (a statement led by `if`, `else`, `!` has its command after them).
+const std::set<std::string>& q_words()
+{
+    static const std::set<std::string> kWords = {"script", "if", "else", "while", "Begin", "Repeat", "break", "return",
+                                                 "switch", "case", "default", "endswitch", "random", "random2", "random3",
+                                                 "randomrange", "and", "or", "not", "NOT"};
+    return kWords;
+}
+bool q_leads(const std::string& word) { return word == "if" || word == "else" || word == "not" || word == "NOT"; }
+
+// Whether only blanks and a comment follow `at` on the line.
+bool rest_blank(std::u32string_view s, std::size_t at)
+{
+    while (at < s.size() && (s.at(at) == U' ' || s.at(at) == U'\t')) {
+        ++at;
+    }
+    return at >= s.size() || s.substr(at, 2) == U"//";
+}
+
+// The next non-blank character at or after `at` (0: none on the line).
+char32_t next_char(std::u32string_view s, std::size_t at)
+{
+    while (at < s.size() && (s.at(at) == U' ' || s.at(at) == U'\t')) {
+        ++at;
+    }
+    return at < s.size() ? s.at(at) : 0;
+}
+
+// A statement as read so far.
+struct QStatement {
+    bool started = false;
+    bool keyword = false; // led by script / while / case... (no call)
+    std::string command;
+    bool on_object = false;
+    bool object_next = false; // `obj:` read: the command comes next
+    int command_line = 0, command_column = 0;
+    int values = 0;
+    std::string key;     // the field whose value is being read (after `key=`)
+    bool after_eq = false;
+};
+struct QFrame {
+    char32_t c = 0;    // { ( [ - 0 the file's top
+    bool block = true; // statements (a script's body, if / while...) - else a value
+    QStatement st;
+    std::string key; // a value frame: the field it is the value of
+};
+
+} // namespace
+
+CallSite QSyntax::call_at(std::string_view text, int line, int column) const
+{
+    const std::vector<std::u32string> lines = u32_lines(text);
+    std::vector<QFrame> stack(1);
+    bool in_comment = false;
+    bool continued = false;
+    bool typing_word = false; // the cursor stands right after a word's characters
+    std::size_t word_start = 0;
+    for (int l = 0; l <= line && static_cast<std::size_t>(l) < lines.size(); ++l) {
+        const std::u32string_view s = line_of(lines, l);
+        const std::size_t stop = l == line ? std::min(s.size(), static_cast<std::size_t>(std::max(column, 0))) : s.size();
+        if (!continued) {
+            while (stack.size() > 1 && stack.back().c == U'(') {
+                stack.pop_back(); // (a bracket left open: Q's ( ) don't run over lines - [ ] and { } do)
+            }
+        }
+        if (!continued && !in_comment && stack.back().block) {
+            stack.back().st = {}; // (a new line: a new statement)
+        }
+        continued = false;
+        typing_word = false;
+        for (std::size_t i = 0; i < stop; ++i) {
+            const char32_t c = s.at(i);
+            if (in_comment) {
+                if (c == U'*' && i + 1 < s.size() && s.at(i + 1) == U'/') {
+                    in_comment = false;
+                    ++i;
+                }
+                continue;
+            }
+            if (c == U'/' && i + 1 < s.size() && s.at(i + 1) == U'/') {
+                break;
+            }
+            if (c == U'/' && i + 1 < s.size() && s.at(i + 1) == U'*') {
+                in_comment = true;
+                ++i;
+                continue;
+            }
+            // the statement whose words these are: the innermost block's (a value frame's words are its value's)
+            QFrame* owner = nullptr;
+            for (std::size_t k = stack.size(); k-- > 0;) {
+                if (stack.at(k).block) {
+                    owner = &stack.at(k);
+                    break;
+                }
+            }
+            QStatement& st_ = owner->st;
+            const bool direct = owner == &stack.back();
+            if (c == U'"' || (c == U'%' && i + 1 < s.size() && s.at(i + 1) == U'"')) {
+                std::size_t k = c == U'%' ? i + 2 : i + 1;
+                while (k < s.size() && s.at(k) != U'"') {
+                    k += s.at(k) == U'\\' ? 2 : 1;
+                }
+                if (k >= stop) {
+                    return {}; // (inside a string)
+                }
+                if (direct) {
+                    st_.values += st_.after_eq ? 0 : 1;
+                    st_.after_eq = false;
+                }
+                i = k;
+                continue;
+            }
+            if (c == U'\\' && rest_blank(s, i + 1)) {
+                continued = true;
+                break;
+            }
+            if (c == U'{' || c == U'(' || c == U'[') {
+                const bool body = c == U'{' && direct && rest_blank(s, i + 1) && (st_.keyword || st_.started) &&
+                                  !st_.after_eq;
+                QFrame frame{.c = c, .block = body, .st = {}, .key = st_.after_eq ? st_.key : std::string()};
+                if (body) {
+                    st_ = {}; // (the header done: the body's statements follow)
+                }
+                stack.push_back(frame);
+                continue;
+            }
+            if (c == U'}' || c == U')' || c == U']') {
+                if (stack.size() > 1) {
+                    const bool was_value = !stack.back().block;
+                    const bool unnamed = stack.back().key.empty();
+                    stack.pop_back();
+                    if (was_value) {
+                        QFrame* o = nullptr;
+                        for (std::size_t k = stack.size(); k-- > 0;) {
+                            if (stack.at(k).block) {
+                                o = &stack.at(k);
+                                break;
+                            }
+                        }
+                        if (o == &stack.back()) {
+                            if (unnamed && !o->st.after_eq) {
+                                ++o->st.values; // (a vector, an array, a structure given unnamed: a value done)
+                            }
+                            o->st.after_eq = false; // (a structure value done)
+                        }
+                    } else {
+                        stack.back().st = {}; // (a block closed: `} else {` / `}` ends the statement)
+                    }
+                }
+                continue;
+            }
+            if (!direct) {
+                continue; // (inside a value: its words aren't the statement's)
+            }
+            if (c == U'=') {
+                st_.after_eq = true;
+                continue;
+            }
+            if (c == U'!') {
+                continue;
+            }
+            if (c == U':' && st_.started && !st_.command.empty() && st_.values == 0 && !st_.on_object) {
+                st_.on_object = true; // (obj:Command - the word read was the object)
+                st_.object_next = true;
+                st_.command.clear();
+                continue;
+            }
+            if (c == U'<') {
+                const std::size_t close = s.find(U'>', i);
+                if (close != std::u32string_view::npos) {
+                    if (close >= stop) {
+                        return {}; // (typing a parameter's name)
+                    }
+                    st_.values += st_.after_eq ? 0 : 1;
+                    st_.after_eq = false;
+                    i = close;
+                }
+                continue;
+            }
+            if (is_word(c) || c == U'#' || c == U'`' || c == U'-' || c == U'.') {
+                std::size_t end = i;
+                if (c == U'`') {
+                    const std::size_t close = s.find(U'`', i + 1);
+                    end = close == std::u32string_view::npos ? s.size() : close + 1;
+                } else {
+                    while (end < s.size() && (is_word(s.at(end)) || s.at(end) == U'.' || s.at(end) == U'#' || (end == i && s.at(end) == U'-'))) {
+                        ++end;
+                    }
+                }
+                if (end >= stop) {
+                    // the word the cursor is in (or just after)
+                    typing_word = true;
+                    word_start = i;
+                    break;
+                }
+                const std::string word = st::to_utf8(s.substr(c == U'`' ? i + 1 : i, (c == U'`' ? end - 1 : end) - (c == U'`' ? i + 1 : i)));
+                const char32_t after = next_char(s, end);
+                if (!st_.started || st_.object_next) {
+                    if (!st_.object_next && q_leads(word)) {
+                        // (if / else / not: the command comes after)
+                    } else if (!st_.object_next && q_words().contains(word)) {
+                        st_.started = true;
+                        st_.keyword = true;
+                    } else if (after != U'=') {
+                        st_.started = true;
+                        st_.object_next = false;
+                        st_.command = word;
+                        st_.command_line = l;
+                        st_.command_column = static_cast<int>(i);
+                    } else {
+                        st_.started = true;
+                        st_.keyword = true; // (an assignment: `x = ...`)
+                    }
+                } else if (after == U'=') {
+                    st_.key = word;
+                } else if (st_.after_eq) {
+                    st_.after_eq = false;
+                } else if (!st_.keyword) {
+                    ++st_.values;
+                }
+                i = end - 1;
+                continue;
+            }
+        }
+    }
+    CallSite site;
+    if (in_comment) {
+        return site;
+    }
+    // the innermost block's statement
+    std::size_t b = stack.size();
+    while (b-- > 0 && !stack.at(b).block) {
+    }
+    const QStatement& st_ = stack.at(b).st;
+    if (st_.command.empty() || st_.keyword) {
+        return site;
+    }
+    const std::u32string_view s = line_of(lines, line);
+    const auto col = std::min(s.size(), static_cast<std::size_t>(std::max(column, 0)));
+    if (typing_word && line == st_.command_line && static_cast<int>(word_start) == st_.command_column) {
+        return site; // (typing the command itself)
+    }
+    site.found = true;
+    site.command = st_.command;
+    site.on_object = st_.on_object;
+    site.argument = st_.values;
+    site.open_line = st_.command_line;
+    site.open_column = st_.command_column;
+    if (b + 1 < stack.size()) {
+        // inside a value given to it: the field it is the value of
+        site.in_fields = !stack.at(b + 1).key.empty();
+        site.field = stack.at(b + 1).key;
+        return site;
+    }
+    if (st_.after_eq) {
+        site.in_fields = true; // (a field's value)
+        site.field = st_.key;
+        return site;
+    }
+    // a word being typed, or a blank: a field's name (or a value - a flag)
+    site.in_fields = true;
+    site.at_key = true;
+    const std::size_t start = typing_word ? word_start : col;
+    site.key_start = static_cast<int>(start);
+    site.key_prefix = st::to_utf8(s.substr(start, col - start));
+    std::size_t end = col;
+    while (end < s.size() && is_word(s.at(end))) {
+        ++end;
+    }
+    site.field = st::to_utf8(s.substr(start, end - start));
+    return site;
+}
+
+Word QSyntax::word_at(std::string_view text, int line, int column) const
+{
+    const std::vector<std::u32string> lines = u32_lines(text);
+    const std::u32string_view s = line_of(lines, line);
+    auto col = std::min(s.size(), static_cast<std::size_t>(std::max(column, 0)));
+    if ((col >= s.size() || !is_word(s.at(col))) && col > 0 && is_word(s.at(col - 1))) {
+        --col; // (just after a word: that word)
+    }
+    Word word;
+    if (col >= s.size() || !is_word(s.at(col))) {
+        return word;
+    }
+    std::size_t start = word_before(s, col);
+    std::size_t end = col;
+    while (end < s.size() && is_word(s.at(end))) {
+        ++end;
+    }
+    if (s.at(start) < 0x80 && std::isdigit(static_cast<unsigned char>(s.at(start))) != 0) {
+        return word; // (a number)
+    }
+    word.name = st::to_utf8(s.substr(start, end - start));
+    word.start = static_cast<int>(start);
+    word.end = static_cast<int>(end);
+    if (st::inside_at(text, line, static_cast<int>(start), script_rules::Lang::kQ) != st::Inside::kCode) {
+        return word; // (in a string or a comment)
+    }
+    if (start > 0 && (s.at(start - 1) == U'<' || s.at(start - 1) == U'#')) {
+        return word; // (a parameter, a checksum)
+    }
+    std::size_t before = start;
+    while (before > 0 && (s.at(before - 1) == U' ' || s.at(before - 1) == U'\t')) {
+        --before;
+    }
+    if (before >= 6 && s.substr(before - 6, 6) == U"script" && (before == 6 || !is_word(s.at(before - 7)))) {
+        word.kind = WordKind::kScriptName;
+        return word;
+    }
+    if (q_words().contains(word.name)) {
+        return word;
+    }
+    const char32_t after = next_char(s, end);
+    if (after == U'=') {
+        const CallSite site = call_at(text, line, static_cast<int>(end));
+        if (site.found) {
+            word.kind = WordKind::kField;
+            word.command = site.command;
+        }
+        return word;
+    }
+    if (after == U':') {
+        word.kind = WordKind::kNode; // (an object a command is called on)
+        return word;
+    }
+    if (before > 0 && s.at(before - 1) == U':') {
+        word.kind = WordKind::kCommand; // (obj:Command)
+        return word;
+    }
+    const CallSite site = call_at(text, line, static_cast<int>(end));
+    if (site.found && site.open_line == line && site.open_column == static_cast<int>(start)) {
+        word.kind = WordKind::kCommand;
+        return word;
+    }
+    // (not after the command: the statement's command is being typed - call_at says none)
+    if (!site.found) {
+        const CallSite here = call_at(text, line, static_cast<int>(start));
+        if (!here.found) {
+            word.kind = WordKind::kCommand; // (the statement's first word)
+            return word;
+        }
+    }
+    word.kind = WordKind::kNode; // (a value's name: a node, a script, a flag)
+    return word;
+}
+
+std::vector<CommandFacts> QSyntax::file_scripts(std::string_view text) const
+{
+    const std::vector<std::string_view> lines = split(text, '\n');
+    std::vector<CommandFacts> out;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        std::string_view l = lines.at(i);
+        if (l.ends_with('\r')) {
+            l.remove_suffix(1);
+        }
+        if (!l.starts_with("script ") && !l.starts_with("script\t")) {
+            continue;
+        }
+        std::size_t at = l.find_first_not_of(" \t", 6);
+        if (at == std::string_view::npos) {
+            continue;
+        }
+        std::size_t end = at;
+        while (end < l.size() && l.at(end) != ' ' && l.at(end) != '\t' && l.at(end) != '{') {
+            ++end;
+        }
+        CommandFacts script;
+        script.name = std::string(l.substr(at, end - at));
+        if (!script.name.empty() && script.name.front() == '`') {
+            script.name = script.name.substr(1, script.name.size() - (script.name.back() == '`' ? 2 : 1));
+        }
+        script.kind = Kind::kScript;
+        script.waits = Waits::kMaybe;
+        script.line = static_cast<int>(i) + 1;
+        auto field_of = [&](const std::string& name) -> FieldFact& {
+            for (FieldFact& f : script.fields) {
+                if (lower(f.name) == lower(name)) {
+                    return f;
+                }
+            }
+            script.fields.push_back({.name = name});
+            return script.fields.back();
+        };
+        // the defaults: `key=value` (and bare flags) between the name and the line's `{`
+        const std::size_t open = l.rfind('{');
+        const std::string_view defaults = l.substr(end, open == std::string_view::npos || open < end ? std::string_view::npos : open - end);
+        std::size_t k = 0;
+        while (k < defaults.size()) {
+            k = defaults.find_first_not_of(" \t", k);
+            if (k == std::string_view::npos) {
+                break;
+            }
+            std::size_t e = k;
+            while (e < defaults.size() && defaults.at(e) != ' ' && defaults.at(e) != '\t' && defaults.at(e) != '=') {
+                ++e;
+            }
+            const std::string name(defaults.substr(k, e - k));
+            std::size_t v = e;
+            while (v < defaults.size() && defaults.at(v) == ' ') {
+                ++v;
+            }
+            if (v < defaults.size() && defaults.at(v) == '=') {
+                std::size_t from = defaults.find_first_not_of(' ', v + 1);
+                if (from == std::string_view::npos) {
+                    break;
+                }
+                std::size_t to = from;
+                if (defaults.at(from) == '"') {
+                    to = defaults.find('"', from + 1);
+                    to = to == std::string_view::npos ? defaults.size() : to + 1;
+                } else {
+                    while (to < defaults.size() && defaults.at(to) != ' ' && defaults.at(to) != '\t') {
+                        ++to;
+                    }
+                }
+                field_of(name).value = std::string(defaults.substr(from, to - from));
+                k = to;
+            } else {
+                if (!name.empty()) {
+                    field_of(name).value = "(flag)";
+                }
+                k = e;
+            }
+        }
+        // the parameters it reads: <name> up to the next definition
+        for (std::size_t b = i; b < lines.size(); ++b) {
+            const std::string_view body = lines.at(b);
+            if (b > i && !body.empty() && body.front() != ' ' && body.front() != '\t' && body.front() != '}' && !body.starts_with("//")) {
+                break;
+            }
+            for (std::size_t p = body.find('<'); p != std::string_view::npos; p = body.find('<', p + 1)) {
+                std::size_t e = p + 1;
+                while (e < body.size() && (std::isalnum(static_cast<unsigned char>(body.at(e))) != 0 || body.at(e) == '_')) {
+                    ++e;
+                }
+                if (e > p + 1 && e < body.size() && body.at(e) == '>') {
+                    field_of(std::string(body.substr(p + 1, e - p - 1))).read = true;
+                }
+            }
+        }
+        script.where.push_back(with_number(lang::tr("this file, line %d"), script.line));
+        out.push_back(std::move(script));
+    }
+    return out;
+}
+
 // --- the texts --------------------------------------------------------------------------------------------------------
 
 std::string field_line(const FieldFact& field)
@@ -589,10 +1040,13 @@ std::string about(const CommandFacts& command)
     return out;
 }
 
-Signature signature(const CommandFacts& command, const CallSite& site)
+Signature signature(const CommandFacts& command, const CallSite& site, script_rules::Lang lang)
 {
+    // (round QEDIT) Q's: `Command name=int speed=float values Flag | Flag` - the fields at the statement's top level
+    const bool q = lang == script_rules::Lang::kQ;
+    const char* flag_mark = q ? "" : "N.";
     Signature sig;
-    sig.pieces.push_back({.text = command.name + "("});
+    sig.pieces.push_back({.text = command.name + (q ? " " : "(")});
     // the fields shown: the most passed first, the one being typed always
     std::vector<const FieldFact*> shown;
     const FieldFact* active = nullptr;
@@ -609,45 +1063,54 @@ Signature signature(const CommandFacts& command, const CallSite& site)
     const bool more = command.fields.size() > shown.size();
     const bool unknown_field = site.in_fields && !site.field.empty() && active == nullptr;
     if (!shown.empty() || unknown_field || site.in_fields) {
-        sig.pieces.push_back({.text = "{ "});
+        const char* separator = q ? " " : ", ";
+        if (!q) {
+            sig.pieces.push_back({.text = "{ "});
+        }
         bool first = true;
         for (const FieldFact* f : shown) {
             if (!first) {
-                sig.pieces.push_back({.text = ", "});
+                sig.pieces.push_back({.text = separator});
             }
             first = false;
             const std::string types = type_names(f->types);
-            sig.pieces.push_back({.text = f->name + (types.empty() ? "" : ": " + types), .active = f == active});
+            sig.pieces.push_back({.text = f->name + (types.empty() ? (q ? "=" : "") : (q ? "=" : ": ") + types), .active = f == active});
         }
         if (unknown_field) {
-            sig.pieces.push_back({.text = std::string(first ? "" : ", ") + site.field + "?", .active = true});
+            sig.pieces.push_back({.text = std::string(first ? "" : separator) + site.field + "?", .active = true});
             first = false;
         }
         if (more) {
-            sig.pieces.push_back({.text = first ? "..." : ", ..."});
+            sig.pieces.push_back({.text = first ? "..." : std::string(separator) + "..."});
         }
-        sig.pieces.push_back({.text = " }"});
+        if (!q) {
+            sig.pieces.push_back({.text = " }"});
+        }
     }
     const bool has_values = !command.values.empty() || !command.flags.empty();
     if (has_values || (!site.in_fields && command.fields.empty())) {
         if (sig.pieces.size() > 1) {
-            sig.pieces.push_back({.text = ", "});
+            sig.pieces.push_back({.text = q ? " " : ", "});
         }
         std::string values = type_names(command.values);
         std::string flags;
         for (std::size_t i = 0; i < command.flags.size() && i < 3; ++i) {
-            flags += (i == 0 ? "N." : " | N.") + command.flags.at(i);
+            flags += (i == 0 ? std::string() : std::string(" | ")) + flag_mark + command.flags.at(i);
         }
         if (command.flags.size() > 3) {
             flags += " | ...";
         }
         std::string text = values;
         if (!flags.empty()) {
-            text += (text.empty() ? "" : ", ") + flags;
+            text += (text.empty() ? "" : (q ? " " : ", ")) + flags;
         }
         sig.pieces.push_back({.text = text.empty() ? "..." : text, .active = !site.in_fields});
     }
-    sig.pieces.push_back({.text = ")"});
+    if (!q) {
+        sig.pieces.push_back({.text = ")"});
+    } else if (!sig.pieces.empty() && sig.pieces.back().text.ends_with(' ')) {
+        sig.pieces.back().text.pop_back(); // (a command with nothing to pass: its name alone)
+    }
     if (active != nullptr) {
         sig.detail = field_line(*active);
     } else if (unknown_field) {
@@ -662,7 +1125,7 @@ Signature signature(const CommandFacts& command, const CallSite& site)
         if (!command.flags.empty()) {
             std::string flags;
             for (std::size_t i = 0; i < command.flags.size() && i < 6; ++i) {
-                flags += (i == 0 ? "N." : ", N.") + command.flags.at(i);
+                flags += (i == 0 ? std::string() : std::string(", ")) + flag_mark + command.flags.at(i);
             }
             text += (text.empty() ? "" : " - ") + std::string(lang::tr("Flags:")) + " " + flags;
         }
@@ -672,15 +1135,19 @@ Signature signature(const CommandFacts& command, const CallSite& site)
     return sig;
 }
 
-std::vector<std::string> hover(const Word& word, const Knowledge& knowledge)
+std::vector<std::string> hover(const Word& word, const Knowledge& knowledge, script_rules::Lang lang)
 {
+    const bool q = lang == script_rules::Lang::kQ;
     std::vector<std::string> out;
     switch (word.kind) {
     case WordKind::kNone:
         return out;
     case WordKind::kNode: {
-        out.push_back("N." + word.name);
         const std::string info = knowledge.node_info ? knowledge.node_info(word.name) : std::string();
+        if (q && info.empty() && knowledge.find(word.name) != nullptr) {
+            break; // (round QEDIT: Q's names have no N. - a value that names a script or a command is told as one)
+        }
+        out.push_back((q ? "" : "N.") + word.name);
         out.push_back(info.empty() ? std::string(lang::tr("A name (no node of the level has it)")) : info);
         return out;
     }
@@ -725,7 +1192,7 @@ std::vector<std::string> hover(const Word& word, const Knowledge& knowledge)
     if (!command->flags.empty()) {
         std::string flags;
         for (std::size_t i = 0; i < command->flags.size() && i < 8; ++i) {
-            flags += (i == 0 ? "N." : ", N.") + command->flags.at(i);
+            flags += (i == 0 ? std::string() : std::string(", ")) + (q ? "" : "N.") + command->flags.at(i);
         }
         out.push_back(std::string(lang::tr("Flags:")) + " " + flags);
     }

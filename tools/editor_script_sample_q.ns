@@ -1,0 +1,187 @@
+// Sample: this level's scripts. The level editor writes its blocks and goals between its begin and end
+// lines and writes them again when they change; a region you edit is left as you made it.
+// Your own scripts go anywhere outside them.
+// Q (NeverScript's text). Saving makes the level's TypeScript (.ts) again from this file.
+
+// editor:begin block ed_block01 #bf3cffb3
+// Seal01: Skater Comes Near
+script ed_block01 {
+    Obj_ClearObjectException ObjectInRadius
+    Obj_PlayAnim Anim=Seal_Wave
+    Obj_WaitAnimFinished
+    Fish01:Obj_MoveToRelPos (0.0, 50.0, 0.0) Speed=20.0
+    SendException ED_FishGo name=Fish01
+    create_panel_message id=ed_say text="Nice one!" time=2500
+    Obj_SetOuterRadius 24
+    Obj_SetObjectException Ex=ObjectOutofRadius Scr=ed_block01_rearm
+}
+script ed_block01_rearm {
+    Obj_ClearObjectException ObjectOutofRadius
+    Obj_SetOuterRadius 0
+    Obj_SetObjectException Ex=ObjectInRadius Scr=ed_block01
+}
+// editor:end block ed_block01
+
+// editor:begin block ed_block02 #056a25c2
+// Fish01: Gets an Event ED_FishGo
+script ed_block02 {
+    Obj_MoveToNode name=FishPath01 speed=15.0
+    Obj_WaitMove
+    Obj_MoveToNode name=FishPath02 speed=15.0
+    Obj_WaitMove
+    Obj_MoveToNode name=FishPath03 speed=15.0
+    Obj_WaitMove
+    Obj_PlaySound Splash
+    Wait 0.5 seconds
+    GoalManager_GotCounterObject name=ed_goal01
+}
+// editor:end block ed_block02
+
+// editor:begin block ed_block03 #9b245cfa
+// ed_trigger01: Skater Enters
+script ed_block03 {
+    create prefix="Ramps"
+    kill prefix="Boxes"
+}
+// editor:end block ed_block03
+
+// editor:begin block ed_block04 #97985436
+// Seal01: Goal Won (ed_goal01)
+script ed_block04 {
+    Obj_PlayAnim Anim=Seal_Clap Cycle
+}
+// editor:end block ed_block04
+
+// editor:begin setup blocks #afc6ad98
+// The blocks' handlers on their objects.
+script ed_script_setup {
+    Seal01:Obj_SetInnerRadius 12
+    Seal01:Obj_SetObjectException Ex=ObjectInRadius Scr=ed_block01
+    Fish01:Obj_SetObjectException Ex=ED_FishGo Scr=ed_block02
+}
+// editor:end setup blocks
+
+// editor:begin goal ed_goal01 #f6d61d32
+// Feed the Seals: a counter goal
+script ed_goal01_add {
+    GoalManager_AddGoal name=ed_goal01 params={
+        goal_counter_genericParams
+        goal_text="Get the fish to 3 seals"
+        view_goals_text="Feed the Seals"
+        goal_description="Get the fish to 3 seals"
+        win_message="Seals fed!"
+        time=120
+        trigger_obj_id=ed_goal01_play_pro
+        restart_node=ed_goal01_play_restart
+        reward_points=500
+        goal_start_script=ed_goal01_start
+        goal_success_script=ed_goal01_won
+        goal_fail_script=ed_goal01_lost
+        goal_deactivate_script=ed_goal01_end
+        start_cam_anims=[{virtual_cam targetid=world targetOffset=(1.0, 2.0, 3.0) positionOffset=(0.0, 100.0, -200.0) frames=90 skippable=1 play_hold=1}]
+        number=3
+        counter_objects=[]
+        hud_counter_caption="Feed the Seals"
+        edited_goal
+        use_hud_counter
+    }
+    GoalManager_InitializeGoal name=ed_goal01
+}
+script ed_goal01_start {
+    SpawnScript ed_block05
+    create prefix="Ramps"
+}
+script ed_goal01_won {
+    GoalManager_UnlockGoal name=ed_goal02
+    Seal01:Obj_SpawnScript ed_block04
+}
+script ed_goal01_lost {
+}
+script ed_goal01_end {
+    SpawnScript ed_goal01_end_won
+}
+script ed_goal01_end_won {
+    Wait 1 gameframe
+    if ! GoalManager_HasWonGoal name=ed_goal01 {
+        kill prefix="Ramps"
+    }
+}
+// editor:end goal ed_goal01
+
+// editor:begin goal ed_goal02 #e90a4335
+// Gap Hunt: a gaps goal
+script ed_goal02_add {
+    GoalManager_AddGoal name=ed_goal02 params={
+        Goal_Gaps_genericParams
+        goal_text="Gap Hunt"
+        view_goals_text="Gap Hunt"
+        goal_description=""
+        time=0
+        trigger_obj_id=ed_goal02_play_pro
+        restart_node=ed_goal02_play_restart
+        reward_points=0
+        goal_start_script=ed_goal02_start
+        goal_success_script=ed_goal02_won
+        goal_fail_script=ed_goal02_lost
+        goal_deactivate_script=ed_goal02_end
+        goal_flags=[got_1 got_2]
+        edited_goal
+        unlocked_by_another
+    }
+    GoalManager_InitializeGoal name=ed_goal02
+}
+script ed_goal02_start {
+    SpawnScript ed_goal02_gapwatch
+}
+script ed_goal02_won {
+}
+script ed_goal02_lost {
+}
+script ed_goal02_gapwatch {
+    SetEventHandler Ex=ed_gap01_Success Scr=ed_goal02_gap1
+    SetEventHandler Ex=BO_Gap_Rail_Success Scr=ed_goal02_gap2
+    Block
+}
+script ed_goal02_gap1 {
+    GoalManager_SetGoalFlag name=ed_goal02 got_1 1
+}
+script ed_goal02_gap2 {
+    GoalManager_SetGoalFlag name=ed_goal02 got_2 1
+}
+script ed_goal02_end {
+    KillSpawnedScript name=ed_goal02_gapwatch
+}
+// editor:end goal ed_goal02
+
+// editor:begin goal ed_goal03 #27126255
+// Race: a race goal
+script ed_goal03_add {
+    GoalManager_AddGoal name=ed_goal03 params={
+        Goal_Race_GenericParams
+        goal_text="Race"
+        view_goals_text="Race"
+        goal_description=""
+        time=0
+        trigger_obj_id=ed_goal03_play_pro
+        restart_node=ed_goal03_play_restart
+        reward_points=0
+        goal_start_script=ed_goal03_start
+        goal_success_script=ed_goal03_won
+        goal_fail_script=ed_goal03_lost
+        goal_deactivate_script=ed_goal03_end
+        race_waypoints=[{id=ed_goal03_play_cp1 flag=got_1} {id=ed_goal03_play_cp2 flag=got_2}]
+        goal_flags=[got_1 got_2]
+        race_total_laps=2
+        edited_goal
+    }
+    GoalManager_InitializeGoal name=ed_goal03
+}
+script ed_goal03_start {
+}
+script ed_goal03_won {
+}
+script ed_goal03_lost {
+}
+script ed_goal03_end {
+}
+// editor:end goal ed_goal03

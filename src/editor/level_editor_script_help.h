@@ -3,6 +3,7 @@
 #include <string>
 
 #include "editor/level_editor_script_assist.h"
+#include "editor/level_editor_script_rules.h"
 
 // NOT ORIGINAL - (round EDHINTS) what the Script panel's help needs from the game folder and the editor's tools (the
 // help itself: level_editor_script_assist.h, level_editor_script_editor.h script_editor::Assist):
@@ -23,7 +24,8 @@ void make_facts();
 // The facts read (null: none yet).
 const script_assist::Facts* facts();
 // A draft checked: false when it can't be (no tools, not in a level, a check running).
-bool start_draft_check(const std::string& text);
+// (round QEDIT) In Q: NeverScript's compiler (editor-tools\\ns.exe) on its own.
+bool start_draft_check(const std::string& text, script_rules::Lang language = script_rules::Lang::kTs);
 // The check finished (once): true with what the compile said, read as a save's (script_rules::parse_fault).
 bool draft_check_done(bool* failed, int* line, std::string* error);
 

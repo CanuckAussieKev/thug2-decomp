@@ -17,6 +17,8 @@
 //   Ins, any letter (C-d, C-l, C-f...), `@wait@` (a frame with no key) and the mouse: `@click <line>:<column>@`,
 //   `@dclick ...@` (a double click), `@tclick ...@` (a triple one), with S- / C- as the keys (the place as `--- cursor`
 //   gives it; the text not scrolled).
+//   typing_corpus_q.txt (round QEDIT): the same in Q (NeverScript's text) - the widget, the completion and the help
+//   set to Q as the panel sets them for a .ns.
 // Run from editor_check.cpp's main (typing_checks()).
 
 #include <algorithm>
@@ -196,6 +198,8 @@ struct Harness {
     // (round EDHINTS) the help, as the panel gives it
     sa::Facts facts;
     sa::TsSyntax syntax;
+    sa::QSyntax q_syntax; // (round QEDIT)
+    st::Lang lang = st::Lang::kTs;
     sa::Knowledge knowledge;
     se::Assist assist;
     bool level_loaded = false;
@@ -238,7 +242,11 @@ struct Harness {
                                 "PlaySound", "IsAlive", "KillSpawnedScript", "SpawnScript", "GoalManager_HasWonGoal",
                                 "Obj_PlayAnim", "Obj_SetInnerRadius"};
             sources.nodes = {"Ped01", "Path01", "Path02", "Fish01", "ED_FishGo", "TRG_Ped_Soldier"};
-            sources.bound = st::own_bound_names(editor.GetText());
+            if (lang == st::Lang::kTs) {
+                sources.bound = st::own_bound_names(editor.GetText());
+            }
+            sources.binds = lang == st::Lang::kTs;
+            sources.lang = lang;
             return sources;
         };
         sa::parse_facts(kFacts, &facts);
@@ -248,9 +256,18 @@ struct Harness {
         knowledge.member = [](const std::string& name) { return sa::lower(name) == "obj_shadowoff"; };
         assist.syntax = &syntax;
         assist.knowledge = [this]() -> const sa::Knowledge& {
-            knowledge.own = syntax.file_scripts(editor.GetText());
+            knowledge.own = assist.syntax->file_scripts(editor.GetText());
             return knowledge;
         };
+    }
+    // (round QEDIT) the language typed in, as the panel sets it (script_panel set_lang)
+    void use_lang(st::Lang which)
+    {
+        lang = which;
+        editor.set_lang(which);
+        assist.syntax = which == st::Lang::kQ ? static_cast<const sa::Syntax*>(&q_syntax) : &syntax;
+        se::close_help(&assist);
+        se::close_list(&completion);
     }
     ~Harness() { ImGui::DestroyContext(context); }
     Harness(const Harness&) = delete;
@@ -731,6 +748,133 @@ void check_help_typing(Harness* h, const std::string& header)
     expect(h->assist.hover.empty(), "help typed: the mouse gone, the hover gone");
 }
 
+// (round QEDIT) Q's help: where in a statement the cursor is, what a word is, the file's own scripts.
+void check_q_help_rules(const Harness& h)
+{
+    const sa::QSyntax q;
+    const std::string text = "script q_x speed=10 name=Ped01 {\n"   // 0
+                             "    Obj_MoveToNode name=Path01 sp\n"   // 1
+                             "    Wait 1 sec\n"                       // 2
+                             "    Ped01:Obj_MoveToNode (1.0, 2\n"    // 3
+                             "    SendException \"Wait \" 1\n"        // 4
+                             "    if ! IsAlive name=Ped01 {\n"       // 5
+                             "        GoalManager_AddGoal name=g params={\n" // 6
+                             "            goal_text=\"x\"\n"       // 7
+                             "        }\n"                           // 8
+                             "    }\n"                               // 9
+                             "    Wait <time> \\\n"                // 10
+                             "        seconds\n"                     // 11
+                             "    // Wait 1\n"                       // 12
+                             "}\n";
+    sa::CallSite site = q.call_at(text, 1, 33);
+    expect(site.found && site.command == "Obj_MoveToNode" && site.in_fields && site.at_key && site.key_prefix == "sp" && site.key_start == 31 && !site.on_object,
+           "q help: a field's name typed after a command");
+    site = q.call_at(text, 1, 26);
+    expect(site.found && site.in_fields && !site.at_key && site.field == "name", "q help: a field's value - the field it is of");
+    site = q.call_at(text, 2, 11);
+    expect(site.found && site.command == "Wait" && site.argument == 1 && site.at_key, "q help: a value after another");
+    site = q.call_at(text, 3, 32);
+    expect(site.found && site.command == "Obj_MoveToNode" && site.on_object && site.argument == 0 && !site.in_fields,
+           "q help: an object's command, inside a vector");
+    site = q.call_at(text, 4, 25);
+    expect(site.found && site.command == "SendException" && site.argument == 1, "q help: a word in a string is no command");
+    expect(!q.call_at(text, 4, 21).found, "q help: inside a string, no call");
+    site = q.call_at(text, 5, 26);
+    expect(site.found && site.command == "IsAlive" && site.field == "name", "q help: if ! Command - its call");
+    site = q.call_at(text, 7, 22);
+    expect(site.found && site.command == "GoalManager_AddGoal" && site.in_fields && site.field == "params" && !site.at_key,
+           "q help: inside a structure given to a command: the field it is the value of");
+    site = q.call_at(text, 9, 5);
+    expect(!site.found, "q help: a block closed - no call");
+    site = q.call_at(text, 11, 15);
+    expect(site.found && site.command == "Wait", "q help: a statement carried on by a backslash");
+    expect(!q.call_at(text, 12, 13).found, "q help: in a comment, no call");
+    expect(!q.call_at(text, 2, 6).found, "q help: typing the command itself: no call yet");
+
+    // what a word is
+    expect(q.word_at(text, 0, 9).kind == sa::WordKind::kScriptName && q.word_at(text, 0, 9).name == "q_x", "q help: a script's own name");
+    const sa::Word field = q.word_at(text, 1, 21);
+    expect(field.kind == sa::WordKind::kField && field.name == "name" && field.command == "Obj_MoveToNode", "q help: a field's name, with its command");
+    expect(q.word_at(text, 1, 10).kind == sa::WordKind::kCommand && q.word_at(text, 1, 10).name == "Obj_MoveToNode", "q help: a statement's command");
+    expect(q.word_at(text, 1, 28).kind == sa::WordKind::kNode && q.word_at(text, 1, 28).name == "Path01", "q help: a value's name - a node");
+    expect(q.word_at(text, 3, 6).kind == sa::WordKind::kNode && q.word_at(text, 3, 13).kind == sa::WordKind::kCommand,
+           "q help: obj:Command - the object a node, the member a command");
+    expect(q.word_at(text, 5, 5).kind == sa::WordKind::kNone, "q help: a keyword tells nothing");
+    expect(q.word_at(text, 10, 11).kind == sa::WordKind::kNone, "q help: a parameter tells nothing");
+
+    // the file's own scripts
+    const std::vector<sa::CommandFacts> own = q.file_scripts("// x\n"
+                                                             "script mine speed=10 name=Ped01 quiet {\n"
+                                                             "    Wait <time>\n"
+                                                             "}\n"
+                                                             "script other {\n"
+                                                             "}\n");
+    expect(own.size() == 2 && own.front().name == "mine" && own.front().line == 2 && own.front().fields.size() == 4 &&
+               own.front().fields.at(0).value == "10" && own.front().fields.at(1).value == "Ped01" && own.front().fields.at(2).value == "(flag)" &&
+               own.front().fields.at(3).name == "time" && own.front().fields.at(3).read && own.at(1).fields.empty(),
+           "q help: the file's scripts, their defaults (a bare flag too) and the parameters they read");
+
+    // the texts, in Q's own form
+    const sa::CommandFacts& move = h.facts.commands.at("obj_movetonode");
+    sa::CallSite at_speed;
+    at_speed.found = true;
+    at_speed.command = "Obj_MoveToNode";
+    at_speed.in_fields = true;
+    at_speed.field = "Speed";
+    const sa::Signature sig = sa::signature(move, at_speed, st::Lang::kQ);
+    std::string all;
+    std::string active;
+    for (const sa::Piece& piece : sig.pieces) {
+        all += piece.text;
+        if (piece.active) {
+            active += piece.text;
+        }
+    }
+    expect(all == "Obj_MoveToNode name=name Speed=int | float Orient" && active == "Speed=int | float", "q help: the signature in Q's form (" + all + ")");
+    sa::Word node;
+    node.kind = sa::WordKind::kNode;
+    node.name = "Ped01";
+    const std::vector<std::string> told = sa::hover(node, h.knowledge, st::Lang::kQ);
+    expect(!told.empty() && told.front() == "Ped01", "q help: a node told without N.");
+    node.name = "Wait";
+    const std::vector<std::string> command = sa::hover(node, h.knowledge, st::Lang::kQ);
+    expect(!command.empty() && command.front() == "Wait(...)", "q help: a value naming a command told as the command");
+}
+
+// (round QEDIT) Q's help as typed: the signature opened by a space after a command, its field marked as typed, a
+// field completed as name=, the hover at the cursor.
+void check_q_help_typing(Harness* h, const std::string& header)
+{
+    const std::string head = header + "script t {\n    ";
+    h->start(head + "\n}\n", head.size());
+    std::string bad;
+    h->type("Obj_MoveToNode ", &bad);
+    expect(h->assist.signature_open && !h->assist.signature.pieces.empty() && h->assist.signature.pieces.front().text == "Obj_MoveToNode ",
+           "q help typed: a space after a command opens its signature");
+    h->type("Sp", &bad);
+    expect(h->completion.listing && !h->completion.items.empty() && h->completion.items.front().label == "Speed" &&
+               h->completion.items.front().kind == st::ItemKind::kField,
+           "q help typed: a field's name completes from the command's fields");
+    h->type("@Tab@", &bad);
+    const std::string after_tab = h->editor.GetText();
+    expect(after_tab.find("Obj_MoveToNode Speed=\n") != std::string::npos, "q help typed: the field accepted as name=: " + shown(after_tab.substr(head.size())));
+    std::string active;
+    for (const sa::Piece& piece : h->assist.signature.pieces) {
+        if (piece.active) {
+            active += piece.text;
+        }
+    }
+    expect(h->assist.signature_open && active == "Speed=int | float", "q help typed: the field typed is the one marked (" + active + ")");
+    h->type("@Esc@", &bad);
+    expect(!h->assist.signature_open && h->editor.GetText() == after_tab, "q help typed: Escape closes the signature");
+    h->type("@C-S-Space@", &bad);
+    expect(h->assist.signature_open && h->editor.GetText() == after_tab, "q help typed: Ctrl+Shift+Space opens it again (no space typed)");
+    h->start(head + "Wait 1 seconds\n}\n", head.size() + 2);
+    h->type("@C-k@@C-i@", &bad);
+    expect(!h->assist.hover.empty() && h->assist.hover.front() == "Wait(...)", "q help typed: Ctrl+K Ctrl+I shows the command's hover");
+    h->type("@Esc@", &bad);
+}
+
 } // namespace
 
 int typing_checks()
@@ -741,7 +885,7 @@ int typing_checks()
     Harness harness;
     check_help_rules(harness);
     std::size_t all = 0;
-    for (const char* name : {"typing_corpus.txt", "typing_corpus_vscode.txt"}) {
+    for (const char* name : {"typing_corpus.txt", "typing_corpus_vscode.txt", "typing_corpus_q.txt"}) {
         std::string header;
         std::vector<Case> cases;
         const std::string path = std::string(THUG2_EDITOR_CHECK_DIR) + "/" + name;
@@ -749,15 +893,23 @@ int typing_checks()
             expect(false, "typing: the corpus " + path + " is read (each case's sections once)");
             return 1;
         }
-        expect(cases.size() >= 40, "typing: the corpus " + std::string(name) + " has its cases (" + std::to_string(cases.size()) + ")");
+        const bool q = std::string(name) == "typing_corpus_q.txt";
+        harness.use_lang(q ? st::Lang::kQ : st::Lang::kTs);
+        const std::size_t least = q ? 25 : 40;
+        expect(cases.size() >= least, "typing: the corpus " + std::string(name) + " has its cases (" + std::to_string(cases.size()) + ")");
         for (const Case& c : cases) {
             run_case(&harness, header, c);
         }
         if (std::string(name) == "typing_corpus.txt") {
             check_help_typing(&harness, header);
         }
+        if (q) {
+            check_q_help_typing(&harness, header);
+        }
         all += cases.size();
     }
+    harness.use_lang(st::Lang::kTs);
+    check_q_help_rules(harness);
     std::printf("typing checks: %d checked, %d failed (%zu cases)\n", g_checked, g_failed, all);
     return g_failed == 0 ? 0 : 1;
 }
