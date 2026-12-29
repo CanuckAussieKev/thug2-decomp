@@ -68,6 +68,19 @@ struct VertexColours {
 };
 VertexColours vertex_colours_in(std::span<const uint8_t> bytes, uint32_t fvf, uint32_t stride, uint32_t count);
 
+// (round CUTEDGE) Whether a blended surface is a cut-out by its texture: alpha-blended, each texel solid or clear but for
+// the soft edge between the two - a seat, a girder, a railing, a person in the stands -, and no vertex fading it. Its
+// coverage is then a shape, not a transparency: the raster draws it as every masked material is drawn under a temporal
+// upscaler (UE's Masked blend mode, Unity's alpha clipping: the pixel wholly the surface's above a half, not at all
+// under; the jittered frames resolve the edge), with no light traced for the edge's other half (vulkan_surface_light.cpp,
+// rt_coverage.h). Glass, a painted sheet, a shadow card, a fading mesh have texels between the two and stay blended.
+inline constexpr float kSoftEdgeTexels = 0.25F; // the texels neither clear nor solid at most: an edge's, not a sheet's
+// ... and its tiles of 16 x 16 texels neither clear nor solid on average at most: a pattern finer than that all over (a
+// fence's slats, a net) is a half-tone from afar - no shape left to cut, its mean alpha would drop or fill it whole
+inline constexpr float kPatternTiles = 0.9F;
+inline constexpr float kUnfadedVertex = 0.98F;  // the least vertex alpha, doubled as the game's shader has it (0x7F / 0x80)
+bool cut_by_texels(const Material& material, float least_vertex_alpha);
+
 // The instance flags (rt_scene.h InstanceFlag: kOpaque / kAlphaTested / kTransparent / kAddsLight, with kCastsShadow)
 // an instance of the class takes - its kind (kWorld, kObject) and kSkinned are the caller's. A blended cut-out (its
 // material kTransparent) keeps kTransparent beside kAlphaTested (a path's ray takes its coverage: hit_blend).

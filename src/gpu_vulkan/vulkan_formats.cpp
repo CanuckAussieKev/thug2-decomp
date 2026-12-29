@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 #include <volk.h>
 
 #include "base/core/checked_index.h"
@@ -339,6 +340,7 @@ void count_alpha(LevelAlpha* out, uint32_t alpha)
     out->texels += 1;
     out->below += alpha < kFull ? 1U : 0U;
     out->below_half += alpha < kHalf ? 1U : 0U;
+    out->partial += alpha > kAlphaClear && alpha < kAlphaSolid ? 1U : 0U;
 }
 
 } // namespace
@@ -346,6 +348,21 @@ void count_alpha(LevelAlpha* out, uint32_t alpha)
 std::optional<LevelAlpha> level_alpha(uint32_t d3d_format, Extent extent, std::span<const uint8_t> source)
 {
     LevelAlpha out;
+    // (round CUTEDGE) each tile's alphas added up, and its texels
+    const std::size_t across = (extent.width + kAlphaTile - 1) / kAlphaTile;
+    std::vector<std::array<uint32_t, 2>> tiles;
+    const auto count_at = [&out, &tiles, across](uint32_t x, uint32_t y, uint32_t alpha) {
+        count_alpha(&out, alpha);
+        std::array<uint32_t, 2>& tile = core::at(tiles, ((y / kAlphaTile) * across) + (x / kAlphaTile));
+        std::get<0>(tile) += alpha;
+        std::get<1>(tile) += 1;
+    };
+    const auto count_tiles = [&out, &tiles] {
+        for (const auto& [sum, texels] : tiles) {
+            out.tiles += 1;
+            out.partial_tiles += sum > kAlphaClear * texels && sum < kAlphaSolid * texels ? 1U : 0U;
+        }
+    };
     switch (d3d_format) {
     case gpu_value::kFormatX8R8G8B8:
     case gpu_value::kFormatR5G6B5:
@@ -360,6 +377,7 @@ std::optional<LevelAlpha> level_alpha(uint32_t d3d_format, Extent extent, std::s
     if (layout.bytes() == 0 || source.size() < layout.bytes()) {
         return std::nullopt;
     }
+    tiles.resize(across * ((extent.height + kAlphaTile - 1) / kAlphaTile));
     if (is_block_compressed(d3d_format)) {
         const uint32_t block_bytes = d3d_block_bytes(d3d_format);
         for (uint32_t row = 0; row < layout.rows; ++row) {
@@ -373,11 +391,13 @@ std::optional<LevelAlpha> level_alpha(uint32_t d3d_format, Extent extent, std::s
                 const uint32_t tall = std::min(kBlockSide, extent.height - (row * kBlockSide));
                 for (uint32_t texel = 0; texel < kTexelsPerBlock; ++texel) {
                     if ((texel % kBlockSide) < wide && (texel / kBlockSide) < tall) {
-                        count_alpha(&out, core::at(alphas, texel));
+                        count_at((column * kBlockSide) + (texel % kBlockSide), (row * kBlockSide) + (texel / kBlockSide),
+                                 core::at(alphas, texel));
                     }
                 }
             }
         }
+        count_tiles();
         return out;
     }
     if (d3d_format != gpu_value::kFormatA8R8G8B8 && d3d_format != gpu_value::kFormatA1R5G5B5) {
@@ -392,9 +412,10 @@ std::optional<LevelAlpha> level_alpha(uint32_t d3d_format, Extent extent, std::s
                 d3d_format == gpu_value::kFormatA8R8G8B8
                     ? uint32_t{core::at(row, (std::size_t{column} * kTexelBytes32) + 3)}
                     : ((core::at(row, (std::size_t{column} * kTexelBytes16) + 1) & kHalf) != 0U ? kFull : 0U); // (A1)
-            count_alpha(&out, alpha);
+            count_at(column, line, alpha);
         }
     }
+    count_tiles();
     return out;
 }
 
