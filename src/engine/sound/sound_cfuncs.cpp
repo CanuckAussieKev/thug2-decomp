@@ -40,7 +40,7 @@ constexpr uint32_t kInstant = 0xF16FB852;              // "instant"
 constexpr uint32_t kPitchFlagA = 0x6A3BD54B;           // (name unknown) SetGlobalPitchModulation: its third argument
 constexpr uint32_t kPitchFlagB = 0xC406CE6F;           // (name unknown) SetGlobalPitchModulation: its second argument
 constexpr uint32_t kSfxVol = 0x8D6F6554;               // "sfxvol"
-constexpr uint32_t kMusicVolume = 0xA5162BD2;          // (name unknown) GetValueFromVolume: the music volume
+constexpr uint32_t kMusicVolume = 0xA5162BD2;          // cdvol - GetValueFromVolume: the music volume
 constexpr uint32_t kSfxVolume = 0xE32F3525;            // (name unknown) GetValueFromVolume: the sound effects volume
 constexpr uint32_t kValue = 0xE288A7CB;                // "value"
 

@@ -39,7 +39,7 @@ public:
     void seal() override;
     // 0x00511600 (vtable +0x30): BoardIsRotated, BoardRotate (to `Normal` - not rotated - or the other way; told to
     // the server), BoardRotateAfter, flip, FlipAndRotate, RotateNoFlip, FlipAfter, IsFlipAfterSet, RotateAfter, the
-    // flip only if the core physics says so (0x72289A28, name unknown) - 1, or the flag; PlayAnim does what was
+    // flip only if the core physics says so (0x72289A28, ResetSwitched) - 1, or the flag; PlayAnim does what was
     // left for after the animation and returns 2 (not handled: the animation components play it).
     int invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script) override;
 

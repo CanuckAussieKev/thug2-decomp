@@ -294,7 +294,10 @@ park editor or network games).
   Q in VS Code. Edited in the **Script** panel (Alt+S; a Q / TypeScript switch) or in VS Code: typing as in VS Code, completion, a call's parameters as you type
   (Ctrl+Shift+Space), what a word is under the mouse (Ctrl+K Ctrl+I), errors marked as you type. What it knows of the
   game's commands it reads from your game's own scripts the first time the panel opens; it writes `tsconfig.json` and
-  `types\` beside the files for VS Code - [docs/qb-ts.md](docs/qb-ts.md) "The level editor's script file".
+  `types\` beside the files for VS Code - [docs/qb-ts.md](docs/qb-ts.md) "The level editor's script file". What each
+  command does - its fields, values, flags, what it returns, whether it waits - shows in the hover, signature help and
+  completion, in the Script panel and in VS Code (JSDoc for TypeScript, `tools/vscode-neverscript`'s hover for Q), from
+  [data/script_docs](data/script_docs/README.md).
 - **Learning it:** F1 lists every key; **Ctrl+Space** (or F3) searches every action; the status bar shows what the
   mouse and keys do at that moment. Every key is rebindable (File > Preferences > Keymap, saved in `[editor_keys]` of
   the ini). The full list of controls and the editor's modules is at the top of `src/editor/level_editor.h`.

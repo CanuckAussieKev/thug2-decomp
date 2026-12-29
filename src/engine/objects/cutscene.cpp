@@ -27,8 +27,8 @@ constexpr std::size_t kNameBufferBytes = 256;
 constexpr std::size_t kTextBytes = 0x200;
 
 constexpr uint32_t kSubtitleScript = 0x625985F9; // run with each subtitle's structure (name unknown)
-constexpr uint32_t kTime = 0x906B67BA;           // a subtitle's start (name unknown)
-constexpr uint32_t kDuration = 0x79A07F3F;       // and how long it shows (name unknown)
+constexpr uint32_t kTime = 0x906B67BA;           // a subtitle's start (time)
+constexpr uint32_t kDuration = 0x79A07F3F;       // and how long it shows (duration)
 constexpr uint32_t kNoSkipping = 0xA2107A0E;     // a global integer: cutscenes can't be skipped (name unknown)
 constexpr uint32_t kSlot12Global = 0xA2A4F02F;   // CinematicEntry::update_option_state's global (name unknown)
 

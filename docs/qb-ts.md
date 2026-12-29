@@ -303,7 +303,18 @@ help's texts, where in a call the cursor is; level_editor_script_help.h - making
   above, its fields), a script of the file (its defaults and the parameters it reads), an `N.` name (a node of the
   level: its class, type and place), a field's key (that field of its command). Escape closes it.
 - **Completion:** each command's entry shows its first parameters; inside a call's `{ }` a key completes from the
-  call's fields (`F` in the list), with their types.
+  call's fields (`F` in the list), with their types. The chosen entry's documentation shows under the list - a
+  command's summary, a field's text.
+- **The documentation** (round EDOCS): what each command does is in the help too, from
+  [data/script_docs/commands.json](../data/script_docs/README.md) - this project's own text, written from the engine's
+  source and checked against it. The hover shows a command's summary, each field's text (units, default, "Not read by
+  the game." for a field scripts pass that nothing reads), its unnamed values and flags, what it returns, whether it
+  waits, notes and where the engine handles it ("Defined in src/..."); signature help shows the text of the field (or,
+  in Q, the flag) being typed, else the summary. An entry not fully checked against the engine (medium or low
+  confidence) says "Not fully checked - parts of this may be incomplete or wrong." A name the game's data calls but
+  nothing defines says it isn't a command of this game (calling it does nothing; a level's own script of that name is
+  its own and shows as such). The editor's as-you-type check doesn't warn on such calls (only the compiler's errors are
+  marked).
 - **Errors as you type:** 0.8 s after typing stops, the draft is compiled by the same compiler as a save (in the
   background, into `thug2-decomp-ts\editor\draft\`; the level's own `.qb` is never touched) and its error marked on
   its line; "No errors" on the status line once it compiles. With no draft the saved file's compile is shown.
@@ -316,13 +327,39 @@ once, the one the game would use; Anteara Mod's copies and a converter's source-
 function, member function and script the scripts call, its fields (the types each was passed, how often, a script's
 defaults, whether it reads them), its unnamed values' types, the flags passed bare, whether it waits (by name for the
 engine's, through what a script calls for a script; "may wait" through a call named at run time; seen waiting in the
-recording), where a script is defined, a member's components. It is made again only when a script file changes (a key
-over the files' names and bytes). Until it is there the panel works as before; a level's own scripts are only offered
+recording), where a script is defined, a member's components - and the documentation, from `commands.json` beside the
+tool (editor-tools ships it; in the repo, data/script_docs/): `doc` / `returns` / `waitsdoc` / `notes` / `valuedoc` /
+`flagdoc` lines after a command and a field's text as its line's seventh cell (facts version 2); a documented command
+no script calls is added. A name the game's files define as a script keeps its own facts. It is made again only when a
+script file or the documentation changes (a key over the files' names and bytes and the documentation). Until it is there the panel works as before; a level's own scripts are only offered
 while that level is loaded.
 
 **In VS Code** the same run writes, beside the `.editor.ts` files (`thug2-decomp-layouts\`), `tsconfig.json` and
 `types\qb.d.ts` (the `"qb"` module: every helper, `N` / `G`, the value types) and `types\commands.d.ts` (each command
-of the game's scripts, levels' own left out, as a member of `cmd` with a doc comment and its fields typed as seen).
+of the game's scripts, levels' own left out, as a member of `cmd` with a doc comment and its fields typed as seen). A
+documented command's doc comment is JSDoc: the summary, "Not fully checked" where it applies, what it is and whether it
+waits, its values and flags (`N.Flag` - text), notes, `Engine: src/...`, an `@param args.<field>` per documented field
+and `@returns`; each field's member carries its text too, so VS Code shows it while completing a field:
+
+```ts
+        /**
+         * Moves the object in a straight line to a node.
+         *
+         * Member function. On: motion, skatercorephysics. The game's scripts call it 2378 times.
+         * Waits: No - use Obj_WaitMove.
+         *
+         * Flags:
+         * - `N.Orient` - When put there at once (no Speed, no time): take the node's angles.
+         * ...
+         * Engine: src/engine/objects/motion_component.cpp:192
+         *
+         * @param args.name The node. Without it nothing happens; a node not in the level is a logged script error.
+         * @param args.Speed Speed in mph, or feet per second with fps, inches per second with ips. ...
+         */
+        Obj_MoveToNode(...args: Arg<{ /** The node. ... - passed 2021 times */ name?: Name; ... }>[]): Command;
+```
+
+The same run writes `types\q-commands.json`, the Q hover's text for tools/vscode-neverscript ([q-editing.md](q-editing.md)).
 Opening the folder gives completion, hover, signature help and errors on the commands a file binds; `tsc -p
 thug2-decomp-layouts` checks every file. tools/editor_hints.test.ts runs tsc over every text of the typing corpora the
 compiler accepts and the editor's own header with zero errors. tsc can't say all the compiler does - these it accepts

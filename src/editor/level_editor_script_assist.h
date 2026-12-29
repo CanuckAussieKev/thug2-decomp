@@ -29,18 +29,36 @@ namespace frontend::level_editor::script_assist {
 
 enum class Kind : uint8_t { kCFunction, kScript, kMember, kOther };
 enum class Waits : uint8_t { kNo, kYes, kMaybe };
+// (round EDOCS) how fully a documented command was checked against the engine (data/script_docs/README.md):
+// kNone undocumented; kHigh the handler and what its claims rest on were read; kMedium / kLow not all of it.
+enum class Confidence : uint8_t { kNone, kHigh, kMedium, kLow };
 
 struct FieldFact {
     std::string name;
-    std::string description; // (round QEDIT: room for a written description - another job writes them; not shown yet)
+    std::string description; // (round EDOCS) the documentation's text ("" none)
     std::string types; // "int 3, float 1" (most seen first)
     int calls = 0;     // the game's calls that pass it
     std::string value; // a script's default ("" none; "(flag)" a bare default flag)
     bool read = false; // a script reads it (p.name)
 };
+// (round EDOCS) a documented flag (a name passed bare)
+struct FlagDoc {
+    std::string name;
+    std::string description;
+};
 struct CommandFacts {
     std::string name;
-    std::string description; // (round QEDIT: room for a written description, as FieldFact's)
+    // (round EDOCS) the documentation (facts.txt's doc lines - tools/qbjs/script_facts.ts from
+    // data/script_docs/commands.json); all empty for an undocumented command
+    std::string description;             // the summary
+    Confidence confidence = Confidence::kNone;
+    bool missing = false;                // nothing defines it: calling it does nothing
+    std::string source;                  // where the engine handles it (file:line)
+    std::string returns;
+    std::string waits_doc;               // whether it waits, as the documentation says
+    std::string notes;
+    std::vector<std::string> value_docs; // the unnamed values, in order
+    std::vector<FlagDoc> flag_docs;
     Kind kind = Kind::kOther;
     Waits waits = Waits::kNo;
     int calls = 0;                       // the game's calls
@@ -55,7 +73,7 @@ struct Facts {
     std::map<std::string, CommandFacts> commands; // by the name in lower case (QB names have no case)
     std::string key;                               // what they were made from (script_facts.ts)
 };
-// facts.txt read (its first line "thug2-decomp script facts 1"; false: not such a file).
+// facts.txt read (its first line "thug2-decomp script facts 2"; false: not such a file).
 bool parse_facts(std::string_view text, Facts* facts);
 std::string lower(std::string_view text);
 // The texts' lookup in the editor's text table (lang::tr; unset: English - the check program).
@@ -149,26 +167,35 @@ struct Piece {
 struct Signature {
     std::vector<Piece> pieces;
     std::string detail; // the active piece's facts
+    std::string doc;    // (round EDOCS) the active field's / flag's / values' text, else the command's summary
     std::string about;  // what it is, whether it waits
 };
 constexpr std::size_t kMostSignatureFields = 8;
 // Q (round QEDIT): `Command name=int speed=float ... values Flag | Flag` - no brackets, no N.
 Signature signature(const CommandFacts& command, const CallSite& site, script_rules::Lang lang = script_rules::Lang::kTs);
 // What it is: "C function", "Script - scripts\game\x.qb", "Member function (motion)"..., and "Waits" / "Returns at
-// once" / "May wait".
+// once" / "May wait" (round EDOCS: the documentation's "Waits: ..." when it has one; "Not a command of this game"
+// for a missing one).
 std::string about(const CommandFacts& command);
 // A field's line: "Speed: int, float - passed 877 times - default 10".
 std::string field_line(const FieldFact& field);
-// The hover's lines for a word (empty: nothing known).
+// (round EDOCS) "Not fully checked - ..." for a medium or low entry ("" otherwise): nothing shown as certain that isn't.
+std::string not_fully_checked(const CommandFacts& command);
+// The hover's lines for a word (empty: nothing known). (round EDOCS) `bright`, when given: how many of the first
+// lines are the title and the documentation's summary (drawn as text; the rest dimmer).
 // Q (round QEDIT): names without N.; a value's name that is no node but a command or script told as one.
-std::vector<std::string> hover(const Word& word, const Knowledge& knowledge, script_rules::Lang lang = script_rules::Lang::kTs);
+std::vector<std::string> hover(const Word& word, const Knowledge& knowledge, script_rules::Lang lang = script_rules::Lang::kTs,
+                               std::size_t* bright = nullptr);
 // The completion list's parameter text for a command: "(name, Speed, time, ...)".
 std::string hint(const CommandFacts& command);
+// (round EDOCS) the completion list's detail for the chosen command: its summary (and not_fully_checked) - "" none.
+std::string completion_detail(const CommandFacts& command);
 // The fields that complete a key being typed in a call's braces (the command's, those starting with the prefix
-// first): their names and lines.
+// first): their names and lines (round EDOCS: and the documentation's text).
 struct FieldItem {
     std::string name;
     std::string line;
+    std::string description;
 };
 std::vector<FieldItem> complete_fields(const CommandFacts& command, std::string_view prefix, std::size_t limit);
 

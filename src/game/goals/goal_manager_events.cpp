@@ -62,7 +62,7 @@ constexpr uint32_t kGoalList = 0xC7EBD48F;                // GoalList
 constexpr uint32_t kAll = 0xC4E78E22;                     // ALL
 constexpr uint32_t kText = 0xC4745838;                    // text
 constexpr uint32_t kTrickText = 0x3EAFA520;               // tricktext
-constexpr uint32_t kTryDetails = 0xD23AD129;              // (name unknown: get_objective_try_details's structure)
+constexpr uint32_t kTryDetails = 0xD23AD129;              // (goal_attempt_info: get_objective_try_details's structure)
 constexpr uint32_t kSkater = 0x5B8AB877;                  // skater
 
 const char* const kNoDescription = "Define <goal_description> for this goal and it will appear here....If you'd like, "

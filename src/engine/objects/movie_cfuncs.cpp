@@ -26,7 +26,7 @@ namespace commands {
 
 namespace {
 
-constexpr uint32_t kUseGameCamera = 0x0C567FA2;        // (name unknown) PlaySkaterCamAnim: the game's camera taken over
+constexpr uint32_t kUseGameCamera = 0x0C567FA2;        // use_last_camera - PlaySkaterCamAnim: the game's camera taken over
 constexpr uint32_t kSkaterId = 0x5B24FAAA;             // SkaterId
 constexpr uint32_t kSkater = 0x5B8AB877;               // skater
 constexpr uint32_t kStop = 0x46A9E949;                 // stop

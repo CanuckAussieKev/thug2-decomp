@@ -55,7 +55,7 @@ public:
 
     // 0x00434A60: the trigger of the node named `name` (a face's collision object): the node is the one named so -
     // looked up in the node manager (fetch_vertex) when `nodes` is null, else searched for in `nodes` from its end - its
-    // TriggerScript run on the object (start_script_task, with its online_mode_flag / Permanent flags, the node's name and
+    // TriggerScript run on the object (start_script_task, with its NetEnabled / Permanent flags, the node's name and
     // the parameters structure 0x5180A4DB of the node named by `other` +0x14 when there is one), the events recorded
     // (+0x28: a bit for each of the three in `events` that isn't 0). False when there's no node (ours - see the .cpp),
     // no TriggerScript, or the skate module skips the node (0x00565BB0).

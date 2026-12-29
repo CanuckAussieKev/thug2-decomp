@@ -936,7 +936,7 @@ std::vector<Seen>& stored_seen()
 }
 
 // The trigger's TriggerScript run on the skater, as the trigger component's get_trigger_node (0x00434A60) runs it: not when
-// the skate module skips the node (0x00565BB0), its online_mode_flag / Permanent flags, the node's name.
+// the skate module skips the node (0x00565BB0), its NetEnabled / Permanent flags, the node's name.
 void fire_on_leaving(objects::Entity* skater, uint32_t node)
 {
     script::Struct* structure = level_nodes::fetch_vertex(node, false);

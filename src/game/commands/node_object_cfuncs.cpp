@@ -129,12 +129,12 @@ constexpr uint32_t kAngles = 0x9D2D0915;     // "angles"
 constexpr uint32_t kScale = 0x13B9DA7B;      // "scale"
 constexpr uint32_t kCloneFrom = 0xEDC063B9;  // (name unknown) a level geometry node's sector to copy
 constexpr uint32_t kOccluder = 0x4E549FE1;   // (name unknown) a level geometry node's flag (0x0048BF90)
-constexpr uint32_t kLevelColor = 0x99A9B716; // (name unknown) a level object's colour, added from the time of day
+constexpr uint32_t kLevelColor = 0x99A9B716; // color - a level object's colour, added from the time of day
 constexpr uint32_t kViewerCameraObject = 0xEB17151B; // (name unknown) the viewer's camera object
 
 // The node classes.
 constexpr uint32_t kClassPedestrian = 0xA0DFAC98;     // "Pedestrian"
-constexpr uint32_t kClass061a741e = 0x061A741E;       // (name unknown) made as a pedestrian
+constexpr uint32_t kClass061a741e = 0x061A741E;       // "ped": made as a pedestrian
 constexpr uint32_t kClassClimbingNode = 0x30C19600;   // "ClimbingNode"
 constexpr uint32_t kClassRailNode = 0x8E6B02AD;       // "RailNode"
 constexpr uint32_t kClassProximNode = 0x08470F2E;     // "ProximNode"
@@ -511,15 +511,15 @@ bool cfunc_create_from_structure(script::Struct* params, script::Context /*conte
 
 namespace {
 
-constexpr uint32_t kCreatedAtStart = 0x7C2552B9;  // (name unknown) a node's object made when the level starts
-constexpr uint32_t kSurfaceKindKey = 0x7E4813A7;  // (name unknown) a level sector's terrain
+constexpr uint32_t kCreatedAtStart = 0x7C2552B9;  // CreatedAtStart - a node's object made when the level starts
+constexpr uint32_t kSurfaceKindKey = 0x7E4813A7;  // LightGroup (the key's name) - read here as a level sector's terrain
 constexpr uint32_t kDefaultTerrain = 0xE3714DC1;  // (name unknown) ... when none is given
 constexpr uint32_t kTrickObject = 0x1645B830;     // (name unknown) a node that is a trick object
 constexpr uint32_t kCluster = 0x1A3A966B;         // (name unknown) its cluster (its own name if none)
 constexpr uint32_t kAllTrickObjects = 0xB675F8F6; // (name unknown) the global making every node a trick object
 constexpr uint32_t kNoGapChecklist = 0xF7ECD937;  // (name unknown) the global leaving the gap checklist alone
-constexpr uint32_t kRailRemove1 = 0x7321A8D6;     // (name unknown) removed from rail nodes with angles
-constexpr uint32_t kGeometryRemove = 0x2D7E583B;  // (name unknown) removed from level geometry nodes
+constexpr uint32_t kRailRemove1 = 0x7321A8D6;     // type - removed from rail nodes with angles
+constexpr uint32_t kGeometryRemove = 0x2D7E583B;  // CollisionMode - removed from level geometry nodes
 constexpr uint32_t kParkEditorOff = 0xD443A2BC;   // ParkBuilderMode::kStateOff
 
 // The sector named `name` in any scene (0x0048C510; null if none).
@@ -814,8 +814,8 @@ bool cfunc_re_load_node_array(script::Struct* /*params*/, script::Context contex
 
 namespace {
 
-constexpr uint32_t kColor = 0x99A9B716;   // (name unknown) SetObjectColor's colour (0xBBGGRR)
-constexpr uint32_t kTerrain = 0x9655CFF7; // (name unknown) the terrain a node's sector gets
+constexpr uint32_t kColor = 0x99A9B716;   // color - SetObjectColor's colour (0xBBGGRR)
+constexpr uint32_t kTerrain = 0x9655CFF7; // light_group (the key's name) - read here as the terrain a node's sector gets
 
 // flag_command_by_name's walk data (game_flow_cfuncs.cpp) {id, value, action, result, found}.
 struct NodeFlagCommand {
@@ -1122,7 +1122,7 @@ bool node_command_by_name(script::Struct* params, script::Context context, int a
     }
     uint32_t prefix = 0;
     if (params->hash_from_name_or_text(kPrefix, &prefix, 0)) { // "prefix"
-        const bool is_prefix = !params->has_bare_flag(0x80804991U);
+        const bool is_prefix = !params->has_bare_flag(0x80804991U); // NoPrefixWarning
         (void)is_prefix; // (passed to 0x0045BF90, which ignores it)
         for (const uint32_t node : level_nodes::collect_nodes_by_prefix(prefix)) {
             if (node_command(checksums::Name{node}, action, context, params) && action == kNodeActionAlive) {

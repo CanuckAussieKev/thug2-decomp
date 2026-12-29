@@ -103,13 +103,13 @@ namespace {
 constexpr uint32_t kJoinScript = 0xFF5C39B6;           // (names unknown) JoinServer's scripts: before joining,
 constexpr uint32_t kJoinedNetGameScript = 0xFF898BE6;  // and after each client of a network game
 constexpr uint32_t kNetSetupFailedScript = 0x6D51F203; // (name unknown) TestNetSetup's when the setup failed
-constexpr uint32_t kNetSetupError = 0xC4745838;        // (name unknown) its error text
-constexpr uint32_t kOnlineScript = 0x90FF204D;         // (names unknown) ConnectToInternet's scripts
+constexpr uint32_t kNetSetupError = 0xC4745838;        // text - its error text
+constexpr uint32_t kOnlineScript = 0x90FF204D;         // success (the other's name unknown) - ConnectToInternet's scripts
 constexpr uint32_t kFailScript = 0xDE64FC3E;
 constexpr uint32_t kCallback = 0x86068BD9;             // "callback"
 constexpr uint32_t kSlomoComponent = 0x5BD63B29;       // (name unknown) the local skater's component SetSlomo tells
 constexpr uint32_t kPlayerNamesOffScript = 0x271D435C; // (name unknown)
-constexpr uint32_t kSkaterType = 0xBAF9B341;           // (name unknown) the skaters' object type
+constexpr uint32_t kSkaterType = 0xBAF9B341;           // OBJECT_TYPE_SKATER - the skaters' object type
 
 objects::GameEntity* get_home_rider() { return modules::Skate::sole()->get_home_rider(); }
 memory::Hub* mem_manager() { return memory::Hub::get_pull(); }

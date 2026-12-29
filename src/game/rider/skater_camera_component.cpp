@@ -349,7 +349,7 @@ namespace {
 
 constexpr uint32_t kSkaterCameraModule = 0x5E43A604; // SkaterCamera
 constexpr uint32_t kTimeName = 0x906B67BA;           // time
-constexpr uint32_t kSkaterObjectType = 0xBAF9B341;   // (name unknown) the skaters' object type
+constexpr uint32_t kSkaterObjectType = 0xBAF9B341;   // OBJECT_TYPE_SKATER - the skaters' object type
 
 // NOT ORIGINAL (round PHYS23, port decision D-112): SetSkaterCamLerpReductionTimer time=<seconds> - THPS3's (0x0041CF40)
 // and THPS4's (0x00519E40) script command, which THUG2 dropped: on the running skater's camera, the follow rates

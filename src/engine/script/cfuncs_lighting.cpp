@@ -39,7 +39,7 @@ constexpr int kMillisecondsPerSecond = 1000;
 
 constexpr uint32_t kParam = 0x5B058376;         // "param"
 constexpr uint32_t kTerrain = 0x3789AC4E;       // "terrain"
-constexpr uint32_t kTerrainIndex = 0x75D274BE;  // (name unknown) the terrain as a number
+constexpr uint32_t kTerrainIndex = 0x75D274BE;  // terrain_id - the terrain as a number
 constexpr uint32_t kTheta = 0xF4E775F6;         // "theta"
 constexpr uint32_t kPhi = 0xCD0576EE;           // "phi"
 constexpr uint32_t kRadius = 0xC48391A5;        // "radius"

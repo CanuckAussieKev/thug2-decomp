@@ -19,7 +19,9 @@
 //   editor-tools\pipeline\script_facts\  (round EDHINTS) the Script panel's facts tool (tools/qbjs/script_facts.ts -
 //                                 FACTS_FILES): the editor runs it when its Script panel first opens in a session;
 //                                 (round QEDIT) and q_text.ts, which compiles a level's script file - TypeScript or Q -
-//                                 and writes the other language from the .qb
+//                                 and writes the other language from the .qb; (round EDOCS) and commands.json, the
+//                                 script commands' documentation (data/script_docs - DOCS_FILE), which the facts
+//                                 tool merges in
 //   editor-tools\anteara\         Anteara Mod (tools/anteara), which make_menu_level installs into the overlay when it is
 //                                 beside the pipeline
 //   editor-tools\retail_limits\dinput8.dll  the retail-limits DLL (src/retail_limits: 32-bit, as the original game),
@@ -70,6 +72,9 @@ export const QBJS = path.join(ROOT, "tools", "qbjs");
 // (round QEDIT) and the script file's compiler, Q and TypeScript kept in step (tools/qbjs/q_text.ts)
 export const FACTS_FILES = ["script_facts.ts", "q_text.ts"] as const;
 export const FACTS_FOLDER = "script_facts";
+// (round EDOCS) the documentation, beside the facts tool (script_facts.ts DOCS_FILES looks there first)
+export const DOCS_FOLDER = path.join(ROOT, "data", "script_docs");
+export const DOCS_FILE = "commands.json";
 
 // The files of a submodule (tracked, and new ones not ignored) that go into the bundle: not its tests, lint and
 // type-check settings or CI.
@@ -227,6 +232,7 @@ async function main(): Promise<number> {
             [anteara, antearaFiles],
             [GAME, [...BAKE_FILES]],
             [QBJS, [...FACTS_FILES]],
+            [DOCS_FOLDER, [DOCS_FILE]],
         ],
     );
     if (!values.force && readKey(out) === key && fs.existsSync(path.join(out, "node.exe"))) {
@@ -244,6 +250,7 @@ async function main(): Promise<number> {
     copyFiles(pipeline, pipelineFiles, path.join(work, "pipeline"));
     copyFiles(GAME, BAKE_FILES, path.join(work, "pipeline", BAKE_FOLDER));
     copyFiles(QBJS, FACTS_FILES, path.join(work, "pipeline", FACTS_FOLDER));
+    copyFiles(DOCS_FOLDER, [DOCS_FILE], path.join(work, "pipeline", FACTS_FOLDER));
     if (antearaFiles.length) copyFiles(anteara, antearaFiles, path.join(work, "anteara"));
     // (the converters the pipeline pins, production only: built on install - their prepare - from the lock file)
     const npm = spawnSync("npm ci --omit=dev --no-audit --no-fund", {

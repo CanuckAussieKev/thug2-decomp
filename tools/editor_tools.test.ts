@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { BAKE_FILES, bundledFiles, FACTS_FILES, GAME, NODE_VERSION, NODE_ZIP, QBJS } from "./editor_tools.ts";
+import {
+    BAKE_FILES,
+    bundledFiles,
+    DOCS_FILE,
+    DOCS_FOLDER,
+    FACTS_FILES,
+    GAME,
+    NODE_VERSION,
+    NODE_ZIP,
+    QBJS,
+} from "./editor_tools.ts";
+import { DOCS_NAME } from "./qbjs/script_facts.ts";
 
 test("the editor's tools folder leaves out the submodules' tests and settings", () => {
     assert.deepEqual(
@@ -53,4 +64,10 @@ test("the bundled script facts tool imports only packages beside it", () => {
             assert.ok(spec.startsWith("node:") || spec.startsWith("thug2-"), `${file} imports ${spec}`);
         }
     }
+});
+
+// (round EDOCS) and the documentation beside it, under the name the tool looks for
+test("the script commands' documentation is bundled beside the facts tool", () => {
+    assert.equal(DOCS_FILE, DOCS_NAME);
+    assert.ok(fs.existsSync(path.join(DOCS_FOLDER, DOCS_FILE)));
 });

@@ -176,14 +176,27 @@ bool read_corpus(const std::string& path, std::string* header, std::vector<Case>
 
 // (round EDHINTS) the facts the help checks know: a member function, a C function that waits, a script of the game
 // and one of a level - script_facts.ts's form.
+// (round EDOCS) with the documentation's lines (facts version 2): Obj_MoveToNode's (high), Wait's (medium) and Add, a
+// name the game's scripts call that nothing defines.
 constexpr const char* kFacts =
-    "thug2-decomp script facts 1\n"
+    "thug2-decomp script facts 2\n"
     "key\tcheck\n"
+    "command\tAdd\tother\tno\t1\t\t\n"
+    "doc\tNot a command of this game: calling it does nothing (a warning is logged; false in an if).\thigh\tmissing\tsrc/script_qb/cscript_exec.cpp:418\n"
+    "notes\tNo script of this name is in the game's loaded script files and the engine has no handler.\n"
     "command\tObj_MoveToNode\tmember\tno\t2378\t\tmotion;skatercorephysics\n"
-    "field\tname\tname 2021\t2378\t\t0\n"
-    "field\tSpeed\tint 817, float 24\t877\t\t0\n"
+    "doc\tMoves the object in a straight line to a node.\thigh\t\tsrc/engine/objects/motion_component.cpp:192\n"
+    "waitsdoc\tNo - use Obj_WaitMove.\n"
+    "flagdoc\tOrient\tWhen put there at once (no Speed, no time): take the node's angles.\n"
+    "field\tname\tname 2021\t2378\t\t0\tThe node.\n"
+    "field\tSpeed\tint 817, float 24\t877\t\t0\tSpeed in mph.\n"
     "flag\tOrient\t363\n"
     "command\tWait\tcfunc\tyes\t25385\t\t\n"
+    "doc\tPauses the script.\tmedium\t\tsrc/engine/script/script_cfuncs.cpp:397\n"
+    "waitsdoc\tYes.\n"
+    "valuedoc\tDuration (unnamed number, default 0): milliseconds unless a unit flag is given.\n"
+    "flagdoc\tSeconds\tSeconds.\n"
+    "flagdoc\tframes\tFrames of 1/60 s (16.67 ms each).\n"
     "value\tint 16044, float 7412\n"
     "flag\tSeconds\t9402\n"
     "flag\tframes\t3745\n"
@@ -566,10 +579,79 @@ void check_rules()
 
 // --- the help (round EDHINTS) ------------------------------------------------------------------------------------------
 
+// (round EDOCS) the documentation in the help: a documented command's hover, signature and completion, a medium entry's
+// "not fully checked", a name nothing defines - TypeScript's form and Q's.
+bool has_line(const std::vector<std::string>& lines, const std::string& line) { return std::ranges::find(lines, line) != lines.end(); }
+
+void check_doc_help(const Harness& h)
+{
+    const sa::Facts& facts = h.facts;
+    const std::string unsure = "Not fully checked - parts of this may be incomplete or wrong.";
+    const sa::CommandFacts& move = facts.commands.at("obj_movetonode");
+    expect(move.description == "Moves the object in a straight line to a node." && move.confidence == sa::Confidence::kHigh && !move.missing &&
+               move.source == "src/engine/objects/motion_component.cpp:192" && move.waits_doc == "No - use Obj_WaitMove." &&
+               move.flag_docs.size() == 1 && move.fields.at(1).description == "Speed in mph.",
+           "docs: a command's documentation read - summary, confidence, source, waits, a flag's and a field's text");
+    const sa::CommandFacts& wait = facts.commands.at("wait");
+    expect(wait.confidence == sa::Confidence::kMedium && wait.value_docs.size() == 1 && wait.flag_docs.size() == 2 && sa::not_fully_checked(wait) == unsure &&
+               sa::not_fully_checked(move).empty(),
+           "docs: a medium entry is not fully checked, a high one is");
+    for (const st::Lang lang : {st::Lang::kTs, st::Lang::kQ}) {
+        const bool q = lang == st::Lang::kQ;
+        const std::string in = q ? " (Q)" : " (TypeScript)";
+        std::size_t bright = 0;
+        const std::vector<std::string> told = sa::hover({.kind = sa::WordKind::kCommand, .name = "Obj_MoveToNode"}, h.knowledge, lang, &bright);
+        expect(told.size() > 4 && told.at(1) == "Moves the object in a straight line to a node." && bright == 2 && !has_line(told, unsure) &&
+                   has_line(told, "  name: name - passed 2378 times") && has_line(told, "      The node.") && has_line(told, "      Speed in mph.") &&
+                   has_line(told, "Flags:") && has_line(told, std::string("  ") + (q ? "" : "N.") + "Orient - When put there at once (no Speed, no time): take the node's angles.") &&
+                   has_line(told, "Defined in src/engine/objects/motion_component.cpp:192") &&
+                   has_line(told, "Member function (motion, skatercorephysics) - Waits: No - use Obj_WaitMove. - the game calls it 2378 times"),
+               "docs: a documented command's hover - summary, fields with their text, flags, where it is defined" + in);
+        const std::vector<std::string> waits = sa::hover({.kind = sa::WordKind::kCommand, .name = "Wait"}, h.knowledge, lang);
+        expect(waits.size() > 3 && waits.at(2) == unsure && has_line(waits, "Values:") &&
+                   has_line(waits, "  Duration (unnamed number, default 0): milliseconds unless a unit flag is given."),
+               "docs: a medium command's hover says it is not fully checked, its values' text" + in);
+        const std::vector<std::string> field = sa::hover({.kind = sa::WordKind::kField, .name = "speed", .command = "Obj_MoveToNode"}, h.knowledge, lang, &bright);
+        expect(field.size() == 3 && field.at(0) == "Speed: int | float - passed 877 times" && field.at(1) == "Speed in mph." && field.at(2) == "A field of Obj_MoveToNode" && bright == 2,
+               "docs: a field's hover - its facts, its text" + in);
+        const std::vector<std::string> missing = sa::hover({.kind = sa::WordKind::kCommand, .name = "add"}, h.knowledge, lang);
+        expect(missing.size() == 3 && missing.at(1).starts_with("Not a command of this game: calling it does nothing") &&
+                   missing.at(2).starts_with("No script of this name") && !has_line(missing, "Defined in src/script_qb/cscript_exec.cpp:418"),
+               "docs: a name nothing defines - its hover says it isn't a command of this game (no 'defined in')" + in);
+        sa::CallSite at_speed;
+        at_speed.found = true;
+        at_speed.in_fields = true;
+        at_speed.at_key = true;
+        at_speed.field = "Speed";
+        expect(sa::signature(move, at_speed, lang).doc == "Speed in mph.", "docs: the signature shows the field being typed's text" + in);
+        sa::CallSite blank = at_speed;
+        blank.field.clear();
+        expect(sa::signature(move, blank, lang).doc == "Moves the object in a straight line to a node.", "docs: with no field typed, the command's summary" + in);
+    }
+    sa::CallSite at_flag;
+    at_flag.found = true;
+    at_flag.in_fields = true;
+    at_flag.at_key = true;
+    at_flag.field = "orient";
+    const sa::Signature flag_sig = sa::signature(move, at_flag, st::Lang::kQ);
+    bool unknown_piece = false;
+    for (const sa::Piece& piece : flag_sig.pieces) {
+        unknown_piece = unknown_piece || piece.text.ends_with("?");
+    }
+    expect(flag_sig.doc == "Orient - When put there at once (no Speed, no time): take the node's angles." && flag_sig.detail == "A flag - Orient" && !unknown_piece,
+           "docs: Q - a documented flag typed where a field goes: its text, not an unknown field");
+    expect(sa::completion_detail(move) == "Moves the object in a straight line to a node." &&
+               sa::completion_detail(wait) == "Pauses the script. " + unsure && sa::completion_detail(facts.commands.at("game_helper")).empty(),
+           "docs: the completion list's detail - the summary (medium: not fully checked); none undocumented");
+    const std::vector<sa::FieldItem> items = sa::complete_fields(move, "sp", 10);
+    expect(items.size() == 1 && items.front().description == "Speed in mph.", "docs: a field completing carries its text");
+    expect(sa::about(facts.commands.at("add")) == "Not a command of this game - the game calls it once", "docs: what a missing name is");
+}
+
 void check_help_rules(const Harness& h)
 {
     const sa::Facts& facts = h.facts;
-    expect(facts.commands.size() == 4 && facts.key == "check", "help: the facts file read (4 commands, its key)");
+    expect(facts.commands.size() == 5 && facts.key == "check", "help: the facts file read (5 commands, its key)");
     const sa::CommandFacts& move = facts.commands.at("obj_movetonode");
     expect(move.kind == sa::Kind::kMember && move.components.size() == 2 && move.fields.size() == 2 && move.flags.size() == 1 && move.calls == 2378,
            "help: a member function's facts - its components, fields, flags and calls");
@@ -650,15 +732,17 @@ void check_help_rules(const Harness& h)
     }
     expect(pieces == "Obj_MoveToNode({ name: name, Speed: int | float }, N.Orient)" && active == "Speed: int | float",
            "help: the signature, the field being typed marked (" + pieces + ")");
-    expect(sig.detail == "Speed: int | float - passed 877 times" && sig.about == "Member function (motion, skatercorephysics) - Returns at once - the game calls it 2378 times",
-           "help: the signature's lines (" + sig.detail + " / " + sig.about + ")");
+    expect(sig.detail == "Speed: int | float - passed 877 times" && sig.doc == "Speed in mph." &&
+               sig.about == "Member function (motion, skatercorephysics) - Waits: No - use Obj_WaitMove. - the game calls it 2378 times",
+           "help: the signature's lines - the field's facts, its documentation, the command (" + sig.detail + " / " + sig.doc + " / " + sig.about + ")");
     sa::CallSite value_site;
     value_site.found = true;
     value_site.argument = 1;
     const sa::Signature wait = sa::signature(facts.commands.at("wait"), value_site);
     expect(wait.pieces.size() == 3 && wait.pieces.at(1).active && wait.pieces.at(1).text == "int | float, N.Seconds | N.frames" &&
-               wait.detail == "Values: int | float - Flags: N.Seconds, N.frames",
-           "help: a call's values marked when not in its braces");
+               wait.detail == "Values: int | float - Flags: N.Seconds, N.frames" &&
+               wait.doc == "Duration (unnamed number, default 0): milliseconds unless a unit flag is given.",
+           "help: a call's values marked when not in its braces, their documentation under them");
     sa::CallSite new_field = speed_site;
     new_field.field = "Bogus";
     expect(sa::signature(move, new_field).detail == "Bogus: not passed by the game's scripts", "help: a field the game never passes");
@@ -673,7 +757,9 @@ void check_help_rules(const Harness& h)
     const std::vector<std::string> on_node = sa::hover({.kind = sa::WordKind::kNode, .name = "Ped01"}, h.knowledge);
     expect(on_node.size() == 2 && on_node.at(1) == "A node of this level - class Pedestrian", "help: a node's hover");
     const std::vector<std::string> on_cmd = sa::hover({.kind = sa::WordKind::kCommand, .name = "wait"}, h.knowledge);
-    expect(on_cmd.size() == 4 && on_cmd.at(0) == "Wait(...)" && on_cmd.at(1).starts_with("C function - Waits"), "help: a command's hover");
+    expect(on_cmd.size() >= 4 && on_cmd.at(0) == "Wait(...)" && on_cmd.at(1) == "Pauses the script." && on_cmd.at(3) == "C function - Waits: Yes. - the game calls it 25385 times",
+           "help: a command's hover - its summary, then what it is");
+    check_doc_help(h);
     expect(sa::hover({.kind = sa::WordKind::kCommand, .name = "Obj_ShadowOff"}, h.knowledge).size() == 2 &&
                sa::hover({.kind = sa::WordKind::kCommand, .name = "nothing_at_all"}, h.knowledge).empty(),
            "help: a member function no script calls; nothing for an unknown name");

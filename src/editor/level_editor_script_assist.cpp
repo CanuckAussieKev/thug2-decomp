@@ -33,7 +33,7 @@ namespace lang {
 const char* tr(const char* english) { return translate_hook() != nullptr ? translate_hook()(english) : english; }
 } // namespace lang
 
-constexpr std::string_view kHeader = "thug2-decomp script facts 1";
+constexpr std::string_view kHeader = "thug2-decomp script facts 2"; // (round EDOCS: 2 - the documentation)
 
 std::vector<std::string_view> split(std::string_view text, char by)
 {
@@ -178,11 +178,29 @@ bool parse_facts(std::string_view text, Facts* facts)
             field.calls = std::atoi(std::string(cell(cells, 3)).c_str());
             field.value = cell(cells, 4);
             field.read = cell(cells, 5) == "1";
+            field.description = cell(cells, 6);
             current->fields.push_back(std::move(field));
         } else if (current != nullptr && what == "value") {
             current->values = cell(cells, 1);
         } else if (current != nullptr && what == "flag") {
             current->flags.emplace_back(cell(cells, 1));
+        } else if (current != nullptr && what == "doc") {
+            // (round EDOCS) doc <summary> <confidence> <missing | script | empty> <source>
+            current->description = cell(cells, 1);
+            const std::string_view confidence = cell(cells, 2);
+            current->confidence = confidence == "high" ? Confidence::kHigh : confidence == "medium" ? Confidence::kMedium : confidence == "low" ? Confidence::kLow : Confidence::kNone;
+            current->missing = cell(cells, 3) == "missing";
+            current->source = cell(cells, 4);
+        } else if (current != nullptr && what == "returns") {
+            current->returns = cell(cells, 1);
+        } else if (current != nullptr && what == "waitsdoc") {
+            current->waits_doc = cell(cells, 1);
+        } else if (current != nullptr && what == "notes") {
+            current->notes = cell(cells, 1);
+        } else if (current != nullptr && what == "valuedoc") {
+            current->value_docs.emplace_back(cell(cells, 1));
+        } else if (current != nullptr && what == "flagdoc") {
+            current->flag_docs.push_back({.name = std::string(cell(cells, 1)), .description = std::string(cell(cells, 2))});
         }
     }
     return true;
@@ -1032,8 +1050,14 @@ std::string about(const CommandFacts& command)
         out = lang::tr("Command");
         break;
     }
-    out += " - ";
-    out += command.waits == Waits::kYes ? lang::tr("Waits") : command.waits == Waits::kMaybe ? lang::tr("May wait") : lang::tr("Returns at once");
+    if (command.missing) {
+        out = lang::tr("Not a command of this game"); // (round EDOCS)
+    } else if (!command.waits_doc.empty()) {
+        out += std::string(" - ") + lang::tr("Waits:") + " " + command.waits_doc; // (round EDOCS: the documentation's)
+    } else {
+        out += " - ";
+        out += command.waits == Waits::kYes ? lang::tr("Waits") : command.waits == Waits::kMaybe ? lang::tr("May wait") : lang::tr("Returns at once");
+    }
     if (command.calls > 0) {
         out += std::string(" - ") + with_number(command.calls == 1 ? lang::tr("the game calls it once") : lang::tr("the game calls it %d times"), command.calls);
     }
@@ -1061,7 +1085,16 @@ Signature signature(const CommandFacts& command, const CallSite& site, script_ru
         }
     }
     const bool more = command.fields.size() > shown.size();
-    const bool unknown_field = site.in_fields && !site.field.empty() && active == nullptr;
+    // (round EDOCS) a documented flag being typed (Q: a bare word where a field's name goes) - not an unknown field
+    const FlagDoc* flag = nullptr;
+    if (active == nullptr && site.in_fields && !site.field.empty()) {
+        for (const FlagDoc& f : command.flag_docs) {
+            if (lower(f.name) == lower(site.field)) {
+                flag = &f;
+            }
+        }
+    }
+    const bool unknown_field = site.in_fields && !site.field.empty() && active == nullptr && flag == nullptr;
     if (!shown.empty() || unknown_field || site.in_fields) {
         const char* separator = q ? " " : ", ";
         if (!q) {
@@ -1111,8 +1144,22 @@ Signature signature(const CommandFacts& command, const CallSite& site, script_ru
     } else if (!sig.pieces.empty() && sig.pieces.back().text.ends_with(' ')) {
         sig.pieces.back().text.pop_back(); // (a command with nothing to pass: its name alone)
     }
+    // (round EDOCS) the documentation's text of what is being typed: a field, a flag, the unnamed values - else the
+    // command's summary
+    if (active != nullptr && !active->description.empty()) {
+        sig.doc = active->description;
+    } else if (flag != nullptr) {
+        sig.doc = flag->name + " - " + flag->description;
+    } else if (!site.in_fields && !command.value_docs.empty()) {
+        const auto at = static_cast<std::size_t>(std::max(site.argument, 0));
+        sig.doc = command.value_docs.size() == 1 || at >= command.value_docs.size() ? command.value_docs.front() : command.value_docs.at(at);
+    } else {
+        sig.doc = command.description;
+    }
     if (active != nullptr) {
         sig.detail = field_line(*active);
+    } else if (flag != nullptr) {
+        sig.detail = std::string(lang::tr("A flag")) + " - " + (q ? "" : "N.") + flag->name;
     } else if (unknown_field) {
         sig.detail = site.field + ": " + lang::tr("not passed by the game's scripts");
     } else if (site.in_fields) {
@@ -1135,10 +1182,20 @@ Signature signature(const CommandFacts& command, const CallSite& site, script_ru
     return sig;
 }
 
-std::vector<std::string> hover(const Word& word, const Knowledge& knowledge, script_rules::Lang lang)
+std::string not_fully_checked(const CommandFacts& command)
+{
+    return command.confidence == Confidence::kMedium || command.confidence == Confidence::kLow ? lang::tr("Not fully checked - parts of this may be incomplete or wrong.") : "";
+}
+
+std::vector<std::string> hover(const Word& word, const Knowledge& knowledge, script_rules::Lang lang, std::size_t* bright)
 {
     const bool q = lang == script_rules::Lang::kQ;
+    const char* flag_mark = q ? "" : "N.";
     std::vector<std::string> out;
+    std::size_t bright_lines = 1;
+    if (bright != nullptr) {
+        *bright = bright_lines;
+    }
     switch (word.kind) {
     case WordKind::kNone:
         return out;
@@ -1159,7 +1216,17 @@ std::vector<std::string> hover(const Word& word, const Knowledge& knowledge, scr
         for (const FieldFact& f : command->fields) {
             if (lower(f.name) == lower(word.name)) {
                 out.push_back(field_line(f));
+                if (!f.description.empty()) {
+                    out.push_back(f.description); // (round EDOCS)
+                    ++bright_lines;
+                }
                 out.push_back(std::string(lang::tr("A field of")) + " " + command->name);
+                if (const std::string unsure = not_fully_checked(*command); !unsure.empty() && !f.description.empty()) {
+                    out.push_back(unsure);
+                }
+                if (bright != nullptr) {
+                    *bright = bright_lines;
+                }
                 return out;
             }
         }
@@ -1179,22 +1246,59 @@ std::vector<std::string> hover(const Word& word, const Knowledge& knowledge, scr
         return out;
     }
     out.push_back(command->name + hint(*command));
-    out.push_back(about(*command));
+    // (round EDOCS) the documentation: the summary, how fully it was checked, then the facts with each field's text,
+    // the values and flags, what it returns, the notes and where the engine handles it
+    if (!command->description.empty()) {
+        out.push_back(command->description);
+        ++bright_lines;
+    }
+    if (const std::string unsure = not_fully_checked(*command); !unsure.empty()) {
+        out.push_back(unsure);
+    }
+    if (!command->missing || command->description.empty()) {
+        out.push_back(about(*command)); // (a missing one's summary says it already)
+    }
     for (std::size_t i = 0; i < command->fields.size() && i < kMostSignatureFields; ++i) {
-        out.push_back("  " + field_line(command->fields.at(i)));
+        const FieldFact& f = command->fields.at(i);
+        out.push_back("  " + field_line(f));
+        if (!f.description.empty()) {
+            out.push_back("      " + f.description);
+        }
     }
     if (command->fields.size() > kMostSignatureFields) {
         out.push_back("  " + with_number(lang::tr("and %d more"), static_cast<int>(command->fields.size() - kMostSignatureFields)));
     }
-    if (!command->values.empty()) {
+    if (!command->value_docs.empty()) {
+        out.emplace_back(lang::tr("Values:"));
+        for (const std::string& v : command->value_docs) {
+            out.push_back("  " + v);
+        }
+    } else if (!command->values.empty()) {
         out.push_back(std::string(lang::tr("Values:")) + " " + type_names(command->values));
     }
-    if (!command->flags.empty()) {
+    if (!command->flag_docs.empty()) {
+        out.emplace_back(lang::tr("Flags:"));
+        for (const FlagDoc& f : command->flag_docs) {
+            out.push_back("  " + std::string(flag_mark) + f.name + " - " + f.description);
+        }
+    } else if (!command->flags.empty()) {
         std::string flags;
         for (std::size_t i = 0; i < command->flags.size() && i < 8; ++i) {
-            flags += (i == 0 ? std::string() : std::string(", ")) + (q ? "" : "N.") + command->flags.at(i);
+            flags += (i == 0 ? std::string() : std::string(", ")) + flag_mark + command->flags.at(i);
         }
         out.push_back(std::string(lang::tr("Flags:")) + " " + flags);
+    }
+    if (!command->returns.empty()) {
+        out.push_back(std::string(lang::tr("Returns:")) + " " + command->returns);
+    }
+    if (!command->notes.empty()) {
+        out.push_back(command->notes);
+    }
+    if (!command->source.empty() && !command->missing) {
+        out.push_back(std::string(lang::tr("Defined in")) + " " + command->source);
+    }
+    if (bright != nullptr) {
+        *bright = bright_lines;
     }
     return out;
 }
@@ -1212,6 +1316,15 @@ std::string hint(const CommandFacts& command)
         out += command.fields.empty() ? "..." : ", ...";
     }
     return out + ")";
+}
+
+std::string completion_detail(const CommandFacts& command)
+{
+    std::string out = command.description;
+    if (const std::string unsure = not_fully_checked(command); !unsure.empty() && !out.empty()) {
+        out += " " + unsure;
+    }
+    return out;
 }
 
 std::vector<FieldItem> complete_fields(const CommandFacts& command, std::string_view prefix, std::size_t limit)
@@ -1235,7 +1348,7 @@ std::vector<FieldItem> complete_fields(const CommandFacts& command, std::string_
         if (lower(f->name) == want) {
             continue; // (typed out already)
         }
-        out.push_back({.name = f->name, .line = field_line(*f)});
+        out.push_back({.name = f->name, .line = field_line(*f), .description = f->description});
     }
     return out;
 }

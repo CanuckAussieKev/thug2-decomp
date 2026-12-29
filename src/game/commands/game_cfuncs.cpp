@@ -173,11 +173,11 @@ constexpr uint32_t kRightY = 0x1E4AC7E2;             // "righty"
 constexpr uint32_t kPrefType = 0x17DAE143;           // "pref_type"
 constexpr uint32_t kUiString = 0x96875C0F;           // "ui_string"
 constexpr uint32_t kChecksum = 0x21902065;           // "checksum"
-constexpr uint32_t kCustomSkaterFile = 0xF36C1878;   // (name unknown) the profile's custom skater file name
+constexpr uint32_t kCustomSkaterFile = 0xF36C1878;   // CASFileName: the profile's custom skater file name
 constexpr uint32_t kBothControllersIn = 0x07C28B45;  // (name unknown) the script run while both are plugged in
 constexpr uint32_t kControllerMissing = 0x9C9DFCF8;  // (name unknown) ... and while one isn't
 constexpr uint32_t kViewerCameraObject = 0xEB17151B; // (name unknown) the object whose camera a view mode uses
-constexpr uint32_t kSkaterCamObject = 0x967C138C;    // (name unknown) the object whose camera is used otherwise
+constexpr uint32_t kSkaterCamObject = 0x967C138C;    // skatercam0: the object whose camera is used otherwise
 
 // The skate module (modules::Skate, 0x007CE478) and its code we call through the game.
 
@@ -956,7 +956,7 @@ bool cfunc_set_scene_color(script::Struct* params, script::Context /*context*/)
 
 namespace {
 
-constexpr uint32_t kMenuText = 0xC4745838;   // (names unknown) a menu item's text,
+constexpr uint32_t kMenuText = 0xC4745838;   // "text": a menu item's text,
 constexpr uint32_t kMenuId = 0x40C698AF;     // "id"
 constexpr uint32_t kMenuParams = 0xB8437568; // its pad_choose parameters
 constexpr uint32_t kMenuScript = 0x2B0CFCA1; // its pad_choose script
