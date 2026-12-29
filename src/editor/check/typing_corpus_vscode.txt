@@ -1,0 +1,2093 @@
+# NOT ORIGINAL - the Script panel's typing, an independent VS Code user's cases (round EDTYPING2): what someone who
+# types TypeScript in VS Code every day presses without thinking, and what VS Code gives. Read by thug2_editor_check
+# (typing_checks.cpp - the format is described there) after typing_corpus.txt, and by tools/editor_typing.test.ts,
+# which compiles every case's text (`text` in a case's options: a fragment showing one key's rule, not compiled).
+# Where the panel differs from VS Code on purpose the case says so in a comment and asserts the panel's behaviour.
+
+=== header
+import { script, global, on, cmd, N, G, vec, pair, f, fbits, s, L, all, call, callOn, run, test, is, random, repeat, randomRange, add, sub, mul, div, lt, gt, at, dot, val, code } from "qb";
+const { Wait, Obj_MoveToNode, Obj_WaitMove, SendException, create_panel_message, PlaySound, IsAlive, SpawnScript, Obj_PlayAnim } = cmd;
+
+# --- pairs -----------------------------------------------------------------------------------------------------------
+
+=== case vs: an opener typed before a word is not closed
+--- options bare text
+--- start
+@|@foo
+--- keys
+(
+--- expect
+(foo
+
+=== case vs: an opener before a closer and a semicolon is closed
+--- options bare text
+--- start
+f(@|@);
+--- keys
+[
+--- expect
+f([]);
+--- cursor 1:4
+
+=== case vs: an opener before a quote is not closed
+--- options bare text
+--- start
+@|@"x"
+--- keys
+(
+--- expect
+("x"
+
+=== case vs: a quote before a word is not closed
+--- options bare text
+--- start
+@|@foo
+--- keys
+"
+--- expect
+"foo
+
+=== case vs: a quote after a word is not closed
+--- options bare text
+--- start
+foo@|@
+--- keys
+'
+--- expect
+foo'
+
+=== case vs: nested pairs typed with their closers leave one of each
+--- options bare text
+--- keys
+[{()}]
+--- expect
+[{()}]
+--- cursor 1:7
+
+=== case vs: Backspace through nested empty pairs takes them all
+--- options bare text
+--- keys
+[{("@BS@@BS@@BS@@BS@x
+--- expect
+x
+
+=== case vs: Delete in an empty pair takes only the closer
+--- options bare text
+--- keys
+(@Del@
+--- expect
+(
+
+=== case vs: a pair left and come back to is forgotten - Backspace takes one bracket
+--- options bare text
+--- keys
+(@Right@@Left@@BS@
+--- expect
+)
+
+=== case vs: a closer is typed over once, the next one is typed
+--- options bare text
+--- keys
+f())
+--- expect
+f())
+
+=== case vs: an escaped quote and an escaped backslash before the closing quote
+--- options bare text
+--- keys
+x = "a\"b" + 'c\\';
+--- expect
+x = "a\"b" + 'c\\';
+
+=== case vs: an apostrophe inside a string, quotes inside the other kind
+--- options bare text
+--- keys
+"it's" + 'say "hi"'
+--- expect
+"it's" + 'say "hi"'
+
+=== case vs: a selection wrapped by each opener and quote stays selected
+--- options bare text
+--- start
+@|@foo
+--- keys
+@S-End@([{'"
+--- expect
+([{'"foo"'}])
+--- selected
+foo
+
+=== case vs: a closer typed over a selection replaces it
+--- options bare text
+--- start
+@|@foo;
+--- keys
+@S-Right@@S-Right@@S-Right@)
+--- expect
+);
+
+=== case vs: an apostrophe in a line comment is not closed, a quote is
+--- options bare text
+--- keys
+// it 'is "so
+--- expect
+// it 'is "so"
+
+=== case vs: Enter between quotes is only a new line
+--- options bare text
+--- keys
+"@Enter@
+--- expect
+"
+"
+--- cursor 2:1
+
+=== case vs: arguments typed with their closers, the cursor after the last
+--- options bare text
+--- keys
+f(g[0], "s")
+--- expect
+f(g[0], "s")
+--- cursor 1:13
+
+# --- Enter and indentation -------------------------------------------------------------------------------------------
+
+=== case vs: a call's arguments over lines, leaving each closer with Down and End (never typing a closer)
+--- keys
+script("a", function* (p) {@Enter@
+yield* Wait(@Enter@
+1,@Enter@
+N.seconds,@Down@@End@;@Down@@End@;
+--- expect
+script("a", function* (p) {
+    yield* Wait(
+        1,
+        N.seconds,
+    );
+});
+--- cursor 6:4
+
+=== case vs: Enter after a comma inside open parentheses indents the continuation
+--- start
+script("a", function* (p) {
+    yield* Wait(1,@|@ N.seconds);
+});
+--- keys
+@Enter@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1,
+        N.seconds);
+});
+--- cursor 3:9
+
+=== case vs: Enter after a line comment that ends in a brace keeps the indentation
+--- start
+script("a", function* (p) {
+    // the loop {@|@
+});
+--- keys
+@Enter@yield* Wait(1);
+--- expect
+script("a", function* (p) {
+    // the loop {
+    yield* Wait(1);
+});
+
+=== case vs: Enter after a string that ends in a bracket keeps the indentation
+--- start
+script("a", function* (p) {
+    yield* create_panel_message({ text: "(" });@|@
+});
+--- keys
+@Enter@yield* Wait(1);
+--- expect
+script("a", function* (p) {
+    yield* create_panel_message({ text: "(" });
+    yield* Wait(1);
+});
+
+=== case vs: Enter at column 1 of a top-level line puts a blank line above
+--- start
+@|@global("a", 1);
+--- keys
+@Enter@
+--- expect
+
+global("a", 1);
+--- cursor 2:1
+
+=== case vs: Shift+Enter is Enter
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);@|@
+});
+--- keys
+@S-Enter@yield* Wait(2);
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+    yield* Wait(2);
+});
+
+=== case vs: Enter after an opening bracket with values after it
+--- start
+global("g", [@|@1, 2]);
+--- keys
+@Enter@
+--- expect
+global("g", [
+    1, 2]);
+--- cursor 2:5
+
+=== case vs: Enter before a closer that isn't right after its opener - the closer back at the opener's line's indentation
+--- start
+script("a", function* (p) {
+    yield* Wait(
+        1,@|@);
+});
+--- keys
+@Enter@
+--- expect
+script("a", function* (p) {
+    yield* Wait(
+        1,
+    );
+});
+--- cursor 4:5
+
+=== case vs: Enter before a closing bracket on the opener's own line
+--- start
+global("g", [1, 2@|@]);
+--- keys
+@Enter@
+--- expect
+global("g", [1, 2
+]);
+--- cursor 2:1
+
+=== case vs: Enter in the middle of a statement carries the rest down at the same indentation
+--- start
+script("a", function* (p) {
+    yield* Wait(1); @|@yield* Wait(2);
+});
+--- keys
+@Enter@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+});
+--- cursor 3:5
+
+=== case vs: an if typed in front of an existing statement, then its closer and an else
+--- start
+script("a", function* (p) {
+    @|@yield* Wait(1);
+});
+--- keys
+if (is(p.go, 1)) {@Enter@@End@@Enter@} else {@Enter@yield* Wait(2);
+--- expect
+script("a", function* (p) {
+    if (is(p.go, 1)) {
+        yield* Wait(1);
+    } else {
+        yield* Wait(2);
+    }
+});
+
+# --- Backspace and Delete ---------------------------------------------------------------------------------------------
+
+=== case vs: Backspace at column 1 joins the line to the one above
+--- options bare text
+--- start
+a = 1;
+@|@b = 2;
+--- keys
+@BS@
+--- expect
+a = 1;b = 2;
+--- cursor 1:7
+
+=== case vs: Delete at a line's end joins the next line, its indentation kept
+--- options bare text
+--- start
+    a();@|@
+    b();
+--- keys
+@Del@
+--- expect
+    a();    b();
+--- cursor 1:9
+
+=== case vs: Ctrl+Delete at a line's end takes the line break and the next line's indentation
+--- options bare text
+--- start
+    a();@|@
+    b();
+--- keys
+@C-Del@
+--- expect
+    a();b();
+--- cursor 1:9
+
+=== case vs: Ctrl+Backspace at column 1 takes only the line break
+--- options bare text
+--- start
+a = 1;
+@|@b = 2;
+--- keys
+@C-BS@
+--- expect
+a = 1;b = 2;
+--- cursor 1:7
+
+=== case vs: Ctrl+Backspace in the indentation takes the white space, not the line above
+--- options bare text
+--- start
+a();
+    @|@b();
+--- keys
+@C-BS@
+--- expect
+a();
+b();
+--- cursor 2:1
+
+=== case vs: Ctrl+Backspace takes a word and the one space after it; twice the next
+--- options bare text
+--- start
+foo bar @|@baz
+--- keys
+@C-BS@
+--- expect
+foo baz
+--- cursor 1:5
+
+=== case vs: Ctrl+Backspace twice
+--- options bare text
+--- start
+foo bar @|@baz
+--- keys
+@C-BS@@C-BS@
+--- expect
+baz
+
+=== case vs: Ctrl+Backspace after several spaces takes only the spaces
+--- options bare text
+--- start
+foo   @|@bar
+--- keys
+@C-BS@
+--- expect
+foobar
+
+=== case vs: Ctrl+Backspace stops at punctuation - a name, its dot, the name before
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.seconds@|@);
+});
+--- keys
+@C-BS@@C-BS@@C-BS@N.frames
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.frames);
+});
+
+=== case vs: Ctrl+Delete takes a word, then the punctuation, then the space and the next word
+--- options bare text
+--- start
+@|@yield* Wait(1);
+--- keys
+@C-Del@
+--- expect
+* Wait(1);
+
+=== case vs: Ctrl+Delete three times
+--- options bare text
+--- start
+@|@yield* Wait(1);
+--- keys
+@C-Del@@C-Del@@C-Del@
+--- expect
+(1);
+
+=== case vs: Ctrl+Delete before several spaces takes only the spaces
+--- options bare text
+--- start
+a@|@    b
+--- keys
+@C-Del@
+--- expect
+ab
+
+=== case vs: Delete pressed three times is one undo step
+--- options bare text
+--- start
+@|@abcdef
+--- keys
+@Del@@Del@@Del@@C-z@
+--- expect
+abcdef
+--- cursor 1:1
+
+=== case vs: Backspace pressed three times is one undo step, the cursor back after the text
+--- options bare text
+--- start
+abcdef@|@
+--- keys
+@BS@@BS@@BS@@C-z@
+--- expect
+abcdef
+--- cursor 1:7
+
+=== case vs: Shift+Backspace is Backspace
+--- options bare text
+--- start
+abc@|@
+--- keys
+@S-BS@
+--- expect
+ab
+
+=== case vs: Delete takes a selection over lines
+--- start
+script("a", function* (p) {
+@|@    yield* Wait(1, N.seconds);
+    yield* PlaySound(N.Splash);
+});
+--- keys
+@S-Down@@Del@
+--- expect
+script("a", function* (p) {
+    yield* PlaySound(N.Splash);
+});
+--- cursor 2:1
+
+# --- moving ------------------------------------------------------------------------------------------------------------
+
+=== case vs: Ctrl+Right three times - a word, the star, the next word
+--- start
+script("a", function* (p) {
+@|@    yield* Wait(1, N.seconds);
+});
+--- keys
+@C-Right@@C-Right@@C-Right@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+--- cursor 2:16
+
+=== case vs: Ctrl+Right seven times - over the bracket to the number, the comma, a name, its dot and member
+--- start
+script("a", function* (p) {
+@|@    yield* Wait(1, N.seconds);
+});
+--- keys
+@C-Right@@C-Right@@C-Right@@C-Right@@C-Right@@C-Right@@C-Right@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+--- cursor 2:29
+
+=== case vs: Ctrl+Left twice from the line's end - the closers, then the word's start
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);@|@
+});
+--- keys
+@C-Left@@C-Left@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+--- cursor 2:22
+
+=== case vs: Ctrl+Left five times - a dot or bracket alone after a word is stepped over
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);@|@
+});
+--- keys
+@C-Left@@C-Left@@C-Left@@C-Left@@C-Left@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+--- cursor 2:12
+
+=== case vs: Ctrl+Right at a line's end goes to the end of the next line's first word
+--- options bare text
+--- start
+a();@|@
+    b();
+--- keys
+@C-Right@
+--- expect
+a();
+    b();
+--- cursor 2:6
+
+=== case vs: Ctrl+Left at column 1 goes to the last word of the line above
+--- options bare text
+--- start
+a();
+@|@    b();
+--- keys
+@C-Left@
+--- expect
+a();
+    b();
+--- cursor 1:2
+
+=== case vs: Ctrl+Shift+Right selects the word, typing replaces it
+--- start
+script("a", function* (p) {
+    yield* Wait(@|@1, N.seconds);
+});
+--- keys
+@C-S-Right@25
+--- expect
+script("a", function* (p) {
+    yield* Wait(25, N.seconds);
+});
+
+=== case vs: Ctrl+Shift+Left selects back over a word
+--- options bare text
+--- start
+foo bar@|@
+--- keys
+@C-S-Left@
+--- expect
+foo bar
+--- selected
+bar
+
+=== case vs: Down and Up keep the column through shorter lines
+--- options bare text
+--- start
+abcdefghij@|@
+ab
+
+abcdefghijkl
+--- keys
+@Down@@Down@@Down@
+--- expect
+abcdefghij
+ab
+
+abcdefghijkl
+--- cursor 4:11
+
+=== case vs: Up keeps the column through shorter lines
+--- options bare text
+--- start
+abcdefghijkl
+
+ab
+abcdefghij@|@
+--- keys
+@Up@@Up@@Up@
+--- expect
+abcdefghijkl
+
+ab
+abcdefghij
+--- cursor 1:11
+
+=== case vs: the kept column is forgotten after a move sideways
+--- options bare text
+--- start
+abcdefghij@|@
+ab
+abcdefghijkl
+--- keys
+@Down@@Left@@Down@
+--- expect
+abcdefghij
+ab
+abcdefghijkl
+--- cursor 3:2
+
+=== case vs: the kept column is forgotten after typing, even back at the same place
+--- options bare text
+--- start
+abcdefghij@|@
+ab
+abcdefghijkl
+--- keys
+@Down@x@BS@@Down@
+--- expect
+abcdefghij
+ab
+abcdefghijkl
+--- cursor 3:3
+
+=== case vs: Ctrl+Shift+L with a selection made by hand selects the text everywhere, inside words too
+--- options bare text
+--- start
+@|@ab abc ab
+--- keys
+@S-Right@@S-Right@@C-S-l@x
+--- expect
+x xc x
+
+=== case vs: Down on the last line goes to its end, Up on the first to its start
+--- options bare text
+--- start
+abcd
+ab@|@cd
+--- keys
+@Down@x@Up@@Up@y
+--- expect
+yabcd
+abcdx
+
+=== case vs: Shift+Down keeps the column too - the selection ends where the cursor would
+--- options bare text
+--- start
+abcdef@|@ghij
+
+abcdefghij
+--- keys
+@S-Down@@S-Down@
+--- expect
+abcdefghij
+
+abcdefghij
+--- selected
+ghij
+
+abcdef
+
+=== case vs: Right with a selection goes to its end, Left to its start
+--- options bare text
+--- start
+@|@foo bar
+--- keys
+@S-Right@@S-Right@@S-Right@@Right@x@S-Left@@S-Left@@Left@y
+--- expect
+foyox bar
+
+=== case vs: Ctrl+End and Ctrl+Home
+--- options bare text
+--- start
+ab@|@c
+def
+--- keys
+@C-End@x@C-Home@y
+--- expect
+yabc
+defx
+
+=== case vs: Home twice and End
+--- options bare text
+--- start
+    ab@|@c
+--- keys
+@Home@x@Home@@Home@y@End@z
+--- expect
+y    xabcz
+
+=== case vs: Shift+Home selects back to the first non-space
+--- options bare text
+--- start
+    abc@|@
+--- keys
+@S-Home@
+--- expect
+    abc
+--- selected
+abc
+
+=== case vs: Ctrl+A and typing replaces everything
+--- options bare text
+--- start
+abc
+def
+--- keys
+@C-a@x
+--- expect
+x
+
+=== case vs: Escape drops a selection, the cursor stays where it was
+--- options bare text
+--- start
+@|@foo bar
+--- keys
+@S-Right@@S-Right@@S-Right@@Esc@x
+--- expect
+foox bar
+
+# --- lines -------------------------------------------------------------------------------------------------------------
+
+=== case vs: Alt+Up moves the line up, the cursor with it
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+    yield* PlaySound(@|@N.Splash);
+});
+--- keys
+@A-Up@
+--- expect
+script("a", function* (p) {
+    yield* PlaySound(N.Splash);
+    yield* Wait(1, N.seconds);
+});
+--- cursor 2:22
+
+=== case vs: Alt+Down moves the line down, twice and back once
+--- start
+script("a", function* (p) {
+    yield* Wait(@|@1);
+    yield* Wait(2);
+    yield* Wait(3);
+});
+--- keys
+@A-Down@@A-Down@@A-Up@
+--- expect
+script("a", function* (p) {
+    yield* Wait(2);
+    yield* Wait(1);
+    yield* Wait(3);
+});
+--- cursor 3:17
+
+=== case vs: Alt+Down moves the selected lines, still selected
+--- start
+script("a", function* (p) {
+@|@    yield* Wait(1);
+    yield* Wait(2);
+    yield* Wait(3);
+});
+--- keys
+@S-Down@@S-Down@@A-Down@
+--- expect
+script("a", function* (p) {
+    yield* Wait(3);
+    yield* Wait(1);
+    yield* Wait(2);
+});
+--- selected
+    yield* Wait(1);
+    yield* Wait(2);
+
+=== case vs: Alt+Up on the first line and Alt+Down on the last do nothing
+--- options bare text
+--- start
+a@|@b
+cd
+--- keys
+@A-Up@@C-End@@A-Down@x
+--- expect
+ab
+cdx
+
+=== case vs: Alt+Down onto a last line with no line end, and Alt+Up from it
+--- options bare text
+--- start
+o@|@ne
+two
+--- keys
+@A-Down@
+--- expect
+two
+one
+--- cursor 2:2
+
+=== case vs: Alt+Up from the last line
+--- options bare text
+--- start
+one
+two
+thr@|@ee
+--- keys
+@A-Up@@A-Up@
+--- expect
+three
+one
+two
+--- cursor 1:4
+
+=== case vs: a line move is one undo step, the cursor back on its line
+--- options bare text
+--- start
+one
+tw@|@o
+three
+--- keys
+@A-Down@@C-z@
+--- expect
+one
+two
+three
+--- cursor 2:3
+
+=== case vs: Shift+Alt+Down copies the line below, the cursor on the copy - then one argument changed
+--- start
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.Path01, speed: f(15) });@|@
+});
+--- keys
+@S-A-Down@@C-Left@@C-Left@@C-Left@@C-Left@@Left@@Left@@BS@2
+--- expect
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.Path01, speed: f(15) });
+    yield* Obj_MoveToNode({ name: N.Path02, speed: f(15) });
+});
+
+=== case vs: Shift+Alt+Up copies the line above, the cursor stays on the upper one
+--- options bare text
+--- start
+one
+tw@|@o
+--- keys
+@S-A-Up@x
+--- expect
+one
+twxo
+two
+
+=== case vs: Shift+Alt+Down copies the selected lines, the copy selected
+--- options bare text
+--- start
+@|@one
+two
+three
+--- keys
+@S-Down@@S-Down@@S-A-Down@
+--- expect
+one
+two
+one
+two
+three
+--- selected
+one
+two
+--- cursor 5:1
+
+=== case vs: a copied line is one undo step
+--- options bare text
+--- start
+on@|@e
+two
+--- keys
+@S-A-Down@@C-z@x
+--- expect
+onxe
+two
+
+=== case vs: Ctrl+Shift+K deletes the line, the cursor keeps its column on the next
+--- start
+script("a", function* (p) {
+    yield* Wait(1, @|@N.seconds);
+    yield* PlaySound(N.Splash);
+});
+--- keys
+@C-S-k@
+--- expect
+script("a", function* (p) {
+    yield* PlaySound(N.Splash);
+});
+--- cursor 2:20
+
+=== case vs: Ctrl+Shift+K on the last line leaves no empty line
+--- options bare text
+--- start
+one
+two
+thr@|@ee
+--- keys
+@C-S-k@
+--- expect
+one
+two
+--- cursor 2:4
+
+=== case vs: Ctrl+Shift+K on the only line empties it
+--- options bare text
+--- start
+on@|@e
+--- keys
+@C-S-k@x
+--- expect
+x
+
+=== case vs: Ctrl+L selects the line with its line end, again the next too
+--- options bare text
+--- start
+one
+tw@|@o
+three
+four
+--- keys
+@C-l@@C-l@@Del@
+--- expect
+one
+four
+--- cursor 2:1
+
+=== case vs: Ctrl+L selects the whole line
+--- options bare text
+--- start
+on@|@e
+two
+--- keys
+@C-l@
+--- expect
+one
+two
+--- selected
+one
+
+=== case vs: Shift+Tab outdents the line with no selection, wherever the cursor is
+--- start
+script("a", function* (p) {
+        yield* Wait(1, @|@N.seconds);
+});
+--- keys
+@S-Tab@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+--- cursor 2:20
+
+=== case vs: Tab over selected lines keeps them selected - Tab twice, Shift+Tab once
+--- start
+script("a", function* (p) {
+@|@yield* Wait(1);
+yield* Wait(2);
+});
+--- keys
+@S-Down@@S-Down@@Tab@@Tab@@S-Tab@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+});
+
+=== case vs: Ctrl+/ on one line with no selection, the cursor stays in its text
+--- start
+script("a", function* (p) {
+    yield* Wait(1, @|@N.seconds);
+});
+--- keys
+@C-/@x
+--- expect
+script("a", function* (p) {
+    // yield* Wait(1, xN.seconds);
+});
+
+=== case vs: Ctrl+/ on lines of which one is commented comments them all
+--- start
+script("a", function* (p) {
+@|@    // yield* Wait(1);
+    yield* Wait(2);
+});
+--- keys
+@S-Down@@S-Down@@C-/@
+--- expect
+script("a", function* (p) {
+    // // yield* Wait(1);
+    // yield* Wait(2);
+});
+
+=== case vs: Ctrl+/ uncomments a comment written without a space
+--- start
+script("a", function* (p) {
+    //yield* Wait(1);@|@
+});
+--- keys
+@C-/@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1);
+});
+
+=== case vs: Ctrl+/ is one undo step
+--- start
+script("a", function* (p) {
+@|@    yield* Wait(1);
+    yield* Wait(2);
+});
+--- keys
+@S-Down@@S-Down@@C-/@@C-z@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+});
+
+# --- the clipboard ------------------------------------------------------------------------------------------------------
+
+=== case vs: Ctrl+C with no selection copies the line; Ctrl+V puts it above the cursor's line, the cursor where it was
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);@|@
+    yield* PlaySound(N.Splash);
+});
+--- keys
+@C-c@@Down@@C-v@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+    yield* Wait(1, N.seconds);
+    yield* PlaySound(N.Splash);
+});
+--- cursor 4:31
+--- clip
+    yield* Wait(1, N.seconds);
+
+=== case vs: a line copied with no selection pasted twice
+--- options bare text
+--- start
+on@|@e
+two
+--- keys
+@C-c@@C-v@@C-v@
+--- expect
+one
+one
+one
+two
+--- cursor 3:3
+
+=== case vs: Ctrl+X with no selection cuts the line; Ctrl+V puts it back above another
+--- start
+script("a", function* (p) {
+    yield* Wait(@|@1);
+    yield* Wait(2);
+    yield* Wait(3);
+});
+--- keys
+@C-x@@Down@@C-v@
+--- expect
+script("a", function* (p) {
+    yield* Wait(2);
+    yield* Wait(1);
+    yield* Wait(3);
+});
+
+=== case vs: Ctrl+X with no selection is one undo step
+--- options bare text
+--- start
+one
+tw@|@o
+three
+--- keys
+@C-x@@C-z@
+--- expect
+one
+two
+three
+--- cursor 2:3
+
+=== case vs: a selection copied after a line was copied pastes in place, not above
+--- options bare text
+--- start
+@|@one two
+three
+--- keys
+@C-c@@S-Right@@S-Right@@S-Right@@C-c@@End@@C-v@
+--- expect
+one twoone
+three
+
+=== case vs: Ctrl+C and Ctrl+V of a selection over another selection
+--- start
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.@|@Path01 });
+    yield* Obj_MoveToNode({ name: N.Path02 });
+});
+--- keys
+@C-S-Right@@C-c@@Down@@C-S-Left@@C-v@
+--- expect
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.Path01 });
+    yield* Obj_MoveToNode({ name: N.Path01 });
+});
+
+=== case vs: Ctrl+Insert, Shift+Delete and Shift+Insert - the old keys
+--- options bare text
+--- start
+@|@one two
+--- keys
+@S-Right@@S-Right@@S-Right@@C-Ins@@End@@S-Ins@@S-Home@@S-Del@@S-Ins@@S-Ins@
+--- expect
+one twooneone twoone
+
+=== case vs: a cut selection undone comes back
+--- options bare text
+--- start
+@|@one two
+--- keys
+@S-Right@@S-Right@@S-Right@@S-Right@@C-x@@C-z@
+--- expect
+one two
+
+=== case vs: a block pasted in the middle of a line goes in as it is
+--- options bare text
+--- start
+a = [@|@];
+--- clipboard
+1,
+    2,
+--- keys
+@C-v@
+--- expect
+a = [1,
+    2,];
+
+=== case vs: a script pasted below the last one
+--- start
+script("a", function* (p) {
+    yield* Wait(1);
+});@|@
+--- clipboard
+script("b", function* (p) {
+    if (is(p.go, 1)) {
+        yield* Wait(2);
+    }
+});
+--- keys
+@Enter@@Enter@@C-v@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1);
+});
+
+script("b", function* (p) {
+    if (is(p.go, 1)) {
+        yield* Wait(2);
+    }
+});
+
+# --- undo ---------------------------------------------------------------------------------------------------------------
+
+=== case vs: undo puts the cursor back where the change was made
+--- start
+script("a", function* (p) {
+    yield* Wait(1);@|@
+    yield* Wait(2);
+});
+--- keys
+ // once@C-End@@C-z@@C-z@@C-z@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+});
+--- cursor 2:20
+
+=== case vs: a brace, Enter, then undo twice - the opened lines go, then the pair
+--- options bare text
+--- keys
+{@Enter@@C-z@
+--- expect
+{}
+--- cursor 1:2
+
+=== case vs: a new change after an undo drops what could be redone
+--- options bare text
+--- keys
+ab cd@C-z@x@C-y@
+--- expect
+ab x
+
+=== case vs: everything typed undone and redone gives the same text
+--- keys
+script("a", function* (p) {@Enter@
+yield* Wait(1, N.seconds);@Enter@
+if (is(p.go, 1)) {@Enter@
+yield* PlaySound(N.Splash);@C-End@;
+@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@@C-z@
+@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@@C-y@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+    if (is(p.go, 1)) {
+        yield* PlaySound(N.Splash);
+    }
+});
+
+=== case vs: Ctrl+Shift+Z redoes
+--- options bare text
+--- keys
+ab@C-z@@C-S-z@
+--- expect
+ab
+
+=== case vs: a paste undone
+--- options bare text
+--- start
+a@|@b
+--- clipboard
+XYZ
+--- keys
+@C-v@@C-z@
+--- expect
+ab
+--- cursor 1:2
+
+=== case vs: Tab over lines is one undo step
+--- options bare text
+--- start
+@|@one
+two
+--- keys
+@S-Down@@S-Down@@Tab@@C-z@
+--- expect
+one
+two
+
+# --- words, occurrences, several cursors -----------------------------------------------------------------------------------
+
+=== case vs: Ctrl+D selects the word the cursor is in
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.sec@|@onds);
+});
+--- keys
+@C-d@
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+--- selected
+seconds
+
+=== case vs: Ctrl+D on a name with underscores selects all of it
+--- start
+script("a", function* (p) {
+    yield* Obj_Move@|@ToNode({ name: N.Path01 });
+});
+--- keys
+@C-d@
+--- expect
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.Path01 });
+});
+--- selected
+Obj_MoveToNode
+
+=== case vs: Ctrl+D twice then typing renames both uses - whole words only
+--- start
+script("fish@|@", function* (p) {
+    yield* SpawnScript(N.fish_swim);
+    yield* SpawnScript(N.fish);
+});
+--- keys
+@C-d@@C-d@seal
+--- expect
+script("seal", function* (p) {
+    yield* SpawnScript(N.fish_swim);
+    yield* SpawnScript(N.seal);
+});
+--- cursors 2
+
+=== case vs: Escape goes back to one cursor
+--- start
+script("fish@|@", function* (p) {
+    yield* SpawnScript(N.fish);
+});
+--- keys
+@C-d@@C-d@seal@Esc@s
+--- expect
+script("seals", function* (p) {
+    yield* SpawnScript(N.seal);
+});
+--- cursors 1
+
+=== case vs: Ctrl+D after selecting by hand adds the next occurrence of the text, inside words too
+--- options bare text
+--- start
+@|@ab abc ab
+--- keys
+@S-Right@@S-Right@@C-d@@C-d@x
+--- expect
+x xc x
+
+# --- the mouse ----------------------------------------------------------------------------------------------------------
+
+=== case vs: a click puts the cursor there
+--- options bare text
+--- start
+one two
+three four
+--- keys
+@click 2:7@x
+--- expect
+one two
+three xfour
+
+=== case vs: Shift+click selects from the cursor to the click
+--- options bare text
+--- start
+@|@one two
+three four
+--- keys
+@S-click 2:6@
+--- expect
+one two
+three four
+--- selected
+one two
+three
+
+=== case vs: a double click selects a name with its underscores
+--- start
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.Path01 });
+});
+--- keys
+@dclick 2:18@
+--- expect
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.Path01 });
+});
+--- selected
+Obj_MoveToNode
+
+=== case vs: a double click on an underscore selects the name too
+--- start
+script("my_panel_test", function* (p) {
+    yield* Wait(1);
+});
+--- keys
+@dclick 1:11@
+--- expect
+script("my_panel_test", function* (p) {
+    yield* Wait(1);
+});
+--- selected
+my_panel_test
+
+=== case vs: a double click on a number selects the number
+--- start
+script("a", function* (p) {
+    yield* Wait(125, N.seconds);
+});
+--- keys
+@dclick 2:18@7
+--- expect
+script("a", function* (p) {
+    yield* Wait(7, N.seconds);
+});
+
+=== case vs: a triple click selects the line
+--- options bare text
+--- start
+one two
+three four
+five
+--- keys
+@tclick 2:3@@Del@
+--- expect
+one two
+five
+
+=== case vs: a double click past a line's end selects its last word
+--- options bare text
+--- start
+one two
+three
+--- keys
+@dclick 1:30@x
+--- expect
+one x
+three
+
+=== case vs: a double click on closers selects them together, on blanks the blanks
+--- options bare text
+--- start
+foo(bar);  baz
+--- keys
+@dclick 1:9@x@dclick 1:9@y
+--- expect
+foo(barxybaz
+
+=== case vs: a double click on an empty line selects nothing, the cursor goes there
+--- options bare text
+--- start
+one two
+
+three
+--- keys
+@dclick 2:5@x
+--- expect
+one two
+x
+three
+
+=== case vs: a triple click on the last line selects it
+--- options bare text
+--- start
+one two
+three
+--- keys
+@tclick 2:2@x
+--- expect
+one two
+x
+
+=== case vs: a click after a double click, then Shift+click - a selection from one to the other
+--- options bare text
+--- start
+one two three
+--- keys
+@dclick 1:2@@click 1:6@x@S-click 1:10@
+--- expect
+one txwo three
+--- selected
+wo 
+
+# --- completion ---------------------------------------------------------------------------------------------------------
+
+=== case vs: Enter after a number is a new line
+--- start
+global("g", {
+    speed: @|@
+});
+--- keys
+10@Enter@name: N.Ped01,
+--- expect
+global("g", {
+    speed: 10
+    name: N.Ped01,
+});
+--- options text
+
+=== case vs: Enter after a word in a comment is a new line, nothing completed
+--- start
+script("a", function* (p) {
+    @|@
+});
+--- keys
+// wai@Enter@yield* Wait(1);
+--- expect
+script("a", function* (p) {
+    // wai
+    yield* Wait(1);
+});
+
+=== case vs: Enter after a word in a string is a new line, nothing completed
+--- options bare text
+--- keys
+x = "wai@Enter@
+--- expect
+x = "wai
+"
+
+=== case vs: Escape closes the list and Enter is a new line
+--- options bare text
+--- keys
+Wai@Esc@@Enter@x
+--- expect
+Wai
+x
+
+=== case vs: a bracket typed with the list open is only typed (no commit characters)
+# VS Code would complete `Wai(` to `Wait(`; the panel completes only on Enter or Tab.
+--- options bare text
+--- keys
+Wai(
+--- expect
+Wai()
+
+=== case vs: a prefix only one name starts with - Enter completes it
+--- start
+script("a", function* (p) {
+    @|@
+});
+--- keys
+yield* Obj_W@Enter@();
+--- expect
+script("a", function* (p) {
+    yield* Obj_WaitMove();
+});
+
+=== case vs: a node's name completed with Tab after N.
+--- start
+script("a", function* (p) {
+    @|@
+});
+--- keys
+yield* Obj_MoveToNode({ name: N.Pa@Tab@ });
+--- expect
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.Path01 });
+});
+
+=== case vs: a node typed out in full - Down moves the cursor (the list has nothing more to offer)
+--- start
+global("g", [
+    @|@
+    N.Path02,
+]);
+--- keys
+N.Fish01@Down@@End@x
+--- expect
+global("g", [
+    N.Fish01
+    N.Path02,x
+]);
+--- options text
+
+=== case vs: Enter after a node typed out in full is a new line
+--- start
+global("g", [
+    @|@
+]);
+--- keys
+N.Fish01@Enter@N.Path01
+--- expect
+global("g", [
+    N.Fish01
+    N.Path01
+]);
+--- options text
+
+=== case vs: arrows after a statement's semicolon move the cursor (the list is closed)
+--- start
+script("a", function* (p) {
+    yield* Wait(1);
+    @|@
+});
+--- keys
+yield* Wait(2);@Up@@BS@@BS@@BS@5);
+--- expect
+script("a", function* (p) {
+    yield* Wait(5);
+    yield* Wait(2);
+});
+
+# --- find ---------------------------------------------------------------------------------------------------------------
+
+=== case vs: Ctrl+F with a word selected looks for it - F3 goes to the next, typing replaces it
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.@|@seconds);
+    yield* Wait(2, N.seconds);
+    yield* Wait(3, N.seconds);
+});
+--- keys
+@C-d@@C-f@@wait@@Esc@@wait@@F3@@F3@frames
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+    yield* Wait(2, N.seconds);
+    yield* Wait(3, N.frames);
+});
+
+=== case vs: Ctrl+F, the text typed, Enter, Escape - the match is selected in the text
+--- start
+script("a", function* (p) {@|@
+    yield* Wait(1, N.seconds);
+});
+--- keys
+@C-f@@wait@seconds@Enter@@wait@@Esc@@wait@frames
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.frames);
+});
+
+# --- several cursors: typing, Enter, Tab, Backspace, paste ------------------------------------------------------------------
+
+=== case vs: a word typed at two cursors on two lines is one undo step
+--- start
+script("fish@|@", function* (p) {
+    yield* SpawnScript(N.fish);
+});
+--- keys
+@C-d@@C-d@seal@C-z@
+--- expect
+script("fish", function* (p) {
+    yield* SpawnScript(N.fish);
+});
+--- cursors 2
+
+=== case vs: Ctrl+click adds a cursor (VS Code: Alt+click) - typing, Backspace and Delete at both
+--- options bare text
+--- start
+one@|@ two
+three four
+--- keys
+@C-click 2:6@xy@BS@@Del@
+--- expect
+onextwo
+threexfour
+--- cursors 2
+
+=== case vs: Enter at two cursors on two lines
+--- options bare text
+--- start
+a(@|@1);
+b(2);
+--- keys
+@C-click 2:3@@Enter@
+--- expect
+a(
+    1);
+b(
+    2);
+--- cursors 2
+
+=== case vs: Tab at two cursors
+--- options bare text
+--- start
+a@|@b
+cd
+--- keys
+@C-click 2:2@@Tab@
+--- expect
+a   b
+c   d
+
+=== case vs: a paste at two cursors puts the text at both
+--- options bare text
+--- start
+a@|@b
+cd
+--- clipboard
+XY
+--- keys
+@C-click 2:2@@C-v@
+--- expect
+aXYb
+cXYd
+
+=== case vs: two lines pasted at two cursors - a line each
+--- options bare text
+--- start
+a@|@b
+cd
+--- clipboard
+X
+Y
+--- keys
+@C-click 2:2@@C-v@
+--- expect
+aXb
+cYd
+
+=== case vs: Ctrl+Shift+L selects every whole-word occurrence of the cursor's word
+--- start
+script("fish@|@", function* (p) {
+    yield* SpawnScript(N.fish_swim);
+    yield* SpawnScript(N.fish);
+    yield* SendException(N.ED_FishGo, { name: N.fish });
+});
+--- keys
+@C-S-l@seal
+--- expect
+script("seal", function* (p) {
+    yield* SpawnScript(N.fish_swim);
+    yield* SpawnScript(N.seal);
+    yield* SendException(N.ED_FishGo, { name: N.seal });
+});
+--- cursors 3
+
+=== case vs: a word typed at two cursors undone and redone
+--- start
+script("fish@|@", function* (p) {
+    yield* SpawnScript(N.fish);
+});
+--- keys
+@C-d@@C-d@seal@C-z@@C-y@
+--- expect
+script("seal", function* (p) {
+    yield* SpawnScript(N.seal);
+});
+
+=== case vs: letters with accents typed, a word of them deleted, a string of them kept
+--- options bare text
+--- keys
+x = "héllo wörld";@Left@@Left@@C-BS@@C-BS@
+--- expect
+x = "";
+
+=== case vs: Ctrl+/ on an empty line starts a comment, the cursor after it
+--- start
+script("a", function* (p) {
+    yield* Wait(1);
+    @|@
+});
+--- keys
+@C-/@the fish waits
+--- expect
+script("a", function* (p) {
+    yield* Wait(1);
+    // the fish waits
+});
+
+=== case vs: Ctrl+/ with the cursor at the line's first character keeps it on that character
+--- start
+script("a", function* (p) {
+    @|@yield* Wait(1);
+});
+--- keys
+@C-/@@Del@@Del@@Del@@Del@@Del@@Del@@Del@
+--- expect
+script("a", function* (p) {
+    // Wait(1);
+});
+
+=== case vs: Shift+F3 goes to the match before, round to the last from the first
+--- start
+script("a", function* (p) {
+    yield* Wait(1, N.@|@seconds);
+    yield* Wait(2, N.seconds);
+    yield* Wait(3, N.seconds);
+});
+--- keys
+@C-d@@F3@@F3@@S-F3@frames@S-F3@@S-F3@beats
+--- expect
+script("a", function* (p) {
+    yield* Wait(1, N.seconds);
+    yield* Wait(2, N.frames);
+    yield* Wait(3, N.beats);
+});
+
+=== case vs: Ctrl+X on the last line, Ctrl+V back above the first
+--- options bare text
+--- start
+one
+two
+thr@|@ee
+--- keys
+@C-x@@C-Home@@C-v@
+--- expect
+three
+one
+two
+--- cursor 2:1
+
+=== case vs: Ctrl+Backspace at the file's start and Ctrl+Delete at its end do nothing
+--- options bare text
+--- start
+@|@ab
+--- keys
+@C-BS@@BS@@C-Left@@End@@C-Del@@Del@@C-Right@x
+--- expect
+abx
+
+# --- more of Enter, the view's keys, the list inside brackets -----------------------------------------------------------------
+
+=== case vs: Enter after the line that ends a call begun above goes back to the call's indentation
+# (VS Code stays at the continuation's indentation; the panel goes back to the statement's.)
+--- start
+script("a", function* (p) {
+    yield* Wait(1,
+        N.seconds);@|@
+});
+--- keys
+@Enter@yield* Wait(2);
+--- expect
+script("a", function* (p) {
+    yield* Wait(1,
+        N.seconds);
+    yield* Wait(2);
+});
+
+=== case vs: a call's structure broken after a field - the auto-closed closers come down a level back, as in VS Code; the next statement needs no fixing
+--- start
+script("a", function* (p) {
+    @|@
+});
+--- keys
+yield* Obj_MoveToNode({ name: N.Path01,@Enter@speed: f(15) });@Enter@yield* Obj_WaitMove();
+--- expect
+script("a", function* (p) {
+    yield* Obj_MoveToNode({ name: N.Path01,
+    speed: f(15) });
+    yield* Obj_WaitMove();
+});
+
+=== case vs: a file indented with tabs (brought in from elsewhere) - Enter, a closer and a call over lines keep its tabs
+--- options bare text
+--- start
+if (x) {
+	foo();@|@
+}
+--- keys
+@Enter@if (y) {@Enter@bar();@Enter@}@Enter@baz(@Enter@1
+--- expect
+if (x) {
+	foo();
+	if (y) {
+		bar();
+	}
+	baz(
+		1
+	)
+}
+
+=== case vs: PageDown and PageUp keep the column
+--- options bare text
+--- start
+ab@|@c
+def
+ghi
+--- keys
+@PageDown@x@PageUp@y
+--- expect
+abcy
+def
+ghxi
+
+=== case vs: Ctrl+Up and Ctrl+Down scroll, the cursor stays; Ctrl+Shift+Down selects nothing
+--- options bare text
+--- start
+ab@|@c
+def
+--- keys
+@C-Up@@C-Down@@C-S-Down@x
+--- expect
+abxc
+def
+
+=== case vs: Alt+Backspace at column 1 takes the line break
+--- options bare text
+--- start
+a
+@|@b
+--- keys
+@A-BS@
+--- expect
+ab
+
+=== case vs: a completion accepted inside brackets - their closers are still typed over
+--- start
+script("a", function* (p) {
+    @|@
+});
+--- keys
+yield* on(N.Pe@Enter@).Obj_PlayAnim({ Anim: N.Wave });
+--- expect
+script("a", function* (p) {
+    yield* on(N.Ped01).Obj_PlayAnim({ Anim: N.Wave });
+});
+
+=== case vs: a completion undone gives back what was typed
+--- options bare text
+--- keys
+Wai@Enter@@C-z@
+--- expect
+Wai
+
+=== case vs: a completion that binds its command is one undo step
+--- start
+script("a", function* (p) {
+    @|@
+});
+--- keys
+yield* KillSp@Enter@@C-z@
+--- expect
+script("a", function* (p) {
+    yield* KillSp
+});
+--- options nocompile
+
+=== case vs: a script deleted - its lines selected with Shift+Down, then Delete
+--- start
+@|@script("a", function* (p) {
+    yield* Wait(1);
+});
+
+script("b", function* (p) {
+    yield* Wait(2);
+});
+--- keys
+@S-Down@@S-Down@@S-Down@@S-Down@@Del@
+--- expect
+script("b", function* (p) {
+    yield* Wait(2);
+});
+--- cursor 1:1
+
+# --- the editor's own file ----------------------------------------------------------------------------------------------------
+
+=== case vs: the editor's own file - a fish's path changed: found with Ctrl+F, a node and a speed typed over, a wait added, a line deleted, a line commented out
+--- options bare
+--- start
+@|@// Sample: this level's scripts. The level editor writes its blocks and goals between its begin and end
+// lines and writes them again when they change; a region you edit is left as you made it.
+// Your own scripts go anywhere outside them.
+import { script, on, cmd, N, vec, f, s } from "qb";
+const { Wait } = cmd; // (the commands your own scripts call)
+
+// editor:begin commands editor #4a50f482
+const { GoalManager_GotCounterObject, Obj_MoveToNode, Obj_PlayAnim, Obj_PlaySound, Obj_WaitAnimFinished, Obj_WaitMove, SendException, Wait, create_panel_message } = cmd;
+// editor:end commands editor
+
+// editor:begin block ed_block01 #b3349511
+// Seal01: Skater Comes Near
+script("ed_block01", function* (p) {
+    yield* Obj_PlayAnim({ Anim: N.Seal_Wave });
+    yield* Obj_WaitAnimFinished();
+    yield* on(N.Fish01).Obj_MoveToRelPos(vec(0, 50, 0), { Speed: f(20) });
+    yield* SendException(N.ED_FishGo, { name: N.Fish01 });
+    yield* create_panel_message({ id: N.ed_say, text: "Nice one!", time: 2500 });
+});
+// editor:end block ed_block01
+
+// editor:begin block ed_block02 #44673ed2
+// Fish01: Gets an Event ED_FishGo
+script("ed_block02", function* (p) {
+    yield* Obj_MoveToNode({ name: N.FishPath01, speed: f(15) });
+    yield* Obj_WaitMove();
+    yield* Obj_MoveToNode({ name: N.FishPath02, speed: f(15) });
+    yield* Obj_WaitMove();
+    yield* Obj_PlaySound(N.Splash);
+    yield* Wait(0.5, N.seconds);
+    yield* GoalManager_GotCounterObject({ name: N.ed_goal01 });
+});
+// editor:end block ed_block02
+--- keys
+@C-f@@wait@FishPath02@Enter@@wait@@Esc@@wait@FishPath03
+@C-Right@@C-Right@@C-Right@@C-Right@@C-Right@@C-S-Left@30
+@End@@Enter@yield* Wait(1, N.seconds);
+@Down@@Down@@Down@@C-S-k@@Up@@C-/@
+--- expect
+// Sample: this level's scripts. The level editor writes its blocks and goals between its begin and end
+// lines and writes them again when they change; a region you edit is left as you made it.
+// Your own scripts go anywhere outside them.
+import { script, on, cmd, N, vec, f, s } from "qb";
+const { Wait } = cmd; // (the commands your own scripts call)
+
+// editor:begin commands editor #4a50f482
+const { GoalManager_GotCounterObject, Obj_MoveToNode, Obj_PlayAnim, Obj_PlaySound, Obj_WaitAnimFinished, Obj_WaitMove, SendException, Wait, create_panel_message } = cmd;
+// editor:end commands editor
+
+// editor:begin block ed_block01 #b3349511
+// Seal01: Skater Comes Near
+script("ed_block01", function* (p) {
+    yield* Obj_PlayAnim({ Anim: N.Seal_Wave });
+    yield* Obj_WaitAnimFinished();
+    yield* on(N.Fish01).Obj_MoveToRelPos(vec(0, 50, 0), { Speed: f(20) });
+    yield* SendException(N.ED_FishGo, { name: N.Fish01 });
+    yield* create_panel_message({ id: N.ed_say, text: "Nice one!", time: 2500 });
+});
+// editor:end block ed_block01
+
+// editor:begin block ed_block02 #44673ed2
+// Fish01: Gets an Event ED_FishGo
+script("ed_block02", function* (p) {
+    yield* Obj_MoveToNode({ name: N.FishPath01, speed: f(15) });
+    yield* Obj_WaitMove();
+    yield* Obj_MoveToNode({ name: N.FishPath03, speed: f(30) });
+    yield* Wait(1, N.seconds);
+    yield* Obj_WaitMove();
+    // yield* Obj_PlaySound(N.Splash);
+    yield* GoalManager_GotCounterObject({ name: N.ed_goal01 });
+});
+// editor:end block ed_block02
+
+=== case vs: the editor's own file - a script of my own typed below the regions, a block's line copied into it, a line moved, a name changed with a double click
+--- options bare
+--- start
+// Sample: this level's scripts.
+import { script, on, cmd, N, vec, f, s } from "qb";
+const { Wait } = cmd; // (the commands your own scripts call)
+
+// editor:begin commands editor #4a50f482
+const { Obj_PlayAnim, Obj_WaitAnimFinished, SendException, Wait, create_panel_message } = cmd;
+// editor:end commands editor
+
+// editor:begin block ed_block01 #b3349511
+// Seal01: Skater Comes Near
+script("ed_block01", function* (p) {
+    yield* Obj_PlayAnim({ Anim: N.Seal_Wave });
+    yield* Obj_WaitAnimFinished();
+    yield* SendException(N.ED_FishGo, { name: N.Fish01 });
+    yield* create_panel_message({ id: N.ed_say, text: "Nice one!", time: 2500 });
+});
+// editor:end block ed_block01
+--- keys
+@click 12:20@@C-c@
+@C-End@@Enter@@Enter@script("my_seal_dance", function* (p) {@Enter@
+yield* Wait(2, N.seconds);@Enter@
+yield* on(N.Seal01).Obj_WaitAnimFinished();@C-v@
+@Up@@Up@@A-Down@@A-Down@
+@dclick 20:38@Seal_Clap@C-End@;
+--- expect
+// Sample: this level's scripts.
+import { script, on, cmd, N, vec, f, s } from "qb";
+const { Wait } = cmd; // (the commands your own scripts call)
+
+// editor:begin commands editor #4a50f482
+const { Obj_PlayAnim, Obj_WaitAnimFinished, SendException, Wait, create_panel_message } = cmd;
+// editor:end commands editor
+
+// editor:begin block ed_block01 #b3349511
+// Seal01: Skater Comes Near
+script("ed_block01", function* (p) {
+    yield* Obj_PlayAnim({ Anim: N.Seal_Wave });
+    yield* Obj_WaitAnimFinished();
+    yield* SendException(N.ED_FishGo, { name: N.Fish01 });
+    yield* create_panel_message({ id: N.ed_say, text: "Nice one!", time: 2500 });
+});
+// editor:end block ed_block01
+
+script("my_seal_dance", function* (p) {
+    yield* Obj_PlayAnim({ Anim: N.Seal_Clap });
+    yield* on(N.Seal01).Obj_WaitAnimFinished();
+    yield* Wait(2, N.seconds);
+});
+
+# --- whole files ----------------------------------------------------------------------------------------------------------
+
+=== case vs: a whole file typed from nothing, the VS Code way - closers never typed, Down / End / Ctrl+End past them
+--- options bare
+--- keys
+import { script, global, cmd, N, f, repeat, is } from "qb";@Enter@
+const { Wait, Obj_MoveToNode, Obj_WaitMove, PlaySound, SpawnScript } = cmd;@Enter@
+@Enter@
+global("fish_speed", 15);@Enter@
+@Enter@
+// The fish swims its path, then splashes.@Enter@
+script("fish_swim", { laps: 2 }, function* (p) {@Enter@
+const loop = repeat();@Enter@
+do {@Enter@
+yield* Obj_MoveToNode({ name: N.Path01, speed: f(15) });@Enter@
+yield* Obj_WaitMove();@Down@@End@ while (loop.again(2));@Enter@
+if (is(p.laps, 2)) {@Enter@
+yield* PlaySound(N.Splash);@Down@@End@ else {@Enter@
+yield* Wait(1, N.seconds);@Down@@End@@Down@@End@;@Enter@
+@Enter@
+script("fish_start", function* (p) {@Enter@
+yield* SpawnScript(N.fish_swim);@Enter@
+yield* Wait(@Enter@
+2,@Enter@
+N.seconds,@Down@@End@;@Down@@End@;
+--- expect
+import { script, global, cmd, N, f, repeat, is } from "qb";
+const { Wait, Obj_MoveToNode, Obj_WaitMove, PlaySound, SpawnScript } = cmd;
+
+global("fish_speed", 15);
+
+// The fish swims its path, then splashes.
+script("fish_swim", { laps: 2 }, function* (p) {
+    const loop = repeat();
+    do {
+        yield* Obj_MoveToNode({ name: N.Path01, speed: f(15) });
+        yield* Obj_WaitMove();
+    } while (loop.again(2));
+    if (is(p.laps, 2)) {
+        yield* PlaySound(N.Splash);
+    } else {
+        yield* Wait(1, N.seconds);
+    }
+});
+
+script("fish_start", function* (p) {
+    yield* SpawnScript(N.fish_swim);
+    yield* Wait(
+        2,
+        N.seconds,
+    );
+});

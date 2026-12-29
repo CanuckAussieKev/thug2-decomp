@@ -3,7 +3,8 @@
 // engine, the game, the editor, the front end and the dev tools reach files through fs::Disk (engine/file/disk.h) and
 // the game's data files through fs::FileSystem (engine/file/file_system.h). The platform layer keeps its own: the run
 // log, the ini and the crash reports, which must work before anything is installed and while the game is failing; the
-// offline checks (src/tests) read their inputs directly. src/retail_limits isn't part of the game (the original game's
+// offline checks (src/tests, and the level editor's check program src/editor/check - its typing corpus) read their
+// inputs directly. src/retail_limits isn't part of the game (the original game's
 // limits DLL and its check: a log, an ini, the exe files it checks) and has no fs::Disk to go through.
 
 import assert from "node:assert/strict";
@@ -34,7 +35,7 @@ function using(pattern: RegExp): string[] {
 }
 
 // The folders that may call the file functions themselves.
-const ALLOWED = ["fs_win32/", "platform/", "tests/", "retail_limits/"];
+const ALLOWED = ["fs_win32/", "platform/", "tests/", "retail_limits/", "editor/check/"];
 const outside = (names: string[]): string[] =>
     names.filter((name) => !ALLOWED.some((folder) => name.startsWith(folder)));
 
