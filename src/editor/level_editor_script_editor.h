@@ -34,8 +34,28 @@
 //     indentation (their own kept past the block's least), when the cursor stands in its line's indentation;
 //   - typing is undone a run at a time (a word and the spaces after it), Backspaces likewise; redo replays a step in
 //     its order (the widget's own replays it backwards - wrong for a step of more than one change).
-// With several cursors (Alt+click, Ctrl+D) the widget types itself (no closing pairs), Enter and the indent keys are
-// ours for every cursor. The completion list's keys (Up / Down / Enter / Tab / Escape) are taken first while it is open.
+// Round EDTYPING2 (an independent VS Code user's test - typing_corpus_vscode.txt) put these in our layer too:
+//   - words by VS Code's rule (script_text::word_left...: _ is a word's, a lone separator against a word is stepped
+//     over): Ctrl+Left / Right (Shift: selecting), Ctrl+Backspace / Ctrl+Delete (at a line's start / end only the
+//     line break - and the next line's indentation), Ctrl+D (the word at the cursor, then its next whole-word
+//     occurrence as another cursor; Ctrl+Shift+L: all of them), a double click (and a triple one: the line) - the
+//     widget's own word keys read past the line's end at column 1, its double click past a line's end too, and its
+//     word stops at _;
+//   - Up / Down / PageUp / PageDown keep the column they started from through shorter lines; Left / Right with a
+//     selection go to its start / end; Escape: one cursor again, then no selection, the find box first;
+//   - Enter indents after a line that leaves a bracket open (not only right after the opener), puts a closer that
+//     follows the cursor one level back, and after a line that closes what a line above opened goes back to that
+//     line's indentation (VS Code stays at the continuation's);
+//   - lines: Alt+Up / Down move them, Shift+Alt+Up / Down copy them, Ctrl+Shift+K deletes them (the cursor's column
+//     kept; the file's last line too - the widget's move joined it to its neighbour), Ctrl+L selects them;
+//   - Ctrl+C / Ctrl+X with no selection take the whole line, and Ctrl+V puts such a line above the cursor's line;
+//   - Delete pressed again and again is one undo step; a completion accepted keeps the auto-closed pairs it is in;
+//   - Ctrl+F looks for the selected text (or the word at the cursor), F3 for the next, Shift+F3 the one before,
+//     Ctrl+H opens the same box;
+//     Ctrl+Up / Down scroll a line (the widget's went to the file's start / end).
+// With several cursors (Ctrl+click, Ctrl+D) the typing is ours too, at each of them (edit_cursors; no closing pairs
+// there) - the widget's own moves a later cursor's column for a change on another line, so a word typed at two
+// cursors on two lines came out scattered. The completion list's keys (Up / Down / Enter / Tab / Escape) are taken first while it is open.
 // The file has no tabs: columns and code points agree (the widget's columns are converted all the same).
 // Proved headless by the editor's check program (src/editor/check/typing_checks.cpp), keys and characters fed to
 // Dear ImGui frame by frame.
@@ -60,6 +80,13 @@ public:
     // The frame's typing, before Render (in the window it is drawn in). `text_focused`: the text - not its find box -
     // had the keyboard last frame (text_has_focus after the last Render).
     void type(bool text_focused);
+    // The find box's keys, before type(): Ctrl+F / Ctrl+H (the box, looking for the selection or the cursor's word),
+    // F3 (the next), Escape (the box shut, the text focused). `panel_focused`: the text or its find box has the
+    // keyboard.
+    void find_keys(bool panel_focused, bool text_focused);
+    // A double / triple click on the text taken before Render (`id`: Render's) - the word / the line selected, the
+    // widget shown no click.
+    void take_clicks(const char* id);
     // After Render, in the same window: whether the text has the keyboard (`id`: Render's).
     [[nodiscard]] static bool text_has_focus(const char* id);
 
@@ -70,21 +97,31 @@ public:
     [[nodiscard]] Pos main_cursor() const;
     // [line:index, end_line:end_index) replaced by `text` as one undo step; the cursor kept where it was in the text
     // around the change (inside it: at its end), the view's first line as it was (moved with the lines added above).
-    void replace(int line, int index, int end_line, int end_index, std::string_view text);
+    // `same_step`: part of the last undo step (a second change of one action).
+    void replace(int line, int index, int end_line, int end_index, std::string_view text, bool same_step = false);
     [[nodiscard]] float text_offset() const { return textOffset; }
     [[nodiscard]] ImVec2 glyph() const { return glyphSize; }
     [[nodiscard]] int first_line() const { return firstVisibleLine; }
+    // The main cursor's selected text (empty: none).
+    [[nodiscard]] std::string selected_text() const;
     // (the checks': how many auto-closed pairs are being kept)
     [[nodiscard]] std::size_t pairs_kept() const { return pairs_.size(); }
 
 private:
-    enum class Group : uint8_t { kNone, kTyping, kDeleting };
+    enum class Group : uint8_t { kNone, kTyping, kDeleting, kDeletingOn };
     // An opener and the closer the typing put after it.
     struct Pair {
         Pos open, close;
         char32_t closer = 0;
     };
     using Step = std::shared_ptr<Transaction>;
+    // One cursor's change (edit_cursors): [from, to) replaced by `text`; the cursor left at the text's end, or at `at`.
+    struct CursorEdit {
+        Pos from, to;
+        std::string text;
+        Pos at;
+        bool at_end = true;
+    };
 
     [[nodiscard]] std::u32string line_text(int line) const;
     [[nodiscard]] Coordinate coord(Pos at) const;
@@ -98,7 +135,11 @@ private:
     void set_cursor(Pos at) { cursors.setCursor(coord(at)); }
     void set_selection(Pos start, Pos end) { cursors.setCursor(coord(start), coord(end)); }
 
+    void edit_cursors(const Step& step, const std::function<bool(Pos from, Pos to, CursorEdit* change)>& make);
     void type_char(char32_t c);
+    void type_char_all(char32_t c);
+    void delete_all(bool on);
+    void paste_all();
     bool type_over(char32_t c, Pos at, const Step& step, bool merged);
     void surround(char32_t opener);
     void new_line();
@@ -107,6 +148,18 @@ private:
     void shift_lines(bool out);
     void toggle_comments();
     void backspace();
+    void delete_on();
+    void delete_word(bool right);
+    void move_word(bool right, bool select);
+    void move_vertical(int lines, bool page, bool select);
+    void move_lines(bool down);
+    void copy_lines(bool down);
+    void delete_lines();
+    void select_lines();
+    void next_occurrence();
+    void all_occurrences();
+    void find_previous();
+    void copy_line(bool cut);
     void smart_home(bool select);
     void paste_text();
     void redo_in_order();
@@ -120,6 +173,10 @@ private:
     Pos group_end_;
     bool last_was_space_ = false;
     std::pair<std::size_t, const void*> left_version_{0, nullptr};
+    Pos column_at_{.line = -1, .index = -1}; // where the last Up / Down left the cursor
+    int column_ = 0;                         // and the column those keep
+    std::string line_clip_;                  // the clipboard's text when it is a line copied with no selection
+    std::string occurrence_word_;            // the word Ctrl+D selected from a bare cursor (its next ones: whole words)
 };
 
 // --- completion -----------------------------------------------------------------------------------------------------

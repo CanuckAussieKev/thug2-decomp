@@ -274,9 +274,23 @@ indentation goes back a tab stop); Home goes to the first non-blank, then to the
 selected lines; Ctrl+Enter / Ctrl+Shift+Enter open a line below / above; Ctrl+Backspace / Ctrl+Delete take a word;
 a pasted block takes the cursor's indentation; undo goes a word of typing at a time and redo brings the steps back in
 order. The completion list takes Enter and Tab (unless the word is already its choice: then they are a new line and a
-tab), Escape closes it, Ctrl+Space opens it. thug2_editor_check types src/editor/check/typing_corpus.txt - every
-form above and the usual edits - through the panel's own code, and tools/editor_typing.test.ts compiles what comes
-out.
+tab), Escape closes it, Ctrl+Space opens it; a name typed out in full with nothing more to offer shows no list.
+
+The keys a VS Code user reaches for are there too: Ctrl+Left / Right and Ctrl+Backspace / Delete by VS Code's words (a
+name with its underscores is one word; so is a double click's); Up / Down keep their column through shorter lines;
+Alt+Up / Down move the line or the selected lines, Shift+Alt+Up / Down copy them, Ctrl+Shift+K deletes them, Ctrl+L
+selects them; Ctrl+C / Ctrl+X with nothing selected take the whole line and Ctrl+V puts it above the cursor's line;
+Ctrl+D selects the word at the cursor, again its next whole-word occurrence with a cursor of its own (Ctrl+Shift+L:
+all of them; Ctrl+click adds a cursor anywhere - VS Code's Alt+click), and typing, Enter, Tab, Backspace, Delete and
+paste work at every cursor; Escape goes back to one cursor, then drops the selection; Ctrl+F looks for the selection
+or the cursor's word, F3 / Shift+F3 go to the next / previous match, Escape closes the box; Ctrl+Up / Down scroll.
+Enter indents the continuation of a line that leaves a bracket open and goes back to the statement's indentation after
+the line that closes it. A file indented with tabs keeps them. Not there: go to line (Ctrl+G), block comments
+(Shift+Alt+A), rename (F2), jump to bracket, column selection, `/**` continuation, commit characters in the list.
+
+thug2_editor_check types src/editor/check/typing_corpus.txt - every form above and the usual edits - and
+typing_corpus_vscode.txt (what a VS Code user presses: every key above, the mouse's clicks, several cursors, the
+editor's own file edited) through the panel's own code, and tools/editor_typing.test.ts compiles what comes out.
 
 ### Trigger data
 

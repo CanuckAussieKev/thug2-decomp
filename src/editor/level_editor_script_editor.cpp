@@ -68,6 +68,25 @@ bool all_blank(std::u32string_view text) { return leading_blanks(text) == text.s
 std::string utf8(std::u32string_view text) { return st::to_utf8(text); }
 std::string spaces(std::size_t n) { return std::string(n, ' '); }
 
+// A line's indentation as it is written (its leading white space), one level more and one level less: a level is a
+// tab where the indentation has one (a file brought in from elsewhere), else kIndent spaces.
+std::u32string lead_of(std::u32string_view line) { return std::u32string(line.substr(0, leading_blanks(line))); }
+std::u32string deeper(std::u32string lead)
+{
+    return lead.find(U'\t') != std::u32string::npos ? lead + U'\t' : lead + std::u32string(kIndent, U' ');
+}
+std::u32string shallower(std::u32string lead)
+{
+    if (!lead.empty() && lead.back() == U'\t') {
+        lead.pop_back();
+        return lead;
+    }
+    for (int k = 0; k < kIndent && !lead.empty() && lead.back() == U' '; ++k) {
+        lead.pop_back();
+    }
+    return lead;
+}
+
 } // namespace
 
 // --- the widget's helpers ---------------------------------------------------------------------------------------------
@@ -87,6 +106,8 @@ void ScriptEditor::set_text(std::string_view text)
     pairs_.clear();
     group_ = Group::kNone;
     left_version_ = version();
+    column_at_ = {.line = -1, .index = -1};
+    occurrence_word_.clear();
 }
 
 int ScriptEditor::column_of(int line, int index) const
@@ -119,13 +140,26 @@ Pos ScriptEditor::main_cursor() const
     return at;
 }
 
-void ScriptEditor::replace(int line, int index, int end_line, int end_index, std::string_view text)
+std::string ScriptEditor::selected_text() const
+{
+    for (const Cursor& cursor : cursors) {
+        if (cursor.isMain()) {
+            return document.getSectionText(cursor.getSelectionStart(), cursor.getSelectionEnd());
+        }
+    }
+    return {};
+}
+
+void ScriptEditor::replace(int line, int index, int end_line, int end_index, std::string_view text, bool same_step)
 {
     const Coordinate start = document.normalizeCoordinate(Coordinate(line, column_of(line, index)));
     const Coordinate end = document.normalizeCoordinate(Coordinate(end_line, column_of(end_line, end_index)));
     const Coordinate was = cursors.getMain().getInteractiveEnd();
     const int first = firstVisibleLine;
-    auto transaction = startTransaction();
+    const Pos pair_from = pos(start);
+    const Pos pair_to = pos(end);
+    const bool joined = same_step && transactions.getUndoIndex() > 0 && !transactions.canRedo();
+    auto transaction = joined ? core::at(transactions, transactions.getUndoIndex() - 1) : startTransaction();
     if (start != end) {
         deleteText(transaction, start, end);
     }
@@ -141,7 +175,16 @@ void ScriptEditor::replace(int line, int index, int end_line, int end_index, std
         moved = new_end;
     }
     cursors.setCursor(document.normalizeCoordinate(moved));
-    endTransaction(transaction);
+    if (joined) {
+        cursors.update();
+        transaction->setAfterState(cursors);
+    } else {
+        endTransaction(transaction);
+    }
+    // (the typing's pairs go on from here: a completion accepted inside brackets leaves their closers typed over)
+    move_pairs(pair_from, pair_to, pos(new_end));
+    group_ = Group::kNone;
+    left_version_ = version();
     const int shift = end.line < first ? new_end.line - end.line : 0;
     ScrollToLine(std::max(0, first + shift), Scroll::alignTop);
 }
@@ -182,7 +225,7 @@ bool ScriptEditor::text_has_focus(const char* id)
 ScriptEditor::Step ScriptEditor::begin_step(Group group, bool* merged)
 {
     *merged = group != Group::kNone && group == group_ && main_cursor() == group_end_ && version() == left_version_ &&
-              !transactions.canRedo() && transactions.getUndoIndex() > 0 && !cursors.hasMultiple();
+              !transactions.canRedo() && transactions.getUndoIndex() > 0;
     if (*merged) {
         return core::at(transactions, transactions.getUndoIndex() - 1);
     }
@@ -240,15 +283,132 @@ void ScriptEditor::move_pairs(Pos from, Pos to, Pos end)
     });
 }
 
+// A change at every cursor, the last in the text first (so a change never moves one still to be made): `make` is
+// given the cursor's selection [from, to) - `change` starts as that range replaced by nothing - and says whether
+// anything changes there. Each cursor ends bare at its change's end (or `at`), those after it moved with the text.
+// (The widget's own way - Cursors::adjustForInsert - moves a later cursor's column for a change on another line.)
+void ScriptEditor::edit_cursors(const Step& step, const std::function<bool(Pos from, Pos to, CursorEdit* change)>& make)
+{
+    cursors.update(); // (in the text's order, those overlapping made one)
+    struct Held {
+        Pos start, end; // the cursor's ends as the text stands now
+    };
+    std::vector<Held> held;
+    for (const Cursor& cursor : cursors) {
+        held.push_back({.start = pos(cursor.getInteractiveStart()), .end = pos(cursor.getInteractiveEnd())});
+    }
+    for (std::size_t k = held.size(); k-- > 0;) {
+        Held& own = core::at(held, k);
+        CursorEdit change{.from = std::min(own.start, own.end), .to = std::max(own.start, own.end)};
+        if (!make(change.from, change.to, &change)) {
+            continue;
+        }
+        const Pos end = edit(step, change.from, change.to, change.text);
+        own.start = own.end = change.at_end ? end : change.at;
+        auto moved = [&](Pos p) {
+            return p.line == change.to.line ? Pos{.line = end.line, .index = end.index + (p.index - change.to.index)}
+                                            : Pos{.line = p.line + (end.line - change.to.line), .index = p.index};
+        };
+        for (std::size_t later = k + 1; later < held.size(); ++later) {
+            core::at(held, later) = {.start = moved(core::at(held, later).start), .end = moved(core::at(held, later).end)};
+        }
+    }
+    for (std::size_t k = 0; k < held.size(); ++k) {
+        core::at(cursors, k).update(coord(core::at(held, k).start), coord(core::at(held, k).end));
+    }
+    makeCursorVisible();
+}
+
+// A character typed at several cursors: in place of each one's selection (no closing pairs here).
+void ScriptEditor::type_char_all(char32_t c)
+{
+    const bool space = is_blank(c);
+    const bool new_word = !space && last_was_space_;
+    bool merged = false;
+    const Step step = begin_step(new_word || cursors.anyHasSelection() ? Group::kNone : Group::kTyping, &merged);
+    last_was_space_ = space;
+    edit_cursors(step, [&](Pos /*from*/, Pos /*to*/, CursorEdit* change) {
+        change->text = utf8(std::u32string(1, c));
+        return true;
+    });
+    end_step(step, merged, Group::kTyping);
+}
+
+// Backspace / Delete at several cursors: each one's selection, or the character before / after it.
+void ScriptEditor::delete_all(bool on)
+{
+    last_was_space_ = false;
+    bool merged = false;
+    const Step step = begin_step(Group::kNone, &merged);
+    edit_cursors(step, [&](Pos from, Pos to, CursorEdit* change) {
+        if (from == to && on) {
+            const auto size = static_cast<int>(line_text(to.line).size());
+            if (to.index < size) {
+                ++change->to.index;
+            } else if (to.line + 1 < document.lineCount()) {
+                change->to = {.line = to.line + 1, .index = 0};
+            }
+        } else if (from == to && from.index > 0) {
+            --change->from.index;
+        } else if (from == to && from.line > 0) {
+            change->from = {.line = from.line - 1, .index = static_cast<int>(line_text(from.line - 1).size())};
+        }
+        return change->from != change->to;
+    });
+    end_step(step, merged, Group::kNone);
+}
+
+// Ctrl+V at several cursors: the clipboard's text at each - a line each when it has as many lines as there are
+// cursors (VS Code's rule).
+void ScriptEditor::paste_all()
+{
+    const char* clip = ImGui::GetClipboardText();
+    if (clip == nullptr || clip[0] == '\0') {
+        return;
+    }
+    std::string text = clip;
+    std::erase(text, '\r');
+    std::vector<std::string> lines;
+    std::size_t from = 0;
+    const std::string_view whole = text.ends_with('\n') ? std::string_view(text).substr(0, text.size() - 1) : std::string_view(text);
+    while (true) {
+        const std::size_t end = whole.find('\n', from);
+        lines.emplace_back(whole.substr(from, end == std::string_view::npos ? std::string_view::npos : end - from));
+        if (end == std::string_view::npos) {
+            break;
+        }
+        from = end + 1;
+    }
+    cursors.update();
+    const bool each = lines.size() == cursors.size();
+    last_was_space_ = false;
+    bool merged = false;
+    const Step step = begin_step(Group::kNone, &merged);
+    std::size_t k = cursors.size();
+    edit_cursors(step, [&](Pos /*from*/, Pos /*to*/, CursorEdit* change) {
+        --k; // (the last cursor first)
+        change->text = each ? core::at(lines, k) : text;
+        return true;
+    });
+    end_step(step, merged, Group::kNone);
+}
+
 // --- the frame's typing -----------------------------------------------------------------------------------------------
 
 void ScriptEditor::type(bool text_focused)
 {
     // (a change the typing didn't make - or a second cursor - and it no longer knows where its pairs are)
-    if (version() != left_version_ || cursors.hasMultiple()) {
+    if (version() != left_version_) {
         pairs_.clear();
         group_ = Group::kNone;
         left_version_ = version();
+    }
+    if (cursors.hasMultiple()) {
+        pairs_.clear();
+    }
+    // (the column Up / Down keep lasts while the cursor stays where they left it)
+    if (main_cursor() != column_at_) {
+        column_at_ = {.line = -1, .index = -1};
     }
     // a pair is kept while the cursor stays inside it (after the opener, up to the closer)
     const Pos at = main_cursor();
@@ -270,7 +430,63 @@ void ScriptEditor::type(bool text_focused)
         ImGui::SetKeyOwner(key, owner, ImGuiInputFlags_LockThisFrame);
         return true;
     };
-    if (!ctrl && !alt && (take(ImGuiKey_Enter) || take(ImGuiKey_KeypadEnter))) {
+    // One of two keys taken (`second`: which) - the arrows' and the pages' pairs.
+    bool second = false;
+    auto take_either = [&](ImGuiKey one, ImGuiKey other) {
+        const bool first = take(one);
+        second = !first && take(other);
+        return first || second;
+    };
+    const bool selecting = cursors.getMain().hasSelection();
+    // (a selection copied or cut - the widget's - is no whole line's copy)
+    if ((selecting || !single) && ((ctrl && !alt && !shift && (ImGui::IsKeyPressed(ImGuiKey_C, false) || ImGui::IsKeyPressed(ImGuiKey_X, false) ||
+                                                              ImGui::IsKeyPressed(ImGuiKey_Insert, false))) ||
+                                   (shift && !ctrl && !alt && ImGui::IsKeyPressed(ImGuiKey_Delete, false)))) {
+        line_clip_.clear();
+    }
+    if (ctrl && !alt && take_either(ImGuiKey_LeftArrow, ImGuiKey_RightArrow)) {
+        move_word(second, shift);
+    } else if (single && selecting && !ctrl && !alt && !shift && take_either(ImGuiKey_LeftArrow, ImGuiKey_RightArrow)) {
+        // Left / Right with a selection: its start / end
+        const Cursor& main = cursors.getMain();
+        cursors.setCursor(second ? main.getSelectionEnd() : main.getSelectionStart());
+        makeCursorVisible();
+    } else if (single && !ctrl && !alt && take_either(ImGuiKey_UpArrow, ImGuiKey_DownArrow)) {
+        move_vertical(second ? 1 : -1, false, shift);
+    } else if (single && !ctrl && !alt && take_either(ImGuiKey_PageUp, ImGuiKey_PageDown)) {
+        const int page = std::max(1, visibleLines - 2);
+        move_vertical(second ? page : -page, true, shift);
+    } else if (single && alt && !ctrl && take_either(ImGuiKey_UpArrow, ImGuiKey_DownArrow)) {
+        if (shift) {
+            copy_lines(second);
+        } else {
+            move_lines(second);
+        }
+    } else if (ctrl && !alt && take_either(ImGuiKey_UpArrow, ImGuiKey_DownArrow)) {
+        // Ctrl+Up / Down: the view a line up / down (with Shift: nothing - the widget's selected to the file's end)
+        if (!shift) {
+            ScrollToLine(std::max(0, firstVisibleLine + (second ? 1 : -1)), Scroll::alignTop);
+        }
+    } else if (single && ctrl && shift && !alt && take(ImGuiKey_K)) {
+        delete_lines();
+    } else if (single && ctrl && !shift && !alt && take(ImGuiKey_L)) {
+        select_lines();
+    } else if (ctrl && !shift && !alt && take(ImGuiKey_D)) {
+        next_occurrence();
+    } else if (ctrl && shift && !alt && take(ImGuiKey_L)) {
+        all_occurrences();
+    } else if (!ctrl && !shift && !alt && (!single || selecting) && take(ImGuiKey_Escape)) {
+        // Escape: one cursor again (its selection kept), then no selection
+        if (!single) {
+            cursors.clearAdditional();
+        } else {
+            cursors.setCursor(cursors.getMain().getInteractiveEnd());
+        }
+    } else if (single && !selecting && ((ctrl && !shift && !alt && (take(ImGuiKey_C) || take(ImGuiKey_Insert))))) {
+        copy_line(false);
+    } else if (single && !selecting && ((ctrl && !shift && !alt && take(ImGuiKey_X)) || (shift && !ctrl && !alt && take(ImGuiKey_Delete)))) {
+        copy_line(true);
+    } else if (!ctrl && !alt && (take(ImGuiKey_Enter) || take(ImGuiKey_KeypadEnter))) {
         new_line();
     } else if (ctrl && !alt && (take(ImGuiKey_Enter) || take(ImGuiKey_KeypadEnter))) {
         line_below(shift);
@@ -288,23 +504,41 @@ void ScriptEditor::type(bool text_focused)
         toggle_comments();
     } else if (ctrl && !alt && ((!shift && take(ImGuiKey_Y)) || (shift && take(ImGuiKey_Z)))) {
         redo_in_order();
-    } else if (ctrl && !alt && !shift && take(ImGuiKey_Backspace)) {
-        handleBackspace(true);
-    } else if (ctrl && !alt && !shift && take(ImGuiKey_Delete)) {
-        handleDelete(true);
-    } else if (single && !ctrl && !alt && take(ImGuiKey_Backspace)) {
-        backspace();
+    } else if ((ctrl != alt) && !shift && take(ImGuiKey_Backspace)) {
+        delete_word(false); // (Alt too: the widget's own word delete reads past the line at column 1)
+    } else if ((ctrl != alt) && !shift && take(ImGuiKey_Delete)) {
+        delete_word(true);
+    } else if (!ctrl && !alt && take(ImGuiKey_Backspace)) {
+        if (single) {
+            backspace();
+        } else {
+            delete_all(false);
+        }
+    } else if (!ctrl && !alt && !shift && take(ImGuiKey_Delete)) {
+        if (single) {
+            delete_on();
+        } else {
+            delete_all(true);
+        }
     } else if (single && !ctrl && !alt && take(ImGuiKey_Home)) {
         smart_home(shift);
-    } else if (single && ((ctrl && !shift && !alt && take(ImGuiKey_V)) || (shift && !ctrl && !alt && take(ImGuiKey_Insert)))) {
-        paste_text();
+    } else if ((ctrl && !shift && !alt && take(ImGuiKey_V)) || (shift && !ctrl && !alt && take(ImGuiKey_Insert))) {
+        if (single) {
+            paste_text();
+        } else {
+            paste_all();
+        }
     }
-    // The characters (several cursors: the widget's own typing).
-    if (single && !io.InputQueueCharacters.empty()) {
+    // The characters.
+    if (!io.InputQueueCharacters.empty()) {
         for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
             const auto c = static_cast<char32_t>(io.InputQueueCharacters[i]);
             if (c >= U' ' && c != 0x7F) {
-                type_char(c);
+                if (cursors.hasMultiple()) {
+                    type_char_all(c);
+                } else {
+                    type_char(c);
+                }
             }
         }
         io.InputQueueCharacters.resize(0);
@@ -358,10 +592,11 @@ void ScriptEditor::type_char(char32_t c)
     // A closer typed on a line of only white space: the line at its opener's indentation.
     if (is_bracket_closer(c) && all_blank(std::u32string_view(line).substr(0, index))) {
         const int opener = st::opener_line(GetText(), at.line, at.index);
-        const std::size_t want = opener >= 0 ? leading_blanks(line_text(opener)) : (index >= kIndent ? index - kIndent : 0);
-        if (want != index) {
-            edit(step, {.line = at.line, .index = 0}, {.line = at.line, .index = static_cast<int>(index)}, spaces(want));
-            end = {.line = at.line, .index = static_cast<int>(want) + 1};
+        const std::u32string have(std::u32string_view(line).substr(0, index));
+        const std::u32string want = opener >= 0 ? lead_of(line_text(opener)) : shallower(have);
+        if (want != have) {
+            edit(step, {.line = at.line, .index = 0}, {.line = at.line, .index = static_cast<int>(index)}, utf8(want));
+            end = {.line = at.line, .index = static_cast<int>(want.size()) + 1};
         }
     }
     set_cursor(end);
@@ -446,24 +681,14 @@ void ScriptEditor::new_line()
     last_was_space_ = false;
     bool merged = false;
     const Step step = begin_step(Group::kNone, &merged);
-    for (auto cursor = cursors.begin(); cursor < cursors.end(); ++cursor) {
-        Coordinate start = cursor->getSelectionStart();
-        if (cursor->hasSelection()) {
-            const Coordinate end = cursor->getSelectionEnd();
-            const Pos from = pos(start);
-            edit(step, from, pos(end), "");
-            start = coord(from);
-            cursors.adjustForDelete(cursor, start, end);
-        }
-        const Pos at = pos(start);
-        const std::u32string line = line_text(at.line);
-        const auto index = static_cast<std::size_t>(at.index);
-        const std::u32string_view before = std::u32string_view(line).substr(0, index);
-        std::size_t after = index; // (the white space after the cursor goes)
-        while (after < line.size() && is_blank(line.at(after))) {
-            ++after;
-        }
-        std::size_t indent = leading_blanks(line);
+    edit_cursors(step, [&](Pos from, Pos to, CursorEdit* change) {
+        // (a selection goes: the line is what stands before it and what stands after it)
+        const std::u32string line = line_text(from.line);
+        const std::u32string last = from.line == to.line ? line : line_text(to.line);
+        const std::u32string_view before = std::u32string_view(line).substr(0, static_cast<std::size_t>(from.index));
+        const std::u32string_view rest = std::u32string_view(last).substr(static_cast<std::size_t>(to.index));
+        const std::size_t after = leading_blanks(rest); // (the white space after the cursor goes)
+        std::u32string indent = lead_of(line);
         std::size_t cut = before.size(); // (and the white space before it, but for a line's indentation)
         while (cut > 0 && is_blank(before.at(cut - 1))) {
             --cut;
@@ -473,26 +698,36 @@ void ScriptEditor::new_line()
         if (cut == 0) {
             // In the line's indentation: the line left behind is empty, the new one has the indentation (the cursor's
             // column on a line of only white space).
-            indent = after == line.size() ? index : indent;
+            indent = after == rest.size() ? std::u32string(before) : indent;
         } else {
             const char32_t opener = before.at(cut - 1);
-            opens = is_bracket_opener(opener);
-            closes = opens && after < line.size() && line.at(after) == closer_of(opener);
+            closes = is_bracket_opener(opener) && after < rest.size() && rest.at(after) == closer_of(opener);
+            const st::LineBrackets brackets = st::line_brackets(line, cut);
+            opens = closes || brackets.open > 0;
+            if (!opens && brackets.closer >= 0) {
+                // the line ends what a line above began: the new line at that line's indentation
+                const int began = st::opener_line(GetText(), from.line, brackets.closer);
+                if (began >= 0) {
+                    indent = lead_of(line_text(began));
+                }
+            }
         }
-        const std::size_t inner = indent + (opens ? kIndent : 0);
-        std::string text = "\n" + spaces(inner);
+        std::u32string inner = opens ? deeper(indent) : indent;
         if (closes) {
-            text += "\n" + spaces(indent);
+            change->text = "\n" + utf8(inner) + "\n" + utf8(indent);
+        } else {
+            // (a closer after the cursor goes down a level back)
+            if (cut != 0 && after < rest.size() && is_bracket_closer(rest.at(after))) {
+                inner = shallower(inner);
+            }
+            change->text = "\n" + utf8(inner);
         }
-        const Pos from{.line = at.line, .index = static_cast<int>(cut)};
-        const Pos to{.line = at.line, .index = static_cast<int>(after)};
-        const Coordinate a = coord(from);
-        const Coordinate b = coord(to);
-        const Pos end = edit(step, from, to, text);
-        cursors.adjustForDelete(cursor, a, b);
-        cursors.adjustForInsert(cursor, a, coord(end));
-        cursor->update(coord({.line = at.line + 1, .index = static_cast<int>(inner)}), false);
-    }
+        change->from = {.line = from.line, .index = static_cast<int>(cut)};
+        change->to = {.line = to.line, .index = to.index + static_cast<int>(after)};
+        change->at = {.line = from.line + 1, .index = static_cast<int>(inner.size())};
+        change->at_end = false;
+        return true;
+    });
     end_step(step, merged, Group::kNone);
 }
 
@@ -505,19 +740,19 @@ void ScriptEditor::line_below(bool above)
     const Step step = begin_step(Group::kNone, &merged);
     const Pos at = main_cursor();
     const std::u32string line = line_text(at.line);
-    const std::size_t indent = leading_blanks(line);
+    const std::u32string indent = lead_of(line);
     if (above) {
-        edit(step, {.line = at.line, .index = 0}, {.line = at.line, .index = 0}, spaces(indent) + "\n");
-        set_cursor({.line = at.line, .index = static_cast<int>(indent)});
+        edit(step, {.line = at.line, .index = 0}, {.line = at.line, .index = 0}, utf8(indent) + "\n");
+        set_cursor({.line = at.line, .index = static_cast<int>(indent.size())});
     } else {
         std::size_t last = line.size();
         while (last > 0 && is_blank(line.at(last - 1))) {
             --last;
         }
-        const std::size_t extra = last > 0 && is_bracket_opener(line.at(last - 1)) ? kIndent : 0;
+        const std::u32string inner = st::line_brackets(line, last).open > 0 ? deeper(indent) : indent;
         const Pos end_of_line{.line = at.line, .index = static_cast<int>(line.size())};
-        edit(step, end_of_line, end_of_line, "\n" + spaces(indent + extra));
-        set_cursor({.line = at.line + 1, .index = static_cast<int>(indent + extra)});
+        edit(step, end_of_line, end_of_line, "\n" + utf8(inner));
+        set_cursor({.line = at.line + 1, .index = static_cast<int>(inner.size())});
     }
     end_step(step, merged, Group::kNone);
 }
@@ -538,21 +773,10 @@ void ScriptEditor::insert_tab()
     last_was_space_ = true;
     bool merged = false;
     const Step step = begin_step(Group::kNone, &merged);
-    for (auto cursor = cursors.begin(); cursor < cursors.end(); ++cursor) {
-        Coordinate start = cursor->getSelectionStart();
-        if (cursor->hasSelection()) {
-            const Coordinate end = cursor->getSelectionEnd();
-            const Pos from = pos(start);
-            edit(step, from, pos(end), "");
-            start = coord(from);
-            cursors.adjustForDelete(cursor, start, end);
-        }
-        const Pos at = pos(start);
-        const int width = kIndent - (at.index % kIndent);
-        const Pos end = edit(step, at, at, spaces(static_cast<std::size_t>(width)));
-        cursors.adjustForInsert(cursor, start, coord(end));
-        cursor->update(coord(end), false);
-    }
+    edit_cursors(step, [&](Pos from, Pos /*to*/, CursorEdit* change) {
+        change->text = spaces(static_cast<std::size_t>(kIndent - (from.index % kIndent)));
+        return true;
+    });
     end_step(step, merged, Group::kNone);
 }
 
@@ -625,7 +849,7 @@ void ScriptEditor::toggle_comments()
         }
     }
     if (filled.empty()) {
-        return;
+        filled = lines; // (only blank lines: the comment goes on them - VS Code's rule)
     }
     bool all_commented = true;
     std::size_t least = SIZE_MAX;
@@ -655,9 +879,11 @@ void ScriptEditor::toggle_comments()
             changes.push_back({.line = line, .at = least, .delta = 3});
         }
     }
+    // (a bare cursor standing where the comment went in goes after it)
+    const bool bare = !cursors.anyHasSelection();
     move_cursors([&](int line, int index) {
         for (const Change& change : changes) {
-            if (change.line == line && index > static_cast<int>(change.at)) {
+            if (change.line == line && (index > static_cast<int>(change.at) || (bare && change.delta > 0 && index == static_cast<int>(change.at)))) {
                 return std::max(static_cast<int>(change.at), index + change.delta);
             }
         }
@@ -703,6 +929,396 @@ void ScriptEditor::backspace()
     end_step(step, merged, Group::kDeleting);
 }
 
+// Delete: the selection, or the character after the cursor (the line break at a line's end); pressed again and again
+// one undo step.
+void ScriptEditor::delete_on()
+{
+    last_was_space_ = false;
+    bool merged = false;
+    Cursor& main = cursors.getMain();
+    if (main.hasSelection()) {
+        const Step step = begin_step(Group::kNone, &merged);
+        set_cursor(edit(step, pos(main.getSelectionStart()), pos(main.getSelectionEnd()), ""));
+        end_step(step, merged, Group::kNone);
+        return;
+    }
+    const Pos at = main_cursor();
+    const auto size = static_cast<int>(line_text(at.line).size());
+    if (at.index >= size && at.line + 1 >= document.lineCount()) {
+        return;
+    }
+    const Step step = begin_step(Group::kDeletingOn, &merged);
+    edit(step, at, at.index < size ? Pos{.line = at.line, .index = at.index + 1} : Pos{.line = at.line + 1, .index = 0}, "");
+    set_cursor(at);
+    end_step(step, merged, Group::kDeletingOn);
+}
+
+// Ctrl+Backspace / Ctrl+Delete at every cursor: the selection, or the word before / after (script_text's rule); at a
+// line's start the line break alone, at its end the break and the next line's indentation.
+void ScriptEditor::delete_word(bool right)
+{
+    last_was_space_ = false;
+    bool merged = false;
+    const Step step = begin_step(Group::kNone, &merged);
+    edit_cursors(step, [&](Pos from, Pos to, CursorEdit* change) {
+        if (from == to) {
+            const std::u32string line = line_text(from.line);
+            const auto index = static_cast<std::size_t>(from.index);
+            if (right && index < line.size()) {
+                change->to.index = static_cast<int>(st::delete_word_right(line, index));
+            } else if (right && from.line + 1 < document.lineCount()) {
+                change->to = {.line = from.line + 1, .index = static_cast<int>(leading_blanks(line_text(from.line + 1)))};
+            } else if (!right && index > 0) {
+                change->from.index = static_cast<int>(st::delete_word_left(line, index));
+            } else if (!right && from.line > 0) {
+                change->from = {.line = from.line - 1, .index = static_cast<int>(line_text(from.line - 1).size())};
+            }
+        }
+        return change->from != change->to;
+    });
+    end_step(step, merged, Group::kNone);
+}
+
+// Ctrl+Left / Ctrl+Right at every cursor (Shift: selecting): the start of the word before / the end of the word
+// after; from a line's start / end on into the line above / below.
+void ScriptEditor::move_word(bool right, bool select)
+{
+    group_ = Group::kNone;
+    for (Cursor& cursor : cursors) {
+        Pos at = pos(cursor.getInteractiveEnd());
+        std::u32string line = line_text(at.line);
+        if (right && at.index >= static_cast<int>(line.size()) && at.line + 1 < document.lineCount()) {
+            at = {.line = at.line + 1, .index = 0};
+            line = line_text(at.line);
+        } else if (!right && at.index == 0 && at.line > 0) {
+            line = line_text(at.line - 1);
+            at = {.line = at.line - 1, .index = static_cast<int>(line.size())};
+        }
+        const auto index = static_cast<std::size_t>(at.index);
+        at.index = static_cast<int>(right ? st::word_right(line, index) : st::word_left(line, index));
+        cursor.update(coord(at), select);
+    }
+    makeCursorVisible();
+}
+
+// Up / Down / PageUp / PageDown (Shift: selecting): the column the cursor had when these began is kept through
+// shorter lines; Up on the first line goes to its start, Down on the last to its end.
+void ScriptEditor::move_vertical(int lines, bool page, bool select)
+{
+    group_ = Group::kNone;
+    const Pos at = main_cursor();
+    if (at != column_at_) {
+        column_ = at.index;
+    }
+    const int last = document.lineCount() - 1;
+    Pos to{.line = std::clamp(at.line + lines, 0, last), .index = 0};
+    const auto size = static_cast<int>(line_text(to.line).size());
+    to.index = std::min(column_, size);
+    if (!page && at.line + lines < 0) {
+        to.index = 0;
+    } else if (!page && at.line + lines > last) {
+        to.index = size;
+    }
+    cursors.updateCurrentCursor(coord(to), select);
+    makeCursorVisible();
+    column_at_ = to;
+}
+
+// Alt+Up / Alt+Down: the cursor's line - or the lines its selection touches - changes places with the line above /
+// below; the cursor and the selection go with it.
+void ScriptEditor::move_lines(bool down)
+{
+    const std::vector<int> lines = touched_lines();
+    const int first = lines.front();
+    const int last = lines.back();
+    if (down ? last + 1 >= document.lineCount() : first == 0) {
+        return;
+    }
+    last_was_space_ = false;
+    Cursor& main = cursors.getMain();
+    const Pos start = pos(main.getInteractiveStart());
+    const Pos end = pos(main.getInteractiveEnd());
+    std::string block;
+    for (int line = first; line <= last; ++line) {
+        block += (line == first ? "" : "\n") + utf8(line_text(line));
+    }
+    bool merged = false;
+    const Step step = begin_step(Group::kNone, &merged);
+    if (down) {
+        const std::u32string other = line_text(last + 1);
+        edit(step, {.line = first, .index = 0}, {.line = last + 1, .index = static_cast<int>(other.size())}, utf8(other) + "\n" + block);
+    } else {
+        const std::u32string other = line_text(first - 1);
+        edit(step, {.line = first - 1, .index = 0}, {.line = last, .index = static_cast<int>(line_text(last).size())}, block + "\n" + utf8(other));
+    }
+    const int by = down ? 1 : -1;
+    main.update(coord({.line = start.line + by, .index = start.index}), coord({.line = end.line + by, .index = end.index}));
+    makeCursorVisible();
+    end_step(step, merged, Group::kNone);
+}
+
+// Shift+Alt+Down / Shift+Alt+Up: the cursor's line - or the lines its selection touches - copied below; Down leaves
+// the cursor (and the selection) on the copy, Up where it was.
+void ScriptEditor::copy_lines(bool down)
+{
+    const std::vector<int> lines = touched_lines();
+    const int first = lines.front();
+    const int last = lines.back();
+    last_was_space_ = false;
+    Cursor& main = cursors.getMain();
+    const Pos start = pos(main.getInteractiveStart());
+    const Pos end = pos(main.getInteractiveEnd());
+    std::string block;
+    for (int line = first; line <= last; ++line) {
+        block += "\n" + utf8(line_text(line));
+    }
+    bool merged = false;
+    const Step step = begin_step(Group::kNone, &merged);
+    const Pos below{.line = last, .index = static_cast<int>(line_text(last).size())};
+    edit(step, below, below, block);
+    const int by = down ? last - first + 1 : 0;
+    main.update(coord({.line = start.line + by, .index = start.index}), coord({.line = end.line + by, .index = end.index}));
+    makeCursorVisible();
+    end_step(step, merged, Group::kNone);
+}
+
+// Ctrl+Shift+K: the cursor's line - or the lines its selection touches - gone, with a line break (the one before
+// them at the file's end); the cursor keeps its column on the line that takes their place.
+void ScriptEditor::delete_lines()
+{
+    const std::vector<int> lines = touched_lines();
+    const int first = lines.front();
+    const int last = lines.back();
+    const int index = main_cursor().index;
+    last_was_space_ = false;
+    bool merged = false;
+    const Step step = begin_step(Group::kNone, &merged);
+    int line = first;
+    if (last + 1 < document.lineCount()) {
+        edit(step, {.line = first, .index = 0}, {.line = last + 1, .index = 0}, "");
+    } else if (first > 0) {
+        line = first - 1;
+        edit(step, {.line = line, .index = static_cast<int>(line_text(line).size())}, {.line = last, .index = static_cast<int>(line_text(last).size())}, "");
+    } else {
+        edit(step, {.line = 0, .index = 0}, {.line = last, .index = static_cast<int>(line_text(last).size())}, "");
+    }
+    set_cursor({.line = line, .index = std::min(index, static_cast<int>(line_text(line).size()))});
+    makeCursorVisible();
+    end_step(step, merged, Group::kNone);
+}
+
+// Ctrl+L: the lines the selection touches selected whole, with the last one's line break - again: the next line too.
+void ScriptEditor::select_lines()
+{
+    group_ = Group::kNone;
+    const Cursor& main = cursors.getMain();
+    const int first = main.getSelectionStart().line;
+    const int next = main.getSelectionEnd().line + 1;
+    const int last = document.lineCount() - 1;
+    const Pos end = next > last ? Pos{.line = last, .index = static_cast<int>(line_text(last).size())} : Pos{.line = next, .index = 0};
+    set_selection({.line = first, .index = 0}, end);
+    makeCursorVisible();
+}
+
+// Ctrl+D: from a bare cursor the word it is in (or touches) selected; with a selection its next occurrence selected
+// by another cursor - whole words only when the selection is a word Ctrl+D selected (VS Code's rule), else the
+// widget's (the text anywhere).
+void ScriptEditor::next_occurrence()
+{
+    group_ = Group::kNone;
+    if (!cursors.hasMultiple() && !cursors.getMain().hasSelection()) {
+        const Pos at = main_cursor();
+        const auto [from, to] = st::word_at(line_text(at.line), static_cast<std::size_t>(at.index));
+        if (from < to) {
+            set_selection({.line = at.line, .index = static_cast<int>(from)}, {.line = at.line, .index = static_cast<int>(to)});
+            occurrence_word_ = selected_text();
+        }
+        return;
+    }
+    const Cursor& current = cursors.getCurrent();
+    if (!current.hasSelection()) {
+        return;
+    }
+    const std::string text = document.getSectionText(current.getSelectionStart(), current.getSelectionEnd());
+    if (text != occurrence_word_) {
+        occurrence_word_.clear();
+        addNextOccurrence();
+        return;
+    }
+    Coordinate from = current.getSelectionEnd();
+    Coordinate first = Coordinate::invalid();
+    Coordinate start;
+    Coordinate end;
+    while (document.findText(from, text, true, false, start, end) && start != first) {
+        if (!first.isValid()) {
+            first = start;
+        }
+        const Pos a = pos(start);
+        const Pos b = pos(end);
+        const auto word = st::word_at(line_text(a.line), static_cast<std::size_t>(a.index));
+        if (a.line == b.line && word.first == static_cast<std::size_t>(a.index) && word.second == static_cast<std::size_t>(b.index)) {
+            const bool have = std::ranges::any_of(cursors, [&](const Cursor& cursor) { return cursor.getSelectionStart() == start; });
+            if (!have) {
+                cursors.addCursor(start, end);
+                makeCursorVisible();
+            }
+            return;
+        }
+        from = end;
+    }
+}
+
+// Ctrl+Shift+L: every occurrence of the selection selected, each by a cursor (from a bare cursor: its word's, whole
+// words only - Ctrl+D pressed until nothing more is found).
+void ScriptEditor::all_occurrences()
+{
+    if (!cursors.hasMultiple() && !cursors.getMain().hasSelection()) {
+        next_occurrence();
+    }
+    const Cursor& current = cursors.getCurrent();
+    if (!current.hasSelection()) {
+        return;
+    }
+    if (document.getSectionText(current.getSelectionStart(), current.getSelectionEnd()) != occurrence_word_) {
+        selectAllOccurrences(); // (a selection made by hand: the widget's - the text anywhere)
+        return;
+    }
+    std::size_t before = 0;
+    while (cursors.size() != before) {
+        before = cursors.size();
+        next_occurrence();
+    }
+}
+
+// Ctrl+C / Ctrl+X with no selection: the cursor's line with its line break on the clipboard (and remembered as such:
+// Ctrl+V puts it above the cursor's line); cut: the line gone.
+void ScriptEditor::copy_line(bool cut)
+{
+    line_clip_ = utf8(line_text(main_cursor().line)) + "\n";
+    ImGui::SetClipboardText(line_clip_.c_str());
+    if (cut) {
+        delete_lines();
+    }
+}
+
+// A double or a triple click on the text, before Render: ours - the word under the mouse by VS Code's rule (a name
+// with its underscores; a run of separators or of blanks; past the line's end its last run), the whole line for a
+// triple one - and the widget sees no click this frame (the button taken as the keys are; its own word stops at _
+// and, past a line's end, reads beyond the line).
+void ScriptEditor::take_clicks(const char* id)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    const int clicks = io.MouseClickedCount[ImGuiMouseButton_Left];
+    if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left) || (clicks != 2 && clicks != 3)) {
+        return;
+    }
+    // the widget's window as it was drawn last frame
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiID child_id = ImGui::GetID(id);
+    const ImGuiWindow* child = g.HoveredWindow;
+    if (child == nullptr || child->ChildId != child_id || child->ParentWindow != ImGui::GetCurrentWindow()) {
+        return;
+    }
+    const float x = io.MousePos.x - child->DC.CursorStartPos.x; // (in the text's own space, scrolled with it)
+    const float y = io.MousePos.y - child->DC.CursorStartPos.y;
+    if (x - child->Scroll.x <= textOffset || glyphSize.x <= 0.0F || glyphSize.y <= 0.0F) {
+        return; // (the line numbers: the widget's)
+    }
+    const int line = std::clamp(static_cast<int>(y / glyphSize.y), 0, document.lineCount() - 1);
+    const std::u32string text = line_text(line);
+    const int index = std::clamp(index_of(line, static_cast<int>((x - textOffset) / glyphSize.x)), 0, static_cast<int>(text.size()));
+    group_ = Group::kNone;
+    if (clicks == 3) {
+        const bool last = line + 1 >= document.lineCount();
+        set_selection({.line = line, .index = 0}, last ? Pos{.line = line, .index = static_cast<int>(text.size())} : Pos{.line = line + 1, .index = 0});
+    } else {
+        const auto [from, to] = st::run_at(text, static_cast<std::size_t>(index));
+        set_selection({.line = line, .index = static_cast<int>(from)}, {.line = line, .index = static_cast<int>(to)});
+        occurrence_word_.clear();
+    }
+    makeCursorVisible();
+    ImGui::SetKeyOwner(ImGuiKey_MouseLeft, ImGui::GetID("##scriptclicks"), ImGuiInputFlags_LockThisFrame);
+}
+
+// Shift+F3: the match before the selection (the widget only looks forward: the matches are walked from the file's
+// start, the last one before the selection taken - the file's last when there is none before).
+void ScriptEditor::find_previous()
+{
+    if (findText.empty()) {
+        return;
+    }
+    const Coordinate here = cursors.getCurrent().getSelectionStart();
+    Coordinate from(0, 0);
+    Coordinate start;
+    Coordinate end;
+    Coordinate first = Coordinate::invalid();
+    Coordinate best_start = Coordinate::invalid();
+    Coordinate best_end;
+    Coordinate last_start = Coordinate::invalid();
+    Coordinate last_end;
+    while (document.findText(from, findText, caseSensitiveFind, wholeWordFind, start, end) && start != first && (!first.isValid() || start > first)) {
+        if (!first.isValid()) {
+            first = start;
+        }
+        if (start < here) {
+            best_start = start;
+            best_end = end;
+        }
+        last_start = start;
+        last_end = end;
+        from = end;
+    }
+    if (best_start.isValid()) {
+        cursors.setCursor(best_start, best_end);
+    } else if (last_start.isValid()) {
+        cursors.setCursor(last_start, last_end);
+    }
+    makeCursorVisible();
+    focusOnEditor = true;
+}
+
+// Ctrl+F / Ctrl+H: the find box, looking for the selected text (within a line) or the word at the cursor - the
+// widget opens it for Ctrl+F itself; F3: the next match (looking for the selection when nothing is looked for yet);
+// Escape: the box shut and the text focused again.
+void ScriptEditor::find_keys(bool panel_focused, bool text_focused)
+{
+    if (!panel_focused) {
+        return;
+    }
+    const bool ctrl = ImGui::IsKeyDown(ImGuiMod_Ctrl);
+    const bool shift = ImGui::IsKeyDown(ImGuiMod_Shift);
+    const bool alt = ImGui::IsKeyDown(ImGuiMod_Alt);
+    auto wanted = [&] {
+        std::string text = selected_text();
+        if (text.empty() && !cursors.hasMultiple()) {
+            const Pos at = main_cursor();
+            const std::u32string line = line_text(at.line);
+            const auto [from, to] = st::word_at(line, static_cast<std::size_t>(at.index));
+            text = utf8(std::u32string_view(line).substr(from, to - from));
+        }
+        return text.find('\n') == std::string::npos ? text : std::string();
+    };
+    if (ctrl && !shift && !alt && (ImGui::IsKeyPressed(ImGuiKey_F, false) || ImGui::IsKeyPressed(ImGuiKey_H, false))) {
+        if (const std::string text = wanted(); text_focused && !text.empty()) {
+            findText = text;
+        }
+        OpenFindReplaceWindow();
+    } else if (!ctrl && !alt && ImGui::IsKeyPressed(ImGuiKey_F3, true)) {
+        if (findText.empty()) {
+            findText = wanted();
+        }
+        if (shift) {
+            find_previous();
+        } else {
+            findNext();
+        }
+    } else if (!ctrl && !shift && !alt && findReplaceVisible && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        findReplaceVisible = false;
+        focusOnEditor = true;
+        ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##scriptfind"), ImGuiInputFlags_LockThisFrame);
+    }
+}
+
 // Home: the line's first non-space, or (there already, or the line blank) its start; Shift: selecting.
 void ScriptEditor::smart_home(bool select)
 {
@@ -733,6 +1349,13 @@ void ScriptEditor::paste_text()
     Pos at = main_cursor();
     if (cursors.getMain().hasSelection()) {
         at = edit(step, pos(cursors.getMain().getSelectionStart()), pos(cursors.getMain().getSelectionEnd()), "");
+    } else if (text == line_clip_) {
+        // a line copied with no selection: above the cursor's line, the cursor where it was in its own
+        edit(step, {.line = at.line, .index = 0}, {.line = at.line, .index = 0}, text);
+        set_cursor({.line = at.line + 1, .index = at.index});
+        makeCursorVisible();
+        end_step(step, merged, Group::kNone);
+        return;
     }
     const std::u32string line = line_text(at.line);
     if (text.find('\n') != std::string::npos && all_blank(std::u32string_view(line).substr(0, static_cast<std::size_t>(at.index)))) {
@@ -818,7 +1441,8 @@ void refresh_list(ScriptEditor* editor, Completion* c, bool forced, bool typed_n
         return;
     }
     c->items = st::complete(typed, c->sources(typed, !still), kMostItems);
-    if (c->items.empty()) {
+    // (nothing, or only the word as it stands - with nothing to bind: no list, the keys are the text's)
+    if (c->items.empty() || (c->items.size() == 1 && c->items.front().label == typed.prefix && !c->items.front().needs_binding)) {
         close_list(c);
         return;
     }
@@ -876,7 +1500,7 @@ void accept(ScriptEditor* editor, Completion* completion, const st::Item& item)
     if (item.needs_binding) {
         st::Edit edit;
         if (st::add_binding(editor->GetText(), item.label, &edit)) {
-            editor->replace(edit.line, edit.column, edit.end_line, edit.end_column, edit.text);
+            editor->replace(edit.line, edit.column, edit.end_line, edit.end_column, edit.text, true); // (one undo step)
         }
     }
     close_list(completion);
@@ -913,7 +1537,9 @@ void frame(ScriptEditor* editor, Completion* completion, const char* id, bool* f
         const st::Item chosen = core::at(completion->items, static_cast<std::size_t>(std::clamp(completion->chosen, 0, static_cast<int>(completion->items.size()) - 1)));
         accept(editor, completion, chosen);
     }
+    editor->find_keys(*focused, *text_focused);
     editor->type(*text_focused);
+    editor->take_clicks(id);
     editor->Render(id, ImVec2(0.0F, 0.0F), false);
     *text_focused = ScriptEditor::text_has_focus(id);
     *focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);

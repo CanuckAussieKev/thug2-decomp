@@ -11,9 +11,16 @@
 //   with C- / S- / A- for Ctrl / Shift / Alt: C-z, C-S-Enter, C-/, C-Space...; `@@` an @), `--- expect` (the text
 //   after the header), `--- cursor <line>:<column>` (from 1, as the status line) and `--- options bare nocompile`. A
 //   line with # in its first column is a comment; a section's trailing blank lines are dropped.
+//   typing_corpus_vscode.txt (round EDTYPING2): an independent VS Code user's cases in the same format, a header of
+//   its own; also `--- selected` (the main cursor's selected text at the end; `--- selected` with nothing below it:
+//   no selection), `--- clip` (the clipboard at the end), `--- cursors <n>` (how many cursors) and the keys F3,
+//   Ins, any letter (C-d, C-l, C-f...), `@wait@` (a frame with no key) and the mouse: `@click <line>:<column>@`,
+//   `@dclick ...@` (a double click), `@tclick ...@` (a triple one), with S- / C- as the keys (the place as `--- cursor`
+//   gives it; the text not scrolled).
 // Run from editor_check.cpp's main (typing_checks()).
 
 #include <algorithm>
+#include <cfloat>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +29,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "editor/level_editor_script_editor.h"
@@ -43,6 +51,7 @@ void expect(bool ok, const std::string& what)
         ++g_failed;
     }
     std::printf("%s: %s\n", ok ? "ok" : "FAIL", what.c_str());
+    std::fflush(stdout); // (a case that brings the program down is the one after the last line)
 }
 
 // --- the corpus -------------------------------------------------------------------------------------------------------
@@ -56,6 +65,11 @@ struct Case {
     int cursor_line = 0;   // from 1; 0: not checked
     int cursor_column = 0;
     bool bare = false;     // no header
+    std::string selected;  // the main cursor's selection at the end
+    bool check_selected = false;
+    std::string clip;      // the clipboard at the end
+    bool check_clip = false;
+    int cursors = 0;       // how many cursors at the end; 0: not checked
 };
 
 std::string joined(const std::vector<std::string>& lines, const char* between)
@@ -107,6 +121,12 @@ bool read_corpus(const std::string& path, std::string* header, std::vector<Case>
             current->expected = joined(body, "\n");
         } else if (current != nullptr && section == "clipboard") {
             current->clipboard = joined(body, "\n");
+        } else if (current != nullptr && section == "selected") {
+            current->selected = joined(body, "\n");
+            current->check_selected = true;
+        } else if (current != nullptr && section == "clip") {
+            current->clip = joined(body, "\n");
+            current->check_clip = true;
         }
         body.clear();
     };
@@ -129,6 +149,8 @@ bool read_corpus(const std::string& path, std::string* header, std::vector<Case>
                 const std::size_t colon = rest.find(':');
                 current->cursor_line = std::atoi(rest.c_str());
                 current->cursor_column = colon == std::string::npos ? 0 : std::atoi(rest.c_str() + colon + 1);
+            } else if (current != nullptr && word == "cursors") {
+                current->cursors = std::atoi(rest.c_str());
             } else if (current != nullptr && word == "options") {
                 current->bare = rest.find("bare") != std::string::npos;
             }
@@ -152,6 +174,8 @@ struct Harness {
     bool text_focused = false;
     std::string clipboard;
     ImGuiContext* context = nullptr;
+    ImVec2 text_origin;  // where the text widget starts on the screen
+    int first_line = 0;  // the header's lines (the mouse's places count from the case's text)
 
     Harness()
     {
@@ -161,6 +185,7 @@ struct Harness {
         io.LogFilename = nullptr;
         io.DisplaySize = ImVec2(1280.0F, 720.0F);
         io.DeltaTime = 1.0F / 60.0F;
+        io.ConfigInputTrickleEventQueue = false; // (each event in the frame it is given in: a key after a click isn't late)
         io.Fonts->AddFontDefault();
         unsigned char* pixels = nullptr;
         int width = 0;
@@ -199,6 +224,7 @@ struct Harness {
         ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
         ImGui::SetNextWindowSize(ImVec2(1200.0F, 700.0F));
         ImGui::Begin("Script###scriptpanel", nullptr, ImGuiWindowFlags_NoSavedSettings);
+        text_origin = ImGui::GetCursorScreenPos();
         se::frame(&editor, &completion, "##scripttext", &focused, &text_focused);
         ImGui::End();
         ImGui::Render();
@@ -242,6 +268,31 @@ struct Harness {
         frame();
     }
 
+    // The left button clicked `times` at a place of the text (line and column from 1, after the header).
+    void click(int line, int column, int times, bool ctrl, bool shift)
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        const ImVec2 glyph = editor.glyph();
+        for (int i = 0; i < 40; ++i) {
+            frame(); // (well after the last click: not its double or triple)
+        }
+        io.AddMousePosEvent(text_origin.x + editor.text_offset() + ((static_cast<float>(column - 1) + 0.3F) * glyph.x),
+                            text_origin.y + ((static_cast<float>(first_line + line - 1) + 0.5F) * glyph.y));
+        frame();
+        io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
+        io.AddKeyEvent(ImGuiMod_Shift, shift);
+        for (int i = 0; i < times; ++i) {
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            frame();
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            frame();
+        }
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        io.AddKeyEvent(ImGuiMod_Shift, false);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frame();
+    }
+
     void character(char32_t c)
     {
         ImGui::GetIO().AddInputCharacter(static_cast<unsigned int>(c));
@@ -258,7 +309,9 @@ struct Harness {
             {"PageDown", ImGuiKey_PageDown}, {"Space", ImGuiKey_Space}, {"/", ImGuiKey_Slash},    {"[", ImGuiKey_LeftBracket},
             {"]", ImGuiKey_RightBracket}, {"a", ImGuiKey_A},          {"c", ImGuiKey_C},          {"d", ImGuiKey_D},
             {"k", ImGuiKey_K},           {"v", ImGuiKey_V},           {"x", ImGuiKey_X},          {"y", ImGuiKey_Y},
-            {"z", ImGuiKey_Z},
+            {"z", ImGuiKey_Z},           {"F3", ImGuiKey_F3},         {"Ins", ImGuiKey_Insert},   {"f", ImGuiKey_F},
+            {"g", ImGuiKey_G},           {"h", ImGuiKey_H},           {"l", ImGuiKey_L},          {"s", ImGuiKey_S},
+            {"u", ImGuiKey_U},
         };
         const std::u32string all = st::to_u32(keys);
         for (std::size_t i = 0; i < all.size(); ++i) {
@@ -286,6 +339,17 @@ struct Harness {
                 shift = shift || name.at(0) == 'S';
                 alt = alt || name.at(0) == 'A';
                 name = name.substr(2);
+            }
+            if (name == "wait") {
+                frame();
+                continue;
+            }
+            if (const std::size_t click_at = name.find("click "); click_at != std::string::npos) {
+                const std::string place = name.substr(click_at + 6);
+                const std::size_t colon = place.find(':');
+                const int times = name.starts_with("dclick") ? 2 : (name.starts_with("tclick") ? 3 : 1);
+                click(std::atoi(place.c_str()), colon == std::string::npos ? 1 : std::atoi(place.c_str() + colon + 1), times, ctrl, shift);
+                continue;
             }
             const auto found = kKeys.find(name);
             if (found == kKeys.end()) {
@@ -316,6 +380,7 @@ void run_case(Harness* h, const std::string& header, const Case& c)
         start.erase(marker, 3);
     }
     h->clipboard = c.clipboard;
+    h->first_line = static_cast<int>(std::ranges::count(head, '\n'));
     h->start(head + start, marker == std::string::npos ? std::string::npos : head.size() + marker);
     std::string bad;
     if (!h->type(c.keys, &bad)) {
@@ -336,6 +401,24 @@ void run_case(Harness* h, const std::string& header, const Case& c)
                "typing " + c.name + ": the cursor at " + std::to_string(c.cursor_line) + ":" + std::to_string(c.cursor_column) + " (" +
                    std::to_string(line) + ":" + std::to_string(at.index + 1) + ")");
     }
+    if (c.check_selected) {
+        std::string selected = h->editor.selected_text();
+        while (!selected.empty() && selected.back() == '\n') {
+            selected.pop_back(); // (as the section's trailing blank lines)
+        }
+        expect(selected == c.selected, "typing " + c.name + ": selected \"" + shown(c.selected) + "\" (\"" + shown(selected) + "\")");
+    }
+    if (c.check_clip) {
+        std::string clip = h->clipboard;
+        while (!clip.empty() && clip.back() == '\n') {
+            clip.pop_back(); // (a section's trailing blank lines are dropped: so are the clipboard's line ends)
+        }
+        expect(clip == c.clip, "typing " + c.name + ": the clipboard \"" + shown(c.clip) + "\" (\"" + shown(clip) + "\")");
+    }
+    if (c.cursors > 0) {
+        const auto count = static_cast<int>(h->editor.GetNumberOfCursors());
+        expect(count == c.cursors, "typing " + c.name + ": " + std::to_string(c.cursors) + " cursors (" + std::to_string(count) + ")");
+    }
 }
 
 // The pure rules the typing reads: inside a string or comment, a closer's opener line.
@@ -351,6 +434,25 @@ void check_rules()
     expect(st::opener_line(text, 3, 2) == 2, "typing rules: the open ( a line up (the string's ( and the comment's don't count)");
     expect(st::opener_line(text, 3, 6) == 3, "typing rules: the open [ on its own line");
     expect(st::opener_line("{ }\n", 0, 3) == -1, "typing rules: nothing open");
+    // words as VS Code's keys see them (round EDTYPING2)
+    const std::u32string words = U"    yield* Obj_Wait(1, N.seconds);";
+    expect(st::word_right(words, 0) == 9 && st::word_right(words, 9) == 10 && st::word_right(words, 10) == 19,
+           "typing rules: Ctrl+Right - a word, a separator before a blank, a name with its underscore");
+    expect(st::word_right(words, 19) == 21 && st::word_right(words, 24) == 32 && st::word_right(words, 32) == 34 && st::word_right(words, 34) == 34,
+           "typing rules: Ctrl+Right steps over a bracket or a dot standing against the next word, stops after the closers, stays at the end");
+    expect(st::word_left(words, 34) == 32 && st::word_left(words, 32) == 25 && st::word_left(words, 25) == 23 && st::word_left(words, 4) == 0,
+           "typing rules: Ctrl+Left - the closers, a word's start, over a dot to the name before it, the line's start");
+    expect(st::delete_word_left(words, 4) == 0 && st::delete_word_left(words, 11) == 9 && st::delete_word_left(words, 25) == 24,
+           "typing rules: Ctrl+Backspace - the blanks alone when two or more, a blank with its word, a dot alone");
+    expect(st::delete_word_right(words, 0) == 4 && st::delete_word_right(words, 10) == 19 && st::delete_word_right(words, 13) == 19,
+           "typing rules: Ctrl+Delete - the blanks alone, a blank with its word, the rest of a word");
+    expect(st::word_at(words, 15) == std::pair<std::size_t, std::size_t>(11, 19) && st::word_at(words, 19) == std::pair<std::size_t, std::size_t>(11, 19) &&
+               st::word_at(words, 2).first == st::word_at(words, 2).second,
+           "typing rules: the word at a place - inside it, at its end, none in the indentation");
+    const st::LineBrackets open = st::line_brackets(U"f(a, \"(\", [1, 2]) // (", 99);
+    const st::LineBrackets closing = st::line_brackets(U"    1) + g(", 99);
+    expect(open.open == 0 && open.closer == -1 && closing.open == 1 && closing.closer == 5 && st::line_brackets(U"f(a, {", 99).open == 2,
+           "typing rules: a line's open brackets and its closer of a line above (strings and comments not counted)");
 }
 
 } // namespace
@@ -360,18 +462,22 @@ int typing_checks()
     g_checked = 0;
     g_failed = 0;
     check_rules();
-    std::string header;
-    std::vector<Case> cases;
-    const std::string path = std::string(THUG2_EDITOR_CHECK_DIR) + "/typing_corpus.txt";
-    if (!read_corpus(path, &header, &cases)) {
-        expect(false, "typing: the corpus " + path + " is read (each case's sections once)");
-        return 1;
-    }
-    expect(cases.size() >= 40, "typing: the corpus has its cases (" + std::to_string(cases.size()) + ")");
     Harness harness;
-    for (const Case& c : cases) {
-        run_case(&harness, header, c);
+    std::size_t all = 0;
+    for (const char* name : {"typing_corpus.txt", "typing_corpus_vscode.txt"}) {
+        std::string header;
+        std::vector<Case> cases;
+        const std::string path = std::string(THUG2_EDITOR_CHECK_DIR) + "/" + name;
+        if (!read_corpus(path, &header, &cases)) {
+            expect(false, "typing: the corpus " + path + " is read (each case's sections once)");
+            return 1;
+        }
+        expect(cases.size() >= 40, "typing: the corpus " + std::string(name) + " has its cases (" + std::to_string(cases.size()) + ")");
+        for (const Case& c : cases) {
+            run_case(&harness, header, c);
+        }
+        all += cases.size();
     }
-    std::printf("typing checks: %d checked, %d failed (%zu cases)\n", g_checked, g_failed, cases.size());
+    std::printf("typing checks: %d checked, %d failed (%zu cases)\n", g_checked, g_failed, all);
     return g_failed == 0 ? 0 : 1;
 }

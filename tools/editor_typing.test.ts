@@ -3,6 +3,8 @@
 // (src/editor/check/typing_checks.cpp); this compiles each case's text with core's compile_qb - as the editor's tools
 // compile a level's <key>.editor.ts - so what typing gives is a file the game loads. A case marked `nocompile` shows
 // a typing rule on text that isn't a whole script (its fragment is still read here, and must stay refused).
+// typing_corpus_vscode.txt (round EDTYPING2, an independent VS Code user's cases) likewise; a case marked `text` there
+// shows one key's rule on a line or two that is no script at all, and is not compiled.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -10,7 +12,9 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { compileQb } from "thug2-level-converter-core/level_port/qbts/compile_qb.ts";
 
-const CORPUS = path.join(import.meta.dirname, "..", "src", "editor", "check", "typing_corpus.txt");
+const FOLDER = path.join(import.meta.dirname, "..", "src", "editor", "check");
+const CORPUS = path.join(FOLDER, "typing_corpus.txt");
+const VSCODE = path.join(FOLDER, "typing_corpus_vscode.txt");
 
 type Case = { name: string; sections: Map<string, string[]>; options: string[] };
 
@@ -55,7 +59,9 @@ function readCorpus(text: string): { header: string; cases: Case[] } {
 }
 
 const { header, cases } = readCorpus(fs.readFileSync(CORPUS, "utf8"));
-const textOf = (c: Case) => (c.options.includes("bare") ? "" : header) + (c.sections.get("expect")?.[0] ?? "");
+const vscode = readCorpus(fs.readFileSync(VSCODE, "utf8"));
+const textOf = (c: Case, head = header) =>
+    (c.options.includes("bare") ? "" : head) + (c.sections.get("expect")?.[0] ?? "");
 
 test("the typing corpus has its cases, each with keys and the text they give", () => {
     assert.ok(cases.length >= 40, `${cases.length} cases`);
@@ -65,7 +71,7 @@ test("the typing corpus has its cases, each with keys and the text they give", (
 });
 
 test("every form of the script language is typed somewhere in the corpus", () => {
-    const all = cases.map(textOf).join("\n");
+    const all = cases.map((c) => textOf(c)).join("\n");
     const forms: [string, RegExp][] = [
         ["an import", /^import \{[^}]*\} from "qb";$/m],
         ["a binding", /^const \{[^}]*\} = cmd;$/m],
@@ -110,6 +116,24 @@ for (const c of cases) {
     const compiles = !c.options.includes("nocompile");
     test(`typed text ${compiles ? "compiles" : "is refused (a fragment)"}: ${c.name}`, () => {
         const ts = textOf(c);
+        if (compiles) assert.ok(compileQb(ts, null, { file: "TYPED.editor.ts" }).length > 0);
+        else assert.throws(() => compileQb(ts, null, { file: "TYPED.editor.ts" }));
+    });
+}
+
+test("the VS Code user's corpus has its cases, each with keys and the text they give", () => {
+    assert.ok(vscode.cases.length >= 100, `${vscode.cases.length} cases`);
+    for (const c of vscode.cases) {
+        assert.ok(c.sections.has("keys") && c.sections.has("expect"), `${c.name}: keys and expect`);
+    }
+    assert.ok(vscode.cases.filter((c) => !c.options.includes("text")).length >= 40, "whole scripts among them");
+});
+
+for (const c of vscode.cases) {
+    if (c.options.includes("text")) continue;
+    const compiles = !c.options.includes("nocompile");
+    test(`typed text ${compiles ? "compiles" : "is refused (a fragment)"}: ${c.name}`, () => {
+        const ts = textOf(c, vscode.header);
         if (compiles) assert.ok(compileQb(ts, null, { file: "TYPED.editor.ts" }).length > 0);
         else assert.throws(() => compileQb(ts, null, { file: "TYPED.editor.ts" }));
     });
