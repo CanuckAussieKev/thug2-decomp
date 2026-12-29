@@ -78,6 +78,7 @@ add_library(thug2_gpu_vulkan STATIC
     vulkan_denoise.cpp
     vulkan_front_layer.cpp
     vulkan_layer_tiles.cpp
+    vulkan_ray_regroup.cpp
     vulkan_water.cpp
     water_shader.cpp
     # NOT ORIGINAL - the vhs, retro and watercolour art styles (vulkan_style_film.h)

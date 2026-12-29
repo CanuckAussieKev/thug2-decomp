@@ -57,6 +57,7 @@
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/light_store.h"
 #include "engine/gfx/rt_cel.h"
+#include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_emission_map.h"
 #include "engine/gfx/rt_lights.h"
 #include "engine/gfx/rt_path.h"
@@ -145,6 +146,8 @@ Options read_options(std::span<char*> arguments)
         const bool has_value = i + 1 < arguments.size();
         if (argument == "--no-validation") {
             options.validation = false;
+        } else if (argument == "--no-regroup") { // (round REGROUP: the bounced light's passes as compute shaders)
+            rt::dev::set(rt::dev::Key::kRegroup, 0.0F);
         } else if (argument == "--case" && has_value) {
             options.only = core::at(arguments, ++i);
         } else if (argument == "--device" && has_value) {

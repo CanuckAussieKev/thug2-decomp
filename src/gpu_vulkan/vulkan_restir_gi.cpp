@@ -36,6 +36,7 @@
 #include "gpu_vulkan/vulkan_frames.h"
 #include "gpu_vulkan/vulkan_front_layer.h"
 #include "gpu_vulkan/vulkan_layer_tiles.h"
+#include "gpu_vulkan/vulkan_ray_regroup.h"
 #include "gpu_vulkan/vulkan_light_list.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_pass_profile.h"
@@ -316,6 +317,10 @@ layout(std430, set = 0, binding = 9) readonly buffer SkyAlias { uvec2 sky_alias[
 // accumulated. CLOUD_MAP: the disc's light through the clouds' shadow map.
 constexpr const char* kGiBody = R"(
 layout(local_size_x = 8, local_size_y = 8) in;
+// (round REGROUP - vulkan_ray_regroup.h) what a ray met, for the threads' regrouping: the surfaces of one material
+// together, the rays that met nothing apart
+const uint REGROUP_BITS = 13u;
+uint regroup_hint(bool met, uint material) { return met ? 0x1000u | (material & 0xFFFu) : 0u; }
 layout(std430, set = 0, binding = 10) buffer ReservoirsA { uvec4 res_a[]; };
 layout(std430, set = 0, binding = 11) buffer ReservoirsB { uvec4 res_b[]; };
 layout(std430, set = 0, binding = 12) buffer SurfacesNow { vec4 now_at[]; };
@@ -668,8 +673,9 @@ Secondary trace_secondary(uint mask, vec3 origin, vec3 dir, float spread, inout 
         float t;
         mat4x3 to_world;
         HitSurface h;
-        if (!trace_closest(mask, origin, dir, GI_REACH, instance, primitive, id, bary, t, to_world) ||
-            !hit_surface(instance, primitive, id, bary, to_world, dir, h)) {
+        bool met = trace_closest(mask, origin, dir, GI_REACH, instance, primitive, id, bary, t, to_world);
+        REGROUP(regroup_hint(met, id), REGROUP_BITS);
+        if (!met || !hit_surface(instance, primitive, id, bary, to_world, dir, h)) {
             break;
         }
         if (h.hidden) {
@@ -763,8 +769,9 @@ vec3 continue_path(Secondary sec, inout uint rng)
         float t;
         mat4x3 to_world;
         HitSurface h;
-        if (!trace_closest(LIGHT_RAYS, origin, dir, GI_REACH, instance, primitive, id, bary, t, to_world) ||
-            !hit_surface(instance, primitive, id, bary, to_world, dir, h)) {
+        bool met = trace_closest(LIGHT_RAYS, origin, dir, GI_REACH, instance, primitive, id, bary, t, to_world);
+        REGROUP(regroup_hint(met, id), REGROUP_BITS);
+        if (!met || !hit_surface(instance, primitive, id, bary, to_world, dir, h)) {
             break;
         }
         if (h.hidden) {
@@ -1422,7 +1429,7 @@ void main()
 // the queue's length the dispatch's (vkCmdDispatchIndirect: CONTINUE_GROUP threads a group).
 void main()
 {
-    uint slot = gl_WorkGroupID.x * CONTINUE_GROUP + gl_LocalInvocationIndex;
+    uint slot = QUEUE_SLOT; // (CONTINUE_GROUP a work group)
     if (slot >= continued) {
         return;
     }
@@ -1436,6 +1443,8 @@ void main()
     Surface s = surface_of(now_at[i], now_more[i]);
     // (round HANDHIT) the vertex the sample pass's ray met, its light sample, then past a cache miss the path
     ll_cell_candidates = !take_specular;
+    uint first = e0.w & 0xFFFFFFu;
+    REGROUP(regroup_hint(first < LIST_INSTANCES, first < LIST_INSTANCES ? instance_material(first) : 0u), REGROUP_BITS);
     Secondary sec = secondary_from(e0.w & 0xFFFFFFu, e1.z, unpackUnorm2x16(e1.w), e0.w >> 24, dir, rng);
     if (sec.hit) {
         vec3 cached;
@@ -2299,6 +2308,7 @@ std::string shader_source(Shader which, bool check, bool cloud_map, SkyGridSourc
         // (round U1 LAYERS) the per-pixel passes over a layer's tiles (vulkan_layer_tiles.h)
         source += "#extension GL_EXT_buffer_reference : require\n#extension GL_EXT_buffer_reference_uvec2 : require\n#extension GL_EXT_scalar_block_layout : require\n";
         source += layer_tiles_glsl();
+        source += regroup_glsl(); // (round REGROUP)
         std::string body = kGiBody;
         const std::size_t at = body.find("@LIGHT_SAMPLE@");
         body.replace(at, std::string_view("@LIGHT_SAMPLE@").size(), light_sample_glsl());
@@ -2446,9 +2456,15 @@ struct GiState {
     std::array<VkPipeline, 2> spatial{};  // [check]
     std::array<VkPipeline, 2> independent{}; // (round GIONE) both in one where nothing is reused [check]
     VkPipeline upsample = VK_NULL_HANDLE; // (round BUDGET) the game's
+    // (round REGROUP) the two passes whose rays bounce from surface to surface, regrouped by what they met (where the
+    // device does that, in place of the two compute passes) [check x 2 + cloud]
+    std::array<RegroupedPass, 4> continued_regrouped{};
+    std::array<RegroupedPass, 4> cache_regrouped{};
     std::array<VkPipeline, 4> cache_update{}; // (round MB) the cache's update paths [check x 2 + cloud]
     VkPipeline resolve = VK_NULL_HANDLE;  // ... and its entries' frame
     bool failed = false;
+    bool regroup_failed = false; // (round REGROUP)
+    bool regroup_said = false;
     // (round MB) the radiance cache (cleared when the history starts again)
     DeviceBuffer cache;
     // (round RETHINK0 - rt_dev.h counts) the experiments' counts: the continued pass's counting pipelines (without the
@@ -2614,12 +2630,14 @@ bool ensure_layout(Backend& state, std::string* error)
         return true;
     }
     const VkDevice device = state.context.device();
+    const VkShaderStageFlags stages = VK_SHADER_STAGE_COMPUTE_BIT |
+                                      (state.context.ray_regrouping_enabled() ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : 0U);
     std::array<VkDescriptorSetLayoutBinding, kBindingCount> bindings{};
     for (uint32_t binding = 0; binding < kBindingCount; ++binding) {
         core::at(bindings, binding) = {.binding = binding,
                                        .descriptorType = binding_type(binding),
                                        .descriptorCount = 1,
-                                       .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+                                       .stageFlags = stages,
                                        .pImmutableSamplers = nullptr};
     }
     const VkDescriptorSetLayoutCreateInfo set_info{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -2649,7 +2667,34 @@ bool ensure_layout(Backend& state, std::string* error)
     return true;
 }
 
-bool ensure_pipelines(Backend& state, bool check, bool cloud_map, SkyGridSource sky, std::string* error)
+// (round REGROUP) The continued paths and the cache's update paths regrouped this frame. Not made: said once, and the
+// compute passes run.
+bool ensure_regrouped(Backend& state, bool check, bool cloud_map, SkyGridSource sky)
+{
+    GiState& own = gi_state();
+    if (!state.context.ray_regrouping_enabled() || own.regroup_failed || !rt::dev::on(rt::dev::Key::kRegroup)) {
+        return false;
+    }
+    const std::size_t at = (check ? 2U : 0U) + (cloud_map ? 1U : 0U);
+    std::string error;
+    const auto made = [&](RegroupedPass* pass, Shader which) {
+        return pass->pipeline != VK_NULL_HANDLE ||
+               make_regrouped(state, own.layout, shader_source(which, check, cloud_map, sky), pass, &error);
+    };
+    if (made(&core::at(own.continued_regrouped, at), Shader::kContinue) &&
+        made(&core::at(own.cache_regrouped, at), Shader::kCache)) {
+        if (!own.regroup_said) {
+            own.regroup_said = true;
+            get_log("restir gi: its bounced rays are regrouped by what they meet");
+        }
+        return true;
+    }
+    own.regroup_failed = true;
+    get_log("restir gi: its rays aren't regrouped (%s) - its compute passes run", error.c_str());
+    return false;
+}
+
+bool ensure_pipelines(Backend& state, bool check, bool cloud_map, SkyGridSource sky, bool regrouped, std::string* error)
 {
     GiState& own = gi_state();
     if (!ensure_layout(state, error)) {
@@ -2678,14 +2723,14 @@ bool ensure_pipelines(Backend& state, bool check, bool cloud_map, SkyGridSource 
         }
     }
     VkPipeline& continued = core::at(own.continued, (check ? 2U : 0U) + (cloud_map ? 1U : 0U));
-    if (continued == VK_NULL_HANDLE) {
+    if (!regrouped && continued == VK_NULL_HANDLE) {
         continued = make_compute(device, own.layout, shader_source(Shader::kContinue, check, cloud_map, sky), error);
         if (continued == VK_NULL_HANDLE) {
             return false;
         }
     }
     VkPipeline& cache = core::at(own.cache_update, (check ? 2U : 0U) + (cloud_map ? 1U : 0U));
-    if (cache == VK_NULL_HANDLE) {
+    if (!regrouped && cache == VK_NULL_HANDLE) {
         cache = make_compute(device, own.layout, shader_source(Shader::kCache, check, cloud_map, sky), error);
         if (cache == VK_NULL_HANDLE) {
             return false;
@@ -3385,7 +3430,13 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     const bool map_now = !check && cloud_shadow_map(state, &cloud_map);
     const SkyGridSource sky_source = sky_grid_source(lighting);
     std::string error;
-    if (!ensure_pipelines(state, check, map_now, sky_source, &error)) {
+    if (!ensure_layout(state, &error)) {
+        own.failed = true;
+        return false;
+    }
+    const bool counting = !check && rt::dev::count(rt::dev::Key::kCounts, 0) != 0; // (its own compute pass)
+    const bool regrouped = !counting && ensure_regrouped(state, check, map_now, sky_source);
+    if (!ensure_pipelines(state, check, map_now, sky_source, regrouped, &error)) {
         own.failed = true;
         if (first_report(state, kReportPipeline)) {
             get_log("restir gi: the passes couldn't be made (%s) - the light store's environment and the fallback passes "
@@ -3503,7 +3554,8 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
                ensure_buffer(state, &layer.reservoirs_b, cells * 16 * kReservoirWords, storage, BufferPlace::kDevice) &&
                ensure_buffer(state, &layer.specular_reservoirs, cells * 16 * kSpecularReservoirWords, storage,
                              BufferPlace::kDevice) &&
-               ensure_buffer(state, &layer.counters, kCountersBytes, storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+               ensure_buffer(state, &layer.counters, kCountersBytes,
+                             storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                              BufferPlace::kDevice) &&
                (check || ensure_image(state, &layer.specular_hit, VK_FORMAT_R16_SFLOAT, extent,
                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
@@ -3696,11 +3748,12 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
             VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
                 VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-    constexpr std::array<uint32_t, 4> kNoPaths{0U, 1U, 1U, 0U};
+    // (round REGROUP: the regrouped pass launches kContinueGroup threads down for each a compute pass's group holds)
+    const std::array<uint32_t, 4> no_paths{0U, regrouped ? kContinueGroup : 1U, 1U, 0U};
     for (std::size_t k = 0; k < own.layers.size(); ++k) {
         if (core::at(lit, k)) {
-            vkCmdUpdateBuffer(commands, core::at(own.layers, k).counters.buffer, kContinueArgs, sizeof(kNoPaths),
-                              kNoPaths.data());
+            vkCmdUpdateBuffer(commands, core::at(own.layers, k).counters.buffer, kContinueArgs, sizeof(no_paths),
+                              no_paths.data());
         }
     }
     if (layer_one) {
@@ -3739,7 +3792,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
     const auto whole = [](VkBuffer buffer) { return VkDescriptorBufferInfo{.buffer = buffer, .offset = 0, .range = VK_WHOLE_SIZE}; };
     const VkDescriptorSet material_set = state.materials.descriptor_set();
     // A layer's bindings pushed (its block, buffers and images).
-    const auto bind = [&](std::size_t k) {
+    const auto bind = [&](std::size_t k, VkPipelineBindPoint point) {
         const GiLayer& layer = core::at(own.layers, k);
         const RingSpan& block_span = *core::at(spans, k);
         const std::array<VkDescriptorBufferInfo, 19> buffers{
@@ -3803,9 +3856,9 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         if (map_now) {
             add(kBindingCloudMap, nullptr, &cloud_map.image, nullptr);
         }
-        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, kMaterialSet, 1, &material_set, 0,
+        vkCmdBindDescriptorSets(commands, point, own.layout, kMaterialSet, 1, &material_set, 0,
                                 nullptr);
-        vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.layout, 0,
+        vkCmdPushDescriptorSetKHR(commands, point, own.layout, 0,
                                   static_cast<uint32_t>(writes.size()), writes.data());
     };
     const auto step_barrier = [commands](bool last) {
@@ -3814,7 +3867,8 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
                 last ? VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT
                      : VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
     };
-    bind(0);
+    const std::size_t variant = (check ? 2U : 0U) + (map_now ? 1U : 0U);
+    bind(0, VK_PIPELINE_BIND_POINT_COMPUTE);
     if ((flags & kFlagCache) != 0U && (check || !dev::on(dev::Key::kGiCacheFreeze))) {
         // (round MB) the radiance cache: its update paths (one a block of pixels - layer 0's: the surfaces the paths start
         // from), then each entry's frame - before the temporal pass reads it at its secondary vertices
@@ -3822,9 +3876,13 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
         // (round BUDGET: blocks of cells - one update path a CACHE_BLOCK x CACHE_BLOCK block of the trace grid)
         const uint32_t blocks_x = (cells_x + kCacheBlock - 1) / kCacheBlock;
         const uint32_t blocks_y = (cells_y + kCacheBlock - 1) / kCacheBlock;
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
-                          core::at(own.cache_update, (check ? 2U : 0U) + (map_now ? 1U : 0U)));
-        vkCmdDispatch(commands, (blocks_x + kGroupSide - 1) / kGroupSide, (blocks_y + kGroupSide - 1) / kGroupSide, 1);
+        if (regrouped) {
+            bind(0, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
+            trace_regrouped(commands, core::at(own.cache_regrouped, variant), blocks_x, blocks_y);
+        } else {
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, core::at(own.cache_update, variant));
+            vkCmdDispatch(commands, (blocks_x + kGroupSide - 1) / kGroupSide, (blocks_y + kGroupSide - 1) / kGroupSide, 1);
+        }
         step_barrier(false);
         const FrameStep resolve_step(state.frames, commands, gpu_markers::section::kGiCacheResolve); // (round GI2)
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, own.resolve);
@@ -3855,7 +3913,7 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
             continue;
         }
         if (k > 0) {
-            bind(k);
+            bind(k, VK_PIPELINE_BIND_POINT_COMPUTE);
         }
         const LayerTiles& layer_tiles = core::at(tiles, k);
         {
@@ -3873,8 +3931,14 @@ bool record_restir_gi_pass(Backend& state, const rt::ViewDrawn& view)
             // sample pass made (one thread a path; its length the dispatch's), which stores those pixels' samples
             const FrameStep step(state.frames, commands,
                                  gpu_markers::section::of_layer(gpu_markers::section::kGiContinued, k));
-            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, continued_pipeline);
-            vkCmdDispatchIndirect(commands, core::at(own.layers, k).counters.buffer, kContinueArgs);
+            const DeviceBuffer& queue = core::at(own.layers, k).counters;
+            if (regrouped) {
+                bind(k, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
+                trace_regrouped_indirect(commands, core::at(own.continued_regrouped, variant), queue.address + kContinueArgs);
+            } else {
+                vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, continued_pipeline);
+                vkCmdDispatchIndirect(commands, queue.buffer, kContinueArgs);
+            }
             step_barrier(false);
         }
         if (!independent) {
@@ -4094,6 +4158,11 @@ void release_restir_gi(Backend& state)
     for (VkPipeline& pipeline : own.spatial) {
         if (pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(device, pipeline, nullptr);
+        }
+    }
+    for (std::array<RegroupedPass, 4>* passes : {&own.continued_regrouped, &own.cache_regrouped}) {
+        for (RegroupedPass& pass : *passes) {
+            release_regrouped(state, &pass);
         }
     }
     for (VkPipeline& pipeline : own.cache_update) {

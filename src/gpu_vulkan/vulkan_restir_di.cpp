@@ -742,6 +742,7 @@ Surface primary(ivec2 p)
 #endif
 #ifndef CHECK
     ray_drawn_least = coverage_least(uvec2(p), pass.cone.z); // (round SKIN: the prepass's threshold here)
+    ray_drawn_from = pass.cone.w > 0.5 ? drawn_near(expected) : 0.0; // (round NEARRAY)
 #endif
     // camera_surface's steps (vulkan_rt_scene.h), with the fallback below, as one loop over the surfaces whose hit is
     // read: (round GPU) hit_surface_at - the material at the raster's mips, the pass's bulk - inlined once, not three
@@ -4487,7 +4488,9 @@ bool find_primary_surfaces(Backend& state, RestirState& own, const rt::ViewDrawn
                                                      graphics_options::get_pull().anisotropy, state.sampler_limits.anisotropy,
                                                      static_cast<uint32_t>(state.sampler_limits.max_anisotropy)))),
                   // (round SKIN - rt_coverage.h) the seed of a blended surface's threshold at a pixel ((round RR2) -1: a half)
-                  check ? -1.0F : rt::coverage_seed(serial, state.motion.active && state.motion.resolve), 0.0F};
+                  check ? -1.0F : rt::coverage_seed(serial, state.motion.active && state.motion.resolve),
+                  // (round NEARRAY) 1: the camera rays start near the depth's surface (0: at the eye - the comparison)
+                  rt::dev::on(rt::dev::Key::kPrimaryNear) ? 1.0F : 0.0F};
     block.instances = {static_cast<uint32_t>(scene.instances_address & 0xFFFFFFFFULL),
                        static_cast<uint32_t>(scene.instances_address >> 32U), scene.instances, 0U};
 

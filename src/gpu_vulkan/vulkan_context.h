@@ -178,6 +178,9 @@ inline constexpr std::array<const char*, 3> kRayTracingExtensions{VK_KHR_ACCELER
                                                                   VK_KHR_RAY_QUERY_EXTENSION_NAME,
                                                                   VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
 bool ray_tracing_offered(VkPhysicalDevice device);
+// NOT ORIGINAL - (round REGROUP) ray generation shaders and VK_NV_ray_tracing_invocation_reorder offered, the device one
+// that does regroup (vulkan_ray_regroup.h).
+bool ray_regrouping_offered(VkPhysicalDevice device);
 // NOT ORIGINAL - (round OM) VK_EXT_opacity_micromap offered with 4-state micromaps of level 2 or finer (`levels`: the finest).
 bool opacity_micromaps_offered(VkPhysicalDevice device, uint32_t* levels);
 // NOT ORIGINAL - (round SUBPIX) VK_KHR_fragment_shader_barycentric offered with its feature.
@@ -250,6 +253,8 @@ public:
     // draws' emitters smaller than a few pixels are told by (rt_emission_map.h emission_splat_share)
     [[nodiscard]] bool fragment_barycentrics_enabled() const { return fragment_barycentrics_; }
     [[nodiscard]] uint32_t opacity_micromap_levels() const { return opacity_micromap_levels_; }
+    // NOT ORIGINAL - (round REGROUP) a ray pass's threads can be regrouped by what they met (vulkan_ray_regroup.h)
+    [[nodiscard]] bool ray_regrouping_enabled() const { return ray_regrouping_; }
 
     // Clears the next swapchain image to `colour` (linear RGBA) and presents it.
     FrameResult clear_frame(const std::array<float, 4>& colour);
@@ -350,6 +355,7 @@ private:
     bool fragment_barycentrics_ = false; // (NOT ORIGINAL - round SUBPIX)
     bool pipeline_statistics_ = false;
     uint32_t opacity_micromap_levels_ = 0;
+    bool ray_regrouping_ = false; // (NOT ORIGINAL - round REGROUP)
     ContextAdditions* additions_ = nullptr; // (NOT ORIGINAL - ContextOptions::additions)
     SwapchainOwner* owner_ = nullptr;       // (NOT ORIGINAL - set_swapchain_owner)
     // (NOT ORIGINAL - DeviceWants::present_queues: where they were made)

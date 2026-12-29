@@ -32,6 +32,8 @@ EShLanguage language_of(RtShaderStage stage)
         return EShLangVertex;
     case RtShaderStage::kFragment:
         return EShLangFragment;
+    case RtShaderStage::kRayGen:
+        return EShLangRayGen;
     case RtShaderStage::kCompute:
     default:
         return EShLangCompute;
