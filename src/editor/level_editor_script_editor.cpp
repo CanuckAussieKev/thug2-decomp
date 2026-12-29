@@ -529,7 +529,12 @@ void ScriptEditor::type(bool text_focused)
             paste_all();
         }
     }
-    // The characters.
+    // The characters - none while Ctrl is held without Alt: those are a shortcut's (a posted Ctrl+S queues its 's' as
+    // well as the key; Dear ImGui's InputText and VS Code drop it too), while Ctrl+Alt is AltGr and types (@ on a German
+    // keyboard).
+    if (!st::takes_characters(ctrl, alt)) {
+        io.InputQueueCharacters.resize(0);
+    }
     if (!io.InputQueueCharacters.empty()) {
         for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
             const auto c = static_cast<char32_t>(io.InputQueueCharacters[i]);
@@ -1240,6 +1245,61 @@ void ScriptEditor::take_clicks(const char* id)
     ImGui::SetKeyOwner(ImGuiKey_MouseLeft, ImGui::GetID("##scriptclicks"), ImGuiInputFlags_LockThisFrame);
 }
 
+namespace {
+
+// The widget's child window as it was drawn (in the current window).
+const ImGuiWindow* text_window(const char* id)
+{
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiID child_id = ImGui::GetID(id);
+    for (const ImGuiWindow* window : g.Windows) {
+        if (window->ChildId == child_id && window->ParentWindow == ImGui::GetCurrentWindow()) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+bool ScriptEditor::place_under_mouse(const char* id, Pos* at) const
+{
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiWindow* child = text_window(id);
+    if (child == nullptr || g.HoveredWindow != child || glyphSize.x <= 0.0F || glyphSize.y <= 0.0F) {
+        return false;
+    }
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const float x = mouse.x - child->DC.CursorStartPos.x;
+    const float y = mouse.y - child->DC.CursorStartPos.y;
+    if (x - child->Scroll.x <= textOffset || y < 0.0F) {
+        return false;
+    }
+    const int line = static_cast<int>(y / glyphSize.y);
+    if (line >= document.lineCount()) {
+        return false;
+    }
+    const int index = index_of(line, static_cast<int>((x - textOffset) / glyphSize.x));
+    if (index < 0 || index >= static_cast<int>(line_text(line).size())) {
+        return false; // (past the line's end)
+    }
+    *at = {.line = line, .index = index};
+    return true;
+}
+
+bool ScriptEditor::screen_of(const char* id, Pos at, ImVec2* screen) const
+{
+    const ImGuiWindow* child = text_window(id);
+    if (child == nullptr) {
+        return false;
+    }
+    const int line = std::clamp(at.line, 0, document.lineCount());
+    const int column = line < document.lineCount() ? column_of(line, at.index) : 0;
+    *screen = ImVec2(child->DC.CursorStartPos.x + textOffset + (static_cast<float>(column) * glyphSize.x),
+                     child->DC.CursorStartPos.y + (static_cast<float>(line) * glyphSize.y));
+    return true;
+}
+
 // Shift+F3: the match before the selection (the widget only looks forward: the matches are walked from the file's
 // start, the last one before the selection taken - the file's last when there is none before).
 void ScriptEditor::find_previous()
@@ -1428,19 +1488,37 @@ namespace {
 
 // The list made again for what is typed at the cursor now (closed when nothing completes it): opened by typing a
 // word (`typed_now`) or Ctrl+Space (`forced`), kept while the cursor stays in the same word.
-void refresh_list(ScriptEditor* editor, Completion* c, bool forced, bool typed_now)
+void refresh_list(ScriptEditor* editor, Completion* c, const Assist* assist, bool forced, bool typed_now)
 {
     int line = 0;
     int index = 0;
     editor->cursor(&line, &index);
-    const st::Typed typed = st::typed_at(editor->GetLineText(line), index);
+    st::Typed typed = st::typed_at(editor->GetLineText(line), index);
+    // (round EDHINTS) a key typed in the { } given to a command's call: its fields, not the commands
+    const script_assist::CommandFacts* fields_of = nullptr;
+    if (assist != nullptr && assist->syntax != nullptr && assist->knowledge && typed.where == st::Where::kCommand) {
+        const script_assist::CallSite site = assist->syntax->call_at(editor->GetText(), line, index);
+        if (site.found && site.in_fields && site.at_key) {
+            typed.where = st::Where::kField;
+            fields_of = assist->knowledge().find(site.command);
+        }
+    }
     const bool still = c->listing && line == c->typed_line && typed.start == c->typed.start;
     const bool keep_empty = forced || typed.where == st::Where::kNode || (still && c->forced);
     if (typed.where == st::Where::kNone || (!still && !forced && !typed_now) || (typed.prefix.empty() && !keep_empty) || !c->sources) {
         close_list(c);
         return;
     }
-    c->items = st::complete(typed, c->sources(typed, !still), kMostItems);
+    if (typed.where == st::Where::kField) {
+        c->items.clear();
+        if (fields_of != nullptr) {
+            for (const script_assist::FieldItem& field : script_assist::complete_fields(*fields_of, typed.prefix, kMostItems)) {
+                c->items.push_back({.label = field.name, .kind = st::ItemKind::kField, .hint = field.line});
+            }
+        }
+    } else {
+        c->items = st::complete(typed, c->sources(typed, !still), kMostItems);
+    }
     // (nothing, or only the word as it stands - with nothing to bind: no list, the keys are the text's)
     if (c->items.empty() || (c->items.size() == 1 && c->items.front().label == typed.prefix && !c->items.front().needs_binding)) {
         close_list(c);
@@ -1507,26 +1585,194 @@ void accept(ScriptEditor* editor, Completion* completion, const st::Item& item)
     editor->SetFocus();
 }
 
-void frame(ScriptEditor* editor, Completion* completion, const char* id, bool* focused, bool* text_focused)
+void close_help(Assist* assist)
+{
+    assist->signature_open = false;
+    assist->keyboard_hover = false;
+    assist->chord = false;
+    assist->mouse_at = {.line = -1, .index = -1};
+}
+
+bool save_key(bool focused)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    return focused && io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_S, false);
+}
+
+namespace {
+
+constexpr ImU32 kActivePiece = IM_COL32(79, 193, 255, 255); // (VS Code's: the parameter being typed)
+constexpr float kHelpGap = 2.0F;
+
+// The help window's flags: shown over the text, never taking the focus.
+constexpr ImGuiWindowFlags kHelpFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+                                        ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs;
+
+void draw_lines(const std::vector<std::string>& lines)
+{
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (i == 0) {
+            ImGui::TextUnformatted(lines.at(i).c_str());
+        } else {
+            ImGui::TextDisabled("%s", lines.at(i).c_str());
+        }
+    }
+}
+
+// The frame's help after the text is drawn: the signature followed (or opened: `opened` - ( , { typed or
+// Ctrl+Shift+Space), the hover under the mouse or at the cursor.
+void help_frame(ScriptEditor* editor, Assist* a, const char* id, bool opened, bool hover_key, bool typed_any, bool focused)
+{
+    a->signature = {};
+    a->hover.clear();
+    if (a->syntax == nullptr || !a->knowledge || !focused) {
+        a->signature_open = false;
+        a->keyboard_hover = false;
+        return;
+    }
+    const script_assist::Knowledge& knowledge = a->knowledge();
+    const Pos at = editor->main_cursor();
+    std::string text;
+    auto whole = [&]() -> const std::string& {
+        if (text.empty()) {
+            text = editor->GetText();
+        }
+        return text;
+    };
+    // signature help
+    if (opened || a->signature_open) {
+        const script_assist::CallSite site = a->syntax->call_at(whole(), at.line, at.index);
+        const script_assist::CommandFacts* command = site.found ? knowledge.find(site.command) : nullptr;
+        a->signature_open = command != nullptr;
+        if (command != nullptr) {
+            a->call_line = site.open_line;
+            a->call_column = site.open_column;
+            a->signature = script_assist::signature(*command, site);
+        }
+    }
+    ImVec2 cursor_screen;
+    if (a->signature_open && editor->screen_of(id, at, &cursor_screen)) {
+        ImGui::SetNextWindowPos(ImVec2(cursor_screen.x, cursor_screen.y - kHelpGap), ImGuiCond_Always, ImVec2(0.0F, 1.0F));
+        if (ImGui::Begin("##scriptsignature", nullptr, kHelpFlags)) {
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+            bool first = true;
+            for (const script_assist::Piece& piece : a->signature.pieces) {
+                if (!first) {
+                    ImGui::SameLine(0.0F, 0.0F);
+                }
+                first = false;
+                if (piece.active) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kActivePiece));
+                }
+                ImGui::TextUnformatted(piece.text.c_str());
+                if (piece.active) {
+                    ImGui::PopStyleColor();
+                }
+            }
+            if (!a->signature.detail.empty()) {
+                ImGui::TextUnformatted(a->signature.detail.c_str());
+            }
+            ImGui::TextDisabled("%s", a->signature.about.c_str());
+        }
+        ImGui::End();
+    }
+    // hover: Ctrl+K Ctrl+I at the cursor (until it moves or something is typed), else the mouse resting on a word
+    if (hover_key) {
+        a->keyboard_hover = true;
+        a->keyboard_at = at;
+    } else if (a->keyboard_hover && (at != a->keyboard_at || typed_any)) {
+        a->keyboard_hover = false;
+    }
+    if (a->keyboard_hover) {
+        a->hover = script_assist::hover(a->syntax->word_at(whole(), at.line, at.index), knowledge);
+        if (!a->hover.empty() && editor->screen_of(id, {.line = at.line + 1, .index = at.index}, &cursor_screen)) {
+            ImGui::SetNextWindowPos(cursor_screen);
+            if (ImGui::Begin("##scripthover", nullptr, kHelpFlags)) {
+                ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+                draw_lines(a->hover);
+            }
+            ImGui::End();
+        }
+        return;
+    }
+    Pos mouse;
+    if (!editor->place_under_mouse(id, &mouse) || ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        a->mouse_at = {.line = -1, .index = -1};
+        return;
+    }
+    const script_assist::Word word = a->syntax->word_at(whole(), mouse.line, mouse.index);
+    const Pos key{.line = mouse.line, .index = word.start};
+    if (word.kind == script_assist::WordKind::kNone) {
+        a->mouse_at = {.line = -1, .index = -1};
+        return;
+    }
+    if (key != a->mouse_at) {
+        a->mouse_at = key;
+        a->mouse_since = ImGui::GetTime();
+        return;
+    }
+    if (ImGui::GetTime() - a->mouse_since < kHoverDelay) {
+        return;
+    }
+    a->hover = script_assist::hover(word, knowledge);
+    if (!a->hover.empty()) {
+        ImGui::BeginTooltip();
+        draw_lines(a->hover);
+        ImGui::EndTooltip();
+    }
+}
+
+} // namespace
+
+void frame(ScriptEditor* editor, Completion* completion, Assist* assist, const char* id, bool* focused, bool* text_focused)
 {
     // The frame's typing, before the widget takes it: Ctrl+Space (the list, the space not typed), whether a word goes on.
     ImGuiIO& io = ImGui::GetIO();
     bool typed_word = false;
     bool typed_other = false;
     bool ctrl_space = false;
+    bool opened = false; // (round EDHINTS) the signature's: ( , { typed, or Ctrl+Shift+Space
+    bool hover_key = false;
+    const bool list_was_open = completion->listing;
     if (*text_focused) {
-        ctrl_space = io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Space, false);
-        for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
+        const bool space = ImGui::IsKeyPressed(ImGuiKey_Space, false);
+        ctrl_space = io.KeyCtrl && !io.KeyShift && space;
+        opened = assist != nullptr && io.KeyCtrl && io.KeyShift && space;
+        const int typed_count = st::takes_characters(io.KeyCtrl, io.KeyAlt) ? io.InputQueueCharacters.Size : 0;
+        for (int i = 0; i < typed_count; ++i) {
             const auto c = static_cast<char32_t>(io.InputQueueCharacters[i]);
             if (st::is_word_char(c) || c == U'.') {
                 typed_word = true;
             } else {
                 typed_other = true;
             }
+            opened = opened || (assist != nullptr && (c == U'(' || c == U',' || c == U'{'));
         }
-        if (ctrl_space) {
-            io.InputQueueCharacters.resize(0); // (no space typed: Ctrl+Space is the list's)
+        if (ctrl_space || (opened && io.KeyCtrl)) {
+            io.InputQueueCharacters.resize(0); // (no space typed: Ctrl+Space is the list's, Ctrl+Shift+Space the signature's)
             typed_other = false;
+        }
+        if (assist != nullptr) {
+            const ImGuiID owner = ImGui::GetID("##scripthelp");
+            // Ctrl+K Ctrl+I: the hover at the cursor (Ctrl+K alone does nothing else here)
+            if (assist->chord && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_I, false)) {
+                hover_key = true;
+                assist->chord = false;
+                ImGui::SetKeyOwner(ImGuiKey_I, owner, ImGuiInputFlags_LockThisFrame);
+            } else if (io.KeyCtrl && !io.KeyShift && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_K, false)) {
+                assist->chord = true;
+                ImGui::SetKeyOwner(ImGuiKey_K, owner, ImGuiInputFlags_LockThisFrame);
+            } else if (typed_word || typed_other) {
+                assist->chord = false;
+            }
+            // Escape closes the help first (the list's own Escape before it)
+            if (!list_was_open && (assist->signature_open || assist->keyboard_hover || !assist->hover.empty()) &&
+                ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                close_help(assist);
+                assist->hover.clear();
+                ImGui::SetKeyOwner(ImGuiKey_Escape, owner, ImGuiInputFlags_LockThisFrame);
+            }
         }
     }
     int line = 0;
@@ -1544,12 +1790,15 @@ void frame(ScriptEditor* editor, Completion* completion, const char* id, bool* f
     *text_focused = ScriptEditor::text_has_focus(id);
     *focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     if (ctrl_space || (typed_word && !typed_other) || (completion->listing && !typed_other)) {
-        refresh_list(editor, completion, ctrl_space, typed_word);
+        refresh_list(editor, completion, assist, ctrl_space, typed_word);
     } else if (typed_other) {
         close_list(completion);
     }
     if (!*focused && !completion->list_hovered) {
         close_list(completion); // (the focus gone elsewhere)
+    }
+    if (assist != nullptr) {
+        help_frame(editor, assist, id, opened, hover_key, typed_word || typed_other, *focused);
     }
 }
 

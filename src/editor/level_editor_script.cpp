@@ -298,7 +298,8 @@ bool has_object_blocks()
     return std::ranges::any_of(state().blocks, [](const Block& block) { return script_rules::when_needs_object(block.when); });
 }
 
-std::vector<script_rules::Region> regions_now()
+// `own_bound`: the commands the file's own lines bind (the commands region leaves them out).
+std::vector<script_rules::Region> regions_now(const std::set<std::string>& own_bound)
 {
     script_rules::Writer writer;
     writer.path_nodes = path_nodes;
@@ -318,7 +319,7 @@ std::vector<script_rules::Region> regions_now()
         }
     }
     if (!regions.empty()) {
-        regions.insert(regions.begin(), script_rules::commands_region(regions));
+        regions.insert(regions.begin(), script_rules::commands_region(regions, own_bound));
     }
     return regions;
 }
@@ -354,12 +355,12 @@ bool write_regions(bool make, std::string* why_not = nullptr)
     }
     std::string text;
     const bool exists = fs::read_text(path, &text);
-    const std::vector<script_rules::Region> regions = regions_now();
+    const std::string header = script_rules::file_header(level_title());
+    const std::vector<script_rules::Region> regions = regions_now(script_text::own_bound_names(exists ? text : header));
     if (!exists && regions.empty() && !make) {
         state().status.by_hand.clear();
         return true;
     }
-    const std::string header = script_rules::file_header(level_title());
     const script_rules::Merged merged = script_rules::merge_file(exists ? text : std::string(), regions, header);
     if (!merged.ok) {
         state().status.failed = true;
@@ -991,7 +992,7 @@ void walk_on_box(Step* step, bool* changed)
         return;
     }
     *changed |= ImGui::Checkbox(lang::tr("Then Walk On"), &step->walk_on);
-    ImGui::SetItemTooltip("%s", lang::tr("A ped stops for the move, then carries on along its path"));
+    ImGui::SetItemTooltip("%s", lang::tr("A ped stops for the move, then carries on along its path - back on the ground: a walking ped keeps to it"));
 }
 
 void step_editor(Step* step, bool* changed, bool* removed)
@@ -1024,7 +1025,7 @@ void step_editor(Step* step, bool* changed, bool* removed)
         break;
     case Do::kPath:
         name_box(lang::tr("First Node"), &step->name, changed);
-        number_box(lang::tr("Speed"), &step->amount, changed);
+        number_box(lang::tr("Speed (mph)"), &step->amount, changed);
         name_box(on_label, &step->target, changed);
         walk_on_box(step, changed);
         break;
@@ -1035,7 +1036,7 @@ void step_editor(Step* step, bool* changed, bool* removed)
             step->offset = {.x = core::at(offset, 0), .y = core::at(offset, 1), .z = core::at(offset, 2)};
         }
         *changed |= ImGui::IsItemDeactivatedAfterEdit();
-        number_box(lang::tr("Speed"), &step->amount, changed);
+        number_box(lang::tr("Speed (mph)"), &step->amount, changed);
         name_box(on_label, &step->target, changed);
         walk_on_box(step, changed);
         break;

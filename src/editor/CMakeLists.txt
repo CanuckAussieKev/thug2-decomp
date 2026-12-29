@@ -152,6 +152,8 @@ add_library(thug2_editor SHARED
     level_editor_script_text.cpp
     level_editor_script_editor.cpp
     level_editor_script_panel.cpp
+    level_editor_script_assist.cpp
+    level_editor_script_help.cpp
 )
 set_target_properties(thug2_editor PROPERTIES OUTPUT_NAME thug2-level-editor
                                               RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")

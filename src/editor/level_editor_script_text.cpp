@@ -595,9 +595,12 @@ std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size
     std::vector<Pool> pools;
     switch (typed.where) {
     case Where::kNone:
+    case Where::kField: // (a call's fields: script_assist::complete_fields)
         return {};
     case Where::kCommand:
-        pools = {{.names = &sources.scripts, .kind = ItemKind::kScript}, {.names = &sources.commands, .kind = ItemKind::kCommand}};
+        pools = {{.names = &sources.scripts, .kind = ItemKind::kScript},
+                 {.names = &sources.commands, .kind = ItemKind::kCommand},
+                 {.names = &sources.game_scripts, .kind = ItemKind::kScript}};
         break;
     case Where::kMember:
         pools = {{.names = &sources.commands, .kind = ItemKind::kCommand}};
@@ -635,8 +638,12 @@ std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size
             item.label = name;
             item.kind = core::at(pools, p).kind;
             item.needs_binding = typed.where == Where::kCommand && !sources.bound.contains(name);
-            if (item.kind == ItemKind::kCommand && sources.hints != nullptr) {
-                if (const auto hint = sources.hints->find(name); hint != sources.hints->end()) {
+            if (item.kind != ItemKind::kNode && sources.hints != nullptr) {
+                auto hint = sources.hints->find(name);
+                if (hint == sources.hints->end()) {
+                    hint = sources.hints->find(key);
+                }
+                if (hint != sources.hints->end()) {
                     item.hint = hint->second;
                 }
             }

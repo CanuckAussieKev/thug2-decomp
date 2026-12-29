@@ -11,52 +11,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { compileQb } from "thug2-level-converter-core/level_port/qbts/compile_qb.ts";
+import { type Case, readCorpus } from "./editor_corpus.ts";
 
 const FOLDER = path.join(import.meta.dirname, "..", "src", "editor", "check");
 const CORPUS = path.join(FOLDER, "typing_corpus.txt");
 const VSCODE = path.join(FOLDER, "typing_corpus_vscode.txt");
-
-type Case = { name: string; sections: Map<string, string[]>; options: string[] };
-
-// The corpus as typing_checks.cpp reads it: `=== header` / `=== case <name>`, `--- <section>`, # lines comments, a
-// section's trailing blank lines dropped.
-function readCorpus(text: string): { header: string; cases: Case[] } {
-    let header = "";
-    const cases: Case[] = [];
-    let section = "";
-    let current: Case | undefined;
-    let headerLines: string[] = [];
-    for (const line of text.replaceAll("\r", "").split("\n")) {
-        const marker = /^(===|---) (\S+)(?: (.*))?$/.exec(line);
-        if (marker) {
-            const [, kind, word, rest] = marker;
-            section = word ?? "";
-            if (kind === "===" && word === "case") {
-                current = { name: rest ?? "", sections: new Map(), options: [] };
-                cases.push(current);
-            } else if (kind === "===" && word === "header") {
-                headerLines = [];
-            } else if (current && word === "options") {
-                current.options = (rest ?? "").split(/\s+/).filter(Boolean);
-            } else if (current) {
-                assert.ok(!current.sections.has(section), `${current.name}: a second --- ${section}`);
-                current.sections.set(section, []);
-            }
-            continue;
-        }
-        if (section === "" || line.startsWith("#")) continue;
-        if (section === "header" && !current) headerLines.push(line);
-        else current?.sections.get(section)?.push(line);
-    }
-    const joined = (lines: string[]) => {
-        const kept = [...lines];
-        while (kept.length > 0 && kept.at(-1) === "") kept.pop();
-        return kept.join("\n");
-    };
-    header = `${joined(headerLines)}\n\n`;
-    for (const c of cases) for (const [k, v] of c.sections) c.sections.set(k, [joined(v)]);
-    return { header, cases };
-}
 
 const { header, cases } = readCorpus(fs.readFileSync(CORPUS, "utf8"));
 const vscode = readCorpus(fs.readFileSync(VSCODE, "utf8"));
