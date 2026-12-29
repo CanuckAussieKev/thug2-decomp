@@ -53,10 +53,12 @@ enum class Key : uint8_t {
     // together before the next draw that writes no depth, 1 all at the view's last draw, 0 each in its place (the
     // round's comparison: the same picture but where a later surface overwrote one, at the price of the switches)
     kCoverageUnderOrder,
+    kPrimaryNear, // (round NEARRAY) 0: the primary surfaces' camera rays start at the eye, not near the depth's surface
     kCoverageCutOut, // (round CUTEDGE) 0: a blended surface whose texture is a cut-out (rt_surface_class.h cut_by_texels) blended
     // (round FLICK1) one mechanism at a time, for the region-flicker attribution
     kDiGrid,          // 0: ReSTIR DI's candidates from the whole list by power, not from the light grid's cells
     kGiGrid,          // 0: the secondary vertices' / front layer's local-light candidates from the pool, not the cells' picks
+    kRegroup,         // (round REGROUP) 0: the bounced light's passes as compute shaders, their threads not regrouped
     kGiCacheFreeze,   // 1: the radiance cache read as it is - no update paths, no resolve
     kExposureHold,    // 1: the meter not run - the camera's exposure and the frame's pre-exposure stay as they are
     kRrInputMean,     // N > 0: the upscaler's colour replaced by its own mean over N frames of each jitter phase, then held (a still view: the upscaler's floor)
