@@ -65,6 +65,7 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"coverage_under_order", 2.0F,
      "a blended surface's parts a half or under: 2 together before the next draw that writes no depth, 1 all at the "
      "view's end, 0 each in its place (2.4 ms more at the hall)"},
+    {"primary_near", 1.0F, "0: the primary surfaces' camera rays start at the eye, not near the depth's surface"},
     {"coverage_cut_out", 1.0F, "0: a blended surface whose texture is a cut-out drawn blended, its soft edge lit by its own rays"},
     {"di_grid", 1.0F, "ReSTIR DI's candidates from the light grid's cells (0: the whole list by power)"},
     {"gi_grid", 1.0F, "the secondary vertices' local-light candidates from the grid's picks (0: the pool)"},

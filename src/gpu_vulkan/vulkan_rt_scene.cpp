@@ -3362,6 +3362,12 @@ const float RAY_LAYER_FACING = 0.9;
 // ray is traced for: the raster's threshold there (coverage_least - (round RR2) a half; under the comparison switch its
 // pixel and the frame's seed), set by the pass before its camera_surface
 float ray_drawn_least = 0.5 - 1.0e-6;
+// (round NEARRAY) where along a camera ray trace_drawn_layered starts looking (0: the eye). A caller that knows how far the
+// prepass's surface is and drops a hit that isn't there needs nothing the ray meets well before it: the raster kept no such
+// surface at the pixel - a cut-out's texel edge, a pane, a surface it doesn't draw. drawn_near leaves room for a layer lying
+// on the surface met at a grazing angle (layer_gap is along the normal, the ray's way to it many times that).
+float ray_drawn_from = 0.0;
+float drawn_near(float expected) { return max(0.9 * expected - 16.0, 0.0); }
 bool drawn_kept(uint instance, uint primitive, uint id, vec2 barycentrics)
 {
     uint flags = geometry_record(instance).instance_flags;
@@ -3406,7 +3412,7 @@ bool trace_drawn_layered(vec3 origin, vec3 dir, float reach, float expected, out
     layer_barycentrics = vec2(0.0);
     layer_world = mat4x3(1.0);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, RAY_DRAWN, origin, 0.0, dir, reach);
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoneEXT, RAY_DRAWN, origin, ray_drawn_from, dir, reach);
     bool blended = false; // (the nearest blended candidate the test keeps)
     float blended_t = reach;
     uint blended_instance = 0u;
