@@ -17,7 +17,9 @@
 //                                 THUG2's own levels into a retail install - under the pipeline, so its converter
 //                                 packages resolve from the pipeline's node_modules
 //   editor-tools\pipeline\script_facts\  (round EDHINTS) the Script panel's facts tool (tools/qbjs/script_facts.ts -
-//                                 FACTS_FILES): the editor runs it when its Script panel first opens in a session
+//                                 FACTS_FILES): the editor runs it when its Script panel first opens in a session;
+//                                 (round QEDIT) and q_text.ts, which compiles a level's script file - TypeScript or Q -
+//                                 and writes the other language from the .qb
 //   editor-tools\anteara\         Anteara Mod (tools/anteara), which make_menu_level installs into the overlay when it is
 //                                 beside the pipeline
 //   editor-tools\retail_limits\dinput8.dll  the retail-limits DLL (src/retail_limits: 32-bit, as the original game),
@@ -65,7 +67,8 @@ export const BAKE_FOLDER = "bake";
 // command, made from the player's own game files): bundled into pipeline\script_facts\, its core imports resolving
 // from the pipeline's node_modules like the bake's (editor_tools.test.ts checks it imports nothing else).
 export const QBJS = path.join(ROOT, "tools", "qbjs");
-export const FACTS_FILES = ["script_facts.ts"] as const;
+// (round QEDIT) and the script file's compiler, Q and TypeScript kept in step (tools/qbjs/q_text.ts)
+export const FACTS_FILES = ["script_facts.ts", "q_text.ts"] as const;
 export const FACTS_FOLDER = "script_facts";
 
 // The files of a submodule (tracked, and new ones not ignored) that go into the bundle: not its tests, lint and

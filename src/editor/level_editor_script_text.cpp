@@ -326,11 +326,154 @@ std::string to_utf8(std::u32string_view text)
     return out;
 }
 
-std::size_t next_token(std::u32string_view rest, const Words& words, Context* context, Tok* tok)
+namespace {
+
+// (round QEDIT) NeverScript's keywords (its lexer's, case as it is - docs/q-editing.md), the words coloured so. The
+// TextMate grammar (tools/vscode-neverscript/syntaxes/neverscript.tmLanguage.json) has the same list.
+const std::set<std::string>& q_keywords()
+{
+    static const std::set<std::string> kKeywords = {"script", "if",     "else",    "while",       "Begin",  "Repeat",
+                                                    "break",  "return", "switch",  "case",        "default", "endswitch",
+                                                    "random", "random2", "random3", "randomrange", "and",    "or",
+                                                    "__register_checksums__"};
+    return kKeywords;
+}
+
+// The words after which a statement's command comes: `if Cmd`, `else if`, `! Cmd`, `{ Cmd`, `obj:Cmd`.
+bool q_command_follows(std::string_view token)
+{
+    return token == "if" || token == "else" || token == "!" || token == "{" || token == ":";
+}
+
+// Q's next token (the rules the grammar's are): // and /* */ comments; "..." and %"..." strings; numbers (and #hex
+// checksums); <name> and <...> parameters; `escaped` names; keywords; a statement's command (its first word, the word
+// after if / ! / { / obj:) - a script of the file in its own colour; `script <name>`'s name; a name in a value's place -
+// a node of the level, a script of the file, else a plain name; everything else punctuation.
+std::size_t q_next_token(std::u32string_view rest, const Words& words, Context* context, Tok* tok)
+{
+    const char32_t c = rest.front();
+    const char32_t after = rest.size() > 1 ? rest.at(1) : U'\0';
+    const Context was = *context;
+    *context = was;
+    context->q_seen = true;
+    context->q_command_next = false;
+    context->script_step = 0;
+    bool closed = false;
+    if (is_space(c)) {
+        std::size_t n = 1;
+        while (n < rest.size() && is_space(rest.at(n))) {
+            ++n;
+        }
+        *tok = Tok::kSpace;
+        *context = was; // (spaces change nothing - but a '-' after one starts a number: `<x> -1`, as NeverScript reads it)
+        context->q_value_ended = false;
+        return n;
+    }
+    if (c == U'/' && after == U'/') {
+        *tok = Tok::kComment;
+        *context = was;
+        return rest.size();
+    }
+    if (c == U'/' && after == U'*') {
+        *tok = Tok::kComment;
+        *context = was;
+        return block_comment(rest, &closed);
+    }
+    if (c == U'"' || (c == U'%' && after == U'"')) {
+        *tok = Tok::kString;
+        return c == U'%' ? 1 + quoted(rest.substr(1), &closed) : quoted(rest, &closed);
+    }
+    if (c == U'#' && after != U'\0' && std::u32string_view(U"0123456789abcdefABCDEF").find(after) != std::u32string_view::npos) {
+        std::size_t n = 1;
+        while (n < rest.size() && is_word_char(rest.at(n))) {
+            ++n;
+        }
+        *tok = Tok::kNumber;
+        return n;
+    }
+    if (is_digit(c) || (c == U'-' && is_digit(after) && !was.q_value_ended) || (c == U'.' && is_digit(after))) {
+        std::size_t n = 1;
+        while (n < rest.size() && (is_word_char(rest.at(n)) || rest.at(n) == U'.')) {
+            ++n;
+        }
+        *tok = Tok::kNumber;
+        context->q_value_ended = true;
+        return n;
+    }
+    if (c == U'<') {
+        // <name> / <...>: a parameter (else the operator)
+        std::size_t n = 1;
+        while (n < rest.size() && (is_word_char(rest.at(n)) || rest.at(n) == U'.')) {
+            ++n;
+        }
+        if (n > 1 && n < rest.size() && rest.at(n) == U'>') {
+            *tok = Tok::kIdentifier;
+            context->q_value_ended = true;
+            return n + 1;
+        }
+        *tok = Tok::kPunct;
+        context->q_value_ended = false;
+        return 1;
+    }
+    std::size_t n = 0;
+    std::string word;
+    if (c == U'`') {
+        const std::size_t close = rest.find(U'`', 1);
+        n = close == std::u32string_view::npos ? rest.size() : close + 1;
+        word = to_utf8(rest.substr(1, close == std::u32string_view::npos ? std::u32string_view::npos : close - 1));
+    } else if (is_word_start(c)) {
+        n = word_end(rest, 1);
+        word = to_utf8(rest.substr(0, n));
+    }
+    if (n > 0) {
+        context->q_value_ended = true;
+        if (c != U'`' && q_keywords().contains(word)) {
+            *tok = Tok::kKeyword;
+            context->script_step = word == "script" ? 1 : 0;
+            context->q_command_next = q_command_follows(word);
+            context->q_value_ended = false;
+            return n;
+        }
+        if (was.script_step == 1) {
+            *tok = Tok::kScriptName;
+            return n;
+        }
+        const std::string key = lower(word);
+        // (a word followed by '=': a field's name, never a command)
+        std::size_t next = n;
+        while (next < rest.size() && (rest.at(next) == U' ' || rest.at(next) == U'\t')) {
+            ++next;
+        }
+        const bool field = next < rest.size() && rest.at(next) == U'=';
+        const bool object = next < rest.size() && rest.at(next) == U':';
+        if (!field && !object && (!was.q_seen || was.q_command_next)) {
+            *tok = words.scripts.contains(key) ? Tok::kScriptName : Tok::kCommand;
+            return n;
+        }
+        if (field) {
+            *tok = Tok::kIdentifier;
+            return n;
+        }
+        *tok = words.nodes.contains(key) ? Tok::kNodeName : words.scripts.contains(key) ? Tok::kScriptName : Tok::kIdentifier;
+        return n;
+    }
+    *tok = Tok::kPunct;
+    const std::u32string piece(1, c);
+    context->q_command_next = q_command_follows(to_utf8(piece));
+    context->q_value_ended = c == U')' || c == U']' || c == U'}';
+    return 1;
+}
+
+} // namespace
+
+std::size_t next_token(std::u32string_view rest, const Words& words, Context* context, Tok* tok, Lang lang)
 {
     if (rest.empty()) {
         *tok = Tok::kSpace;
         return 0;
+    }
+    if (lang == Lang::kQ) {
+        return q_next_token(rest, words, context, tok);
     }
     const char32_t c = rest.front();
     const char32_t after = rest.size() > 1 ? rest.at(1) : U'\0';
@@ -399,7 +542,7 @@ std::size_t next_token(std::u32string_view rest, const Words& words, Context* co
     return 1;
 }
 
-std::vector<Span> colour_line(std::string_view utf8, const Words& words, LineState* state)
+std::vector<Span> colour_line(std::string_view utf8, const Words& words, LineState* state, Lang lang)
 {
     const std::u32string line = to_u32(utf8);
     std::vector<Span> out;
@@ -422,7 +565,7 @@ std::vector<Span> colour_line(std::string_view utf8, const Words& words, LineSta
     while (at < line.size()) {
         Tok tok = Tok::kSpace;
         const std::u32string_view rest = std::u32string_view(line).substr(at);
-        const std::size_t n = std::max<std::size_t>(1, next_token(rest, words, &context, &tok));
+        const std::size_t n = std::max<std::size_t>(1, next_token(rest, words, &context, &tok, lang));
         if (tok == Tok::kComment && rest.substr(0, 2) == U"/*") {
             block_comment(rest, &closed);
             if (!closed) {
@@ -525,13 +668,13 @@ std::string apply_edit(std::string_view text, const Edit& edit)
     return out;
 }
 
-Typed typed_at(std::string_view line_utf8, int column)
+Typed typed_at(std::string_view line_utf8, int column, Lang lang)
 {
     const std::u32string line = to_u32(line_utf8);
     const std::size_t col = std::min<std::size_t>(line.size(), static_cast<std::size_t>(std::max(column, 0)));
     // (inside a string, a comment or a template: nothing to complete)
     LineState state = LineState::kCode;
-    for (const Span& span : colour_line(line_utf8, {}, &state)) {
+    for (const Span& span : colour_line(line_utf8, {}, &state, lang)) {
         const bool text_like = span.tok == Tok::kString || span.tok == Tok::kScriptName || span.tok == Tok::kTemplate ||
                                span.tok == Tok::kComment;
         if (!text_like || col <= span.from) {
@@ -558,6 +701,32 @@ Typed typed_at(std::string_view line_utf8, int column)
     Typed typed;
     typed.start = static_cast<int>(start);
     typed.prefix = to_utf8(std::u32string_view(line).substr(start, col - start));
+    if (lang == Lang::kQ) {
+        // (round QEDIT) Q: <name> a parameter, #hex a checksum - nothing; after `obj:` a member function; after `=` a
+        // value (the level's nodes, the file's scripts); after `script` a new script's name - nothing; else a command
+        // (a call's field: the help's call_at makes it one)
+        if (start > 0 && (line.at(start - 1) == U'<' || line.at(start - 1) == U'#' || line.at(start - 1) == U'`')) {
+            return {};
+        }
+        std::size_t before = start;
+        while (before > 0 && (line.at(before - 1) == U' ' || line.at(before - 1) == U'\t')) {
+            --before;
+        }
+        const char32_t lead = before > 0 ? line.at(before - 1) : U'\0';
+        if (lead == U':' && before == start) {
+            typed.where = Where::kMember;
+        } else if (lead == U'=') {
+            typed.where = Where::kNode;
+        } else {
+            std::size_t word = before;
+            while (word > 0 && is_word_char(line.at(word - 1))) {
+                --word;
+            }
+            const std::string previous = to_utf8(std::u32string_view(line).substr(word, before - word));
+            typed.where = previous == "script" ? Where::kNone : Where::kCommand;
+        }
+        return typed;
+    }
     if (start > 0 && line.at(start - 1) == U'.') {
         const std::size_t dot = start - 1;
         if (dot > 0 && line.at(dot - 1) == U')') {
@@ -637,7 +806,7 @@ std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size
             Item item;
             item.label = name;
             item.kind = core::at(pools, p).kind;
-            item.needs_binding = typed.where == Where::kCommand && !sources.bound.contains(name);
+            item.needs_binding = sources.binds && typed.where == Where::kCommand && !sources.bound.contains(name);
             if (item.kind != ItemKind::kNode && sources.hints != nullptr) {
                 auto hint = sources.hints->find(name);
                 if (hint == sources.hints->end()) {
@@ -690,7 +859,7 @@ namespace {
 
 // The file's lines coloured up to `line` (from 0): each span of the lines before it, with the state `line` starts in.
 template <typename Visit>
-LineState walk_lines(std::string_view text, int line, Visit&& visit)
+LineState walk_lines(std::string_view text, int line, Visit&& visit, Lang lang = Lang::kTs)
 {
     LineState state = LineState::kCode;
     const std::vector<std::string_view> lines = lines_of(text);
@@ -700,7 +869,7 @@ LineState walk_lines(std::string_view text, int line, Visit&& visit)
             piece.remove_suffix(1);
         }
         const std::u32string wide = to_u32(piece);
-        for (const Span& span : colour_line(piece, {}, &state)) {
+        for (const Span& span : colour_line(piece, {}, &state, lang)) {
             visit(k, wide, span);
         }
     }
@@ -731,14 +900,14 @@ bool open_span(std::u32string_view piece, Tok tok)
 
 } // namespace
 
-Inside inside_at(std::string_view text, int line, int column)
+Inside inside_at(std::string_view text, int line, int column, Lang lang)
 {
-    LineState state = walk_lines(text, line, [](int, const std::u32string&, const Span&) {});
+    LineState state = walk_lines(text, line, [](int, const std::u32string&, const Span&) {}, lang);
     const std::u32string wide = to_u32(line_at(text, line));
     const std::size_t col = std::min<std::size_t>(wide.size(), static_cast<std::size_t>(std::max(column, 0)));
     const std::string before = to_utf8(std::u32string_view(wide).substr(0, col));
     const LineState start = state;
-    const std::vector<Span> spans = colour_line(before, {}, &state);
+    const std::vector<Span> spans = colour_line(before, {}, &state, lang);
     if (spans.empty()) {
         return start == LineState::kBlockComment ? Inside::kComment : start == LineState::kTemplate ? Inside::kString : Inside::kCode;
     }
@@ -756,7 +925,7 @@ Inside inside_at(std::string_view text, int line, int column)
     return Inside::kCode;
 }
 
-int opener_line(std::string_view text, int line, int column)
+int opener_line(std::string_view text, int line, int column, Lang lang)
 {
     std::vector<int> open; // the lines of the brackets open so far
     auto count = [&](int k, const std::u32string& wide, const Span& span, std::size_t stop) {
@@ -772,11 +941,11 @@ int opener_line(std::string_view text, int line, int column)
             }
         }
     };
-    LineState state = walk_lines(text, line, [&](int k, const std::u32string& wide, const Span& span) { count(k, wide, span, wide.size()); });
+    LineState state = walk_lines(text, line, [&](int k, const std::u32string& wide, const Span& span) { count(k, wide, span, wide.size()); }, lang);
     const std::string_view here = line_at(text, line);
     const std::u32string wide = to_u32(here);
     const std::size_t stop = std::min<std::size_t>(wide.size(), static_cast<std::size_t>(std::max(column, 0)));
-    for (const Span& span : colour_line(here, {}, &state)) {
+    for (const Span& span : colour_line(here, {}, &state, lang)) {
         count(line, wide, span, stop);
     }
     return open.empty() ? -1 : open.back();

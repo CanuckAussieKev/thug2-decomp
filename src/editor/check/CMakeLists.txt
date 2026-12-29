@@ -12,6 +12,7 @@ add_executable(thug2_editor_check
     script_checks.cpp
     script_text_checks.cpp
     typing_checks.cpp
+    q_checks.cpp
     content_checks.cpp
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_work_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_rules.cpp"

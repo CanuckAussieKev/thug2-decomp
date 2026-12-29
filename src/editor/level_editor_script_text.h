@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "editor/level_editor_script_rules.h"
+
 // NOT ORIGINAL - the level editor's Script panel, the parts that need no game and no UI (ours; see
 // level_editor_script_panel.h - round EDSCRIPTPANEL): how the script file's TypeScript is coloured, which commands it
 // binds and where a new binding goes, what is being typed and what completes it, and the rule between the panel's
@@ -18,6 +20,8 @@
 // Positions are lines from 0 and columns in code points (the file is UTF-8; the panel's widget counts the same for a
 // line without tabs - the files the editor writes have none).
 namespace frontend::level_editor::script_text {
+
+using script_rules::Lang; // (round QEDIT) the file's language: TypeScript or Q - each function below reads the one given
 
 // --- colouring ------------------------------------------------------------------------------------------------------
 
@@ -39,15 +43,28 @@ enum class Tok : uint8_t {
 struct Words {
     std::set<std::string> bound;    // the commands the file binds
     std::set<std::string> commands; // all the game's (members after a dot); empty: none known
+    // (round QEDIT) Q's names have no N.: a value's name coloured as a node of the level / a script of the file when it
+    // is one (both in lower case - QB names have no case)
+    std::set<std::string> nodes;
+    std::set<std::string> scripts;
 };
 // What came before on the line, for the next token: `script` then `(` makes the next string a script name; a `.`
 // makes the next identifier a member.
 struct Context {
     int script_step = 0; // 1 after `script`, 2 after its `(`
     bool after_dot = false;
+    // (round QEDIT) Q: a token seen on the line (its first word is the statement's command), a command next (after if,
+    // else, !, {, obj:), a value just ended (a '-' straight after it is the operator, else a number's sign)
+    bool q_seen = false;
+    bool q_command_next = false;
+    bool q_value_ended = false;
 };
-// The next token of `rest` (at least one code point): its length, its kind in `tok`; `context` moved on.
-std::size_t next_token(std::u32string_view rest, const Words& words, Context* context, Tok* tok);
+// The next token of `rest` (at least one code point): its length, its kind in `tok`; `context` moved on. Q (round
+// QEDIT): // and /* */ comments, "..." and %"..." strings, numbers and #hex checksums, <name> parameters, NeverScript's
+// keywords, a statement's command (its first word; after if / else / ! / { / obj:), `script <name>`'s name, a field's
+// name (before '='), a value's name (a node or a script of the file when Words knows it) - the rules of the TextMate
+// grammar tools/vscode-neverscript/syntaxes/neverscript.tmLanguage.json.
+std::size_t next_token(std::u32string_view rest, const Words& words, Context* context, Tok* tok, Lang lang = Lang::kTs);
 
 // A whole line coloured, carrying a /* comment or a ` template over from the line before (`state`, left for the
 // next line). The panel's widget does the comments and templates itself (its language's markers) and calls
@@ -57,7 +74,7 @@ struct Span {
     std::size_t from = 0, length = 0; // code points
     Tok tok = Tok::kSpace;
 };
-std::vector<Span> colour_line(std::string_view utf8, const Words& words, LineState* state);
+std::vector<Span> colour_line(std::string_view utf8, const Words& words, LineState* state, Lang lang = Lang::kTs);
 
 std::u32string to_u32(std::string_view utf8);
 std::string to_utf8(std::u32string_view text);
@@ -95,7 +112,9 @@ struct Typed {
     int start = 0;      // the word's first column
     std::string prefix; // the word up to the column
 };
-Typed typed_at(std::string_view line_utf8, int column);
+// Q (round QEDIT): after `obj:` a member, after `=` a value (kNode: the level's nodes, the file's scripts), a
+// parameter's <name> or a new script's name nothing, else a command (the help makes a call's field of it).
+Typed typed_at(std::string_view line_utf8, int column, Lang lang = Lang::kTs);
 
 enum class ItemKind : uint8_t { kCommand, kScript, kNode, kField }; // (kField: a call's field name - round EDHINTS)
 struct Item {
@@ -110,6 +129,7 @@ struct Sources {
     std::vector<std::string> game_scripts; // (round EDHINTS) the game's (script facts: those loaded now), after the commands
     std::vector<std::string> nodes;    // the level's
     std::set<std::string> bound;
+    bool binds = true; // (round QEDIT) a bare command needs binding from cmd (TypeScript; Q has no bindings)
     const std::map<std::string, std::string>* hints = nullptr; // command -> its parameters (looked for as spelled, then in lower case)
 };
 // What completes `typed`: names starting with the prefix first (any case), then those holding it; scripts before
@@ -130,10 +150,10 @@ constexpr bool takes_characters(bool ctrl, bool alt) { return !ctrl || alt; }
 // What the place at `column` of `line` (both from 0) is inside, from the file's start: a string (or a template), a
 // comment, or code.
 enum class Inside : uint8_t { kCode, kString, kComment };
-Inside inside_at(std::string_view text, int line, int column);
+Inside inside_at(std::string_view text, int line, int column, Lang lang = Lang::kTs);
 // The line (from 0) of the innermost bracket ( [ { still open at `column` of `line` - the opener a closer typed there
 // belongs to; -1 none. Brackets in strings and comments don't count.
-int opener_line(std::string_view text, int line, int column);
+int opener_line(std::string_view text, int line, int column, Lang lang = Lang::kTs);
 
 // Words on a line (code points), as VS Code's word keys see them with its default separators: a run of word
 // characters (letters, digits, _ and everything else that is no separator), or a run of separators
