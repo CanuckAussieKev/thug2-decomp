@@ -41,7 +41,7 @@ constexpr uint32_t kSkaterCorePhysics = 0x5BD63B29, kModel = 0x286A8D26, kAnimBl
 
 // Script member functions
 constexpr uint32_t kBoardIsRotated = 0x79EE5CCF, kBoardRotateAfter = 0x63E93F69, kPlayAnim = 0x0B1E7291,
-                   kRotateNoFlip = 0x587FBDD7, kFlip = 0x65011BAA, kFlipIfNeeded = 0x72289A28 /* (name unknown) */,
+                   kRotateNoFlip = 0x587FBDD7, kFlip = 0x65011BAA, kFlipIfNeeded = 0x72289A28 /* ResetSwitched */,
                    kFlipAndRotate = 0xD9DE0C65, kIsFlipAfterSet = 0xA6243DAA, kRotateAfter = 0xACAC1BAD,
                    kFlipAfter = 0xEBA11B20, kBoardRotate = 0xE0F3A644;
 constexpr uint32_t kNormal = 0xDE7A971B;

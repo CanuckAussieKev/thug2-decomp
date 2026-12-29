@@ -66,7 +66,7 @@ constexpr float kQuarterTurn = 1.57079637F; // 0x3FC90FDB
 constexpr uint32_t kGeomSetUvOffset = 0x18924DA1;             // GeomSetUVOffset
 constexpr uint32_t kModelClearAllGeoms = 0x0ECF0248;          // ModelClearAllGeoms
 constexpr uint32_t kModelApplyBoneScale = 0x21AEC583;         // ModelApplyBoneScale
-constexpr uint32_t kAppearanceUnused30e2951d = 0x30E2951D;    // (name unknown: an empty call on the appearance)
+constexpr uint32_t kDebugPrintAppearance = 0x30E2951D;        // DebugPrintAppearance (an empty call on the appearance)
 constexpr uint32_t kGeomAllocateUvMatrixParams = 0x3BF41299;  // GeomAllocateUVMatrixParams
 constexpr uint32_t kModelApplyObjectScale = 0x50F1285B;       // ModelApplyObjectScale
 constexpr uint32_t kModelAddGeom = 0x53DA94F1;                // ModelAddGeom
@@ -78,7 +78,7 @@ constexpr uint32_t kModelRemovePolys = 0x9041E901;            // ModelRemovePoly
 constexpr uint32_t kGeomReplaceTexture = 0xAA42A104;          // GeomReplaceTexture
 constexpr uint32_t kGeomModulateColor = 0xAEE6E915;           // GeomModulateColor
 constexpr uint32_t kModelRunScript = 0xB1C39A54;              // ModelRunScript
-constexpr uint32_t kModelRemovePart = 0xBFF957A9;             // (name unknown: the slot taken out)
+constexpr uint32_t kModelRemovePart = 0xBFF957A9;             // (ModelClearGeom: the slot taken out)
 constexpr uint32_t kModelApplyBodyShape = 0xC0BC8271;         // ModelApplyBodyShape
 constexpr uint32_t kModelResetScale = 0xCDEEA636;             // ModelResetScale
 constexpr uint32_t kModelFinalize = 0xCEFE8478;               // ModelFinalize
@@ -239,7 +239,7 @@ bool ModelAssembler::invoke_method_by_name(uint32_t name, script::Struct* params
         apply_bone_sizing(part, cast_part);
         return true;
     }
-    case kAppearanceUnused30e2951d:
+    case kDebugPrintAppearance:
         unused_appearance_call(built_appearance().get(), 0);
         return true;
     case kGeomAllocateUvMatrixParams: {

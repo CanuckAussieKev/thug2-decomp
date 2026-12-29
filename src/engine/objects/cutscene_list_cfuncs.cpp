@@ -39,7 +39,7 @@ constexpr uint32_t kParams = 0x7031F10C;             // "params"
 constexpr uint32_t kId = 0x40C698AF;                 // "id"
 constexpr uint32_t kCallback = 0x86068BD9;           // "callback"
 constexpr uint32_t kCallbackParams = 0x0DD85BDA;     // "CallbackParams"
-constexpr uint32_t kOnlineFlag = 0x20209C31;         // "online_mode_flag"
+constexpr uint32_t kNetEnabled = 0x20209C31;         // "NetEnabled"
 constexpr uint32_t kPermanent = 0x23627FD7;          // "permanent"
 constexpr uint32_t kNotSessionSpecific = 0x2EBFF4BC; // "NotSessionSpecific"
 constexpr uint32_t kKillSpawnedScript = 0xD7034230;  // "cutscene_kill_spawned_script"
@@ -133,7 +133,7 @@ bool cfunc_remove_from_cutscene_destroy_list(script::Struct* params, script::Con
 }
 
 // 0x005B5510: Cutscene_SpawnScript <script> [params={...}] [id=<id>] [callback=<script>] [CallbackParams={...}]
-// [online_mode_flag] [permanent] [NotSessionSpecific=n]: the script spawned as SpawnScript does (the id defaulting to the
+// [NetEnabled] [permanent] [NotSessionSpecific=n]: the script spawned as SpawnScript does (the id defaulting to the
 // calling script's .qb file - its symbol's +8), and an entry added to the cutscene destroy list that kills it
 // (cutscene_kill_spawned_script with its unique id). The spawned script isn't checked for null. Always true.
 bool cfunc_cutscene_spawn_script(script::Struct* params, script::Context context)
@@ -149,7 +149,7 @@ bool cfunc_cutscene_spawn_script(script::Struct* params, script::Context context
     params->read_hash_value(kCallback, &callback, 0);
     Struct* callback_params = nullptr;
     params->read_sub_struct(kCallbackParams, &callback_params, 0);
-    const bool replicate_flag = params->has_bare_flag(kOnlineFlag);
+    const bool replicate_flag = params->has_bare_flag(kNetEnabled);
     const bool permanent = params->has_bare_flag(kPermanent);
     int not_session_specific = 0;
     params->fetch_int_value(kNotSessionSpecific, &not_session_specific, 0);

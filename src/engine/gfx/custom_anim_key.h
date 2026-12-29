@@ -75,7 +75,7 @@ public:
         float degrees;
     };
     explicit CameraFovKey(FovAt key) : UserClipKey(key.frame), field_of_view_(key.degrees) {}
-    // 0x004868A0: the camera's member function 0x44EA2B6D (the angle in radians) run with the angle as its unnamed
+    // 0x004868A0: the camera's member function 0x44EA2B6D, ChangeCameraFOV (the angle in radians) run with the angle as its unnamed
     // float. True.
     bool work_on(void* camera) override;
 

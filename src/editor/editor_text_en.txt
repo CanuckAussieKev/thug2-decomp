@@ -40,6 +40,7 @@
 A Create-A-Park park, made into a level.	
 A THUG2 folder to install the levels into	
 A field of	
+A flag	
 A model, made into a level.	
 A name (no node of the level has it)	
 A node of this level	
@@ -235,6 +236,7 @@ Cycle Move, Rotate and Scale
 Decrease Fly Speed	
 Default: %s	
 Defaults	
+Defined in	
 Degrees	
 Delete	
 Delete Block	
@@ -597,12 +599,14 @@ No view available
 Nodes can't be scaled	
 None of those levels is in the list	
 None yet.	
+Not a command of this game	
 Not a rail, ladder or path point	
 Not a value for this field	
 Not active: %s	
 Not an end point: starting a new chain	
 Not available while moving	
 Not carrying objects	
+Not fully checked - parts of this may be incomplete or wrong.	
 Not imported	
 Not in a level	
 Not in a set	
@@ -793,6 +797,7 @@ Restore the selection's original state
 Restore unsaved changes from a previous session	
 Retail install	
 Returns at once	
+Returns:	
 Reverse	
 Revert	
 Revert Facing	
@@ -1059,6 +1064,7 @@ View mode: textures without lighting
 WASD Always Flies	
 Wait	
 Waits	
+Waits:	
 Wall reverted	
 Water	
 Whole level	

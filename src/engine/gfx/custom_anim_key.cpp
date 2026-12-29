@@ -41,7 +41,7 @@ constexpr int kKeyFlagScript = 6;
 namespace {
 
 constexpr uint32_t kDebugGlobal = 0x2F510F45;     // (a script global each Process reads - and ignores)
-constexpr uint32_t kSetHfovRadians = 0x44EA2B6D;  // the camera's member function (name unknown)
+constexpr uint32_t kSetHfovRadians = 0x44EA2B6D;  // the camera's member function ChangeCameraFOV
 constexpr uint32_t kStructureScript = 0xBDF7F843; // (name unknown) the script a structure key runs
 constexpr uint32_t kName = 0xA1DC81F9;            // name
 

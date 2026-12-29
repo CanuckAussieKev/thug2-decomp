@@ -94,7 +94,7 @@ public:
     // (deleted) with requirements left, or without a perfect landing when Require_Perfect; else its gap trick is
     // done if the trick was done since (or none was needed), the checklist gets the skater's start for the text,
     // a local skater with a score gets it (and the checklist the gap, DefaultGapScript run), the GapScript is run
-    // (online_mode_flag, permanent), Continue starts a new gap, <GapID>_Success is sent, and the gap deleted. The walk
+    // (NetEnabled, permanent), Continue starts a new gap, <GapID>_Success is sent, and the gap deleted. The walk
     // begins again after each.
     void end_gap(script::Struct* params, script::Script* script);
 

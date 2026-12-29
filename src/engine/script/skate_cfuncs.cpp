@@ -82,18 +82,18 @@ SkateCfuncsState& skate_cfuncs_state()
 constexpr uint32_t kTime = 0x906B67BA;               // "time"
 constexpr uint32_t kId = 0x40C698AF;                 // "id"
 constexpr uint32_t kPrefix = 0x6C4E7971;             // "prefix"
-constexpr uint32_t kFakeLightsExact = 0x80804991;    // (name unknown) FakeLights: the prefix's nodes, not a prefix
+constexpr uint32_t kFakeLightsExact = 0x80804991;    // NoPrefixWarning - FakeLights: the prefix's nodes, not a prefix
 constexpr uint32_t kParams = 0x7031F10C;             // "params"
 constexpr uint32_t kCallback = 0x86068BD9;           // "callback"
 constexpr uint32_t kCallbackParams = 0x0DD85BDA;     // "callbackparams"
-constexpr uint32_t kOnlineFlag = 0x20209C31;         // "online_mode_flag"
+constexpr uint32_t kNetEnabled = 0x20209C31;         // "NetEnabled"
 constexpr uint32_t kPermanent = 0x23627FD7;          // "permanent"
 constexpr uint32_t kNotSessionSpecific = 0x2EBFF4BC; // "NotSessionSpecific"
 constexpr uint32_t kKeepSpawnerFile = 0x01917DF2;    // (name unknown) SpawnScript: don't note the spawner's .qb file
 constexpr uint32_t kFreeze = 0xB96E0BE5;             // "freeze"
 constexpr uint32_t kBlank = 0xC3D43B9A;              // "blank"
-constexpr uint32_t kOmnigon = 0xAE94C183;            // (name unknown) the Omnigon's checksum
-constexpr uint32_t kDumpScriptsFlag = 0x2AB71EEF;    // (name unknown) passed to DumpScripts' compiled-out dump
+constexpr uint32_t kOmnigon = 0xAE94C183;            // cheat_flag - the Omnigon's checksum
+constexpr uint32_t kDumpScriptsFlag = 0x2AB71EEF;    // show_objects - passed to DumpScripts' compiled-out dump
 
 // The button's index in the button table (0x0067D6D8, entries 1-21; 0 if it isn't one).
 int glyph_for_button_tag(uint32_t button) { return pad_input::glyph_for_button_tag(button); }
@@ -290,7 +290,7 @@ bool cfunc_cas_artist(script::Struct* /*params*/, script::Context /*context*/)
 }
 
 // 0x0059F330: SpawnScript <name> [params={...}] [id=n] [callback=<script>] [callbackparams={...}]
-// [online_mode_flag] [permanent] [NotSessionSpecific=n]: spawn the script at the calling script's node. The new
+// [NetEnabled] [permanent] [NotSessionSpecific=n]: spawn the script at the calling script's node. The new
 // script remembers the caller's .qb file (so killing by file kills it) unless the flag 0x01917DF2 is given.
 // Always true.
 bool cfunc_spawn_script(script::Struct* params, script::Context context)
@@ -305,7 +305,7 @@ bool cfunc_spawn_script(script::Struct* params, script::Context context)
     params->read_hash_value(kCallback, &callback, 0);
     script::Struct* callback_params = nullptr;
     params->read_sub_struct(kCallbackParams, &callback_params, 0);
-    const bool replicate_flag = params->has_bare_flag(kOnlineFlag);
+    const bool replicate_flag = params->has_bare_flag(kNetEnabled);
     const bool permanent = params->has_bare_flag(kPermanent);
     int not_session_specific = 0;
     params->fetch_int_value(kNotSessionSpecific, &not_session_specific, 0);

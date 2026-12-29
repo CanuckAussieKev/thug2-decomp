@@ -78,6 +78,22 @@ not. The region markers are the same `//` lines in both languages, so Write Agai
   the file's scripts, a field's name as `Name=` (the `=` left out when one follows). Hover (the mouse, Ctrl+K Ctrl+I):
   a command, a script, a field, a node, a value naming a script. The draft is checked by NeverScript's compiler 0.8 s
   after typing stops, its fault marked on its line ("ERROR file(line N) - message" read as such).
+- **Documentation** (round EDOCS): the commands' documentation shows as in TypeScript ([qb-ts.md](qb-ts.md) "The
+  documentation") - in Q's own form: flags and fields without `N.`, and a flag typed where a field goes (`Orient`)
+  shows its text in the signature instead of being called an unknown field. A hover:
+
+  ```
+  Obj_MoveToNode(name, Speed, ...)
+  Moves the object in a straight line to a node.
+  Member function (motion, skatercorephysics) - Waits: No - use Obj_WaitMove. - the game calls it 2378 times
+    name: name - passed 2021 times
+        The node. Without it nothing happens; a node not in the level is a logged script error.
+    ...
+  Flags:
+    Orient - When put there at once (no Speed, no time): take the node's angles.
+  ...
+  Defined in src/engine/objects/motion_component.cpp:192
+  ```
 - The statement is the call: it ends with its line (a `\` at a line's end carries it on); `{` at a line's end after
   `script`, `if`, `while`, `case`... opens a block, any other `{` a structure value (inside it the help names the
   field it is the value of).
@@ -95,6 +111,12 @@ just them straight away (one with none gets its file when the Script panel next 
 colours Q by the same rules as the Script panel: tools/vscode-neverscript/colours.txt holds the cases, read both by
 tools/neverscript_grammar.test.ts (the grammar, through a small TextMate engine) and by thug2_editor_check (the panel's
 colours). No Q grammar existed in the community to reuse.
+
+Hover (round EDOCS): the extension shows the documentation of a command, one of its fields (`name=`) or a flag - the
+Script panel's text, as Markdown - from `types\q-commands.json`, which the level editor's facts tool writes beside the
+level script files (`thug2-decomp-layouts\`; open that folder). It needs no language server: `hover.js` reads the word
+at the mouse and the statement's command from the line itself (a statement carried over lines with `\` is read by its
+own line only), `extension.js` registers it for Q. tools/vscode_neverscript_hover.test.ts checks it.
 
 ## Checks
 

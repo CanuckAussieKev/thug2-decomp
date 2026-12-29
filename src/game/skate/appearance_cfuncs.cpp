@@ -47,7 +47,7 @@ constexpr uint32_t kBailBoard = 0x884EF81B;                           // BailBoa
 constexpr uint32_t kNoBoard = 0x41EEC86B;                             // no_board
 constexpr uint32_t kBoard = 0xA7A9D4B8;                               // board (the geom)
 constexpr uint32_t kTarget = 0xB990D003;                              // target
-constexpr uint32_t kDestArgs = 0x46A2869C;                            // target_params
+constexpr uint32_t kDestArgs = 0x46A2869C;                            // targetParams
 constexpr uint32_t kPart = 0xB6F08F39;                                // part
 constexpr uint32_t kDescId = 0x4BB2084E;                              // desc_id
 constexpr uint32_t kH = 0x6E94F918, kS = 0xE4F130F4, kV = 0x949BC47B; // h, s, v
@@ -273,7 +273,7 @@ bool skater_takes_profile(int skater_index)
     return skater != nullptr && online::online_hub()->fetch_patron(skater->view_slot()) != nullptr;
 }
 
-// 0x005AFF30: EditPlayerAppearance [<n>] [profile=<p>] target=<script> [target_params=<s>] - the target script run
+// 0x005AFF30: EditPlayerAppearance [<n>] [profile=<p>] target=<script> [targetParams=<s>] - the target script run
 // with the parameters on profile p's (n) profile (passed as the script's object, as the original does).
 bool cfunc_edit_player_appearance(script::Struct* params, script::Context /*context*/)
 {

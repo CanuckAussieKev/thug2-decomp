@@ -66,7 +66,7 @@ constexpr uint32_t kGapId = 0x3B442E26, kTrickText = 0x3EAFA520, kTrickscript = 
                    kSpin = 0xEDF5DB70, kPerfect = 0x1C39F1B9, kNumTaps = 0xA4BEE6A1, kTricks = 0x1E26FD3E,
                    kFlags = 0xF4FABE45, kCombinedFlags = 0x2760DE9E, kCarGap = 0xC442E33D,
                    kNotOnlyCar = 0xE3ED4ADE /* (name unknown) */, kNeedsCleanLanding = 0x687E2C25, kText = 0xC4745838,
-                   kScore = 0xCD66C8AE, kGapScript = 0x7C9E51AB, kPermanent = 0x23627FD7, kOnlineFlag = 0x20209C31,
+                   kScore = 0xCD66C8AE, kGapScript = 0x7C9E51AB, kPermanent = 0x23627FD7, kNetEnabled = 0x20209C31,
                    kContinue = 0xEC1CD520, kNotInSameFrame = 0x97975226, kTriggerScript = 0x2CA8A299;
 // Scripts and settings
 constexpr uint32_t kDoPerfectCheck2 = 0x35B75889, kDefaultGapScript = 0x541A2485, kProcessAllGapsReward = 0x927DAA70,
@@ -532,7 +532,7 @@ void RiderGapTracker::end_gap(script::Struct* params, script::Script* script)
         uint32_t gap_script = 0;
         if (params->read_hash_value(kGapScript, &gap_script, 0)) {
             const bool permanent = params->has_bare_flag(kPermanent);
-            const bool replicate_flag = params->has_bare_flag(kOnlineFlag);
+            const bool replicate_flag = params->has_bare_flag(kNetEnabled);
             entity()->start_script_task(gap_script, script->list_link(), replicate_flag, permanent, nullptr);
         }
         script::Struct* continuation = nullptr;

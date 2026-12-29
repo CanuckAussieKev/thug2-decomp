@@ -1,12 +1,14 @@
 {
     "name": "thug2-neverscript",
     "displayName": "NeverScript (Q) for THUG2",
-    "description": "Colours Q - NeverScript's text of THUG2's QB scripts - as the THUG2 level editor's Script panel does.",
-    "version": "1.0.0",
+    "description": "Colours Q - NeverScript's text of THUG2's QB scripts - as the THUG2 level editor's Script panel does, and shows the commands' documentation on hover.",
+    "version": "1.1.0",
     "private": true,
     "license": "MIT",
     "engines": { "vscode": "^1.80.0" },
     "categories": ["Programming Languages"],
+    "main": "./extension.js",
+    "activationEvents": ["onLanguage:neverscript"],
     "contributes": {
         "languages": [
             {

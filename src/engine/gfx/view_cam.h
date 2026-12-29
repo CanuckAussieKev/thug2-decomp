@@ -25,7 +25,7 @@ public:
     ViewCam();
     // 0x004859F0 (0x00485A20 the deleting one): Entity's.
     ~ViewCam() override = default;
-    // 0x00485B40: the member function 0x44EA2B6D (its name unknown) sets the horizontal angle from radians (the
+    // 0x00485B40: the member function 0x44EA2B6D (ChangeCameraFOV) sets the horizontal angle from radians (the
     // unnamed float parameter); anything else goes to Entity's.
     bool invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script) override;
 

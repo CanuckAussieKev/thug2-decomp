@@ -123,6 +123,7 @@ struct Item {
     std::string hint;           // the command's parameters, when known
     bool needs_binding = false; // a bare command the file doesn't bind yet
     std::string suffix;         // (round QEDIT) put after the label: Q's field "=" ("" nothing)
+    std::string detail;         // (round EDOCS) shown under the list while chosen: a field's documentation ("" none)
 };
 struct Sources {
     std::vector<std::string> commands; // the game's

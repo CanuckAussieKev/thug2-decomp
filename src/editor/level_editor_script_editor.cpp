@@ -1521,7 +1521,8 @@ void refresh_list(ScriptEditor* editor, Completion* c, const Assist* assist, boo
                                     .kind = st::ItemKind::kField,
                                     .hint = field.line,
                                     .needs_binding = false,
-                                    .suffix = lang == st::Lang::kQ ? "=" : ""});
+                                    .suffix = lang == st::Lang::kQ ? "=" : "",
+                                    .detail = field.description});
             }
         }
     } else {
@@ -1620,15 +1621,23 @@ constexpr ImGuiWindowFlags kHelpFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindo
                                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
                                         ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs;
 
-void draw_lines(const std::vector<std::string>& lines)
+// (round EDOCS) the documentation's sentences wrap at this many font heights
+constexpr float kHelpWrapEms = 38.0F;
+
+// The first `bright` lines as text, the rest dimmer, each wrapped.
+void draw_lines(const std::vector<std::string>& lines, std::size_t bright = 1)
 {
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * kHelpWrapEms);
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        if (i == 0) {
+        if (i < bright) {
             ImGui::TextUnformatted(lines.at(i).c_str());
         } else {
-            ImGui::TextDisabled("%s", lines.at(i).c_str());
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextUnformatted(lines.at(i).c_str());
+            ImGui::PopStyleColor();
         }
     }
+    ImGui::PopTextWrapPos();
 }
 
 // The frame's help after the text is drawn: the signature followed (or opened: `opened` - ( , { typed or
@@ -1684,6 +1693,11 @@ void help_frame(ScriptEditor* editor, Assist* a, const char* id, bool opened, bo
             if (!a->signature.detail.empty()) {
                 ImGui::TextUnformatted(a->signature.detail.c_str());
             }
+            if (!a->signature.doc.empty()) {
+                ImGui::PushTextWrapPos(ImGui::GetFontSize() * kHelpWrapEms);
+                ImGui::TextUnformatted(a->signature.doc.c_str()); // (round EDOCS)
+                ImGui::PopTextWrapPos();
+            }
             ImGui::TextDisabled("%s", a->signature.about.c_str());
         }
         ImGui::End();
@@ -1696,12 +1710,13 @@ void help_frame(ScriptEditor* editor, Assist* a, const char* id, bool opened, bo
         a->keyboard_hover = false;
     }
     if (a->keyboard_hover) {
-        a->hover = script_assist::hover(a->syntax->word_at(whole(), at.line, at.index), knowledge, a->syntax->language());
+        std::size_t bright = 1;
+        a->hover = script_assist::hover(a->syntax->word_at(whole(), at.line, at.index), knowledge, a->syntax->language(), &bright);
         if (!a->hover.empty() && editor->screen_of(id, {.line = at.line + 1, .index = at.index}, &cursor_screen)) {
             ImGui::SetNextWindowPos(cursor_screen);
             if (ImGui::Begin("##scripthover", nullptr, kHelpFlags)) {
                 ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
-                draw_lines(a->hover);
+                draw_lines(a->hover, bright);
             }
             ImGui::End();
         }
@@ -1726,10 +1741,11 @@ void help_frame(ScriptEditor* editor, Assist* a, const char* id, bool opened, bo
     if (ImGui::GetTime() - a->mouse_since < kHoverDelay) {
         return;
     }
-    a->hover = script_assist::hover(word, knowledge, a->syntax->language());
+    std::size_t bright = 1;
+    a->hover = script_assist::hover(word, knowledge, a->syntax->language(), &bright);
     if (!a->hover.empty()) {
         ImGui::BeginTooltip();
-        draw_lines(a->hover);
+        draw_lines(a->hover, bright);
         ImGui::EndTooltip();
     }
 }

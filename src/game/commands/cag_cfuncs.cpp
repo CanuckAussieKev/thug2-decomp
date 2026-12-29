@@ -48,7 +48,7 @@ using script::Array;
 using script::Struct;
 
 constexpr uint32_t kLayerInfoList = 0x54AAD4BD; // "info_array"
-constexpr uint32_t kCustomTag = 0xAA286543;     // (name unknown) the custom tag texture (in the dictionary 0x00700F20)
+constexpr uint32_t kCustomTag = 0xAA286543;     // cag_workspace: the custom tag texture (in the dictionary 0x00700F20)
 constexpr uint32_t kWorkspace = 0xFDA19704;     // (name unknown) the layer workspace texture
 constexpr uint32_t kTextureId = 0xDFB43C53;     // "texture_id"
 constexpr uint32_t kScale = 0x13B9DA7B;         // "scale"

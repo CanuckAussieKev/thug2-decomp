@@ -66,16 +66,16 @@ constexpr uint32_t kW = 0xE39CF4ED;             // w
 constexpr uint32_t kL = 0x69F93D01;             // l
 constexpr uint32_t kUp = 0xBC6B118F;            // up
 constexpr uint32_t kWidth = 0x73E5BAD0;         // width
-constexpr uint32_t kResizeArea = 0xB4F88771;    // (ResizePark's / CanCleanlyResizePark's area structure; name unknown)
-constexpr uint32_t kSaveArea = 0x937EB5C8;      // (ResizePark: keep the area for later; name unknown)
+constexpr uint32_t kResizeArea = 0xB4F88771;    // (ResizePark's / CanCleanlyResizePark's area structure: NewBounds)
+constexpr uint32_t kSaveArea = 0x937EB5C8;      // (ResizePark: keep the area for later - delayed)
 constexpr uint32_t kUseSavedArea = 0x6F2C496C;  // (ResizePark: the area kept; name unknown)
 constexpr uint32_t kResizeFailed = 0xA9967819;  // (run when there's no memory for the new size; name unknown)
-constexpr uint32_t kExitTestPlay = 0x6B5A5BB6;  // (ExitParkEdTestPlay's script; name unknown)
+constexpr uint32_t kExitTestPlay = 0x6B5A5BB6;  // (ExitParkEdTestPlay's script: ParkEd_testplay_cleanup)
 constexpr uint32_t kParkedCam = 0x64716BEE;     // parked_cam
 constexpr uint32_t kRailEditorCam = 0x5B509AD3; // Raileditor
 constexpr uint32_t kParkedMenuUp = 0xBB9B790B;  // parked_menu_up
 constexpr uint32_t kSetMenuContainer = 0xE25EE8C3; // set_menu_container
-constexpr uint32_t kMenuEvent = 0x36B2EE74;        // the menus' pad events' source (name unknown)
+constexpr uint32_t kMenuEvent = 0x36B2EE74;        // the menus' pad events' source (system)
 
 constexpr float kRailMargin = 10.0F; // 0x00646710: how far inside the park's edge a rail's points must be
 

@@ -57,10 +57,10 @@ using script::Struct;
 
 constexpr uint32_t kA = 0x174841BC;                    // "A"
 constexpr uint32_t kB = 0x8E411006;                    // "B"
-constexpr uint32_t kFraction = 0x404E690D;             // (name unknown) InterpolateParameters: how far from A to B
+constexpr uint32_t kFraction = 0x404E690D;             // Proportion - InterpolateParameters: how far from A to B
 constexpr uint32_t kIgnore = 0xF277291D;               // "ignore"
 constexpr uint32_t kAngles = 0x9D2D0915;               // "Angles"
-constexpr uint32_t kInterpolated = 0xFF6F3872;         // (name unknown) InterpolateParameters: the result
+constexpr uint32_t kInterpolated = 0xFF6F3872;         // interpolated - InterpolateParameters: the result
 constexpr uint32_t kPath = 0xF4AB74F0;                 // "path"
 constexpr uint32_t kTexture = 0x7D99F28D;              // "texture"
 constexpr uint32_t kSkaterState = 0x43686585;          // "SkaterState"
@@ -72,7 +72,7 @@ constexpr uint32_t kCheckLevelGeometry = 0x9C247A94;   // "CheckLevelGeometry"
 constexpr uint32_t kRailId = 0xA61E7CD9;               // "rail_id"
 constexpr uint32_t kRailPointIndex = 0x00AB3C14;       // "rail_point_index"
 constexpr uint32_t kNearestPos = 0xDF970A05;           // "NearestPos"
-constexpr uint32_t kParkName = 0xCC23BDDB;             // (name unknown) GetParkName: the park's name
+constexpr uint32_t kParkName = 0xCC23BDDB;             // ParkName - GetParkName: the park's name
 constexpr uint32_t kSkater = 0x5B8AB877;               // "Skater"
 constexpr uint32_t kString = 0x61414D56;               // "string"
 constexpr uint32_t kLevel = 0x651533EC;                // "level"

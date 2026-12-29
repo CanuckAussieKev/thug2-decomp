@@ -100,10 +100,10 @@ constexpr uint32_t kInactive = 0x742CF11F;            // "inactive"
 constexpr uint32_t kActive = 0xB4E103FD;              // "active"
 constexpr uint32_t kUseAsFirst = 0xAD6C73EE;          // "use_as_first"
 constexpr uint32_t kHandleKeyboardInput = 0xA6ED4911; // "handle_keyboard_input"
-constexpr uint32_t kKeyboardDeviceParam = 0x69E3A1C4; // (the device_num the keys came from; name unknown)
+constexpr uint32_t kKeyboardDeviceParam = 0x69E3A1C4; // (the device_num the keys came from; the key is max_length)
 constexpr uint32_t kEnterKey = 0xB292CC42;            // (handle_keyboard_input's flag for Enter; name unknown)
 constexpr uint32_t kBackspaceKey = 0x86C0FC77;        // (and for Backspace)
-constexpr uint32_t kMenuEvent = 0x36B2EE74;           // the pad events' target and source (name unknown)
+constexpr uint32_t kMenuEvent = 0x36B2EE74;           // the pad events' target and source (system)
 
 // The typed keys' control characters (sio::get_keyboard_chars).
 constexpr char kKeyBackspace = 0x18;

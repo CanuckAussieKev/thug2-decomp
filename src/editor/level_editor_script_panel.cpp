@@ -50,6 +50,7 @@ using script_editor::ScriptEditor;
 constexpr const char* kWindow = "Script###scriptpanel";
 constexpr uint32_t kLookEveryMs = 500;      // the file looked at twice a second (as the watcher does)
 constexpr int kListRows = 10;               // its rows shown before it scrolls
+constexpr int kListDetailChars = 60;        // (round EDOCS) the chosen item's documentation wraps at this many columns
 constexpr std::size_t kMostTokenLength = 512; // (a token's look-ahead in a long line)
 constexpr float kFirstWidth = 0.55F, kFirstHeight = 0.7F; // the first floating size: of the display
 constexpr float kTintAlpha = 0.06F;
@@ -688,6 +689,9 @@ void draw_list(float scale, ImFont* mono, ImFont* small_font)
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                                    ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize;
+    std::string detail;
+    ImVec2 list_pos;
+    ImVec2 list_size;
     if (ImGui::Begin("##scriptcomplete", nullptr, flags)) {
         ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
         c.list_hovered = ImGui::IsWindowHovered();
@@ -715,6 +719,16 @@ void draw_list(float scale, ImFont* mono, ImFont* small_font)
             ImGui::PopID();
         }
         ImGui::PopFont();
+        // (round EDOCS) the chosen item's documentation, drawn under the list once it is placed
+        const st::Item& chosen = core::at(c.items, static_cast<std::size_t>(std::clamp(c.chosen, 0, static_cast<int>(c.items.size()) - 1)));
+        detail = chosen.detail;
+        if (detail.empty() && (chosen.kind == st::ItemKind::kCommand || chosen.kind == st::ItemKind::kScript)) {
+            if (const script_assist::CommandFacts* command = s.knowledge.find(chosen.label)) {
+                detail = script_assist::completion_detail(*command);
+            }
+        }
+        list_pos = ImGui::GetWindowPos();
+        list_size = ImGui::GetWindowSize();
         if (picked != nullptr) {
             const st::Item copy = *picked;
             script_editor::accept(&s.editor, &c, copy);
@@ -722,6 +736,18 @@ void draw_list(float scale, ImFont* mono, ImFont* small_font)
         }
     }
     ImGui::End();
+    if (!detail.empty()) {
+        ImGui::SetNextWindowPos(ImVec2(list_pos.x, list_pos.y + list_size.y));
+        if (ImGui::Begin("##scriptcompletedetail", nullptr, flags | ImGuiWindowFlags_NoInputs)) {
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+            ImGui::PushFont(small_font);
+            ImGui::PushTextWrapPos(glyph.x * static_cast<float>(kListDetailChars));
+            ImGui::TextUnformatted(detail.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::PopFont();
+        }
+        ImGui::End();
+    }
 }
 
 // --- the window -----------------------------------------------------------------------------------------------------

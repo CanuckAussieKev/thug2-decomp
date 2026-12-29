@@ -68,7 +68,7 @@ namespace {
 constexpr unsigned kShiftCountMask = 31;           // a left shift's count: the low 5 bits
 
 constexpr uint32_t kTriggerScript = 0x2CA8A299; // TriggerScript
-constexpr uint32_t kOnlineFlag = 0x20209C31;    // online_mode_flag
+constexpr uint32_t kNetEnabled = 0x20209C31;    // NetEnabled
 constexpr uint32_t kPermanent = 0x23627FD7;     // Permanent
 constexpr uint32_t kParams = 0x5180A4DB;        // (a parameters structure on the other object's node)
 constexpr uint32_t kTriggerType = 0x3A717382;   // TriggerType
@@ -222,7 +222,7 @@ bool ActivationZoneModule::get_trigger_node(const std::array<int, 3>& events, ui
                        jump_log::name_of(script));
     }
     const bool permanent = node->has_bare_flag(kPermanent);
-    const bool replicate_flag = node->has_bare_flag(kOnlineFlag);
+    const bool replicate_flag = node->has_bare_flag(kNetEnabled);
     object->start_script_task(script, static_cast<int>(name), replicate_flag, permanent, params);
     return true;
 }

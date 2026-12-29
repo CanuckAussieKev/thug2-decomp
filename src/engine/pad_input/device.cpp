@@ -114,7 +114,7 @@ constexpr int kByteBits = 8;
 constexpr int kAllButtonBits = 0xFFFF;
 constexpr int kStickCentred = 127; // a stick at rest in the control data
 constexpr size_t kTypedBufferBytes = 256;
-constexpr int kParkEditorTriggerElement = 0x31631B98; // the park editor's trigger-mapping element (text unknown)
+constexpr int kParkEditorTriggerElement = 0x31631B98; // the park editor's trigger-mapping element (keyboard_anchor)
 
 } // namespace
 

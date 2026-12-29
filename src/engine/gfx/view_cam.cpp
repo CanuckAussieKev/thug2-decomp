@@ -22,7 +22,7 @@ constexpr double kFarClipScale = 30.0;
 
 namespace {
 
-constexpr uint32_t kSetHfovRadians = 0x44EA2B6D; // the member function (name unknown): the angle in radians
+constexpr uint32_t kSetHfovRadians = 0x44EA2B6D; // the member function ChangeCameraFOV: the angle in radians
 
 constexpr float float_from_bits(uint32_t bits) noexcept { return std::bit_cast<float>(bits); }
 // The original's constants (0x00648800 pi / 360, 0x00648804 360 / pi, 0x006453BC 0.5, 0x00645464 pi / 180,

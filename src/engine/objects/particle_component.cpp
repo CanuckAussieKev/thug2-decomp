@@ -170,8 +170,8 @@ void get_rgb(script::Array* array, std::span<uint8_t> rgb, uint32_t* last)
     }
 }
 
-constexpr uint32_t kEmitting = 0x2299A9F2;   // (its name unknown): the particle system's vtable slot 7
-constexpr uint32_t kGroundTest = 0x96896315; // (its name unknown)
+constexpr uint32_t kEmitting = 0x2299A9F2;   // (IsEmitting): the particle system's vtable slot 7
+constexpr uint32_t kGroundTest = 0x96896315; // (ApplyEnvBrightness)
 
 // The unnamed array's first four integers' low bytes (r, g, b, a).
 render::Rgba colour_of(script::Array* array)

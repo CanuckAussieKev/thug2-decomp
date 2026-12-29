@@ -112,18 +112,18 @@ constexpr uint32_t kSkater = 0x5B8AB877;           // "skater"
 constexpr uint32_t kName = 0xA1DC81F9;             // "name"
 constexpr uint32_t kSourceGame = 0xDD5E4B70U;      // source_game (NOT ORIGINAL - D-155)
 constexpr uint32_t kPrefix = 0x6C4E7971;           // "prefix"
-constexpr uint32_t kSkaterType = 0xBAF9B341;       // (name unknown) the skaters' object type
+constexpr uint32_t kSkaterType = 0xBAF9B341;       // OBJECT_TYPE_SKATER: the skaters' object type
 constexpr uint32_t kKeepSpawnerFile = 0x01917DF2;  // (name unknown) don't note the spawner's .qb file (as SpawnScript)
 constexpr uint32_t kPausedAnswerKey = 0x3BA1FDB9;  // (name unknown) GameIsPaused's answer
-constexpr uint32_t kFlagCommandFlagA = 0x2E7D5EE7; // (names unknown) flags the object flag commands look for and
+constexpr uint32_t kFlagCommandFlagA = 0x2E7D5EE7; // Links (the other's name unknown): flags the object flag commands look for and
 constexpr uint32_t kFlagCommandFlagB = 0xBCEB479A; // ignore
 constexpr uint32_t kCleanupScript1 = 0xFF958F9D;   // (names unknown) the scripts Cleanup runs
 constexpr uint32_t kCleanupScript2 = 0xDCA9A9A0;
 constexpr uint32_t kQbSymbol = 0xC472ECC5;         // (name unknown) the global whose value names a .qb file to unload
-constexpr uint32_t kFlashTextureFlag = 0x70FFC649; // (names unknown) DoFlash's flags: 1, 2 or else 4, 8
-constexpr uint32_t kFlashFlag2 = 0x19C43CF6;
-constexpr uint32_t kFlashFlag4 = 0x387C9ED6;
-constexpr uint32_t kFlashFlag8 = 0xDF6436D2;
+constexpr uint32_t kFlashTextureFlag = 0x70FFC649; // DoFlash's flags: 1 (name unknown), 2 additive, else 4 subtractive, 8 fullscreen
+constexpr uint32_t kFlashFlag2 = 0x19C43CF6; // additive
+constexpr uint32_t kFlashFlag4 = 0x387C9ED6; // subtractive
+constexpr uint32_t kFlashFlag8 = 0xDF6436D2; // fullscreen
 
 // The skate module (modules::Skate, 0x007CE478) and its code we call through the game.
 
@@ -690,9 +690,9 @@ constexpr auto kOmnigonFlags = std::to_array<uint32_t>({
     0xA9AF7BE6, 0x39106677, 0x4E1756E1, 0x1CE6BD86, 0x6BE18D10, 0xF2E8DCAA, 0x85EFEC3C,
 });
 
-constexpr uint32_t kOmnigon = 0xAE94C183;     // (name unknown) the Omnigon (as LastBroadcastedOmnigonWas)
-constexpr uint32_t kOmnigonFlag = 0xF649D637; // (name unknown) sent with it
-constexpr uint32_t kCheatText = 0x61414D56;   // (name unknown) TryCheatString's text
+constexpr uint32_t kOmnigon = 0xAE94C183;     // cheat_flag: the Omnigon (as LastBroadcastedOmnigonWas)
+constexpr uint32_t kOmnigonFlag = 0xF649D637; // on: sent with it
+constexpr uint32_t kCheatText = 0x61414D56;   // string: TryCheatString's text
 constexpr uint32_t kCheatFailed = 0x323D63FF; // (names unknown) its scripts: no cheat,
 constexpr uint32_t kCheatFound = 0xB95B735C;  // a cheat (before the cheat's own script)
 constexpr uint32_t kCheatList = 0x75A23DA4;   // (name unknown) the global array of {c1 c2 cheatscript}

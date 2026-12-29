@@ -8,7 +8,14 @@
 // (src/editor/level_editor_script_hints.h); a run whose game files haven't changed since the last one only writes the
 // VS Code files again.
 //
-//   node tools/qbjs/script_facts.ts --game <folder> [--out <folder>] [--layouts <folder>] [--force]
+// (round EDOCS) The commands' documentation (data/script_docs/commands.json - our own text, shipped beside this tool
+// as commands.json: readDocs) is merged in: each command's summary, its fields' and flags' texts, what it returns,
+// whether it waits, notes, where the engine handles it and how fully that was checked; a command no game script calls
+// is added from it. A name the player's game files define as a script keeps its facts alone (a "missing" entry says
+// nothing defines it). The panel shows them (level_editor_script_assist.h), commands.d.ts as JSDoc, q-commands.json
+// (beside it) for the Q hover in VS Code (tools/vscode-neverscript).
+//
+//   node tools/qbjs/script_facts.ts --game <folder> [--out <folder>] [--layouts <folder>] [--docs <file>] [--force]
 //
 // Writes into <out> (default <game>\thug2-decomp-ts\editor): facts.txt - the panel's (FACTS_HEADER, read by
 // script_text::parse_facts) - and into <layouts> (default <game>\thug2-decomp-layouts), for VS Code beside the level
@@ -33,7 +40,7 @@ import { CFUNC_NAMES, ENGINE_CFUNC_NAMES } from "thug2-level-converter-core/leve
 import { NAMED_MEMBERS, TABLE_MEMBERS } from "thug2-level-converter-core/level_port/thug2_members.ts";
 import { isMain } from "thug2-level-converter-core/lib/cli.ts";
 
-export const FACTS_VERSION = 1;
+export const FACTS_VERSION = 2; // (round EDOCS: 2 - the documentation lines)
 export const FACTS_HEADER = `thug2-decomp script facts ${FACTS_VERSION}`;
 
 // site -> type -> count (the recorded file's shape - tools/qbjs/types.ts reads it too)
@@ -89,7 +96,14 @@ export function readRecorded(path: string): Counts {
 
 export type FactKind = "cfunc" | "script" | "member" | "other";
 export type Waits = "yes" | "no" | "maybe";
-export type FieldFact = { name: string; types: Map<string, number>; calls: number; value?: string; read?: boolean };
+export type FieldFact = {
+    name: string;
+    types: Map<string, number>;
+    calls: number;
+    value?: string;
+    read?: boolean;
+    doc?: string; // (round EDOCS) the documentation's text
+};
 export type CommandFact = {
     name: string;
     kind: FactKind;
@@ -100,6 +114,43 @@ export type CommandFact = {
     fields: Map<number, FieldFact>; // by checksum
     values: Map<string, number>; // the unnamed values' types
     flags: Map<number, number>; // names passed bare, by checksum
+    doc?: CommandDoc; // (round EDOCS)
+};
+
+// --- the documentation (round EDOCS) --------------------------------------------------------------------------------
+
+// An entry of data/script_docs/commands.json (its README).
+export type Confidence = "high" | "medium" | "low";
+export const CONFIDENCES: readonly Confidence[] = ["high", "medium", "low"];
+export type CommandDoc = {
+    summary: string;
+    kind?: "missing" | "script";
+    params?: Record<string, string>;
+    values?: string[];
+    flags?: Record<string, string>;
+    returns?: string;
+    waits?: string;
+    notes?: string;
+    source?: string;
+    confidence: Confidence;
+};
+export type Docs = Map<string, CommandDoc>; // by name as the file spells it
+
+export const DOCS_NAME = "commands.json";
+// Where the documentation is: beside this tool (the editor's tools folder - tools/editor_tools.ts), else the repo's.
+export const DOCS_FILES = [
+    join(import.meta.dirname, DOCS_NAME),
+    join(import.meta.dirname, "..", "..", "data", "script_docs", DOCS_NAME),
+];
+export const docsFile = (given?: string): string | null => given ?? DOCS_FILES.find((f) => existsSync(f)) ?? null;
+export function parseDocs(text: string): Docs {
+    return new Map(Object.entries(JSON.parse(text) as Record<string, CommandDoc>));
+}
+export const readDocs = (file: string | null): Docs => (file ? parseDocs(readFileSync(file, "utf8")) : new Map());
+// A documented name's checksum (a name the engine knows only by its checksum is written _0x<hex>).
+export const docChecksum = (name: string): number => {
+    const hexName = /^_0x([0-9a-f]{8})$/i.exec(name);
+    return hexName ? Number.parseInt(hexName[1]!, 16) >>> 0 : checksum(name) >>> 0;
 };
 
 const inc = (m: Map<string, number>, key: string, n = 1) => m.set(key, (m.get(key) ?? 0) + n);
@@ -111,8 +162,8 @@ export const waitsByName = (name: string): boolean => /wait/i.test(name) || name
 
 export type Facts = { commands: Map<number, CommandFact>; names: Map<number, string> };
 
-// The facts of a set of modules (one version of each game file) and the game's recording.
-export function scriptFacts(modules: ModuleIR[], recorded: Counts = new Map()): Facts {
+// The facts of a set of modules (one version of each game file) and the game's recording, with the documentation.
+export function scriptFacts(modules: ModuleIR[], recorded: Counts = new Map(), docs: Docs = new Map()): Facts {
     const names = new Map<number, string>();
     for (const m of modules) for (const [n, s] of Object.entries(m.names ?? {})) names.set(Number(n) >>> 0, s);
     const cfuncs = new Set<number>();
@@ -280,6 +331,24 @@ export function scriptFacts(modules: ModuleIR[], recorded: Counts = new Map()): 
             }
         } else if (kind === "wait" && (types.get("waited") ?? 0) > 0) fact(n).waits = "yes";
     }
+    // (round EDOCS) the documentation: on the command (added when no game script calls it) and its fields - not on a
+    // name the game files define as a script when the entry says nothing defines it
+    for (const [name, doc] of docs) {
+        const n = docChecksum(name);
+        if (doc.kind === "missing" && commands.get(n)?.kind === "script") continue;
+        if (!names.has(n)) names.set(n, name);
+        const f = fact(n);
+        f.doc = doc;
+        for (const [field, text] of Object.entries(doc.params ?? {})) {
+            const k = docChecksum(field);
+            if (!names.has(k)) names.set(k, field);
+            fieldOf(f, k).doc = text;
+        }
+        for (const flag of Object.keys(doc.flags ?? {})) {
+            const k = docChecksum(flag);
+            if (!names.has(k)) names.set(k, flag);
+        }
+    }
     // kinds and names
     for (const [n, f] of commands) {
         f.name = nameOf(n);
@@ -347,14 +416,41 @@ export function valueText(x: Expr, nameOf: (n: number) => string): string {
 const byCount = <K>(m: Map<K, number>): [K, number][] =>
     [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
 const clean = (s: string) => s.replace(/[\t\r\n]/g, " ");
+// A command's fields: the most passed first, then (round EDOCS) the documented ones no call passes, in the
+// documentation's order.
+const sortedFields = (f: CommandFact): FieldFact[] => {
+    const order = Object.keys(f.doc?.params ?? {}).map((k) => k.toLowerCase());
+    const rank = (x: FieldFact) => {
+        const i = order.indexOf(x.name.toLowerCase());
+        return i < 0 ? order.length : i;
+    };
+    return [...f.fields.values()].sort(
+        (a, b) => b.calls - a.calls || rank(a) - rank(b) || a.name.localeCompare(b.name),
+    );
+};
 
 // facts.txt: the header, `key <hex>`, then for each command
 //   command <name> <kind> <waits> <calls> <where, ; between> <components, ; between>
 //   field <name> <types: type count, ...> <calls> <default or empty> <read: 1 / 0>
 //   value <types>          (the unnamed values)
 //   flag <name> <count>    (names passed bare)
+// and (round EDOCS, version 2) its documentation, where it has one - right after the command line:
+//   doc <summary> <confidence> <missing | script | empty> <source>
+//   returns <text> / waitsdoc <text> / notes <text>
+//   valuedoc <text>        (each unnamed value, in order)
+//   flagdoc <name> <text>  (each documented flag)
+// and a field's text as its line's seventh cell (a documented field no game call passes: calls 0, no types).
 // tab-separated. Commands sorted by name (any case); at most MOST_FLAGS flags each.
 export const MOST_FLAGS = 12;
+function docLines(doc: CommandDoc): string[][] {
+    const out = [["doc", doc.summary, doc.confidence, doc.kind ?? "", doc.source ?? ""]];
+    if (doc.returns) out.push(["returns", doc.returns]);
+    if (doc.waits) out.push(["waitsdoc", doc.waits]);
+    if (doc.notes) out.push(["notes", doc.notes]);
+    for (const v of doc.values ?? []) out.push(["valuedoc", v]);
+    for (const [name, text] of Object.entries(doc.flags ?? {})) out.push(["flagdoc", name, text]);
+    return out;
+}
 export function factsText(facts: Facts, key: string): string {
     const out = [FACTS_HEADER, `key\t${key}`];
     const types = (m: Map<string, number>) =>
@@ -370,10 +466,10 @@ export function factsText(facts: Facts, key: string): string {
                 .map(clean)
                 .join("\t"),
         );
-        const fields = [...f.fields.values()].sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
-        for (const x of fields)
+        if (f.doc) for (const cells of docLines(f.doc)) out.push(cells.map(clean).join("\t"));
+        for (const x of sortedFields(f))
             out.push(
-                ["field", x.name, types(x.types), String(x.calls), x.value ?? "", x.read ? "1" : "0"]
+                ["field", x.name, types(x.types), String(x.calls), x.value ?? "", x.read ? "1" : "0", x.doc ?? ""]
                     .map(clean)
                     .join("\t"),
             );
@@ -527,6 +623,36 @@ const KIND_TEXT: Record<FactKind, string> = {
 };
 const WAIT_TEXT: Record<Waits, string> = { yes: "Waits.", no: "Returns at once.", maybe: "May wait." };
 
+// (round EDOCS) A text inside a JSDoc comment: nothing that ends it or starts a tag.
+const jsText = (s: string) => clean(s).replaceAll("*/", "* /").replaceAll("@", "(at)");
+// What a medium or low entry adds: nothing in it is presented as certain.
+export const NOT_FULLY_CHECKED = "Not fully checked - parts of this may be incomplete or wrong.";
+// A documented command's JSDoc: the summary, how fully it was checked, the facts' line, its waits, the unnamed values
+// and flags, a @param per documented field (args.<field>: the fields are its argument's members, which carry the same
+// text for completion), @returns, the notes and where the engine handles it.
+function jsDoc(f: CommandFact, facts: string): string[] {
+    const doc = f.doc!;
+    const out: string[] = [doc.summary];
+    if (doc.confidence !== "high") out.push(NOT_FULLY_CHECKED);
+    out.push("", facts);
+    if (doc.waits) out.push(`Waits: ${doc.waits}`);
+    if (doc.values?.length) out.push("", "Values:", ...doc.values.map((v) => `- ${v}`));
+    const flags = Object.entries(doc.flags ?? {});
+    if (flags.length) out.push("", "Flags:", ...flags.map(([n, t]) => `- \`N.${n}\` - ${t}`));
+    if (doc.notes) out.push("", doc.notes);
+    if (doc.source && doc.kind !== "missing") out.push("", `Engine: ${doc.source}`);
+    const tags: string[] = [];
+    for (const [field, text] of Object.entries(doc.params ?? {}))
+        if (identifier(field)) tags.push(`@param args.${field} ${jsText(text)}`);
+    if (doc.returns) tags.push(`@returns ${jsText(doc.returns)}`);
+    return [
+        "        /**",
+        ...out.map((l) => (l ? `         * ${jsText(l)}` : "         *")),
+        ...(tags.length ? ["         *", ...tags.map((t) => `         * ${t}`)] : []),
+        "         */",
+    ];
+}
+
 // A script only a level's own files define (loaded with that level alone): left out of VS Code's typings - the panel
 // offers one while it is loaded.
 export const levelOnly = (f: CommandFact): boolean =>
@@ -549,29 +675,32 @@ export function commandsDts(facts: Facts): string {
     for (const f of sorted) {
         if (seen.has(f.name)) continue; // (two spellings of one checksum never; one spelling once)
         seen.add(f.name);
-        const fields = [...f.fields.values()]
-            .filter((x) => identifier(x.name))
-            .sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
-        const doc = [`${KIND_TEXT[f.kind]}. ${WAIT_TEXT[f.waits]}`];
-        if (f.kind === "script" && f.where.length) doc.push(`Defined in ${f.where.slice(0, 3).join(", ")}.`);
-        if (f.kind === "member" && f.components.length) doc.push(`On: ${f.components.slice(0, 4).join(", ")}.`);
-        if (f.calls) doc.push(`The game's scripts call it ${f.calls} time${f.calls === 1 ? "" : "s"}.`);
-        if (f.values.size) doc.push(`Values: ${union(f.values)}.`);
-        if (f.flags.size)
-            doc.push(
-                `Flags: ${byCount(f.flags)
-                    .slice(0, MOST_FLAGS)
-                    .map(([n]) => `N.${facts.names.get(n) ?? `_0x${hex(n)}`}`)
-                    .join(", ")}.`,
-            );
-        lines.push(`        /** ${doc.join(" ")} */`);
+        const fields = sortedFields(f).filter((x) => identifier(x.name));
+        const factLine = (waits: boolean) => {
+            const doc = [`${KIND_TEXT[f.kind]}.${waits ? ` ${WAIT_TEXT[f.waits]}` : ""}`];
+            if (f.kind === "script" && f.where.length) doc.push(`Defined in ${f.where.slice(0, 3).join(", ")}.`);
+            if (f.kind === "member" && f.components.length) doc.push(`On: ${f.components.slice(0, 4).join(", ")}.`);
+            if (f.calls) doc.push(`The game's scripts call it ${f.calls} time${f.calls === 1 ? "" : "s"}.`);
+            if (f.values.size) doc.push(`Values: ${union(f.values)}.`);
+            if (f.flags.size)
+                doc.push(
+                    `Flags: ${byCount(f.flags)
+                        .slice(0, MOST_FLAGS)
+                        .map(([n]) => `N.${facts.names.get(n) ?? `_0x${hex(n)}`}`)
+                        .join(", ")}.`,
+                );
+            return doc.join(" ");
+        };
+        if (f.doc) lines.push(...jsDoc(f, factLine(!f.doc.waits)));
+        else lines.push(`        /** ${jsText(factLine(true))} */`);
         const members = fields.map((x) => {
             const notes = [
                 x.calls ? `passed ${x.calls} time${x.calls === 1 ? "" : "s"}` : "",
                 x.value !== undefined ? `default ${x.value}` : "",
                 x.read && !x.calls && x.value === undefined ? "read by the script" : "",
             ].filter(Boolean);
-            return `/** ${notes.join("; ").replaceAll("*/", "* /") || "seen"} */ ${x.name}?: ${union(x.types)}`;
+            const text = [x.doc ?? "", notes.join("; ")].filter(Boolean).join(" - ");
+            return `/** ${jsText(text) || "seen"} */ ${x.name}?: ${union(x.types)}`;
         });
         lines.push(
             `        ${f.name}(...args: ${members.length ? `Arg<{ ${members.join("; ")} }>` : "Value"}[]): Command;`,
@@ -579,6 +708,86 @@ export function commandsDts(facts: Facts): string {
     }
     lines.push("    }", "}", "");
     return lines.join("\n");
+}
+
+// (round EDOCS) The Q hover in VS Code (tools/vscode-neverscript/hover.js reads it from types\q-commands.json beside
+// the .editor.ns files): per command, by its name in lower case, the hover's Markdown lines and each field's and flag's
+// line - what the Script panel's hover shows in Q (level_editor_script_assist.cpp hover), made here so the extension
+// needs no language server.
+export const Q_COMMANDS_VERSION = 1;
+export type QCommand = { name: string; hover: string[]; fields: Record<string, string>; flags: Record<string, string> };
+const md = (s: string) => clean(s).replace(/([\\`*_[\]<>#|])/g, "\\$1");
+export function qFieldLine(x: FieldFact): string {
+    const types = byCount(x.types)
+        .map(([t]) => t)
+        .join(" | ");
+    const parts = [`\`${x.name}=\`${types ? ` ${md(types)}` : ""}`];
+    if (x.calls) parts.push(x.calls === 1 ? "passed once" : `passed ${x.calls} times`);
+    if (x.value !== undefined) parts.push(x.value === "(flag)" ? "a flag by default" : `default ${md(x.value)}`);
+    else if (x.read && !x.calls) parts.push("read by the script");
+    if (x.doc) parts.push(md(x.doc));
+    return parts.join(" - ");
+}
+export function qCommand(f: CommandFact, names: Map<number, string>): QCommand {
+    const doc = f.doc;
+    const fields = sortedFields(f).filter((x) => identifier(x.name));
+    const hover = [
+        `\`\`\`\n${f.name}${
+            fields.length
+                ? ` ${fields
+                      .slice(0, 4)
+                      .map((x) => `${x.name}=`)
+                      .join(" ")}`
+                : ""
+        }${fields.length > 4 ? " ..." : ""}\n\`\`\``,
+    ];
+    if (doc) hover.push(md(doc.summary));
+    if (doc && doc.confidence !== "high") hover.push(`_${md(NOT_FULLY_CHECKED)}_`);
+    const about = [doc?.kind === "missing" ? "Not a command of this game" : KIND_TEXT[f.kind]];
+    if (f.kind === "script" && f.where[0]) about[0] += ` (${md(f.where[0])})`;
+    if (f.kind === "member" && f.components.length) about[0] += ` (${md(f.components.slice(0, 3).join(", "))})`;
+    if (doc?.kind !== "missing") about.push(doc?.waits ? `Waits: ${md(doc.waits)}` : WAIT_TEXT[f.waits].slice(0, -1));
+    if (f.calls) about.push(f.calls === 1 ? "the game calls it once" : `the game calls it ${f.calls} times`);
+    hover.push(about.join(" - "));
+    const listed = fields.slice(0, kMostHoverFields);
+    if (listed.length) hover.push(listed.map((x) => `- ${qFieldLine(x)}`).join("\n"));
+    if (fields.length > listed.length) hover.push(`and ${fields.length - listed.length} more`);
+    if (doc?.values?.length) hover.push(`Values:\n${doc.values.map((v) => `- ${md(v)}`).join("\n")}`);
+    else if (f.values.size)
+        hover.push(
+            `Values: ${md(
+                byCount(f.values)
+                    .map(([t]) => t)
+                    .join(" | "),
+            )}`,
+        );
+    const flagDocs = Object.entries(doc?.flags ?? {});
+    if (flagDocs.length) hover.push(`Flags:\n${flagDocs.map(([n, t]) => `- \`${n}\` - ${md(t)}`).join("\n")}`);
+    else if (f.flags.size)
+        hover.push(
+            `Flags: ${byCount(f.flags)
+                .slice(0, 8)
+                .map(([n]) => md(names.get(n) ?? `_0x${hex(n)}`))
+                .join(", ")}`,
+        );
+    if (doc?.returns) hover.push(`Returns: ${md(doc.returns)}`);
+    if (doc?.notes) hover.push(md(doc.notes));
+    if (doc?.source && doc.kind !== "missing") hover.push(`Engine: ${md(doc.source)}`);
+    return {
+        name: f.name,
+        hover,
+        fields: Object.fromEntries(fields.map((x) => [x.name.toLowerCase(), qFieldLine(x)])),
+        flags: Object.fromEntries(flagDocs.map(([n, t]) => [n.toLowerCase(), `\`${n}\` - ${md(t)}`])),
+    };
+}
+const kMostHoverFields = 8; // (the panel's kMostSignatureFields)
+export function qCommandsJson(facts: Facts): string {
+    const commands: Record<string, QCommand> = {};
+    const sorted = [...facts.commands.values()]
+        .filter((f) => identifier(f.name) && !levelOnly(f))
+        .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+    for (const f of sorted) commands[f.name.toLowerCase()] ??= qCommand(f, facts.names);
+    return `${JSON.stringify({ version: Q_COMMANDS_VERSION, commands })}\n`;
 }
 
 // The VS Code project beside the level script files: they and the typings, strict, nothing emitted.
@@ -644,23 +853,42 @@ const writeIfChanged = (file: string, text: string) => {
 
 export function writeFacts(
     game: string,
-    options: { out?: string | undefined; layouts?: string | undefined; force?: boolean } = {},
+    options: {
+        out?: string | undefined;
+        layouts?: string | undefined;
+        docs?: string | undefined;
+        force?: boolean;
+    } = {},
 ) {
     const root = gameRoot(game);
     const out = options.out ?? join(root, "thug2-decomp-ts", "editor");
     const layouts = options.layouts ?? join(root, "thug2-decomp-layouts");
     const factsFile = join(out, "facts.txt");
     const dtsFile = join(layouts, "types", "commands.d.ts");
-    const { modules, key, files } = gameModules(root);
+    const qFile = join(layouts, "types", "q-commands.json");
+    const { modules, key: filesKey, files } = gameModules(root);
+    // (round EDOCS) the documentation in the key: new docs make the facts again
+    const docs = docsFile(options.docs);
+    if (options.docs && !existsSync(options.docs)) throw new Error(`--docs: ${options.docs} not found`);
+    const key = docs
+        ? createHash("sha256").update(filesKey).update(readFileSync(docs)).digest("hex").slice(0, 16)
+        : filesKey;
     let made = false;
-    if (options.force || readKey(factsFile) !== key || !existsSync(dtsFile)) {
-        const facts = scriptFacts(modules, readRecorded(join(root, "thug2-decomp-ts", "types-recorded.json")));
+    if (options.force || readKey(factsFile) !== key || !existsSync(dtsFile) || !existsSync(qFile)) {
+        const facts = scriptFacts(
+            modules,
+            readRecorded(join(root, "thug2-decomp-ts", "types-recorded.json")),
+            readDocs(docs),
+        );
         mkdirSync(out, { recursive: true });
         writeFileSync(factsFile, factsText(facts, key));
         mkdirSync(join(layouts, "types"), { recursive: true });
         writeIfChanged(dtsFile, commandsDts(facts));
+        writeIfChanged(qFile, qCommandsJson(facts));
         made = true;
-        console.log(`script facts: ${facts.commands.size} commands from ${modules.length} of ${files} script files`);
+        console.log(
+            `script facts: ${facts.commands.size} commands from ${modules.length} of ${files} script files${docs ? "" : " (no documentation found)"}`,
+        );
     } else console.log(`script facts: up to date (${files} script files)`);
     mkdirSync(join(layouts, "types"), { recursive: true });
     writeIfChanged(join(layouts, "types", "qb.d.ts"), QB_DTS);
@@ -676,8 +904,15 @@ if (isMain(import.meta.url)) {
     };
     const game = value("--game");
     if (!game || !existsSync(game) || !statSync(game).isDirectory()) {
-        console.error("Usage: node script_facts.ts --game <folder> [--out <folder>] [--layouts <folder>] [--force]");
+        console.error(
+            "Usage: node script_facts.ts --game <folder> [--out <folder>] [--layouts <folder>] [--docs <file>] [--force]",
+        );
         process.exit(2);
     }
-    writeFacts(game, { out: value("--out"), layouts: value("--layouts"), force: args.includes("--force") });
+    writeFacts(game, {
+        out: value("--out"),
+        layouts: value("--layouts"),
+        docs: value("--docs"),
+        force: args.includes("--force"),
+    });
 }

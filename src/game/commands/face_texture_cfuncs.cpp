@@ -54,16 +54,16 @@ using script::Struct;
 
 constexpr uint32_t kChecksum = 0x21902065;        // "checksum"
 constexpr uint32_t kCapturedTexture = 0xD7C087AF; // "captured_texture"
-constexpr uint32_t kXOffset = 0xD83D589E;         // (name unknown) OffsetTexture: the x offset
+constexpr uint32_t kXOffset = 0xD83D589E;         // x_offset - OffsetTexture: the x offset
 constexpr uint32_t kYOffset = 0x14975800;         // "y_offset"
 constexpr uint32_t kColour0 = 0xB7A78C53;         // (names unknown) Offset / PushTextureToPoint: the colour's bytes
 constexpr uint32_t kColour1 = 0xDA7A68B8;
 constexpr uint32_t kColour2 = 0xAA109C37;
 constexpr uint32_t kColour3 = 0x3319CD8D;
 constexpr uint32_t kAngle = 0xFF7EBAF6;      // "angle"
-constexpr uint32_t kPushPoint = 0x485A0CDB;  // (name unknown) PushTextureToPoint: the point
+constexpr uint32_t kPushPoint = 0x485A0CDB;  // point - PushTextureToPoint: the point
 constexpr uint32_t kAxis = 0x7AF07905;       // "Axis"
-constexpr uint32_t kPushAmount = 0x88CF948C; // (name unknown) PushTextureToPoint: how far
+constexpr uint32_t kPushAmount = 0x88CF948C; // num_pixels - PushTextureToPoint: how far
 constexpr uint32_t kR = 0x93F60062;          // "r"
 constexpr uint32_t kG = 0xFE2BE489;          // "g"
 constexpr uint32_t kB = 0x8E411006;          // "b"

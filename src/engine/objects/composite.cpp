@@ -70,14 +70,14 @@ constexpr uint32_t kSpeed = 0xF0D90109;          // speed
 constexpr uint32_t kX = 0x7323E97C;              // x
 constexpr uint32_t kY = 0x0424D9EA;              // y
 constexpr uint32_t kZ = 0x9D2D8850;              // z
-constexpr uint32_t kDistanceResult = 0x976B04A3; // (name unknown): obj_get_distance_to_object's result
-constexpr uint32_t kTypeResult = 0x24495505;     // (name unknown): obj_get_type's result
+constexpr uint32_t kDistanceResult = 0x976B04A3; // objectDistance: obj_get_distance_to_object's result
+constexpr uint32_t kTypeResult = 0x24495505;     // ObjType: obj_get_type's result
 constexpr uint32_t kDist = 0x7E832F08;           // dist
 constexpr uint32_t kDotProd = 0x7C6A7D7C;        // dotprod
-constexpr uint32_t kAngleResult = 0xC97F3AA9;    // (name unknown): Obj_GetOrientationToObject's angle
+constexpr uint32_t kAngleResult = 0xC97F3AA9;    // orientation: Obj_GetOrientationToObject's angle
 constexpr uint32_t kDir = 0x455485EF;            // dir
 constexpr uint32_t kQuat = 0x748CA262;           // quat
-constexpr uint32_t kNearestType = 0xBAF9B341;    // (name unknown): the object type 0x0045EF30 looks for
+constexpr uint32_t kNearestType = 0xBAF9B341;    // OBJECT_TYPE_SKATER: the object type 0x0045EF30 looks for
 
 // The constants the original reads (0x006461F4: inches to feet; 0x00645D74).
 constexpr float kInchesToFeet = 1.0F / 12.0F;

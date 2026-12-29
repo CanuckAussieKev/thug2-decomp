@@ -709,7 +709,7 @@ namespace {
 
 // Flag names in the scripts' LoadPreFile calls (checksums; the names themselves aren't in the exe).
 constexpr uint32_t kFlagBottomUpHeap = 0xA44C770F;
-constexpr uint32_t kFlagReportMissing = 0x3D92465E;
+constexpr uint32_t kFlagReportMissing = 0x3D92465E; // dont_assert (passed on as load_pre's report_missing)
 constexpr uint32_t kFlagAsync = 0x90E07C79;
 
 const char* archive_name(script::Struct* params)

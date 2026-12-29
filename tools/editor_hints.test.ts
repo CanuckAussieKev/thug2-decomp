@@ -13,7 +13,7 @@ import { test } from "node:test";
 import { compileQb } from "thug2-level-converter-core/level_port/qbts/compile_qb.ts";
 import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { CORPUS_FOLDER, readCorpus, textOf } from "./editor_corpus.ts";
-import { commandsDts, QB_DTS, scriptFacts, TSCONFIG } from "./qbjs/script_facts.ts";
+import { commandsDts, docsFile, QB_DTS, readDocs, scriptFacts, TSCONFIG } from "./qbjs/script_facts.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const TSC = path.join(ROOT, "node_modules", "typescript", "bin", "tsc");
@@ -102,8 +102,15 @@ test("every text the compiler accepts type-checks with VS Code's typings", () =>
         }
     });
     assert.ok(modules.length >= texts.size - 5, `${modules.length} of ${texts.size} read back`);
-    const dts = commandsDts(scriptFacts(modules));
+    // (round EDOCS) with the documentation's JSDoc, as the editor writes it
+    const dts = commandsDts(scriptFacts(modules, new Map(), readDocs(docsFile())));
     assert.match(dts, /Obj_MoveToNode\(\.\.\.args: Arg<\{/, "typed members in play");
+    assert.match(
+        dts,
+        /\n {9}\* Moves the object in a straight line to a node\.\n/,
+        "the documentation's JSDoc in play",
+    );
+    assert.match(dts, /\n {9}\* @param args\.\w+ /, "@param lines in play");
     const r = tsc(texts, dts);
     const keys = [...texts.keys()];
     const named = r.output.replace(/case(\d+)\.editor\.ts/g, (_m, i: string) => `[${keys[Number(i)]}]`);

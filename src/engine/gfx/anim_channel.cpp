@@ -1408,7 +1408,7 @@ int BlendChannel::wait_anim(Struct* params)
     return 1;
 }
 
-// The member function 0x922E7D14 (0x004800D3): whether the time given (the unnamed float, in frames, from the
+// The member function 0x922E7D14, FrameIs (0x004800D3): whether the time given (the unnamed float, in frames, from the
 // start) lies between the playing timeline's time last frame and now - either way round.
 int BlendChannel::time_passed(Struct* params)
 {
