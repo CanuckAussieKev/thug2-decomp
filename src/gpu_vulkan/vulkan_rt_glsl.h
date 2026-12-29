@@ -17,6 +17,7 @@ enum class RtShaderStage : uint8_t {
     kVertex,
     kFragment,
     kCompute,
+    kRayGen, // (round REGROUP - vulkan_ray_regroup.h)
 };
 
 // Compiles GLSL for Vulkan 1.2 / SPIR-V 1.5 - or, (round QUITNET) when the SPIR-V store (below) has the module compiled

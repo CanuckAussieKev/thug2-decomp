@@ -58,6 +58,7 @@ enum class Key : uint8_t {
     // (round FLICK1) one mechanism at a time, for the region-flicker attribution
     kDiGrid,          // 0: ReSTIR DI's candidates from the whole list by power, not from the light grid's cells
     kGiGrid,          // 0: the secondary vertices' / front layer's local-light candidates from the pool, not the cells' picks
+    kRegroup,         // (round REGROUP) 0: the bounced light's passes as compute shaders, their threads not regrouped
     kGiCacheFreeze,   // 1: the radiance cache read as it is - no update paths, no resolve
     kExposureHold,    // 1: the meter not run - the camera's exposure and the frame's pre-exposure stay as they are
     kRrInputMean,     // N > 0: the upscaler's colour replaced by its own mean over N frames of each jitter phase, then held (a still view: the upscaler's floor)

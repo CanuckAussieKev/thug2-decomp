@@ -588,6 +588,11 @@ bool Context::create_device()
     VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR barycentrics{};
     barycentrics.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR;
     fragment_barycentrics_ = false;
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR ray_shaders{};
+    ray_shaders.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
+    VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV regrouping{};
+    regrouping.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV;
+    ray_regrouping_ = false;
     ray_tracing_ = false;
     opacity_micromaps_ = false;
     opacity_micromap_levels_ = 0;
@@ -623,6 +628,18 @@ bool Context::create_device()
                 barycentrics.pNext = queries.pNext;
                 queries.pNext = &barycentrics;
                 fragment_barycentrics_ = true;
+            }
+            // (round REGROUP: the bounced light's threads regrouped by what their rays met - vulkan_ray_regroup.h)
+            if (ray_regrouping_offered(physical_device_)) {
+                extensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
+                extensions.push_back(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
+                ray_shaders.rayTracingPipeline = VK_TRUE;
+                ray_shaders.rayTracingPipelineTraceRaysIndirect = VK_TRUE;
+                regrouping.rayTracingInvocationReorder = VK_TRUE;
+                regrouping.pNext = queries.pNext;
+                ray_shaders.pNext = &regrouping;
+                queries.pNext = &ray_shaders;
+                ray_regrouping_ = true;
             }
             // (ray-traced shadows trace each sample of a multisampled target: vulkan_rt_shadows.h)
             enabled_features_.sampleRateShading = offered.sampleRateShading;
@@ -1146,6 +1163,35 @@ bool fragment_barycentrics_offered(VkPhysicalDevice device)
     asked.pNext = &features;
     vkGetPhysicalDeviceFeatures2(device, &asked);
     return features.fragmentShaderBarycentric != VK_FALSE;
+}
+
+// NOT ORIGINAL - (round REGROUP) a device may take the calls and regroup nothing (its hint NONE): the compute shaders are
+// then the cheaper way.
+bool ray_regrouping_offered(VkPhysicalDevice device)
+{
+    const std::vector<VkExtensionProperties> extensions = device_extensions(device);
+    if (!has_extension(extensions, VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) ||
+        !has_extension(extensions, VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME)) {
+        return false;
+    }
+    VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV regrouping{};
+    regrouping.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV;
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR ray_shaders{};
+    ray_shaders.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
+    ray_shaders.pNext = &regrouping;
+    VkPhysicalDeviceFeatures2 asked{};
+    asked.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    asked.pNext = &ray_shaders;
+    vkGetPhysicalDeviceFeatures2(device, &asked);
+    VkPhysicalDeviceRayTracingInvocationReorderPropertiesNV how{};
+    how.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_PROPERTIES_NV;
+    VkPhysicalDeviceProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    properties.pNext = &how;
+    vkGetPhysicalDeviceProperties2(device, &properties);
+    return ray_shaders.rayTracingPipeline != VK_FALSE && ray_shaders.rayTracingPipelineTraceRaysIndirect != VK_FALSE &&
+           regrouping.rayTracingInvocationReorder != VK_FALSE &&
+           how.rayTracingInvocationReorderReorderingHint == VK_RAY_TRACING_INVOCATION_REORDER_MODE_REORDER_NV;
 }
 
 // NOT ORIGINAL - (round OM) VK_EXT_opacity_micromap and its micromap feature offered, with 4-state micromaps of at least

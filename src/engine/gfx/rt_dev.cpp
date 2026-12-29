@@ -69,6 +69,7 @@ constexpr std::array<KeyInfo, kKeys> kInfo{{
     {"coverage_cut_out", 1.0F, "0: a blended surface whose texture is a cut-out drawn blended, its soft edge lit by its own rays"},
     {"di_grid", 1.0F, "ReSTIR DI's candidates from the light grid's cells (0: the whole list by power)"},
     {"gi_grid", 1.0F, "the secondary vertices' local-light candidates from the grid's picks (0: the pool)"},
+    {"regroup", 1.0F, "0: the bounced light's passes as compute shaders, their threads not regrouped by what they met"},
     {"gi_cache_freeze", 0.0F, "1: the radiance cache read as it is, not updated"},
     {"exposure_hold", 0.0F, "1: the meter not run - exposure and pre-exposure stay as they are"},
     {"rr_input_mean", 0.0F, "N > 0: the upscaler is given its colour's mean over N frames of each jitter phase, then that held (still view)"},
