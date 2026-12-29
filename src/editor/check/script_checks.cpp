@@ -162,6 +162,18 @@ std::vector<sr::Region> sample_regions()
     return regions;
 }
 
+// (round EDHINTS) the commands region leaves out what the file's own lines bind (TypeScript refuses a name bound twice)
+void check_commands_region()
+{
+    const std::vector<sr::Region> regions = sample_regions();
+    const sr::Region all = sr::commands_region({regions.begin() + 1, regions.end()});
+    const sr::Region without = sr::commands_region({regions.begin() + 1, regions.end()}, {"Wait"});
+    const auto binds_wait = [](const std::string& body) { return body.find(" Wait,") != std::string::npos || body.find(" Wait }") != std::string::npos; };
+    expect(binds_wait(all.body) && !binds_wait(without.body) &&
+               without.body.starts_with("const { ") && without.body.size() < all.body.size(),
+           "the commands region binds what the file's own lines don't: " + without.body);
+}
+
 void check_records()
 {
     for (const Block& block : sample_blocks()) {
@@ -552,6 +564,7 @@ bool print_sample_ts()
 int script_checks()
 {
     check_records();
+    check_commands_region();
     check_problems();
     check_typescript();
     check_endless_loops();

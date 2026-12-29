@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "editor/level_editor_script_assist.h"
 #include "editor/level_editor_script_editor.h"
 #include "editor/level_editor_script_text.h"
 #include "imgui.h"
@@ -40,6 +41,7 @@ namespace {
 
 namespace se = frontend::level_editor::script_editor;
 namespace st = frontend::level_editor::script_text;
+namespace sa = frontend::level_editor::script_assist;
 
 int g_checked = 0;
 int g_failed = 0;
@@ -70,6 +72,7 @@ struct Case {
     std::string clip;      // the clipboard at the end
     bool check_clip = false;
     int cursors = 0;       // how many cursors at the end; 0: not checked
+    int saves = -1;        // (round EDHINTS) how many times Ctrl+S saved; -1: not checked
 };
 
 std::string joined(const std::vector<std::string>& lines, const char* between)
@@ -151,6 +154,8 @@ bool read_corpus(const std::string& path, std::string* header, std::vector<Case>
                 current->cursor_column = colon == std::string::npos ? 0 : std::atoi(rest.c_str() + colon + 1);
             } else if (current != nullptr && word == "cursors") {
                 current->cursors = std::atoi(rest.c_str());
+            } else if (current != nullptr && word == "saves") {
+                current->saves = std::atoi(rest.c_str());
             } else if (current != nullptr && word == "options") {
                 current->bare = rest.find("bare") != std::string::npos;
             }
@@ -167,9 +172,34 @@ bool read_corpus(const std::string& path, std::string* header, std::vector<Case>
 
 // --- the keyboard -----------------------------------------------------------------------------------------------------
 
+// (round EDHINTS) the facts the help checks know: a member function, a C function that waits, a script of the game
+// and one of a level - script_facts.ts's form.
+constexpr const char* kFacts =
+    "thug2-decomp script facts 1\n"
+    "key\tcheck\n"
+    "command\tObj_MoveToNode\tmember\tno\t2378\t\tmotion;skatercorephysics\n"
+    "field\tname\tname 2021\t2378\t\t0\n"
+    "field\tSpeed\tint 817, float 24\t877\t\t0\n"
+    "flag\tOrient\t363\n"
+    "command\tWait\tcfunc\tyes\t25385\t\t\n"
+    "value\tint 16044, float 7412\n"
+    "flag\tSeconds\t9402\n"
+    "flag\tframes\t3745\n"
+    "command\tgame_helper\tscript\tmaybe\t12\tscripts\\game\\helpers.qb\t\n"
+    "field\tspeed\tint 3\t3\t10\t1\n"
+    "field\tquiet\t\t0\t(flag)\t0\n"
+    "command\tlevel_helper\tscript\tno\t1\tlevels\\nj\\nj.qb;thug2-decomp-thug1\\levels\\nj\\nj.qb\t\n";
+
 struct Harness {
     se::ScriptEditor editor;
     se::Completion completion;
+    // (round EDHINTS) the help, as the panel gives it
+    sa::Facts facts;
+    sa::TsSyntax syntax;
+    sa::Knowledge knowledge;
+    se::Assist assist;
+    bool level_loaded = false;
+    int saves = 0;
     bool focused = false;
     bool text_focused = false;
     std::string clipboard;
@@ -211,6 +241,16 @@ struct Harness {
             sources.bound = st::own_bound_names(editor.GetText());
             return sources;
         };
+        sa::parse_facts(kFacts, &facts);
+        knowledge.facts = &facts;
+        knowledge.node_info = [](const std::string& node) { return node == "Ped01" ? std::string("A node of this level - class Pedestrian") : std::string(); };
+        knowledge.loaded = [this](const std::string& /*name*/) { return level_loaded; };
+        knowledge.member = [](const std::string& name) { return sa::lower(name) == "obj_shadowoff"; };
+        assist.syntax = &syntax;
+        assist.knowledge = [this]() -> const sa::Knowledge& {
+            knowledge.own = syntax.file_scripts(editor.GetText());
+            return knowledge;
+        };
     }
     ~Harness() { ImGui::DestroyContext(context); }
     Harness(const Harness&) = delete;
@@ -225,7 +265,10 @@ struct Harness {
         ImGui::SetNextWindowSize(ImVec2(1200.0F, 700.0F));
         ImGui::Begin("Script###scriptpanel", nullptr, ImGuiWindowFlags_NoSavedSettings);
         text_origin = ImGui::GetCursorScreenPos();
-        se::frame(&editor, &completion, "##scripttext", &focused, &text_focused);
+        if (se::save_key(focused)) {
+            ++saves; // (the panel saves here: level_editor_script_panel.cpp pane)
+        }
+        se::frame(&editor, &completion, &assist, "##scripttext", &focused, &text_focused);
         ImGui::End();
         ImGui::Render();
     }
@@ -299,6 +342,44 @@ struct Harness {
         frame();
     }
 
+    // (round EDHINTS) A key and its character in one frame with the modifiers held - what a tool posting Ctrl+S
+    // gives (`key` ImGuiKey_None: the character alone, as AltGr's).
+    void key_char(ImGuiKey key, char32_t c, bool ctrl, bool shift, bool alt)
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
+        io.AddKeyEvent(ImGuiMod_Shift, shift);
+        io.AddKeyEvent(ImGuiMod_Alt, alt);
+        if (key != ImGuiKey_None) {
+            io.AddKeyEvent(key, true);
+        }
+        io.AddInputCharacter(static_cast<unsigned int>(c));
+        frame();
+        if (key != ImGuiKey_None) {
+            io.AddKeyEvent(key, false);
+        }
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        io.AddKeyEvent(ImGuiMod_Shift, false);
+        io.AddKeyEvent(ImGuiMod_Alt, false);
+        frame();
+    }
+
+    // (round EDHINTS) The mouse rested on a place of the text (line and column from 1, after the header) for `frames`.
+    void rest_mouse(int line, int column, int frames)
+    {
+        const ImVec2 glyph = editor.glyph();
+        ImGui::GetIO().AddMousePosEvent(text_origin.x + editor.text_offset() + ((static_cast<float>(column - 1) + 0.3F) * glyph.x),
+                                        text_origin.y + ((static_cast<float>(first_line + line - 1) + 0.5F) * glyph.y));
+        for (int i = 0; i < frames; ++i) {
+            frame();
+        }
+    }
+    void mouse_away()
+    {
+        ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frame();
+    }
+
     // What a VS Code user presses (the corpus's keys); false: a key the typist doesn't know (`bad`).
     bool type(const std::string& keys, std::string* bad)
     {
@@ -311,7 +392,7 @@ struct Harness {
             {"k", ImGuiKey_K},           {"v", ImGuiKey_V},           {"x", ImGuiKey_X},          {"y", ImGuiKey_Y},
             {"z", ImGuiKey_Z},           {"F3", ImGuiKey_F3},         {"Ins", ImGuiKey_Insert},   {"f", ImGuiKey_F},
             {"g", ImGuiKey_G},           {"h", ImGuiKey_H},           {"l", ImGuiKey_L},          {"s", ImGuiKey_S},
-            {"u", ImGuiKey_U},
+            {"u", ImGuiKey_U},           {"i", ImGuiKey_I},
         };
         const std::u32string all = st::to_u32(keys);
         for (std::size_t i = 0; i < all.size(); ++i) {
@@ -342,6 +423,13 @@ struct Harness {
             }
             if (name == "wait") {
                 frame();
+                continue;
+            }
+            if (name.starts_with("chr ")) { // (round EDHINTS) `@C-chr s@`: the key and its character together; U+XXXX a code point
+                const std::string what = name.substr(4);
+                const char32_t typed = what.starts_with("U+") ? static_cast<char32_t>(std::strtoul(what.c_str() + 2, nullptr, 16)) : st::to_u32(what).front();
+                const auto found = kKeys.find(st::to_utf8(std::u32string(1, typed)));
+                key_char(found == kKeys.end() ? ImGuiKey_None : found->second, typed, ctrl, shift, alt);
                 continue;
             }
             if (const std::size_t click_at = name.find("click "); click_at != std::string::npos) {
@@ -380,6 +468,7 @@ void run_case(Harness* h, const std::string& header, const Case& c)
         start.erase(marker, 3);
     }
     h->clipboard = c.clipboard;
+    h->saves = 0;
     h->first_line = static_cast<int>(std::ranges::count(head, '\n'));
     h->start(head + start, marker == std::string::npos ? std::string::npos : head.size() + marker);
     std::string bad;
@@ -414,6 +503,9 @@ void run_case(Harness* h, const std::string& header, const Case& c)
             clip.pop_back(); // (a section's trailing blank lines are dropped: so are the clipboard's line ends)
         }
         expect(clip == c.clip, "typing " + c.name + ": the clipboard \"" + shown(c.clip) + "\" (\"" + shown(clip) + "\")");
+    }
+    if (c.saves >= 0) {
+        expect(h->saves == c.saves, "typing " + c.name + ": saved " + std::to_string(c.saves) + " times (" + std::to_string(h->saves) + ")");
     }
     if (c.cursors > 0) {
         const auto count = static_cast<int>(h->editor.GetNumberOfCursors());
@@ -455,6 +547,190 @@ void check_rules()
            "typing rules: a line's open brackets and its closer of a line above (strings and comments not counted)");
 }
 
+// --- the help (round EDHINTS) ------------------------------------------------------------------------------------------
+
+void check_help_rules(const Harness& h)
+{
+    const sa::Facts& facts = h.facts;
+    expect(facts.commands.size() == 4 && facts.key == "check", "help: the facts file read (4 commands, its key)");
+    const sa::CommandFacts& move = facts.commands.at("obj_movetonode");
+    expect(move.kind == sa::Kind::kMember && move.components.size() == 2 && move.fields.size() == 2 && move.flags.size() == 1 && move.calls == 2378,
+           "help: a member function's facts - its components, fields, flags and calls");
+    expect(facts.commands.at("wait").waits == sa::Waits::kYes && facts.commands.at("wait").values == "int 16044, float 7412", "help: a C function that waits, its values");
+    expect(!sa::level_only(facts.commands.at("game_helper")) && sa::level_only(facts.commands.at("level_helper")),
+           "help: a level's script (in its folder or an overlay's levels folder) is the level's alone");
+    sa::Facts bad;
+    expect(!sa::parse_facts("not facts\n", &bad), "help: a file that isn't facts is refused");
+    sa::Knowledge k = h.knowledge;
+    k.own.clear();
+    k.loaded = [](const std::string&) { return false; };
+    expect(k.find("WAIT") != nullptr && k.find("level_helper") == nullptr, "help: names have no case; a level's script unknown while not loaded");
+    k.loaded = [](const std::string&) { return true; };
+    expect(k.find("level_helper") != nullptr, "help: a level's script known while loaded");
+
+    // where in a call the cursor is (the TypeScript syntax)
+    const sa::TsSyntax ts;
+    const std::string text = "script(\"x\", function* (p) {\n"
+                             "    yield* Obj_MoveToNode({ name: N.Path01, sp\n"
+                             "    yield* Wait(1, N.sec\n"
+                             "    yield* on(N.Ped01).Obj_MoveToNode(vec(1, 2\n"
+                             "    yield* SendException(\"Wait(\", 1\n"
+                             "    const loop = repeat(); do { } while (loop.again(\n"
+                             "    if (test(fn.GotParam({ name: N.x\n";
+    sa::CallSite site = ts.call_at(text, 1, 46);
+    expect(site.found && site.command == "Obj_MoveToNode" && site.in_fields && site.at_key && site.key_prefix == "sp" && site.key_start == 44 &&
+               site.argument == 0 && !site.on_object,
+           "help: a field's key typed in a call's braces");
+    site = ts.call_at(text, 1, 36);
+    expect(site.found && site.in_fields && !site.at_key && site.field == "name", "help: a field's value: the field it is of");
+    site = ts.call_at(text, 2, 24);
+    expect(site.found && site.command == "Wait" && site.argument == 1 && !site.in_fields, "help: the second value of a call");
+    site = ts.call_at(text, 3, 46);
+    expect(site.found && site.command == "Obj_MoveToNode" && site.on_object && site.argument == 0, "help: an object's command, a vec inside it isn't a call");
+    site = ts.call_at(text, 4, 36);
+    expect(site.found && site.command == "SendException" && site.argument == 1, "help: a ( in a string is no call");
+    site = ts.call_at("    const loop = repeat(); do { } while (loop.again(\n", 0, 52);
+    expect(!site.found, "help: loop.again( is no command's call");
+    site = ts.call_at("    if (test(fn.GotParam({ name: N.x\n", 0, 36);
+    expect(site.found && site.command == "GotParam" && site.in_fields && site.field == "name", "help: fn.F( is a C function's call");
+    expect(!ts.call_at("yield* Wait(1); // Wait(\n", 0, 24).found, "help: a ( in a comment is no call");
+
+    // what a word is
+    const std::string words = "    yield* on(N.Ped01).Obj_MoveToNode({ name: p.speed });\nscript(\"my_own\", function* (p) {\n";
+    expect(ts.word_at(words, 0, 17).kind == sa::WordKind::kNode && ts.word_at(words, 0, 17).name == "Ped01", "help: N.<name> is a node");
+    expect(ts.word_at(words, 0, 26).kind == sa::WordKind::kCommand && ts.word_at(words, 0, 26).name == "Obj_MoveToNode", "help: an object's command");
+    const sa::Word field = ts.word_at(words, 0, 42);
+    expect(field.kind == sa::WordKind::kField && field.name == "name" && field.command == "Obj_MoveToNode", "help: a field's key, with its command");
+    expect(ts.word_at(words, 0, 50).kind == sa::WordKind::kNone, "help: p.<name> tells nothing");
+    expect(ts.word_at(words, 1, 10).kind == sa::WordKind::kScriptName && ts.word_at(words, 1, 10).name == "my_own", "help: a script's own name");
+    expect(ts.word_at(words, 0, 7).kind == sa::WordKind::kNone, "help: a keyword tells nothing");
+
+    // the file's own scripts
+    const std::vector<sa::CommandFacts> own = ts.file_scripts("import { script } from \"qb\";\n"
+                                                              "script(\"mine\", { speed: 10, name: N.Ped01 }, function* (p) {\n"
+                                                              "    yield* Wait(p.time);\n"
+                                                              "});\n"
+                                                              "script(\"other\", function* (p) {\n"
+                                                              "});\n");
+    expect(own.size() == 2 && own.front().name == "mine" && own.front().line == 2 && own.front().fields.size() == 3 &&
+               own.front().fields.at(0).value == "10" && own.front().fields.at(1).value == "N.Ped01" && own.front().fields.at(2).name == "time" &&
+               own.front().fields.at(2).read && own.at(1).fields.empty(),
+           "help: the file's scripts, their defaults and the parameters they read");
+
+    // the texts
+    sa::CallSite speed_site;
+    speed_site.found = true;
+    speed_site.in_fields = true;
+    speed_site.field = "Speed";
+    const sa::Signature sig = sa::signature(move, speed_site);
+    std::string pieces;
+    std::string active;
+    for (const sa::Piece& piece : sig.pieces) {
+        pieces += piece.text;
+        if (piece.active) {
+            active += piece.text;
+        }
+    }
+    expect(pieces == "Obj_MoveToNode({ name: name, Speed: int | float }, N.Orient)" && active == "Speed: int | float",
+           "help: the signature, the field being typed marked (" + pieces + ")");
+    expect(sig.detail == "Speed: int | float - passed 877 times" && sig.about == "Member function (motion, skatercorephysics) - Returns at once - the game calls it 2378 times",
+           "help: the signature's lines (" + sig.detail + " / " + sig.about + ")");
+    sa::CallSite value_site;
+    value_site.found = true;
+    value_site.argument = 1;
+    const sa::Signature wait = sa::signature(facts.commands.at("wait"), value_site);
+    expect(wait.pieces.size() == 3 && wait.pieces.at(1).active && wait.pieces.at(1).text == "int | float, N.Seconds | N.frames" &&
+               wait.detail == "Values: int | float - Flags: N.Seconds, N.frames",
+           "help: a call's values marked when not in its braces");
+    sa::CallSite new_field = speed_site;
+    new_field.field = "Bogus";
+    expect(sa::signature(move, new_field).detail == "Bogus: not passed by the game's scripts", "help: a field the game never passes");
+    expect(sa::field_line(facts.commands.at("game_helper").fields.at(0)) == "speed: int - passed 3 times - default 10" &&
+               sa::field_line(facts.commands.at("game_helper").fields.at(1)) == "quiet - a flag by default",
+           "help: a script's field lines - its default, a default flag");
+    expect(sa::hint(move) == "(name, Speed, ...)" && sa::hint(facts.commands.at("wait")) == "(...)", "help: the completion list's parameters");
+    const std::vector<sa::FieldItem> fields = sa::complete_fields(move, "s", 10);
+    expect(fields.size() == 1 && fields.front().name == "Speed" && sa::complete_fields(move, "", 10).size() == 2 &&
+               sa::complete_fields(move, "name", 10).empty(),
+           "help: a call's fields completing a key (any case; one typed out isn't offered)");
+    const std::vector<std::string> on_node = sa::hover({.kind = sa::WordKind::kNode, .name = "Ped01"}, h.knowledge);
+    expect(on_node.size() == 2 && on_node.at(1) == "A node of this level - class Pedestrian", "help: a node's hover");
+    const std::vector<std::string> on_cmd = sa::hover({.kind = sa::WordKind::kCommand, .name = "wait"}, h.knowledge);
+    expect(on_cmd.size() == 4 && on_cmd.at(0) == "Wait(...)" && on_cmd.at(1).starts_with("C function - Waits"), "help: a command's hover");
+    expect(sa::hover({.kind = sa::WordKind::kCommand, .name = "Obj_ShadowOff"}, h.knowledge).size() == 2 &&
+               sa::hover({.kind = sa::WordKind::kCommand, .name = "nothing_at_all"}, h.knowledge).empty(),
+           "help: a member function no script calls; nothing for an unknown name");
+
+    // errors as you type: the check's timing and the mark
+    sa::DraftCheck check;
+    expect(!sa::check_due(&check, "saved", "saved", 0), "help: no draft, no check");
+    expect(!sa::check_due(&check, "draft", "saved", 1000) && !sa::check_due(&check, "draft", "saved", 1700) && sa::check_due(&check, "draft", "saved", 1800),
+           "help: a draft checked once typing pauses 0.8 s");
+    sa::check_started(&check, "draft");
+    expect(!sa::check_due(&check, "draft2", "saved", 5000), "help: one check at a time");
+    sa::check_finished(&check, true, 3, "boom");
+    sa::Mark mark = sa::mark_for(check, "draft2", "saved", false, 0, "");
+    expect(mark.failed && mark.draft && mark.line == 3 && mark.error == "boom", "help: the last draft check's error marked (the text moved on since)");
+    expect(sa::check_due(&check, "draft2", "saved", 5900), "help: the newer text checked in its turn");
+    mark = sa::mark_for(check, "saved", "saved", true, 7, "file");
+    expect(mark.failed && !mark.draft && mark.line == 7, "help: no draft: the saved file's compile marked");
+    sa::check_started(&check, "draft2");
+    sa::check_finished(&check, false, 0, "");
+    expect(!sa::mark_for(check, "draft2", "saved", true, 7, "file").failed, "help: a draft that compiles marks nothing (the file's old error gone)");
+    expect(!sa::check_due(&check, "draft2", "saved", 9000), "help: a text checked isn't checked again");
+}
+
+// The help driven through the widget: signature help opened by typing, followed, closed by Escape, opened by
+// Ctrl+Shift+Space; a call's field completed; the hover by Ctrl+K Ctrl+I and by the mouse.
+void check_help_typing(Harness* h, const std::string& header)
+{
+    const std::string head = header + "script(\"t\", function* (p) {\n    ";
+    h->start(head + "\n});\n", head.size());
+    std::string bad;
+    h->type("yield* Obj_MoveToNode(", &bad);
+    expect(h->assist.signature_open && !h->assist.signature.pieces.empty() && h->assist.signature.pieces.front().text == "Obj_MoveToNode(",
+           "help typed: ( opens the signature");
+    h->type("{ ", &bad);
+    expect(h->assist.signature_open && h->assist.signature.detail.empty(), "help typed: { in the call keeps it, in its braces");
+    h->type("Sp", &bad);
+    expect(h->completion.listing && !h->completion.items.empty() && h->completion.items.front().label == "Speed" &&
+               h->completion.items.front().kind == st::ItemKind::kField,
+           "help typed: a key in the braces completes from the call's fields");
+    h->type("@Tab@", &bad);
+    const std::string after_tab = h->editor.GetText();
+    expect(after_tab.find("Obj_MoveToNode({ Speed})") != std::string::npos, "help typed: the field accepted (nothing bound for it): " + shown(after_tab.substr(head.size())));
+    std::string active;
+    for (const sa::Piece& piece : h->assist.signature.pieces) {
+        if (piece.active) {
+            active += piece.text;
+        }
+    }
+    expect(h->assist.signature_open && active == "Speed: int | float", "help typed: the field typed is the one marked (" + active + ")");
+    h->type("@Esc@", &bad);
+    expect(!h->assist.signature_open && h->editor.GetText() == after_tab, "help typed: Escape closes the signature");
+    h->type("@C-S-Space@", &bad);
+    expect(h->assist.signature_open && h->editor.GetText() == after_tab, "help typed: Ctrl+Shift+Space opens it again (no space typed)");
+    h->type("@End@", &bad);
+    expect(!h->assist.signature_open, "help typed: the cursor out of the call closes it");
+
+    // the hover: Ctrl+K Ctrl+I at the cursor, Escape closing it; the mouse resting on a word
+    h->start(head + "yield* Wait(1, N.Seconds);\n});\n", head.size() + 9);
+    h->type("@C-k@@C-i@", &bad);
+    expect(!h->assist.hover.empty() && h->assist.hover.front() == "Wait(...)" && h->editor.GetText() == head + "yield* Wait(1, N.Seconds);\n});\n",
+           "help typed: Ctrl+K Ctrl+I shows the hover at the cursor (nothing typed)");
+    h->type("@Esc@", &bad);
+    expect(h->assist.hover.empty(), "help typed: Escape closes the hover");
+    const int line = static_cast<int>(std::ranges::count(head, '\n')) + 1 - h->first_line;
+    h->rest_mouse(line, 13, 10);
+    expect(h->assist.hover.empty(), "help typed: the mouse hover waits its moment");
+    h->rest_mouse(line, 13, 40);
+    expect(!h->assist.hover.empty() && h->assist.hover.front() == "Wait(...)", "help typed: the mouse resting on a command shows its hover");
+    h->rest_mouse(line, 24, 40);
+    expect(h->assist.hover.size() == 2 && h->assist.hover.front() == "N.Seconds", "help typed: on an N. name the node's hover");
+    h->mouse_away();
+    expect(h->assist.hover.empty(), "help typed: the mouse gone, the hover gone");
+}
+
 } // namespace
 
 int typing_checks()
@@ -463,6 +739,7 @@ int typing_checks()
     g_failed = 0;
     check_rules();
     Harness harness;
+    check_help_rules(harness);
     std::size_t all = 0;
     for (const char* name : {"typing_corpus.txt", "typing_corpus_vscode.txt"}) {
         std::string header;
@@ -475,6 +752,9 @@ int typing_checks()
         expect(cases.size() >= 40, "typing: the corpus " + std::string(name) + " has its cases (" + std::to_string(cases.size()) + ")");
         for (const Case& c : cases) {
             run_case(&harness, header, c);
+        }
+        if (std::string(name) == "typing_corpus.txt") {
+            check_help_typing(&harness, header);
         }
         all += cases.size();
     }

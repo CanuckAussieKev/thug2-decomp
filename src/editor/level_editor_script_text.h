@@ -89,7 +89,7 @@ std::string apply_edit(std::string_view text, const Edit& edit);
 
 // What is being typed at `column` of a line: a command (bare: bound from cmd), a member (after `cmd.` or `).`: no
 // binding needed), a node (after `N.`); none in a string, a comment or after another dot.
-enum class Where : uint8_t { kNone, kCommand, kMember, kNode };
+enum class Where : uint8_t { kNone, kCommand, kMember, kNode, kField }; // (kField: a call's field name - the editor's help finds it, round EDHINTS)
 struct Typed {
     Where where = Where::kNone;
     int start = 0;      // the word's first column
@@ -97,7 +97,7 @@ struct Typed {
 };
 Typed typed_at(std::string_view line_utf8, int column);
 
-enum class ItemKind : uint8_t { kCommand, kScript, kNode };
+enum class ItemKind : uint8_t { kCommand, kScript, kNode, kField }; // (kField: a call's field name - round EDHINTS)
 struct Item {
     std::string label;
     ItemKind kind = ItemKind::kCommand;
@@ -107,9 +107,10 @@ struct Item {
 struct Sources {
     std::vector<std::string> commands; // the game's
     std::vector<std::string> scripts;  // the file's
+    std::vector<std::string> game_scripts; // (round EDHINTS) the game's (script facts: those loaded now), after the commands
     std::vector<std::string> nodes;    // the level's
     std::set<std::string> bound;
-    const std::map<std::string, std::string>* hints = nullptr; // command -> its parameters
+    const std::map<std::string, std::string>* hints = nullptr; // command -> its parameters (looked for as spelled, then in lower case)
 };
 // What completes `typed`: names starting with the prefix first (any case), then those holding it; scripts before
 // commands for a bare call, nodes before scripts after N.; at most `limit`.
@@ -120,6 +121,11 @@ std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size
 std::map<std::string, std::string> parse_command_hints(std::string_view dts);
 
 // --- typing (level_editor_script_editor.h) --------------------------------------------------------------------------
+
+// (round EDHINTS) Whether the frame's queued characters are text: not while Ctrl is held without Alt - a shortcut's
+// (Ctrl+S's 's' when a tool or a remapper posts the key with its character), as Dear ImGui's InputText and VS Code
+// drop them; Ctrl+Alt is AltGr and types (@ { [ on many European layouts).
+constexpr bool takes_characters(bool ctrl, bool alt) { return !ctrl || alt; }
 
 // What the place at `column` of `line` (both from 0) is inside, from the file's start: a string (or a template), a
 // comment, or code.

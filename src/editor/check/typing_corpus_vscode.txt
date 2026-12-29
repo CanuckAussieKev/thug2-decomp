@@ -2091,3 +2091,28 @@ script("fish_start", function* (p) {
         N.seconds,
     );
 });
+
+# --- Ctrl and characters (round EDHINTS) --------------------------------------------------------------------------------
+
+=== case ctrl: a posted Ctrl+S's character isn't typed, and it saves
+# (a tool, a remapper or a remote desktop posts the key and its character: Dear ImGui's InputText and VS Code type
+# nothing while Ctrl is held without Alt)
+--- options bare text
+--- start
+foo@|@
+--- keys
+@C-chr s@
+--- expect
+foo
+--- saves 1
+
+=== case ctrl: AltGr (Ctrl+Alt) types its character
+# (@ on a German keyboard is AltGr+Q: Windows gives Ctrl+Alt and the character)
+--- options bare text
+--- start
+foo@|@
+--- keys
+@C-A-chr U+0040@
+--- expect
+foo@
+--- saves 0

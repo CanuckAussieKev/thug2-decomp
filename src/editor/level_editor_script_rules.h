@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -165,8 +166,11 @@ struct Writer {
 Region block_region(const Block& block, const Writer& writer);
 Region setup_region(const std::vector<Block>& blocks);
 Region goal_region(const GoalScript& goal);
-// The commands region (`const { ... } = cmd;`) binding every command the others call.
-Region commands_region(const std::vector<Region>& regions);
+// The commands region (`const { ... } = cmd;`) binding every command the others call - but those the file's own lines
+// bind already (`bound_elsewhere`: script_text::own_bound_names; round EDHINTS): the compiler takes a name bound twice,
+// TypeScript - VS Code, tsc - refuses it ("Cannot redeclare block-scoped variable"), and the file's own header binds
+// Wait.
+Region commands_region(const std::vector<Region>& regions, const std::set<std::string>& bound_elsewhere = {});
 // The scripts the editor generates and runs.
 constexpr const char* kSetupScript = "ed_script_setup";
 std::string goal_add_script(const std::string& goal);

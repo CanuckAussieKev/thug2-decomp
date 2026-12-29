@@ -288,6 +288,11 @@ park editor or network games).
   104 MB; it builds the DLL with `tools\build_retail_limits.cmd`) and `tools/game/deploy_build.ps1` copies in.
   Export to Retail Install puts the imported levels into a THUG2 install of the original game; "Install the limits
   DLL" puts the DLL beside its THUG2.exe with them, for levels too big for the original game's limits.
+- **Scripts:** each level's own scripts are a TypeScript file, `thug2-decomp-layouts\<level>.editor.ts`, edited in
+  the **Script** panel (Alt+S) or in VS Code: typing as in VS Code, completion, a call's parameters as you type
+  (Ctrl+Shift+Space), what a word is under the mouse (Ctrl+K Ctrl+I), errors marked as you type. What it knows of the
+  game's commands it reads from your game's own scripts the first time the panel opens; it writes `tsconfig.json` and
+  `types\` beside the files for VS Code - [docs/qb-ts.md](docs/qb-ts.md) "The level editor's script file".
 - **Learning it:** F1 lists every key; **Ctrl+Space** (or F3) searches every action; the status bar shows what the
   mouse and keys do at that moment. Every key is rebindable (File > Preferences > Keymap, saved in `[editor_keys]` of
   the ini). The full list of controls and the editor's modules is at the top of `src/editor/level_editor.h`.

@@ -963,7 +963,7 @@ Region goal_region(const GoalScript& goal)
     return {.kind = "goal", .key = goal.id, .body = body};
 }
 
-Region commands_region(const std::vector<Region>& regions)
+Region commands_region(const std::vector<Region>& regions, const std::set<std::string>& bound_elsewhere)
 {
     // Every bare command called (`yield* Name(`): on(...).Member(...) calls need no binding.
     static const std::set<std::string> kHelpers = {"on", "call", "callOn", "run"};
@@ -980,7 +980,7 @@ Region commands_region(const std::vector<Region>& regions)
             }
             if (end < body.size() && body.at(end) == '(' && end > at) {
                 const std::string name = body.substr(at, end - at);
-                if (!kHelpers.contains(name)) {
+                if (!kHelpers.contains(name) && !bound_elsewhere.contains(name)) {
                     names.insert(name);
                 }
             }

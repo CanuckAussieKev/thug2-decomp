@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cfloat>
+#include <cstdio>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
+#include "base/core/checksums.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_gui_text.h"
 #include "editor/level_editor_hud.h"
@@ -22,13 +24,16 @@
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_prefs.h"
+#include "editor/level_editor_script_assist.h"
 #include "editor/level_editor_script_editor.h"
+#include "editor/level_editor_script_help.h"
 #include "editor/level_editor_script.h"
 #include "editor/level_editor_script_text.h"
 #include "editor/level_editor_ui_app.h"
 #include "editor/level_editor_ui_theme.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
+#include "engine/script/cscript.h"
 #include "engine/script/script_tables.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -105,6 +110,16 @@ struct PanelState {
     std::vector<std::string> commands; // the game's (read once)
     std::map<std::string, std::string> hints;
     bool commands_read = false;
+    // (round EDHINTS) the help: what is known (the game's facts, the file's own scripts, the level's nodes), the
+    // syntax it reads, the as-you-type check
+    script_assist::TsSyntax syntax;
+    script_assist::Knowledge knowledge;
+    script_editor::Assist assist;
+    const script_assist::Facts* facts_seen = nullptr;
+    std::vector<std::string> game_scripts;
+    std::set<std::string> members; // the exe's member functions, lower case
+    std::string own_of;            // the text the file's own scripts were read from
+    script_assist::DraftCheck draft;
 };
 
 PanelState& state()
@@ -196,10 +211,86 @@ void read_commands()
     }
     s.commands.assign(names.begin(), names.end());
     s.words.commands = names;
-    // (the parameters, where tools/qbjs/types.ts wrote them for this game folder - docs/qb-ts.md "Types")
-    std::string dts;
-    if (fs::read_text(game_folder_path("thug2-decomp-ts\\types\\commands.d.ts"), &dts)) {
-        s.hints = st::parse_command_hints(dts);
+    for (const char* name : script::member_function_names()) {
+        if (name != nullptr && name[0] != '\0') {
+            s.members.insert(script_assist::lower(name));
+        }
+    }
+}
+
+// --- the help (round EDHINTS) ---------------------------------------------------------------------------------------
+
+// The level's node named `name`, as the hover tells it.
+std::string node_info(const std::string& name)
+{
+    const int at = nodes::get_find(checksums::hash_from_text(name.c_str()));
+    if (at < 0 || static_cast<std::size_t>(at) >= nodes::get_all().size()) {
+        return {};
+    }
+    const nodes::Elem& node = core::at(nodes::get_all(), static_cast<std::size_t>(at));
+    std::string out = lang::tr("A node of this level");
+    if (const char* cls = object_edit::get_name_of(node.cls)) {
+        out += std::string(" - ") + lang::tr("class") + " " + cls;
+    }
+    if (const char* type = object_edit::get_name_of(node.type)) {
+        out += std::string(", ") + lang::tr("type") + " " + type;
+    }
+    if (node.has_pos_) {
+        std::array<char, 96> at_text{};
+        std::snprintf(at_text.data(), at_text.size(), " - (%.0f, %.0f, %.0f)", static_cast<double>(node.pos.x), static_cast<double>(node.pos.y),
+                      static_cast<double>(node.pos.z));
+        out += at_text.data();
+    }
+    return out;
+}
+
+// What the help knows, brought up to date: the facts once read (the completion list's hints and game scripts from
+// them), the file's own scripts as the text changed.
+void update_knowledge()
+{
+    PanelState& s = state();
+    script_help::make_facts();
+    script_help::tick();
+    if (const script_assist::Facts* facts = script_help::facts(); facts != s.facts_seen) {
+        s.facts_seen = facts;
+        s.knowledge.facts = facts;
+        s.hints.clear();
+        s.game_scripts.clear();
+        if (facts != nullptr) {
+            for (const auto& [key, command] : facts->commands) {
+                s.hints[key] = script_assist::hint(command);
+                if (command.kind == script_assist::Kind::kScript && !script_assist::level_only(command)) {
+                    s.game_scripts.push_back(command.name);
+                }
+            }
+        }
+    }
+    if (!s.knowledge.node_info) {
+        s.knowledge.node_info = node_info;
+        s.knowledge.loaded = [](const std::string& name) { return script::script_exists(checksums::hash_from_text(name.c_str())); };
+        s.knowledge.member = [](const std::string& name) { return state().members.contains(script_assist::lower(name)); };
+        s.assist.syntax = &s.syntax;
+        s.assist.knowledge = []() -> const script_assist::Knowledge& { return state().knowledge; };
+        script_assist::set_translate(&lang::tr);
+    }
+    if (s.own_of != s.text) {
+        s.own_of = s.text;
+        s.knowledge.own = s.syntax.file_scripts(s.text);
+    }
+}
+
+// Errors as you type: the draft checked by the save's compiler once typing pauses (script_assist::check_due).
+void check_draft()
+{
+    PanelState& s = state();
+    bool failed = false;
+    int line = 0;
+    std::string error;
+    if (script_help::draft_check_done(&failed, &line, &error)) {
+        script_assist::check_finished(&s.draft, failed, line, error);
+    }
+    if (script_assist::check_due(&s.draft, s.text, s.base, platform::ticks_ms()) && script_help::start_draft_check(s.text)) {
+        script_assist::check_started(&s.draft, s.text);
     }
 }
 
@@ -412,9 +503,10 @@ void update_regions()
             s.editor.SetLanguage(&s.language); // (coloured again: what is a command changed)
         }
     }
-    // The compile's fault on its line, the endless loops on theirs.
+    // The compile's fault on its line (the draft's as you type - round EDHINTS), the endless loops on theirs.
     const script_file::Status& status = script_file::status();
-    std::string made = std::to_string(status.failed ? status.line : 0) + status.error;
+    const script_assist::Mark mark = script_assist::mark_for(s.draft, s.text, s.base, status.failed, status.line, status.error);
+    std::string made = std::to_string(mark.failed ? mark.line : 0) + mark.error;
     for (const std::string& loop : status.endless) {
         made += "|" + loop;
     }
@@ -423,8 +515,8 @@ void update_regions()
     }
     s.markers_of = made;
     s.editor.ClearMarkers();
-    if (status.failed && status.line > 0) {
-        s.editor.AddMarker(status.line - 1, kErrorLine, kErrorText, status.error, status.error);
+    if (mark.failed && mark.line > 0) {
+        s.editor.AddMarker(mark.line - 1, kErrorLine, kErrorText, mark.error, mark.error);
     }
     for (const std::string& loop : status.endless) {
         const int line = st::line_in(loop);
@@ -502,6 +594,7 @@ st::Sources completion_sources(const st::Typed& typed, bool fresh)
     st::Sources sources;
     sources.commands = s.commands;
     sources.scripts = script_rules::script_names(s.editor.GetText());
+    sources.game_scripts = s.game_scripts;
     if (typed.where == st::Where::kNode) {
         if (fresh || s.nodes.empty()) {
             s.nodes = node_names();
@@ -536,7 +629,7 @@ void draw_list(float scale, ImFont* mono, ImFont* small_font)
         for (int i = 0; i < static_cast<int>(c.items.size()); ++i) {
             const st::Item& item = core::at(c.items, static_cast<std::size_t>(i));
             ImGui::PushID(i);
-            const char* tag = item.kind == st::ItemKind::kNode ? "N" : item.kind == st::ItemKind::kScript ? "S" : "C";
+            const char* tag = item.kind == st::ItemKind::kNode ? "N" : item.kind == st::ItemKind::kScript ? "S" : item.kind == st::ItemKind::kField ? "F" : "C";
             gui::text_disabled("%s", tag);
             ImGui::SameLine();
             if (ImGui::Selectable(item.label.c_str(), i == c.chosen, ImGuiSelectableFlags_None)) {
@@ -577,16 +670,19 @@ void status_line(ImFont* small_font)
         gui::text_disabled("%s", lang::tr("Saved"));
     }
     ImGui::SameLine();
-    if (status.compiling) {
+    const script_assist::Mark mark = script_assist::mark_for(s.draft, s.text, s.base, status.failed, status.line, status.error);
+    if (status.compiling && !mark.draft) {
         gui::text_disabled("%s", lang::tr("Compiling..."));
-    } else if (status.failed) {
-        const std::string where = status.line > 0 ? std::string(lang::tr("Line")) + " " + std::to_string(status.line) + ": " : std::string();
+    } else if (mark.failed) {
+        const std::string where = mark.line > 0 ? std::string(lang::tr("Line")) + " " + std::to_string(mark.line) + ": " : std::string();
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kErrorLine));
-        ImGui::TextUnformatted((where + status.error).c_str());
+        ImGui::TextUnformatted((where + mark.error).c_str());
         ImGui::PopStyleColor();
-        if (status.line > 0 && ImGui::IsItemClicked()) {
-            go_to_line(status.line - 1);
+        if (mark.line > 0 && ImGui::IsItemClicked()) {
+            go_to_line(mark.line - 1);
         }
+    } else if (mark.draft) {
+        gui::text_disabled("%s", lang::tr("No errors"));
     } else if (status.loaded) {
         gui::text_disabled("%s %d", lang::tr("Scripts loaded:"), static_cast<int>(status.scripts.size()));
     }
@@ -614,6 +710,7 @@ void toolbar()
     ImGui::SetItemTooltip("%s", lang::tr("Ctrl+F"));
     ImGui::SameLine();
     if (ImGui::Button(lang::tr("Open Outside"))) {
+        script_help::make_facts(); // (VS Code's typings beside the file - round EDHINTS)
         if (has_draft()) {
             save();
         }
@@ -685,6 +782,7 @@ void open_at_region(const std::string& region)
 void edit_script()
 {
     if (prefs::get_pull().script_outside_) {
+        script_help::make_facts(); // (VS Code's typings beside the file - round EDHINTS)
         std::string message;
         script_file::edit_script(&message);
         hud::get_message(message);
@@ -759,6 +857,8 @@ void pane(float scale, ImFont* mono, ImFont* small_font)
         return;
     }
     look_at_disk();
+    update_knowledge();
+    check_draft();
     update_regions();
     toolbar();
     ask_bar();
@@ -774,14 +874,14 @@ void pane(float scale, ImFont* mono, ImFont* small_font)
         hud::get_message(message);
         s.take_back.clear();
     }
-    if (s.focused && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
+    if (script_editor::save_key(s.focused)) {
         save();
     }
     if (!s.completion.sources) {
         s.completion.sources = completion_sources;
     }
     ImGui::PushFont(mono);
-    script_editor::frame(&s.editor, &s.completion, "##scripttext", &s.focused, &s.text_focused);
+    script_editor::frame(&s.editor, &s.completion, &s.assist, "##scripttext", &s.focused, &s.text_focused);
     s.rendered = true;
     ImGui::PopFont();
     if (s.focused) {

@@ -24,6 +24,7 @@ add_executable(thug2_editor_check
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_script_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_script_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_script_editor.cpp"
+    "${PROJECT_SOURCE_DIR}/src/editor/level_editor_script_assist.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_node_script_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_content_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/base/core/checksums.cpp"

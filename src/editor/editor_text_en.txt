@@ -39,7 +39,10 @@
 10 gaps at most	
 A Create-A-Park park, made into a level.	
 A THUG2 folder to install the levels into	
+A field of	
 A model, made into a level.	
+A name (no node of the level has it)	
+A node of this level	
 A ped profile (blank: a random skater)	
 A ped stops for the move, then carries on along its path - back on the ground: a walking ped keeps to it	
 A picture is being taken	
@@ -120,6 +123,7 @@ Browse...
 Budget	
 Budget: %s %s (click for details)	
 By	
+C function	
 COMBO letters	
 Camera	
 Camera Node from View	
@@ -177,6 +181,7 @@ Collision Only
 Collision faces	
 Colour	
 Combo Skate-Tricks	
+Command	
 Command Search	
 Compiling...	
 Complete	
@@ -308,6 +313,7 @@ First Selected
 Fit the selection in the view	
 Fix	
 Flags	
+Flags:	
 Fly 1.5x faster	
 Fly 1.5x slower	
 Fly Back	
@@ -485,7 +491,10 @@ Make linked copies independent
 Material	
 Material: %s	
 Maximise on Play	
+May wait	
 Measure between two points	
+Member function	
+Member function - no script of the game calls it	
 Mesh	
 Meshes	
 Mirror X	
@@ -537,8 +546,10 @@ No autosave to discard
 No change	
 No changes	
 No collision face under cursor	
+No errors	
 No faces selected	
 No fields copied	
+No fields seen in the game's scripts	
 No gaps	
 No goals (Create-a-Goal: max 10)	
 No ground below	
@@ -776,6 +787,7 @@ Restore original facing
 Restore the selection's original state	
 Restore unsaved changes from a previous session	
 Retail install	
+Returns at once	
 Reverse	
 Revert	
 Revert Facing	
@@ -1030,6 +1042,7 @@ Use Cursor
 Use Name	
 Use Selected Material	
 Use a game controller in the editor	
+Values:	
 View	
 View Through	
 View mode: as in play	
@@ -1038,6 +1051,7 @@ View mode: edges only
 View mode: textures without lighting	
 WASD Always Flies	
 Wait	
+Waits	
 Wall reverted	
 Water	
 Whole level	
@@ -1051,22 +1065,34 @@ Write the camera position to the log
 Written again from the blocks	
 Your own code	
 Your own script changes stay.	
+a flag by default	
 after %s	
 also: %s%s	
+and %d more	
 before %s	
 belongs to %s.	
 box	
 by %s	
+class	
 cluster %s	
 contacts	
+default	
 loops for ever without a wait	
 node %d in %s	
 not a trick object	
 not checked	
+not passed by the game's scripts	
 o gap landed	
 o gap lost	
 o pending	
+passed %d times	
+passed once	
 positionOffset (%.1f, %.1f, %.1f)	
+read by the script	
 sphere	
 targetOffset   (%.1f, %.1f, %.1f)	
+the game calls it %d times	
+the game calls it once	
+this file, line %d	
+type	
 x bail	

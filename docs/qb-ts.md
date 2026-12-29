@@ -249,16 +249,16 @@ line. A `.qb` as new as its `.ts` is loaded as it is (a level made elsewhere pla
 `const { ... } = cmd;` region binds every command the editor's regions call (and drops a name once no region calls
 it); a hand-written script binds its own on a line of its own. As in TypeScript, the file's imports and bindings are
 the module's: a script sees every one, wherever it stands in the file (above or below it, in one line or several); a
-name bound twice is accepted (the editor's region and your own line may both bind it), a name both imported from
-`"qb"` and bound from `cmd` is refused. src/editor/level_editor_script.h has the rest.
+name bound twice is accepted, a name both imported from `"qb"` and bound from `cmd` is refused. The editor's region
+leaves out what the file's own lines bind (the header's `Wait` among them): TypeScript refuses a name bound twice, so
+VS Code would mark it. src/editor/level_editor_script.h has the rest.
 
 The editor's Script panel (Window > Script, Alt+S; the Inspector's Edit Script, Show Code on a block or a script
 goal, Go to on a script problem) edits the file inside the editor: TypeScript colours (the commands the file binds,
 its script names and `N.` names each their own), the compile error marked on its line, the regions marked in the
 gutter (amber: edited by hand, with Write Again), and completion (the game's commands, the file's scripts, the
 level's node names after `N.`; a command the file doesn't bind yet is added to its own `const { ... } = cmd;` line,
-never inside a region; a command's parameters shown when `tools/qbjs/types.ts` wrote `thug2-decomp-ts\types\
-commands.d.ts` for the game folder). Saving (Ctrl+S) writes the file; the same watcher compiles it. The file is the
+never inside a region; each entry with its parameters). Saving (Ctrl+S) writes the file; the same watcher compiles it. The file is the
 one truth and the panel's unsaved text a draft: a change on disk reloads a panel without a draft (the cursor and the
 view kept) and asks a panel with one (Reload / Keep Mine); the editor's own region writes are merged into the draft
 as into the file, so they never cost it (src/editor/level_editor_script_text.h `on_disk`). Preferences' Edit Scripts
@@ -274,7 +274,10 @@ indentation goes back a tab stop); Home goes to the first non-blank, then to the
 selected lines; Ctrl+Enter / Ctrl+Shift+Enter open a line below / above; Ctrl+Backspace / Ctrl+Delete take a word;
 a pasted block takes the cursor's indentation; undo goes a word of typing at a time and redo brings the steps back in
 order. The completion list takes Enter and Tab (unless the word is already its choice: then they are a new line and a
-tab), Escape closes it, Ctrl+Space opens it; a name typed out in full with nothing more to offer shows no list.
+tab), Escape closes it, Ctrl+Space opens it; a name typed out in full with nothing more to offer shows no list. As in
+Dear ImGui's own text boxes and VS Code, nothing is typed while Ctrl is held without Alt (a tool or a remote desktop
+that posts Ctrl+S posts its `s` too: it saves and types nothing); Ctrl+Alt is AltGr and types (`@` on a German
+keyboard).
 
 The keys a VS Code user reaches for are there too: Ctrl+Left / Right and Ctrl+Backspace / Delete by VS Code's words (a
 name with its underscores is one word; so is a double click's); Up / Down keep their column through shorter lines;
@@ -287,6 +290,51 @@ or the cursor's word, F3 / Shift+F3 go to the next / previous match, Escape clos
 Enter indents the continuation of a line that leaves a bracket open and goes back to the statement's indentation after
 the line that closes it. A file indented with tabs keeps them. Not there: go to line (Ctrl+G), block comments
 (Shift+Alt+A), rename (F2), jump to bracket, column selection, `/**` continuation, commit characters in the list.
+
+**Help as you type** (src/editor/level_editor_script_assist.h - what the game's scripts say of each command, the
+help's texts, where in a call the cursor is; level_editor_script_help.h - making the facts, the check of the draft):
+
+- **Signature help:** typing `(` after a command (or `,`, `{` inside its call), or Ctrl+Shift+Space, shows the call's
+  parameters above the cursor - the field being typed in blue (in `{ ... }` the key, else the value's place), with its
+  types and how often the game's scripts pass it, and a line on the command (C function / member function and its
+  components / a script and its file; whether it waits; how often the game calls it). It follows the cursor and closes
+  when the cursor leaves the call, or on Escape.
+- **Hover:** the mouse resting on a word for 0.4 s, or Ctrl+K Ctrl+I at the cursor, shows what it is: a command (as
+  above, its fields), a script of the file (its defaults and the parameters it reads), an `N.` name (a node of the
+  level: its class, type and place), a field's key (that field of its command). Escape closes it.
+- **Completion:** each command's entry shows its first parameters; inside a call's `{ }` a key completes from the
+  call's fields (`F` in the list), with their types.
+- **Errors as you type:** 0.8 s after typing stops, the draft is compiled by the same compiler as a save (in the
+  background, into `thug2-decomp-ts\editor\draft\`; the level's own `.qb` is never touched) and its error marked on
+  its line; "No errors" on the status line once it compiles. With no draft the saved file's compile is shown.
+
+The facts come from the game itself: the first time the Script panel opens in a session (or Open Outside), the editor
+runs `editor-tools\pipeline\script_facts\script_facts.ts --game <folder>` in the background (tools/qbjs/script_facts.ts):
+it reads every `.qb` the game loads - the data overlay, the `.prx` archives, the other overlays, `Data\` (each file
+once, the one the game would use; Anteara Mod's copies and a converter's source-game scripts left out) - and
+`thug2-decomp-ts\types-recorded.json` when there is one, and writes `thug2-decomp-ts\editor\facts.txt`: every C
+function, member function and script the scripts call, its fields (the types each was passed, how often, a script's
+defaults, whether it reads them), its unnamed values' types, the flags passed bare, whether it waits (by name for the
+engine's, through what a script calls for a script; "may wait" through a call named at run time; seen waiting in the
+recording), where a script is defined, a member's components. It is made again only when a script file changes (a key
+over the files' names and bytes). Until it is there the panel works as before; a level's own scripts are only offered
+while that level is loaded.
+
+**In VS Code** the same run writes, beside the `.editor.ts` files (`thug2-decomp-layouts\`), `tsconfig.json` and
+`types\qb.d.ts` (the `"qb"` module: every helper, `N` / `G`, the value types) and `types\commands.d.ts` (each command
+of the game's scripts, levels' own left out, as a member of `cmd` with a doc comment and its fields typed as seen).
+Opening the folder gives completion, hover, signature help and errors on the commands a file binds; `tsc -p
+thug2-decomp-layouts` checks every file. tools/editor_hints.test.ts runs tsc over every text of the typing corpora the
+compiler accepts and the editor's own header with zero errors. tsc can't say all the compiler does - these it accepts
+and the compiler refuses: a field the command doesn't take (fields are open: a command may read any), a field's value
+of another type than the scripts gave it (every field also takes any value), statements outside this subset (`let`, a
+`yield` without `*`, `while` with another test than `true`, arbitrary expressions such as `1 + 2` where a value goes),
+a helper given the wrong shape in some places (`repeat`, `select`'s arms). The other way: a command not in
+commands.d.ts (one made later, a level's own) is still bound - `cmd` takes any name.
+
+**Q** (NeverScript text, for THUGPRO / vanilla) plugs into the same help: the facts are keyed by command, script and
+field, not by TypeScript; a Q tokenizer implements `script_assist::Syntax` (`call_at`, `word_at`, `file_scripts`) and
+the draft check takes Q's compile command.
 
 thug2_editor_check types src/editor/check/typing_corpus.txt - every form above and the usual edits - and
 typing_corpus_vscode.txt (what a VS Code user presses: every key above, the mouse's clicks, several cursors, the
@@ -435,7 +483,7 @@ docs/script-check.md).
 module, script and name), each operator's and switch comparison's operand types (by how the operands are written:
 `p.x`, a number, `N.x`, an expression), each global read, each command's argument types (by command and argument) and
 whether each call came back in a later frame (it waited). The counts accumulate over sessions in
-`thug2-decomp-ts\types-recorded.json`. `node tools/qbjs/types.ts --game <folder>` adds what the `.qb` files say (every
+`thug2-decomp-ts\types-recorded.json` (the level editor's facts read it too: above). `node tools/qbjs/types.ts --game <folder>` adds what the `.qb` files say (every
 call's literal arguments, the globals, the scripts' defaults) and writes `thug2-decomp-ts\types\commands.d.ts` - each
 command the scripts call, its arguments with every type seen, whether it is a script / C function and whether it was
 seen waiting - and `report.md`: per kind of site how many were seen with one type, for operators how many only with

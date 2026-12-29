@@ -15,41 +15,12 @@ import type { Expr, Field, ModuleIR, Statement } from "thug2-level-converter-cor
 import { readIR } from "thug2-level-converter-core/level_port/qbts/reader.ts";
 import { CFUNC_NAMES } from "thug2-level-converter-core/level_port/thug2_cfuncs.ts";
 import { gameRoot } from "./game_scripts.ts";
+import { type Counts, readRecorded, staticType } from "./script_facts.ts";
 
-// site -> type -> count (the recorded file's shape; static sites count their occurrences in the .qb files)
-type Counts = Map<string, Map<string, number>>;
+// (round EDHINTS: the static types and the recording are read by script_facts.ts too - the level editor's facts)
+export { readRecorded, staticType };
 
-const LITERAL_TYPES: Record<number, string> = {
-    1: "int",
-    2: "float",
-    3: "string",
-    4: "localstring",
-    5: "pair",
-    6: "vector",
-    13: "name",
-};
 const hex = (n: number) => (n >>> 0).toString(16).padStart(8, "0");
-
-// A value's type where the .qb file shows it (undefined: only known when it runs - a parameter, an expression...).
-export function staticType(x: Expr): string | undefined {
-    switch (x.kind) {
-        case "literal":
-            return LITERAL_TYPES[x.value.type];
-        case "structure":
-            return "struct";
-        case "array": {
-            const first = x.items[0];
-            const inner = first ? staticType(first) : "empty";
-            return `array<${inner ?? "unknown"}>`;
-        }
-        case "inlineScript":
-            return "script";
-        case "randomRange":
-            return "float";
-        default:
-            return undefined;
-    }
-}
 
 function add(counts: Counts, site: string, type: string, n = 1) {
     let m = counts.get(site);
@@ -129,15 +100,6 @@ export function staticTypes(modules: ModuleIR[]): {
             statements(d.body);
         }
     return { counts, scripts, reads };
-}
-
-export function readRecorded(path: string): Counts {
-    const counts: Counts = new Map();
-    if (!existsSync(path)) return counts;
-    const sites = (JSON.parse(readFileSync(path, "utf8")) as { sites?: Record<string, Record<string, number>> }).sites;
-    for (const [site, types] of Object.entries(sites ?? {}))
-        for (const [type, n] of Object.entries(types)) add(counts, site, type, Number(n));
-    return counts;
 }
 
 // The TypeScript spelling of a QB type (the aliases commands.d.ts declares).

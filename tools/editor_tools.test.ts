@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { BAKE_FILES, bundledFiles, GAME, NODE_VERSION, NODE_ZIP } from "./editor_tools.ts";
+import { BAKE_FILES, bundledFiles, FACTS_FILES, GAME, NODE_VERSION, NODE_ZIP, QBJS } from "./editor_tools.ts";
 
 test("the editor's tools folder leaves out the submodules' tests and settings", () => {
     assert.deepEqual(
@@ -42,4 +42,15 @@ test("the bundled bake has every tools/game file apply_layout.ts imports, and on
         }
     }
     assert.deepEqual([...seen].sort(), [...BAKE_FILES].sort());
+});
+
+// (round EDHINTS) the level editor makes its script facts with the bundled script_facts.ts
+test("the bundled script facts tool imports only packages beside it", () => {
+    for (const file of FACTS_FILES) {
+        const text = fs.readFileSync(path.join(QBJS, file), "utf8");
+        for (const m of text.matchAll(/from "([^"]+)"/g)) {
+            const spec = m[1]!;
+            assert.ok(spec.startsWith("node:") || spec.startsWith("thug2-"), `${file} imports ${spec}`);
+        }
+    }
 });

@@ -16,6 +16,8 @@
 //                                 imports - BAKE_FILES): the retail export runs it (--bake) to carry a layout of one of
 //                                 THUG2's own levels into a retail install - under the pipeline, so its converter
 //                                 packages resolve from the pipeline's node_modules
+//   editor-tools\pipeline\script_facts\  (round EDHINTS) the Script panel's facts tool (tools/qbjs/script_facts.ts -
+//                                 FACTS_FILES): the editor runs it when its Script panel first opens in a session
 //   editor-tools\anteara\         Anteara Mod (tools/anteara), which make_menu_level installs into the overlay when it is
 //                                 beside the pipeline
 //   editor-tools\retail_limits\dinput8.dll  the retail-limits DLL (src/retail_limits: 32-bit, as the original game),
@@ -58,6 +60,13 @@ export const BAKE_FILES = [
     "workspace_ini.ts",
 ] as const;
 export const BAKE_FOLDER = "bake";
+
+// (round EDHINTS) The Script panel's facts tool (tools/qbjs/script_facts.ts - what the game's scripts say of each
+// command, made from the player's own game files): bundled into pipeline\script_facts\, its core imports resolving
+// from the pipeline's node_modules like the bake's (editor_tools.test.ts checks it imports nothing else).
+export const QBJS = path.join(ROOT, "tools", "qbjs");
+export const FACTS_FILES = ["script_facts.ts"] as const;
+export const FACTS_FOLDER = "script_facts";
 
 // The files of a submodule (tracked, and new ones not ignored) that go into the bundle: not its tests, lint and
 // type-check settings or CI.
@@ -214,6 +223,7 @@ async function main(): Promise<number> {
             [pipeline, pipelineFiles],
             [anteara, antearaFiles],
             [GAME, [...BAKE_FILES]],
+            [QBJS, [...FACTS_FILES]],
         ],
     );
     if (!values.force && readKey(out) === key && fs.existsSync(path.join(out, "node.exe"))) {
@@ -230,6 +240,7 @@ async function main(): Promise<number> {
     fs.copyFileSync(dll, path.join(work, "retail_limits", "dinput8.dll"));
     copyFiles(pipeline, pipelineFiles, path.join(work, "pipeline"));
     copyFiles(GAME, BAKE_FILES, path.join(work, "pipeline", BAKE_FOLDER));
+    copyFiles(QBJS, FACTS_FILES, path.join(work, "pipeline", FACTS_FOLDER));
     if (antearaFiles.length) copyFiles(anteara, antearaFiles, path.join(work, "anteara"));
     // (the converters the pipeline pins, production only: built on install - their prepare - from the lock file)
     const npm = spawnSync("npm ci --omit=dev --no-audit --no-fund", {

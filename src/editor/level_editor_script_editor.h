@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "TextEditor.h"
+#include "editor/level_editor_script_assist.h"
 #include "editor/level_editor_script_text.h"
 
 // NOT ORIGINAL - the Script panel's text widget and how typing in it behaves (ours; round EDTYPING - the panel itself:
@@ -89,6 +90,10 @@ public:
     void take_clicks(const char* id);
     // After Render, in the same window: whether the text has the keyboard (`id`: Render's).
     [[nodiscard]] static bool text_has_focus(const char* id);
+    // (round EDHINTS) After Render, in the same window: the place of the text under the mouse (false: the mouse isn't
+    // over the text), and where a place of the text is on the screen (its top left; false: the widget isn't drawn).
+    [[nodiscard]] bool place_under_mouse(const char* id, Pos* at) const;
+    [[nodiscard]] bool screen_of(const char* id, Pos at, ImVec2* screen) const;
 
     [[nodiscard]] int column_of(int line, int index) const;
     [[nodiscard]] int index_of(int line, int column) const;
@@ -195,12 +200,40 @@ struct Completion {
     std::function<script_text::Sources(const script_text::Typed& typed, bool fresh)> sources;
 };
 void close_list(Completion* completion);
+
+// --- help (round EDHINTS) -------------------------------------------------------------------------------------------
+
+// The help beside the typing, after VS Code's: signature help (opened by typing ( or , in a known command's call and
+// by Ctrl+Shift+Space, followed while the cursor stays in the call, closed by Escape or leaving it - the call's
+// fields, the one being typed marked), hover (the mouse resting on a command, script, field or N. name; Ctrl+K Ctrl+I
+// at the cursor; Escape closes it) and a call's field names in the completion list (a key typed in the { } given to a
+// known command). What a call is and what a word is: `syntax` (script_assist::Syntax - TypeScript's now, Q's later);
+// what is known: `knowledge`. Unset: no help.
+constexpr double kHoverDelay = 0.4; // seconds the mouse rests before the hover shows
+struct Assist {
+    const script_assist::Syntax* syntax = nullptr;
+    std::function<const script_assist::Knowledge&()> knowledge;
+    bool signature_open = false;
+    int call_line = -1, call_column = -1; // the call's ( the help is of
+    bool chord = false;                   // Ctrl+K pressed: Ctrl+I shows the hover at the cursor
+    bool keyboard_hover = false;
+    Pos keyboard_at;
+    Pos mouse_at{.line = -1, .index = -1}; // the word the mouse rests on
+    double mouse_since = 0.0;
+    // what was drawn this frame (the checks read it): the signature's pieces and lines, the hover's lines
+    script_assist::Signature signature;
+    std::vector<std::string> hover;
+};
+void close_help(Assist* assist);
+// Ctrl+S (not with Alt: AltGr+S types) pressed this frame while `focused` - the panel saves.
+[[nodiscard]] bool save_key(bool focused);
 // The item put in place of the word typed; a command the file's own lines don't bind is bound on its cmd line.
 void accept(ScriptEditor* editor, Completion* completion, const script_text::Item& item);
 
 // One frame of the text: the list's keys, the typing, the widget (Render(`id`)), the list made again for what is typed
 // now. `focused`: the panel's window (or a child) had the focus last frame; `text_focused`: the text itself
 // (text_has_focus) - both left as they are after this frame.
-void frame(ScriptEditor* editor, Completion* completion, const char* id, bool* focused, bool* text_focused);
+// `assist` (round EDHINTS): the help, drawn after the text (null: none).
+void frame(ScriptEditor* editor, Completion* completion, Assist* assist, const char* id, bool* focused, bool* text_focused);
 
 } // namespace frontend::level_editor::script_editor
