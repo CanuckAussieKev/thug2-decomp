@@ -971,7 +971,7 @@ void walk_on_box(Step* step, bool* changed)
         return;
     }
     *changed |= ImGui::Checkbox(lang::tr("Then Walk On"), &step->walk_on);
-    ImGui::SetItemTooltip("%s", lang::tr("A ped stops for the move, then carries on along its path"));
+    ImGui::SetItemTooltip("%s", lang::tr("A ped stops for the move, then carries on along its path - back on the ground: a walking ped keeps to it"));
 }
 
 void step_editor(Step* step, bool* changed, bool* removed)
@@ -1004,7 +1004,7 @@ void step_editor(Step* step, bool* changed, bool* removed)
         break;
     case Do::kPath:
         name_box(lang::tr("First Node"), &step->name, changed);
-        number_box(lang::tr("Speed"), &step->amount, changed);
+        number_box(lang::tr("Speed (mph)"), &step->amount, changed);
         name_box(on_label, &step->target, changed);
         walk_on_box(step, changed);
         break;
@@ -1015,7 +1015,7 @@ void step_editor(Step* step, bool* changed, bool* removed)
             step->offset = {.x = core::at(offset, 0), .y = core::at(offset, 1), .z = core::at(offset, 2)};
         }
         *changed |= ImGui::IsItemDeactivatedAfterEdit();
-        number_box(lang::tr("Speed"), &step->amount, changed);
+        number_box(lang::tr("Speed (mph)"), &step->amount, changed);
         name_box(on_label, &step->target, changed);
         walk_on_box(step, changed);
         break;

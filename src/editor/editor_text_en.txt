@@ -41,7 +41,7 @@ A Create-A-Park park, made into a level.
 A THUG2 folder to install the levels into	
 A model, made into a level.	
 A ped profile (blank: a random skater)	
-A ped stops for the move, then carries on along its path	
+A ped stops for the move, then carries on along its path - back on the ground: a walking ped keeps to it	
 A picture is being taken	
 A restart needs a type	
 About	
@@ -918,7 +918,7 @@ Snap scenery flush to neighbours
 Snapshots	
 Sound	
 Space the selection evenly (3 or more)	
-Speed	
+Speed (mph)	
 Speed gain per frame (typical: 2-10%%)	
 Speed up the skater while grinding uphill	
 Splash and respawn at a restart	
