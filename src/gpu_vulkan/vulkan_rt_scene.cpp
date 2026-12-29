@@ -3648,11 +3648,52 @@ bool layer_of_origin(uint instance, uint primitive, mat4x3 to_world, vec3 dir, f
     return (flags & HIT_INSTANCE_TRANSPARENT) != 0u && (flags & RAY_INSTANCE_OBJECT) == 0u &&
            layer_at_origin(instance, primitive, to_world, dir, t);
 }
+// (round LATEGLASS) The glass and water a light ray crosses, for the rays that cross any: each surface's share by the angle
+// the ray meets it at - water's by the waves' facet there ((round MIST) the water shader's surface - the path tracer's own
+// water hits meet the same one -, not the flat mesh's). A walk of its own, no longer in seen_through_covers' loop: there
+// it cost ~0.4 ms of a 2560 x 1440 frame more, in a hall as at Barcelona's harbour.
+vec3 seen_through_faces(bool world, bool objects, bool apart, vec3 origin, vec3 dir, float reach)
+{
+    vec3 through = vec3(1.0);
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, u_scene, gl_RayFlagsNoOpaqueEXT, RAY_SEEN_THROUGH, origin, 0.0, dir, reach);
+    while (rayQueryProceedEXT(query)) {
+        if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
+            continue;
+        }
+        uint m = rayQueryGetIntersectionInstanceCustomIndexEXT(query, false);
+        if (material(m).reflection_class != HIT_CLASS_WATER && material(m).reflection_class != HIT_CLASS_GLASS) {
+            continue;
+        }
+        uint i = rayQueryGetIntersectionInstanceIdEXT(query, false);
+        uint kinds = geometry_record(i).instance_flags;
+        if ((kinds & RAY_INSTANCE_APART) != 0u ? !apart : ((kinds & RAY_INSTANCE_OBJECT) != 0u ? !objects : !world)) {
+            continue;
+        }
+        uint p = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+        HitBlend b = hit_blend(i, p, m, rayQueryGetIntersectionBarycentricsEXT(query, false));
+        if (b.kind != HIT_GLASS) {
+            continue;
+        }
+        float cos_theta = 1.0;
+        HitVertices v;
+        if (hit_vertices(i, p, v)) {
+            mat4x3 w = rayQueryGetIntersectionObjectToWorldEXT(query, false);
+            vec3 n = cross(w * vec4(v.position[1] - v.position[0], 0.0), w * vec4(v.position[2] - v.position[0], 0.0));
+            float l = length(n);
+            vec3 at = origin + dir * rayQueryGetIntersectionTEXT(query, false);
+            cos_theta = l > 0.0 ? dot(b.water ? water_surface_facet(i, at, n / l, dir) : n / l, dir) : 1.0;
+        }
+        through *= hit_blend_transmittance(b, cos_theta);
+    }
+    return through;
+}
+// The rest of the seen-through surfaces' shares; `faces`: glass or water met too (seen_through_faces to be asked).
 // (round GI) `whether`: only whether any light gets through is asked (a resampling weight's visibility - ReSTIR's Z):
 // a glass or water candidate's share is then its coverage's alone - its Fresnel reflection (below 1 wherever the ray
 // crosses the pane at any angle) can't make it 0, so the pane's face and the waves' facet aren't read. The same answer
 // (above 0 or not) as the whole share's.
-vec3 seen_through_walk(uint mask, vec3 origin, vec3 dir, float reach, bool whether)
+vec3 seen_through_covers(uint mask, vec3 origin, vec3 dir, float reach, bool whether, inout bool faces)
 {
     vec3 through = vec3(1.0);
     bool world = (mask & RAY_WORLD_KINDS) != 0u;
@@ -3686,25 +3727,15 @@ vec3 seen_through_walk(uint mask, vec3 origin, vec3 dir, float reach, bool wheth
                                 rayQueryGetIntersectionTEXT(query, false))) {
                 continue;
             }
-            float cos_theta = 1.0;
-            HitVertices v;
             if (whether && b.kind == HIT_GLASS) {
                 b.kind = HIT_COVERAGE; // (its coverage's share alone - the Fresnel's below 1)
             }
-            if (b.kind == HIT_GLASS && hit_vertices(i, p, v)) {
-                mat4x3 w = rayQueryGetIntersectionObjectToWorldEXT(query, false);
-                vec3 n = cross(w * vec4(v.position[1] - v.position[0], 0.0), w * vec4(v.position[2] - v.position[0], 0.0));
-                float l = length(n);
-                cos_theta = l > 0.0 ? dot(n / l, dir) : 1.0;
-                // (round MIST) water: the waves' facet the ray crosses there (the water shader's surface - the path
-                // tracer's own water hits meet the same one), not the flat mesh's
-                if (b.water && l > 0.0) {
-                    vec3 at = origin + dir * rayQueryGetIntersectionTEXT(query, false);
-                    cos_theta = dot(water_surface_facet(i, at, n / l, dir), dir);
-                }
+            if (b.kind == HIT_GLASS) {
+                faces = true; // (round LATEGLASS: seen_through_faces')
+                continue;
             }
             through *= b.kind == HIT_SOLID ? (cutout_kept(i, p, m, bc) ? vec3(0.0) : vec3(1.0))
-                                           : hit_blend_transmittance(b, cos_theta);
+                                           : hit_blend_transmittance(b, 1.0);
             if (max(through.r, max(through.g, through.b)) <= 0.0) {
                 rayQueryTerminateEXT(query);
             }
@@ -3728,6 +3759,16 @@ vec3 seen_through_walk(uint mask, vec3 origin, vec3 dir, float reach, bool wheth
         if (from >= reach) {
             return through;
         }
+    }
+    return through;
+}
+vec3 seen_through_walk(uint mask, vec3 origin, vec3 dir, float reach, bool whether)
+{
+    bool faces = false;
+    vec3 through = seen_through_covers(mask, origin, dir, reach, whether, faces);
+    if (faces && max(through.r, max(through.g, through.b)) > 0.0) {
+        through *= seen_through_faces((mask & RAY_WORLD_KINDS) != 0u, (mask & RAY_OBJECT_KINDS) != 0u,
+                                      (mask & RAY_APART_KINDS) != 0u, origin, dir, reach);
     }
     return through;
 }
