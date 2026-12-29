@@ -181,6 +181,20 @@ target_include_directories(imgui_text_edit SYSTEM PUBLIC ${imguicolortextedit_SO
 target_compile_features(imgui_text_edit PUBLIC cxx_std_17)
 target_link_libraries(imgui_text_edit PUBLIC imgui_import)
 target_compile_options(imgui_text_edit PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>)
+# (round EDTYPING) The level editor's check program (src/editor/check) drives the Script panel's typing headless: Dear
+# ImGui and the widget compiled again for it alone - linked in, not the exe's exported ImGui - with no renderer backend
+# and none of Windows' clipboard or IME (the check gives ImGui a clipboard of its own and never touches the real one),
+# and with ImGui's default font for the headless frames.
+add_library(imgui_text_edit_check STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imguicolortextedit_SOURCE_DIR}/TextEditor.cpp)
+target_include_directories(imgui_text_edit_check SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imguicolortextedit_SOURCE_DIR})
+target_compile_definitions(imgui_text_edit_check PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_DISABLE_WIN32_FUNCTIONS "IMGUI_API=")
+target_compile_features(imgui_text_edit_check PUBLIC cxx_std_17)
+target_compile_options(imgui_text_edit_check PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>)
 
 # --- stb_image_write 1.16 (Sean Barrett, public domain or MIT, see THIRD_PARTY_NOTICES.md) ---------
 # The screenshot key's PNG writer (src/platform/screenshot_files.cpp): the stb repository at commit 1ee679c (2021-07-12, stb_image_write's last change), headers only.
