@@ -369,6 +369,9 @@ struct GpuStateBlock {
     // neutral, as the rays' rt::kOwnColour). Set for a mesh's draw by render_pc's ray-tracing record (rt_record.h
     // own_colour), cleared after it.
     bool own_colour = false;
+    // NOT ORIGINAL - (round CUTEDGE) the draw is a cut-out by its texture though it is drawn blended (rt_surface_class.h
+    // cut_by_texels). Set for a mesh's draw by render_pc's ray-tracing record (rt_record.h cut_out), cleared after it.
+    bool cut_out = false;
     // NOT ORIGINAL - (round CASSETTE3) the draw is cut at the edges of the viewport's centred frame of this width / height
     // (another game's screen within ours: a ported career's front-end models, cut at that game's 4:3 frame edge as its
     // screen's edge cut them - port decision D-95d); 0: not cut. A dynamic state (the backend's scissor), not part of the
@@ -384,7 +387,7 @@ struct GpuStateBlock {
     // NOT ORIGINAL - (round CACHED) The block as a backend's translation of a draw reads it, as a 128-bit signature the
     // recording setters keep up to date (each changed value's term taken out and the new one's put in): the render,
     // stage and sampler states, whether each texture is set, the vertex format, the pixel shader, the lights switched
-    // on and (round VCOLOUR) own_colour. Not the transforms, the constants, the material, the lights' values, the viewport, the pass tint or the coat -
+    // on, (round VCOLOUR) own_colour and (round CUTEDGE) cut_out. Not the transforms, the constants, the material, the lights' values, the viewport, the pass tint or the coat -
     // the draw's uniforms and dynamic states, read again for every draw. Blocks with the same signature translate alike
     // (the Vulkan backend's cached draw translations, vulkan_prepared_draw.h). Set the fields through the setters.
     std::array<uint64_t, 2> translation{};
@@ -423,6 +426,7 @@ struct GpuStateBlock {
     void record_vertex_format(uint32_t fvf);
     void record_pixel_shader(GpuPixelShader* shader);
     void record_own_colour(bool own); // (NOT ORIGINAL - round VCOLOUR)
+    void record_cut_out(bool cut);    // (NOT ORIGINAL - round CUTEDGE)
 
 private:
     // (round CACHED) `translation` with a field's value changed from `before` to `after`.
@@ -740,6 +744,8 @@ public:
     void set_surface_coat(const std::array<float, 4>& coat) { block_.surface_coat = coat; }
     // NOT ORIGINAL - (round VCOLOUR) the next draws' vertex colour their material's (GpuStateBlock::own_colour)
     void set_own_colour(bool own) { block_.record_own_colour(own); }
+    // NOT ORIGINAL - (round CUTEDGE) the next draws cut-outs by their texture (GpuStateBlock::cut_out)
+    void set_cut_out(bool cut) { block_.record_cut_out(cut); }
     // NOT ORIGINAL - (round CASSETTE3) the next draws cut at the viewport's centred frame of `aspect` (GpuStateBlock::
     // frame_aspect; 0: not cut)
     void set_frame_aspect(float aspect)

@@ -1016,6 +1016,27 @@ void check_texel_alpha(Tally* tally)
                      !vk::level_alpha_opaque(render::gpu_value::kFormatD16, four, words).has_value() &&
                      !vk::level_alpha_opaque(render::gpu_value::kFormatA8R8G8B8, four, words).has_value(),
                  "R5G6B5 opaque, A1R5G5B5 with its alpha bits clear not; a depth format or too few bytes: not known");
+    // (round CUTEDGE) the texels and the tiles neither clear nor solid: a shape's halves, a pattern of single texels, glass
+    constexpr uint32_t kSide = 32;
+    const auto counts = [](auto alpha_at) {
+        Bytes level(std::size_t{kSide} * kSide * kArgbBytes, kFull);
+        for (uint32_t y = 0; y < kSide; ++y) {
+            for (uint32_t x = 0; x < kSide; ++x) {
+                core::at(level, (((std::size_t{y} * kSide) + x) * kArgbBytes) + 3) = alpha_at(x, y);
+            }
+        }
+        const std::optional<vk::LevelAlpha> got =
+            vk::level_alpha(render::gpu_value::kFormatA8R8G8B8, {.width = kSide, .height = kSide}, level);
+        return got.has_value() ? std::array<uint32_t, 3>{got->partial, got->tiles, got->partial_tiles}
+                               : std::array<uint32_t, 3>{};
+    };
+    const auto shape = counts([](uint32_t x, uint32_t) -> uint8_t { return x < kSide / 2 ? 248 : 0; });
+    const auto pattern = counts([](uint32_t x, uint32_t y) -> uint8_t { return (x + y) % 2 == 0 ? 255 : 0; });
+    const auto glass = counts([](uint32_t, uint32_t) -> uint8_t { return 128; });
+    tally->check(shape == std::array<uint32_t, 3>{0, 4, 0} && pattern == std::array<uint32_t, 3>{0, 4, 4} &&
+                     glass == std::array<uint32_t, 3>{kSide * kSide, 4, 4},
+                 "partial texels and tiles: a shape (alpha 248 beside 0) none; a pattern of single texels every tile, no "
+                 "texel; glass every one of both");
 }
 
 // --- (round OM) opacity micromaps ------------------------------------------------------------------------------------

@@ -277,6 +277,25 @@ void check_surface_classes()
            "blend 9: adds light");
     expect(rt::surface_class(sample_material(rt::kTransparent, kAlpha, 0.0F), 1.0F) == C::kSeenThrough,
            "texels not known (least 0): seen through");
+    // (round CUTEDGE) a cut-out by its texture: solid or clear but for its edges, a shape and not a fine pattern, unfaded
+    int texture_there = 0;
+    const auto cut = [&texture_there](uint32_t flags, uint32_t blend, float texels, float tiles) {
+        rt::Material made = sample_material(flags, blend, 0.0F);
+        made.texture = reinterpret_cast<decltype(made.texture)>(&texture_there); // (only asked whether there is one)
+        made.partial_texels = texels;
+        made.partial_tiles = tiles;
+        return made;
+    };
+    expect(rt::cut_by_texels(cut(rt::kTransparent, kAlpha, 0.08F, 0.75F), kHalfVertex), "a seat: a cut-out by its texture");
+    expect(rt::cut_by_texels(cut(rt::kTransparent, kAlpha, 0.08F, 0.75F), 127.0F / 255.0F), "vertex alpha 0x7F: unfaded");
+    expect(!rt::cut_by_texels(cut(rt::kTransparent, kAlpha, 0.08F, 0.75F), kFadedVertex), "faded by its vertices: not");
+    expect(rt::cut_by_texels(cut(rt::kTransparent | rt::kTextureAlpha, kAlpha, 0.08F, 0.75F), kFadedVertex),
+           "the texel's alpha alone: the vertices don't count");
+    expect(!rt::cut_by_texels(cut(rt::kTransparent, kAlpha, 0.6F, 0.75F), kHalfVertex), "glass, a soft shadow: not");
+    expect(!rt::cut_by_texels(cut(rt::kTransparent, kAlpha, 0.0F, 1.0F), kHalfVertex), "a fence's slats all over: not");
+    expect(!rt::cut_by_texels(cut(rt::kTransparent, kAdd, 0.0F, 0.0F), kHalfVertex), "a glow: not");
+    expect(!rt::cut_by_texels(cut(0, kNone, 0.0F, 0.0F), kHalfVertex), "drawn solid: not blended, not asked");
+    expect(!rt::cut_by_texels(sample_material(rt::kTransparent, kAlpha), kHalfVertex), "no texture, not known: not");
     // the vertex alpha read only where it counts
     expect(rt::vertex_alpha_counts(sample_material(rt::kTransparent, kAlpha)), "blend 5: the vertex alpha counts");
     expect(!rt::vertex_alpha_counts(sample_material(rt::kTransparent | rt::kTextureAlpha, kAlpha)),

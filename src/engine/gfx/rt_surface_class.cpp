@@ -102,6 +102,13 @@ float least_drawn_alpha(const Material& material, float least_vertex_alpha)
     return std::min(1.0F, 2.0F * least_vertex_alpha * material.least_texel_alpha);
 }
 
+bool cut_by_texels(const Material& material, float least_vertex_alpha)
+{
+    return (material.flags & kTransparent) != 0U && blend_of(material) == kBlendAlpha && material.texture != nullptr &&
+           material.partial_texels <= kSoftEdgeTexels && material.partial_tiles <= kPatternTiles &&
+           (!vertex_alpha_counts(material) || 2.0F * least_vertex_alpha >= kUnfadedVertex);
+}
+
 SurfaceClass surface_class(const Material& material, float least_vertex_alpha)
 {
     const bool tested = (material.flags & kAlphaTested) != 0U;
