@@ -56,6 +56,7 @@ int ui_checks();   // ui_checks.cpp
 int make_checks(); // make_checks.cpp
 int script_checks();                     // script_checks.cpp
 int script_text_checks();                // script_text_checks.cpp
+int typing_checks();                     // typing_checks.cpp
 int content_checks();                    // content_checks.cpp
 bool print_sample_ts();                  // script_checks.cpp
 
@@ -491,6 +492,10 @@ int main(int argc, char** argv)
     if (args.size() == 2 && std::string_view(core::at(args, 1)) == "--sample-ts") {
         return print_sample_ts() ? 0 : 1;
     }
+    // (`--typing`: the Script panel's typing alone - typing_checks.cpp)
+    if (args.size() == 2 && std::string_view(core::at(args, 1)) == "--typing") {
+        return typing_checks();
+    }
     check_scale_spread();
     check_along_axis();
     check_chains();
@@ -507,7 +512,7 @@ int main(int argc, char** argv)
     const int work_failures = work_checks();
     const int ui_failures = ui_checks();
     const int make_failures = make_checks();
-    const int script_failures = script_checks() + script_text_checks();
+    const int script_failures = script_checks() + script_text_checks() + typing_checks();
     const int content_failures = content_checks();
     std::printf("%d passed, %d failed\n", g_passes, g_failures);
     return g_failures == 0 && work_failures == 0 && ui_failures == 0 && make_failures == 0 && script_failures == 0 &&

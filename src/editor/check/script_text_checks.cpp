@@ -115,7 +115,10 @@ void check_bindings()
            "bindings: over lines, a rename binds its local name, not another object's or a comment's");
     st::Edit edit;
     expect(!st::add_binding(kFile, "Wait", &edit), "bindings: a bound name isn't added again");
-    expect(!st::add_binding(kFile, "SendException", &edit), "bindings: bound by the commands region counts as bound");
+    expect(st::own_bound_names(kFile) == std::set<std::string>{"Wait", "GoalManager_ActivateGoal"},
+           "bindings: the file's own lines' names - not the commands region's");
+    expect(st::add_binding(kFile, "SendException", &edit) && edit.line == 2,
+           "bindings: a name only the commands region binds is bound on the file's own line too (the region drops it once no block calls it)");
     expect(st::add_binding(kFile, "Obj_PlayAnim", &edit), "bindings: a new one added");
     const std::string added = st::apply_edit(kFile, edit);
     expect(added.find("const { Wait, GoalManager_ActivateGoal, Obj_PlayAnim } = cmd; // (the commands") != std::string::npos,

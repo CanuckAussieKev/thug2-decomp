@@ -6,6 +6,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // NOT ORIGINAL - the level editor's Script panel, the parts that need no game and no UI (ours; see
@@ -73,9 +74,13 @@ struct Edit {
     int end_line = 0, end_column = 0;
     std::string text;
 };
+// The names the file's own lines bind - its `const { ... } = cmd;` lines outside the editor's regions. The commands
+// region binds only what the editor's regions call and drops a name once none does, so the modder's code counts only
+// on these (a name bound in both is the same command - the compiler accepts it).
+std::set<std::string> own_bound_names(std::string_view text);
 // The edit that binds `name` on the file's own cmd line: the first `const { ... } = cmd;` outside the editor's
-// regions gets it at its end; none there: a line of its own after the `import ... from "qb"` line. False: bound
-// already (anywhere: the commands region counts - the name is bound).
+// regions gets it at its end; none there: a line of its own after the `import ... from "qb"` line. False: the file's
+// own lines bind it already (own_bound_names).
 bool add_binding(std::string_view text, const std::string& name, Edit* edit);
 // The text with an edit made.
 std::string apply_edit(std::string_view text, const Edit& edit);
@@ -113,6 +118,43 @@ std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size
 // The commands' parameters from a commands.d.ts (tools/qbjs/types.ts writes it into thug2-decomp-ts\types: `export
 // declare function <name>(<parameters>): Command;`) - each command's "(<parameters>)".
 std::map<std::string, std::string> parse_command_hints(std::string_view dts);
+
+// --- typing (level_editor_script_editor.h) --------------------------------------------------------------------------
+
+// What the place at `column` of `line` (both from 0) is inside, from the file's start: a string (or a template), a
+// comment, or code.
+enum class Inside : uint8_t { kCode, kString, kComment };
+Inside inside_at(std::string_view text, int line, int column);
+// The line (from 0) of the innermost bracket ( [ { still open at `column` of `line` - the opener a closer typed there
+// belongs to; -1 none. Brackets in strings and comments don't count.
+int opener_line(std::string_view text, int line, int column);
+
+// Words on a line (code points), as VS Code's word keys see them with its default separators: a run of word
+// characters (letters, digits, _ and everything else that is no separator), or a run of separators
+// (`~!@#$%^&*()-=+[{]}\|;:'",.<>/?), white space between.
+//   word_left / word_right: where Ctrl+Left / Ctrl+Right stop from `index` - the start of the word before / the end
+//   of the word after, a separator standing alone against a word stepped over (`N.|seconds` goes to `|N`, `Wait|(1`
+//   to `Wait(1|`); the line's start / end when there is none.
+//   delete_word_left / delete_word_right: the other end of what Ctrl+Backspace / Ctrl+Delete take - two or more
+//   blanks at the cursor: only them; else the blanks and the word (a lone separator is a word here).
+//   word_at: the word [first, second) the place is in or touches (the one after it when it touches two); empty
+//   (first == second) on white space or separators.
+std::size_t word_left(std::u32string_view line, std::size_t index);
+std::size_t word_right(std::u32string_view line, std::size_t index);
+std::size_t delete_word_left(std::u32string_view line, std::size_t index);
+std::size_t delete_word_right(std::u32string_view line, std::size_t index);
+std::pair<std::size_t, std::size_t> word_at(std::u32string_view line, std::size_t index);
+//   run_at: the run [first, second) of one kind - a word, separators or blanks - the character at `index` is in (a
+//   double click's selection); at or past the line's end the line's last run; empty on an empty line.
+std::pair<std::size_t, std::size_t> run_at(std::u32string_view line, std::size_t index);
+// The brackets ( [ { ) ] } of a line's code up to `index` (those in its strings and after // not counted): how many
+// it leaves open, and where its last closer with no opener on the line is (-1: none) - the end of something begun
+// on a line above.
+struct LineBrackets {
+    int open = 0;
+    int closer = -1;
+};
+LineBrackets line_brackets(std::u32string_view line, std::size_t index);
 
 // --- the file and the draft -----------------------------------------------------------------------------------------
 

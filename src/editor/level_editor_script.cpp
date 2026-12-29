@@ -88,6 +88,7 @@ struct ScriptState {
     bool dirty = true; // the regions to be written again
     int child = 0;     // the compile running
     uint64_t child_ts_time = 0;
+    std::vector<std::string> child_scripts; // the scripts the text being compiled defines (loaded with it)
     std::string output;
     bool run_due = false;                  // a load done: the setup (and goals) to run
     std::vector<std::string> goals_wanted; // the script goals in play
@@ -341,19 +342,22 @@ std::string level_title()
 }
 
 // The regions written into the file - only when they or the file changed; a file that isn't there is made only when
-// there is something to write, or `make` asks.
-void write_regions(bool make)
+// there is something to write, or `make` asks. False: not written (`why` says why).
+bool write_regions(bool make, std::string* why_not = nullptr)
 {
     const std::string path = ts_path();
     if (path.empty()) {
-        return;
+        if (why_not != nullptr) {
+            *why_not = "no level";
+        }
+        return false;
     }
     std::string text;
     const bool exists = fs::read_text(path, &text);
     const std::vector<script_rules::Region> regions = regions_now();
     if (!exists && regions.empty() && !make) {
         state().status.by_hand.clear();
-        return;
+        return true;
     }
     const std::string header = script_rules::file_header(level_title());
     const script_rules::Merged merged = script_rules::merge_file(exists ? text : std::string(), regions, header);
@@ -362,30 +366,39 @@ void write_regions(bool make)
         state().status.line = 0;
         state().status.error = "The script file can't be written: " + merged.why;
         get_log("level editor: script file %s - %s; not written", path.c_str(), merged.why.c_str());
-        return;
+        if (why_not != nullptr) {
+            *why_not = state().status.error;
+        }
+        return false;
     }
     state().status.by_hand = merged.by_hand;
     std::erase(text, '\r');
     if (exists && merged.text == text) {
-        return;
+        return true;
     }
     std::string why;
     fs::disk().make_folder(layout::layouts_folder().c_str());
     if (!fs::write_whole(path, merged.text, {}, &why)) {
         get_log("level editor: ERROR - script file %s not written: %s", path.c_str(), why.c_str());
-        return;
+        if (why_not != nullptr) {
+            *why_not = "the script file can't be written: " + why;
+        }
+        return false;
     }
     get_log("level editor: script file %s written (%u regions, %u edited by hand)", path.c_str(),
             static_cast<unsigned>(regions.size()), static_cast<unsigned>(merged.by_hand.size()));
     // (round EDSCRIPTPANEL) the Script panel's draft gets the same merge; no draft: the file's text - never asked about
     script_panel::regions_written(merged.text, regions, header);
+    return true;
 }
 
+// What the file's text defines now (Status::defined) and its endless loops - read after each compile, done or failed;
+// what is loaded (Status::scripts) changes only when a .qb is loaded.
 void read_scripts_list()
 {
     std::string text;
     const bool read = fs::read_text(ts_path(), &text);
-    state().status.scripts = read ? script_rules::script_names(text) : std::vector<std::string>{};
+    state().status.defined = read ? script_rules::script_names(text) : std::vector<std::string>{};
     // (round EDSCRIPT2) a hand-written loop that can never wait freezes the game, as it would the original
     auto is_command = [](const std::string& name) {
         const script::SymbolTableEntry* symbol = script::resolve_symbol(hash_of(name));
@@ -394,8 +407,9 @@ void read_scripts_list()
     state().status.endless = read ? script_rules::endless_loops(text, is_command) : std::vector<std::string>{};
 }
 
-// The compiled .qb defined through the game's loader.
-bool load_compiled()
+// The compiled .qb defined through the game's loader: `scripts`, those of the text it was compiled from (none given:
+// the file's text as it is - a .qb found as new as its .ts).
+bool load_compiled(const std::vector<std::string>* scripts = nullptr)
 {
     std::string bytes;
     if (!fs::read_text(qb_path(), &bytes) || bytes.empty()) {
@@ -408,6 +422,7 @@ bool load_compiled()
     state().status.loaded = true;
     state().run_due = true;
     read_scripts_list();
+    state().status.scripts = scripts != nullptr ? *scripts : state().status.defined;
     get_log("level editor: script file %s defined (%u scripts)", qb_path().c_str(),
             static_cast<unsigned>(state().status.scripts.size()));
     return true;
@@ -443,6 +458,8 @@ void start_compile(uint64_t ts_time)
     }
     command.folder = folder;
     command.environment = {{"NO_COLOR", "1"}, {"NODE_NO_WARNINGS", "1"}};
+    std::string text;
+    s.child_scripts = fs::read_text(ts_path(), &text) ? script_rules::script_names(text) : std::vector<std::string>{};
     std::string why;
     s.output.clear();
     s.child = sys::child_process::start(command, &why);
@@ -472,7 +489,7 @@ void finish_compile()
         s.status.failed = false;
         s.status.line = 0;
         s.status.error.clear();
-        load_compiled();
+        load_compiled(&s.child_scripts);
         return;
     }
     s.status.failed = true;
@@ -506,14 +523,16 @@ bool goal_command(script::NativeFunction command, uint32_t goal)
     return result;
 }
 
-void run_named(const std::string& name)
+// False (and logged): no script of that name is loaded.
+bool run_named(const std::string& name)
 {
     if (!script::script_exists(hash_of(name))) {
         get_log("level editor: ERROR - the script file has no %s - not run", name.c_str());
-        return;
+        return false;
     }
     script::launch_script(name.c_str(), nullptr, nullptr, false);
     get_log("level editor: ran %s", name.c_str());
+    return true;
 }
 
 // The goals added before a reload taken out of the goal manager (their pros too: InitializeGoal makes them again).
@@ -712,11 +731,12 @@ void tick()
     run_due_scripts();
 }
 
-void reload_now()
+bool reload_now(std::string* why_not)
 {
-    write_regions(true);
+    const bool written = write_regions(true, why_not);
     state().ts_time = 0; // (compiled again even if it didn't change)
     state().next_look = 0;
+    return written;
 }
 
 void kickoff() { state().dirty = true; }
@@ -880,7 +900,7 @@ bool take_back(const std::string& region, std::string* message)
     return true;
 }
 
-std::vector<std::string> file_scripts() { return state().status.scripts; }
+std::vector<std::string> file_scripts() { return state().status.defined; }
 
 std::vector<Problem> problems()
 {
@@ -1221,8 +1241,8 @@ std::string automation(const std::vector<std::string>& words)
         return gap_wizard::automation(std::vector<std::string>(words.begin() + 1, words.end()));
     }
     if (verb == "write" || verb == "reload") {
-        reload_now();
-        return "ok written";
+        // (written - the compile follows: `script status` says how it went)
+        return reload_now(&message) ? "ok written" : "refused: " + message;
     }
     if (verb == "edit") {
         return edit_script(&message) ? "ok " + message : "refused: " + message;
@@ -1230,6 +1250,9 @@ std::string automation(const std::vector<std::string>& words)
     if (verb == "panel") {
         // (`script panel line=<n>`: a bare last number of an `fe editor` command is taken as its timeout -
         // devtools/automation_parse.cpp - so the line is named)
+        if (ts_path().empty()) {
+            return "refused: no level"; // (the panel would show "No level")
+        }
         if (words.size() > 2 && words.at(2).starts_with("line=")) {
             script_panel::open_at_line(std::atoi(words.at(2).c_str() + 5));
         } else {
@@ -1238,11 +1261,18 @@ std::string automation(const std::vector<std::string>& words)
         return "ok panel";
     }
     if (verb == "scripts") {
+        // what is loaded; then what the file's text defines that isn't (it doesn't compile yet)
         std::string list;
         for (const std::string& name : s.scripts) {
             list += " " + name;
         }
-        return "ok" + list;
+        std::string waiting;
+        for (const std::string& name : s.defined) {
+            if (std::ranges::find(s.scripts, name) == s.scripts.end()) {
+                waiting += " " + name;
+            }
+        }
+        return "ok" + list + (waiting.empty() ? std::string() : " | not loaded:" + waiting);
     }
     if (verb == "problems") {
         const std::vector<Problem> found = problems();
@@ -1296,8 +1326,7 @@ std::string automation(const std::vector<std::string>& words)
         if (live_now()) {
             return "refused: editing";
         }
-        run_named(words.at(2));
-        return "ok ran";
+        return run_named(words.at(2)) ? "ok ran" : "refused: no script " + words.at(2) + " is loaded";
     }
     if (verb == "blocks") {
         std::string list;
@@ -1329,7 +1358,9 @@ std::string automation(const std::vector<std::string>& words)
                         } else {
                             changed.radius = std::strtof(words.at(5).c_str(), nullptr);
                         }
-                        set_block(changed, &message);
+                        if (!set_block(changed, &message)) {
+                            return "refused: " + made + " made, its " + words.at(5) + " not set - " + message;
+                        }
                         break;
                     }
                 }

@@ -13,7 +13,6 @@
 #include <string_view>
 #include <vector>
 
-#include "TextEditor.h"
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
 #include "editor/level_editor_gui_text.h"
@@ -23,6 +22,7 @@
 #include "editor/level_editor_nodes.h"
 #include "editor/level_editor_objects.h"
 #include "editor/level_editor_prefs.h"
+#include "editor/level_editor_script_editor.h"
 #include "editor/level_editor_script.h"
 #include "editor/level_editor_script_text.h"
 #include "editor/level_editor_ui_app.h"
@@ -40,10 +40,10 @@ namespace frontend::level_editor::script_panel {
 namespace {
 
 namespace st = script_text;
+using script_editor::ScriptEditor;
 
 constexpr const char* kWindow = "Script###scriptpanel";
 constexpr uint32_t kLookEveryMs = 500;      // the file looked at twice a second (as the watcher does)
-constexpr std::size_t kMostItems = 40;      // completion's list
 constexpr int kListRows = 10;               // its rows shown before it scrolls
 constexpr std::size_t kMostTokenLength = 512; // (a token's look-ahead in a long line)
 constexpr float kFirstWidth = 0.55F, kFirstHeight = 0.7F; // the first floating size: of the display
@@ -65,64 +65,6 @@ constexpr ImU32 kWarnLine = IM_COL32(204, 167, 0, 200);
 constexpr ImU32 kWarnText = IM_COL32(204, 167, 0, 32);
 constexpr ImU32 kRegionBar = IM_COL32(86, 156, 214, 200);
 constexpr ImU32 kByHandBar = IM_COL32(230, 180, 80, 230);
-
-// The widget with what the panel needs of it: positions in code points, an undoable change anywhere that keeps the
-// cursor where it was in the text, and where the text is drawn.
-class ScriptEditor : public TextEditor {
-public:
-    [[nodiscard]] int column_of(int line, int index) const
-    {
-        if (line < 0 || line >= document.lineCount()) {
-            return 0;
-        }
-        return document.getColumn(line, static_cast<std::size_t>(std::max(index, 0)));
-    }
-    [[nodiscard]] int index_of(int line, int column) const
-    {
-        if (line < 0 || line >= document.lineCount()) {
-            return 0;
-        }
-        return static_cast<int>(document.getIndex(document.at(static_cast<std::size_t>(line)), column));
-    }
-    // The main cursor: its line and its column in code points.
-    void cursor(int* line, int* index) const
-    {
-        int column = 0;
-        GetMainCursor(*line, column);
-        *index = index_of(*line, column);
-    }
-    // [line:index, end_line:end_index) replaced by `text` as one undo step; the cursor kept where it was in the text
-    // around the change (inside it: at its end), the view's first line as it was (moved with the lines added above).
-    void replace(int line, int index, int end_line, int end_index, std::string_view text)
-    {
-        const Coordinate start = document.normalizeCoordinate(Coordinate(line, column_of(line, index)));
-        const Coordinate end = document.normalizeCoordinate(Coordinate(end_line, column_of(end_line, end_index)));
-        const Coordinate was = cursors.getMain().getInteractiveEnd();
-        const int first = firstVisibleLine;
-        auto transaction = startTransaction();
-        if (start != end) {
-            deleteText(transaction, start, end);
-        }
-        const Coordinate new_end = insertText(transaction, start, text);
-        Coordinate moved = was;
-        if (was >= end) {
-            if (was.line == end.line) {
-                moved = Coordinate(new_end.line, new_end.column + (was.column - end.column));
-            } else {
-                moved.line += new_end.line - end.line;
-            }
-        } else if (was > start) {
-            moved = new_end;
-        }
-        cursors.setCursor(document.normalizeCoordinate(moved));
-        endTransaction(transaction);
-        const int shift = end.line < first ? new_end.line - end.line : 0;
-        ScrollToLine(std::max(0, first + shift), Scroll::alignTop);
-    }
-    [[nodiscard]] float text_offset() const { return textOffset; }
-    [[nodiscard]] ImVec2 glyph() const { return glyphSize; }
-    [[nodiscard]] int first_line() const { return firstVisibleLine; }
-};
 
 struct Draft {
     std::string base, text;
@@ -157,16 +99,9 @@ struct PanelState {
     std::string markers_of;       // what the markers were made of
     // where the text is: the child window's origin with its scroll (noted by the gutter's decorator)
     ImVec2 origin{};
-    // completion
-    bool listing = false;
-    bool forced = false; // Ctrl+Space: shown with nothing typed
-    st::Typed typed;
-    int typed_line = 0;
-    std::vector<st::Item> items;
-    int chosen = 0;
-    bool scroll_to_chosen = false;
+    bool text_focused = false; // the text itself (not its find box) had the keyboard last frame
+    script_editor::Completion completion;
     std::vector<std::string> nodes;    // the level's node names (read as the list opens)
-    bool list_hovered = false;
     std::vector<std::string> commands; // the game's (read once)
     std::map<std::string, std::string> hints;
     bool commands_read = false;
@@ -300,6 +235,7 @@ void set_up()
     set(TextEditor::Color::declaration, kNodeName);
     set(TextEditor::Color::identifier, kIdentifier);
     ScriptEditor& editor = s.editor;
+    editor.set_up();
     editor.SetPalette(palette);
     editor.SetTabSize(4);
     editor.SetShowWhitespacesEnabled(false);
@@ -362,7 +298,7 @@ void show_text(const std::string& text, bool first)
 {
     PanelState& s = state();
     if (first || !s.rendered) {
-        s.editor.SetText(text);
+        s.editor.set_text(text);
         s.rendered = false;
     } else {
         const st::LineChange change = st::line_change(s.editor.GetText(), text);
@@ -558,111 +494,35 @@ std::vector<std::string> node_names()
     return out;
 }
 
-void close_list()
-{
-    state().list_hovered = false;
-    state().listing = false;
-    state().forced = false;
-    state().items.clear();
-}
-
-// The list made again for what is typed at the cursor now (closed when nothing completes it): opened by typing a
-// word (`typed_now`) or Ctrl+Space (`forced`), kept while the cursor stays in the same word.
-void refresh_list(bool forced, bool typed_now)
+// What completes a word: the game's commands, the file's scripts, the level's nodes after N. (read again as the list
+// opens), the names the file's own lines bind (another needs binding), the commands' hints.
+st::Sources completion_sources(const st::Typed& typed, bool fresh)
 {
     PanelState& s = state();
-    int line = 0;
-    int index = 0;
-    s.editor.cursor(&line, &index);
-    const st::Typed typed = st::typed_at(s.editor.GetLineText(line), index);
-    const bool still = s.listing && line == s.typed_line && typed.start == s.typed.start;
-    const bool keep_empty = forced || typed.where == st::Where::kNode || (still && s.forced);
-    if (typed.where == st::Where::kNone || (!still && !forced && !typed_now) || (typed.prefix.empty() && !keep_empty)) {
-        close_list();
-        return;
-    }
     st::Sources sources;
     sources.commands = s.commands;
-    sources.scripts = script_rules::script_names(s.text);
+    sources.scripts = script_rules::script_names(s.editor.GetText());
     if (typed.where == st::Where::kNode) {
-        if (!still || s.nodes.empty()) {
+        if (fresh || s.nodes.empty()) {
             s.nodes = node_names();
         }
         sources.nodes = s.nodes;
     }
-    sources.bound = s.words.bound;
+    sources.bound = st::own_bound_names(s.editor.GetText());
     sources.hints = &s.hints;
-    s.items = st::complete(typed, sources, kMostItems);
-    if (s.items.empty()) {
-        close_list();
-        return;
-    }
-    if (!still) {
-        s.chosen = 0;
-    }
-    s.chosen = std::clamp(s.chosen, 0, static_cast<int>(s.items.size()) - 1);
-    s.listing = true;
-    s.forced = forced || (still && s.forced);
-    s.typed = typed;
-    s.typed_line = line;
-}
-
-// The chosen item put in place of the word typed; a command the file doesn't bind yet bound on its own cmd line.
-void accept(const st::Item& item)
-{
-    PanelState& s = state();
-    int line = 0;
-    int index = 0;
-    s.editor.cursor(&line, &index);
-    s.editor.replace(line, s.typed.start, line, index, item.label);
-    if (item.needs_binding) {
-        st::Edit edit;
-        if (st::add_binding(s.editor.GetText(), item.label, &edit)) {
-            s.editor.replace(edit.line, edit.column, edit.end_line, edit.end_column, edit.text);
-        }
-    }
-    s.text = s.editor.GetText();
-    close_list();
-    s.editor.SetFocus();
-}
-
-// Before the widget sees the frame's keys: the list's own (Up / Down / Enter / Tab / Escape) taken from it.
-bool list_keys()
-{
-    PanelState& s = state();
-    if (!s.listing || !s.focused) {
-        return false;
-    }
-    const auto count = static_cast<int>(s.items.size());
-    bool accept_now = false;
-    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-        s.chosen = (s.chosen + 1) % count;
-        s.scroll_to_chosen = true;
-    } else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-        s.chosen = (s.chosen + count - 1) % count;
-        s.scroll_to_chosen = true;
-    } else if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
-               ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
-        accept_now = true;
-    } else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-        close_list();
-    }
-    const ImGuiID owner = ImGui::GetID("##scriptcomplete");
-    for (const ImGuiKey key : {ImGuiKey_DownArrow, ImGuiKey_UpArrow, ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Tab, ImGuiKey_Escape}) {
-        ImGui::SetKeyOwner(key, owner, ImGuiInputFlags_LockThisFrame);
-    }
-    return accept_now;
+    return sources;
 }
 
 void draw_list(float scale, ImFont* mono, ImFont* small_font)
 {
     PanelState& s = state();
-    if (!s.listing || s.items.empty()) {
+    script_editor::Completion& c = s.completion;
+    if (!c.listing || c.items.empty()) {
         return;
     }
     const ImVec2 glyph = s.editor.glyph();
-    const float x = s.origin.x + s.editor.text_offset() + (static_cast<float>(s.editor.column_of(s.typed_line, s.typed.start)) * glyph.x);
-    const float y = s.origin.y + (static_cast<float>(s.typed_line + 1) * glyph.y);
+    const float x = s.origin.x + s.editor.text_offset() + (static_cast<float>(s.editor.column_of(c.typed_line, c.typed.start)) * glyph.x);
+    const float y = s.origin.y + (static_cast<float>(c.typed_line + 1) * glyph.y);
     ImGui::SetNextWindowPos(ImVec2(x, y));
     ImGui::SetNextWindowSizeConstraints(ImVec2(0.0F, 0.0F), ImVec2(FLT_MAX, glyph.y * static_cast<float>(kListRows) + (ImGui::GetStyle().WindowPadding.y * 2.0F)));
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
@@ -670,21 +530,21 @@ void draw_list(float scale, ImFont* mono, ImFont* small_font)
                                    ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize;
     if (ImGui::Begin("##scriptcomplete", nullptr, flags)) {
         ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
-        s.list_hovered = ImGui::IsWindowHovered();
+        c.list_hovered = ImGui::IsWindowHovered();
         ImGui::PushFont(mono);
         const st::Item* picked = nullptr;
-        for (int i = 0; i < static_cast<int>(s.items.size()); ++i) {
-            const st::Item& item = core::at(s.items, static_cast<std::size_t>(i));
+        for (int i = 0; i < static_cast<int>(c.items.size()); ++i) {
+            const st::Item& item = core::at(c.items, static_cast<std::size_t>(i));
             ImGui::PushID(i);
             const char* tag = item.kind == st::ItemKind::kNode ? "N" : item.kind == st::ItemKind::kScript ? "S" : "C";
             gui::text_disabled("%s", tag);
             ImGui::SameLine();
-            if (ImGui::Selectable(item.label.c_str(), i == s.chosen, ImGuiSelectableFlags_None)) {
+            if (ImGui::Selectable(item.label.c_str(), i == c.chosen, ImGuiSelectableFlags_None)) {
                 picked = &item;
             }
-            if (i == s.chosen && s.scroll_to_chosen) {
+            if (i == c.chosen && c.scroll_to_chosen) {
                 ImGui::SetScrollHereY();
-                s.scroll_to_chosen = false;
+                c.scroll_to_chosen = false;
             }
             if (!item.hint.empty() || item.needs_binding) {
                 ImGui::SameLine(0.0F, 2.0F * scale * glyph.x);
@@ -697,7 +557,8 @@ void draw_list(float scale, ImFont* mono, ImFont* small_font)
         ImGui::PopFont();
         if (picked != nullptr) {
             const st::Item copy = *picked;
-            accept(copy);
+            script_editor::accept(&s.editor, &c, copy);
+            s.text = s.editor.GetText();
         }
     }
     ImGui::End();
@@ -870,6 +731,7 @@ void pane(float scale, ImFont* mono, ImFont* small_font)
     PanelState& s = state();
     if (!s.open) {
         s.focused = false;
+        s.text_focused = false;
         return;
     }
     set_up();
@@ -887,6 +749,7 @@ void pane(float scale, ImFont* mono, ImFont* small_font)
         ImGui::End();
         s.open = open;
         s.focused = false;
+        s.text_focused = false;
         return;
     }
     if (!s.loaded) {
@@ -911,56 +774,27 @@ void pane(float scale, ImFont* mono, ImFont* small_font)
         hud::get_message(message);
         s.take_back.clear();
     }
-    // The frame's typing, before the widget takes it: Ctrl+Space (the list, the space not typed), whether a word goes on.
-    ImGuiIO& io = ImGui::GetIO();
-    bool typed_word = false;
-    bool typed_other = false;
-    bool ctrl_space = false;
-    if (s.focused) {
-        ctrl_space = io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Space, false);
-        for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
-            const auto c = static_cast<char32_t>(io.InputQueueCharacters[i]);
-            if (st::is_word_char(c) || c == U'.') {
-                typed_word = true;
-            } else {
-                typed_other = true;
-            }
-        }
-        if (ctrl_space) {
-            io.InputQueueCharacters.resize(0); // (no space typed: Ctrl+Space is the list's)
-            typed_other = false;
-        }
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
-            save();
-        }
+    if (s.focused && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
+        save();
     }
-    const bool accept_now = list_keys();
-    if (accept_now && !s.items.empty()) {
-        accept(core::at(s.items, static_cast<std::size_t>(std::clamp(s.chosen, 0, static_cast<int>(s.items.size()) - 1))));
+    if (!s.completion.sources) {
+        s.completion.sources = completion_sources;
     }
     ImGui::PushFont(mono);
-    s.editor.Render("##scripttext", ImVec2(0.0F, 0.0F), false);
+    script_editor::frame(&s.editor, &s.completion, "##scripttext", &s.focused, &s.text_focused);
     s.rendered = true;
     ImGui::PopFont();
-    s.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     if (s.focused) {
         // (typing goes to the panel: the editor's keys rest, as with its other text fields)
+        ImGuiIO& io = ImGui::GetIO();
         io.WantCaptureKeyboard = true;
         io.WantTextInput = true;
     }
     s.text = s.editor.GetText();
-    if (ctrl_space || (typed_word && !typed_other) || (s.listing && !typed_other)) {
-        refresh_list(ctrl_space, typed_word);
-    } else if (typed_other) {
-        close_list();
-    }
-    if (!s.focused && !s.list_hovered) {
-        close_list(); // (the focus gone elsewhere)
-    }
     ImGui::End();
     s.open = open;
     if (!s.open) {
-        close_list();
+        script_editor::close_list(&s.completion);
     }
     draw_list(scale, mono, small_font);
 }

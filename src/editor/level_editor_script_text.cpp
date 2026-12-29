@@ -449,18 +449,38 @@ std::set<std::string> bound_names(std::string_view text)
     return out;
 }
 
+namespace {
+
+// Whether the text at `offset` is inside one of the editor's regions.
+bool in_a_region(std::string_view text, const std::vector<script_rules::FileRegion>& regions, std::size_t offset)
+{
+    const int line = position_of(text, offset).first + 1;
+    return std::ranges::any_of(regions, [&](const script_rules::FileRegion& region) {
+        return line >= region.begin_line && line <= region.end_line;
+    });
+}
+
+} // namespace
+
+std::set<std::string> own_bound_names(std::string_view text)
+{
+    const std::vector<script_rules::FileRegion> regions = script_rules::file_regions(std::string(text));
+    std::set<std::string> out;
+    for (const Binding& binding : find_bindings(text)) {
+        if (!in_a_region(text, regions, binding.at)) {
+            out.insert(binding.names.begin(), binding.names.end());
+        }
+    }
+    return out;
+}
+
 bool add_binding(std::string_view text, const std::string& name, Edit* edit)
 {
-    if (!is_identifier(name) || bound_names(text).contains(name)) {
+    if (!is_identifier(name) || own_bound_names(text).contains(name)) {
         return false;
     }
     const std::vector<script_rules::FileRegion> regions = script_rules::file_regions(std::string(text));
-    auto in_region = [&](std::size_t offset) {
-        const int line = position_of(text, offset).first + 1;
-        return std::ranges::any_of(regions, [&](const script_rules::FileRegion& region) {
-            return line >= region.begin_line && line <= region.end_line;
-        });
-    };
+    auto in_region = [&](std::size_t offset) { return in_a_region(text, regions, offset); };
     for (const Binding& binding : find_bindings(text)) {
         if (in_region(binding.at)) {
             continue;
@@ -563,6 +583,11 @@ Typed typed_at(std::string_view line_utf8, int column)
 
 std::vector<Item> complete(const Typed& typed, const Sources& sources, std::size_t limit)
 {
+    // (a keyword typed - yield, const, return... - is no name to complete: the list stays shut, so Enter after it is
+    // a new line - VS Code's list would show the keyword itself)
+    if (typed.where == Where::kCommand && keywords().contains(typed.prefix)) {
+        return {};
+    }
     struct Pool {
         const std::vector<std::string>* names;
         ItemKind kind;
@@ -654,6 +679,102 @@ std::map<std::string, std::string> parse_command_hints(std::string_view dts)
     return out;
 }
 
+namespace {
+
+// The file's lines coloured up to `line` (from 0): each span of the lines before it, with the state `line` starts in.
+template <typename Visit>
+LineState walk_lines(std::string_view text, int line, Visit&& visit)
+{
+    LineState state = LineState::kCode;
+    const std::vector<std::string_view> lines = lines_of(text);
+    for (int k = 0; k < line && k < static_cast<int>(lines.size()); ++k) {
+        std::string_view piece = core::at(lines, static_cast<std::size_t>(k));
+        if (piece.ends_with('\n')) {
+            piece.remove_suffix(1);
+        }
+        const std::u32string wide = to_u32(piece);
+        for (const Span& span : colour_line(piece, {}, &state)) {
+            visit(k, wide, span);
+        }
+    }
+    return state;
+}
+
+std::string_view line_at(std::string_view text, int line)
+{
+    const std::vector<std::string_view> lines = lines_of(text);
+    if (line < 0 || line >= static_cast<int>(lines.size())) {
+        return {};
+    }
+    std::string_view piece = core::at(lines, static_cast<std::size_t>(line));
+    if (piece.ends_with('\n')) {
+        piece.remove_suffix(1);
+    }
+    return piece;
+}
+
+// Whether a string / template / comment span is still open at its end (no closing quote, no */; // always).
+bool open_span(std::u32string_view piece, Tok tok)
+{
+    if (tok == Tok::kComment) {
+        return piece.substr(0, 2) == U"//" || piece.size() < 4 || piece.substr(piece.size() - 2) != U"*/";
+    }
+    return piece.size() < 2 || piece.back() != piece.front() || piece.at(piece.size() - 2) == U'\\';
+}
+
+} // namespace
+
+Inside inside_at(std::string_view text, int line, int column)
+{
+    LineState state = walk_lines(text, line, [](int, const std::u32string&, const Span&) {});
+    const std::u32string wide = to_u32(line_at(text, line));
+    const std::size_t col = std::min<std::size_t>(wide.size(), static_cast<std::size_t>(std::max(column, 0)));
+    const std::string before = to_utf8(std::u32string_view(wide).substr(0, col));
+    const LineState start = state;
+    const std::vector<Span> spans = colour_line(before, {}, &state);
+    if (spans.empty()) {
+        return start == LineState::kBlockComment ? Inside::kComment : start == LineState::kTemplate ? Inside::kString : Inside::kCode;
+    }
+    const Span& last = spans.back();
+    const std::u32string_view piece = std::u32string_view(wide).substr(last.from, last.length);
+    const bool text_like = last.tok == Tok::kString || last.tok == Tok::kScriptName || last.tok == Tok::kTemplate;
+    if ((text_like || last.tok == Tok::kComment) && last.from + last.length == col) {
+        // (a span carried over from the line before is open while the state says so)
+        const bool carried = last.from == 0 && start != LineState::kCode;
+        const bool open = carried ? state != LineState::kCode : open_span(piece, last.tok);
+        if (open) {
+            return last.tok == Tok::kComment ? Inside::kComment : Inside::kString;
+        }
+    }
+    return Inside::kCode;
+}
+
+int opener_line(std::string_view text, int line, int column)
+{
+    std::vector<int> open; // the lines of the brackets open so far
+    auto count = [&](int k, const std::u32string& wide, const Span& span, std::size_t stop) {
+        if (span.tok != Tok::kPunct) {
+            return;
+        }
+        for (std::size_t i = span.from; i < span.from + span.length && i < stop; ++i) {
+            const char32_t c = wide.at(i);
+            if (c == U'(' || c == U'[' || c == U'{') {
+                open.push_back(k);
+            } else if ((c == U')' || c == U']' || c == U'}') && !open.empty()) {
+                open.pop_back();
+            }
+        }
+    };
+    LineState state = walk_lines(text, line, [&](int k, const std::u32string& wide, const Span& span) { count(k, wide, span, wide.size()); });
+    const std::string_view here = line_at(text, line);
+    const std::u32string wide = to_u32(here);
+    const std::size_t stop = std::min<std::size_t>(wide.size(), static_cast<std::size_t>(std::max(column, 0)));
+    for (const Span& span : colour_line(here, {}, &state)) {
+        count(line, wide, span, stop);
+    }
+    return open.empty() ? -1 : open.back();
+}
+
 OnDisk on_disk(const std::string& base, const std::string& panel, const std::string& disk)
 {
     if (disk == base) {
@@ -689,6 +810,178 @@ LineChange line_change(std::string_view before, std::string_view after)
         change.text += core::at(new_lines, k);
     }
     return change;
+}
+
+// --- words -------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+enum class Kind : uint8_t { kBlank, kWord, kSeparator };
+
+Kind kind_of(char32_t c)
+{
+    constexpr std::u32string_view kSeparators = U"`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?";
+    if (c == U' ' || c == U'\t') {
+        return Kind::kBlank;
+    }
+    return kSeparators.find(c) != std::u32string_view::npos ? Kind::kSeparator : Kind::kWord;
+}
+
+struct Run {
+    std::size_t start = 0, end = 0;
+    Kind kind = Kind::kBlank; // kBlank: none found
+};
+
+// The run of one kind (a word or separators) before `index`, blanks before the cursor skipped; its end taken to where
+// the run really ends (the cursor may stand inside it).
+Run run_before(std::u32string_view line, std::size_t index)
+{
+    std::size_t i = std::min(index, line.size());
+    while (i > 0 && kind_of(line.at(i - 1)) == Kind::kBlank) {
+        --i;
+    }
+    if (i == 0) {
+        return {};
+    }
+    Run run{.start = i, .end = i, .kind = kind_of(line.at(i - 1))};
+    while (run.start > 0 && kind_of(line.at(run.start - 1)) == run.kind) {
+        --run.start;
+    }
+    while (run.end < line.size() && kind_of(line.at(run.end)) == run.kind) {
+        ++run.end;
+    }
+    return run;
+}
+
+Run run_after(std::u32string_view line, std::size_t index)
+{
+    std::size_t i = std::min(index, line.size());
+    while (i < line.size() && kind_of(line.at(i)) == Kind::kBlank) {
+        ++i;
+    }
+    if (i == line.size()) {
+        return {};
+    }
+    Run run{.start = i, .end = i, .kind = kind_of(line.at(i))};
+    while (run.end < line.size() && kind_of(line.at(run.end)) == run.kind) {
+        ++run.end;
+    }
+    while (run.start > 0 && kind_of(line.at(run.start - 1)) == run.kind) {
+        --run.start;
+    }
+    return run;
+}
+
+} // namespace
+
+std::size_t word_left(std::u32string_view line, std::size_t index)
+{
+    Run run = run_before(line, index);
+    // (one separator standing against the word before it: stepped over)
+    if (run.kind == Kind::kSeparator && run.end - run.start == 1 && run.start > 0 && kind_of(line.at(run.start - 1)) == Kind::kWord) {
+        run = run_before(line, run.start);
+    }
+    return run.kind == Kind::kBlank ? 0 : run.start;
+}
+
+std::size_t word_right(std::u32string_view line, std::size_t index)
+{
+    Run run = run_after(line, index);
+    if (run.kind == Kind::kSeparator && run.end - run.start == 1 && run.end < line.size() && kind_of(line.at(run.end)) == Kind::kWord) {
+        run = run_after(line, run.end);
+    }
+    return run.kind == Kind::kBlank ? line.size() : run.end;
+}
+
+std::size_t delete_word_left(std::u32string_view line, std::size_t index)
+{
+    index = std::min(index, line.size());
+    std::size_t blanks = index;
+    while (blanks > 0 && kind_of(line.at(blanks - 1)) == Kind::kBlank) {
+        --blanks;
+    }
+    if (index - blanks >= 2) {
+        return blanks;
+    }
+    const Run run = run_before(line, index);
+    return run.kind == Kind::kBlank ? 0 : run.start;
+}
+
+std::size_t delete_word_right(std::u32string_view line, std::size_t index)
+{
+    index = std::min(index, line.size());
+    std::size_t blanks = index;
+    while (blanks < line.size() && kind_of(line.at(blanks)) == Kind::kBlank) {
+        ++blanks;
+    }
+    if (blanks - index >= 2) {
+        return blanks;
+    }
+    const Run run = run_after(line, index);
+    // (the run from the cursor on: a cursor inside a word takes the rest of it)
+    return run.kind == Kind::kBlank ? line.size() : run.end;
+}
+
+std::pair<std::size_t, std::size_t> word_at(std::u32string_view line, std::size_t index)
+{
+    index = std::min(index, line.size());
+    std::size_t start = index;
+    std::size_t end = index;
+    while (end < line.size() && kind_of(line.at(end)) == Kind::kWord) {
+        ++end;
+    }
+    while (start > 0 && kind_of(line.at(start - 1)) == Kind::kWord) {
+        --start;
+    }
+    return {start, end};
+}
+
+std::pair<std::size_t, std::size_t> run_at(std::u32string_view line, std::size_t index)
+{
+    if (line.empty()) {
+        return {0, 0};
+    }
+    index = std::min(index, line.size() - 1);
+    const Kind kind = kind_of(line.at(index));
+    std::size_t start = index;
+    std::size_t end = index + 1;
+    while (start > 0 && kind_of(line.at(start - 1)) == kind) {
+        --start;
+    }
+    while (end < line.size() && kind_of(line.at(end)) == kind) {
+        ++end;
+    }
+    return {start, end};
+}
+
+LineBrackets line_brackets(std::u32string_view line, std::size_t index)
+{
+    LineBrackets found;
+    char32_t quote = 0;
+    const std::size_t end = std::min(index, line.size());
+    for (std::size_t i = 0; i < end; ++i) {
+        const char32_t c = line.at(i);
+        if (quote != 0) {
+            if (c == U'\\') {
+                ++i;
+            } else if (c == quote) {
+                quote = 0;
+            }
+        } else if (c == U'"' || c == U'\'' || c == U'`') {
+            quote = c;
+        } else if (c == U'/' && i + 1 < end && line.at(i + 1) == U'/') {
+            break;
+        } else if (c == U'(' || c == U'[' || c == U'{') {
+            ++found.open;
+        } else if (c == U')' || c == U']' || c == U'}') {
+            if (found.open > 0) {
+                --found.open;
+            } else {
+                found.closer = static_cast<int>(i);
+            }
+        }
+    }
+    return found;
 }
 
 int line_in(std::string_view where)

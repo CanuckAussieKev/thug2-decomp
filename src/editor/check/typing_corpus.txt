@@ -1,0 +1,913 @@
+# NOT ORIGINAL - the Script panel's typing corpus (round EDTYPING): what a VS Code user presses for each form of the
+# script language (docs/qb-ts.md) and the edits one makes, and the text that must come out. Read by
+# thug2_editor_check (typing_checks.cpp - the format is described there) and by tools/editor_typing.test.ts, which
+# compiles every case's text with the editor's compiler. Keys are typed as a VS Code user types: closers typed
+# explicitly, Enter then the body (never the indentation), closing braces typed at the start of their lines.
+
+=== header
+import { script, global, on, cmd, N, G, vec, pair, f, fbits, s, L, all, call, callOn, run, test, is, random, repeat, randomRange, add, sub, mul, div, lt, gt, at, dot, val, code } from "qb";
+const { Wait, Obj_MoveToNode, Obj_WaitMove, SendException, create_panel_message, PlaySound, IsAlive, SpawnScript, Obj_PlayAnim } = cmd;
+
+# --- definitions ------------------------------------------------------------------------------------------------------
+
+=== case the reported line: a script typed from nothing
+--- keys
+script("my_panel_test", function* (p) {@Enter@
+yield* Wait(1, N.seconds);@Enter@
+});
+--- expect
+script("my_panel_test", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+--- cursor 3:4
+
+=== case a script with defaults, an object's command and its fields
+--- keys
+script("with_defaults", { speed: 10, name: N.Ped01 }, function* (p) {@Enter@
+yield* on(N.Ped01).Obj_MoveToNode({ name: N.Path01, speed: f(15) });@Enter@
+yield* Obj_WaitMove();@Enter@
+});
+--- expect
+script("with_defaults", { speed: 10, name: N.Ped01 }, function* (p) {
+    yield* on(N.Ped01).Obj_MoveToNode({ name: N.Path01, speed: f(15) });
+    yield* Obj_WaitMove();
+});
+
+=== case two scripts one after another, a blank line between
+--- keys
+script("first", function* (p) {@Enter@
+yield* Wait(1);@Enter@
+});@Enter@
+@Enter@
+script("second", function* (p) {@Enter@
+yield* Wait(2);@Enter@
+});
+--- expect
+script("first", function* (p) {
+    yield* Wait(1);
+});
+
+script("second", function* (p) {
+    yield* Wait(2);
+});
+
+=== case a global value
+--- keys
+global("my_count", 5);
+--- expect
+global("my_count", 5);
+
+=== case a global array over lines, a trailing comma
+--- keys
+global("my_list", [@Enter@
+1,@Enter@
+2,@Enter@
+3,@Enter@
+]);
+--- expect
+global("my_list", [
+    1,
+    2,
+    3,
+]);
+
+=== case a global structure over lines: strings, vectors, arrays of names
+--- keys
+global("my_struct", {@Enter@
+a: 1,@Enter@
+b: "two",@Enter@
+c: vec(1, 2, -3.5),@Enter@
+d: [N.Ped01, N.Path01],@Enter@
+});
+--- expect
+global("my_struct", {
+    a: 1,
+    b: "two",
+    c: vec(1, 2, -3.5),
+    d: [N.Ped01, N.Path01],
+});
+
+=== case a script held in a global's structure: code(function* ...)
+--- keys
+global("my_table", {@Enter@
+run_me: code(function* (p) {@Enter@
+yield* Wait(1);@Enter@
+}),@Enter@
+});
+--- expect
+global("my_table", {
+    run_me: code(function* (p) {
+        yield* Wait(1);
+    }),
+});
+
+=== case the import and the binding typed into an empty file
+--- options bare
+--- keys
+import { script, cmd, N } from "qb";@Enter@
+const { Wait } = cmd;@Enter@
+@Enter@
+script("typed_from_nothing", function* (p) {@Enter@
+yield* Wait(1, N.seconds);@Enter@
+});
+--- expect
+import { script, cmd, N } from "qb";
+const { Wait } = cmd;
+
+script("typed_from_nothing", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+
+=== case a binding typed below the script that uses it (TypeScript's module scope)
+--- options bare
+--- start
+import { script, cmd, N } from "qb";
+
+script("uses_a_later_binding", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+
+@|@
+--- keys
+const { Wait } = cmd;
+--- expect
+import { script, cmd, N } from "qb";
+
+script("uses_a_later_binding", function* (p) {
+    yield* Wait(1, N.seconds);
+});
+
+const { Wait } = cmd;
+
+# --- statements ----------------------------------------------------------------------------------------------------------
+
+=== case calls with names, structures, arrays, vectors and floats
+--- start
+script("calls", function* (p) {
+    @|@
+});
+--- keys
+yield* SendException(N.ED_FishGo, { name: N.Fish01 });@Enter@
+yield* PlaySound({ sounds: [N.Ped01, N.Path01], pitch: f(100), at: vec(0, 50, -10) });@Enter@
+yield* create_panel_message({ id: N.msg, text: "Nice one!", time: 2500 });
+--- expect
+script("calls", function* (p) {
+    yield* SendException(N.ED_FishGo, { name: N.Fish01 });
+    yield* PlaySound({ sounds: [N.Ped01, N.Path01], pitch: f(100), at: vec(0, 50, -10) });
+    yield* create_panel_message({ id: N.msg, text: "Nice one!", time: 2500 });
+});
+
+=== case on(...).Command, callOn, call, run
+--- start
+script("objects", function* (p) {
+    @|@
+});
+--- keys
+yield* on(N.Ped01).Obj_PlayAnim({ Anim: N.Wave });@Enter@
+yield* callOn(N.Ped01, p.cmd, { speed: 2 });@Enter@
+yield* call(p.script, { a: 1 });@Enter@
+yield* call(all(p));@Enter@
+yield* run(G.my_count);
+--- expect
+script("objects", function* (p) {
+    yield* on(N.Ped01).Obj_PlayAnim({ Anim: N.Wave });
+    yield* callOn(N.Ped01, p.cmd, { speed: 2 });
+    yield* call(p.script, { a: 1 });
+    yield* call(all(p));
+    yield* run(G.my_count);
+});
+
+=== case a call's structure over lines
+--- start
+script("message", function* (p) {
+    @|@
+});
+--- keys
+yield* create_panel_message({@Enter@
+id: N.msg,@Enter@
+text: "Nice one!",@Enter@
+time: 2500,@Enter@
+});
+--- expect
+script("message", function* (p) {
+    yield* create_panel_message({
+        id: N.msg,
+        text: "Nice one!",
+        time: 2500,
+    });
+});
+
+=== case a call's arguments over lines, a trailing comma
+--- start
+script("arguments", function* (p) {
+    @|@
+});
+--- keys
+yield* SendException(@Enter@
+N.ED_FishGo,@Enter@
+{ name: N.Fish01 },@Enter@
+);
+--- expect
+script("arguments", function* (p) {
+    yield* SendException(
+        N.ED_FishGo,
+        { name: N.Fish01 },
+    );
+});
+
+=== case if / else if / else
+--- start
+script("chain", function* (p) {
+    @|@
+});
+--- keys
+if (yield* IsAlive()) {@Enter@
+yield* Wait(1);@Enter@
+} else if (test(lt(p.x, 3))) {@Enter@
+yield* Wait(2);@Enter@
+} else {@Enter@
+yield* Wait(3);@Enter@
+}
+--- expect
+script("chain", function* (p) {
+    if (yield* IsAlive()) {
+        yield* Wait(1);
+    } else if (test(lt(p.x, 3))) {
+        yield* Wait(2);
+    } else {
+        yield* Wait(3);
+    }
+});
+
+=== case if not a command's result
+--- start
+script("negated", function* (p) {
+    @|@
+});
+--- keys
+if (!(yield* IsAlive())) {@Enter@
+return;@Enter@
+}
+--- expect
+script("negated", function* (p) {
+    if (!(yield* IsAlive())) {
+        return;
+    }
+});
+
+=== case a counted loop: repeat() and do ... while
+--- start
+script("counted", function* (p) {
+    @|@
+});
+--- keys
+const loop = repeat();@Enter@
+do {@Enter@
+yield* Wait(1, N.gameframe);@Enter@
+} while (loop.again(5));
+--- expect
+script("counted", function* (p) {
+    const loop = repeat();
+    do {
+        yield* Wait(1, N.gameframe);
+    } while (loop.again(5));
+});
+
+=== case while (true) with an if and break nested inside
+--- start
+script("forever", function* (p) {
+    @|@
+});
+--- keys
+while (true) {@Enter@
+yield* Wait(1);@Enter@
+if (test(gt(p.x, 1))) {@Enter@
+break;@Enter@
+}@Enter@
+}
+--- expect
+script("forever", function* (p) {
+    while (true) {
+        yield* Wait(1);
+        if (test(gt(p.x, 1))) {
+            break;
+        }
+    }
+});
+
+=== case a Random among statements
+--- start
+script("pick", function* (p) {
+    @|@
+});
+--- keys
+const pick0 = random(2, [0, 1, 2]);@Enter@
+if (pick0 === 0) {@Enter@
+yield* Wait(1);@Enter@
+} else if (pick0 === 1) {@Enter@
+yield* Wait(2);@Enter@
+} else {@Enter@
+yield* Wait(3);@Enter@
+}
+--- expect
+script("pick", function* (p) {
+    const pick0 = random(2, [0, 1, 2]);
+    if (pick0 === 0) {
+        yield* Wait(1);
+    } else if (pick0 === 1) {
+        yield* Wait(2);
+    } else {
+        yield* Wait(3);
+    }
+});
+
+=== case a Random among a call's fields: nested brackets of every kind
+--- start
+script("fields", function* (p) {
+    @|@
+});
+--- keys
+yield* PlaySound(...random(1, [[{ a: 1 }], [{ a: 2 }, N.Flag]]));
+--- expect
+script("fields", function* (p) {
+    yield* PlaySound(...random(1, [[{ a: 1 }], [{ a: 2 }, N.Flag]]));
+});
+
+=== case a switch: is(...) chains
+--- start
+script("switch", function* (p) {
+    @|@
+});
+--- keys
+if (is(p.x, 1)) {@Enter@
+yield* Wait(1);@Enter@
+} else if (is(p.x, 2) || is(p.x, 3)) {@Enter@
+yield* Wait(2);@Enter@
+} else {@Enter@
+yield* Wait(4);@Enter@
+}
+--- expect
+script("switch", function* (p) {
+    if (is(p.x, 1)) {
+        yield* Wait(1);
+    } else if (is(p.x, 2) || is(p.x, 3)) {
+        yield* Wait(2);
+    } else {
+        yield* Wait(4);
+    }
+});
+
+=== case expressions: operators nested, globals, at / dot / val
+--- start
+script("maths", function* (p) {
+    @|@
+});
+--- keys
+p.x = add(p.speed, 1);@Enter@
+p.y = mul(sub(p.x, 2), div(p.speed, 4));@Enter@
+p.z = randomRange(1, 10);@Enter@
+p.big = add(G.my_count, val(p.x));@Enter@
+p.item = at(p.list, 0);@Enter@
+p.part = dot(p.st, N.b);
+--- expect
+script("maths", function* (p) {
+    p.x = add(p.speed, 1);
+    p.y = mul(sub(p.x, 2), div(p.speed, 4));
+    p.z = randomRange(1, 10);
+    p.big = add(G.my_count, val(p.x));
+    p.item = at(p.list, 0);
+    p.part = dot(p.st, N.b);
+});
+
+=== case values: numbers, floats, strings, localised text, pairs, structures with names
+--- start
+script("values", function* (p) {
+    @|@
+});
+--- keys
+p.int = -7;@Enter@
+p.float = 1.25;@Enter@
+p.whole = f(2);@Enter@
+p.nan = fbits(0x7fc00000);@Enter@
+p.text = "plain";@Enter@
+p.single = 'single quoted';@Enter@
+p.local = L("Hello");@Enter@
+p.pair = pair(1, 2);@Enter@
+p.st = s({ a: 1 }, N.Flag);@Enter@
+p.list = [[1, 2], [3, [4, 5]]];@Enter@
+return { speed: 1.5 };
+--- expect
+script("values", function* (p) {
+    p.int = -7;
+    p.float = 1.25;
+    p.whole = f(2);
+    p.nan = fbits(0x7fc00000);
+    p.text = "plain";
+    p.single = 'single quoted';
+    p.local = L("Hello");
+    p.pair = pair(1, 2);
+    p.st = s({ a: 1 }, N.Flag);
+    p.list = [[1, 2], [3, [4, 5]]];
+    return { speed: 1.5 };
+});
+
+=== case strings with escaped quotes and an apostrophe inside
+--- start
+script("quotes", function* (p) {
+    @|@
+});
+--- keys
+yield* create_panel_message({ text: "He said \"hi\" and it's ok", time: 2500 });@Enter@
+p.path = "C:\\data\\";
+--- expect
+script("quotes", function* (p) {
+    yield* create_panel_message({ text: "He said \"hi\" and it's ok", time: 2500 });
+    p.path = "C:\\data\\";
+});
+
+=== case comments: quotes and brackets in a line comment, a block comment
+--- start
+script("comments", function* (p) {
+    @|@
+});
+--- keys
+yield* Wait(1); // it's 'quoted' and (bracketed) and "this"@Enter@
+/* a block comment */@Enter@
+yield* Wait(2);
+--- expect
+script("comments", function* (p) {
+    yield* Wait(1); // it's 'quoted' and (bracketed) and "this"
+    /* a block comment */
+    yield* Wait(2);
+});
+
+=== case a closer typed with no pair kept: the line moved to its opener's indentation
+--- start
+script("outdent", function* (p) {
+    if (test(val(p.a))) {
+        yield* Wait(1);
+        @|@
+--- keys
+}@Enter@
+});
+--- expect
+script("outdent", function* (p) {
+    if (test(val(p.a))) {
+        yield* Wait(1);
+    }
+});
+
+=== case a closer that was there before is not typed over (only an auto-closed one is)
+--- options nocompile
+--- start
+script("no_over", function* (p) {
+    yield* Wait(1@|@);
+});
+--- keys
+)
+--- expect
+script("no_over", function* (p) {
+    yield* Wait(1));
+});
+
+# --- typing keys ---------------------------------------------------------------------------------------------------------
+
+=== case Backspace in an empty auto-closed pair takes both
+--- start
+script("pair_back", function* (p) {
+    @|@
+});
+--- keys
+yield* Wait(@BS@(1);
+--- expect
+script("pair_back", function* (p) {
+    yield* Wait(1);
+});
+
+=== case Backspace in the indentation goes back a tab stop; Tab goes on to the next
+--- start
+script("indent_keys", function* (p) {
+    @|@
+});
+--- keys
+if (test(val(p.a))) {@Enter@
+@BS@@Tab@yield* Wait(1);@Enter@
+}
+--- expect
+script("indent_keys", function* (p) {
+    if (test(val(p.a))) {
+        yield* Wait(1);
+    }
+});
+
+=== case Enter leaves a line of only indentation empty, and the white space before the cursor goes
+--- start
+script("blank_lines", function* (p) {
+    @|@
+});
+--- keys
+yield* Wait(1); @Enter@
+@Enter@
+yield* Wait(2);
+--- expect
+script("blank_lines", function* (p) {
+    yield* Wait(1);
+
+    yield* Wait(2);
+});
+
+=== case Enter at the start of an indented line: a blank line above, the line keeps its indentation
+--- start
+script("enter_at_start", function* (p) {
+@|@    yield* Wait(1);
+});
+--- keys
+@Enter@
+--- expect
+script("enter_at_start", function* (p) {
+
+    yield* Wait(1);
+});
+--- cursor 3:5
+
+=== case Tab spaces to the next tab stop
+--- start
+script("tab_stop", function* (p) {
+    p.a = 1;@|@
+});
+--- keys
+@Tab@// note
+--- expect
+script("tab_stop", function* (p) {
+    p.a = 1;    // note
+});
+
+=== case Tab and Shift+Tab over selected lines
+--- start
+script("tabs", function* (p) {
+yield* Wait(1);
+yield* Wait(2);
+@|@});
+--- keys
+@Up@@Up@@Home@@S-Down@@S-Down@@Tab@@Tab@@S-Tab@
+--- expect
+script("tabs", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+});
+
+=== case Ctrl+] and Ctrl+[ indent and outdent the line
+--- start
+script("brackets_keys", function* (p) {
+yield* Wait(1);@|@
+});
+--- keys
+@C-]@@C-]@@C-[@
+--- expect
+script("brackets_keys", function* (p) {
+    yield* Wait(1);
+});
+
+=== case Home goes to the first non-space, then to column 1
+--- start
+script("home", function* (p) {
+    yield* Wait(1);@|@
+});
+--- keys
+@Home@// @End@ // done@Home@@Home@
+--- expect
+script("home", function* (p) {
+    // yield* Wait(1); // done
+});
+--- cursor 2:1
+
+=== case Ctrl+/ comments the selected lines at their least indentation
+--- start
+script("comment_keys", function* (p) {
+    yield* Wait(1);
+    if (test(val(p.a))) {
+        yield* Wait(2);
+@|@    }
+});
+--- keys
+@Up@@Up@@S-Down@@S-Down@@S-Down@@C-/@
+--- expect
+script("comment_keys", function* (p) {
+    yield* Wait(1);
+    // if (test(val(p.a))) {
+    //     yield* Wait(2);
+    // }
+});
+
+=== case Ctrl+/ twice gives the lines back
+--- start
+script("comment_twice", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);@|@
+});
+--- keys
+@S-Up@@C-/@@C-/@
+--- expect
+script("comment_twice", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+});
+
+=== case Ctrl+Enter and Ctrl+Shift+Enter: a line below and above, wherever the cursor is
+--- start
+script("lines", function* (p) {
+    yield* Wa@|@it(2);
+});
+--- keys
+@C-Enter@yield* Wait(3);@Up@@C-S-Enter@yield* Wait(1);
+--- expect
+script("lines", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+    yield* Wait(3);
+});
+
+=== case Ctrl+Backspace takes the word before the cursor
+--- start
+script("word_back", function* (p) {
+    yield* Wait(1, N.seconds@|@);
+});
+--- keys
+@C-BS@gameframe
+--- expect
+script("word_back", function* (p) {
+    yield* Wait(1, N.gameframe);
+});
+
+=== case an auto-closed pair is kept while the cursor moves inside it, forgotten once it leaves
+--- options nocompile
+--- start
+script("kept_inside", function* (p) {
+    @|@
+});
+--- keys
+p.a = add(1@Left@@Right@, 2);@Enter@
+p.b = add(1@Up@@Down@@End@)
+--- expect
+script("kept_inside", function* (p) {
+    p.a = add(1, 2);
+    p.b = add(1))
+});
+
+# --- edits of existing text ------------------------------------------------------------------------------------------
+
+=== case a statement inserted inside an existing script
+--- start
+script("existing", function* (p) {
+    yield* Wait(1);@|@
+    yield* Wait(3);
+});
+--- keys
+@Enter@yield* Wait(2);
+--- expect
+script("existing", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+    yield* Wait(3);
+});
+
+=== case a line deleted (Ctrl+Shift+K), undone and redone
+--- start
+script("delete_line", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);@|@
+    yield* Wait(3);
+});
+--- keys
+@C-S-k@@C-z@@C-y@
+--- expect
+script("delete_line", function* (p) {
+    yield* Wait(1);
+    yield* Wait(3);
+});
+
+=== case a line deleted by selecting it and Backspace
+--- start
+script("select_delete", function* (p) {
+    yield* Wait(1);
+@|@    yield* Wait(2);
+    yield* Wait(3);
+});
+--- keys
+@S-Down@@BS@
+--- expect
+script("select_delete", function* (p) {
+    yield* Wait(1);
+    yield* Wait(3);
+});
+
+=== case an argument changed, undone a step at a time and redone
+--- start
+script("argument", function* (p) {
+    yield* Wait(1@|@, N.seconds);
+});
+--- keys
+@BS@2@C-z@@C-z@@C-y@@C-y@
+--- expect
+script("argument", function* (p) {
+    yield* Wait(2, N.seconds);
+});
+
+=== case a selection typed over, undone and redone (redo in the order the change was made)
+--- start
+script("typed_over", function* (p) {
+    yield* Wait(10@|@);
+});
+--- keys
+@S-Left@@S-Left@5@C-z@@C-y@
+--- expect
+script("typed_over", function* (p) {
+    yield* Wait(5);
+});
+
+=== case a word wrapped in quotes by typing a quote over it, undone and redone
+--- start
+script("wrap", function* (p) {
+    yield* create_panel_message({ text: Hello@|@ });
+});
+--- keys
+@S-Left@@S-Left@@S-Left@@S-Left@@S-Left@"@C-z@@C-y@
+--- expect
+script("wrap", function* (p) {
+    yield* create_panel_message({ text: "Hello" });
+});
+
+=== case a value wrapped in brackets by typing a bracket over it
+--- start
+script("wrap_bracket", function* (p) {
+    p.b = p.a@|@;
+});
+--- keys
+@S-Left@@S-Left@@S-Left@[
+--- expect
+script("wrap_bracket", function* (p) {
+    p.b = [p.a];
+});
+
+=== case a block pasted at an indented line: moved to the cursor's indentation; undone and redone
+--- start
+script("pasted", function* (p) {
+    @|@
+});
+--- clipboard
+yield* Wait(1);
+    yield* Wait(2);
+    if (test(val(p.a))) {
+        yield* Wait(3);
+    }
+--- keys
+@C-v@@C-z@@C-y@
+--- expect
+script("pasted", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+    if (test(val(p.a))) {
+        yield* Wait(3);
+    }
+});
+
+=== case undo takes typing back a word at a time, redo brings it again
+--- start
+script("undo_runs", function* (p) {
+    @|@
+});
+--- keys
+yield* Wait(1);@Enter@
+yield* Wait(2);@C-z@@C-z@@C-z@@C-y@@C-y@@C-y@
+--- expect
+script("undo_runs", function* (p) {
+    yield* Wait(1);
+    yield* Wait(2);
+});
+
+=== case undo after typing: the last word taken back (the space before it stays), typing goes on there
+--- options nocompile
+--- start
+script("undo_word", function* (p) {
+    @|@
+});
+--- keys
+yield* Wait(1);@C-z@x
+--- expect
+script("undo_word", function* (p) {
+    yield* x
+});
+
+# --- completion ----------------------------------------------------------------------------------------------------------
+
+=== case Enter accepts the completion list's choice
+--- start
+script("complete_enter", function* (p) {
+    @|@
+});
+--- keys
+yield* Wai@Enter@(1);
+--- expect
+script("complete_enter", function* (p) {
+    yield* Wait(1);
+});
+
+=== case Tab accepts the completion list's choice
+--- start
+script("complete_tab", function* (p) {
+    @|@
+});
+--- keys
+yield* SendExc@Tab@(N.ED_FishGo);
+--- expect
+script("complete_tab", function* (p) {
+    yield* SendException(N.ED_FishGo);
+});
+
+=== case Enter after a word the list already spells is a new line, not the list's
+--- start
+script("complete_exact", function* (p) {
+    @|@
+});
+--- keys
+yield* SendException(@Enter@
+N.ED_FishGo@Enter@
+);
+--- expect
+script("complete_exact", function* (p) {
+    yield* SendException(
+        N.ED_FishGo
+    );
+});
+
+=== case Escape closes the list; typing on past it
+--- start
+script("complete_escape", function* (p) {
+    @|@
+});
+--- keys
+yield* Wai@Esc@t(1);@Enter@
+yield* Obj_Wa@Esc@itMove();
+--- expect
+script("complete_escape", function* (p) {
+    yield* Wait(1);
+    yield* Obj_WaitMove();
+});
+
+=== case Ctrl+Space opens the list without typing a space
+--- start
+script("complete_space", function* (p) {
+    @|@
+});
+--- keys
+yield*@C-Space@@Esc@ Wait(1);
+--- expect
+script("complete_space", function* (p) {
+    yield* Wait(1);
+});
+
+=== case a command the file doesn't bind, accepted from the list, is bound on its own cmd line
+--- options bare
+--- start
+import { script, cmd } from "qb";
+const { Wait } = cmd; // (the commands your own scripts call)
+
+script("binds", function* (p) {
+    @|@
+});
+--- keys
+yield* KillSp@Enter@();
+--- expect
+import { script, cmd } from "qb";
+const { Wait, KillSpawnedScript } = cmd; // (the commands your own scripts call)
+
+script("binds", function* (p) {
+    yield* KillSpawnedScript();
+});
+
+=== case a command only the editor's commands region binds is bound on the file's own line too
+--- options bare
+--- start
+import { script, cmd, N } from "qb";
+const { Wait } = cmd;
+
+script("mine", function* (p) {
+    @|@
+});
+
+// editor:begin commands editor #00000000
+const { SpawnScript } = cmd;
+// editor:end commands editor
+--- keys
+yield* SpawnSc@Enter@(N.my_other);
+--- expect
+import { script, cmd, N } from "qb";
+const { Wait, SpawnScript } = cmd;
+
+script("mine", function* (p) {
+    yield* SpawnScript(N.my_other);
+});
+
+// editor:begin commands editor #00000000
+const { SpawnScript } = cmd;
+// editor:end commands editor

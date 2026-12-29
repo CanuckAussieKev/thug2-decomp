@@ -11,6 +11,7 @@ add_executable(thug2_editor_check
     make_checks.cpp
     script_checks.cpp
     script_text_checks.cpp
+    typing_checks.cpp
     content_checks.cpp
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_work_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_rules.cpp"
@@ -22,10 +23,15 @@ add_executable(thug2_editor_check
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_make_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_script_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_script_text.cpp"
+    "${PROJECT_SOURCE_DIR}/src/editor/level_editor_script_editor.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_node_script_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/level_editor_content_rules.cpp"
     "${PROJECT_SOURCE_DIR}/src/base/core/checksums.cpp"
     "${PROJECT_SOURCE_DIR}/src/base/core/checked_index.cpp"
     "${PROJECT_SOURCE_DIR}/src/base/core/format.cpp"
 )
-target_link_libraries(thug2_editor_check PRIVATE thug2_options) # (C++20, GSL, the warnings; src on the include path)
+target_link_libraries(thug2_editor_check PRIVATE thug2_options imgui_text_edit_check) # (C++20, GSL, the warnings; src on the include path)
+# (round EDTYPING) the Script panel's typing (typing_checks.cpp) driven headless through the panel's own widget code
+# (Dear ImGui and the text widget compiled for this program: imgui_text_edit_check, the root CMakeLists.txt); its
+# corpus beside this file, read when the program runs.
+target_compile_definitions(thug2_editor_check PRIVATE "THUG2_EDITOR_CHECK_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
