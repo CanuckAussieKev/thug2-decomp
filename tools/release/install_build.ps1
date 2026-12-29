@@ -1,6 +1,7 @@
 # NOT ORIGINAL - installs a build into a game folder for good, under the game lock (tools/release/round.ts's install
 # phase): the old exe / pdb / editor plugin are kept in <game root>\.install-backup-<Tag>; deploy_build puts the new
-# files in; the lock's backups are then replaced by the new files, so releasing the lock keeps them.
+# files in (the level editor's tools folder too, when its bundle changed - without it a game's editor compiled its
+# scripts with the converter core of its first install); the lock's backups are then replaced by the new files, so releasing the lock keeps them.
 #   powershell -File tools/release/install_build.ps1 -Game C:\Games\THUG2 -BuildDir <build folder> -Tag <name>
 param(
     [Parameter(Mandatory = $true)][string]$Game,
@@ -21,7 +22,7 @@ try {
         $p = Join-Path $gameRoot $f
         if (Test-Path $p) { Copy-Item $p (Join-Path $bak (Split-Path $f -Leaf)) -Force }
     }
-    & (Join-Path $root 'tools\game\deploy_build.ps1') -Game $Game -Arch $Arch -BuildDir $BuildDir -NoEditorTools
+    & (Join-Path $root 'tools\game\deploy_build.ps1') -Game $Game -Arch $Arch -BuildDir $BuildDir
     if ($LASTEXITCODE -ne 0) { "deploy failed ($LASTEXITCODE)"; exit 1 }
     'deployed'
     # The lock puts its backups back on release: make the new files the backups, so they stay.
