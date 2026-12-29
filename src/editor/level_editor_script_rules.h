@@ -18,6 +18,11 @@
 // those pieces: WHEN something happens to its owner, THEN its steps run, in order, on the owner.
 namespace frontend::level_editor::script_rules {
 
+// (round QEDIT) The language of a level's script file: TypeScript (<key>.editor.ts, docs/qb-ts.md) or Q - NeverScript's
+// text (<key>.editor.ns, docs/q-editing.md), what vanilla THUG2's and THUGPRO's modders write. The two are kept in
+// step: the one saved is compiled to the .qb, the other made again from it (regenerate below).
+enum class Lang : uint8_t { kTs, kQ };
+
 struct Vec3 {
     float x = 0.0F, y = 0.0F, z = 0.0F;
 };
@@ -162,10 +167,11 @@ struct Writer {
     // (Ped_StopMoving, as the stock scripts do before a ped's own moves - BO_STATECONTROL_drummer_drumstanding,
     // ped_walker_hit_dead_end); it stays where the block put it.
     std::function<bool(const std::string&)> walks_path;
+    Lang lang = Lang::kTs; // (round QEDIT) the file's language: the regions written in it
 };
 Region block_region(const Block& block, const Writer& writer);
-Region setup_region(const std::vector<Block>& blocks);
-Region goal_region(const GoalScript& goal);
+Region setup_region(const std::vector<Block>& blocks, Lang lang = Lang::kTs);
+Region goal_region(const GoalScript& goal, Lang lang = Lang::kTs);
 // The commands region (`const { ... } = cmd;`) binding every command the others call - but those the file's own lines
 // bind already (`bound_elsewhere`: script_text::own_bound_names; round EDHINTS): the compiler takes a name bound twice,
 // TypeScript - VS Code, tsc - refuses it ("Cannot redeclare block-scoped variable"), and the file's own header binds
@@ -199,8 +205,8 @@ std::vector<FileRegion> file_regions(const std::string& text);
 // (round EDSCRIPTPANEL) `text` without the region "<kind> <key>" (its begin line to its end line): what Write Again
 // takes out before the editor writes the region again. False: no such region.
 bool drop_region(std::string* text, const std::string& region);
-// A new file's top (the imports and a line for the modder's own commands).
-std::string file_header(const std::string& title);
+// A new file's top (TypeScript: the imports and a line for the modder's own commands; Q: its comments alone).
+std::string file_header(const std::string& title, Lang lang = Lang::kTs);
 // (round EDSCRIPT2) Whether the level's script file may be written, compiled or loaded now: a level up (`key`, its
 // copy key, not 0), layouts not refused, and its edited copy's layout in place (`layout_in_place`:
 // layout::editing_copy()). The level's scene is up a while before its layout is put in place; written then, the file
@@ -211,10 +217,21 @@ bool may_use_file(uint32_t key, bool refused, bool layout_in_place);
 // body has no break or return and calls nothing that may wait - a command whose name has "wait" in it, or a script
 // (`is_command`: the name is a C function - it returns at once). One runs its whole body again in the same frame, for
 // ever: the game freezes, as the original's would. Each "<script>, line <n>" (n from 1).
-std::vector<std::string> endless_loops(const std::string& text, const std::function<bool(const std::string&)>& is_command);
-// The scripts the file defines (script("<name>", ...)), in order.
-std::vector<std::string> script_names(const std::string& text);
-// A compile's output read for its fault: the .ts line and the message (false: none found).
+// (round QEDIT) In Q: `while { ... }` with no count after it, read the same way (a statement's command its first word).
+std::vector<std::string> endless_loops(const std::string& text, const std::function<bool(const std::string&)>& is_command,
+                                       Lang lang = Lang::kTs);
+// The scripts the file defines (script("<name>", ...) / Q's `script <name>` at a line's start), in order.
+std::vector<std::string> script_names(const std::string& text, Lang lang = Lang::kTs);
+// A compile's output read for its fault: the line and the message (false: none found) - compile_qb's
+// "<file>.ts:<n>: ...", tools/qbjs/q_text.ts's "<file>.ns:<n>: ..." and NeverScript's "ERROR <file>(line <n>) - ...".
 bool parse_fault(const std::string& output, int* line, std::string* message);
+// (round QEDIT) The other language's file made from `plain` - the text the edited file's .qb gives in `lang`, its
+// definitions in order and nothing round them (tools/qbjs/q_text.ts) - with `source`'s regions (in `source_lang`) put
+// round the definitions each holds (by name), each marked as written, or as edited by hand when it was so in the
+// source (its marker's hash not its body's), its first comment line kept; a new file's header (TypeScript: its
+// imports with whatever the text uses, its own cmd line binding what the definitions outside the regions call, and
+// the commands region the rest). Everything else of the source - its comments, its blank lines - isn't in the .qb and
+// doesn't come over: the file edited keeps them, the other is made from the .qb.
+std::string regenerate(const std::string& source, Lang source_lang, const std::string& plain, Lang lang, const std::string& title);
 
 } // namespace frontend::level_editor::script_rules

@@ -79,11 +79,25 @@ constexpr float kMaxSpeed = 1000.0F;
 constexpr uint32_t kName = 0xA1DC81F9; // name
 constexpr INT_PTR kShellOk = 32;       // (ShellExecute: above it, opened)
 constexpr const char* kCompileTool = "pipeline\\node_modules\\thug2-level-converter-core\\level_port\\qbts\\compile_qb.js";
+// (round QEDIT) the compiler of either language, which writes the other from the .qb (tools/qbjs/q_text.ts); a bundle
+// without it compiles TypeScript alone, as before
+constexpr const char* kSyncTool = "pipeline\\script_facts\\q_text.ts";
+constexpr int kOtherNotMade = 3; // (q_text.ts's exit: the .qb made, the other language not)
+
+using script_rules::Lang;
 
 struct ScriptState {
     uint32_t key = 0; // the copy the state is of
     std::vector<Block> blocks;
-    uint64_t ts_time = 0; // the .ts's write time when last compiled (or found compiled)
+    uint64_t ts_time = 0; // the .ts's write time when last compiled, made or found compiled
+    uint64_t ns_time = 0; // (round QEDIT) the .ns's
+    bool first_look = true;  // (the files not looked at yet for this copy)
+    bool lang_read = false;  // the copy's language read
+    Lang lang = Lang::kTs;   // the copy's language: the file the panel edits, the regions are written into
+    Lang child_from = Lang::kTs;        // the language being compiled
+    bool child_makes_other = false;     // and the other made from its .qb
+    std::string child_text;             // the text being compiled (its regions put into the other)
+    std::string child_note;             // what Problems says once it is done (both files changed: one left as it is)
     uint32_t next_look = 0, next_generate = 0;
     bool dirty = true; // the regions to be written again
     int child = 0;     // the compile running
@@ -134,7 +148,56 @@ std::string setting(const char* key)
     return out;
 }
 
+void set_setting(const char* key, const std::string& value)
+{
+    WritePrivateProfileStringW(L"editor", wide(key).c_str(), wide(value).c_str(), wide(game_folder_path("thug2-decomp.ini")).c_str());
+}
+
 std::string loaded_name() { return "editor\\" + make_rules::key_text(state().key) + ".editor.qb"; }
+
+// (round QEDIT) the copy's file in a language ("" not in a level)
+std::string path_in(Lang lang)
+{
+    const uint32_t key = layout::copy_key();
+    return key == 0U ? std::string()
+                     : layout::layouts_folder() + "\\" + make_rules::key_text(key) + (lang == Lang::kQ ? ".editor.ns" : ".editor.ts");
+}
+
+Lang other_of(Lang lang) { return lang == Lang::kQ ? Lang::kTs : Lang::kQ; }
+const char* extension_of(Lang lang) { return lang == Lang::kQ ? ".ns" : ".ts"; }
+
+std::string lang_key(uint32_t key) { return "script_lang_" + make_rules::key_text(key); }
+
+bool is_there(const std::string& path) { return !path.empty() && fs::disk().kind(path.c_str()) == fs::PathKind::kFile; }
+
+// The copy's language: [editor] script_lang_<key>= as the panel's switch left it; none - Q when the copy has a .ns and
+// no .ts, or when the game runs QB scripts ([features] ts_scripts=0, the default: what vanilla THUG2 and THUGPRO
+// read); else TypeScript.
+Lang read_lang(uint32_t key)
+{
+    const std::string chosen = setting(lang_key(key).c_str());
+    if (chosen == "q") {
+        return Lang::kQ;
+    }
+    if (chosen == "ts") {
+        return Lang::kTs;
+    }
+    if (is_there(path_in(Lang::kQ)) && !is_there(path_in(Lang::kTs))) {
+        return Lang::kQ;
+    }
+    const UINT ts_scripts = GetPrivateProfileIntW(L"features", L"ts_scripts", 0, wide(game_folder_path("thug2-decomp.ini")).c_str());
+    return ts_scripts != 0U ? Lang::kTs : Lang::kQ;
+}
+
+Lang copy_lang()
+{
+    ScriptState& s = state();
+    if (!s.lang_read && s.key != 0U) {
+        s.lang_read = true;
+        s.lang = read_lang(s.key);
+    }
+    return s.lang;
+}
 
 std::string node_text(uint32_t checksum)
 {
@@ -299,9 +362,10 @@ bool has_object_blocks()
 }
 
 // `own_bound`: the commands the file's own lines bind (the commands region leaves them out).
-std::vector<script_rules::Region> regions_now(const std::set<std::string>& own_bound)
+std::vector<script_rules::Region> regions_now(const std::set<std::string>& own_bound, Lang lang)
 {
     script_rules::Writer writer;
+    writer.lang = lang;
     writer.path_nodes = path_nodes;
     writer.is_object = [](const std::string& name) { return !is_trigger_name(name); };
     writer.walks_path = walks_own_path;
@@ -310,15 +374,15 @@ std::vector<script_rules::Region> regions_now(const std::set<std::string>& own_b
         regions.push_back(script_rules::block_region(block, writer));
     }
     if (has_object_blocks()) {
-        regions.push_back(script_rules::setup_region(state().blocks));
+        regions.push_back(script_rules::setup_region(state().blocks, lang));
     }
     const std::vector<goal_edit::Goal> goals = goal_edit::get_all();
     for (const goal_edit::Goal& goal : goals) {
         if (goal.script != goal_edit::ScriptType::kNone) {
-            regions.push_back(script_rules::goal_region(goal_script(goal, goals)));
+            regions.push_back(script_rules::goal_region(goal_script(goal, goals), lang));
         }
     }
-    if (!regions.empty()) {
+    if (!regions.empty() && lang == Lang::kTs) { // (Q binds nothing)
         regions.insert(regions.begin(), script_rules::commands_region(regions, own_bound));
     }
     return regions;
@@ -346,7 +410,8 @@ std::string level_title()
 // there is something to write, or `make` asks. False: not written (`why` says why).
 bool write_regions(bool make, std::string* why_not = nullptr)
 {
-    const std::string path = ts_path();
+    const Lang lang = copy_lang();
+    const std::string path = path_in(lang);
     if (path.empty()) {
         if (why_not != nullptr) {
             *why_not = "no level";
@@ -355,8 +420,12 @@ bool write_regions(bool make, std::string* why_not = nullptr)
     }
     std::string text;
     const bool exists = fs::read_text(path, &text);
-    const std::string header = script_rules::file_header(level_title());
-    const std::vector<script_rules::Region> regions = regions_now(script_text::own_bound_names(exists ? text : header));
+    if (!exists && is_there(path_in(other_of(lang)))) {
+        return true; // (round QEDIT: the language just switched - its file is made from the other's first, regions and all)
+    }
+    const std::string header = script_rules::file_header(level_title(), lang);
+    const std::vector<script_rules::Region> regions =
+        regions_now(lang == Lang::kTs ? script_text::own_bound_names(exists ? text : header) : std::set<std::string>{}, lang);
     if (!exists && regions.empty() && !make) {
         state().status.by_hand.clear();
         return true;
@@ -398,14 +467,19 @@ bool write_regions(bool make, std::string* why_not = nullptr)
 void read_scripts_list()
 {
     std::string text;
-    const bool read = fs::read_text(ts_path(), &text);
-    state().status.defined = read ? script_rules::script_names(text) : std::vector<std::string>{};
+    Lang lang = copy_lang();
+    bool read = fs::read_text(path_in(lang), &text);
+    if (!read) { // (its file not made yet: the other's)
+        lang = other_of(lang);
+        read = fs::read_text(path_in(lang), &text);
+    }
+    state().status.defined = read ? script_rules::script_names(text, lang) : std::vector<std::string>{};
     // (round EDSCRIPT2) a hand-written loop that can never wait freezes the game, as it would the original
     auto is_command = [](const std::string& name) {
         const script::SymbolTableEntry* symbol = script::resolve_symbol(hash_of(name));
         return symbol != nullptr && symbol->type() == script::QbValueKind::kNativeFunc;
     };
-    state().status.endless = read ? script_rules::endless_loops(text, is_command) : std::vector<std::string>{};
+    state().status.endless = read ? script_rules::endless_loops(text, is_command, lang) : std::vector<std::string>{};
 }
 
 // The compiled .qb defined through the game's loader: `scripts`, those of the text it was compiled from (none given:
@@ -436,15 +510,24 @@ bool tools_here()
            fs::disk().kind((tools + "\\" + kCompileTool).c_str()) == fs::PathKind::kFile;
 }
 
-void start_compile(uint64_t ts_time)
+bool sync_tool_here() { return is_there(import::tools_folder() + "\\" + kSyncTool); }
+
+std::string made_path(Lang lang) { return path_in(lang) + ".made"; } // (q_text.ts's plain text of the other language)
+
+uint64_t& seen_time(Lang lang) { return lang == Lang::kQ ? state().ns_time : state().ts_time; }
+
+// `from`'s file compiled; `make_other`: the other language's file made again from the .qb (round QEDIT).
+void start_compile(Lang from, uint64_t time, bool make_other)
 {
     ScriptState& s = state();
     s.status.have_tools = tools_here();
-    s.ts_time = ts_time; // (not tried again until the file changes)
-    if (!s.status.have_tools) {
+    seen_time(from) = time; // (not tried again until the file changes)
+    const bool sync = sync_tool_here();
+    if (!s.status.have_tools || (!sync && from == Lang::kQ)) {
         s.status.failed = true;
         s.status.line = 0;
-        s.status.error = "The editor's tools aren't installed (" + import::tools_folder() + ")";
+        s.status.error = !s.status.have_tools ? "The editor's tools aren't installed (" + import::tools_folder() + ")"
+                                              : std::string("The editor's tools are too old for Q scripts - install them again");
         get_log("level editor: script file not compiled - %s", s.status.error.c_str());
         return;
     }
@@ -452,19 +535,33 @@ void start_compile(uint64_t ts_time)
     const std::string base = make_rules::key_text(s.key) + ".editor";
     sys::child_process::Command command;
     command.program = import::tools_folder() + "\\node.exe";
-    command.arguments = {import::tools_folder() + "\\" + kCompileTool, base + ".ts", base + ".qb"};
+    if (sync) {
+        command.arguments = {import::tools_folder() + "\\" + kSyncTool, "--from", base + extension_of(from), "--qb", base + ".qb",
+                             "--ns", import::tools_folder() + "\\ns.exe"};
+        if (make_other) {
+            command.arguments.insert(command.arguments.end(), {"--other", base + extension_of(other_of(from)) + ".made"});
+        }
+    } else {
+        command.arguments = {import::tools_folder() + "\\" + kCompileTool, base + ".ts", base + ".qb"};
+        make_other = false;
+    }
     const std::string lang = game_folder_path("Data\\lang\\en.json");
     if (fs::disk().kind(lang.c_str()) == fs::PathKind::kFile) {
         command.arguments.insert(command.arguments.end(), {"--lang", lang});
     }
     command.folder = folder;
     command.environment = {{"NO_COLOR", "1"}, {"NODE_NO_WARNINGS", "1"}};
-    std::string text;
-    s.child_scripts = fs::read_text(ts_path(), &text) ? script_rules::script_names(text) : std::vector<std::string>{};
+    s.child_text.clear();
+    fs::read_text(path_in(from), &s.child_text);
+    std::erase(s.child_text, '\r');
+    s.child_scripts = script_rules::script_names(s.child_text, from);
+    s.child_from = from;
+    s.child_makes_other = make_other;
+    s.child_note.clear();
     std::string why;
     s.output.clear();
     s.child = sys::child_process::start(command, &why);
-    s.child_ts_time = ts_time;
+    s.child_ts_time = time;
     s.status.compiling = s.child != 0;
     if (s.child == 0) {
         s.status.failed = true;
@@ -472,7 +569,50 @@ void start_compile(uint64_t ts_time)
         get_log("level editor: script file - %s", s.status.error.c_str());
         return;
     }
-    get_log("level editor: compiling %s\\%s.ts", folder.c_str(), base.c_str());
+    get_log("level editor: compiling %s\\%s%s", folder.c_str(), base.c_str(), extension_of(from));
+}
+
+// The output's last line.
+std::string last_line(std::string text)
+{
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+        text.pop_back();
+    }
+    const std::size_t cut = text.find_last_of('\n');
+    return cut == std::string::npos ? text : text.substr(cut + 1);
+}
+
+// (round QEDIT) The other language's file made from what q_text.ts wrote (its plain text) and the compiled file's
+// regions (script_rules::regenerate) - written only when it changed; its time noted, so it isn't compiled back.
+void write_other()
+{
+    ScriptState& s = state();
+    const Lang other = other_of(s.child_from);
+    std::string plain;
+    const bool made = fs::read_text(made_path(other), &plain);
+    fs::disk().remove(made_path(other).c_str());
+    if (!made) {
+        s.status.other_error = std::string("the ") + extension_of(other) + " wasn't made again (no text from the tools)";
+        return;
+    }
+    std::erase(plain, '\r');
+    const std::string text = script_rules::regenerate(s.child_text, s.child_from, plain, other, level_title());
+    std::string disk;
+    const bool exists = fs::read_text(path_in(other), &disk);
+    std::erase(disk, '\r');
+    if (!exists || disk != text) {
+        std::string why;
+        if (!fs::write_whole(path_in(other), text, {}, &why)) {
+            s.status.other_error = std::string("the ") + extension_of(other) + " can't be written: " + why;
+            get_log("level editor: ERROR - %s not written: %s", path_in(other).c_str(), why.c_str());
+            return;
+        }
+        get_log("level editor: %s made again from %s", path_in(other).c_str(), path_in(s.child_from).c_str());
+    }
+    uint64_t time = 0;
+    if (file_time(path_in(other), &time)) {
+        seen_time(other) = time;
+    }
 }
 
 void finish_compile()
@@ -486,10 +626,20 @@ void finish_compile()
     sys::child_process::release(s.child);
     s.child = 0;
     s.status.compiling = false;
-    if (code == 0) {
+    s.status.error_lang = s.child_from;
+    if (code == 0 || code == kOtherNotMade) {
         s.status.failed = false;
         s.status.line = 0;
         s.status.error.clear();
+        s.status.other_error = s.child_note;
+        if (code == kOtherNotMade) {
+            // (a module the other language can't say: the .qb loaded, the other file left as it was)
+            s.status.other_error = last_line(s.output);
+            fs::disk().remove(made_path(other_of(s.child_from)).c_str());
+            get_log("level editor: ERROR - %s", s.status.other_error.c_str());
+        } else if (s.child_makes_other) {
+            write_other();
+        }
         load_compiled(&s.child_scripts);
         return;
     }
@@ -501,15 +651,67 @@ void finish_compile()
         s.status.error = message;
     } else {
         s.status.line = 0;
-        std::string last = s.output;
-        while (!last.empty() && (last.back() == '\n' || last.back() == '\r')) {
-            last.pop_back();
-        }
-        const std::size_t cut = last.find_last_of('\n');
-        s.status.error = cut == std::string::npos ? last : last.substr(cut + 1);
+        s.status.error = last_line(s.output);
     }
     read_scripts_list();
     get_log("level editor: ERROR - the script file didn't compile (line %d): %s", s.status.line, s.status.error.c_str());
+}
+
+// (round QEDIT) The copy's two files looked at: the one changed since the last sync compiled and the other made again
+// from it; both changed - the newer compiled, the other left as it is (a problem says so); the copy's file not there
+// while the other is (the language just switched) - the other compiled to make it; nothing changed - a .qb not loaded
+// yet loaded as it is (no tools needed to play a level made elsewhere).
+void look_at_files()
+{
+    ScriptState& s = state();
+    const Lang lang = copy_lang();
+    std::array<uint64_t, 2> times{};
+    std::array<bool, 2> there{};
+    for (const Lang each : {Lang::kTs, Lang::kQ}) {
+        const auto k = static_cast<std::size_t>(each);
+        core::at(there, k) = file_time(path_in(each), &core::at(times, k));
+    }
+    uint64_t qb_time = 0;
+    const bool qb_there = file_time(qb_path(), &qb_time);
+    if (s.first_look) {
+        // (what the last session left: a file no newer than its .qb was compiled or made with it)
+        s.first_look = false;
+        for (const Lang each : {Lang::kTs, Lang::kQ}) {
+            const auto k = static_cast<std::size_t>(each);
+            seen_time(each) = core::at(there, k) && qb_there && core::at(times, k) <= qb_time ? core::at(times, k) : 0;
+        }
+        if (!qb_there) {
+            // (no .qb: the copy's own language compiled, the other made from it)
+            seen_time(other_of(lang)) = core::at(times, static_cast<std::size_t>(other_of(lang)));
+        }
+    }
+    const auto changed = [&](Lang each) {
+        const auto k = static_cast<std::size_t>(each);
+        return core::at(there, k) && core::at(times, k) != seen_time(each);
+    };
+    const auto mine = static_cast<std::size_t>(lang);
+    const auto theirs = static_cast<std::size_t>(other_of(lang));
+    if (changed(Lang::kTs) && changed(Lang::kQ)) {
+        const Lang newer = core::at(times, static_cast<std::size_t>(Lang::kQ)) > core::at(times, static_cast<std::size_t>(Lang::kTs)) ? Lang::kQ : Lang::kTs;
+        seen_time(other_of(newer)) = core::at(times, static_cast<std::size_t>(other_of(newer)));
+        start_compile(newer, core::at(times, static_cast<std::size_t>(newer)), false);
+        s.child_note = std::string("both the .ts and the .ns changed: the ") + extension_of(newer) + " was compiled, the " +
+                       extension_of(other_of(newer)) + " left as it is";
+        return;
+    }
+    if (changed(lang) || changed(other_of(lang))) {
+        const Lang from = changed(lang) ? lang : other_of(lang);
+        start_compile(from, core::at(times, static_cast<std::size_t>(from)), true);
+        return;
+    }
+    if (!s.status.loaded && qb_there && (core::at(there, mine) || core::at(there, theirs))) {
+        seen_time(Lang::kTs) = core::at(times, static_cast<std::size_t>(Lang::kTs));
+        seen_time(Lang::kQ) = core::at(times, static_cast<std::size_t>(Lang::kQ));
+        load_compiled(); // (compiled already: as it is - no tools needed)
+    }
+    if (!core::at(there, mine) && core::at(there, theirs) && sync_tool_here() && !s.status.failed) {
+        start_compile(other_of(lang), core::at(times, theirs), true); // (the copy's language switched: its file made)
+    }
 }
 
 // --- running ---
@@ -592,6 +794,9 @@ void forget()
     }
     s.status = {};
     s.ts_time = 0;
+    s.ns_time = 0;
+    s.first_look = true;
+    s.lang_read = false;
     s.dirty = true;
     s.run_due = false;
     s.goals_added.clear();
@@ -681,10 +886,72 @@ void prepare_all()
     layout::add_extension(extension);
 }
 
-std::string ts_path()
+std::string ts_path() { return path_in(Lang::kTs); }
+std::string ns_path() { return path_in(Lang::kQ); }
+std::string script_path() { return path_in(language()); }
+
+Lang language()
 {
-    const uint32_t key = layout::copy_key();
-    return key == 0U ? std::string() : layout::layouts_folder() + "\\" + make_rules::key_text(key) + ".editor.ts";
+    ScriptState& s = state();
+    if (s.key != layout::copy_key()) {
+        return read_lang(layout::copy_key()); // (before the watcher's first look at the copy)
+    }
+    return copy_lang();
+}
+
+bool set_language(Lang lang, std::string* message)
+{
+    ScriptState& s = state();
+    if (s.key == 0U || s.key != layout::copy_key()) {
+        *message = "Not in a level";
+        return false;
+    }
+    copy_lang();
+    if (lang == s.lang) {
+        return true;
+    }
+    s.lang = lang;
+    set_setting(lang_key(s.key).c_str(), lang == Lang::kQ ? "q" : "ts");
+    s.next_look = 0; // (its file made at the next look when it isn't there)
+    s.status.failed = false;
+    s.status.other_error.clear();
+    *message = lang == Lang::kQ ? "Editing in Q" : "Editing in TypeScript";
+    get_log("level editor: script file language %s (%s)", lang == Lang::kQ ? "Q" : "TypeScript", lang_key(s.key).c_str());
+    return true;
+}
+
+bool file_coming()
+{
+    const Lang lang = language();
+    return !is_there(path_in(lang)) && is_there(path_in(other_of(lang)));
+}
+
+bool delete_script(std::string* message)
+{
+    ScriptState& s = state();
+    if (s.key == 0U || s.key != layout::copy_key()) {
+        *message = "Not in a level";
+        return false;
+    }
+    if (s.child != 0) {
+        *message = "Compiling - try again";
+        return false;
+    }
+    int removed = 0;
+    for (const std::string& path : {path_in(Lang::kTs), path_in(Lang::kQ), qb_path()}) {
+        if (is_there(path) && fs::disk().remove(path.c_str())) {
+            ++removed;
+        }
+    }
+    remove_added_goals();
+    const Lang lang = s.lang;
+    forget();
+    s.lang = lang;
+    s.lang_read = true;
+    s.status.loaded = false;
+    *message = removed > 0 ? "Script deleted" : "No script to delete";
+    get_log("level editor: script file of %s deleted (%d files)", make_rules::key_text(s.key).c_str(), removed);
+    return removed > 0;
 }
 
 std::string qb_path()
@@ -718,16 +985,7 @@ void tick()
     }
     if (s.child == 0 && now >= s.next_look) {
         s.next_look = now + kLookEveryMs;
-        uint64_t ts_time = 0;
-        if (file_time(ts_path(), &ts_time) && ts_time != s.ts_time) {
-            uint64_t qb_time = 0;
-            if (!s.status.loaded && file_time(qb_path(), &qb_time) && qb_time >= ts_time) {
-                s.ts_time = ts_time; // (compiled already: as it is - no tools needed)
-                load_compiled();
-            } else {
-                start_compile(ts_time);
-            }
-        }
+        look_at_files();
     }
     run_due_scripts();
 }
@@ -735,7 +993,7 @@ void tick()
 bool reload_now(std::string* why_not)
 {
     const bool written = write_regions(true, why_not);
-    state().ts_time = 0; // (compiled again even if it didn't change)
+    seen_time(copy_lang()) = 0; // (compiled again even if it didn't change)
     state().next_look = 0;
     return written;
 }
@@ -761,7 +1019,7 @@ void ensure_file() { write_regions(true); }
 
 bool edit_script(std::string* message)
 {
-    const std::string path = ts_path();
+    const std::string path = script_path();
     if (path.empty()) {
         *message = "Not in a level";
         return false;
@@ -881,7 +1139,8 @@ bool delete_block(const std::string& id, std::string* message)
 bool take_back(const std::string& region, std::string* message)
 {
     std::string text;
-    if (!fs::read_text(ts_path(), &text)) {
+    const std::string path = script_path();
+    if (!fs::read_text(path, &text)) {
         *message = "No script file";
         return false;
     }
@@ -891,7 +1150,7 @@ bool take_back(const std::string& region, std::string* message)
     }
     script_panel::region_taken_back(region); // (the Script panel's draft loses its hand edit too: Write Again asked)
     std::string why;
-    if (!fs::write_whole(ts_path(), text, {}, &why)) {
+    if (!fs::write_whole(path, text, {}, &why)) {
         *message = "The script can't be written";
         return false;
     }
@@ -908,11 +1167,17 @@ std::vector<Problem> problems()
     std::vector<Problem> out;
     const Status& s = state().status;
     if (s.failed) {
+        // (round QEDIT: a fault in the other language's file - edited outside - says which; its line isn't the panel's)
+        const bool mine = s.error_lang == copy_lang();
+        const std::string which = mine ? "Script" : std::string("Script (") + extension_of(s.error_lang) + ")";
         out.push_back({.error = true,
-                       .text = s.line > 0 ? "Script line " + std::to_string(s.line) + ": " + s.error : "Script: " + s.error,
+                       .text = s.line > 0 ? which + " line " + std::to_string(s.line) + ": " + s.error : which + ": " + s.error,
                        .node = {},
-                       .line = s.line,
+                       .line = mine ? s.line : 0,
                        .region = {}});
+    }
+    if (!s.other_error.empty()) {
+        out.push_back({.error = false, .text = "Script: " + s.other_error, .node = {}, .line = 0, .region = {}});
     }
     for (const std::string& region : s.by_hand) {
         out.push_back({.error = false, .text = "Script: " + region + " edited by hand - the editor leaves it", .node = {}, .line = 0, .region = region});

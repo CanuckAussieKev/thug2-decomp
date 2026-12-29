@@ -18,6 +18,11 @@ struct ImFont;
 // (Scripts::load_qb_data, the file "editor\<key>.editor.qb") - in either script mode: TypeScript mode reads a file
 // made in memory as QB (script_qb/ts_bridge.cpp load_standalone). One path: the blocks, the script goals and the
 // modder's own scripts all come from the .ts.
+// (round QEDIT) And in Q - NeverScript's text, <key>.editor.ns (docs/q-editing.md): the two files are kept in step,
+// the one changed compiled by tools/qbjs/q_text.ts (editor-tools\pipeline\script_facts\: core's compiler or
+// NeverScript's) and the other written again from its .qb with the regions put back (script_rules::regenerate). The
+// copy's language (language(): the panel's switch, [editor] script_lang_<key>=) is the file the regions are written
+// into, Open Outside opens and Write Again rewrites.
 //   - Written: the editor writes its blocks and script goals into the file as regions (// editor:begin ... //
 //     editor:end, level_editor_script_rules.h), again whenever they change; the rest of the file is the modder's and
 //     is never touched, and a region edited by hand is left as it is (listed in Problems: "edited by hand").
@@ -43,6 +48,21 @@ void prepare_all();
 // The current copy's files ("" not in a level).
 std::string ts_path();
 std::string qb_path();
+// (round QEDIT) The copy's Q file (<key>.editor.ns - NeverScript's text, docs/q-editing.md), and the file in the copy's
+// language - the one the Script panel edits and the regions are written into.
+std::string ns_path();
+std::string script_path();
+// The copy's language: [editor] script_lang_<key>= (ts / q) as the panel's switch left it; none - Q when the copy has a
+// .ns and no .ts or when the game runs QB scripts ([features] ts_scripts=0), else TypeScript. Both files are kept in
+// step: the one changed is compiled and the other made again from its .qb (script_rules::regenerate).
+script_rules::Lang language();
+// The copy's language switched (remembered in the ini); its file made from the other's when it isn't there.
+bool set_language(script_rules::Lang lang, std::string* message);
+// The copy's file isn't there yet but the other language's is: it is being made (the panel waits).
+bool file_coming();
+// Both files and the .qb deleted, its script goals out of play and nothing of it run again (the editor writes its
+// regions into a new file when it has any).
+bool delete_script(std::string* message);
 
 struct Status {
     bool have_tools = false;   // the editor's tools are installed (Node and the pipeline)
@@ -55,6 +75,8 @@ struct Status {
     std::vector<std::string> scripts; // the scripts loaded: those of the text the loaded .qb was compiled from
     std::vector<std::string> defined; // the scripts the file's text defines now (more than `scripts` while it doesn't compile)
     std::vector<std::string> endless; // its loops that can never wait (script_rules::endless_loops)
+    script_rules::Lang error_lang = script_rules::Lang::kTs; // (round QEDIT) the language of the file the error is in
+    std::string other_error; // the other language's file not made again (why) - the .qb is loaded all the same
 };
 const Status& status();
 

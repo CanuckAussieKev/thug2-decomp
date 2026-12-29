@@ -41,6 +41,8 @@ char32_t closer_of(char32_t opener)
 bool is_bracket_opener(char32_t c) { return c == U'(' || c == U'[' || c == U'{'; }
 bool is_bracket_closer(char32_t c) { return c == U')' || c == U']' || c == U'}'; }
 bool is_quote(char32_t c) { return c == U'"' || c == U'\'' || c == U'`'; }
+// (round QEDIT) a quote of the language: Q's strings are "..." alone (' and ` are a name's characters there)
+bool is_quote_in(char32_t c, st::Lang lang) { return lang == st::Lang::kQ ? c == U'"' : is_quote(c); }
 bool is_blank(char32_t c) { return c == U' ' || c == U'\t'; }
 // What may follow the cursor for a pair to be closed (TypeScript's autoCloseBefore in VS Code; the line's end too).
 bool closes_before(char32_t next) { return next == 0 || is_blank(next) || std::u32string_view(U";:.,=}])>`").find(next) != std::u32string_view::npos; }
@@ -554,7 +556,7 @@ void ScriptEditor::type(bool text_focused)
 void ScriptEditor::type_char(char32_t c)
 {
     const bool had_selection = cursors.getMain().hasSelection();
-    if (had_selection && closer_of(c) != 0 && !is_bracket_closer(c)) {
+    if (had_selection && closer_of(c) != 0 && !is_bracket_closer(c) && (is_bracket_opener(c) || is_quote_in(c, lang_))) {
         surround(c);
         return;
     }
@@ -578,8 +580,8 @@ void ScriptEditor::type_char(char32_t c)
     bool pair = false;
     if (!IsOverwriteEnabled() && is_bracket_opener(c)) {
         pair = closes_before(next);
-    } else if (!IsOverwriteEnabled() && is_quote(c) && closes_before(next) && !st::is_word_char(before) && !escaped(line, index)) {
-        const st::Inside inside = st::inside_at(GetText(), at.line, at.index);
+    } else if (!IsOverwriteEnabled() && is_quote_in(c, lang_) && closes_before(next) && !st::is_word_char(before) && !escaped(line, index)) {
+        const st::Inside inside = st::inside_at(GetText(), at.line, at.index, lang_);
         pair = inside == st::Inside::kCode || (inside == st::Inside::kComment && c == U'"');
     }
     if (pair) {
@@ -596,7 +598,7 @@ void ScriptEditor::type_char(char32_t c)
     Pos end = edit(step, at, at, utf8(std::u32string(1, c)));
     // A closer typed on a line of only white space: the line at its opener's indentation.
     if (is_bracket_closer(c) && all_blank(std::u32string_view(line).substr(0, index))) {
-        const int opener = st::opener_line(GetText(), at.line, at.index);
+        const int opener = st::opener_line(GetText(), at.line, at.index, lang_);
         const std::u32string have(std::u32string_view(line).substr(0, index));
         const std::u32string want = opener >= 0 ? lead_of(line_text(opener)) : shallower(have);
         if (want != have) {
@@ -615,7 +617,7 @@ bool ScriptEditor::type_over(char32_t c, Pos at, const Step& step, bool merged)
 {
     const std::u32string line = line_text(at.line);
     const auto index = static_cast<std::size_t>(at.index);
-    if (is_quote(c) && escaped(line, index)) {
+    if (is_quote_in(c, lang_) && escaped(line, index)) {
         return false;
     }
     for (auto pair = pairs_.begin(); pair != pairs_.end(); ++pair) {
@@ -711,7 +713,7 @@ void ScriptEditor::new_line()
             opens = closes || brackets.open > 0;
             if (!opens && brackets.closer >= 0) {
                 // the line ends what a line above began: the new line at that line's indentation
-                const int began = st::opener_line(GetText(), from.line, brackets.closer);
+                const int began = st::opener_line(GetText(), from.line, brackets.closer, lang_);
                 if (began >= 0) {
                     indent = lead_of(line_text(began));
                 }
@@ -1493,8 +1495,10 @@ void refresh_list(ScriptEditor* editor, Completion* c, const Assist* assist, boo
     int line = 0;
     int index = 0;
     editor->cursor(&line, &index);
-    st::Typed typed = st::typed_at(editor->GetLineText(line), index);
-    // (round EDHINTS) a key typed in the { } given to a command's call: its fields, not the commands
+    const st::Lang lang = editor->lang();
+    st::Typed typed = st::typed_at(editor->GetLineText(line), index, lang);
+    // (round EDHINTS) a key typed in the { } given to a command's call: its fields, not the commands (round QEDIT: Q's
+    // fields are the statement's `name=`)
     const script_assist::CommandFacts* fields_of = nullptr;
     if (assist != nullptr && assist->syntax != nullptr && assist->knowledge && typed.where == st::Where::kCommand) {
         const script_assist::CallSite site = assist->syntax->call_at(editor->GetText(), line, index);
@@ -1513,7 +1517,11 @@ void refresh_list(ScriptEditor* editor, Completion* c, const Assist* assist, boo
         c->items.clear();
         if (fields_of != nullptr) {
             for (const script_assist::FieldItem& field : script_assist::complete_fields(*fields_of, typed.prefix, kMostItems)) {
-                c->items.push_back({.label = field.name, .kind = st::ItemKind::kField, .hint = field.line});
+                c->items.push_back({.label = field.name,
+                                    .kind = st::ItemKind::kField,
+                                    .hint = field.line,
+                                    .needs_binding = false,
+                                    .suffix = lang == st::Lang::kQ ? "=" : ""});
             }
         }
     } else {
@@ -1574,7 +1582,10 @@ void accept(ScriptEditor* editor, Completion* completion, const st::Item& item)
     int line = 0;
     int index = 0;
     editor->cursor(&line, &index);
-    editor->replace(line, completion->typed.start, line, index, item.label);
+    // (a Q field's "=" only when the next character isn't one already)
+    const std::u32string rest = st::to_u32(editor->GetLineText(line));
+    const bool has_suffix = !item.suffix.empty() && static_cast<std::size_t>(index) < rest.size() && rest.at(static_cast<std::size_t>(index)) == U'=';
+    editor->replace(line, completion->typed.start, line, index, item.label + (has_suffix ? std::string() : item.suffix));
     if (item.needs_binding) {
         st::Edit edit;
         if (st::add_binding(editor->GetText(), item.label, &edit)) {
@@ -1648,7 +1659,7 @@ void help_frame(ScriptEditor* editor, Assist* a, const char* id, bool opened, bo
         if (command != nullptr) {
             a->call_line = site.open_line;
             a->call_column = site.open_column;
-            a->signature = script_assist::signature(*command, site);
+            a->signature = script_assist::signature(*command, site, a->syntax->language());
         }
     }
     ImVec2 cursor_screen;
@@ -1685,7 +1696,7 @@ void help_frame(ScriptEditor* editor, Assist* a, const char* id, bool opened, bo
         a->keyboard_hover = false;
     }
     if (a->keyboard_hover) {
-        a->hover = script_assist::hover(a->syntax->word_at(whole(), at.line, at.index), knowledge);
+        a->hover = script_assist::hover(a->syntax->word_at(whole(), at.line, at.index), knowledge, a->syntax->language());
         if (!a->hover.empty() && editor->screen_of(id, {.line = at.line + 1, .index = at.index}, &cursor_screen)) {
             ImGui::SetNextWindowPos(cursor_screen);
             if (ImGui::Begin("##scripthover", nullptr, kHelpFlags)) {
@@ -1715,7 +1726,7 @@ void help_frame(ScriptEditor* editor, Assist* a, const char* id, bool opened, bo
     if (ImGui::GetTime() - a->mouse_since < kHoverDelay) {
         return;
     }
-    a->hover = script_assist::hover(word, knowledge);
+    a->hover = script_assist::hover(word, knowledge, a->syntax->language());
     if (!a->hover.empty()) {
         ImGui::BeginTooltip();
         draw_lines(a->hover);
@@ -1747,7 +1758,9 @@ void frame(ScriptEditor* editor, Completion* completion, Assist* assist, const c
             } else {
                 typed_other = true;
             }
-            opened = opened || (assist != nullptr && (c == U'(' || c == U',' || c == U'{'));
+            // (Q's: a space or = after a command's words - its fields follow; round QEDIT)
+            const bool q = editor->lang() == st::Lang::kQ;
+            opened = opened || (assist != nullptr && (q ? (c == U' ' || c == U'=') : (c == U'(' || c == U',' || c == U'{')));
         }
         if (ctrl_space || (opened && io.KeyCtrl)) {
             io.InputQueueCharacters.resize(0); // (no space typed: Ctrl+Space is the list's, Ctrl+Shift+Space the signature's)
@@ -1778,7 +1791,7 @@ void frame(ScriptEditor* editor, Completion* completion, Assist* assist, const c
     int line = 0;
     int index = 0;
     editor->cursor(&line, &index);
-    const std::string word = completion->listing && completion->typed_line == line ? st::typed_at(editor->GetLineText(line), index).prefix : std::string();
+    const std::string word = completion->listing && completion->typed_line == line ? st::typed_at(editor->GetLineText(line), index, editor->lang()).prefix : std::string();
     if (list_keys(completion, *text_focused, word) && !completion->items.empty()) {
         const st::Item chosen = core::at(completion->items, static_cast<std::size_t>(std::clamp(completion->chosen, 0, static_cast<int>(completion->items.size()) - 1)));
         accept(editor, completion, chosen);

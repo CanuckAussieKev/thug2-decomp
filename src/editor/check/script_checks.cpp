@@ -117,9 +117,10 @@ sr::GoalScript sample_goal()
     return goal;
 }
 
-sr::Writer sample_writer()
+sr::Writer sample_writer(sr::Lang lang = sr::Lang::kTs)
 {
     sr::Writer writer;
+    writer.lang = lang;
     writer.path_nodes = [](const std::string& first) {
         return first == "FishPath01" ? std::vector<std::string>{"FishPath01", "FishPath02", "FishPath03"}
                                      : std::vector<std::string>{first};
@@ -128,16 +129,19 @@ sr::Writer sample_writer()
     return writer;
 }
 
-std::vector<sr::Region> sample_regions()
+} // namespace
+
+// (round QEDIT: in either language - q_checks.cpp writes the Q sample)
+std::vector<sr::Region> sample_regions(sr::Lang lang = sr::Lang::kTs)
 {
     std::vector<sr::Region> regions;
-    const sr::Writer writer = sample_writer();
+    const sr::Writer writer = sample_writer(lang);
     const std::vector<Block> blocks = sample_blocks();
     for (const Block& block : blocks) {
         regions.push_back(sr::block_region(block, writer));
     }
-    regions.push_back(sr::setup_region(blocks));
-    regions.push_back(sr::goal_region(sample_goal()));
+    regions.push_back(sr::setup_region(blocks, lang));
+    regions.push_back(sr::goal_region(sample_goal(), lang));
     sr::GoalScript gaps;
     gaps.id = "ed_goal02";
     gaps.kind = "gaps";
@@ -147,7 +151,7 @@ std::vector<sr::Region> sample_regions()
     gaps.restart_node = "ed_goal02_play_restart";
     gaps.gaps = {"ed_gap01", "BO_Gap_Rail"};
     gaps.locked = true;
-    regions.push_back(sr::goal_region(gaps));
+    regions.push_back(sr::goal_region(gaps, lang));
     sr::GoalScript race;
     race.id = "ed_goal03";
     race.kind = "race";
@@ -157,10 +161,14 @@ std::vector<sr::Region> sample_regions()
     race.restart_node = "ed_goal03_play_restart";
     race.checkpoints = {"ed_goal03_play_cp1", "ed_goal03_play_cp2"};
     race.laps = 2;
-    regions.push_back(sr::goal_region(race));
-    regions.insert(regions.begin(), sr::commands_region(regions));
+    regions.push_back(sr::goal_region(race, lang));
+    if (lang == sr::Lang::kTs) {
+        regions.insert(regions.begin(), sr::commands_region(regions));
+    }
     return regions;
 }
+
+namespace {
 
 // (round EDHINTS) the commands region leaves out what the file's own lines bind (TypeScript refuses a name bound twice)
 void check_commands_region()
@@ -550,9 +558,9 @@ void check_node_scripts()
 } // namespace
 
 // Prints the sample file (every kind of region) for the tools' compile test.
-bool print_sample_ts()
+bool print_sample(sr::Lang lang)
 {
-    const sr::Merged merged = sr::merge_file("", sample_regions(), sr::file_header("Sample"));
+    const sr::Merged merged = sr::merge_file("", sample_regions(lang), sr::file_header("Sample", lang));
     if (!merged.ok) {
         return false;
     }

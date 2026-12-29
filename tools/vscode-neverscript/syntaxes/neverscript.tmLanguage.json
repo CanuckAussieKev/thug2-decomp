@@ -1,0 +1,78 @@
+{
+    "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+    "name": "NeverScript (Q)",
+    "scopeName": "source.neverscript",
+    "comment": "Q - NeverScript's text for THUG2's QB scripts. The level editor's Script panel colours Q by the same rules (src/editor/level_editor_script_text.cpp q_next_token); tools/neverscript_grammar.test.ts checks both against colours.txt. Regular expressions are written to mean the same in Oniguruma and JavaScript (lookbehinds of fixed length only).",
+    "patterns": [
+        { "include": "#comments" },
+        { "include": "#strings" },
+        { "include": "#script-header" },
+        { "include": "#parameters" },
+        { "include": "#numbers" },
+        { "include": "#keywords" },
+        { "include": "#object-call" },
+        { "include": "#command" },
+        { "include": "#field" },
+        { "include": "#escaped-name" },
+        { "include": "#name" },
+        { "include": "#operators" }
+    ],
+    "repository": {
+        "comments": {
+            "patterns": [
+                { "name": "comment.line.double-slash.neverscript", "match": "//.*$" },
+                { "name": "comment.block.neverscript", "begin": "/\\*", "end": "\\*/" }
+            ]
+        },
+        "strings": {
+            "name": "string.quoted.double.neverscript",
+            "begin": "%?\"",
+            "end": "\"",
+            "patterns": [{ "name": "constant.character.escape.neverscript", "match": "\\\\." }]
+        },
+        "script-header": {
+            "match": "^(script)[ \\t]+(`[^`]*`|[A-Za-z_][A-Za-z0-9_]*)",
+            "captures": {
+                "1": { "name": "keyword.control.neverscript" },
+                "2": { "name": "entity.name.function.neverscript" }
+            }
+        },
+        "parameters": {
+            "name": "variable.parameter.neverscript",
+            "match": "<(?:[A-Za-z_][A-Za-z0-9_.]*|\\.\\.\\.)>"
+        },
+        "numbers": {
+            "patterns": [
+                { "name": "constant.numeric.hex.neverscript", "match": "#0[xX][0-9A-Fa-f]+" },
+                {
+                    "name": "constant.numeric.neverscript",
+                    "match": "(?<![A-Za-z0-9_)\\]}>.])-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?"
+                }
+            ]
+        },
+        "keywords": {
+            "name": "keyword.control.neverscript",
+            "match": "\\b(?:script|if|else|while|Begin|Repeat|break|return|switch|case|default|endswitch|random|random2|random3|randomrange|and|or|__register_checksums__)\\b"
+        },
+        "object-call": {
+            "match": "([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(:)[ \\t]*([A-Za-z_][A-Za-z0-9_]*)",
+            "captures": {
+                "1": { "name": "variable.other.object.neverscript" },
+                "2": { "name": "punctuation.separator.neverscript" },
+                "3": { "name": "support.function.neverscript" }
+            }
+        },
+        "command": {
+            "comment": "A statement's command: its first word, or the word after if / else / ! - not a keyword, not a field (name=) nor an object (name:).",
+            "match": "(?:^[ \\t]*|(?<=\\bif[ \\t]|\\belse[ \\t]|!|![ \\t]))(?!(?:script|if|else|while|Begin|Repeat|break|return|switch|case|default|endswitch|random|random2|random3|randomrange|and|or|not|NOT)\\b)([A-Za-z_][A-Za-z0-9_]*)\\b(?![ \\t]*[=:])",
+            "captures": { "1": { "name": "support.function.neverscript" } }
+        },
+        "field": {
+            "name": "variable.other.property.neverscript",
+            "match": "[A-Za-z_][A-Za-z0-9_]*(?=[ \\t]*=)"
+        },
+        "escaped-name": { "name": "variable.other.neverscript", "match": "`[^`]*`" },
+        "name": { "match": "[A-Za-z_][A-Za-z0-9_]*" },
+        "operators": { "name": "keyword.operator.neverscript", "match": "[-+*/=<>!&|]+" }
+    }
+}

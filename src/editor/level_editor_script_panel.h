@@ -8,7 +8,8 @@
 struct ImFont;
 
 // NOT ORIGINAL - the level editor's Script panel (ours; see level_editor_script.h - round EDSCRIPTPANEL): the edited
-// level's script file (<layouts>\<key>.editor.ts) edited inside the editor, in a dockable window, after VS Code's
+// level's script file (<layouts>\<key>.editor.ts; round QEDIT: or .editor.ns, in Q - its toolbar's Q / TypeScript
+// switch, and Delete - docs/q-editing.md) edited inside the editor, in a dockable window, after VS Code's
 // editor - the text in JetBrains Mono with line numbers, find (Ctrl+F), undo, matching brackets, TypeScript colours
 // (keywords, strings, comments, numbers; the commands the file binds, the scripts it defines, the N. names - each its
 // own colour), a compile error marked on its line, the editor's regions marked in the gutter (their label on hover;
