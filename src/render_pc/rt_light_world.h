@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/gfx/gpu_handles.h"
@@ -160,6 +161,8 @@ struct FileNow {
     bool found = false;
     bool edited = false; // (changed since it was read or saved)
     std::string path;    // (where it is read from and saved to: thug2-decomp-lights\<scene>.json beside the exe)
+    uint32_t level = 0;  // (its scene)
+    uint64_t reading = 0; // (round LOOK: moves on with every reading - a level arrived, a reload)
 };
 [[nodiscard]] FileNow light_file_now();
 // The level's file replaced in memory by `file` (an edit - the Lights mode then saves it at once, round LD4b): the lights whose surfaces, faces, pattern
@@ -170,6 +173,9 @@ struct FileNow {
 bool edit_light_file(rt::LightFile file);
 // The file now written where it is read from; "" when written, else why not. The file then counts as read (not edited).
 [[nodiscard]] std::string save_light_file();
+// (round LOOK) The level's own look (light_file.h LightFile::look) replaced in the file as it is now - no light touched;
+// the caller saves it. False: no level.
+bool edit_level_look(std::vector<std::pair<std::string, std::string>> look);
 // A number that moves on whenever what the lights match may have changed (an edit, a reading, a mesh met or gone).
 [[nodiscard]] uint64_t lights_version();
 // A triangle of the world (its corners where it is drawn).

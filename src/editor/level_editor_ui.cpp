@@ -29,6 +29,7 @@
 #include "editor/level_editor_library.h"
 #include "editor/level_editor_surfaces.h"
 #include "editor/level_editor_lights.h"
+#include "editor/level_editor_look.h"
 #include "editor/level_editor_overlays.h"
 #include "editor/level_editor_play.h"
 #include "editor/level_editor_playtest.h"
@@ -767,6 +768,7 @@ void tick_cycle(const ShapeMesh& model, const Overlay& overlay)
     lights::pane({input_routing().layout_.viewport.x, input_routing().layout_.viewport.y,
                   input_routing().layout_.viewport.width, input_routing().layout_.viewport.height},
                  app::scene_hovered(), imgui_setup().scale_);
+    look::pane(imgui_setup().scale_); // (round LOOK: the Look panel - level_editor_look.h)
 
     get_outliner(model);
     get_inspector(model);

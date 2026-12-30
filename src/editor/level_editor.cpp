@@ -38,6 +38,7 @@
 #include "editor/level_editor_library.h"
 #include "editor/level_editor_surfaces.h"
 #include "editor/level_editor_lights.h"
+#include "editor/level_editor_look.h"
 #include "editor/level_editor_grind_preview.h"
 #include "editor/level_editor_hud.h"
 #include "editor/level_editor_layout.h"
@@ -569,6 +570,7 @@ bool cfunc_start(script::Struct* /*params*/, script::Context /*context*/)
     ux9::kickoff();       // (UX9: gap wizard, skateability, ground tool - level_editor_ux9.h)
     faces::kickoff();     // (map3: Faces mode off, nothing selected)
     lights::kickoff();    // (round LD3: the Lights mode's action - level_editor_lights.h)
+    look::kickoff();      // (round LOOK: the Look panel's action - level_editor_look.h)
     triggers::kickoff();  // (the level's trigger volumes found)
     goal_edit::kickoff(); // (the goals out of play while editing - level_editor_goals.h)
     sets::kickoff();      // (EDSETS: every set there to edit - level_editor_sets.h)
@@ -788,6 +790,7 @@ bool cfunc_stop(script::Struct* /*params*/, script::Context /*context*/)
     ruler::set_armed(false);
     faces::halt();
     lights::halt();
+    look::halt();
     carry::disarm();
     triggers::halt();
     sets::halt();      // (EDSETS: each set as the level starts it - level_editor_sets.h)

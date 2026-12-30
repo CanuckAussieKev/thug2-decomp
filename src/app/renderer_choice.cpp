@@ -14,6 +14,7 @@
 #include "app/settings_capabilities.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
+#include "engine/config/settings_live.h"
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_state.h"
 #include "engine/gfx/graphics_options.h"
@@ -883,6 +884,10 @@ bool reload_live_key(const char* key)
         }
     }
     live_state().applied = now;
+    if (config::live::quiet()) {
+        refresh_compare();
+        return true;
+    }
     get_log("renderer: [Graphics] %s changed - put to use at once", key);
     const std::string changes = config::describe(now);
     if (!changes.empty()) {

@@ -115,6 +115,14 @@ void round_trip()
         return;
     }
     expect(rt::write_light_file(read) == text, "written again: the same text");
+    // (round LOOK: the level's own look, kept with its lights)
+    expect(text.find("\"look\"") == std::string::npos, "a level without a look: no look written");
+    rt::LightFile dressed = file;
+    dressed.look = {{"rt_exposure", "0.3"}, {"tod", "18:30"}};
+    rt::LightFile dressed_read;
+    expect(rt::read_light_file(rt::write_light_file(dressed), &dressed_read, &why) && dressed_read.look == dressed.look &&
+               dressed_read.lights.size() == file.lights.size(),
+           "a level's look: written and read back with its lights");
     expect(read.scene == file.scene && read.level == "TR", "its scene and level");
     expect(read.sun_given && close_to(read.sun_toward[0], 0.6F, 1e-4F) && close_to(read.sun_toward[1], 0.8F, 1e-4F),
            "its sun's direction");

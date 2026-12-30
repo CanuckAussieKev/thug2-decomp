@@ -40,6 +40,11 @@ void set_overrides(IniValues values);
 // puts what moved to use (settings_live.h preview).
 void set_preview(IniValues values);
 [[nodiscard]] bool previewing();
+// (round LOOK) The level's own look (settings_look.h slots): over the ini's values and under the preview's, while the look
+// is Enhanced and [Graphics] level_looks is on. Empty: none. The caller puts what moved to use (settings_live.h
+// level_look).
+void set_level_look(IniValues values);
+[[nodiscard]] const IniValues& level_look();
 // The ini's values as the file has them now (read each call) - before the graphics levels are followed.
 [[nodiscard]] IniValues file_values();
 // The inputs and the resolution of the ini as it is on disk now (read each call): (round LIVELOOK) a graphics group at

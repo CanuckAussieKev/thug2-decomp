@@ -24,6 +24,7 @@ class Extension;
 //                   the clock running or not; alone: the clock's state (day_clock.h)
 //   lights [reload] (round LD1) the level's light file (engine/gfx/light_file.h): what of it matched the level, the
 //                   stale entries; reload: read again from thug2-decomp-lights\ (a hand edit seen without a restart)
+//   look [panel on | off | ...] (round LOOK) the level's own look and the Look panel's operations (engine/gfx/look_panel.h)
 //   paint [clear]   the paint trails (engine/gfx/paint_trails.h): this session's strokes and drops; clear wipes the paint
 //   help            the commands
 namespace devtools::console {
