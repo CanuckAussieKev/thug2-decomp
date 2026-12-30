@@ -333,6 +333,7 @@ private:
     std::unordered_map<VkShaderModule, uint64_t> module_hashes_; // each module's code (its GLSL's hash)
     uint32_t generation_ = 1;                              // this run's number (the files' last + 1)
     bool dirty_ = false;
+    bool shaders_changed_ = false; // (round BMXLOAD) a shader compiled since the shader file was last written (with dirty_)
     std::jthread saver_;             // (the last save's thread - joined when it goes)
     std::atomic<bool> saving_{false}; // (a save under way)
     bool ray_queries_ = false; // (added by cel shading)
