@@ -27,6 +27,7 @@
 #include "engine/script/param_struct.h"
 #include "game/rider/rider.h"
 #include "game/skate/game_mode.h"
+#include "game/skate/skate_module.h"
 #include "game/rider/thaw_bmx_parked.h"
 #include "platform/platform_config.h"
 #include "engine/sys/mlp.h"
@@ -515,6 +516,19 @@ public:
         if (!game_owned) {
             tick_frame(front_end);
         }
+    }
+
+    // (round BMXLOAD) The bike's skeleton and animations read with the level, under its loading screen: the level's parked
+    // bike (thaw_bmx_parked.h) asked for them 30 frames after the player had control, ~240 files in one frame. Where that
+    // bike isn't made (thaw_bmx_home_bike: a career, a network game, the menu's own level) nothing is read ahead.
+    void scene_loaded(const char* /*name*/, bool is_net) override
+    {
+        static const uint32_t kMenuLevel = name_hash("Load_MainMenu");
+        const modules::Skate* skate = modules::Skate::sole();
+        if (is_net || !allowed() || skate == nullptr || skate->level() == 0 || skate->level() == kMenuLevel) {
+            return;
+        }
+        load_assets(); // (once a run: a level after the first finds them there)
     }
 };
 
