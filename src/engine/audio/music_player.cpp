@@ -420,6 +420,15 @@ bool is_track_playing(int list, int track)
     return checksums::hash_from_text(static_cast<const char*>(special_track().data())) == name;
 }
 
+// NOT ORIGINAL (round PORTGAP)
+const char* track_title_at(int track)
+{
+    if (!music_on() || track < 0 || track >= core::at(get_playlists(), 0).count) {
+        return nullptr;
+    }
+    return get_title(track);
+}
+
 // 0x004514C0
 int track_total(int list) { return music_on() ? core::at(get_playlists(), list).count : 0; }
 

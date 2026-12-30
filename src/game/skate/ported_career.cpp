@@ -68,6 +68,7 @@
 #include "game/skate/career_rewards.h"
 #include "game/skate/game_mode.h"
 #include "game/skate/level_intro_script.h"
+#include "game/skate/ported_level_queries.h"
 #include "game/skate/gap_checklist.h"
 #include "game/skate/point_tally.h"
 #include "game/skate/preload_cfuncs.h"
@@ -5294,6 +5295,7 @@ void register_script_functions()
     static const auto kMembers = std::to_array<const char*>({"PortedSetSlotTrick"});
     script::publish_method_table(kMembers);
     career_particles::register_script_functions(); // (round SKATERUI2: THPS4's particle commands)
+    level_queries::register_script_functions();    // (round PORTGAP: THP8's / THPG's engine tests)
     story::register_script_functions();            // (round T1STORY: THUG1's chapter / stage commands)
     objects::set_object_stream_gate(&ambient_stream_allowed); // (round GOALOUTRO)
     objects::set_exception_hook(&objects::RiderTeeterMoves::end_balance_at_exception); // (round CAREERSKATER2)

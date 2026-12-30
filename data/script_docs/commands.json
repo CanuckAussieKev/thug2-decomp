@@ -5005,6 +5005,13 @@
   "source": "src/engine/objects/object_cfuncs.cpp:274",
   "confidence": "high"
  },
+ "GetNowPlayingTrackInfo": {
+  "summary": "Gets the band and title of the music track playing.",
+  "returns": "Writes trackartist and tracktitle (strings: the track's title split at its first \": \"; without one, all of it is the title and the band is empty); true. False, writing nothing, when no track of the game's playlist is playing.",
+  "notes": "A command of Proving Ground's scripts (its ticker's \"NOW PLAYING\", crib_music_update waits for a track), registered by this project's engine for the ported levels.",
+  "source": "src/game/skate/ported_level_queries.cpp:54",
+  "confidence": "high"
+ },
  "GetNumberOfNonGapTricks": {
   "summary": "Counts the tricks in the skater's combo that are not gaps.",
   "returns": "Writes NumberOfNonGapTricks (integer).",
@@ -7737,6 +7744,12 @@
   "source": "src/game/rider/skater_score.cpp:180",
   "confidence": "high"
  },
+ "IsLoadingScreenActive": {
+  "summary": "Condition: the loading screen is up (shown by DisplayLoadingScreen, until HideLoadingScreen).",
+  "notes": "A command of Proving Ground's scripts (ve_show_loading_screen shows one only when none is up), registered by this project's engine for the ported levels.",
+  "source": "src/game/skate/ported_level_queries.cpp:44",
+  "confidence": "high"
+ },
  "IsLoadPreFinished": {
   "summary": "Tests whether an archive has finished loading.",
   "values": [
@@ -8810,6 +8823,12 @@
   "summary": "Condition: the rail editor has no free rail point left.",
   "returns": "True if no rail point is free.",
   "source": "src/game/park_editing/rail_editor_script.cpp:259",
+  "confidence": "high"
+ },
+ "MC_HasActiveFolder": {
+  "summary": "Condition: the memory card has an active save folder - in this game the card is one folder (the save folder), so the same as CardIsInSlot.",
+  "notes": "A command of Proving Ground's save system, which keeps its progress in a folder of the card it opens; registered by this project's engine for the ported levels.",
+  "source": "src/game/skate/ported_level_queries.cpp:49",
   "confidence": "high"
  },
  "MemCardFileExists": {
@@ -14668,6 +14687,16 @@
   "returns": "Writes the name screen_mode into the script's parameters (the mode names are in a table that was not read).",
   "source": "src/engine/gfx/viewport.cpp:369",
   "confidence": "medium"
+ },
+ "ScriptIsRunning": {
+  "summary": "Condition: a spawned script is running a script of this name or is inside a call of it (what KillSpawnedScript name= would stop).",
+  "values": [
+   "name: the script (required)"
+  ],
+  "returns": "True while one is; false without a name.",
+  "notes": "A command of Project 8's and Proving Ground's scripts (their wait_for_script_to_finish waits on it a frame at a time), registered by this project's engine for the ported levels.",
+  "source": "src/game/skate/ported_level_queries.cpp:29",
+  "confidence": "high"
  },
  "Secret_Tape": {
   "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
