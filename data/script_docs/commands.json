@@ -30,69 +30,6 @@
   "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
- "add_comp_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_goal_comp_add_leader_board).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "add_files_menu_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_files_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "add_gap_menu_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_playlist_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "add_host_options_sub_menu_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_network_host_options_menu, thps4_src_create_host_options_sub_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "add_main_menu_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_main_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "add_network_menu_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_make_server_list_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "add_pause_menu_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_select_skater_menu_back, thps4_src_ss_menu_exit).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "add_select_skater_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_select_skater_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "add_ss_menu_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_launch_ss_menu, thps4_src_create_career_options_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "AddAnimController": {
   "summary": "Adds an animation controller (a partial animation, look-at, wobble, pose, flip/rotate...) to one of the object's animation channels.",
   "params": {
@@ -1227,60 +1164,6 @@
   "source": "src/game/online/buddy_man.cpp:851",
   "confidence": "high"
  },
- "build_chapter_box_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_chapter_menu, thug1_src_update_chapter_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "build_chapter_goal_list_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_chapter_menu, thug1_src_update_chapter_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "build_grunge_piece": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "parent": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_choose_goals_menu, thug1_src_create_files_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "build_theme_box_icons": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "icon_texture": "Not read by the game (nothing handles this command).",
-   "parent": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_choose_goals_menu, thug1_src_create_files_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "build_top_bar": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "Pos": "Not read by the game (nothing handles this command).",
-   "just": "Not read by the game (nothing handles this command).",
-   "parent": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_choose_goals_menu, thug1_src_create_files_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "calculate_chapter_goals_to_continue": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_build_chapter_goal_list_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "CalculateFinalScores": {
   "summary": "On the server, sends the final scores to all players.",
   "returns": "Server: true. Client: true once the final scores have arrived.",
@@ -1547,90 +1430,6 @@
   "source": "src/game/skate/career_cfuncs.cpp:61",
   "confidence": "medium"
  },
- "cas_catchup_to_pro_stats_after_load": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_career_post_load, thps4_src_cas_post_load).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_catchup_trickslots": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_career_post_load, thps4_src_cas_post_load).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_handle_weird_items": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_backpack": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_bulky_shirt": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_elbowpads": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_footwear": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_hat": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_helmet": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_kneepads": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_long_sleeve": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "cas_disq_remove_pants": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_handle_disqualifications).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "CasArtist": {
   "summary": "Condition: the global cas_artist is non-zero.",
   "source": "src/engine/script/skate_cfuncs.cpp:286",
@@ -1881,16 +1680,6 @@
   "source": "src/engine/script/script_cfuncs.cpp:297",
   "confidence": "high"
  },
- "Change_Clothes": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "part_id": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_select_sponsor_choose, thug1_src_select_sponsor_choose).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "ChangeCameraFOV": {
   "summary": "Sets a camera's horizontal field of view.",
   "values": [
@@ -1954,69 +1743,6 @@
   "source": "src/engine/audio/music_cfuncs.cpp:258",
   "confidence": "high"
  },
- "chap_new_rotating_bg": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_chap_new_rotating_bg_2).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "chapter_goal_add_item": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "focus_params": "Not read by the game (nothing handles this command).",
-   "focus_script": "Not read by the game (nothing handles this command).",
-   "Id": "Not read by the game (nothing handles this command).",
-   "not_focusable": "Not read by the game (nothing handles this command).",
-   "pad_choose_params": "Not read by the game (nothing handles this command).",
-   "pad_choose_script": "Not read by the game (nothing handles this command).",
-   "text": "Not read by the game (nothing handles this command).",
-   "text_alpha": "Not read by the game (nothing handles this command).",
-   "text_rgba": "Not read by the game (nothing handles this command).",
-   "unfocus_script": "Not read by the game (nothing handles this command).",
-   "cross_it_out": "Not read by the game (nothing handles this command).",
-   "value": "Not read by the game (nothing handles this command).",
-   "highlighted_text_rgba": "Not read by the game (nothing handles this command).",
-   "last_menu_item": "Not read by the game (nothing handles this command).",
-   "line_rgba": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_build_chapter_goal_list_menu, thug1_src_build_chapter_goal_list_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "chapter_menu_exit": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_chapter_menu_start_goal, thug1_src_select_sponsor_choose).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "chapter_menu_get_status": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "goal_info": "Not read by the game (nothing handles this command).",
-   "stage": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_build_chapter_goal_list_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "chapter_menu_play_preview_cam": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_goal_focus).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "check_geo": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_pro_trick_objects_menu2, thps4_src_create_pro_trick_objects_menu2).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "CheckEyeToyPresent": {
   "summary": "Always true in this build.",
   "source": "src/app/command_table.cpp:94",
@@ -2027,13 +1753,6 @@
   "notes": "Not traced to the bottom: print_coll_statics not read.",
   "source": "src/game/commands/game_cfuncs.cpp:281",
   "confidence": "medium"
- },
- "CheckForOllie": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_FlipGrabBlendBS, thps4_set_FlipGrabBlendFS).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
  },
  "CheckGapTricks": {
   "summary": "Runs the script of each pending gap trick (StartGapTrick) that has been done.",
@@ -2129,13 +1848,6 @@
   "source": "src/engine/script/math_cfuncs.cpp:175",
   "confidence": "high"
  },
- "ClawSparks": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_set_Manual).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "Cleanup": {
   "summary": "Removes the current level's objects, effects, sounds and scripts.",
   "flags": {
@@ -2152,20 +1864,6 @@
   ],
   "returns": "False if there is none.",
   "source": "src/engine/script/script_cfuncs.cpp:562",
-  "confidence": "high"
- },
- "CleanUpExtraProps": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_SkaterInit, thug1_set_SkaterInit).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "CleanUpSpecialItemsIron": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_set_HaveaHeart).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "CleanUpTopStats": {
@@ -2270,13 +1968,6 @@
  "ClearOmnigons": {
   "summary": "Clears the career's 23 Omnigon (cheat unlock) global flags.",
   "source": "src/game/commands/game_flow_cfuncs.cpp:710",
-  "confidence": "high"
- },
- "ClearOnExceptionRun": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_ClearException, thug1_src_ClearExceptions).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "ClearPagerMessages": {
@@ -2400,24 +2091,6 @@
   },
   "notes": "Does nothing if either texture isn't in the skin texture dictionary.",
   "source": "src/engine/gfx/texture_cfuncs.cpp:428",
-  "confidence": "high"
- },
- "combo_table_line": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "base_y": "Not read by the game (nothing handles this command).",
-   "ID1": "Not read by the game (nothing handles this command).",
-   "id2": "Not read by the game (nothing handles this command).",
-   "id3": "Not read by the game (nothing handles this command).",
-   "id4": "Not read by the game (nothing handles this command).",
-   "n1": "Not read by the game (nothing handles this command).",
-   "n2": "Not read by the game (nothing handles this command).",
-   "n3": "Not read by the game (nothing handles this command).",
-   "rank": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_records_display, thps3_src_records_display).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "CompetitionEnded": {
@@ -2557,61 +2230,10 @@
   "source": "src/game/commands/node_object_cfuncs.cpp:1141",
   "confidence": "medium"
  },
- "create_career_options_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_back_to_career_options_menu, thug1_src_back_to_career_options_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "create_career_startup_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_GameFlow_StartRun).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "create_chapter_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "load_em": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_launch_chapter_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "create_icon": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "texture": "Not read by the game (nothing handles this command).",
-   "Pos": "Not read by the game (nothing handles this command).",
-   "parent": "Not read by the game (nothing handles this command).",
-   "Id": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_career_options_menu, thps4_src_create_manual_net_setup).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "create_in_game_end_replay_menu": {
   "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
   "kind": "missing",
   "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\menu\\memcard.qb (back_to_end_replay_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "create_initials_keyboard": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_new_record_screen).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "create_proset_item": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_check_geo).",
   "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
@@ -3122,13 +2744,6 @@
   "source": "src/devtools/demo.cpp:1986",
   "confidence": "high"
  },
- "Demoness_FlameOn": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_set_Land).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "DescribeServer": {
   "summary": "Fills the server description panel for a listed server.",
   "params": {
@@ -3518,21 +3133,6 @@
   "source": "src/engine/objects/input_component.cpp:452",
   "confidence": "high"
  },
- "draw_menu_box": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "delta_pos": "Not read by the game (nothing handles this command).",
-   "box_right_scale": "Not read by the game (nothing handles this command).",
-   "middle_repeat": "Not read by the game (nothing handles this command).",
-   "box_bottom_scale": "Not read by the game (nothing handles this command).",
-   "scale": "Not read by the game (nothing handles this command).",
-   "box_right_offset": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_career_options_menu, thps4_src_create_manual_net_setup).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "DrawDirectionalLightLines": {
   "summary": "Draws a debug line showing a light direction (drawing compiled out).",
   "params": {
@@ -3638,20 +3238,6 @@
   "summary": "Runs the TriggerScript of the first node linked from this script's node.",
   "notes": "Does nothing when the script has no node or no linked node has a TriggerScript.",
   "source": "src/game/rider/gap_entry.cpp:588",
-  "confidence": "high"
- },
- "Ed_RemoveSkater": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_GameFlow_Startup).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "edit_skater_options_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_no_edit_skater).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "EditedGoalAddGap": {
@@ -3787,13 +3373,6 @@
   "source": "src/engine/objects/flexible_particle.cpp:465",
   "confidence": "high"
  },
- "enable_replays": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_GameFlow_StartRun).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "EnableAbility": {
   "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
   "kind": "missing",
@@ -3856,13 +3435,6 @@
    "integer: 0 hide, 1 show (default 0)"
   ],
   "source": "src/game/park_editing/park_editor_cfuncs.cpp:252",
-  "confidence": "high"
- },
- "EnablePause": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_GameFlow_PlayRun, thug1_src_GameFlow_PlayRun).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "EnablePlayerInput": {
@@ -4122,17 +3694,6 @@
   "source": "src/game/online/gamenet_commands.cpp:302",
   "confidence": "high"
  },
- "files_menu_add_bg": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "parent": "Not read by the game (nothing handles this command).",
-   "cap_texture": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_files_menu_add_item, thps4_src_files_menu_add_top_bar).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "FillBuddyList": {
   "summary": "Fills the buddy list menu.",
   "flags": {
@@ -4293,13 +3854,6 @@
    "goal_index": "Or by its number in the current level (integer). Default: the goal being edited."
   },
   "source": "src/game/park_editing/goal_editor_members.cpp:167",
-  "confidence": "high"
- },
- "FlameUp": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_PlayLipBalancingAnim, thps3_set_lipmacro2).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "Flip": {
@@ -4575,60 +4129,6 @@
   "source": "src/game/skate/front_end_models.cpp:510",
   "confidence": "high"
  },
- "game_progress_menu_add_item": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "first_column_text": "Not read by the game (nothing handles this command).",
-   "second_column_text": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_game_progress_menu_fill).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "game_progress_menu_add_section_header": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "first_column_text": "Not read by the game (nothing handles this command).",
-   "Icon": "Not read by the game (nothing handles this command).",
-   "not_focusable": "Not read by the game (nothing handles this command).",
-   "second_column_rgba": "Not read by the game (nothing handles this command).",
-   "second_column_scale": "Not read by the game (nothing handles this command).",
-   "second_column_text": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_game_progress_menu_fill, thps4_src_game_progress_menu_fill).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "game_progress_menu_add_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_game_progress_menu_create).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "game_progress_menu_fill": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_game_progress_menu_create).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "game_progress_menu_remove_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_game_progress_menu_exit).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "game_type_description_box": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_game_options_sub_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "GameFlow": {
   "summary": "Has the skate module's game flow run a script.",
   "values": [
@@ -4659,17 +4159,6 @@
   "notes": "Not traced to the bottom: GameMode::is_true not read.",
   "source": "src/game/commands/game_flow_cfuncs.cpp:617",
   "confidence": "medium"
- },
- "gamma_menu_create_child": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "parent": "Not read by the game (nothing handles this command).",
-   "text": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_gamma_menu, thps4_src_create_gamma_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
  },
  "Generate32BitImage": {
   "summary": "Prepares a texture for editing as a 32-bit image.",
@@ -4743,37 +4232,6 @@
  "German": {
   "summary": "Condition: the game language is German.",
   "source": "src/engine/script/debug_cfuncs.cpp:203",
-  "confidence": "high"
- },
- "get_current_pants_supports_kneepads": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_disq_remove_pants).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "get_current_pants_vert_shorts": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_disq_remove_pants).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "get_total_stat_points_by_name": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "skater_name": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_catchup_to_pro_stats_after_load).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "get_total_stat_points_for_current_profile": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_cas_catchup_to_pro_stats_after_load, thps4_src_cas_catchup_to_pro_stats_after_load).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "Get2DArrayData": {
@@ -5388,16 +4846,6 @@
   "source": "src/game/skate/gap_checklist.cpp:409",
   "confidence": "high"
  },
- "GetLevelNumTapeCollected": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "level": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_game_progress_menu_create). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\goal_secret_tape.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "GetLevelRecords": {
   "summary": "Gets a level's high-score records.",
   "params": {
@@ -5426,13 +4874,6 @@
   },
   "returns": "Writes heading and pitch in degrees; always true.",
   "source": "src/engine/script/cfuncs_render.cpp:509",
-  "confidence": "high"
- },
- "GetManualName": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_ManualLink). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\manualtricks.qb, thug1\\careers\\thug1_scripts\\manualtricks.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
  "GetMatrixNormal": {
@@ -6312,13 +5753,6 @@
   "source": "src/game/rider/end_run.cpp:74",
   "confidence": "high"
  },
- "goal_focus": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_final_goal_focus). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\chapter_menu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "Goal_Gaps_Active": {
   "summary": "Wins a goal once all its flags are set.",
   "params": {
@@ -6327,16 +5761,6 @@
   "returns": "Always true.",
   "notes": "A goal not in the level crashes.",
   "source": "src/game/goals/goal_manager_cfuncs3.cpp:621",
-  "confidence": "high"
- },
- "goal_get_chapter_stage_from_id": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "Id": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_goal_deactivate, thug1_src_goal_cam_anim_post_success). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\goal_utilities.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
  "goal_get_last_name": {
@@ -6359,16 +5783,6 @@
   "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
- "goal_mark_chapter_complete": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "currentchapter": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_goal_cam_anim_post_success). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\goal_utilities.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "goal_piece_goals_add_goals": {
   "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
   "kind": "missing",
@@ -6376,27 +5790,6 @@
    "Zone": "Not read by the game (nothing handles this command)."
   },
   "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from levels\\z_sr\\z_sr.qb, thug2-decomp-thaw\\levels\\z_sr\\z_sr.qb (Z_SR_Goals, Z_SR_Goals).",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "goal_pro_challenges_unlocked_reject": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_CleanupAnyMenus). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\goal_utilities.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "goal_stats_menu_exit": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_CleanupAnyMenus). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\goal_utilities.qb, thug1\\careers\\thug1_scripts\\goal_utilities.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "goal_unfocus": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_final_goal_unfocus). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\chapter_menu.qb), which the content pipeline reads and the game never loads.",
   "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
@@ -7792,57 +7185,10 @@
   "source": "src/engine/objects/input_component.cpp:470",
   "confidence": "high"
  },
- "helper_hide": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_helper_select_choose_back_centered, thps3_src_GameFlow_End). A script of this name exists only among a ported career's source scripts (thps3\\careers\\thps3_scripts\\helper.qb, thps4\\careers\\thps4_scripts\\helper.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "helper_select_choose_back": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "x1": "Not read by the game (nothing handles this command).",
-   "x2": "Not read by the game (nothing handles this command).",
-   "x3": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_helper_select_choose_back_centered). A script of this name exists only among a ported career's source scripts (thps3\\careers\\thps3_scripts\\helper.qb, thps4\\careers\\thps4_scripts\\helper.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "helper_select_choose_back_centered": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_RefreshGameMenu, thps3_src_GameFlow_End). A script of this name exists only among a ported career's source scripts (thps3\\careers\\thps3_scripts\\helper.qb, thps4\\careers\\thps4_scripts\\helper.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "helper_set_positions": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_helper_select_choose_back). A script of this name exists only among a ported career's source scripts (thps3\\careers\\thps3_scripts\\helper.qb, thps4\\careers\\thps4_scripts\\helper.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "helper_show": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_helper_select_choose_back). A script of this name exists only among a ported career's source scripts (thps3\\careers\\thps3_scripts\\helper.qb, thps4\\careers\\thps4_scripts\\helper.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "Hide": {
   "summary": "Hides the object.",
   "returns": "Always true.",
   "source": "src/engine/objects/composite.cpp:659",
-  "confidence": "high"
- },
- "hide_dumb_peds": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_career_startup_menu). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\gamemenu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
  "HideLensFlare": {
@@ -7861,51 +7207,6 @@
   "summary": "Removes the loading screen.",
   "returns": "Always true.",
   "source": "src/engine/script/skate_cfuncs.cpp:390",
-  "confidence": "high"
- },
- "high_scores_menu_add_pro_icons": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "Pos": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_high_scores_menu_create). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\high_scores_menu.qb, thug1\\careers\\thug1_scripts\\high_scores_menu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "high_scores_menu_add_text_to_icon": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "Pos": "Not read by the game (nothing handles this command).",
-   "text": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_high_scores_menu_create, thps4_src_high_scores_menu_create). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\high_scores_menu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "high_scores_menu_add_textures_to_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_high_scores_menu_create). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\high_scores_menu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "high_scores_menu_add_vertical_dividers": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "stack_against": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_high_scores_menu_create, thps4_src_high_scores_menu_create). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\high_scores_menu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "high_scores_menu_remove_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_high_scores_menu_exit). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\high_scores_menu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
  "HighlightRailPoint": {
@@ -7940,13 +7241,6 @@
   },
   "returns": "True if the status is the first of these flags found in the call (looked for in this order).",
   "source": "src/game/skate/competition_cfuncs.cpp:228",
-  "confidence": "high"
- },
- "host_options_sub_menu_add_item": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_host_options_sub_menu, thps4_src_create_host_options_sub_menu). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\net.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
  "HSVtoRGB": {
@@ -8044,13 +7338,6 @@
   "notes": "Also reads two required fields whose names are unknown: an integer (checksum 0xBB9A31B5) and a number that is squared (0x03D6DE47). What the kept values do was not traced.",
   "source": "src/engine/objects/object_cfuncs.cpp:138",
   "confidence": "low"
- },
- "initialize_cash_icons": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_career_post_load). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\cash_icons.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
  },
  "InitializeSkaters": {
   "summary": "Resets local skaters' input and takes all skaters out of the world.",
@@ -8704,13 +7991,6 @@
   "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
- "keyboard_update_cursor": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_keyboard_button_pressed, thps4_src_keyboard_handle_backspace). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\keyboard.qb, thug1\\careers\\thug1_scripts\\keyboard.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "KickPlayer": {
   "summary": "Kicks the player marked in the player list (the marked roster entry): the server drops them and removes their skater; a client asks the server to. Nothing if no player is marked.",
   "returns": "Always true.",
@@ -8733,13 +8013,6 @@
   "notes": "A bare node name is not read; give name= or prefix=. Objects of the node's name are destroyed; rail and climbing nodes are switched off (the node's own FLAG_WHOLE_RAIL switches the whole rail); a ProximNode is disabled.",
   "source": "src/game/commands/node_object_cfuncs.cpp:1153",
   "confidence": "medium"
- },
- "kill_proset_cams": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_exit_pro_trick_menu). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\proset.qb, thug1\\careers\\thug1_scripts\\proset.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
  },
  "KillAllTextureSplats": {
   "summary": "Removes texture splats (decals).",
@@ -8909,13 +8182,6 @@
   },
   "returns": "True if it matches (stance accounted for). Always true with neither flag.",
   "source": "src/game/rider/core_member_functions.cpp:839",
-  "confidence": "high"
- },
- "launch_chapter_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_goal_cam_anim_post_success). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\chapter_menu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
  "LaunchConsoleMessage": {
@@ -9198,13 +8464,6 @@
   "source": "src/game/save_cards/memcard_cfuncs.cpp:266",
   "confidence": "medium"
  },
- "LoadMultiplayerSounds": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_GameFlow_StartRun). A script of this name exists only among a ported career's source scripts (thps3\\careers\\thps3_scripts\\gameflow.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "LoadMusicHeader": {
   "summary": "Loads a music header file.",
   "values": [
@@ -9483,19 +8742,6 @@
   "notes": "A level script in the game's data, not an engine command: defined in levels\\z_dt\\z_dt.qb (made by the content pipeline; an older overlay may lack it - then the call does nothing).",
   "confidence": "medium"
  },
- "make_new_pause_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "menu_id": "Not read by the game (nothing handles this command).",
-   "pad_back_script": "Not read by the game (nothing handles this command).",
-   "Pos": "Not read by the game (nothing handles this command).",
-   "vmenu_id": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_CAT_pause_menu). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\gamemenu.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "MakeSkaterGosub": {
   "summary": "Makes a skater run a script as a call: the script's own skater, else skater number Skater.",
   "params": {
@@ -9564,54 +8810,6 @@
   "summary": "Condition: the rail editor has no free rail point left.",
   "returns": "True if no rail point is free.",
   "source": "src/game/park_editing/rail_editor_script.cpp:259",
-  "confidence": "high"
- },
- "maybe_revert_theme": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_select_skater_hmenu_choose). A script of this name exists only among a ported career's source scripts (thug1\\careers\\thug1_scripts\\themes.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "MaybeLoadCustomSkater": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_Load). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\memcard.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "MaybeSaveCustomSkater": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_launch_beat_goal_save_game_sequence, thps4_src_launch_options_menu_save_game_sequence). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\memcard.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "mcmess_AutoLoadingCas": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "FileName": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_MaybeLoadCustomSkater). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\memcardmessages.qb, thug1\\careers\\thug1_scripts\\memcardmessages.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "mcmess_AutoSavingCas": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "FileName": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_MaybeSaveCustomSkater). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\memcardmessages.qb, thug1\\careers\\thug1_scripts\\memcardmessages.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "mcmess_PleaseEnterCasFilename": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_MaybeSaveCustomSkater). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\memcardmessages.qb, thug1\\careers\\thug1_scripts\\memcardmessages.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
  "MemCardFileExists": {
@@ -9894,21 +9092,6 @@
   "source": "src/game/commands/net_state_cfuncs.cpp:245",
   "confidence": "high"
  },
- "net_menu_add_bg": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "anchor_id": "Not read by the game (nothing handles this command).",
-   "anchor_pos": "Not read by the game (nothing handles this command).",
-   "bg_repeat": "Not read by the game (nothing handles this command).",
-   "bg_scale": "Not read by the game (nothing handles this command).",
-   "box_right_scale": "Not read by the game (nothing handles this command).",
-   "parent": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_make_server_list_menu, thps4_src_make_server_list_menu). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\net.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "NetDisablePlayerInput": {
   "summary": "Ignores the player's input (network use).",
   "returns": "Always true.",
@@ -9931,28 +9114,6 @@
   "source": "src/game/online/level_gate.cpp:289",
   "confidence": "high"
  },
- "network_host_options_menu_add_item": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "Id": "Not read by the game (nothing handles this command).",
-   "pad_choose_script": "Not read by the game (nothing handles this command).",
-   "text1": "Not read by the game (nothing handles this command).",
-   "text2": "Not read by the game (nothing handles this command).",
-   "pad_choose_params": "Not read by the game (nothing handles this command).",
-   "not_focusable": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_network_host_options_menu, thps4_src_create_network_host_options_menu). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\net.qb, thug1\\careers\\thug1_scripts\\net.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
- "network_selected": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_back_from_net_options_menu). A script of this name exists only among a ported career's source scripts (thps4\\careers\\thps4_scripts\\net.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
-  "confidence": "high"
- },
  "NetworkAdaptorInstalled": {
   "summary": "Tests for a network adaptor.",
   "returns": "Always true.",
@@ -9963,13 +9124,6 @@
   "summary": "Tests whether a game start is waiting for the server.",
   "returns": "True if so.",
   "source": "src/game/online/gamenet_commands.cpp:139",
-  "confidence": "high"
- },
- "new_record_screen": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_statistics_screen). A script of this name exists only among a ported career's source scripts (thps3\\careers\\thps3_scripts\\records.qb, thps4\\careers\\thps4_scripts\\records.qb), which the content pipeline reads and the game never loads.",
-  "source": "src/script_qb/cscript_exec.cpp:420",
   "confidence": "high"
  },
  "NewEditorGoal": {
@@ -12222,20 +11376,6 @@
   "source": "src/game/rider/walk_physics.cpp:374",
   "confidence": "medium"
  },
- "OnGroundExceptions_NoClear": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_Landout, thps3_set_Landout).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "OnGroundExceptions_NoEndRun": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_Revert, thps4_set_Land2).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "OnLip": {
   "summary": "Checks whether the skater is in a lip trick.",
   "returns": "True on a lip.",
@@ -12296,19 +11436,6 @@
   "summary": "Park editor: rebuilds the park's geometry.",
   "source": "src/game/park_editing/park_editor_cfuncs.cpp:229",
   "confidence": "medium"
- },
- "options_menu_add_toggle_item": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "Id": "Not read by the game (nothing handles this command).",
-   "on_off_text": "Not read by the game (nothing handles this command).",
-   "pad_choose_script": "Not read by the game (nothing handles this command).",
-   "text": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_options_menu, thps4_src_create_options_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
  },
  "Orient": {
   "summary": "Places an object at an offset and rotation, optionally relative to another object or one of its bones.",
@@ -12494,13 +11621,6 @@
   "notes": "What a paused object skips (its update) was not traced.",
   "source": "src/engine/objects/composite.cpp:844",
   "confidence": "medium"
- },
- "pause_game_flow": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_GameFlow_End, thug1_src_GameFlow_End).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
  },
  "PauseClock": {
   "summary": "Pauses the goal / run clock.",
@@ -12964,13 +12084,6 @@
   },
   "returns": "False if the script has no skater or the skater no player. Otherwise true, writing the integer index: how many the player had placed before.",
   "source": "src/game/online/hunt_cfuncs.cpp:92",
-  "confidence": "high"
- },
- "placing_screen": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_GameFlow_End).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "PlayAnim": {
@@ -14118,18 +13231,6 @@
   "source": "src/game/online/server_list.cpp:641",
   "confidence": "medium"
  },
- "pre_create_ss_onscreen_keyboard": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "keyboard_cancel_script": "Not read by the game (nothing handles this command).",
-   "keyboard_done_script": "Not read by the game (nothing handles this command).",
-   "keyboard_title": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_launch_onscreen_keyboard_from_ss_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "PreloadModel": {
   "summary": "Loads a model file once and discards it, so it is cached.",
   "params": {
@@ -14460,66 +13561,6 @@
   "source": "src/game/park_editing/park_editor_cfuncs.cpp:300",
   "confidence": "high"
  },
- "record_line": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "base_y": "Not read by the game (nothing handles this command).",
-   "ID1": "Not read by the game (nothing handles this command).",
-   "id2": "Not read by the game (nothing handles this command).",
-   "id3": "Not read by the game (nothing handles this command).",
-   "id4": "Not read by the game (nothing handles this command).",
-   "n1": "Not read by the game (nothing handles this command).",
-   "n2": "Not read by the game (nothing handles this command).",
-   "n3": "Not read by the game (nothing handles this command).",
-   "text": "Not read by the game (nothing handles this command).",
-   "x_col_1": "Not read by the game (nothing handles this command).",
-   "x_col_2": "Not read by the game (nothing handles this command).",
-   "x_col_3": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_records_display, thps3_src_records_display).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "record_table_line": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "base_y": "Not read by the game (nothing handles this command).",
-   "ID1": "Not read by the game (nothing handles this command).",
-   "id2": "Not read by the game (nothing handles this command).",
-   "id3": "Not read by the game (nothing handles this command).",
-   "id4": "Not read by the game (nothing handles this command).",
-   "n1": "Not read by the game (nothing handles this command).",
-   "n2": "Not read by the game (nothing handles this command).",
-   "n3": "Not read by the game (nothing handles this command).",
-   "rank": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_records_display, thps3_src_records_display).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "records_display": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_records_screen_task).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "Records_screen": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_statistics_screen).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "RefreshGameMenu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_GameFlow_Startup).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "RefreshGoalCursorPosition": {
   "summary": "Goal editor: runs the cursor-update script with the current node's position (Pos, raised by its height) and Angle.",
   "source": "src/game/park_editing/goal_editor_members.cpp:382",
@@ -14655,76 +13696,6 @@
   "notes": "The function's end was not read.",
   "source": "src/game/skate/profile_cfuncs.cpp:225",
   "confidence": "medium"
- },
- "remove_buddy_list_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_back_to_pause_menu_from_buddy_list, thps4_src_back_from_profile_options).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_comp_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_goal_comp_continue, thps4_src_goal_comp_add_leader_board).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_files_menu_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_destroy_files_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_gap_menu_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_exit_playlist_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_host_options_sub_menu_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_spawned_chosen_host_game, thps4_src_select_host_option2).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_level_select_menu_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_goal_new_level_reject).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_main_menu_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_launch_load_network_settings, thps4_src_main_menu_exit).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_pro_challenge_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_goal_pro_challenges_unlocked_reject, thps4_src_destroy_pro_challenge_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_select_skater_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_select_skater_menu_back, thps4_src_select_skater_hmenu_choose).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "remove_ss_menu_textures_from_vram": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_ss_menu_exit, thps4_src_sound_options_exit).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
  },
  "RemoveAllSoundBanks": {
   "summary": "Unloads all sound banks.",
@@ -14928,13 +13899,6 @@
   "notes": "One special name (kFromSettingsMarker; said to be use_preferences) takes the level from the network settings.",
   "source": "src/game/skate/skate_module_state.cpp:507",
   "confidence": "medium"
- },
- "reset_parkeditor_skater": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_Ed_RemoveSkater).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
  },
  "ResetAllToDefaultProfile": {
   "summary": "Resets every skater in master_skater_list to the default profile.",
@@ -15718,30 +14682,6 @@
   "source": "src/app/command_table.cpp:244",
   "confidence": "high"
  },
- "select_skater_create_top_bar": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "root_pos": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_select_skater_menu, thug1_src_create_select_skater_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "select_sponsor_post_movies_cleanup": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_goal_cam_anim_post_success).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "select_team_chosen_five": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_select_team_choose).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "SelectCurrentSkater": {
   "summary": "Makes a skater the current profile and applies it.",
   "params": {
@@ -15749,16 +14689,6 @@
   },
   "returns": "False if that skater is already the current one; otherwise true.",
   "source": "src/game/skate/skater_profile_cfuncs.cpp:463",
-  "confidence": "high"
- },
- "SelectElement": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "Id": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_RefreshGameMenu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "SendBuddyMessage": {
@@ -15844,74 +14774,6 @@
   "source": "src/game/online/gamenet_commands.cpp:213",
   "confidence": "medium"
  },
- "set_actual_ped_anim_handlers": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_set_ped_anim_handlers).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "set_actual_skater_anim_handlers": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_set_skater_anim_handlers).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "set_current_theme": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "theme_num": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_select_skater_hmenu_choose, thug1_src_select_skater_hmenu_choose).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "set_preferences_from_ui": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "prefs": "Not read by the game (nothing handles this command).",
-   "field": "Not read by the game (nothing handles this command).",
-   "string": "Not read by the game (nothing handles this command).",
-   "checksum": "Not read by the game (nothing handles this command).",
-   "score": "Not read by the game (nothing handles this command).",
-   "time": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_select_host_option, thps4_src_toggle_auto_brake_option).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "set_spark_script": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "name": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_set_sparks_on).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "set_sub_bg_goal": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "goal_mid_scale": "Not read by the game (nothing handles this command).",
-   "Pos": "Not read by the game (nothing handles this command).",
-   "goal_end_scale": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_create_choose_goals_menu, thps4_src_create_playlist_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "set_theme_icons": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_real_cheats_menu, thug1_src_create_debug_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "Set2DIn3DSpaceParams": {
   "summary": "Sets the scaling of 2D elements placed in 3D space.",
   "params": {
@@ -15983,13 +14845,6 @@
   "source": "src/game/rider/physics_control.cpp:292",
   "confidence": "high"
  },
- "SetBoneActive": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_WindyClothes, thps4_set_WindyClothes).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "SetButtonEventMappings": {
   "summary": "Changes which events the controller buttons send to menus, and can block or allow menu input.",
   "params": {
@@ -16018,13 +14873,6 @@
   "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
   "kind": "missing",
   "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from levels\\mainmenu\\mainmenu_facemapping.qb (eye_toy_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "SetCDToAmbience": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_menu_turn_music_down).",
   "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
@@ -16074,20 +14922,6 @@
    "Far": "Far plane distance, game units (default: the engine default)."
   },
   "source": "src/engine/script/cfuncs_render.cpp:424",
-  "confidence": "high"
- },
- "SetClothesActive": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_WindyShirt_Old, thug1_set_WindyShirt_Old).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "SetClothesInactive": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_WindyShirt_Old, thug1_set_WindyShirt_Old).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "setcolor": {
@@ -18272,20 +17106,6 @@
   "source": "src/engine/objects/particle_component.cpp:354",
   "confidence": "high"
  },
- "SetupReplayStartAndChooseKeyBindings": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_view_loaded_replay).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "SetUpWindyBone": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_WindyClothes, thps4_set_WindyClothes).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "SetUVWibbleOffsets": {
   "summary": "Sets the texture offset of a scrolling-texture world sector.",
   "params": {
@@ -18441,13 +17261,6 @@
   "source": "src/game/rider/thaw_bmx_tricks.cpp:683",
   "confidence": "medium"
  },
- "show_level_select_pro_challenge": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_select_skater_hmenu_focus, thps4_src_create_select_skater_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "ShowCamOffset": {
   "summary": "Does nothing in this build (always true).",
   "notes": "Stub.",
@@ -18480,13 +17293,6 @@
   "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
   "kind": "missing",
   "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from levels\\mainmenu\\mainmenu_facemapping.qb (exit_eye_toy_menu, eye_toy_warn_removed).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "ShutDownWindyBone": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_WindyClothes, thps4_set_WindyClothes).",
   "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
@@ -18782,27 +17588,10 @@
   "notes": "A level script in the game's data, not an engine command: defined in levels\\z_sm\\z_sm.qb.",
   "confidence": "high"
  },
- "sound_options_graphic": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_create_sound_options_menu).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "Spanish": {
   "summary": "True when the game language is Spanish.",
   "returns": "True for Spanish.",
   "source": "src/engine/script/debug_cfuncs.cpp:208",
-  "confidence": "high"
- },
- "sparks_off": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "bone": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_TurnOffSkaterSparks, thug1_set_TurnOffSkaterSparks).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "SparksOff": {
@@ -18819,20 +17608,6 @@
    "RailNotRequired": "Keep sparking away from a rail."
   },
   "source": "src/game/rider/rider.cpp:1799",
-  "confidence": "high"
- },
- "SpawnClothingLandScript": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_FlailExceptions, thps4_set_GeneralBail).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "SpawnClothingLandScriptHalfMax": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_set_ManualLink, thps4_set_Manual).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "SpawnCrown": {
@@ -19192,30 +17967,6 @@
   "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
- "statistics_display": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_stats_screen_task).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "statistics_screen": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
- "stats_menu_get_original_stat_value": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "name": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_stats_menu_change_stat, thps4_src_stats_menu_update_row).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "StatsInCareer": {
   "summary": "Condition: skater stats are in use (classic mode, or a ported career with its own stats).",
   "returns": "True in classic mode, or in a ported career that has its own stats.",
@@ -19445,13 +18196,6 @@
   "source": "src/engine/objects/composite.cpp:690",
   "confidence": "high"
  },
- "swap_themes_menu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_set_current_theme).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "SwapObjectModels": {
   "summary": "Swaps the models and skeletons of two objects.",
   "params": {
@@ -19486,16 +18230,6 @@
   "source": "src/game/rider/balance_trick.cpp:315",
   "confidence": "high"
  },
- "SwitchOffMenu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "Id": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_new_record_screen).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "SwitchOffShadow": {
   "summary": "Removes the object's shadow.",
   "notes": "Our own addition for ported THPS3 scripts; not in the original game.",
@@ -19525,16 +18259,6 @@
   "summary": "Park editor: switches the cursor to the clipboard, refreshes the piece menu and sends the piece menu its up event.",
   "source": "src/game/park_editing/park_editor_cfuncs.cpp:557",
   "confidence": "medium"
- },
- "SwitchToMenu": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "params": {
-   "menu": "Not read by the game (nothing handles this command)."
-  },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thug1_src_GameFlow_End).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
  },
  "SwitchToParkEditorCamera": {
   "summary": "Makes the park editor camera active (or the rail editor's while placing rails), creating it if needed.",
@@ -19950,13 +18674,6 @@
   "returns": "True when elapsed time exceeds it (always true while the boot splash hides messages).",
   "notes": "Reset the timer with ResetTimer.",
   "source": "src/engine/sys/system_cfuncs.cpp:74",
-  "confidence": "high"
- },
- "TimeUpScript": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_GameFlow_WaitEnd, thug1_src_GameFlow_WaitEnd).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "TODManager_AdvanceTODState": {
@@ -20584,13 +19301,6 @@
   "source": "src/game/rider/core_member_functions.cpp:559",
   "confidence": "high"
  },
- "UnSetWaitForGoalFlags": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_GameFlow_Startup).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "Unsuspend": {
   "summary": "Ends a suspend.",
   "source": "src/engine/objects/composite.cpp:695",
@@ -20882,13 +19592,6 @@
   "source": "src/game/skate/skater_profile_cfuncs.cpp:420",
   "confidence": "high"
  },
- "view_loaded_replay": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps4_src_GameFlow_Startup).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
-  "confidence": "high"
- },
  "Visible": {
   "summary": "Shows level objects by node name or prefix.",
   "params": {
@@ -20971,13 +19674,6 @@
   },
   "waits": "Yes.",
   "source": "src/engine/objects/tracker.cpp:736",
-  "confidence": "high"
- },
- "WaitFrameLoop": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from scripts\\game\\levels.qb (thps3_src_GameFlow_Startup).",
-  "source": "src/script_qb/cscript_exec.cpp:418",
   "confidence": "high"
  },
  "WaitLoadPre": {

@@ -293,6 +293,27 @@ export function scriptFacts(modules: ModuleIR[], recorded: Counts = new Map(), d
             f.kind = "script";
             if (!f.where.includes(module.source)) f.where.push(module.source);
         }
+    // (round PORTGAP) a ported career's layers - the overlay's `<id>_..._layer = {<name>=<script> ...}` - install the
+    // career's own script under a name while it runs (the engine's career_moves.h): a name a layer lends to a script the
+    // files define is that script's (where it is defined), not a name nothing defines. Read as one before, 146 names
+    // the careers' brought scripts call (thps4_src_create_files_menu's add_files_menu_textures_to_vram) were documented
+    // as "not a command of this game".
+    for (const module of modules)
+        for (const d of module.definitions) {
+            if (d.kind !== "global" || d.value.kind !== "structure") continue;
+            if (!/_layer$/i.test(nameOf(d.name))) continue;
+            for (const field of d.value.fields) {
+                if (!("value" in field) || !field.name) continue;
+                const v = field.value;
+                if (v.kind !== "literal" || v.value.type !== 13) continue;
+                const target = commands.get(v.value.bits >>> 0);
+                if (target?.kind !== "script" || commands.get(field.name >>> 0)?.kind === "script") continue;
+                const f = fact(field.name);
+                if (f.kind !== "other") continue;
+                f.kind = "script";
+                for (const w of target.where) if (!f.where.includes(w)) f.where.push(w);
+            }
+        }
     for (const module of modules)
         for (const d of module.definitions) {
             current = 0;
