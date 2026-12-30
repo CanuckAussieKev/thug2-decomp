@@ -462,21 +462,73 @@ void start_sampler(DWORD thread_id)
     std::thread(sample_main_thread, thread_id).detach();
 }
 
+// (round HITCHLOG) A thread's stack copied while it is suspended - nothing else is done meanwhile - and unwound from the
+// copy once it runs again. Unwinding reads each module's unwind tables: pages the disk may have to bring in, on a busy
+// disk for longer than the freeze being logged.
+struct StackCopy {
+    std::vector<uint64_t> words;
+    uint64_t from = 0; // the first word's address on the thread's stack
+};
+
+// The registers that point into the copied stack moved to the copy (those a frame may be unwound from).
+void point_into_copy(CONTEXT* context, const StackCopy& copy)
+{
+    const uint64_t bytes = copy.words.size() * sizeof(uint64_t);
+    const uint64_t shift = reinterpret_cast<uint64_t>(copy.words.data()) - copy.from;
+    for (DWORD64* reg : {&context->Rsp, &context->Rbp, &context->Rbx, &context->Rsi, &context->Rdi, &context->R12, &context->R13,
+                         &context->R14, &context->R15}) {
+        if (*reg >= copy.from && *reg < copy.from + bytes) {
+            *reg += shift;
+        }
+    }
+}
+
+std::size_t walk_copy(CONTEXT context, const StackCopy& copy, std::array<uint64_t, kMostFrames>& frames)
+{
+    std::size_t count = 0;
+    __try {
+        point_into_copy(&context, copy);
+        while (count < kMostFrames) {
+            core::at(frames, count++) = context.Rip;
+            if (!unwind(&context)) {
+                break;
+            }
+            point_into_copy(&context, copy);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return count;
+}
+
 // (the stall watch) The main thread's stack now as "module+0xRVA" words, newest first (tools/symbolize.ts names them
-// with the PDB): its addresses taken while it is suspended, their modules looked up after it runs again.
+// with the PDB).
 std::string main_stack_text(HANDLE thread)
 {
-    constexpr std::size_t kShown = 24;
+    constexpr std::size_t kShown = 32;
+    constexpr std::size_t kCopyWords = 32768; // (256 KB: the main loop's stack is a few dozen KB deep)
     Taken taken;
+    static StackCopy copy; // (the stall watch's alone; made, and its pages touched, before the thread is suspended)
+    copy.words.assign(kCopyWords, 0);
     if (SuspendThread(thread) == static_cast<DWORD>(-1)) {
         return "-";
     }
     CONTEXT context{};
     context.ContextFlags = CONTEXT_FULL;
+    bool copied = false;
     if (GetThreadContext(thread, &context) != 0) {
-        taken.count = walk(context, taken.frames);
+        MEMORY_BASIC_INFORMATION region{};
+        copy.from = context.Rsp;
+        if (VirtualQuery(reinterpret_cast<const void*>(context.Rsp), &region, sizeof(region)) == sizeof(region)) {
+            const uint64_t end = reinterpret_cast<uint64_t>(region.BaseAddress) + region.RegionSize;
+            const std::size_t bytes = std::min<std::size_t>(end - context.Rsp, kCopyWords * sizeof(uint64_t));
+            std::memcpy(copy.words.data(), reinterpret_cast<const void*>(context.Rsp), bytes);
+            copied = true;
+        }
     }
     ResumeThread(thread);
+    if (copied) {
+        taken.count = walk_copy(context, copy, taken.frames);
+    }
     Sampler names;
     std::string text;
     for (std::size_t index = 0; index < taken.count && index < kShown; ++index) {
@@ -503,9 +555,24 @@ bool on_main_thread() { return GetCurrentThreadId() == state().main_thread.load(
 // logged with the phase the main thread is in (with frame_profile on) and its stack, again every kStallRepeatSeconds
 // while it lasts, and its end with its length. A freeze then says where it is in the log, even when the process is
 // killed. A loading screen's loops are left alone (a level's load does seconds of work in a loop).
-constexpr double kStallSeconds = 1.0;
+// (round HITCHLOG) From a quarter of a second on: a freeze of 1.0 - 1.25 s in play went by between two looks, unlogged. The
+// watch's own oversleep is logged with it - a thread that only sleeps and still wakes late means the whole process (or the
+// machine) was held, not the main thread's work.
+constexpr double kStallSeconds = 0.25;
 constexpr double kStallRepeatSeconds = 10.0;
-constexpr DWORD kStallLookMs = 250;
+constexpr DWORD kStallLookMs = 50;
+constexpr double kOversleptSeconds = 0.2; // (the watch woken this much late)
+
+// The wall clock, to the millisecond (what else the machine did then can be looked up).
+std::string clock_text()
+{
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    std::array<char, 16> text{};
+    static_cast<void>(std::snprintf(text.data(), text.size(), "%02u:%02u:%02u.%03u", now.wHour, now.wMinute, now.wSecond,
+                                    now.wMilliseconds));
+    return text.data();
+}
 
 void watch_main_loop(DWORD thread_id)
 {
@@ -517,13 +584,19 @@ void watch_main_loop(DWORD thread_id)
     int64_t stalled_at = 0; // (the beat a stall was logged after: 0, none)
     double next_report = 0.0;
     for (;;) {
+        const int64_t slept_at = ticks_now();
         Sleep(kStallLookMs);
+        const double late = (static_cast<double>(ticks_now() - slept_at) * tick_ms() - kStallLookMs) / kMilliseconds;
+        if (late > kOversleptSeconds && !st.beat_loading.load()) {
+            get_log("stall: %s - the stall watch itself was held %.2f s (the whole process, not the main thread alone)",
+                    clock_text().c_str(), late);
+        }
         const int64_t beat = st.beat.load();
         if (beat == 0) {
             continue;
         }
         if (stalled_at != 0 && beat != stalled_at) {
-            get_log("stall: over - the main loop ran on after %.1f s", static_cast<double>(beat - stalled_at) * tick_ms() / kMilliseconds);
+            get_log("stall: over at %s - the main loop ran on after %.2f s", clock_text().c_str(), static_cast<double>(beat - stalled_at) * tick_ms() / kMilliseconds);
             stalled_at = 0;
         }
         const double since = static_cast<double>(ticks_now() - beat) * tick_ms() / kMilliseconds;
@@ -533,7 +606,8 @@ void watch_main_loop(DWORD thread_id)
         const int phase = st.current.load();
         const char* phase_name = phase >= 0 ? core::at(st.names, static_cast<std::size_t>(phase))
                                             : (on() ? "between phases" : "unknown - [debug] frame_profile=1 names it");
-        get_log("stall: the main loop's loop %llu has run %.1f s (the game not responding) - in %s; its stack: %s",
+        get_log("stall: %s - the main loop's loop %llu has run %.2f s (the game not responding) - in %s; its stack: %s",
+                clock_text().c_str(),
                 static_cast<unsigned long long>(st.beats.load() + 1), since, phase_name,
                 main_stack_text(thread).c_str());
         stalled_at = beat;
