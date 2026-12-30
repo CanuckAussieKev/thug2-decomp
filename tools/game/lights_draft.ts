@@ -67,6 +67,9 @@ export interface LightFile {
     sun?: { toward: Vec3; from?: string };
     north?: number;
     outside?: "none"; // (round LD4b) a sealed interior: the sun, the moon and the sky light nothing
+    // (round LOOK) the level's own look: [Graphics] settings over the player's while it is played (src/engine/config/
+    // settings_look.h). Only ever made by hand (the game's Look panel): never drafted
+    look?: Record<string, string>;
     lights: Light[];
     cards?: { hide: string[]; show: string[] };
     unplaced?: { id: string; at: Vec3; flux_lm: number; node?: string }[];
@@ -260,7 +263,7 @@ export interface InstallResult {
 }
 
 // (round LD4b) The text a game folder's file `there` - changed in the game since its install - becomes when the repo's
-// `text` is installed over it (--force): the repo's, with the game file's hand lights (and outside, seals) merged in - an
+// `text` is installed over it (--force): the repo's, with the game file's hand lights (and outside, look, seals) merged in - an
 // install never takes a hand edit away. (round FOUNLOOK) `base`, the text as it was installed (.installed\): what the
 // game file still has of it is the repo's earlier version, not an edit - its outside and seals left out of the merge, so
 // the repo's new ones win (Foundry's "outside": "none" outlived the repo dropping it that way).
@@ -269,9 +272,10 @@ export function installedText(there: string, text: string, base?: string): strin
     if (base !== undefined) {
         const was = readLightFile(base);
         if (old.outside === was.outside) delete old.outside;
+        if (JSON.stringify(old.look) === JSON.stringify(was.look)) delete old.look;
         if (JSON.stringify(old.seals ?? []) === JSON.stringify(was.seals ?? [])) delete old.seals;
     }
-    if (!old.lights.some(isHand) && old.outside === undefined && !old.seals?.length) return text;
+    if (!old.lights.some(isHand) && old.outside === undefined && !old.look && !old.seals?.length) return text;
     const merged = mergeAroundHand(old, readLightFile(text));
     return merged.changed ? writeLightFile(merged.file) : text;
 }

@@ -374,7 +374,9 @@ void frame()
     if (air.build == 0) {
         return;
     }
-    if (!st.made || key != st.key || decals != st.decals || clutter != st.clutter || air.build != st.air) {
+    // (round LOOK: a density being dragged - one build at a time, the density then wanted after it)
+    const bool denser = (decals != st.decals || clutter != st.clutter) && st.building == nullptr;
+    if (!st.made || key != st.key || denser || air.build != st.air) {
         const uint64_t scenes = scenes_key();
         if (scenes != st.scenes && st.handed != nullptr) {
             sink->set_scatter(nullptr); // (another level's: none until this one's is made)

@@ -85,6 +85,8 @@ export function mergeAroundHand(existing: LightFile | undefined, draft: LightFil
     const file: LightFile = { ...draft, lights };
     const outside = existing?.outside ?? draft.outside;
     if (outside) file.outside = outside;
+    const look = existing?.look ?? draft.look;
+    if (look) file.look = look;
     // (round GLAZING) the glazing: a hand entry wins for its material, the draft's for the rest; the seals are never
     // drafted - authored, the existing file's
     const handGlazing = (existing?.glazing ?? []).filter((g) => g.by === "hand");
@@ -153,6 +155,7 @@ export function writeLightFile(file: LightFile): string {
     if (file.sun) lines.push(`  "sun": ${inline(file.sun)},`);
     if (file.north !== undefined) lines.push(`  "north": ${file.north},`);
     if (file.outside) lines.push(`  "outside": ${JSON.stringify(file.outside)},`);
+    if (file.look && Object.keys(file.look).length) lines.push(`  "look": ${inline(file.look)},`);
     lines.push(
         file.lights.length ? `  "lights": [\n${file.lights.map(lightText).join(",\n")}\n  ],` : `  "lights": [],`,
     );
@@ -188,7 +191,18 @@ export function writeLightFile(file: LightFile): string {
 
 // --- three ways: a game folder's file, the repo's, and what they were when the repo's was installed ---
 
-const META_KEYS = ["level", "sun", "north", "outside", "cards", "unplaced", "glazing", "seals", "fixtures"] as const;
+const META_KEYS = [
+    "level",
+    "sun",
+    "north",
+    "outside",
+    "look",
+    "cards",
+    "unplaced",
+    "glazing",
+    "seals",
+    "fixtures",
+] as const;
 
 export interface ThreeWay {
     file: LightFile;
@@ -216,8 +230,8 @@ export function markHandEdits(game: LightFile, base: LightFile): LightFile {
 }
 
 // The repo's file, the game's and their common base merged: per light (one side changed it: that side's; both: the hand
-// light wins, equal changes agree; two non-hand changes conflict), per meta field likewise (`outside`: the game's - it is
-// only ever set by hand). The game's changes are marked as hand edits first.
+// light wins, equal changes agree; two non-hand changes conflict), per meta field likewise (`outside` and `look`: the game's - they
+// are only ever set by hand). The game's changes are marked as hand edits first.
 export function threeWay(base: LightFile, repo: LightFile, gameRaw: LightFile): ThreeWay {
     const game = markHandEdits(gameRaw, base);
     const conflicts: string[] = [];
@@ -261,7 +275,7 @@ export function threeWay(base: LightFile, repo: LightFile, gameRaw: LightFile): 
             else asRecord(file)[key] = v;
         };
         if (gv === bv || gv === rv) continue; // the game didn't change it, or both agree: the repo's stays
-        if (rv === bv || key === "outside") take(gameRaw);
+        if (rv === bv || key === "outside" || key === "look") take(gameRaw);
         else conflicts.push(`${key}: changed in the game and in the repo`);
     }
     return { file, conflicts, fromGame };

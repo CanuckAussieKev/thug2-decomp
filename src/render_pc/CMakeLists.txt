@@ -69,6 +69,8 @@ add_library(thug2_render_pc STATIC
     light_fixtures.cpp
     rt_openings.cpp
     lights_mode.cpp
+    look_panel.cpp
+    overlay_context.cpp
     draft/relit_bake.cpp
     draft/relit_draft_world.cpp
     draft/lamp_inventory.cpp

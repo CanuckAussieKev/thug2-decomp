@@ -345,3 +345,14 @@ test("placed fixtures (round REMASTER2): written, read back, kept through a redr
     const moved = { ...repo, fixtures: [{ ...fixture, at: [10, -743.645, 60] as [number, number, number] }] };
     assert.deepEqual(threeWay(repo, repo, moved).file.fixtures, moved.fixtures);
 });
+
+test("a level's look is written, kept by a redraft and an install, and the game's wins a pull", () => {
+    const plain = file([light("a", "11111111", 1)]);
+    const dressed = file([light("a", "11111111", 1)], { look: { tod: "18:30", rt_exposure: "0.3" } });
+    assert.ok(!text(plain).includes('"look"'));
+    assert.deepEqual(readLightFile(text(dressed)).look, dressed.look);
+    assert.deepEqual(mergeAroundHand(dressed, plain).file.look, dressed.look);
+    const other = file([light("a", "11111111", 1)], { look: { tod: "noon" } });
+    assert.deepEqual(threeWay(plain, other, plain).file.look, other.look); // (only the repo's changed: the repo's)
+    assert.deepEqual(threeWay(plain, other, dressed).file.look, dressed.look);
+});

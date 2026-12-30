@@ -12,6 +12,8 @@ namespace frontend::level_editor::lights {
 // The editor starting / stopping: the action registered (View > Lights, L), the mode closed.
 void kickoff();
 void halt();
+// The mode opened (the Look panel's LAMPS button - level_editor_look.h).
+void open();
 // Whether the mode is open in the editor (its clicks: not the editor's).
 bool takes_clicks();
 // (the Scene panel's) The marks over the view - `view` its place in ImGui's pixels: x, y, width, height.
