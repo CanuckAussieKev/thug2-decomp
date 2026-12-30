@@ -914,6 +914,7 @@ void install_vulkan(const Resolution& in_effect)
                                .validation = in_effect.on("vulkan_validation"),
                                .ray_tracing = could_trace.on("ray_tracing"),
                                .crash_markers = in_effect.on("gpu_crash_markers"),
+                               .cold_shaders = in_effect.on("cold_shaders"),
                                .opacity_micromaps = could_trace.on("rt_opacity_micromaps"),
                                // (round CS: ready for the upscalers this machine has, so they change while it runs)
                                .upscalers = config::capabilities().x64,

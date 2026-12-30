@@ -3,8 +3,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
 #include <volk.h>
+
+#include "base/core/checked_index.h"
 
 namespace render::vulkan {
 
@@ -18,6 +23,9 @@ struct PipelineCount {
     PFN_vkCreateGraphicsPipelines graphics = nullptr;
     PFN_vkCreateComputePipelines compute = nullptr;
     PFN_vkCreateRayTracingPipelinesKHR ray_tracing = nullptr;
+    // (round STUTTER) cold_shaders: the run's number for its modules' generator word (0: off), the device's own call
+    uint32_t salt = 0;
+    PFN_vkCreateShaderModule shader_module = nullptr;
 };
 
 PipelineCount& pipeline_count()
@@ -73,11 +81,48 @@ VKAPI_ATTR VkResult VKAPI_CALL counted_ray_tracing(VkDevice device, VkDeferredOp
     return pipeline_count().ray_tracing(device, deferred, cache, count, infos, allocator, pipelines);
 }
 
+// (round STUTTER) cold_shaders: the module's words copied with the run's number in the header's generator word (word 2 of
+// SPIR-V's five header words)
+VKAPI_ATTR VkResult VKAPI_CALL salted_module(VkDevice device, const VkShaderModuleCreateInfo* info,
+                                             const VkAllocationCallbacks* allocator, VkShaderModule* module)
+{
+    constexpr std::size_t kGeneratorWord = 2;
+    constexpr std::size_t kHeaderWords = 5;
+    const std::size_t words = info->codeSize / sizeof(uint32_t);
+    const PFN_vkCreateShaderModule create = pipeline_count().shader_module;
+    if (create == nullptr) {
+        return VK_ERROR_INITIALIZATION_FAILED; // (never: this function is installed in its place)
+    }
+    if (pipeline_count().salt == 0 || info->pCode == nullptr || words < kHeaderWords) {
+        return create(device, info, allocator, module);
+    }
+    const std::span<const uint32_t> given(info->pCode, words);
+    std::vector<uint32_t> code(given.begin(), given.end());
+    core::at(code, kGeneratorWord) = pipeline_count().salt;
+    VkShaderModuleCreateInfo salted = *info;
+    salted.pCode = code.data();
+    return create(device, &salted, allocator, module);
+}
+
 } // namespace
+
+bool cold_shaders() { return pipeline_count().salt != 0; }
+
+void set_cold_shaders(bool on)
+{
+    // (the time now: no two runs' the same)
+    constexpr unsigned kHighHalf = 32;
+    const auto now = static_cast<uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+    pipeline_count().salt = on ? static_cast<uint32_t>(now ^ (now >> kHighHalf)) | 1U : 0U;
+}
 
 void count_pipeline_creation()
 {
     PipelineCount& count = pipeline_count();
+    if (count.salt != 0 && vkCreateShaderModule != nullptr && vkCreateShaderModule != &salted_module) {
+        count.shader_module = vkCreateShaderModule;
+        vkCreateShaderModule = &salted_module;
+    }
     // (volkLoadDevice has just set them: the device's own - never one of ours, which it would loop through)
     if (vkCreateGraphicsPipelines != nullptr && vkCreateGraphicsPipelines != &counted_graphics) {
         count.graphics = vkCreateGraphicsPipelines;

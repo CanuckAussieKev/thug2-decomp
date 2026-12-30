@@ -21,6 +21,7 @@
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
 #include "gpu_vulkan/vulkan_backend.h"
+#include "gpu_vulkan/vulkan_pipeline_count.h"
 #include "gpu_vulkan/vulkan_context.h"
 #include "gpu_vulkan/vulkan_framegen.h"
 #include "gpu_vulkan/vulkan_rt_scene.h"
@@ -344,6 +345,7 @@ void configure(const Choices& choices)
     state.options.crash_markers = choices.crash_markers ? CrashMarkerChoice::kBest : CrashMarkerChoice::kOff;
     state.options.on_message = log_message;
     state.cache_folder = choices.cache_folder;
+    set_cold_shaders(choices.cold_shaders);
     state.pipelines.set_background_tracing(choices.background_pipelines);
     set_upscalers_ready(choices.upscalers, choices.dlss);
 }
