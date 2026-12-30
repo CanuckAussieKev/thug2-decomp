@@ -3,12 +3,14 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -29,6 +31,7 @@
 #include "gpu_vulkan/ff_uniforms.h"
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/vulkan_draw_state.h"
+#include "gpu_vulkan/vulkan_pipeline_count.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
 #include "platform/run_log.h"
 
@@ -59,13 +62,21 @@ constexpr unsigned kMostWorkers = 3;
 constexpr uint32_t kShaderFileMagic = 0x53324854U; // "TH2S"
 constexpr uint32_t kShaderFileVersion = 2;
 constexpr uint32_t kPipelineFileMagic = 0x50324854U; // "TH2P"
-constexpr uint32_t kPipelineFileVersion = 1;
+constexpr uint32_t kPipelineFileVersion = 2; // (round STUTTER: the list of the cache's parts - before, a blob a pipeline)
 // The files' sizes are bounded (the freeze audit: they reached 90 + 44 MB): a save keeps the entries the newest runs
 // used, up to these.
-constexpr std::size_t kShaderCacheBytes = 32U << 20U; // (round QUITNET: 24 -> 32 MB - the ray-tracing passes' modules too)
-constexpr std::size_t kPipelineCacheBytes = 40U << 20U;
+// (round QUITNET: 24 -> 32 MB - the ray-tracing passes' modules too; round STUTTER: 64 MB - Boston's ~760 modules alone
+// are 33.5 MB, so every run of it dropped ~160 and compiled them again, 2.5 s of the workers' time under its cover)
+constexpr std::size_t kShaderCacheBytes = 64U << 20U;
+// (round STUTTER) the pipeline cache's parts in all, and the size at which the open part is closed and a new one begun
+// (Boston's 850 pipelines: 32 MB of the device's cache data) - eight parts or so, the least recently used dropped whole
+constexpr std::size_t kPipelineCacheBytes = 256U << 20U;
+constexpr std::size_t kCachePartBytes = 32U << 20U;
+constexpr std::size_t kMostPartIdentities = 1U << 20U; // (a sanity limit for the list's entries)
 constexpr uint64_t kFnvOffset = 0xCBF29CE484222325ULL;
 constexpr uint64_t kFnvPrime = 0x100000001B3ULL;
+constexpr double kMegabyte = 1024.0 * 1024.0;
+constexpr double kMillisecondsPerSecond = 1000.0;
 constexpr double kSlowPipelineSeconds = 0.008; // a pipeline (its shaders compiled and made) slower than this: logged
 constexpr double kSlowAheadSeconds = 2.0; // (round RR2: a worker's pipeline named in the log past this)
 constexpr std::size_t kMostSpirvWords = 1U << 20U; // (a sanity limit for the file's entries)
@@ -129,6 +140,31 @@ bool write_file_replacing(const std::string& path, std::span<const uint8_t> byte
         return false;
     }
     return fs::disk().replace(temporary.c_str(), path.c_str(), false);
+}
+
+// (round STUTTER) A cache part's file: the pipeline file's name with the part's number before its extension.
+std::string part_file(const std::string& folder, uint32_t id)
+{
+    const std::string name = kPipelineFile;
+    const std::size_t dot = name.rfind('.');
+    return folder + name.substr(0, dot) + "." + std::to_string(id) + name.substr(dot);
+}
+
+// (round STUTTER) Whether cache data is this device's and this driver's: the header every pipeline cache begins with
+// (VkPipelineCacheHeaderVersionOne - its length, its version, the vendor, the device, the driver's cache UUID). The
+// driver takes no other's data either (it would start empty), but a part whose data was refused would still list its
+// pipelines.
+bool cache_data_fits(std::span<const uint8_t> data, const VkPhysicalDeviceProperties& device)
+{
+    constexpr std::size_t kHeaderBytes = 16 + VK_UUID_SIZE;
+    if (data.size() < kHeaderBytes) {
+        return false;
+    }
+    std::array<uint32_t, 4> words{};
+    std::memcpy(words.data(), data.data(), sizeof(words));
+    return std::get<0>(words) >= kHeaderBytes && std::get<1>(words) == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
+           std::get<2>(words) == device.vendorID && std::get<3>(words) == device.deviceID &&
+           std::memcmp(data.subspan(sizeof(words)).data(), std::data(device.pipelineCacheUUID), VK_UUID_SIZE) == 0;
 }
 
 // A little-endian reader over a file's bytes.
@@ -352,10 +388,11 @@ std::vector<VkDescriptorSetLayoutBinding> light_set_bindings()
     return {light_bindings.begin(), light_bindings.end()};
 }
 
-bool Pipelines::init(VkDevice device, VkPhysicalDevice /*physical*/, const std::string& folder, bool ray_queries,
+bool Pipelines::init(VkDevice device, VkPhysicalDevice physical, const std::string& folder, bool ray_queries,
                      VkDescriptorSetLayout scene_materials)
 {
     device_ = device;
+    physical_ = physical;
     folder_ = folder;
     // (round BIND) the tracing fragments read the material table (set 2): none can be made without it
     ray_queries_ = ray_queries && scene_materials != VK_NULL_HANDLE;
@@ -424,6 +461,155 @@ void Pipelines::keep_spirv(uint64_t hash, const std::vector<uint32_t>& words)
     dirty_ = true;
 }
 
+void Pipelines::load_parts(const std::string& folder, uint32_t* newest)
+{
+    if (folder.empty() || device_ == nullptr || physical_ == nullptr || cold_shaders()) {
+        return;
+    }
+    const std::vector<uint8_t> list_bytes = read_file(folder + kPipelineFile);
+    Reader list(list_bytes);
+    uint32_t magic = 0;
+    uint32_t version = 0;
+    uint32_t generation = 0;
+    uint32_t count = 0;
+    if (!list.read(&magic) || !list.read(&version) || !list.read(&generation) || !list.read(&count) ||
+        magic != kPipelineFileMagic || version != kPipelineFileVersion) {
+        return; // (none yet, or an older build's file of blobs: written anew by the first save)
+    }
+    *newest = std::max(*newest, generation);
+    std::vector<CachePart> listed;
+    for (uint32_t entry = 0; entry < count; ++entry) {
+        CachePart part;
+        uint32_t identities = 0;
+        uint64_t bytes = 0;
+        if (!list.read(&part.id) || !list.read(&part.used) || !list.read(&bytes) || !list.read(&identities) ||
+            identities > kMostPartIdentities) {
+            break;
+        }
+        part.bytes = static_cast<std::size_t>(bytes);
+        part.unread = true;
+        part.identities.resize(identities);
+        bool whole = true;
+        for (uint64_t& identity : part.identities) {
+            whole = whole && list.read(&identity);
+        }
+        if (!whole) {
+            break;
+        }
+        next_part_ = std::max(next_part_, part.id + 1);
+        listed.push_back(std::move(part));
+    }
+    // the parts the newest runs made pipelines from, up to the size; the others' files go
+    std::ranges::stable_sort(listed, [](const CachePart& left, const CachePart& right) { return left.used > right.used; });
+    std::size_t total = 0;
+    std::size_t dropped = 0;
+    for (CachePart& part : listed) {
+        if (total + part.bytes <= kPipelineCacheBytes) {
+            total += part.bytes;
+            continue;
+        }
+        fs::disk().remove(part_file(folder, part.id).c_str());
+        part.unread = false; // (marks it dropped, below)
+        ++dropped;
+        dirty_ = true; // (the list written without it)
+    }
+    std::erase_if(listed, [](const CachePart& part) { return !part.unread; });
+    std::ranges::sort(listed, [](const CachePart& left, const CachePart& right) { return left.id < right.id; });
+    std::size_t pipelines = 0;
+    for (CachePart& part : listed) {
+        for (const uint64_t identity : part.identities) {
+            part_of_.insert_or_assign(identity, parts_.size());
+        }
+        pipelines += part.identities.size();
+        parts_.push_back(std::move(part));
+    }
+    get_log("vulkan: the pipeline cache: %zu parts listed - %.1f MB, %zu pipelines; %zu parts dropped (not used by the newest "
+            "runs within %zu MB)",
+            parts_.size(), static_cast<double>(total) / kMegabyte, pipelines, dropped,
+            static_cast<std::size_t>(static_cast<double>(kPipelineCacheBytes) / kMegabyte));
+}
+
+void Pipelines::read_part(std::size_t part)
+{
+    const std::scoped_lock reading(part_read_);
+    uint32_t id = 0;
+    {
+        const std::scoped_lock lock(mutex_);
+        if (!core::at(parts_, part).unread) {
+            return; // (another thread read it meanwhile)
+        }
+        id = core::at(parts_, part).id;
+    }
+    const auto began = std::chrono::steady_clock::now();
+    const std::string path = part_file(folder_, id);
+    const std::vector<uint8_t> data = read_file(path);
+    VkPhysicalDeviceProperties device{};
+    vkGetPhysicalDeviceProperties(physical_, &device);
+    VkPipelineCache cache = VK_NULL_HANDLE;
+    const VkPipelineCacheCreateInfo info{.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+                                         .pNext = nullptr,
+                                         .flags = 0,
+                                         .initialDataSize = data.size(),
+                                         .pInitialData = data.data()};
+    const bool taken =
+        cache_data_fits(data, device) && vkCreatePipelineCache(device_, &info, nullptr, &cache) == VK_SUCCESS;
+    std::size_t pipelines = 0;
+    {
+        const std::scoped_lock lock(mutex_);
+        CachePart& read = core::at(parts_, part);
+        read.unread = false;
+        pipelines = read.identities.size();
+        if (taken) {
+            read.cache = cache;
+        } else {
+            // given up: its pipelines are made anew, in another part (this one counts as full - open_part_locked)
+            for (const uint64_t identity : read.identities) {
+                part_of_.erase(identity);
+            }
+            read.identities.clear();
+            read.bytes = kCachePartBytes;
+            dirty_ = true; // (the list written without it)
+        }
+    }
+    if (taken) {
+        get_log("vulkan: the pipeline cache's part %u read in %.0f ms - %.1f MB, %zu pipelines", id,
+                seconds_since(began) * kMillisecondsPerSecond, static_cast<double>(data.size()) / kMegabyte, pipelines);
+    } else {
+        fs::disk().remove(path.c_str());
+        get_log("vulkan: the pipeline cache's part %u given up (%zu bytes: not there, or another device's or driver's "
+                "cache data) - its %zu pipelines are compiled again",
+                id, data.size(), pipelines);
+    }
+}
+
+std::size_t Pipelines::open_part_locked()
+{
+    if (!parts_.empty() && parts_.back().bytes < kCachePartBytes) {
+        return parts_.size() - 1;
+    }
+    CachePart part;
+    part.id = next_part_++;
+    part.used = generation_;
+    const VkPipelineCacheCreateInfo info{.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+                                         .pNext = nullptr,
+                                         .flags = 0,
+                                         .initialDataSize = 0,
+                                         .pInitialData = nullptr};
+    // (a cold run - [debug] cold_shaders - keeps none: its modules are no other run's)
+    if (cold_shaders() || vkCreatePipelineCache(device_, &info, nullptr, &part.cache) != VK_SUCCESS) {
+        part.cache = VK_NULL_HANDLE; // (its pipelines made without a cache; nothing of it written)
+    }
+    parts_.push_back(std::move(part));
+    return parts_.size() - 1;
+}
+
+uint64_t Pipelines::module_hash(VkShaderModule module) const
+{
+    const std::scoped_lock lock(mutex_);
+    const auto found = module_hashes_.find(module);
+    return found != module_hashes_.end() ? found->second : 0;
+}
+
 void Pipelines::load(const std::string& folder)
 {
     uint32_t newest = 0;
@@ -450,26 +636,8 @@ void Pipelines::load(const std::string& folder)
                                                 .used = used});
             }
         }
-        // (a file of the driver's whole cache - before the blobs - isn't read: it has no entries to keep or drop)
-        const std::vector<uint8_t> pipeline_bytes = read_file(folder + kPipelineFile);
-        Reader blobs(pipeline_bytes);
-        if (blobs.read(&magic) && blobs.read(&version) && blobs.read(&generation) && blobs.read(&count) &&
-            magic == kPipelineFileMagic && version == kPipelineFileVersion) {
-            newest = std::max(newest, generation);
-            for (uint32_t entry = 0; entry < count; ++entry) {
-                uint64_t identity = 0;
-                uint32_t used = 0;
-                uint32_t size = 0;
-                std::vector<uint8_t> data;
-                if (!blobs.read(&identity) || !blobs.read(&used) || !blobs.read(&size) ||
-                    !blobs.read_bytes(size, &data)) {
-                    break;
-                }
-                blobs_.emplace(identity, PipelineBlob{.data = std::make_shared<const std::vector<uint8_t>>(std::move(data)),
-                                                      .used = used});
-            }
-        }
     }
+    load_parts(folder, &newest);
     generation_ = newest + 1;
     // (round HITCH) the levels' keys: each kept when this build's device could make it (a ray query's only with ray
     // queries; the key as normalised keeps it - a stale key's shaders are never generated)
@@ -505,7 +673,16 @@ namespace {
 struct Snapshot {
     uint32_t generation = 1;
     std::vector<std::pair<uint64_t, Pipelines::SpirvEntry>> shaders;
-    std::vector<std::pair<uint64_t, Pipelines::PipelineBlob>> blobs;
+    // (round STUTTER) the cache's parts: each one's list entry, and its cache when its file is to be written again
+    struct Part {
+        uint32_t id = 0;
+        uint32_t used = 0;
+        uint64_t bytes = 0; // (its file's, when not written again)
+        VkPipelineCache changed = VK_NULL_HANDLE;
+        std::vector<uint64_t> identities;
+    };
+    VkDevice device = nullptr;
+    std::vector<Part> parts;
     std::vector<std::pair<Pipelines::SceneKey, uint32_t>> keys; // (round HITCH)
     uint32_t first_scene = 0;                                   // (round FASTBOOT) the run's first level
 };
@@ -527,12 +704,14 @@ void keep_newest(std::vector<std::pair<uint64_t, Entry>>* entries, std::size_t c
     entries->resize(keep);
 }
 
-// The caches written (off the drawing thread), each file beside its own and moved over it.
-void write_caches(Snapshot snapshot, const std::string& folder)
+// The caches written (off the drawing thread), each file beside its own and moved over it. (round STUTTER) What each
+// part written came to (its number, its bytes) is returned: the open part is closed by its size.
+std::vector<std::pair<uint32_t, std::size_t>> write_caches(Snapshot snapshot, const std::string& folder)
 {
     const auto began = std::chrono::steady_clock::now();
     std::size_t bytes = 0;
     std::size_t dropped = 0;
+    std::vector<std::pair<uint32_t, std::size_t>> written;
     {
         const std::size_t before = snapshot.shaders.size();
         keep_newest(&snapshot.shaders, kShaderCacheBytes,
@@ -556,23 +735,44 @@ void write_caches(Snapshot snapshot, const std::string& folder)
         }
     }
     {
-        const std::size_t before = snapshot.blobs.size();
-        keep_newest(&snapshot.blobs, kPipelineCacheBytes,
-                    [](const Pipelines::PipelineBlob& entry) { return entry.data->size(); });
-        dropped += before - snapshot.blobs.size();
-        std::vector<uint8_t> file;
-        append(file, kPipelineFileMagic);
-        append(file, kPipelineFileVersion);
-        append(file, snapshot.generation);
-        append(file, static_cast<uint32_t>(snapshot.blobs.size()));
-        for (const auto& [identity, entry] : snapshot.blobs) {
-            append(file, identity);
-            append(file, entry.used);
-            append(file, static_cast<uint32_t>(entry.data->size()));
-            file.insert(file.end(), entry.data->begin(), entry.data->end());
+        // (round STUTTER) the parts that gained a pipeline: the driver's data read here (the workers may go on making
+        // pipelines in the cache meanwhile - it is the driver's to guard), then the list of all the parts. A part whose
+        // file couldn't be written is left out of the list: its pipelines are compiled again, into another.
+        std::vector<uint8_t> list;
+        append(list, kPipelineFileMagic);
+        append(list, kPipelineFileVersion);
+        append(list, snapshot.generation);
+        const std::size_t count_at = list.size();
+        append(list, uint32_t{0});
+        uint32_t listed = 0;
+        for (const Snapshot::Part& part : snapshot.parts) {
+            if (part.changed != VK_NULL_HANDLE) {
+                std::size_t size = 0;
+                std::vector<uint8_t> data;
+                bool ok = vkGetPipelineCacheData(snapshot.device, part.changed, &size, nullptr) == VK_SUCCESS && size > 0;
+                if (ok) {
+                    data.resize(size);
+                    ok = vkGetPipelineCacheData(snapshot.device, part.changed, &size, data.data()) == VK_SUCCESS;
+                    data.resize(size);
+                }
+                if (!ok || !write_file_replacing(part_file(folder, part.id), data)) {
+                    continue;
+                }
+                bytes += data.size();
+                written.emplace_back(part.id, data.size());
+            }
+            append(list, part.id);
+            append(list, part.used);
+            append(list, written.empty() || written.back().first != part.id ? part.bytes : uint64_t{written.back().second});
+            append(list, static_cast<uint32_t>(part.identities.size()));
+            for (const uint64_t identity : part.identities) {
+                append(list, identity);
+            }
+            ++listed;
         }
-        if (write_file_replacing(folder + kPipelineFile, file)) {
-            bytes += file.size();
+        std::memcpy(std::span(list).subspan(count_at).data(), &listed, sizeof(listed));
+        if (write_file_replacing(folder + kPipelineFile, list)) {
+            bytes += list.size();
         }
     }
     {
@@ -597,18 +797,22 @@ void write_caches(Snapshot snapshot, const std::string& folder)
             bytes += file.size();
         }
     }
-    get_log("vulkan: the shader and pipeline caches saved (%.1f MB, %zu entries dropped for the size) in %.0f ms, off the drawing thread",
-            static_cast<double>(bytes) / (1024.0 * 1024.0), dropped, seconds_since(began) * 1000.0);
+    get_log("vulkan: the shader and pipeline caches saved (%.1f MB written - %zu of the pipeline cache's %zu parts; %zu "
+            "entries dropped for the size) in %.0f ms, off the drawing thread",
+            static_cast<double>(bytes) / kMegabyte, written.size(), snapshot.parts.size(), dropped,
+            seconds_since(began) * kMillisecondsPerSecond);
+    return written;
 }
 
 // (the freeze audit) The caches are saved off the drawing thread: a 128 MB write on it was a 9 s frame once (the disk
 // busy, the file scanned). One save at a time - a save asked for meanwhile waits for the next time (still dirty); the
 // entries are taken here as pointers (a few thousand), everything else is the saver's.
-Snapshot take_snapshot(uint32_t generation, uint32_t first_scene, const std::unordered_map<uint64_t, Pipelines::SpirvEntry>& spirv,
-                       const std::unordered_map<uint64_t, Pipelines::PipelineBlob>& blobs,
+Snapshot take_snapshot(VkDevice device, uint32_t generation, uint32_t first_scene,
+                       const std::unordered_map<uint64_t, Pipelines::SpirvEntry>& spirv, std::vector<Pipelines::CachePart>* parts,
                        const std::unordered_map<Pipelines::SceneKey, uint32_t, Pipelines::SceneKeyHash>& keys)
 {
     Snapshot snapshot;
+    snapshot.device = device;
     snapshot.generation = generation;
     snapshot.first_scene = first_scene;
     snapshot.shaders.reserve(spirv.size());
@@ -617,11 +821,18 @@ Snapshot take_snapshot(uint32_t generation, uint32_t first_scene, const std::uno
             snapshot.shaders.emplace_back(hash, entry);
         }
     }
-    snapshot.blobs.reserve(blobs.size());
-    for (const auto& [identity, blob] : blobs) {
-        if (blob.data && !blob.data->empty()) {
-            snapshot.blobs.emplace_back(identity, blob);
+    // (round STUTTER: a part without a cache - none could be made, or its file was given up - has nothing to write and
+    // isn't listed; one not read yet is listed as it was)
+    for (Pipelines::CachePart& part : *parts) {
+        if (part.cache == VK_NULL_HANDLE && !part.unread) {
+            continue;
         }
+        snapshot.parts.push_back({.id = part.id,
+                                  .used = part.used,
+                                  .bytes = part.bytes,
+                                  .changed = part.changed ? part.cache : VK_NULL_HANDLE,
+                                  .identities = part.identities});
+        part.changed = false;
     }
     snapshot.keys.assign(keys.begin(), keys.end());
     return snapshot;
@@ -640,8 +851,9 @@ void Pipelines::save()
         saver_.join(); // (finished: saving_ is false)
     }
     saving_.store(true);
-    saver_ = std::jthread([this, snapshot = take_snapshot(generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, blobs_, keys_)]() mutable {
-        write_caches(std::move(snapshot), folder_);
+    saver_ = std::jthread([this, snapshot = take_snapshot(device_, generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, &parts_, keys_)]() mutable {
+        const std::vector<std::pair<uint32_t, std::size_t>> written = write_caches(std::move(snapshot), folder_);
+        note_part_sizes(written);
         saving_.store(false);
     });
 }
@@ -656,7 +868,19 @@ void Pipelines::save_now()
         return;
     }
     dirty_ = false;
-    write_caches(take_snapshot(generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, blobs_, keys_), folder_);
+    write_caches(take_snapshot(device_, generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, &parts_, keys_),
+                 folder_);
+}
+
+void Pipelines::note_part_sizes(const std::vector<std::pair<uint32_t, std::size_t>>& written)
+{
+    const std::scoped_lock lock(mutex_);
+    for (const auto& [id, bytes] : written) {
+        const auto part = std::ranges::find(parts_, id, &CachePart::id);
+        if (part != parts_.end()) {
+            part->bytes = bytes;
+        }
+    }
 }
 
 void Pipelines::shutdown()
@@ -708,7 +932,14 @@ void Pipelines::shutdown()
     vertex_modules_.clear();
     fragment_modules_.clear();
     spirv_.clear();
-    blobs_.clear();
+    for (const CachePart& part : parts_) {
+        if (part.cache != VK_NULL_HANDLE) {
+            vkDestroyPipelineCache(device_, part.cache, nullptr);
+        }
+    }
+    parts_.clear();
+    part_of_.clear();
+    module_hashes_.clear();
     if (layout_ != VK_NULL_HANDLE) {
         vkDestroyPipelineLayout(device_, layout_, nullptr);
     }
@@ -784,6 +1015,11 @@ VkShaderModule Pipelines::spirv_module(ShaderStage stage, const std::string& sou
             made = VK_NULL_HANDLE;
         }
     }
+    if (made != VK_NULL_HANDLE) {
+        // (round STUTTER: the module's code for its pipelines' identities - the text's hash, and what was declared in it)
+        const std::scoped_lock lock(mutex_);
+        module_hashes_.insert_or_assign(made, hash ^ (ray_query && micromaps_declared() ? kFnvPrime : 0U));
+    }
     return made;
 }
 
@@ -831,12 +1067,9 @@ VkShaderModule Pipelines::module(bool vertex, const ShaderKey& key, std::string*
     return kept;
 }
 
-bool Pipelines::make_graphics(const VkGraphicsPipelineCreateInfo& info, uint64_t identity, VkPipeline* made)
+bool Pipelines::make_graphics(const VkGraphicsPipelineCreateInfo& info, uint64_t identity, VkPipeline* made, bool* put_off)
 {
-    // (Vulkan 1.3's creation feedback - the draws need 1.3: whether the cache had it. Each pipeline has a cache of its
-    // own, made from the blob kept for it and read back when it wasn't in it: the files hold exactly the pipelines the
-    // runs use, each with the run that last did, and a save keeps the newest up to a size - the driver's one big cache
-    // can't be pruned.)
+    // (Vulkan 1.3's creation feedback - the draws need 1.3: whether the cache had it.)
     VkPipelineCreationFeedback whole{};
     VkPipelineCreationFeedbackCreateInfo feedback{.sType = VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,
                                                   .pNext = info.pNext,
@@ -845,59 +1078,79 @@ bool Pipelines::make_graphics(const VkGraphicsPipelineCreateInfo& info, uint64_t
                                                   .pPipelineStageCreationFeedbacks = nullptr};
     VkGraphicsPipelineCreateInfo chained = info;
     chained.pNext = &feedback;
-    const auto start = std::chrono::steady_clock::now();
-    std::shared_ptr<const std::vector<uint8_t>> blob; // (round HITCH: the table under the lock - the workers make too)
-    {
-        const std::scoped_lock lock(mutex_);
-        const auto kept = blobs_.find(identity);
-        if (kept != blobs_.end()) {
-            blob = kept->second.data;
+    // (round STUTTER) the part that lists the pipeline, else the open one (CachePart)
+    //
+    // A pipeline no part lists is compiled by the device. Those with a fallback (has_fallback) take it seconds each, and
+    // on the measured driver three of them compiled side by side take twice the processor time of the three in turn
+    // (Boston with every cache empty: ~280 s of the workers' time against ~140 s for the same ~670 pipelines in the same
+    // minute), which the thread that draws pays for (its recording 11.2 - 11.5 ms a present against 9.9 - 10.6; 6.7 -
+    // 7.5 with no compile). So those compile one at a time: a second one is put off, and its worker goes on with what
+    // needs no such compile - the quick keys without a fallback, which a draw would wait for, and the pipelines the
+    // parts hold. The drawing thread's own are never put off.
+    VkPipelineCache cache = VK_NULL_HANDLE;
+    std::size_t part = 0;
+    bool listed = false;
+    bool in_turn = false;
+    for (bool found_part = false; !found_part;) {
+        bool unread = false;
+        {
+            const std::scoped_lock lock(mutex_);
+            const auto found = part_of_.find(identity);
+            listed = found != part_of_.end();
+            part = listed ? found->second : open_part_locked();
+            unread = core::at(parts_, part).unread;
+            if (!unread) {
+                if (put_off != nullptr && !listed) {
+                    if (compiling_) {
+                        *put_off = true;
+                        *made = VK_NULL_HANDLE;
+                        return false;
+                    }
+                    compiling_ = true;
+                    in_turn = true;
+                }
+                cache = core::at(parts_, part).cache;
+                found_part = true;
+            }
+        }
+        if (unread) {
+            read_part(part); // (its data, or the part given up - then looked up again: no longer listed)
         }
     }
-    const bool had_blob = blob && !blob->empty();
-    VkPipelineCacheCreateInfo cache_info{.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
-                                         .pNext = nullptr,
-                                         .flags = 0,
-                                         .initialDataSize = had_blob ? blob->size() : 0,
-                                         .pInitialData = had_blob ? blob->data() : nullptr};
-    VkPipelineCache cache = VK_NULL_HANDLE;
-    if (vkCreatePipelineCache(device_, &cache_info, nullptr, &cache) != VK_SUCCESS) {
-        cache = VK_NULL_HANDLE;
-    }
+    const auto start = std::chrono::steady_clock::now();
     const bool ok = vkCreateGraphicsPipelines(device_, cache, 1, &chained, nullptr, made) == VK_SUCCESS;
     const double seconds = seconds_since(start);
     if (!ok) {
         *made = VK_NULL_HANDLE;
     }
-    std::shared_ptr<const std::vector<uint8_t>> fresh;
-    const bool from_cache = ok && had_blob && (whole.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0U &&
-                            (whole.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) != 0U;
-    if (ok && cache != VK_NULL_HANDLE && !from_cache) {
-        std::size_t size = 0;
-        std::vector<uint8_t> data;
-        if (vkGetPipelineCacheData(device_, cache, &size, nullptr) == VK_SUCCESS && size > 0) {
-            data.resize(size);
-            if (vkGetPipelineCacheData(device_, cache, &size, data.data()) == VK_SUCCESS) {
-                data.resize(size);
-                fresh = std::make_shared<const std::vector<uint8_t>>(std::move(data));
-            }
-        }
-    }
+    const bool told = ok && (whole.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0U;
+    const bool from_cache = told && (whole.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) != 0U;
     {
         const std::scoped_lock lock(mutex_);
-        stats_.pipeline_seconds += seconds;
-        if (from_cache) {
-            const auto kept = blobs_.find(identity);
-            if (kept != blobs_.end()) {
-                kept->second.used = generation_;
-            }
-        } else if (fresh) {
-            blobs_[identity] = PipelineBlob{.data = std::move(fresh), .used = generation_};
-            dirty_ = true;
+        if (in_turn) {
+            compiling_ = false;
+            work_ready_.notify_all(); // (the keys put off for it)
         }
-    }
-    if (cache != VK_NULL_HANDLE) {
-        vkDestroyPipelineCache(device_, cache, nullptr);
+        stats_.pipeline_seconds += seconds;
+        if (ok) {
+            ++(from_cache ? stats_.from_parts : stats_.not_from_parts);
+        }
+        if (ok && cache != VK_NULL_HANDLE) {
+            CachePart& kept = core::at(parts_, part);
+            if (kept.used != generation_) {
+                kept.used = generation_; // (kept by the next load: this run made a pipeline from it)
+                dirty_ = true;
+            }
+            if (!listed && part_of_.emplace(identity, part).second) {
+                kept.identities.push_back(identity);
+            }
+            // (made anew in it - one it listed too, when the device says the cache didn't have it after all: written
+            // again; a device that says nothing isn't taken to mean that, or every run would write every part)
+            if (!listed || (told && !from_cache)) {
+                kept.changed = true;
+                dirty_ = true;
+            }
+        }
     }
     return ok;
 }
@@ -915,7 +1168,7 @@ VkPipeline Pipelines::pipeline(const PipelineKey& key, std::string* error)
     return made_or_make(key, error);
 }
 
-VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool drawing)
+VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool drawing, bool* put_off)
 {
     const auto began = std::chrono::steady_clock::now();
     const VkShaderModule vertex = module(true, key.shaders, error);
@@ -1171,7 +1424,15 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
                                                 .subpass = 0,
                                                 .basePipelineHandle = VK_NULL_HANDLE,
                                                 .basePipelineIndex = -1};
-        if (!make_graphics(info, static_cast<uint64_t>(PipelineKeyHash{}(key)), &made) && error != nullptr && error->empty()) {
+        // (round STUTTER: the key and its modules' code - another build's shaders for the same key are another pipeline)
+        constexpr unsigned kTurn = 23;
+        const uint64_t identity = static_cast<uint64_t>(PipelineKeyHash{}(key)) ^ (module_hash(vertex) * kFnvPrime) ^
+                                  std::rotl(module_hash(fragment), kTurn);
+        const bool ok = make_graphics(info, identity, &made, put_off);
+        if (put_off != nullptr && *put_off) {
+            return VK_NULL_HANDLE; // (not made and not counted: the worker's again later)
+        }
+        if (!ok && error != nullptr && error->empty()) {
             *error = "vkCreateGraphicsPipelines refused it";
         }
     }
@@ -1230,13 +1491,11 @@ VkPipeline Pipelines::made_or_make(const PipelineKey& key, std::string* error)
     {
         std::unique_lock lock(mutex_);
         if (waiting_.contains(key)) {
-            const auto queued = std::ranges::find(queue_, key);
-            if (queued != queue_.end()) {
-                queue_.erase(queued); // (not started: made here, below)
-                waiting_.erase(key);
-            } else {
-                // (a worker is making it: what is left of its work is less than all of it here)
-                work_done_.wait(lock, [this, &key] { return finished_.contains(key); });
+            // (a worker is making it: what is left of its work is less than all of it here - (round STUTTER) unless
+            // the worker puts it off after all)
+            work_done_.wait(lock, [this, &key] { return finished_.contains(key) || !making_.contains(key); });
+            if (!finished_.contains(key)) {
+                waiting_.erase(key); // (not started: made here, below - the workers pass it over in their queues)
             }
         }
         const auto done = finished_.find(key);
@@ -1275,7 +1534,13 @@ VkPipeline Pipelines::ready_or_made_ahead(const PipelineKey& key)
         const std::scoped_lock lock(mutex_);
         const auto done = finished_.find(key);
         if (done == finished_.end()) {
-            queue_locked(key);
+            // handed to the workers ((round STUTTER) a draw is falling back for it now: before the keys made ahead for
+            // draws that may come - asked_; one already waiting in later_ is passed over there once made)
+            if (!workers_.empty() && wanted_.insert(key).second) {
+                waiting_.insert(key);
+                asked_.push_back(key);
+                work_ready_.notify_one();
+            }
             ++stats_.fallbacks;
             return VK_NULL_HANDLE;
         }
@@ -1304,15 +1569,6 @@ void Pipelines::record(const PipelineKey& key)
     }
 }
 
-void Pipelines::queue_locked(const PipelineKey& key)
-{
-    if (workers_.empty() || pipelines_.contains(key) || finished_.contains(key) || !waiting_.insert(key).second) {
-        return;
-    }
-    queue_.push_back(key);
-    work_ready_.notify_one();
-}
-
 void Pipelines::set_scene(uint32_t scene)
 {
     if (scene == scene_) {
@@ -1329,9 +1585,17 @@ void Pipelines::set_scene(uint32_t scene)
             dirty_ = true;
             // (not the one the last run began with: what was begun for that and isn't started is dropped)
             for (const PipelineKey& key : queue_) {
-                waiting_.erase(key);
+                if (!making_.contains(key)) {
+                    waiting_.erase(key);
+                }
             }
             queue_.clear();
+            for (const PipelineKey& key : later_) {
+                if (!making_.contains(key)) {
+                    waiting_.erase(key);
+                }
+            }
+            later_.clear();
         }
     }
     queue_scene(scene);
@@ -1350,13 +1614,17 @@ void Pipelines::queue_scene(uint32_t scene)
     }
     std::ranges::sort(runs, std::greater<>());
     const uint32_t oldest = runs.size() > kKeyRunsMadeAhead ? runs[kKeyRunsMadeAhead - 1] : 0;
+    // (round STUTTER) the keys without a fallback first, the others after the keys draws ask for meanwhile (queue_)
     std::size_t queued = 0;
     for (const auto& [key, used] : keys_) {
-        if (key.scene == scene && used >= oldest) {
-            const std::size_t before = queue_.size();
-            queue_locked(key.key);
-            queued += queue_.size() - before;
+        if (key.scene == scene && used >= oldest && !workers_.empty() && !pipelines_.contains(key.key) &&
+            !finished_.contains(key.key) && waiting_.insert(key.key).second) {
+            (has_fallback(key.key.shaders.fragment) ? later_ : queue_).push_back(key.key);
+            ++queued;
         }
+    }
+    if (queued > 0) {
+        work_ready_.notify_all();
     }
     if (queued > 0) {
         get_log("vulkan: the level's scene %08x: %zu pipelines its last runs drew made ahead by %zu threads", scene, queued,
@@ -1394,6 +1662,10 @@ void Pipelines::stop_workers()
         const std::scoped_lock lock(mutex_);
         stopping_ = true;
         queue_.clear(); // (not started: dropped; the one being made is finished)
+        asked_.clear();
+        held_.clear();
+        later_.clear();
+        wanted_.clear();
     }
     work_ready_.notify_all();
     workers_.clear(); // (each joined)
@@ -1408,18 +1680,47 @@ void Pipelines::work()
         PipelineKey key;
         {
             std::unique_lock lock(mutex_);
-            work_ready_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
-            if (stopping_) {
-                return;
+            // (round STUTTER) the next key to make, by the queues' order (vulkan_pipelines.h); a key the drawing thread made
+            // meanwhile (no longer waiting) or another worker has (making_) is passed over
+            bool found = false;
+            while (!found) {
+                const auto held_ready = [this] { return !held_.empty() && !compiling_; };
+                work_ready_.wait(lock, [this, held_ready] {
+                    return stopping_ || !queue_.empty() || !asked_.empty() || !later_.empty() || held_ready();
+                });
+                if (stopping_) {
+                    return;
+                }
+                std::deque<PipelineKey>* from = &later_;
+                if (!queue_.empty()) {
+                    from = &queue_;
+                } else if (!asked_.empty()) {
+                    from = &asked_;
+                } else if (held_ready()) {
+                    from = &held_;
+                }
+                key = from->front();
+                from->pop_front();
+                found = waiting_.contains(key) && making_.insert(key).second;
             }
-            key = queue_.front();
-            queue_.pop_front();
         }
         Finished finished;
-        finished.pipeline = make(key, &finished.error, false);
+        bool put_off = false;
+        finished.pipeline = make(key, &finished.error, false, has_fallback(key.shaders.fragment) ? &put_off : nullptr);
+        if (put_off) {
+            {
+                const std::scoped_lock lock(mutex_);
+                making_.erase(key);
+                held_.push_back(key); // (still waiting_: taken up again when the compile running now has ended)
+            }
+            work_done_.notify_all(); // (the drawing thread, if it waits for this key: it makes it itself)
+            continue;
+        }
         {
             const std::scoped_lock lock(mutex_);
+            making_.erase(key);
             waiting_.erase(key);
+            wanted_.erase(key);
             finished_.insert_or_assign(key, std::move(finished));
         }
         work_done_.notify_all();

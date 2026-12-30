@@ -27,10 +27,10 @@
 // and writes and their comparison, the depth bias, the blend factor, the primitive within its class and the vertex stride.
 //
 // The shaders are generated (ff_shaders.h) and compiled by glslang at run time; the SPIR-V is kept on disk by the hash
-// of its GLSL (thug2-decomp-vulkan-shaders.bin), and each pipeline's driver cache data beside it
-// (thug2-decomp-vulkan-pipelines.bin), so a second run of a level makes its pipelines from both. Both files keep what
-// the newest runs used, up to a size (a save drops the rest). The 64-bit build's files end in -x64 (an x86 driver's
-// cache is never given to x64's).
+// of its GLSL (thug2-decomp-vulkan-shaders.bin), and the driver's pipeline cache beside it, in parts
+// (thug2-decomp-vulkan-pipelines.bin lists them, thug2-decomp-vulkan-pipelines.<n>.bin holds each - CachePart below), so a
+// second run of a level makes its pipelines from both. Both keep what the newest runs used, up to a size (a save drops
+// the rest). The 64-bit build's files end in -x64 (an x86 driver's cache is never given to x64's).
 //
 // (round HITCH) A pipeline made while drawing stalls that frame (a traced key's shaders: ~3 200 lines, 35 - 200 ms the
 // first time). What 2026 engines do about it, here:
@@ -113,7 +113,19 @@ struct PipelineStats {
     double drawing_seconds = 0.0;
     std::size_t made_ahead = 0;
     std::size_t fallbacks = 0;
+    // (round STUTTER) the pipelines the cache kept between runs had (the device says so: none of its compiling), and
+    // those it didn't have - compiled by the device, or made from its own disk cache
+    std::size_t from_parts = 0;
+    std::size_t not_from_parts = 0;
 };
+
+// (round HITCH) Whether a draw of these shaders can be drawn without its own pipeline meanwhile - a see-through draw
+// whose fragments trace their own light: the same key without the traced bit (vulkan_draws.cpp). (round STUTTER) These
+// are also the pipelines that take the device seconds to compile (Boston's: 2 - 10 s each, the others 60 - 100 ms).
+[[nodiscard]] constexpr bool has_fallback(const FragmentKey& fragment)
+{
+    return (fragment.surface & kSurfaceSunTraced) != 0U && (fragment.surface & kSurfaceCel) == 0U;
+}
 
 // (round TRAIN) The draws' set 0 bindings (the scene's with ray queries) and set 1's (the view's light inputs): one
 // definition for the pipelines' layout and the shader check's.
@@ -200,10 +212,24 @@ public:
         std::shared_ptr<const std::vector<uint32_t>> words; // (empty: it didn't compile)
         uint32_t used = 0;
     };
-    // One pipeline's driver cache data (a cache of its own made from it, read back after the pipeline was made).
-    struct PipelineBlob {
-        std::shared_ptr<const std::vector<uint8_t>> data;
-        uint32_t used = 0;
+    // (round STUTTER) A part of the pipeline cache kept between runs: one of the driver's caches, holding the pipelines
+    // first made while it was the open part (the newest, until it is full - kCachePartBytes), with those pipelines'
+    // identities and the run that last made one from it. A pipeline is made from the part that lists it, a new one in
+    // the open part; a save writes the parts that gained a pipeline, and a load keeps the parts the newest runs used
+    // up to kPipelineCacheBytes - a part nothing is made from any more (an older build's shaders) goes whole. A part's
+    // data is read when the first pipeline is made from it (by the thread that makes it - a worker's, for a level's
+    // keys made ahead): a run pays for the parts of the levels it plays, in time and in memory.
+    // Before, each pipeline had a cache of its own, to be kept or dropped one by one: the device's cache data for one
+    // pipeline alone is ~2.1 MB whatever the pipeline (Boston's 850 take 1.8 GB so, 32 MB in one cache), and the file's
+    // 40 MB held 19 of a level's ~2 000 - every run made its pipelines from the device's own disk cache or compiled them.
+    struct CachePart {
+        uint32_t id = 0;   // its file's number
+        uint32_t used = 0; // the run (generation_) that last made a pipeline from it
+        VkPipelineCache cache = VK_NULL_HANDLE;
+        std::vector<uint64_t> identities; // the pipelines made in it
+        std::size_t bytes = 0;            // its data's size when last written
+        bool changed = false;             // a pipeline added since its file was written
+        bool unread = false;              // its file not read yet (cache: none until then)
     };
     // (round HITCH) A key a level's draws used: the level's main scene and the key, with the run that last used it.
     struct SceneKey {
@@ -218,7 +244,9 @@ public:
 private:
     // (round HITCH) The key's pipeline made (any thread: the caches under mutex_, the compiles and the driver's work
     // outside it); `drawing`: on the drawing thread (counted and, when slow, logged - a frame waited for it).
-    VkPipeline make(const PipelineKey& key, std::string* error, bool drawing);
+    // (round STUTTER) `put_off`: a worker's key with a fallback - set, and nothing made, when the device would have to
+    // compile it while another such compile runs (make_graphics).
+    VkPipeline make(const PipelineKey& key, std::string* error, bool drawing, bool* put_off = nullptr);
     // (round HITCH) A key made by the workers taken into pipelines_ (true), or made here (a key still waiting in the
     // queue taken out of it) or waited for (one a worker is making) - the drawing thread's miss.
     VkPipeline made_or_make(const PipelineKey& key, std::string* error);
@@ -227,7 +255,6 @@ private:
     // (round HITCH) whether a key read from the file can be made on this device (its shaders supported - never generated
     // from bits the generator does not read -, a ray query only where there are ray queries)
     [[nodiscard]] bool makeable(const PipelineKey& key) const;
-    void queue_locked(const PipelineKey& key);
     void queue_scene(uint32_t scene); // (a level's recorded keys handed to the workers)
     void start_workers();
     void stop_workers();
@@ -235,12 +262,24 @@ private:
     VkShaderModule module(bool vertex, const ShaderKey& key, std::string* error);
     // GLSL's module: its SPIR-V from the disk cache or compiled; VK_NULL_HANDLE when it doesn't compile.
     VkShaderModule spirv_module(ShaderStage stage, const std::string& source, std::string* error, bool ray_query = false);
-    // vkCreateGraphicsPipelines through the pipeline's own cache blob (`identity`: a hash of what the pipeline is made
-    // of), timed; the caches marked to be saved unless the blob had it.
-    bool make_graphics(const VkGraphicsPipelineCreateInfo& info, uint64_t identity, VkPipeline* made);
+    // vkCreateGraphicsPipelines through the cache part that lists the pipeline (`identity`: a hash of what the pipeline
+    // is made of, its modules' code with it), else the open part, timed; the part marked to be saved when it gained it.
+    // (round STUTTER) `put_off`: given for a worker's pipeline with a fallback - when the parts don't list it (the device
+    // compiles it) and another such compile runs (compiling_), it is set and nothing is made: the worker takes it up
+    // again after that one (held_) and makes what the parts hold meanwhile.
+    bool make_graphics(const VkGraphicsPipelineCreateInfo& info, uint64_t identity, VkPipeline* made, bool* put_off = nullptr);
     void load(const std::string& folder);
+    // (round STUTTER) the cache parts: their list read; a part's data read before its first use (the device's and the
+    // driver's own only - else the part is given up: its pipelines no longer listed, its file gone); the open one found
+    // or made (mutex_ held); each module's code hash for the pipelines' identities
+    void load_parts(const std::string& folder, uint32_t* newest);
+    void read_part(std::size_t part);
+    std::size_t open_part_locked();
+    [[nodiscard]] uint64_t module_hash(VkShaderModule module) const;
+    void note_part_sizes(const std::vector<std::pair<uint32_t, std::size_t>>& written); // (the saver's: each part's bytes)
 
     VkDevice device_ = nullptr;
+    VkPhysicalDevice physical_ = nullptr; // (round STUTTER: whose cache data a part's file must be)
     VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout light_set_layout_ = VK_NULL_HANDLE; // (round FL)
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
@@ -252,12 +291,24 @@ private:
     };
     std::unordered_map<PipelineKey, Made, PipelineKeyTableHash> pipelines_;
     // (round HITCH) what the workers share with the drawing thread - mutex_ guards it and the caches below (the module
-    // tables, spirv_, blobs_, keys_, stats_, dirty_)
+    // tables, spirv_, parts_, keys_, stats_, dirty_)
     mutable std::mutex mutex_;
     std::condition_variable work_ready_;
     std::condition_variable work_done_;
+    // (round STUTTER) the queues, taken in this order: the keys of a level's last runs whose draws have no fallback
+    // (queue_ - a draw of one not made yet waits for it on the drawing thread, and they are quick to make), the keys a
+    // draw is falling back for now (asked_ - each once, wanted_), the keys put off for a compile that has ended since
+    // (held_ - while one runs they stay), then the level's other keys (later_ - draws that may come, with a fallback).
+    // A key in any that is no longer in waiting_ (made on the drawing thread meanwhile) or is in making_ (a worker has
+    // it) is passed over when it comes up.
     std::deque<PipelineKey> queue_;
+    std::deque<PipelineKey> asked_;
+    std::deque<PipelineKey> held_;
+    std::deque<PipelineKey> later_;
+    std::unordered_set<PipelineKey, PipelineKeyTableHash> wanted_;
     std::unordered_set<PipelineKey, PipelineKeyTableHash> waiting_; // (queued or being made)
+    std::unordered_set<PipelineKey, PipelineKeyTableHash> making_;  // (a worker is making it)
+    bool compiling_ = false; // (round STUTTER) a worker's pipeline with a fallback is being compiled by the device
     struct Finished {
         VkPipeline pipeline = VK_NULL_HANDLE;
         std::string error;
@@ -274,7 +325,12 @@ private:
     std::unordered_map<uint64_t, VkShaderModule> screen_modules_; // by the GLSL's hash
     std::unordered_map<uint64_t, VkPipeline> screen_pipelines_;   // by the fragment's hash and the format (and the UI's)
     std::unordered_map<uint64_t, SpirvEntry> spirv_;       // by the GLSL's hash
-    std::unordered_map<uint64_t, PipelineBlob> blobs_;     // by the pipeline's identity
+    // (round STUTTER) the cache parts, oldest first (the last one open), and the part that lists each identity
+    std::vector<CachePart> parts_;
+    std::unordered_map<uint64_t, std::size_t> part_of_;
+    uint32_t next_part_ = 1;
+    std::mutex part_read_; // (one part's file read at a time; never taken with mutex_ held)
+    std::unordered_map<VkShaderModule, uint64_t> module_hashes_; // each module's code (its GLSL's hash)
     uint32_t generation_ = 1;                              // this run's number (the files' last + 1)
     bool dirty_ = false;
     std::jthread saver_;             // (the last save's thread - joined when it goes)
