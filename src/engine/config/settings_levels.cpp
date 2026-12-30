@@ -165,7 +165,7 @@ std::vector<Group> make_groups()
                   // (the original's best: its launcher's anti-aliasing - options & 0x20 - 2 samples)
                   {"msaa", {"2", N, N, N, N}},
                   {"DisableBlur", {"0", N, N, N, N}}},
-         .members = {"rt_tonemap", "rt_white_point", "rt_exposure", "rt_exposure_adapt", "rt_local_exposure",
+         .members = {"level_looks", "rt_tonemap", "rt_white_point", "rt_exposure", "rt_exposure_adapt", "rt_local_exposure",
                      "rt_white_balance", "rt_saturation", "rt_contrast", "rt_bloom", "rt_lens_dirt", "rt_motion_blur",
                      "rt_motion_blur_strength", "rt_dof", "rt_dof_strength", "DisableBlur", "anisotropy", "msaa"}},
         // (the groups without levels: what a player picks to taste, not a quality - their Off column is what Classic sets)

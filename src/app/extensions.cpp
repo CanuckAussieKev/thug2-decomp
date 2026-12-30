@@ -55,6 +55,7 @@
 #include "game/rider/thaw_bmx.h"
 #include "render_pc/draft/lamp_inventory.h"
 #include "render_pc/lights_mode.h"
+#include "render_pc/look_panel.h"
 
 namespace app {
 
@@ -122,6 +123,7 @@ void register_extensions()
     ext::add(ported_career::cash_key::extension()); // (round C4CASHLVL: the debug cash hotkey, off unless [debug] cash_hotkey=1)
     // (round LD3: the Lights mode - its photo-mode frame drawn before the editor's; in the editor the editor draws it)
     ext::add(render::lights_mode::extension());
+    ext::add(render::look_panel::extension()); // (round LOOK: the visuals edited while the game runs - over the game and photo mode)
     ext::add(editor());
     ext::add(sys::debug_mode::extension());
     ext::add(frontend::begin_level::extension());

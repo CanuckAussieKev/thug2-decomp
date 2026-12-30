@@ -1776,7 +1776,26 @@ FileNow light_file_now()
         return {};
     }
     LevelLights& lights = level_lights(st.level);
-    return {.file = &lights.file, .found = lights.found, .edited = lights.edited, .path = lights.path};
+    return {.file = &lights.file,
+            .found = lights.found,
+            .edited = lights.edited,
+            .path = lights.path,
+            .level = st.level,
+            .reading = lights.generation};
+}
+
+bool edit_level_look(std::vector<std::pair<std::string, std::string>> look)
+{
+    State& st = state();
+    if (st.level == 0) {
+        return false;
+    }
+    LevelLights& lights = level_lights(st.level);
+    lights.file.scene = st.level;
+    lights.file.look = std::move(look);
+    lights.found = true; // (a level without a file: one is made, with no lights - as it was lit)
+    lights.edited = true;
+    return true;
 }
 
 bool edit_light_file(rt::LightFile file)

@@ -841,6 +841,19 @@ bool read_light_file(std::string_view text, LightFile* out, std::string* why)
         }
         file.outside_none = true;
     }
+    if (const Json* look = root.member("look"); look != nullptr) {
+        if (look->kind != Json::Kind::kObject) {
+            reason = "the look isn't settings and their values";
+            return false;
+        }
+        for (const auto& [key, value] : look->members) {
+            if (value.kind != Json::Kind::kText) {
+                reason = "the look's " + key + " isn't a text";
+                return false;
+            }
+            file.look.emplace_back(key, value.text);
+        }
+    }
     if (const Json* lights = root.member("lights"); lights != nullptr) {
         if (lights->kind != Json::Kind::kArray) {
             reason = "the lights aren't a list";
@@ -998,6 +1011,14 @@ std::string write_light_file(const LightFile& file)
     }
     if (file.outside_none) {
         out += "  \"outside\": \"none\",\n";
+    }
+    if (!file.look.empty()) {
+        out += "  \"look\": {";
+        for (std::size_t i = 0; i < file.look.size(); ++i) {
+            const auto& [key, value] = core::at(file.look, i);
+            out += (i == 0 ? " " : ", ") + quoted(key) + ": " + quoted(value);
+        }
+        out += " },\n";
     }
     out += "  \"lights\": [";
     for (std::size_t i = 0; i < file.lights.size(); ++i) {

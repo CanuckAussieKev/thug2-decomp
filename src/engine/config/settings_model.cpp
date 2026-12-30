@@ -754,6 +754,8 @@ std::vector<Decl> declarations()
         // float targets, mapped to the display once; it changed the lighting - clamps, a screen blend -, not only the
         // output. An HDR display's output is to come as its own key.)
         gfx("rt_hdr", K::kSwitch, "0").retire(t::kRetiredLinearFrame),
+        // (round LOOK) a level's own look (its light file's `look` - settings_look.h) over the player's values
+        gfx("level_looks", K::kSwitch, "1").tab(G::kColour, t::kOptLevelLooks, t::kOptLevelLooksHelp).need(ray_tracing()).live(O::kSelf),
         gfx("rt_exposure", K::kNumber, "0")
             .tab(G::kColour, t::kOptExposure, t::kHelpRtExposure)
             .pick({c("-1", "-1"), c("-0.5", "-0.5"), c("0", "0"), c("0.5", "+0.5"), c("1", "+1")})

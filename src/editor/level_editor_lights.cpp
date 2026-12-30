@@ -67,6 +67,13 @@ void halt()
     }
 }
 
+void open()
+{
+    if (editor_mode() == nullptr) {
+        flip();
+    }
+}
+
 bool takes_clicks() { return editor_mode() != nullptr; }
 
 void draw_marks(void* list, const std::array<float, 4>& view)

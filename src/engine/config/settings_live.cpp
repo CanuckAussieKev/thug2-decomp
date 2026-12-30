@@ -31,6 +31,7 @@ constexpr int kOwnerCount = static_cast<int>(Owner::kSelf) + 1;
 struct LiveState {
     std::array<Applier, kOwnerCount> appliers{};
     Reloader reloader = nullptr;
+    bool quiet = false; // (round LOOK)
 };
 
 LiveState& live_state()
@@ -311,6 +312,19 @@ void preview(IniValues values)
     bool reloaded = true; // (never a reload: set_preview takes only settings put to use at once)
     apply_moved(before, before_effect, {}, &reloaded);
 }
+
+void level_look(IniValues values)
+{
+    const IniValues before = running_inputs().ini;
+    const Resolution before_effect = running();
+    set_level_look(std::move(values));
+    bool reloaded = true; // (a level's look has only settings put to use at once: settings_look.h check_table)
+    apply_moved(before, before_effect, {}, &reloaded);
+}
+
+void set_quiet(bool on) { live_state().quiet = on; }
+
+bool quiet() { return live_state().quiet; }
 
 Result set_all(const std::vector<std::pair<int, std::string>>& changes)
 {

@@ -25,6 +25,7 @@
 #include "engine/ext/extension.h"
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/lights_mode.h"
+#include "engine/gfx/look_panel.h"
 #include "engine/gfx/view_cam.h"
 #include "engine/gfx/view_veil.h"
 #include "engine/gfx/viewport.h"
@@ -67,6 +68,7 @@ struct State {
     bool on = false;
     bool placed = false;  // the flight started from the game's camera
     bool releasing = false; // off, the keys or buttons that left it still held: the game doesn't read them yet
+    bool pointer = false; // (the Lights mode or the Look panel open at the last loop: the cursor out)
     bool looking = false; // (the Lights mode on: the right button held - the camera looks)
 };
 
@@ -153,6 +155,9 @@ void turn_on()
     photo.inputs.look_y = 0.0F;
     photo.inputs.wheel = 0.0F;
     photo.last_step = Clock::now();
+    if (render::look_panel::Panel* look = render::look_panel::panel(); look != nullptr) {
+        look->photo_mode(true); // (one open over the game closes: photo mode's opens with the same key)
+    }
     photo.cursor_before = input::show_cursor(-1);
     input::set_relative_mouse(true);
     veil_skaters();
@@ -161,11 +166,16 @@ void turn_on()
 }
 
 void set_lights(bool on);
+void set_look(bool on);
 
 void turn_off()
 {
     State& photo = state();
     set_lights(false);
+    set_look(false);
+    if (render::look_panel::Panel* look = render::look_panel::panel(); look != nullptr) {
+        look->photo_mode(false);
+    }
     put_camera_back();
     photo.on = false;
     photo.releasing = true;
@@ -188,19 +198,74 @@ render::lights_mode::Mode* lights_here()
     return lights != nullptr && lights->on() && lights->host() == render::lights_mode::Host::kPhoto ? lights : nullptr;
 }
 
+// (round LOOK) The Look panel (engine/gfx/look_panel.h) opened from photo mode: its key (F5). The cursor and the camera as
+// with the Lights mode; one of the two at a time.
+render::look_panel::Panel* look_here()
+{
+    render::look_panel::Panel* look = render::look_panel::panel();
+    return look != nullptr && look->on() && look->host() == render::look_panel::Host::kPhoto ? look : nullptr;
+}
+
+// Either is open: the mouse is its pointer.
+bool pointer_out() { return lights_here() != nullptr || look_here() != nullptr; }
+
+bool panel_has_mouse()
+{
+    return (lights_here() != nullptr && lights_here()->panel_has_mouse()) || (look_here() != nullptr && look_here()->has_mouse());
+}
+
+// The mouse given to the panel now open, or back to the camera.
+void hand_mouse_over()
+{
+    State& photo = state();
+    const bool out = pointer_out();
+    photo.looking = false;
+    input::set_relative_mouse(!out);
+    input::show_cursor(out ? 1 : 0);
+    photo.inputs.look_x = 0.0F;
+    photo.inputs.look_y = 0.0F;
+}
+
+void set_look(bool on)
+{
+    render::look_panel::Panel* look = render::look_panel::panel();
+    if (look == nullptr || (look_here() != nullptr) == on) {
+        return;
+    }
+    if (on && lights_here() != nullptr) {
+        lights_here()->set_on(false, render::lights_mode::Host::kPhoto);
+    }
+    look->set_on(on, render::look_panel::Host::kPhoto);
+    hand_mouse_over();
+}
+
 void set_lights(bool on)
 {
     render::lights_mode::Mode* lights = render::lights_mode::mode();
     if (lights == nullptr || (lights_here() != nullptr) == on) {
         return;
     }
+    if (on && look_here() != nullptr) {
+        look_here()->set_on(false, render::look_panel::Host::kPhoto);
+    }
     lights->set_on(on, render::lights_mode::Host::kPhoto);
-    State& photo = state();
-    photo.looking = false;
-    input::set_relative_mouse(!on);
-    input::show_cursor(on ? 1 : 0);
-    photo.inputs.look_x = 0.0F;
-    photo.inputs.look_y = 0.0F;
+    hand_mouse_over();
+}
+
+// The Look panel's LAMPS button: the Lights mode in its place - in photo mode, come on for it if need be.
+void take_lamps_request()
+{
+    render::look_panel::Panel* look = render::look_panel::panel();
+    if (look == nullptr || look->host() == render::look_panel::Host::kEditor || !look->take_lamps_request()) {
+        return;
+    }
+    if (!state().on) {
+        if (const std::string why = set_on(true); !why.empty()) {
+            get_log("photo mode: not now - %s", why.c_str());
+            return;
+        }
+    }
+    set_lights(true);
 }
 
 // A jump the Lights mode asked for (a light picked in its list): the free camera there, looking at it.
@@ -238,8 +303,8 @@ void handle_event(const input::Event& event)
     State& photo = state();
     switch (event.type) {
     case input::EventType::kKeyDown:
-        if (event.repeat) {
-            return;
+        if (event.repeat || (look_here() != nullptr && look_here()->has_keyboard())) {
+            return; // (a text being typed in the Look panel)
         }
         if (event.key == photo.key) {
             if (!photo.on && !sys::tool_gate::key_allowed("photo mode (F2)")) {
@@ -253,26 +318,28 @@ void handle_event(const input::Event& event)
             set_on(false);
         } else if (photo.on && event.key == SDL_SCANCODE_L && (event.modifiers & SDL_KMOD_CTRL) == 0) {
             set_lights(lights_here() == nullptr);
+        } else if (photo.on && render::look_panel::panel() != nullptr && event.key == render::look_panel::panel()->key()) {
+            set_look(look_here() == nullptr);
         }
         return;
     case input::EventType::kMouseButtonDown:
     case input::EventType::kMouseButtonUp:
         if (photo.on && event.button == SDL_BUTTON_RIGHT) {
             const bool down = event.type == input::EventType::kMouseButtonDown;
-            photo.looking = down && lights_here() != nullptr && !lights_here()->panel_has_mouse();
-            if (lights_here() != nullptr) {
+            photo.looking = down && pointer_out() && !panel_has_mouse();
+            if (pointer_out()) {
                 input::set_relative_mouse(photo.looking); // (the cursor stays where it was while looking)
             }
         }
         return;
     case input::EventType::kMouseMotion:
-        if (photo.on && (lights_here() == nullptr || photo.looking)) {
+        if (photo.on && (!pointer_out() || photo.looking)) {
             photo.inputs.look_x += static_cast<float>(event.dx);
             photo.inputs.look_y += static_cast<float>(event.dy);
         }
         return;
     case input::EventType::kMouseWheel:
-        if (photo.on && (lights_here() == nullptr || !lights_here()->panel_has_mouse())) {
+        if (photo.on && !panel_has_mouse()) {
             photo.inputs.wheel += static_cast<float>(event.wheel_flipped ? -event.wheel : event.wheel);
         }
         return;
@@ -315,7 +382,8 @@ void step()
     const Clock::time_point now = Clock::now();
     const auto dt = static_cast<float>(std::min(kLongestStep, std::chrono::duration<double>(now - photo.last_step).count()));
     photo.last_step = now;
-    const free_camera::Steer steer = free_camera::steer_from(&photo.inputs, input::keys());
+    const bool typing = look_here() != nullptr && look_here()->has_keyboard();
+    const free_camera::Steer steer = free_camera::steer_from(&photo.inputs, typing ? input::KeyState{} : input::keys());
     if (photo.placed) {
         free_camera::fly(&photo.flight, steer, dt);
     }
@@ -362,6 +430,11 @@ public:
     bool loop_pace(ext::LoopPace* pace) override
     {
         State& photo = state();
+        take_lamps_request();
+        if (photo.on && !pointer_out() && photo.pointer) {
+            hand_mouse_over(); // (the panel closed by its own button)
+        }
+        photo.pointer = photo.on && pointer_out();
         if (!photo.on) {
             return false;
         }
@@ -446,6 +519,18 @@ std::string set_on(bool on)
     } else {
         turn_off();
     }
+    return "";
+}
+
+std::string set_look_panel(bool on)
+{
+    if (!state().on) {
+        return "photo mode is off";
+    }
+    if (render::look_panel::panel() == nullptr) {
+        return "no Look panel";
+    }
+    set_look(on);
     return "";
 }
 

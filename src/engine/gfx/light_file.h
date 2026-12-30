@@ -194,6 +194,10 @@ struct LightFile {
     // (round LD4b) `"outside": "none"` - a sealed interior: the sun, the moon and the sky light nothing in this level, and
     // a ray that escapes it sees black (rt_daylight.h set_outside_none; UE5 / HDRP's interior with no directional or sky light).
     bool outside_none = false;
+    // (round LOOK) `"look": { "rt_exposure": "0.3", ... }` - the level's own look: [Graphics] settings and their values over
+    // the player's while the level is played (engine/config/settings_look.h says which; the Look panel's edits -
+    // render_pc/look_panel.h). As the file has them: checked where they are put to use.
+    std::vector<std::pair<std::string, std::string>> look;
     std::vector<LightEntry> lights;
     std::vector<std::string> hide; // "material" or "sector:material", 8 hex each
     std::vector<std::string> show;

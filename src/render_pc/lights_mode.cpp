@@ -30,9 +30,8 @@
 #include "engine/gfx/rt_scene.h"
 #include "engine/pad_input/input_event.h"
 #include "engine/ui/ui_backend.h"
-#include "engine/ui/ui_fonts.h"
 #include "platform/run_log.h"
-#include "platform/sdl_window.h"
+#include "render_pc/overlay_context.h"
 #include "render_pc/rt_light_world.h"
 
 namespace render::lights_mode {
@@ -46,8 +45,6 @@ using rt_light_world::Triangle;
 
 constexpr float kSquareUnitsPerSquareMetre = 39.37F * 39.37F;
 constexpr float kNearW = 1.0F;           // (a segment cut where it passes this near the eye: clip w)
-constexpr float kBaseHeight = 720.0F;    // (the photo host's sizes are for a 720-line window)
-constexpr float kFontPixels = 15.0F;
 constexpr float kMarkFar = 9000.0F;      // (lights further than this aren't outlined: units)
 constexpr float kLabelFar = 1600.0F;     // (... nor labelled)
 constexpr std::size_t kMostLabels = 40;
@@ -140,9 +137,7 @@ struct State {
     bool listening = false;
     uint32_t level = 0;
     // (the photo host's own ImGui frame)
-    ImGuiContext* context = nullptr;
-    bool failed = false;
-    float scale = 1.0F;
+    OverlayContext overlay;
     // the lights as drawn, for the version of the world's lights they were made for
     uint64_t version = 0;
     std::vector<Outline> outlines;
@@ -1470,6 +1465,7 @@ bool undo_last()
     }
     rt::LightFile last = std::move(st.undo.back());
     st.undo.pop_back();
+    last.look = file_now().look; // (the Look panel's: it has an undo of its own)
     commit(std::move(last));
     st.copies.clear();
     st.message = "UNDONE";
@@ -2058,43 +2054,6 @@ std::string console(const std::string& args)
 
 // --- the photo host: the mode's own ImGui frame ---
 
-bool begin_context(ImGuiContext** previous)
-{
-    State& st = state();
-    *previous = ImGui::GetCurrentContext();
-    if (st.context == nullptr) {
-        if (st.failed) {
-            return false;
-        }
-        st.context = ImGui::CreateContext();
-        ImGui::SetCurrentContext(st.context);
-        ImGuiIO& io = ImGui::GetIO();
-        io.IniFilename = nullptr;
-        io.LogFilename = nullptr;
-        io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-        int height = 0;
-        if (SDL_Window* window = sys::sdl_window()) {
-            SDL_GetWindowSize(window, nullptr, &height);
-        }
-        st.scale = std::max(1.0F, static_cast<float>(height) / kBaseHeight);
-        const frontend::ui_fonts::CompressedFont font = frontend::ui_fonts::inter_semi_bold();
-        io.Fonts->AddFontFromMemoryCompressedTTF(font.data, font.size, kFontPixels * st.scale);
-        io.Fonts->Build();
-        ImGui::StyleColorsDark();
-        ImGui::GetStyle().ScaleAllSizes(st.scale);
-        if (!frontend::ui_backend::prepare_all()) {
-            ImGui::DestroyContext(st.context);
-            st.context = nullptr;
-            st.failed = true;
-            ImGui::SetCurrentContext(*previous);
-            get_log("lights mode: ImGui couldn't start on the game's window / device - no panel");
-            return false;
-        }
-    }
-    ImGui::SetCurrentContext(st.context);
-    return true;
-}
-
 class LightsMode final : public Mode {
 public:
     [[nodiscard]] bool on() const override { return state().on; }
@@ -2197,7 +2156,7 @@ public:
             return;
         }
         refresh();
-        marks(list, view, st.host == Host::kPhoto ? st.scale : 1.0F);
+        marks(list, view, st.host == Host::kPhoto ? st.overlay.scale : 1.0F);
     }
     bool take_jump(std::array<float, 3>* eye, std::array<float, 3>* target) override
     {
@@ -2215,11 +2174,11 @@ public:
     [[nodiscard]] bool panel_has_mouse() const override
     {
         const State& st = state();
-        if (!st.on || st.host != Host::kPhoto || st.context == nullptr) {
+        if (!st.on || st.host != Host::kPhoto || st.overlay.context == nullptr) {
             return false;
         }
         ImGuiContext* previous = ImGui::GetCurrentContext();
-        ImGui::SetCurrentContext(st.context);
+        ImGui::SetCurrentContext(st.overlay.context);
         const bool has = ImGui::GetIO().WantCaptureMouse;
         ImGui::SetCurrentContext(previous);
         return has;
@@ -2243,7 +2202,7 @@ void draw_photo()
     }
     const View view = st.view.get();
     ImGuiContext* previous = nullptr;
-    if (!begin_context(&previous)) {
+    if (!begin_overlay(&st.overlay, "lights mode", &previous)) {
         return;
     }
     frontend::ui_backend::new_frame();
@@ -2268,10 +2227,10 @@ void draw_photo()
     the_mode().pointer(over_panel ? -1.0F : (mouse.x - rect[0]) / rect[2], over_panel ? -1.0F : (mouse.y - rect[1]) / rect[3],
                        !over_panel && ImGui::IsMouseClicked(ImGuiMouseButton_Left), pick);
     the_mode().draw_marks(ImGui::GetBackgroundDrawList(), rect);
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - (12.0F * st.scale), 12.0F * st.scale), ImGuiCond_FirstUseEver,
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - (12.0F * st.overlay.scale), 12.0F * st.overlay.scale), ImGuiCond_FirstUseEver,
                             ImVec2(1.0F, 0.0F));
     ImGui::SetNextWindowBgAlpha(0.88F);
-    the_mode().lights_panel(st.scale);
+    the_mode().lights_panel(st.overlay.scale);
     ImGui::Render();
     frontend::ui_backend::render();
     ImGui::SetCurrentContext(previous);
@@ -2281,7 +2240,7 @@ void draw_photo()
 void handle_event(const input::Event& event)
 {
     State& st = state();
-    if (!st.on || st.host != Host::kPhoto || st.context == nullptr) {
+    if (!st.on || st.host != Host::kPhoto || st.overlay.context == nullptr) {
         return;
     }
     if (event.type == input::EventType::kKeyDown && !event.repeat && event.key == SDL_SCANCODE_Z &&
@@ -2291,7 +2250,7 @@ void handle_event(const input::Event& event)
     }
     if (event.native != nullptr) {
         ImGuiContext* previous = ImGui::GetCurrentContext();
-        ImGui::SetCurrentContext(st.context);
+        ImGui::SetCurrentContext(st.overlay.context);
         frontend::ui_backend::process_event(event.native);
         ImGui::SetCurrentContext(previous);
     }
@@ -2305,11 +2264,11 @@ public:
     void device_lost() override
     {
         State& st = state();
-        if (st.context == nullptr) {
+        if (st.overlay.context == nullptr) {
             return;
         }
         ImGuiContext* previous = ImGui::GetCurrentContext();
-        ImGui::SetCurrentContext(st.context);
+        ImGui::SetCurrentContext(st.overlay.context);
         frontend::ui_backend::invalidate_context_objects();
         ImGui::SetCurrentContext(previous);
     }

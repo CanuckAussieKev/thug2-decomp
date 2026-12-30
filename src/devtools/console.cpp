@@ -30,6 +30,7 @@
 #include "engine/config/settings_live.h"
 #include "engine/gfx/light_file.h"
 #include "engine/gfx/lights_mode.h"
+#include "engine/gfx/look_panel.h"
 #include "engine/gfx/paint_trails.h"
 #include "engine/gfx/rt_apart.h"
 #include "engine/gfx/rt_path.h"
@@ -652,6 +653,26 @@ std::string run_command(const std::string& line)
             return mode != nullptr ? mode->command(rest) : "lights: no Lights mode";
         }
         return render::rt::light_file_report();
+    }
+    if (command == "look") { // (round LOOK - engine/gfx/look_panel.h: the Look panel's operations by name)
+        render::look_panel::Panel* panel = render::look_panel::panel();
+        if (panel == nullptr) {
+            return "look: no Look panel";
+        }
+        std::istringstream words(rest);
+        std::string verb;
+        std::string on;
+        words >> verb >> on;
+        if (lower(verb) == "panel") {
+            const bool open = lower(on) != "off";
+            if (photo_mode::is_on()) {
+                const std::string why = photo_mode::set_look_panel(open);
+                return why.empty() ? std::string("look panel ") + (open ? "on" : "off") : "look panel: " + why;
+            }
+            panel->set_on(open, render::look_panel::Host::kGame);
+            return std::string("look panel ") + (open ? "on" : "off");
+        }
+        return panel->command(rest);
     }
     if (command == "paint") { // (the paint trails, engine/gfx/paint_trails.h: the same as the script command PaintTrailsClear)
         if (lower(rest) == "clear") {

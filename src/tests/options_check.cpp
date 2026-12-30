@@ -35,6 +35,7 @@
 #include "base/core/checked_index.h"
 #include "engine/config/ini_text.h"
 #include "engine/config/settings_levels.h"
+#include "engine/config/settings_look.h"
 #include "engine/config/settings_live.h"
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_recommend.h"
@@ -1356,10 +1357,40 @@ bool writes_key(const levels::Writes& made, const char* key, const char* value)
     return std::ranges::any_of(made, [&](const auto& each) { return each.first == key && (value == nullptr || each.second == value); });
 }
 
+// A level's own look (settings_look.h): the panel's table, what a level can have, and where it goes over the ini's values.
+void check_level_looks()
+{
+    namespace look = config::look;
+    expect(look::check_table().empty(), "the look panel's table: " + look::check_table());
+    std::string dropped;
+    const look::Look kept = look::checked({{"rt_saturation", "1.3"}, {"rt_exposure", "bright"}, {"RT_CONTRAST", "1.1"},
+                                           {"ray_tracing", "0"}, {"rt_grade", "Warm"}, {"nonsense", "1"}, {"tod", "18:30"}},
+                                          &dropped);
+    const look::Look wanted = {{"tod", "18:30"}, {"rt_contrast", "1.1"}, {"rt_saturation", "1.3"}, {"rt_grade", "warm"}};
+    expect(kept == wanted, "a level's look: what a level can have, in the table's order and the model's spelling");
+    for (const char* gone : {"rt_exposure", "ray_tracing", "nonsense"}) {
+        expect(dropped.find(gone) != std::string::npos, std::string("a level's look: told that ") + gone + " is left out");
+    }
+    const auto value = [](const config::IniValues& ini, const char* key) {
+        const auto found = ini.find(config::ini_slot("Graphics", key));
+        return found == ini.end() ? std::string() : found->second;
+    };
+    config::IniValues enhanced = with({}, levels::choose_enhanced({}, levels::kLow));
+    enhanced[config::ini_slot("Graphics", "rt_contrast")] = "0.9";
+    const config::IniValues over = look::with_level_look(enhanced, look::slots(kept));
+    expect(value(over, "rt_contrast") == "1.1" && value(over, "tod") == "18:30", "a level's look goes over the player's values");
+    config::IniValues off = enhanced;
+    off[config::ini_slot("Graphics", "level_looks")] = "0";
+    expect(value(look::with_level_look(off, look::slots(kept)), "rt_contrast") == "0.9", "level_looks=0: the player's values");
+    const config::IniValues classic = with(enhanced, levels::choose_classic(enhanced));
+    expect(look::with_level_look(classic, look::slots(kept)) == classic, "Classic: no level's look");
+}
+
 void check_levels()
 {
     const std::vector<levels::Group>& groups = levels::groups();
     expect(levels::check_tables().empty(), "the level tables: " + levels::check_tables());
+    check_level_looks();
     // (every level of every group: the values it writes are read back as that level - from no ini at all, from the
     // keys alone, and with the group's key left out - and a changed knob reads Custom)
     for (const levels::Group& group : groups) {

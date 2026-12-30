@@ -17,6 +17,7 @@
 #include "engine/sys/editor_mode.h"
 #include "engine/ui/screen_element.h"
 #include "engine/ui/screen_element_manager.h"
+#include "engine/gfx/look_panel.h"
 #include "engine/gfx/screen.h"
 #include "engine/objects/signal.h"
 #include "engine/script/cscript.h"
@@ -549,6 +550,18 @@ void drive_menus(modules::FrontEnd* front_end)
         show_cursor(true);
         return;
     }
+    // (round LOOK: the Look panel open over the game - the cursor stays out for it, and what is done over it isn't a menu's)
+    const render::look_panel::Panel* look = render::look_panel::panel();
+    const bool look_open = look != nullptr && look->on() && look->host() == render::look_panel::Host::kGame;
+    if (look_open && look->has_mouse()) {
+        mouse_menus_state().mouse_.moved = false;
+        mouse_menus_state().mouse_.left_clicks_ = 0;
+        mouse_menus_state().mouse_.right_clicks_ = 0;
+        mouse_menus_state().mouse_.wheel = 0;
+        clear_pending("the look panel has the mouse");
+        show_cursor(true);
+        return;
+    }
     if (!is_switched_on()) {
         return;
     }
@@ -577,7 +590,7 @@ void drive_menus(modules::FrontEnd* front_end)
                     (manager != nullptr) && root_element(manager) != nullptr, in_park_editor());
         }
     }
-    show_cursor(menus);
+    show_cursor(menus || look_open);
     if (!menus) {
         clear_pending("the menus are gone");
         return;

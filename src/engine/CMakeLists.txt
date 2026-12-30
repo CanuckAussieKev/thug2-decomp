@@ -176,6 +176,7 @@ add_library(thug2_engine STATIC
     gfx/draft/light_cards.cpp
     gfx/light_file.cpp
     gfx/lights_mode.cpp
+    gfx/look_panel.cpp
     gfx/surface_trail.cpp
     gfx/paint_trails.cpp
     gfx/scatter.cpp
@@ -195,6 +196,7 @@ add_library(thug2_engine STATIC
     config/settings_values.cpp
     config/settings_recommend.cpp
     config/settings_levels.cpp
+    config/settings_look.cpp
     pad_input/key_names.cpp
     objects/anim_blender.cpp
     objects/anim_watch.cpp

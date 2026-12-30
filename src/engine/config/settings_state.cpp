@@ -13,6 +13,7 @@
 #include "base/core/no_destroy.h"
 #include "engine/config/ini_text.h"
 #include "engine/config/settings_levels.h"
+#include "engine/config/settings_look.h"
 #include "engine/config/settings_model.h"
 #include "platform/platform_config.h"
 
@@ -29,6 +30,7 @@ struct SettingsState {
     Resolution running;
     IniValues overrides; // (set_overrides)
     IniValues preview;   // (round LIVELOOK - set_preview)
+    IniValues level_look; // (round LOOK - set_level_look)
     uint64_t refreshes = 0; // (round CS: refresh_running's count - running_refreshes)
 };
 
@@ -50,6 +52,10 @@ Inputs make_running_inputs()
     inputs.ini = levels::running_ini(inputs.ini, state.at_start);
     // (round LIVELOOK) the look shown in place while the compare key is held: what changes at once only - what is made as
     // a level loads, or when the game starts, runs on as it is
+    // (round LOOK) the level's own look under it, by the look that will run: none of it in Classic
+    if (!state.level_look.empty() && levels::look_of(levels::with_preview(inputs.ini, state.preview)) != 0) {
+        inputs.ini = look::with_level_look(inputs.ini, state.level_look);
+    }
     inputs.ini = levels::with_preview(inputs.ini, state.preview);
     return inputs;
 }
@@ -126,6 +132,14 @@ void set_preview(IniValues values)
 }
 
 bool previewing() { return !settings_state().preview.empty(); }
+
+void set_level_look(IniValues values)
+{
+    settings_state().level_look = std::move(values);
+    refresh_running();
+}
+
+const IniValues& level_look() { return settings_state().level_look; }
 
 IniValues file_values() { return ini_values(build_info::file_text()); }
 

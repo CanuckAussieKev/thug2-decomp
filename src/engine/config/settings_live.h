@@ -90,6 +90,11 @@ Result set_all(const std::vector<std::pair<int, std::string>>& changes);
 // (round LIVELOOK) Values run over the ini's for a while (settings_state.h set_preview - empty: none), the ini untouched,
 // what moved put to use by its owner - never a level reload or anything read at start-up.
 void preview(IniValues values);
+// (round LOOK) The level's own look (settings_state.h set_level_look), what moved put to use by its owner.
+void level_look(IniValues values);
+// (round LOOK) While on, a change put to use isn't told in the log: a slider being dragged changes it every frame.
+void set_quiet(bool on);
+[[nodiscard]] bool quiet();
 // An on / off setting turned over.
 Result toggle(const std::string& name);
 // Back at its default (its line removed).
