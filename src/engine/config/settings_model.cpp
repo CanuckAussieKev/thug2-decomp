@@ -1215,6 +1215,7 @@ std::vector<Decl> declarations()
         debug("window_any_size", K::kSwitch, "0").restart(t::kRestartStartUp), // (round RETHINK0: platform/sdl_window.cpp)
         debug("viewer_network", K::kSwitch, "0").live(O::kSelf), // (round FIX-SDK: the model viewer's port, loopback only)
         debug("gpu_crash_markers", K::kSwitch, "1").restart(t::kRestartDevice),
+        debug("cold_shaders", K::kSwitch, "0").restart(t::kRestartDevice), // (round STUTTER: gpu_vulkan/vulkan_pipeline_count.h)
         debug("latency_probe", K::kSwitch, "0").restart(t::kRestartStartUp),
         debug("load_test", K::kNumber, "0").live(O::kSelf),
         debug("rt_contract_check", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),

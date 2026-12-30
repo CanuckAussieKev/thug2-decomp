@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -462,21 +463,73 @@ void start_sampler(DWORD thread_id)
     std::thread(sample_main_thread, thread_id).detach();
 }
 
+// (round HITCHLOG) A thread's stack copied while it is suspended - nothing else is done meanwhile - and unwound from the
+// copy once it runs again. Unwinding reads each module's unwind tables: pages the disk may have to bring in, on a busy
+// disk for longer than the freeze being logged.
+struct StackCopy {
+    std::vector<uint64_t> words;
+    uint64_t from = 0; // the first word's address on the thread's stack
+};
+
+// The registers that point into the copied stack moved to the copy (those a frame may be unwound from).
+void point_into_copy(CONTEXT* context, const StackCopy& copy)
+{
+    const uint64_t bytes = copy.words.size() * sizeof(uint64_t);
+    const uint64_t shift = reinterpret_cast<uint64_t>(copy.words.data()) - copy.from;
+    for (DWORD64* reg : {&context->Rsp, &context->Rbp, &context->Rbx, &context->Rsi, &context->Rdi, &context->R12, &context->R13,
+                         &context->R14, &context->R15}) {
+        if (*reg >= copy.from && *reg < copy.from + bytes) {
+            *reg += shift;
+        }
+    }
+}
+
+std::size_t walk_copy(CONTEXT context, const StackCopy& copy, std::array<uint64_t, kMostFrames>& frames)
+{
+    std::size_t count = 0;
+    __try {
+        point_into_copy(&context, copy);
+        while (count < kMostFrames) {
+            core::at(frames, count++) = context.Rip;
+            if (!unwind(&context)) {
+                break;
+            }
+            point_into_copy(&context, copy);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return count;
+}
+
 // (the stall watch) The main thread's stack now as "module+0xRVA" words, newest first (tools/symbolize.ts names them
-// with the PDB): its addresses taken while it is suspended, their modules looked up after it runs again.
+// with the PDB).
 std::string main_stack_text(HANDLE thread)
 {
-    constexpr std::size_t kShown = 24;
+    constexpr std::size_t kShown = 32;
+    constexpr std::size_t kCopyWords = 32768; // (256 KB: the main loop's stack is a few dozen KB deep)
     Taken taken;
+    static StackCopy copy; // (the stall watch's alone; made, and its pages touched, before the thread is suspended)
+    copy.words.assign(kCopyWords, 0);
     if (SuspendThread(thread) == static_cast<DWORD>(-1)) {
         return "-";
     }
     CONTEXT context{};
     context.ContextFlags = CONTEXT_FULL;
+    bool copied = false;
     if (GetThreadContext(thread, &context) != 0) {
-        taken.count = walk(context, taken.frames);
+        MEMORY_BASIC_INFORMATION region{};
+        copy.from = context.Rsp;
+        if (VirtualQuery(reinterpret_cast<const void*>(context.Rsp), &region, sizeof(region)) == sizeof(region)) {
+            const uint64_t end = reinterpret_cast<uint64_t>(region.BaseAddress) + region.RegionSize;
+            const std::size_t bytes = std::min<std::size_t>(end - context.Rsp, kCopyWords * sizeof(uint64_t));
+            std::memcpy(copy.words.data(), reinterpret_cast<const void*>(context.Rsp), bytes);
+            copied = true;
+        }
     }
     ResumeThread(thread);
+    if (copied) {
+        taken.count = walk_copy(context, copy, taken.frames);
+    }
     Sampler names;
     std::string text;
     for (std::size_t index = 0; index < taken.count && index < kShown; ++index) {
@@ -503,9 +556,110 @@ bool on_main_thread() { return GetCurrentThreadId() == state().main_thread.load(
 // logged with the phase the main thread is in (with frame_profile on) and its stack, again every kStallRepeatSeconds
 // while it lasts, and its end with its length. A freeze then says where it is in the log, even when the process is
 // killed. A loading screen's loops are left alone (a level's load does seconds of work in a loop).
-constexpr double kStallSeconds = 1.0;
+// (round HITCHLOG) From 60 ms on - three or four frames missed, a stutter that is seen: at 1 s, looked at every 250 ms, a
+// freeze of 1.0 - 1.25 s in play went by unlogged, and at 0.25 s the stutters of 80 - 110 ms (round HITCHWHY). The
+// watch's own oversleep is logged with it - a thread that only sleeps and still wakes late means the whole process (or the
+// machine) was held, not the main thread's work.
+constexpr double kStallSeconds = 0.06;
 constexpr double kStallRepeatSeconds = 10.0;
-constexpr DWORD kStallLookMs = 250;
+constexpr DWORD kStallLookMs = 10;
+constexpr double kOversleptSeconds = 0.05; // (the watch woken this much late)
+
+// The wall clock, to the millisecond (what else the machine did then can be looked up).
+std::string clock_text()
+{
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    std::array<char, 16> text{};
+    static_cast<void>(std::snprintf(text.data(), text.size(), "%02u:%02u:%02u.%03u", now.wHour, now.wMinute, now.wSecond,
+                                    now.wMilliseconds));
+    return text.data();
+}
+
+// (round HITCHWHY) What Windows has a thread doing: running, or waiting and for what - its own wait reason (the KWAIT_REASON
+// of NtQuerySystemInformation's process list). A freeze inside a system call (PeekMessage held 1.6 s in play) is told
+// apart by it: another program's window or hook (UserRequest / WrUserRequest), a page from the disk (PageIn), a lock
+// inside the system (WrPushLock, WrResource, WrMutex...). With it, the thread's processor time so far and the process's
+// page faults: two looks a moment apart say whether it was working or held.
+std::string wait_text(DWORD thread_id)
+{
+    // (the list's records as Windows lays them out on x64: winternl.h leaves most of these fields unnamed)
+    constexpr std::size_t kNextProcess = 0x00;
+    constexpr std::size_t kThreadCount = 0x04;
+    constexpr std::size_t kProcessId = 0x50;
+    constexpr std::size_t kPageFaults = 0x80;
+    constexpr std::size_t kThreads = 0x100;
+    constexpr std::size_t kThreadBytes = 0x50;
+    constexpr std::size_t kKernelTime = 0x00;
+    constexpr std::size_t kUserTime = 0x08;
+    constexpr std::size_t kThreadId = 0x30;
+    constexpr std::size_t kThreadState = 0x44;
+    constexpr std::size_t kWaitReason = 0x48;
+    constexpr ULONG kProcessList = 5;
+    constexpr LONG kTooSmall = static_cast<LONG>(0xC0000004U);
+    constexpr double kTicksPerMs = 10000.0;
+    constexpr auto kStates = std::to_array<const char*>({"initialised", "ready", "running", "standby", "ended", "waiting",
+                                                         "in transition", "deferred ready"});
+    constexpr auto kReasons = std::to_array<const char*>(
+        {"Executive", "FreePage", "PageIn", "PoolAllocation", "DelayExecution", "Suspended", "UserRequest", "WrExecutive",
+         "WrFreePage", "WrPageIn", "WrPoolAllocation", "WrDelayExecution", "WrSuspended", "WrUserRequest", "WrEventPair",
+         "WrQueue", "WrLpcReceive", "WrLpcReply", "WrVirtualMemory", "WrPageOut", "WrRendezvous", "WrKeyedEvent",
+         "WrTerminated", "WrProcessInSwap", "WrCpuRateControl", "WrCalloutStack", "WrKernel", "WrResource", "WrPushLock",
+         "WrMutex", "WrQuantumEnd", "WrDispatchInt", "WrPreempted", "WrYieldExecution", "WrFastMutex", "WrGuardedMutex",
+         "WrRundown", "WrAlertByThreadId", "WrDeferredPreempt", "WrPhysicalFault"});
+    using Query = LONG(NTAPI*)(ULONG, void*, ULONG, ULONG*);
+    static const Query query =
+        std::bit_cast<Query>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation"));
+    if (query == nullptr) {
+        return "-";
+    }
+    static std::vector<uint8_t> list(1U << 20U); // (the stall watch's alone)
+    ULONG needed = 0;
+    LONG status = query(kProcessList, list.data(), static_cast<ULONG>(list.size()), &needed);
+    if (status == kTooSmall) {
+        list.resize(static_cast<std::size_t>(needed) * 2);
+        status = query(kProcessList, list.data(), static_cast<ULONG>(list.size()), &needed);
+    }
+    if (status < 0) {
+        return "-";
+    }
+    const std::span<const uint8_t> all(list);
+    const auto read = [&all]<typename T>(std::size_t at, T value) {
+        if (at + sizeof(T) <= all.size()) {
+            std::memcpy(&value, all.subspan(at).data(), sizeof(T));
+        }
+        return value;
+    };
+    for (std::size_t at = 0;;) {
+        if (read(at + kProcessId, uint64_t{0}) == GetCurrentProcessId()) {
+            const auto threads = read(at + kThreadCount, uint32_t{0});
+            for (uint32_t index = 0; index < threads; ++index) {
+                const std::size_t thread = at + kThreads + (index * kThreadBytes);
+                if (read(thread + kThreadId, uint64_t{0}) != thread_id) {
+                    continue;
+                }
+                const auto thread_state = read(thread + kThreadState, uint32_t{0});
+                const auto reason = read(thread + kWaitReason, uint32_t{0});
+                constexpr uint32_t kWaiting = 5;
+                return text::format("%s%s%s (processor time %.0f ms in the system, %.0f ms its own; %u page faults)",
+                                    thread_state < kStates.size() ? core::at(kStates, thread_state) : "?",
+                                    thread_state == kWaiting ? " - " : "",
+                                    thread_state != kWaiting       ? ""
+                                    : reason < kReasons.size()     ? core::at(kReasons, reason)
+                                                                   : "?",
+                                    static_cast<double>(read(thread + kKernelTime, int64_t{0})) / kTicksPerMs,
+                                    static_cast<double>(read(thread + kUserTime, int64_t{0})) / kTicksPerMs,
+                                    read(at + kPageFaults, uint32_t{0}));
+            }
+            return "-";
+        }
+        const auto next = read(at + kNextProcess, uint32_t{0});
+        if (next == 0) {
+            return "-";
+        }
+        at += next;
+    }
+}
 
 void watch_main_loop(DWORD thread_id)
 {
@@ -517,13 +671,19 @@ void watch_main_loop(DWORD thread_id)
     int64_t stalled_at = 0; // (the beat a stall was logged after: 0, none)
     double next_report = 0.0;
     for (;;) {
+        const int64_t slept_at = ticks_now();
         Sleep(kStallLookMs);
+        const double late = (static_cast<double>(ticks_now() - slept_at) * tick_ms() - kStallLookMs) / kMilliseconds;
+        if (late > kOversleptSeconds && !st.beat_loading.load()) {
+            get_log("stall: %s - the stall watch itself was held %.2f s (the whole process, not the main thread alone)",
+                    clock_text().c_str(), late);
+        }
         const int64_t beat = st.beat.load();
         if (beat == 0) {
             continue;
         }
         if (stalled_at != 0 && beat != stalled_at) {
-            get_log("stall: over - the main loop ran on after %.1f s", static_cast<double>(beat - stalled_at) * tick_ms() / kMilliseconds);
+            get_log("stall: over at %s - the main loop ran on after %.2f s", clock_text().c_str(), static_cast<double>(beat - stalled_at) * tick_ms() / kMilliseconds);
             stalled_at = 0;
         }
         const double since = static_cast<double>(ticks_now() - beat) * tick_ms() / kMilliseconds;
@@ -533,9 +693,17 @@ void watch_main_loop(DWORD thread_id)
         const int phase = st.current.load();
         const char* phase_name = phase >= 0 ? core::at(st.names, static_cast<std::size_t>(phase))
                                             : (on() ? "between phases" : "unknown - [debug] frame_profile=1 names it");
-        get_log("stall: the main loop's loop %llu has run %.1f s (the game not responding) - in %s; its stack: %s",
-                static_cast<unsigned long long>(st.beats.load() + 1), since, phase_name,
+        const std::string waits = wait_text(thread_id); // (before the stack: that stops the thread for a moment)
+        get_log("stall: %s - the main loop's loop %llu has run %.2f s (the game not responding) - in %s; the thread: %s; its stack: %s",
+                clock_text().c_str(),
+                static_cast<unsigned long long>(st.beats.load() + 1), since, phase_name, waits.c_str(),
                 main_stack_text(thread).c_str());
+        if (stalled_at == 0) { // (again shortly after: still held, and by the same?)
+            Sleep(kStallLookMs);
+            if (st.beat.load() == beat) {
+                get_log("stall: %s - still: %s", clock_text().c_str(), wait_text(thread_id).c_str());
+            }
+        }
         stalled_at = beat;
         next_report = since + kStallRepeatSeconds;
     }

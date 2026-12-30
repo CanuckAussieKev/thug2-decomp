@@ -581,6 +581,26 @@ Direct3D 9 (V7).
   newest up to 24 MB of shaders and 40 MB of pipelines and drops the rest ("N entries dropped for the size" in the
   save's log line); a file in the old format (the driver's whole cache) isn't read and is replaced at the first save. foun makes 52 pipelines from 40 shaders (0.9 s of glslang in the
   Debug build the first time, none after).
+  Since 2026-12-30 (round STUTTER) the pipeline cache is kept in parts, not a blob a pipeline: the device's cache data
+  for ONE pipeline is ~2.1 MB whatever the pipeline (some 700 of Boston's in one cache: 20 MB), so the 40 MB file held
+  19 pipelines of a level's ~2 000 and every run made the rest from the driver's own disk cache - or, when that had
+  dropped them (it is one file with a size limit, shared by every program), compiled them while playing. A part is one
+  of the driver's caches (`thug2-decomp-vulkan-pipelines-x64.<n>.bin`) with the list of the pipelines made in it (their
+  identities - the key and its modules' text - in `thug2-decomp-vulkan-pipelines-x64.bin`) and the run that last made
+  one from it: a pipeline is made from the part that lists it, a new one in the open part (the newest, closed at 32 MB);
+  a save writes only the parts that gained a pipeline; a start keeps the parts the newest runs used up to 256 MB and
+  deletes the others' files; a part's data is read when the first pipeline is made from it, and a part whose data
+  isn't this device's and driver's (the cache header's vendor, device and UUID) is given up - its pipelines are
+  compiled again into another. The log's frame line counts the pipelines "from the pipeline cache" and "not".
+  The workers' order (same round): first the level's recorded keys whose draws have no fallback - a draw of one not
+  made yet waits for it on the thread that draws, and they are quick (60 - 100 ms compiled) -, then the keys a draw is
+  falling back for now, then the level's other recorded keys. And the pipelines WITH a fallback (the see-through
+  draws that trace their own light: seconds each to compile) are compiled one at a time - a second one is put off and
+  its worker goes on with what needs no such compile: on the measured driver three compiled side by side take twice
+  the processor time of the three in turn, and the thread that draws pays for each compiling thread (Boston, every
+  cache empty, 60 s moving, old / new: 221 / 85 pipelines made on the drawing thread, the frames' recording 11.8 /
+  9.9 ms a present, frames over 25 ms 15 / 1 a minute, the worst 313 / 27 ms). `[debug] cold_shaders=1` is a run
+  whose modules no cache knows (a per-run number in each module's SPIR-V header), to measure this.
   Since 2026-11-28 (round HITCH) the keys are recorded too (`thug2-decomp-vulkan-keys.bin` / `-x64.bin`, at most 16 384
   keys, the newest runs' first): every key a level's draws use, with the level's main scene (rt_relit_world level_scene)
   and the run that last used it - PSO precaching from recorded use, as UE5's PSO precache with its recorded pipeline
