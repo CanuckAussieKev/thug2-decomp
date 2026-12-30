@@ -539,6 +539,7 @@ inline constexpr const char* kNeedsPerLevelGrade = "Needs Colour grade Per level
 inline constexpr const char* kStyleOwnVignette = "The art style's own vignette is used";
 inline constexpr const char* kStyleOwnGrain = "The art style's own grain is used";
 inline constexpr const char* kNeedsStyle = "Needs an art style that uses it";
+inline constexpr const char* kNeedsOtherCurve = "Needs the Game or Filmic tone curve";
 inline constexpr const char* kNeedsDlss = "Needs DLSS upscaling";
 inline constexpr const char* kNeedsFsr = "Needs FSR upscaling";
 inline constexpr const char* kRayReconstructionDenoises = "Ray Reconstruction cleans it up";

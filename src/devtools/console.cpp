@@ -669,7 +669,8 @@ std::string run_command(const std::string& line)
                 const std::string why = photo_mode::set_look_panel(open);
                 return why.empty() ? std::string("look panel ") + (open ? "on" : "off") : "look panel: " + why;
             }
-            panel->set_on(open, render::look_panel::Host::kGame);
+            // (the level editor owns the game while it is open: the panel is drawn in its window)
+            panel->set_on(open, ext::game_owner() != nullptr ? render::look_panel::Host::kEditor : render::look_panel::Host::kGame);
             return std::string("look panel ") + (open ? "on" : "off");
         }
         return panel->command(rest);

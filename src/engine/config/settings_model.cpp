@@ -786,11 +786,13 @@ std::vector<Decl> declarations()
             .tab(G::kColour, t::kOptTonemap, t::kHelpRtTonemap)
             .pick({c("0", "Game"), c("1", "Filmic"), c("2", "ACES")})
             .need(vulkan(), t::kNeedsVulkan)
+            .off("0")
             .live(E::kHdr),
         gfx("rt_white_point", K::kNumber, "1.25")
             .tab(G::kColour, t::kOptWhitePoint, t::kHelpRtWhitePoint)
             .pick({c("1", "1"), c("1.25", "1.25"), c("2", "2"), c("4", "4")})
             .need(vulkan(), t::kNeedsVulkan)
+            .need(is_not("rt_tonemap", {"2"}), t::kNeedsOtherCurve) // (ACES has a white of its own - vulkan_hdr.h)
             .live(E::kHdr),
         gfx("rt_saturation", K::kNumber, "1")
             .tab(G::kColour, t::kOptSaturation, t::kHelpRtSaturation)

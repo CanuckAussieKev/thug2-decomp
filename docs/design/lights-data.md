@@ -331,7 +331,7 @@ A hand lighting edit is permanent level data, not a draft's guess. The rules:
   so no redraft can bring the lamp back. The level's `"outside": "none"` (below) is hand data too.
 - **The repo's `data/lights` is the source of truth.** Installs (`lights_draft.ts install`, which `deploy_build.ps1` runs)
   put it beside a game; a file the game folder changed since its install is kept ("changed in the game" - the editor
-  saved there), and `--force` still merges the game file's hand lights and `outside` into what it installs - it never
+  saved there), and `--force` still merges the game file's hand lights, `outside` and `look` into what it installs - it never
   takes a hand edit away. Each install also keeps the installed text in `thug2-decomp-lights\.installed\` (the base).
 - **Sync.** `node tools/game/lights_sync.ts status|pull --game <folder>` brings a game folder's saved files back into
   `data/lights`, three-way against that base: a file changed in the game only is taken - its changed lights marked
@@ -864,3 +864,11 @@ level; `shaping` if a level's floods need it.
 - **Photo-mode term views**: one session's photo-mode `lamps` view at Barcelona came out without lamps #229 / #411
   right after a level load (not reproduced in the next session, nor with the camera held) - LD3's work in photo mode
   should check that the lamps' switch state survives photo mode's held frames.
+
+## The level's look (round LOOK, 2026-12-31)
+
+`"look": { "tod": "18:30", "rt_exposure": "0.3" }` - [Graphics] settings the level has for itself, over the player's while it is
+played with the Enhanced look (`level_looks=0` leaves them out). Made in the game's Look panel (F5, photo mode's F5, the level
+editor's View > Look - src/engine/gfx/look_panel.h) and only by hand: a draft never writes it, a redraft and an install keep the
+game's. What a level may have is the table in src/engine/config/settings_look.cpp (artistic settings; switches and quality stay
+the player's); anything else in the file is left out and logged.

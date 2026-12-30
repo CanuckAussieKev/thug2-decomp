@@ -27,8 +27,10 @@
 #include "engine/ext/extension.h"
 #include "engine/file/disk.h"
 #include "engine/file/disk_files.h"
+#include "engine/gfx/day_clock.h"
 #include "engine/gfx/light_file.h"
 #include "engine/gfx/look_panel.h"
+#include "engine/gfx/rt_daylight.h"
 #include "engine/pad_input/input_event.h"
 #include "engine/pad_input/input_source.h"
 #include "engine/sys/tool_gate.h"
@@ -58,9 +60,17 @@ constexpr float kPanelWidth = 400.0F;
 constexpr float kLabelShare = 0.40F; // (of a row: the setting's name)
 constexpr ImU32 kOwnColour = IM_COL32(255, 176, 48, 255); // (a value that is the level's own, or not the default)
 
-// One change asked for: by a control (`last` false while it is still held) or the console.
+enum class What : uint8_t {
+    kSet,  // one setting: `key` = `value`
+    kLook, // the level's whole look: `look`
+    kUndo,
+};
+
+// One change asked for: by a control (`last` false while it is still held) or the console. Done in the order asked.
 struct Change {
-    bool level = false; // the level's look, else the player's settings
+    What what = What::kSet;
+    Look look;
+    bool level = false; // (kSet) the level's look, else the player's settings
     std::string key;
     Value value;
     bool last = true;
@@ -103,9 +113,8 @@ struct State {
     std::array<char, kSearchBytes> search{};
     bool every_level = false; // (the scope)
     bool before = false;      // (HOLD FOR BEFORE held)
+    bool before_asked = false; // (the console's `before on`)
     bool lamps = false;
-    bool undo_asked = false;
-    std::optional<Look> replace_asked; // (another level's look, or none, taken whole)
 };
 
 State& state()
@@ -338,20 +347,18 @@ void put_to_use()
     State& st = state();
     follow_level();
     for (const Change& change : std::exchange(st.asked, {})) {
-        if (change.level) {
+        if (change.what == What::kUndo) {
+            undo_last();
+        } else if (change.what == What::kLook) {
+            replace_look(change.look);
+        } else if (change.level) {
             take_level_change(change);
         } else {
             take_player_change(change);
         }
     }
-    if (std::exchange(st.undo_asked, false)) {
-        undo_last();
-    }
-    if (st.replace_asked.has_value()) {
-        replace_look(*std::exchange(st.replace_asked, std::nullopt));
-    }
     config::IniValues wanted = st.held;
-    if (st.on && st.before) {
+    if (st.on && (st.before || st.before_asked)) {
         wanted = st.opened;
     }
     if (st.on && st.view != "off") {
@@ -403,7 +410,17 @@ void list_others()
 
 void ask(bool level, const Knob& knob, Value value, bool last)
 {
-    state().asked.push_back({.level = level, .key = knob.key, .value = std::move(value), .last = last});
+    state().asked.push_back({.what = What::kSet, .look = {}, .level = level, .key = knob.key, .value = std::move(value), .last = last});
+}
+
+void ask_look(Look look)
+{
+    state().asked.push_back({.what = What::kLook, .look = std::move(look), .level = true, .key = {}, .value = {}, .last = true});
+}
+
+void ask_undo()
+{
+    state().asked.push_back({.what = What::kUndo, .look = {}, .level = false, .key = {}, .value = {}, .last = true});
 }
 
 bool parse_colour(const std::string& text, std::array<float, 3>* out)
@@ -579,13 +596,14 @@ void row_of(const Knob& knob)
     const bool changed = level ? level_has : row.resolved->set && row.resolved->asked != setting.fallback;
     ImGui::PushID(knob.key);
     ImGui::AlignTextToFramePadding();
-    if (changed) {
+    const bool marked = changed && (level || st.every_level || st.level == 0); // (THIS LEVEL marks the level's own only)
+    if (marked) {
         ImGui::PushStyleColor(ImGuiCol_Text, kOwnColour);
     }
     ImGui::BeginGroup();
     ImGui::TextUnformatted(name_of(knob).c_str());
     ImGui::EndGroup();
-    if (changed) {
+    if (marked) {
         ImGui::PopStyleColor();
     }
     if (ImGui::IsItemHovered()) {
@@ -653,8 +671,14 @@ void sections()
             ImGui::SetNextItemOpen(true);
         }
         if (ImGui::CollapsingHeader(config::look::section_name(section))) {
-            for (const Knob* knob : rows) {
-                row_of(*knob);
+            // (THIS LEVEL: what the level can have for itself first, what is the same for every level under it)
+            const bool split = !state().every_level && state().level != 0;
+            const auto shared = std::ranges::stable_partition(rows, [split](const Knob* knob) { return !split || knob->per_level; });
+            for (auto it = rows.begin(); it != rows.end(); ++it) {
+                if (it == shared.begin()) {
+                    ImGui::SeparatorText("EVERY LEVEL");
+                }
+                row_of(**it);
             }
         }
     }
@@ -687,10 +711,11 @@ void view_list()
     ImGui::TextUnformatted("VIEW");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1.0F);
-    if (ImGui::BeginCombo("##view", at > 0 ? core::at(setting.choices, static_cast<std::size_t>(at)).label : "THE GAME")) {
+    if (ImGui::BeginCombo("##view", at > 0 ? upper(core::at(setting.choices, static_cast<std::size_t>(at)).label).c_str()
+                                                 : "THE GAME")) {
         for (std::size_t i = 0; i < setting.choices.size(); ++i) {
             const config::Choice& choice = core::at(setting.choices, i);
-            if (ImGui::Selectable(i == 0 ? "THE GAME" : choice.label, std::cmp_equal(at, i))) {
+            if (ImGui::Selectable(i == 0 ? "THE GAME" : upper(choice.label).c_str(), std::cmp_equal(at, i))) {
                 st.view = choice.value;
             }
         }
@@ -706,7 +731,7 @@ void look_row()
     ImGui::SameLine();
     ImGui::BeginDisabled(st.undo.empty());
     if (ImGui::Button("UNDO")) {
-        st.undo_asked = true;
+        ask_undo();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
@@ -724,7 +749,7 @@ void look_row()
         }
         for (const OtherLook& other : st.others) {
             if (ImGui::Selectable(other.name.c_str())) {
-                st.replace_asked = other.look;
+                ask_look(other.look);
             }
         }
         ImGui::EndCombo();
@@ -732,7 +757,7 @@ void look_row()
     ImGui::SameLine();
     ImGui::BeginDisabled(st.look.empty());
     if (ImGui::Button("CLEAR THIS LEVEL")) {
-        st.replace_asked = Look{};
+        ask_look({});
     }
     ImGui::EndDisabled();
     ImGui::EndDisabled();
@@ -780,7 +805,7 @@ std::string console(const std::string& args)
         return told_look();
     }
     if (verb == "undo") {
-        st.undo_asked = true;
+        ask_undo();
         return st.undo.empty() ? "look: nothing to undo" : "look: the last change taken back";
     }
     if (verb == "view") {
@@ -793,15 +818,21 @@ std::string console(const std::string& args)
         return "look: view " + key + (st.on ? "" : " (with the panel open)");
     }
     if (verb == "before") {
-        st.before = key != "off";
-        return st.before ? "look: as it was when the panel opened" : "look: as it is";
+        st.before_asked = key != "off";
+        return st.before_asked ? "look: as it was when the panel opened" : "look: as it is";
     }
     if (verb == "scope") {
         st.every_level = key == "every";
         return st.every_level ? "look: every level" : "look: this level";
     }
+    if (verb == "show") { // (the search box)
+        const std::size_t length = std::min(key.size(), st.search.size() - 1);
+        st.search.fill('\0');
+        std::copy_n(key.begin(), length, st.search.begin());
+        return "look: showing " + (key.empty() ? std::string("every section") : key);
+    }
     if (verb == "clear" && key.empty()) {
-        st.replace_asked = Look{};
+        ask_look({});
         return "look: this level's cleared";
     }
     const Knob* knob = config::look::knob_of(key);
@@ -809,7 +840,7 @@ std::string console(const std::string& args)
         return "look: no setting " + key;
     }
     if (verb == "level" || verb == "every" || verb == "drag") {
-        ask(verb != "every", *knob, value, verb != "drag");
+        ask(verb == "level" || (verb == "drag" && knob->per_level), *knob, value, verb != "drag");
         return "look: " + verb + " " + knob->key + "=" + value;
     }
     if (verb == "clear" || verb == "default") {
@@ -817,7 +848,7 @@ std::string console(const std::string& args)
         return "look: " + std::string(knob->key) + " put back";
     }
     return "look | look panel on | off | level <key> <value> | every <key> <value> | drag <key> <value> | clear [<key>] | "
-           "default <key> | view <name> | before on | off | scope level | every | undo";
+           "default <key> | view <name> | before on | off | show <text> | scope level | every | undo";
 }
 
 class LookPanel final : public Panel {
@@ -836,16 +867,17 @@ public:
         // (a control held as it closes: what it moved stands, written as if let go)
         if (st.look_before.has_value() && !st.look.empty()) {
             const auto& [key, value] = st.look.back();
-            st.asked.push_back({.level = true, .key = key, .value = value, .last = true});
+            st.asked.push_back({.what = What::kSet, .look = {}, .level = true, .key = key, .value = value, .last = true});
         }
         for (const auto& [slot, value] : st.held) {
             if (const Knob* knob = config::look::knob_of(slot.substr(slot.find('/') + 1)); knob != nullptr) {
-                st.asked.push_back({.level = false, .key = knob->key, .value = value, .last = true});
+                st.asked.push_back({.what = What::kSet, .look = {}, .level = false, .key = knob->key, .value = value, .last = true});
             }
         }
         st.on = on;
         st.host = host;
         st.before = false;
+        st.before_asked = false;
         st.view = "off";
         st.message.clear();
         if (on) {
@@ -875,8 +907,9 @@ public:
         }
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         const float edge = 12.0F * scale;
+        const float top = 68.0F * scale; // (under the FPS counter's corner)
         const ImVec2 origin = st.host == Host::kEditor ? ImGui::GetMainViewport()->WorkPos : ImVec2(0.0F, 0.0F);
-        ImGui::SetNextWindowPos(ImVec2(origin.x + display.x - edge, origin.y + edge), ImGuiCond_FirstUseEver, ImVec2(1.0F, 0.0F));
+        ImGui::SetNextWindowPos(ImVec2(origin.x + display.x - edge, origin.y + top), ImGuiCond_FirstUseEver, ImVec2(1.0F, 0.0F));
         ImGui::SetNextWindowSize(ImVec2(kPanelWidth * scale, display.y * 0.8F), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSizeConstraints(ImVec2(300.0F * scale, 200.0F * scale), display);
         if (st.host != Host::kEditor) {
@@ -986,6 +1019,15 @@ public:
             the_panel().set_on(false, Host::kGame);
         }
         put_to_use();
+    }
+    // (photo mode: no step's frame, so no before_draw_world - and no clock's step: one for a time of day just changed)
+    void held_frame() override
+    {
+        const uint64_t before = rt::tod_settings_serial();
+        put_to_use();
+        if (rt::tod_settings_serial() != before) {
+            day_clock::step();
+        }
     }
     bool blocks_game_input() override { return state().host == Host::kGame && the_panel().has_keyboard(); }
     void draw_over_frame() override { draw_own_frame(); }

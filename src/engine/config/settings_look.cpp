@@ -35,6 +35,11 @@ struct LeftOut {
 };
 constexpr std::array kLeftOut = std::to_array<LeftOut>({
     {.key = "ray_tracing", .why = "the look itself (Options: Classic or Enhanced), not a part of it"},
+    {.key = "rt_lights_strength", .why = "the path-traced lamps take their light from the light file (the Lights mode)"},
+    {.key = "rt_lights_emissive", .why = "as rt_lights_strength"},
+    {.key = "rt_lights_shadowed", .why = "every path-traced lamp is shadowed"},
+    {.key = "rt_lights_max", .why = "ReSTIR samples every lamp"},
+    {.key = "rt_shadow_rays", .why = "nothing to see in it with the denoiser"},
     {.key = "tod_levels", .why = "a level's own time is its look's tod"},
     {.key = "rt_grade_levels", .why = "a level's own grade is its look's rt_grade"},
     {.key = "rt_grade_lut", .why = "a file's path"},
@@ -213,13 +218,8 @@ const std::vector<Knob>& knobs()
         {"rt_style_retro_affine", S::kStyle, true, P::kSlider, 0.0F, 1.0F},
 
         {"rt_lights", S::kLight, false},
-        {"rt_lights_strength", S::kLight, false, P::kSlider, 0.0F, 8.0F},
-        {"rt_lights_emissive", S::kLight, false, P::kSlider, 0.0F, 8.0F},
-        {"rt_lights_shadowed", S::kLight, false},
-        {"rt_lights_max", S::kLight, false},
         {"rt_shadows", S::kLight, false},
         {"rt_shadow_objects", S::kLight, false, P::kPlain, 0.0F, 0.0F, "Skater and object shadows"},
-        {"rt_shadow_rays", S::kLight, false},
     };
     return table;
 }
