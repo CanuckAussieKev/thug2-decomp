@@ -1593,7 +1593,8 @@ void Pipelines::set_scene(uint32_t scene)
             }
             queue_.clear();
             for (const PipelineKey& key : later_) {
-                if (!making_.contains(key)) {
+                // (one a draw is falling back for stays waiting: asked_ or held_ has it too)
+                if (!making_.contains(key) && !wanted_.contains(key)) {
                     waiting_.erase(key);
                 }
             }
