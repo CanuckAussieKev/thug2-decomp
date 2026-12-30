@@ -683,6 +683,7 @@ struct Snapshot {
     };
     VkDevice device = nullptr;
     std::vector<Part> parts;
+    bool parts_kept = true; // (false: a cold run - [debug] cold_shaders - which read none: the list is left as it is)
     std::vector<std::pair<Pipelines::SceneKey, uint32_t>> keys; // (round HITCH)
     uint32_t first_scene = 0;                                   // (round FASTBOOT) the run's first level
 };
@@ -734,7 +735,7 @@ std::vector<std::pair<uint32_t, std::size_t>> write_caches(Snapshot snapshot, co
             bytes += file.size();
         }
     }
-    {
+    if (snapshot.parts_kept) {
         // (round STUTTER) the parts that gained a pipeline: the driver's data read here (the workers may go on making
         // pipelines in the cache meanwhile - it is the driver's to guard), then the list of all the parts. A part whose
         // file couldn't be written is left out of the list: its pipelines are compiled again, into another.
@@ -813,6 +814,7 @@ Snapshot take_snapshot(VkDevice device, uint32_t generation, uint32_t first_scen
 {
     Snapshot snapshot;
     snapshot.device = device;
+    snapshot.parts_kept = !cold_shaders();
     snapshot.generation = generation;
     snapshot.first_scene = first_scene;
     snapshot.shaders.reserve(spirv.size());
