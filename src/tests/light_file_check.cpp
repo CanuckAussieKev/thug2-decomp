@@ -528,6 +528,15 @@ void drafter_rules()
                !rt::painted_band(110.0F / 255.0F, 3.0F, 1.0F),
            "a painted band (146, on a 400 m^2 panel) no fitting; a tube (254) one; a street light's dim head (its own "
            "small material) one");
+    // (round RAILLIGHT) a grind rail's pipe and a tube beside it
+    const std::array<rt::RailSegment, 1> rail{{{0.0F, 40.0F, 0.0F, 300.0F, 40.0F, 0.0F}}};
+    const auto strip = [](float y) {
+        return std::array<rt::FixtureTriangle, 2>{{{{{0.0F, y, 0.0F}, {300.0F, y, 0.0F}, {300.0F, y + 3.0F, 0.0F}}},
+                                                   {{{0.0F, y, 0.0F}, {300.0F, y + 3.0F, 0.0F}, {0.0F, y + 3.0F, 0.0F}}}}};
+    };
+    expect(rt::share_along_rails(strip(38.0F), rail) == 1.0F && rt::share_along_rails(strip(60.0F), rail) == 0.0F &&
+               rt::share_along_rails(strip(38.0F), {}) == 0.0F,
+           "a strip along a grind rail is the rail's; one 20 units over it, or in a level without rails, isn't");
 }
 
 // (round REMASTER2 / REMASTER3) Placed fixtures: the file's entries - copies of the level's own fittings -, a light on a

@@ -31,6 +31,7 @@
 #include "engine/gfx/engine_geom.h"
 #include "engine/gfx/engine_parts.h"
 #include "engine/gfx/engine_scene.h"
+#include "engine/gfx/game_hooks.h"
 #include "engine/gfx/draft/lamp_fixtures.h"
 #include "engine/gfx/light_file.h"
 #include "engine/gfx/draft/relit_data.h"
@@ -722,6 +723,7 @@ struct DraftCounts {
     std::size_t rescaled = 0;        // lights whose luminance was scaled to keep their flux (their drawn area changed)
     std::size_t cards = 0;
     std::size_t hot = 0;        // (round GLAZING) lamps that were hot material (lamp_fixtures.h hot_material)
+    std::size_t rails = 0;      // (round RAILLIGHT) lamps left out: a grind rail's own surface (share_along_rails)
     std::size_t high_bays = 0;  // ... a hall's fittings made high bays (high_bay_fitting)
     std::size_t no_fitting = 0; // ... lamps with no fitting, left out (painted_band)
 };
@@ -991,6 +993,10 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         material_m2[material->checksum()] += static_cast<float>(area * kSquareMetresPerUnit);
     }
     DraftCounts counts;
+    std::vector<rt::RailSegment> rails; // (round RAILLIGHT: the level's grind rails)
+    if (const auto level_rails = game_hooks().level_rails; level_rails != nullptr) {
+        level_rails(&rails);
+    }
     std::vector<const Lamp*> unplaced;
     for (const Lamp& l : inv.lamps) {
         const rt::RelitLamp& d = l.data;
@@ -1062,6 +1068,7 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
         const MaterialRef* rule_material = nullptr;
         std::array<double, 3> colour_sum{};
         std::size_t colour_count = 0;
+        std::vector<rt::FixtureTriangle> lit_triangles; // (round RAILLIGHT: where it emits)
         for (const DraftTriangle& t : own) {
             if (t.corners < least) {
                 continue;
@@ -1069,6 +1076,10 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
             const relit_draft_world::InventoryMesh& m = core::at(meshes, t.mesh);
             if (rule_material == nullptr && m.mesh != nullptr) {
                 rule_material = m.mesh->material();
+            }
+            rt::FixtureTriangle& lit = lit_triangles.emplace_back();
+            for (std::size_t k = 0; k < lit.size(); ++k) {
+                core::at(lit, k) = core::at(m.read->positions, core::at(t.vertices, k));
             }
             for (const uint32_t v : t.vertices) {
                 if (v < m.read->colours.size()) {
@@ -1175,6 +1186,11 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
                                           static_cast<double>(look.mean[2]), static_cast<double>(glow.kelvin),
                                           static_cast<double>(light.luminance_nits)));
             ++counts.hot;
+        } else if (const float along = rt::share_along_rails(lit_triangles, rails); along >= rt::kRailShare) {
+            ++counts.rails;
+            get_log("lights draft: lamp %zu (%s) left out - a grind rail's surface: %.0f %% of it along the level's rails",
+                    l.index, light.id.c_str(), static_cast<double>(along * 100.0F));
+            continue;
         } else if (const auto copies = high_bay_mounts.find(l.index); copies != high_bay_mounts.end() &&
                    rt::high_bay_fitting(static_cast<rt::LampFixture>(d.fixture), copies->second.roofed,
                                         copies->second.mount)) {
@@ -1246,11 +1262,11 @@ void write_draft(const Inventory& inv, std::span<const relit_draft_world::Invent
             "always, %zu photocells, %zu dark; %zu emitting surfaces dark in the data (left out), %zu lights with no "
             "surface (unplaced), %zu surfaces with no sector (left out), %zu light cards the rule hides; the level's own "
             "sun %s; %zu lights joined with the draft made before (another time of day); (round GLAZING's rules) %zu hot "
-            "material, %zu high bays, %zu with no fitting left out -> %s%s",
+            "material, %zu high bays, %zu with no fitting left out, %zu a grind rail's surface left out -> %s%s",
             inv.scene, file.level.empty() ? "level not named" : file.level.c_str(), counts.lights, counts.surfaces,
             counts.partly, counts.whole, counts.triangles, counts.kelvin, counts.rescaled, counts.texels, counts.by_node,
             counts.always, counts.photocell, counts.dark_switch, counts.dark, counts.unplaced, counts.unkeyed, counts.cards,
-            file.sun_given ? "the baked sun" : "none", merged, counts.hot, counts.high_bays, counts.no_fitting, path.c_str(),
+            file.sun_given ? "the baked sun" : "none", merged, counts.hot, counts.high_bays, counts.no_fitting, counts.rails, path.c_str(),
             written.written && written.closed ? "" : " (NOT WRITTEN)");
 }
 

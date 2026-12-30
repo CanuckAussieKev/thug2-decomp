@@ -982,12 +982,13 @@ void log_stats(Backend& state)
     const Frames::SlotWaits slot_waits = state.frames.take_slot_waits();
     stats.wait_seconds += slot_waits.seconds;
     get_log("vulkan: frame %llu: %u pipelines (%u refused), shaders %u compiled in %.1f s and %u from the disk cache, "
-            "pipelines made in %.1f s (%u while drawing in %.2f s, %u ahead; %u draws without their traced light meanwhile); %.2f ms a frame (%.2f ms of it waiting for the device and the swapchain), %.0f draws and %.1f passes a frame over the last %llu; uploads "
+            "pipelines made in %.1f s (%u from the pipeline cache, %u not; %u while drawing in %.2f s, %u ahead; %u draws without their traced light meanwhile); %.2f ms a frame (%.2f ms of it waiting for the device and the swapchain), %.0f draws and %.1f passes a frame over the last %llu; uploads "
             "%llu (%.1f MB) in %.2f s; %llu waits for the device; %.0f draws a frame recorded in parallel (%.1f command "
             "buffers); %.0f draws a frame prepared from cached translations (%.1f translated and kept)",
             static_cast<unsigned long long>(state.frame), static_cast<unsigned>(made.pipelines),
             static_cast<unsigned>(made.refused), static_cast<unsigned>(made.shaders_compiled), made.compile_seconds,
-            static_cast<unsigned>(made.shaders_from_disk), made.pipeline_seconds, static_cast<unsigned>(made.made_drawing),
+            static_cast<unsigned>(made.shaders_from_disk), made.pipeline_seconds, static_cast<unsigned>(made.from_parts),
+            static_cast<unsigned>(made.not_from_parts), static_cast<unsigned>(made.made_drawing),
             made.drawing_seconds, static_cast<unsigned>(made.made_ahead), static_cast<unsigned>(made.fallbacks),
             stats.frame_seconds * kMilliseconds / frames, stats.wait_seconds * kMilliseconds / frames,
             static_cast<double>(stats.draws) / frames,
@@ -1711,8 +1712,7 @@ Prepared prepare_translated(Backend& state, const GpuStateBlock& block, const Dr
     // yet: made by the workers, and drawn meanwhile as on a frame without the scene's tables - the same key without the
     // traced bit (its fragments' light the engine's lower tier, never a missing draw)
     bool fallback = false;
-    if ((shaders.fragment.surface & kSurfaceSunTraced) != 0U && (shaders.fragment.surface & kSurfaceCel) == 0U &&
-        state.pipelines.ready_or_made_ahead(out->key) == VK_NULL_HANDLE) {
+    if (has_fallback(shaders.fragment) && state.pipelines.ready_or_made_ahead(out->key) == VK_NULL_HANDLE) {
         shaders.fragment.surface = static_cast<uint8_t>(shaders.fragment.surface & ~kSurfaceSunTraced);
         out->key = pipeline_key(state, block, shaders, call.primitive);
         fallback = true;

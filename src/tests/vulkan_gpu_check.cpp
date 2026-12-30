@@ -1482,6 +1482,10 @@ void check_pipelines_ahead(Tally* tally)
                      text::format("a first run: the scene's key made while drawing (%u while drawing, %u ahead)",
                                   static_cast<unsigned>(first.stats().made_drawing),
                                   static_cast<unsigned>(first.stats().made_ahead)));
+        tally->check(first.stats().from_parts == 0 && first.stats().not_from_parts == 1,
+                     text::format("a first run: the pipeline cache has nothing of it (%u from it, %u not)",
+                                  static_cast<unsigned>(first.stats().from_parts),
+                                  static_cast<unsigned>(first.stats().not_from_parts)));
         first.shutdown(); // (the caches and the keys written)
     }
     {
@@ -1499,6 +1503,11 @@ void check_pipelines_ahead(Tally* tally)
                      text::format("the next run: the scene's key made ahead, none while drawing (%u ahead, %u while drawing)",
                                   static_cast<unsigned>(second.stats().made_ahead),
                                   static_cast<unsigned>(second.stats().made_drawing)));
+        // (round STUTTER) ... and from the pipeline cache's part the first run wrote, not compiled again
+        tally->check(second.stats().from_parts == 1 && second.stats().not_from_parts == 0,
+                     text::format("the next run: the key's pipeline from the pipeline cache kept between runs (%u from it, %u not)",
+                                  static_cast<unsigned>(second.stats().from_parts),
+                                  static_cast<unsigned>(second.stats().not_from_parts)));
         // a key never recorded, as a tracing draw asks for it: the fallback first, then its own once made - never
         // made while drawing
         const VkPipeline at_once = second.ready_or_made_ahead(other);
@@ -1521,7 +1530,50 @@ void check_pipelines_ahead(Tally* tally)
         tally->check(at_once != VK_NULL_HANDLE && exact.stats().fallbacks == 0,
                      text::format("exact frames: a key not made is made at once, no fallback (%u)",
                                   static_cast<unsigned>(exact.stats().fallbacks)));
+        // (round STUTTER) the second run's own pipeline was added to the same part, and that part written again
+        tally->check(exact.stats().from_parts == 1 && exact.stats().not_from_parts == 0,
+                     text::format("a third run: the second's new pipeline from the pipeline cache too (%u from it, %u not)",
+                                  static_cast<unsigned>(exact.stats().from_parts),
+                                  static_cast<unsigned>(exact.stats().not_from_parts)));
         exact.shutdown();
+    }
+    {
+        // (round STUTTER) a part whose data is another device's (the cache header's device changed in its file - as
+        // after the card was swapped): not taken, its file gone, its pipelines compiled again and kept anew
+        std::size_t changed = 0;
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder, failed)) {
+            constexpr std::streamoff kDeviceWord = 12; // (VkPipelineCacheHeaderVersionOne: length, version, vendor, device)
+            const std::string name = entry.path().filename().string();
+            if (name.find("pipelines") == std::string::npos || !name.ends_with(".1.bin")) {
+                continue;
+            }
+            std::fstream file(entry.path(), std::ios::in | std::ios::out | std::ios::binary);
+            std::array<char, sizeof(uint32_t)> device{};
+            file.seekg(kDeviceWord);
+            file.read(device.data(), static_cast<std::streamsize>(device.size()));
+            std::get<0>(device) = static_cast<char>(std::get<0>(device) ^ 0x5A);
+            file.seekp(kDeviceWord);
+            file.write(device.data(), static_cast<std::streamsize>(device.size()));
+            changed += file.good() ? 1 : 0;
+        }
+        Pipelines other_device;
+        const bool made = other_device.init(state.context.device(), state.context.physical_device(), where);
+        std::string error;
+        const bool drew = made && other_device.pipeline(drawn, &error) != VK_NULL_HANDLE;
+        tally->check(changed == 1 && drew && other_device.stats().from_parts == 0 && other_device.stats().not_from_parts == 1,
+                     text::format("a part of another device's cache data (%zu file changed) is not taken: its pipeline made "
+                                  "anew (%u from the cache, %u not)",
+                                  changed, static_cast<unsigned>(other_device.stats().from_parts),
+                                  static_cast<unsigned>(other_device.stats().not_from_parts)));
+        other_device.shutdown();
+        Pipelines again;
+        const bool again_made = again.init(state.context.device(), state.context.physical_device(), where);
+        const bool again_drew = again_made && again.pipeline(drawn, &error) != VK_NULL_HANDLE;
+        tally->check(again_drew && again.stats().from_parts == 1 && again.stats().not_from_parts == 0,
+                     text::format("... and kept in a new part for the run after (%u from the cache, %u not)",
+                                  static_cast<unsigned>(again.stats().from_parts),
+                                  static_cast<unsigned>(again.stats().not_from_parts)));
+        again.shutdown();
     }
     std::filesystem::remove_all(folder, failed);
 }

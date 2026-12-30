@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 // NOT ORIGINAL - (round L) a lamp's light from a physical model of its fixture, where the relit bake can't measure it
@@ -207,5 +208,15 @@ inline constexpr float kRoofReach = 60.0F; // m
 inline constexpr float kLeastLampTexel = 0.75F;
 inline constexpr float kPanelShare = 20.0F;
 [[nodiscard]] bool painted_band(float brightest_texel, float material_m2, float lamp_m2);
+// (round RAILLIGHT) A grind rail is no lamp: a steel pipe's texture has its highlight painted on, a bright band that reads
+// as a tube's lit texels, and a rail is as long and thin as a tube. The level says where its rails are (its linked rail
+// nodes): the share of the lamp's surface within kRailThickness of one, each triangle judged by its centre and its sides'
+// middles; from kRailShare the surface is the rail's (all 13 such lights of the levels' files: pipes, a cable's fittings, a
+// kerb, a gutter, brick - Training's four drawn glowing over 455 - 795 units). Hot metal stays: a glow of its own.
+inline constexpr float kRailThickness = 8.0F; // (units)
+inline constexpr float kRailShare = 0.5F;
+using RailSegment = std::array<float, 6>; // (two ends' x, y, z)
+using FixtureTriangle = std::array<std::array<float, 3>, 3>;
+[[nodiscard]] float share_along_rails(std::span<const FixtureTriangle> triangles, std::span<const RailSegment> rails);
 
 } // namespace render::rt

@@ -26,17 +26,6 @@
       "draft": { "lamp": 5, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 3.085 }
     },
     {
-      "id": "fluorescent-tube-6",
-      "surface": { "sector": "f97a913a", "material": "7fe391b6", "texture": "db547408", "triangles": [[-1824.0, 65.4, 550.5]] },
-      "colour": { "rgb": [1, 0.586861, 0.280039] },
-      "flux_lm": 40045.9,
-      "emitting_m2": 0.0729022,
-      "faces": "front",
-      "pattern": "texels",
-      "switch": "always",
-      "draft": { "lamp": 6, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "implausible solve - model", "confidence": "low", "score": 1.0, "surface_m2": 3.824 }
-    },
-    {
       "id": "fluorescent-tube-7",
       "surface": { "sector": "66915d5a", "material": "fbcb535a", "texture": "76df59f4", "triangles": [[-2000.0, 321.9, 664.3]] },
       "colour": { "rgb": [1, 0.343458, 0.049238] },
@@ -112,17 +101,6 @@
       "pattern": "whole",
       "switch": { "photocell": 0.000813004 },
       "draft": { "lamp": 16, "fixture": "fluorescent tube", "found_as": "self-lit", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.4089 }
-    },
-    {
-      "id": "fluorescent-tube-18",
-      "surface": { "sector": "f97a913a", "material": "7fe391b6", "texture": "db547408", "triangles": [[-2076.0, 66.0, 554.3]] },
-      "colour": { "rgb": [1, 0.635144, 0.349213] },
-      "flux_lm": 39771.6,
-      "emitting_m2": 0.0724654,
-      "faces": "front",
-      "pattern": "texels",
-      "switch": "always",
-      "draft": { "lamp": 18, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 3.798 }
     },
     {
       "id": "fluorescent-tube-22",
@@ -264,17 +242,6 @@
       "pattern": "texels",
       "switch": { "node": "a91e1576" },
       "draft": { "lamp": 211, "fixture": "neon tube", "found_as": "lamp texels", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 5.52, "node": "a91e1576", "flags": ["sign / neon / lit window (its fixture)", "large surface 5.5 m2 (window, screen, sky?)"] }
-    },
-    {
-      "id": "white-street-light-212",
-      "surface": { "sector": "8c3fca2c", "material": "a594777a", "texture": "5e889b04", "triangles": [[-1850.4, 267.6, -1675.9], [-1845.7, 267.6, -1694.7]] },
-      "colour": { "kelvin": 6203 },
-      "flux_lm": 10000,
-      "emitting_m2": 0.0430723,
-      "faces": "both",
-      "pattern": "whole",
-      "switch": { "photocell": 0.00122133 },
-      "draft": { "lamp": 212, "fixture": "white street light", "found_as": "glow", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.2051 }
     },
     {
       "id": "neon-tube-214",
@@ -441,28 +408,6 @@
       "pattern": "texels",
       "switch": { "node": "e384f376" },
       "draft": { "lamp": 304, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 2.8, "node": "e384f376" }
-    },
-    {
-      "id": "fluorescent-tube-309",
-      "surface": { "sector": "b5a27799", "material": "5cb23af6", "texture": "d99e5970", "triangles": [[-421.7, 138.0, 2381.4]] },
-      "colour": { "rgb": [1, 0.740077, 0.52579] },
-      "flux_lm": 8893.13,
-      "emitting_m2": 0.12996,
-      "faces": "front",
-      "pattern": "texels",
-      "switch": { "photocell": 0.000633058 },
-      "draft": { "lamp": 309, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.7077 }
-    },
-    {
-      "id": "fluorescent-tube-315",
-      "surface": { "sector": "251d6a08", "material": "5cb23af6", "texture": "d99e5970", "triangles": [[426.5, 138.0, 2381.4], [426.9, 135.0, 2381.4], [566.2, 136.5, 2382.3]] },
-      "colour": { "rgb": [1, 0.812009, 0.670281] },
-      "flux_lm": 8894.46,
-      "emitting_m2": 0.173808,
-      "faces": "front",
-      "pattern": "texels",
-      "switch": { "photocell": 0.000595974 },
-      "draft": { "lamp": 315, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 0.5, "surface_m2": 0.7078 }
     },
     {
       "id": "sign-or-lit-window-318",
@@ -2571,17 +2516,6 @@
       "draft": { "lamp": 1136, "fixture": "white street light", "found_as": "light node", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 0.2294, "node": "7de066d5" }
     },
     {
-      "id": "bulb-1141",
-      "surface": { "sector": "9a3fee1e", "material": "04e88d1b", "texture": "35fa32f0", "triangles": [[459.3, 266.5, -191.2], [495.5, 265.8, -200.1], [496.2, 266.5, -208.3], [497.8, 266.5, -198.6], [498.5, 265.8, -207.5], [527.9, 265.8, -198.6]] },
-      "colour": { "rgb": [1, 0.526141, 0.204665] },
-      "flux_lm": 365.844,
-      "emitting_m2": 0.318631,
-      "faces": "front",
-      "pattern": "whole",
-      "switch": { "node": "8e613d15" },
-      "draft": { "lamp": 1141, "fixture": "bulb", "found_as": "light node", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 0.253, "node": "8e613d15" }
-    },
-    {
       "id": "neon-tube-1142",
       "surfaces": [
         { "sector": "4ed48236", "material": "0c52154f", "texture": "35fa32f0", "triangles": [[1798.5, 262.6, -208.3], [1798.5, 265.2, -199.4], [1803.5, 262.6, -190.5], [1803.5, 267.9, -199.4], [1808.5, 265.2, -190.5], [1844.9, 262.6, -223.4]] },
@@ -2776,17 +2710,6 @@
       "pattern": "whole",
       "switch": { "node": "f91b068f" },
       "draft": { "lamp": 1179, "fixture": "sodium street light", "found_as": "light node", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 2.188, "node": "f91b068f" }
-    },
-    {
-      "id": "bulb-1180",
-      "surface": { "sector": "9a3fee1e", "material": "04e88d1b", "texture": "35fa32f0", "triangles": [[990.6, 266.5, -189.8], [991.3, 265.8, -192.0], [1027.5, 266.5, -191.2], [1028.3, 265.8, -189.0]] },
-      "colour": { "rgb": [1, 0.526141, 0.204665] },
-      "flux_lm": 365.844,
-      "emitting_m2": 0.338604,
-      "faces": "front",
-      "pattern": "whole",
-      "switch": { "node": "f9660d83" },
-      "draft": { "lamp": 1180, "fixture": "bulb", "found_as": "light node", "source": "the game's light - model", "confidence": "medium", "score": 2.0, "surface_m2": 0.4552, "node": "f9660d83" }
     },
     {
       "id": "white-street-light-1183",
