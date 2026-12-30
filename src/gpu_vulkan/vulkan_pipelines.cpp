@@ -459,6 +459,7 @@ void Pipelines::keep_spirv(uint64_t hash, const std::vector<uint32_t>& words)
     ++stats_.shaders_compiled;
     spirv_.insert_or_assign(hash, SpirvEntry{.words = std::make_shared<const std::vector<uint32_t>>(words), .used = generation_});
     dirty_ = true;
+    shaders_changed_ = true;
 }
 
 void Pipelines::load_parts(const std::string& folder, uint32_t* newest)
@@ -673,6 +674,9 @@ namespace {
 struct Snapshot {
     uint32_t generation = 1;
     std::vector<std::pair<uint64_t, Pipelines::SpirvEntry>> shaders;
+    // (round BMXLOAD) false: no shader compiled since the file was written - it is left as it is. A key drawn for the
+    // first time asked for a save every few seconds of play, and each wrote all 64 MB again.
+    bool shaders_kept = true;
     // (round STUTTER) the cache's parts: each one's list entry, and its cache when its file is to be written again
     struct Part {
         uint32_t id = 0;
@@ -713,7 +717,7 @@ std::vector<std::pair<uint32_t, std::size_t>> write_caches(Snapshot snapshot, co
     std::size_t bytes = 0;
     std::size_t dropped = 0;
     std::vector<std::pair<uint32_t, std::size_t>> written;
-    {
+    if (snapshot.shaders_kept) {
         const std::size_t before = snapshot.shaders.size();
         keep_newest(&snapshot.shaders, kShaderCacheBytes,
                     [](const Pipelines::SpirvEntry& entry) { return entry.words->size() * sizeof(uint32_t); });
@@ -808,7 +812,7 @@ std::vector<std::pair<uint32_t, std::size_t>> write_caches(Snapshot snapshot, co
 // (the freeze audit) The caches are saved off the drawing thread: a 128 MB write on it was a 9 s frame once (the disk
 // busy, the file scanned). One save at a time - a save asked for meanwhile waits for the next time (still dirty); the
 // entries are taken here as pointers (a few thousand), everything else is the saver's.
-Snapshot take_snapshot(VkDevice device, uint32_t generation, uint32_t first_scene,
+Snapshot take_snapshot(VkDevice device, bool with_shaders, uint32_t generation, uint32_t first_scene,
                        const std::unordered_map<uint64_t, Pipelines::SpirvEntry>& spirv, std::vector<Pipelines::CachePart>* parts,
                        const std::unordered_map<Pipelines::SceneKey, uint32_t, Pipelines::SceneKeyHash>& keys)
 {
@@ -817,9 +821,10 @@ Snapshot take_snapshot(VkDevice device, uint32_t generation, uint32_t first_scen
     snapshot.parts_kept = !cold_shaders();
     snapshot.generation = generation;
     snapshot.first_scene = first_scene;
-    snapshot.shaders.reserve(spirv.size());
+    snapshot.shaders_kept = with_shaders;
+    snapshot.shaders.reserve(with_shaders ? spirv.size() : 0);
     for (const auto& [hash, entry] : spirv) {
-        if (entry.words && !entry.words->empty()) {
+        if (with_shaders && entry.words && !entry.words->empty()) {
             snapshot.shaders.emplace_back(hash, entry);
         }
     }
@@ -853,11 +858,12 @@ void Pipelines::save()
         saver_.join(); // (finished: saving_ is false)
     }
     saving_.store(true);
-    saver_ = std::jthread([this, snapshot = take_snapshot(device_, generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, &parts_, keys_)]() mutable {
+    saver_ = std::jthread([this, snapshot = take_snapshot(device_, shaders_changed_, generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, &parts_, keys_)]() mutable {
         const std::vector<std::pair<uint32_t, std::size_t>> written = write_caches(std::move(snapshot), folder_);
         note_part_sizes(written);
         saving_.store(false);
     });
+    shaders_changed_ = false;
 }
 
 void Pipelines::save_now()
@@ -870,7 +876,9 @@ void Pipelines::save_now()
         return;
     }
     dirty_ = false;
-    write_caches(take_snapshot(device_, generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, &parts_, keys_),
+    // (the last save writes the shaders whatever changed: which of them this run used)
+    shaders_changed_ = false;
+    write_caches(take_snapshot(device_, true, generation_, first_scene_ != 0 ? first_scene_ : last_first_scene_, spirv_, &parts_, keys_),
                  folder_);
 }
 
@@ -993,6 +1001,7 @@ VkShaderModule Pipelines::spirv_module(ShaderStage stage, const std::string& sou
                 entry = SpirvEntry{.words = std::make_shared<const std::vector<uint32_t>>(std::move(compiled.spirv)),
                                    .used = generation_};
                 dirty_ = true;
+                shaders_changed_ = true;
             }
             kept = spirv_.emplace(hash, std::move(entry)).first;
         }
