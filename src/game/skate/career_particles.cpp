@@ -55,8 +55,8 @@ constexpr uint32_t kDefaultType = 0xAAB555BB; // flat
 constexpr uint32_t kNewFlatType = 0xDEDFC057;  // newflat
 
 // (round ENGINEPARTICLES, D-155) A source type as THUG2's engine makes it: the source games' flat class - THPS4's flat,
-// THUG1's flat and newflat - has the one colour setColor sets, THUG2's newflat (which any type of THUG2's but its own
-// makes) none: those are the NOT ORIGINAL sourceflat type (engine/gfx/particle_system.h kSourceFlatParticles, its
+// THUG1's flat and newflat - has the one colour setColor sets, as THUG2's newflat has (which any type of THUG2's but its own
+// makes; it counted none here until round PARTONE): those are the NOT ORIGINAL sourceflat type (engine/gfx/particle_system.h kSourceFlatParticles, its
 // facts). Every other type's class counts the colours THUG2's of the type does.
 uint32_t engine_type(uint32_t source_type)
 {
