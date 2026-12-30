@@ -50,6 +50,9 @@ struct Choices {
     // where the game could run it, so the look switches live (set_ray_tracing_running)
     bool ray_tracing = false;
     bool crash_markers = true; // (round GD) [debug] gpu_crash_markers: the passes' GPU crash markers recorded
+    // (round STUTTER) [debug] cold_shaders: this run's shaders unknown to every cache - the device compiles each pipeline
+    // as on the first run after an update of the driver (vulkan_pipeline_count.h); no pipeline cache read or kept
+    bool cold_shaders = false;
     // (round OM) [debug] rt_opacity_micromaps: the cut-outs' alpha baked into opacity micromaps where the device has them
     bool opacity_micromaps = true;
     // (round CS) the device made ready for the upscalers this machine has - the 64-bit game (upscalers), an NVIDIA RTX
