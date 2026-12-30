@@ -57,7 +57,7 @@ struct ShadedParticles : EmitterInstance {
                     int segments, float unknown, int history);
     // 0x0049B600 (0x0049B630 the scalar deleting destructor; 0x0049B620 through the node): the base's.
     ~ShadedParticles() override = default;
-    int get_num_vertex_lists() override { return 0; }
+    int get_num_vertex_lists() override { return 1; }
     int get_num_colours() override { return 4; }
 };
 
@@ -68,7 +68,7 @@ struct SmoothParticles : EmitterInstance {
                     int segments, float unknown, int history);
     // 0x0049B8A0 (0x0049B8E0 the scalar deleting destructor; 0x0049B8D0 through the node): the base's.
     ~SmoothParticles() override = default;
-    int get_num_vertex_lists() override { return 0; }
+    int get_num_vertex_lists() override { return 1; }
     int get_num_colours() override { return 2; }
 };
 
@@ -104,7 +104,7 @@ public:
     explicit SmoothStarParticles(const ConstructArgs& args); // (`unknown`: the stars' size)
     // 0x0049BE20 (0x0049BE50 the scalar deleting destructor; 0x0049BE40 through the node): the base's.
     ~SmoothStarParticles() override = default;
-    int get_num_vertex_lists() override { return 0; }
+    int get_num_vertex_lists() override { return 1; }
     int get_num_colours() override { return 3; }
 };
 
@@ -124,7 +124,7 @@ public:
     explicit StarParticles(const ConstructArgs& args); // (`unknown`: the stars' size)
     // 0x0049C0D0 (0x0049C110 the scalar deleting destructor; 0x0049C100 through the node): the base's.
     ~StarParticles() override = default;
-    int get_num_vertex_lists() override { return 0; }
+    int get_num_vertex_lists() override { return 1; }
     int get_num_colours() override { return 3; }
 };
 

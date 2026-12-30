@@ -300,7 +300,7 @@ public:
 // float, history) - each reads what it uses -, the particles, positions and colours allocated (each step stops at
 // the first that fails), the colours grey, no mid colour, flag 4. Only their PC classes are ever made
 // (pc_flexible_particles.h); the model type is the exception. The original's slot 2 / 3 bodies that return a
-// constant or a field are shared between classes (0x0047DF90 "return 0", 0x0049B8C0 2, 0x0049BB70 4, 0x0049C0F0 3,
+// constant or a field are shared between classes (0x0052DAC0 "return 1", 0x0049B8C0 2, 0x0049BB70 4, 0x0049C0F0 3,
 // 0x0049BB80 the int at +0x134).
 
 // "newflat" (vtable 0x0064943C): a position and one colour each.
@@ -310,8 +310,8 @@ struct NewFlatParticles : EmitterInstance {
                      int segments, float unknown, int history);
     // 0x00498FB0 (0x00498FE0 the scalar deleting destructor; 0x00498FD0 through the node): the base's.
     ~NewFlatParticles() override = default;
-    int get_num_vertex_lists() override { return 0; }
-    int get_num_colours() override { return 0; }
+    int get_num_vertex_lists() override { return 1; }
+    int get_num_colours() override { return 1; }
 };
 
 // The flat ribbon (0x3D56A7A6; vtable 0x00649450): history + 1 positions each, a colour a segment and three more.
@@ -353,7 +353,7 @@ public:
     explicit GlowParticles(const ConstructArgs& args);
     // 0x00499550 (0x00499580 the scalar deleting destructor; 0x00499570 through the node): the base's.
     ~GlowParticles() override = default;
-    int get_num_vertex_lists() override { return 0; }
+    int get_num_vertex_lists() override { return 1; }
     int get_num_colours() override { return 3; }
 };
 
@@ -404,8 +404,8 @@ inline constexpr uint32_t kTriangleParticles = 0x20689278; // triangle
 // engines' flat class has one: THPS4.exe's flat (0xAAB555BB - its factory 0x0044EAD0 constructs 0x0044EFB0) counts one
 // colour (vtable +0x78 -> 0x00454990, which its setColor 0x0046AD1A reads); THUG1.exe's flat and newflat (both
 // constructing 0x004A12A0) one (vtable +0x40 -> 0x004A1CB0, read by its setColor in 0x004803A0). THUG2 has no flat type
-// (any other type is newflat) and its newflat counts none (0x0052DAC0): setColor sets nothing, so a source's flat
-// system - its blood, THPS4's ParticleEmitter nodes - was drawn grey whatever colours it was given. The source games'
+// (any other type is newflat), and its newflat counts one too (0x0052DAC0 returns 1; it was read as "none" until round
+// PARTONE, so setColor set nothing and every newflat system was drawn grey - what this type was made for). The source games'
 // particle commands (game/skate/career_particles.h) make their flat and newflat systems as this type; THUG2's own flat
 // and newflat systems stay newflat.
 inline constexpr uint32_t kSourceFlatParticles = 0xB62A4900; // sourceflat
@@ -438,8 +438,8 @@ public:
     // velocity and normalised), scaled (its start size less a quarter for each of its index's lowest two bits) and
     // drawn at its position.
     void render() override;
-    int get_num_vertex_lists() override { return 0; }
-    int get_num_colours() override { return 0; }
+    int get_num_vertex_lists() override { return 1; }
+    int get_num_colours() override { return 1; }
 
     // 0x00499EE0: the colour `t` of the way from `from` to `to` (RGBA bytes, each channel wrapping as a byte), its red,
     // green and blue then scaled by the colour scale times the brightness (clamped to 0-255; the blue's scale rounded
