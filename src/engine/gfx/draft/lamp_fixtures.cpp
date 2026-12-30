@@ -237,4 +237,50 @@ bool painted_band(float brightest_texel, float material_m2, float lamp_m2)
     return brightest_texel < kLeastLampTexel && lamp_m2 > 0.0F && material_m2 >= kPanelShare * lamp_m2;
 }
 
+namespace {
+
+using Point = std::array<float, 3>;
+
+Point mean_of(const Point& a, const Point& b)
+{
+    return {(a[0] + b[0]) * 0.5F, (a[1] + b[1]) * 0.5F, (a[2] + b[2]) * 0.5F};
+}
+
+float rail_distance(const RailSegment& rail, const Point& p)
+{
+    const Point d{rail[3] - rail[0], rail[4] - rail[1], rail[5] - rail[2]};
+    const Point e{p[0] - rail[0], p[1] - rail[1], p[2] - rail[2]};
+    const float length2 = (d[0] * d[0]) + (d[1] * d[1]) + (d[2] * d[2]);
+    const float t =
+        length2 > 0.0F ? std::clamp(((e[0] * d[0]) + (e[1] * d[1]) + (e[2] * d[2])) / length2, 0.0F, 1.0F) : 0.0F;
+    return std::hypot(e[0] - (t * d[0]), e[1] - (t * d[1]), e[2] - (t * d[2]));
+}
+
+float triangle_size(const FixtureTriangle& t)
+{
+    const Point u{t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]};
+    const Point v{t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]};
+    return 0.5F * std::hypot((u[1] * v[2]) - (u[2] * v[1]), (u[2] * v[0]) - (u[0] * v[2]), (u[0] * v[1]) - (u[1] * v[0]));
+}
+
+} // namespace
+
+float share_along_rails(std::span<const FixtureTriangle> triangles, std::span<const RailSegment> rails)
+{
+    float on = 0.0F;
+    float all = 0.0F;
+    for (const FixtureTriangle& t : triangles) {
+        const std::array<Point, 4> points{Point{(t[0][0] + t[1][0] + t[2][0]) / 3.0F, (t[0][1] + t[1][1] + t[2][1]) / 3.0F,
+                                                (t[0][2] + t[1][2] + t[2][2]) / 3.0F},
+                                          mean_of(t[0], t[1]), mean_of(t[1], t[2]), mean_of(t[2], t[0])};
+        const auto near = std::ranges::count_if(points, [&](const Point& p) {
+            return std::ranges::any_of(rails, [&](const RailSegment& r) { return rail_distance(r, p) < kRailThickness; });
+        });
+        const float size = triangle_size(t);
+        all += size;
+        on += size * static_cast<float>(near) / static_cast<float>(points.size());
+    }
+    return all > 0.0F ? on / all : 0.0F;
+}
+
 } // namespace render::rt

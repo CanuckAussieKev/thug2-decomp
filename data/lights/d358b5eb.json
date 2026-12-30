@@ -49,17 +49,6 @@
       "draft": { "lamp": 19, "fixture": "fluorescent tube", "found_as": "lamp texels", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 8.171, "flags": ["large surface 8.2 m2 (window, screen, sky?)"] }
     },
     {
-      "id": "bulb-24",
-      "surface": { "sector": "87f00d2a", "material": "1036b291", "texture": "1d7db7bc", "triangles": [[7125.0, 461.4, 9908.8], [7131.7, 462.9, 9914.4]] },
-      "colour": { "rgb": [1, 0.438292, 0.117287] },
-      "flux_lm": 20855,
-      "emitting_m2": 0.0215955,
-      "faces": "both",
-      "pattern": "whole",
-      "switch": { "photocell": 0.000421084 },
-      "draft": { "lamp": 24, "fixture": "bulb", "found_as": "glow", "source": "model", "confidence": "low", "score": 1.0, "surface_m2": 0.06906 }
-    },
-    {
       "id": "neon-tube-38",
       "surface": { "object": true, "material": "3fec9306", "texture": "a7ddeef0", "triangles": [[2229.0, 403.5, 2600.1], [2229.8, 400.3, 2604.2], [2231.3, 395.1, 2609.9], [2231.4, 398.6, 2607.3], [2232.6, 391.4, 2613.4], [2233.0, 410.6, 2593.7], [2233.4, 400.3, 2607.8], [2233.6, 405.0, 2602.8], [2234.0, 394.9, 2612.0], [2234.4, 408.0, 2599.6], [2235.6, 413.5, 2588.6], [2236.3, 403.5, 2607.3], [2236.5, 412.0, 2595.0], [2236.9, 398.1, 2611.5], [2237.9, 409.4, 2600.9]] },
       "colour": { "rgb": [0.256807, 1, 0.355579] },
