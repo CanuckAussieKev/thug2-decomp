@@ -5730,14 +5730,64 @@
   "source": "src/engine/script/script_cfuncs.cpp:472",
   "confidence": "medium"
  },
- "GMan_GoalIsActive": {
-  "summary": "Not a command of this game: calling it does nothing (a warning is logged; false in an if).",
-  "kind": "missing",
+ "GMan_GoalExists": {
+  "summary": "Tests whether the goal manager has a goal.",
   "params": {
-   "goal": "Not read by the game (nothing handles this command)."
+   "goal": "The goal's id (checksum)."
   },
-  "notes": "No script of this name is in the game's loaded script files and the engine has no handler (QbScript::run_command). Called from levels\\thp8_net_beavervalley\\thp8_net_beavervalley.qb, levels\\thp8_net_industrial\\thp8_net_industrial.qb (Z_Ghetto_Powerplant_Walkway_Fan_Boost01, Z_Ghetto_Powerplant_Walkway_Fan_Boost01).",
-  "source": "src/script_qb/cscript_exec.cpp:420",
+  "returns": "True if THUG2's goal manager has a goal of that id.",
+  "notes": "A command of Project 8's and Proving Ground's scripts, registered by this project's engine for the ported levels; the goal is looked up in THUG2's goal manager by its id (one it hasn't is no goal - never an assert, unlike GoalManager_ commands). Proving Ground's goal_wait_retry_zone_load waits on it after a retry's level change.",
+  "source": "src/game/skate/ported_level_queries.cpp:86",
+  "confidence": "high"
+ },
+ "GMan_GoalIsActive": {
+  "summary": "Tests whether a goal is running.",
+  "params": {
+   "goal": "The goal's id (checksum)."
+  },
+  "returns": "True if the goal is there and active (as GoalManager_GoalIsActive).",
+  "notes": "A command of Project 8's and Proving Ground's scripts, registered by this project's engine for the ported levels; the goal is looked up in THUG2's goal manager by its id (one it hasn't is no goal - never an assert, unlike GoalManager_ commands).",
+  "source": "src/game/skate/ported_level_queries.cpp:91",
+  "confidence": "high"
+ },
+ "GMan_GoalIsFinishedDeactivating": {
+  "summary": "Tests whether a goal has finished deactivating.",
+  "params": {
+   "goal": "The goal's id (checksum)."
+  },
+  "returns": "True unless the goal is there and still active.",
+  "notes": "A command of Project 8's and Proving Ground's scripts, registered by this project's engine for the ported levels; the goal is looked up in THUG2's goal manager by its id (one it hasn't is no goal - never an assert, unlike GoalManager_ commands). The source's goals deactivate over frames (goal_generic_exit_menu waits on this a frame at a time); THUG2's deactivation is done when GoalManager_DeactivateGoal returns.",
+  "source": "src/game/skate/ported_level_queries.cpp:112",
+  "confidence": "high"
+ },
+ "GMan_GoalIsFinishedUninitializing": {
+  "summary": "Tests whether a goal has finished uninitializing.",
+  "params": {
+   "goal": "The goal's id (checksum)."
+  },
+  "returns": "True unless the goal is there and still initialized.",
+  "notes": "A command of Project 8's and Proving Ground's scripts, registered by this project's engine for the ported levels; the goal is looked up in THUG2's goal manager by its id (one it hasn't is no goal - never an assert, unlike GoalManager_ commands).",
+  "source": "src/game/skate/ported_level_queries.cpp:118",
+  "confidence": "high"
+ },
+ "GMan_GoalIsInitialized": {
+  "summary": "Tests whether a goal is set up.",
+  "params": {
+   "goal": "The goal's id (checksum)."
+  },
+  "returns": "True if the goal is there and initialized.",
+  "notes": "A command of Project 8's and Proving Ground's scripts, registered by this project's engine for the ported levels; the goal is looked up in THUG2's goal manager by its id (one it hasn't is no goal - never an assert, unlike GoalManager_ commands).",
+  "source": "src/game/skate/ported_level_queries.cpp:97",
+  "confidence": "high"
+ },
+ "GMan_HasWonGoal": {
+  "summary": "Tests whether a goal was won.",
+  "params": {
+   "goal": "The goal's id (checksum)."
+  },
+  "returns": "True if the goal was won (as GoalManager_HasWonGoal; also a goal known only from the saved goal data).",
+  "notes": "A command of Project 8's and Proving Ground's scripts, registered by this project's engine for the ported levels; the goal is looked up in THUG2's goal manager by its id (one it hasn't is no goal - never an assert, unlike GoalManager_ commands).",
+  "source": "src/game/skate/ported_level_queries.cpp:103",
   "confidence": "high"
  },
  "Goal_Collect_Active": {
@@ -7603,6 +7653,13 @@
   },
   "returns": "True if so.",
   "source": "src/game/skate/career_cfuncs.cpp:332",
+  "confidence": "high"
+ },
+ "IsCompositeObjectManagerEnabled": {
+  "summary": "Tests whether the composite object manager is up.",
+  "returns": "Always true.",
+  "notes": "A command of THAW's scripts (particle_scripts.qb CreateGameObject picks CreateCompositeObject with it), registered by this project's engine for the ported levels. THAW's reads a flag its start-up sets and nothing clears (THAW's reference build 0x004843D0, set at 0x00430FB6): true while the game plays; THUG2's composite object manager is up from start-up.",
+  "source": "src/game/skate/ported_level_queries.cpp:124",
   "confidence": "high"
  },
  "IsCreated": {

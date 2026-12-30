@@ -14,6 +14,8 @@
 #include "engine/script/load.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
+#include "game/goals/goal_manager.h"
+#include "game/goals/objective.h"
 #include "game/save_cards/memcard_cfuncs.h"
 
 namespace ported_career::level_queries {
@@ -23,6 +25,17 @@ namespace {
 const uint32_t kTrackArtist = checksums::hash_from_text("trackartist");
 const uint32_t kTrackTitle = checksums::hash_from_text("tracktitle");
 constexpr const char* kBandSeparator = ": "; // (the music's titles: "band: track title" - LoadPermSongs' "%b: %t")
+const uint32_t kGoal = checksums::hash_from_text("goal");
+
+// The goal the source's `goal=<id>` names in THUG2's goal manager, or null (none named, none of the id).
+goals::Objective* named_goal(script::Struct* params)
+{
+    uint32_t id = 0;
+    if (!params->read_hash_value(kGoal, &id, 0) || id == 0U) {
+        return nullptr;
+    }
+    return goals::get_objective_board()->goals().get_pull(id);
+}
 
 } // namespace
 
@@ -70,6 +83,49 @@ bool cfunc_get_now_playing_track_info(script::Struct* /*params*/, script::Contex
     return true;
 }
 
+bool cfunc_gman_goal_exists(script::Struct* params, script::Context /*context*/)
+{
+    return named_goal(params) != nullptr;
+}
+
+bool cfunc_gman_goal_is_active(script::Struct* params, script::Context /*context*/)
+{
+    goals::Objective* goal = named_goal(params);
+    return goal != nullptr && goal->is_operative();
+}
+
+bool cfunc_gman_goal_is_initialized(script::Struct* params, script::Context /*context*/)
+{
+    goals::Objective* goal = named_goal(params);
+    return goal != nullptr && goal->is_prepared();
+}
+
+bool cfunc_gman_has_won_goal(script::Struct* params, script::Context /*context*/)
+{
+    uint32_t id = 0;
+    if (!params->read_hash_value(kGoal, &id, 0) || id == 0U) {
+        return false;
+    }
+    return goals::get_objective_board()->has_beaten_goal(id) != 0;
+}
+
+bool cfunc_gman_goal_is_finished_deactivating(script::Struct* params, script::Context /*context*/)
+{
+    goals::Objective* goal = named_goal(params);
+    return goal == nullptr || !goal->is_operative();
+}
+
+bool cfunc_gman_goal_is_finished_uninitializing(script::Struct* params, script::Context /*context*/)
+{
+    goals::Objective* goal = named_goal(params);
+    return goal == nullptr || !goal->is_prepared();
+}
+
+bool cfunc_is_composite_object_manager_enabled(script::Struct* /*params*/, script::Context /*context*/)
+{
+    return true;
+}
+
 void register_script_functions()
 {
     static const auto kFunctions = std::to_array<script::NativeCommand>({
@@ -77,6 +133,13 @@ void register_script_functions()
         {.name = "IsLoadingScreenActive", .function = &cfunc_is_loading_screen_active},
         {.name = "MC_HasActiveFolder", .function = &cfunc_mc_has_active_folder},
         {.name = "GetNowPlayingTrackInfo", .function = &cfunc_get_now_playing_track_info},
+        {.name = "GMan_GoalExists", .function = &cfunc_gman_goal_exists},
+        {.name = "GMan_GoalIsActive", .function = &cfunc_gman_goal_is_active},
+        {.name = "GMan_GoalIsInitialized", .function = &cfunc_gman_goal_is_initialized},
+        {.name = "GMan_HasWonGoal", .function = &cfunc_gman_has_won_goal},
+        {.name = "GMan_GoalIsFinishedDeactivating", .function = &cfunc_gman_goal_is_finished_deactivating},
+        {.name = "GMan_GoalIsFinishedUninitializing", .function = &cfunc_gman_goal_is_finished_uninitializing},
+        {.name = "IsCompositeObjectManagerEnabled", .function = &cfunc_is_composite_object_manager_enabled},
     });
     script::install_script_functions(kFunctions);
 }
