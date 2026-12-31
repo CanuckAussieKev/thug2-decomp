@@ -32,9 +32,9 @@
 //   --effect relit (both commands): the relit mode ([Graphics] rt_relit, engine/gfx/draft/rt_relit.h - the bake taken apart
 //   and lit again) - rt_relit 0 / 1, the other effects as the workspace's ini and --set have them; --set reaches the
 //   baseline too (main's build with the same look: `off` must be it).
-//   --effect pbr (both commands): per-pixel lighting and surface maps ([Graphics] rt_pbr, vulkan_surface.h) - rt_pbr
-//   0 / 1, the other effects as the workspace's ini and --set have them; the workspace's levels need their surface maps
-//   (tools/pbr_maps/pbr_maps.ts make).
+//   --effect pbr (both commands): per-pixel lighting ([Graphics] rt_pbr, vulkan_surface.h) - rt_pbr
+//   0 / 1, the other effects as the workspace's ini and --set have them; the workspace's levels need their material
+//   kinds (tools/material_kinds/material_kinds.ts make).
 //
 // run: under the workspace's lock (game_lock.ps1, released at the end - which puts the folder's own build and ini back),
 // the x64 build deployed (deploy_build.ps1 -Arch x64: the exe and every DLL beside it), then for each run and each
@@ -134,10 +134,9 @@
 //       "couldn't" line, no crash; no "rt_relit:" line in `off`'s; the analysis's lines ("rt_relit: level ...: N meshes
 //       (C from the cache, T traced ...), X ms") and the frame times reported.
 //   --effect pbr --expect drawn: on against off
-//     - bounded: the picture's mean luma change at most 25 (the maps reshape the bake's light, the highlights add
-//       some; they don't relight the level); turned black at most 0.1%; turned white at most 2% (highlights);
+//     - bounded: the picture's mean luma change at most 25 (the highlights add some; the level isn't relit); turned black at most 0.1%; turned white at most 2% (highlights);
 //     - drawn: some spot changed (lighter or darker) in 0.5% of its pixels or more;
-//     - the logs: "rt_pbr: per-pixel lighting on" and a "surface maps: ... attached" line with some attached in every
+//     - the logs: "rt_pbr: per-pixel lighting on" and a "material kinds: ... attached" line with some attached in every
 //       `on` group's, neither in `off`'s, no crash; the frame times of each configuration reported (the cost).
 // report.txt / report.json in the folder; exit 1 when a check fails.
 
@@ -736,7 +735,7 @@ export const MAX_SUN_WHITENED = 0.04;
 export const MAX_PBR_LUMA_CHANGE = 25;
 export const MAX_PBR_WHITENED = 0.02;
 export const PBR_ON = "rt_pbr: per-pixel lighting on";
-const MAPS_ATTACHED = /surface maps: .* - ([0-9]+) of [0-9]+ maps attached/g;
+const KINDS_ATTACHED = /material kinds: .* - ([0-9]+) of [0-9]+ attached/g;
 export const MAX_SUN_LUMA_CHANGE = 45;
 // (the sky: a picture looking up is mostly sky - all of it replaced)
 export const MAX_SKY_LUMA_CHANGE = 60;
@@ -834,8 +833,9 @@ export function logProblems(
             return problems;
         }
         if (!log.includes(PBR_ON)) problems.push("per-pixel lighting not on in the log");
-        const attached = [...log.matchAll(MAPS_ATTACHED)].reduce((sum, m) => sum + Number(m[1]), 0);
-        if (expect === "shadows" && attached === 0) problems.push("no surface map attached (made for this workspace?)");
+        const attached = [...log.matchAll(KINDS_ATTACHED)].reduce((sum, m) => sum + Number(m[1]), 0);
+        if (expect === "shadows" && attached === 0)
+            problems.push("no material kind attached (made for this workspace?)");
         return problems;
     }
     if (effect === "sun") {

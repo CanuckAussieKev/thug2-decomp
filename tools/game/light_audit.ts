@@ -614,7 +614,7 @@ function textureCensus(game: string, out: string, levels: string[] | null): numb
     const smoothSolid = table.get("smooth|solid") ?? 0;
     const smoothCut = table.get("smooth|cut-out") ?? 0;
     lines.push(
-        `soft alpha in the file but drawn solid (the alpha never looked at - a surface like any other: eligible for de-lighting): ${smoothSolid}`,
+        `soft alpha in the file but drawn solid (the alpha never looked at - a surface like any other): ${smoothSolid}`,
         `soft alpha in the file, drawn as a cut-out (alpha-tested: binary as drawn): ${smoothCut}`,
     );
     fs.writeFileSync(path.join(out, "textures.txt"), `${lines.join("\n")}\n`);

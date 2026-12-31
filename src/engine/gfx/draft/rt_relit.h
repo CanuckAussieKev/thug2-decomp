@@ -117,7 +117,7 @@ inline constexpr float kRelitMaxTint = 255.0F / kRelitTintPerByte;
 // renderer takes the bake's tint as albedo any more (the albedo is the material's - rt_material_table.h
 // material_albedo_scale). The tint is the original's colours over the bake's light model - its art's fill light (TR's
 // dark room under bright vertex colours: tints at the word's top), not only colour - and the census of the test levels'
-// vertex colours (tools/pbr_maps/albedo_census.ts) found no colour in them that light doesn't explain as well. The
+// vertex colours (tools/material_kinds/albedo_census.ts) found no colour in them that light doesn't explain as well. The
 // bake still makes it (its fit's evidence, reported); the data keeps it.
 inline constexpr Rgbf kRelitStoreTint{1.0F, 1.0F, 1.0F};
 inline constexpr float kRelitLampLow = 1.2F;

@@ -1,4 +1,4 @@
-// NOT ORIGINAL - a minimal PNG writer and reader (8-bit RGBA, no interlace) for the surface maps' pictures and the
+// NOT ORIGINAL - a minimal PNG writer and reader (8-bit RGBA, no interlace) for the tools' pictures and the
 // model generator's exchange files.
 import { deflateSync, inflateSync } from "node:zlib";
 

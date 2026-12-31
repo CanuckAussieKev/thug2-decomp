@@ -20,10 +20,8 @@ export interface Choices {
     ports: PortChoice[];
     compat: "thugpro" | "none";
     thawBmx: boolean;
-    surfaceMaps: boolean;
-    detailMaterials: boolean;
-    detailCache: string | null;
-    mapLevels: string[]; // the surface steps' levels (empty: all)
+    materialKinds: boolean;
+    mapLevels: string[]; // the material kinds' levels (empty: all)
     lights: boolean;
     lightsFrom: string | null;
     unpack: boolean;

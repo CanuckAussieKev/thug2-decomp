@@ -43,7 +43,7 @@
 #include "tests/format_check_outbound.h"
 #include "tests/format_check_text.h"
 #include "tests/format_check_demo.h"
-#include "tests/format_check_surface.h"
+#include "tests/format_check_kinds.h"
 #include "base/core/ints.h"
 #include "base/core/checked_index.h"
 #include "base/core/format.h"
@@ -935,7 +935,7 @@ int run_checks(int argc, char** argv)
     check_skate_messages();
     failures() += format_check_net::run();
     failures() += format_check_demo::run();
-    failures() += format_check_surface::run();
+    failures() += format_check_kinds::run();
     failures() += format_check_gate::run();
     failures() += format_check_outbound::run();
     failures() += format_check_text::run();

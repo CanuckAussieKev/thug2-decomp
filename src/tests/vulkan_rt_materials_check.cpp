@@ -40,7 +40,7 @@
 #include "engine/gfx/gpu_context.h"
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/rt_scene.h"
-#include "engine/gfx/surface_maps.h"
+#include "engine/gfx/material_kinds.h"
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
@@ -471,7 +471,7 @@ void main()
     answers[i].alpha_passes = material_alpha_passes_at(q.material, q.uv) ? 1u : 0u;
 }
 )";
-// (NOT ORIGINAL - rt_pbr) the same probe reading a material's surface map (vulkan_surface.h) and whether it has one
+// (NOT ORIGINAL - rt_pbr) the same probe reading a material's F0 and roughness and whether its kind is known
 constexpr std::string_view kSurfaceProbeBody = R"(
 layout(local_size_x = 64) in;
 struct Query { uint material; uint pad; vec2 uv; };
@@ -486,8 +486,8 @@ void main()
         return;
     }
     Query q = queries[i];
-    answers[i].sample_value = material_surface_lod(q.material, q.uv, 0.0);
-    answers[i].alpha_passes = material_has_surface(q.material) ? 1u : 0u;
+    answers[i].sample_value = vec4(material(q.material).f0, material(q.material).roughness, 0.0, 1.0);
+    answers[i].alpha_passes = material_known(q.material) ? 1u : 0u;
 }
 )";
 
@@ -957,64 +957,51 @@ void check_release(render::Gpu& gpu, Probe& probe, MaterialTable& table, Tally* 
     release(gpu, &second);
 }
 
-// (NOT ORIGINAL - rt_pbr) A texture with a surface map: the map in a slot of its own, read through the material
-// (material_surface_lod) texel for texel, its F0 in the record; a material without one reads none; the texture released:
-// the map's slot cleared with it.
+// (NOT ORIGINAL - rt_pbr) A texture whose material kind is known: its kind's F0 and roughness in the record and read
+// through it; a material whose texture has none knows none; the texture released: a material set with it again too.
 void check_surface(render::Gpu& gpu, MaterialTable& table, Tally* tally)
 {
-    constexpr float kF0 = 0.6F; // (the file's - round M: the record's F0 is the material table's, by the class)
-    constexpr std::size_t kStep = 37;   // (the map's bytes: a pattern)
-    constexpr std::size_t kStart = 11;
+    using render::rt::MaterialKind;
     render::vulkan::set_rt_pbr_settings({.on = true});
     MadeTexture colour = make_texture(gpu, {.size = kSmall, .seed = Seed{kSamplingSeed}});
-    std::vector<uint8_t> map(static_cast<std::size_t>(kSmall) * kSmall * 4);
-    for (std::size_t i = 0; i < map.size(); ++i) {
-        core::at(map, i) = static_cast<uint8_t>((i * kStep) + kStart);
+    render::surface::MaterialKinds* const kinds = render::surface::material_kinds();
+    tally->check(kinds != nullptr, "rt_pbr on: the material kinds taken");
+    if (kinds == nullptr) {
+        release(gpu, &colour);
+        return;
     }
-    const bool attached = render::surface::surface_maps() != nullptr &&
-                          render::surface::surface_maps()->attach(
-                              colour.texture, {.width = kSmall, .height = kSmall, .material_class = 4, .f0 = kF0}, map);
+    kinds->attach(colour.texture, {.kind = MaterialKind::kMetal});
     MadeTexture plain = make_texture(gpu, {.size = kSmall, .seed = Seed{kReleasedSeed}});
     const rt::MaterialId with = rt::next_material_id();
     table.set(with, point_material(colour.texture));
     const rt::MaterialId without = rt::next_material_id();
     table.set(without, point_material(plain.texture));
     const MaterialRecord record = table.record(with);
-    tally->check(attached && record.surface_texture != 0 && record.surface_texture != record.texture && record.f0 == std::get<0>(render::rt::material_f0(render::rt::kind_of_map_class(4))) &&
-                     table.record(without).surface_texture == 0,
-                 text::format("a surface map attached: its own slot %u (the colour's %u), F0 %.2f; none without",
-                              record.surface_texture, record.texture, static_cast<double>(record.f0)));
+    const render::rt::MaterialValues& metal = render::rt::material_values(MaterialKind::kMetal);
+    const float metal_f0 = std::get<0>(render::rt::material_f0(MaterialKind::kMetal));
+    tally->check(record.roughness == metal.roughness && record.f0 == metal_f0 && table.record(without).roughness < 0.0F,
+                 text::format("a texture that shows metal: roughness %.2f, F0 %.2f in the record; none without a kind",
+                              static_cast<double>(record.roughness), static_cast<double>(record.f0)));
     Probe surface_probe;
     if (!surface_probe.init(render::vulkan::backend().context.device(), table.layout(), kSurfaceProbeBody)) {
         tally->check(false, "the surface probe's pipeline made");
     } else {
         Batch batch;
-        for (uint32_t row = 0; row < kSmall; ++row) {
-            for (uint32_t column = 0; column < kSmall; ++column) {
-                const std::size_t at = ((static_cast<std::size_t>(row) * kSmall) + column) * 4;
-                const Rgba want{static_cast<float>(core::at(map, at)) / kByte, static_cast<float>(core::at(map, at + 1)) / kByte,
-                                static_cast<float>(core::at(map, at + 2)) / kByte,
-                                static_cast<float>(core::at(map, at + 3)) / kByte};
-                batch.add(with, centre(column, kSmall), centre(row, kSmall), {.colour = want, .alpha_passes = 1});
-            }
-        }
-        batch.add(without, kHalf, kHalf, {.colour = {kHalf, kHalf, 1.0F, kHalf}, .alpha_passes = 0});
-        run_batch(surface_probe, table, batch, "the surface map read through the material, texel for texel; none: flat",
-                  tally);
+        batch.add(with, kHalf, kHalf, {.colour = {metal_f0, metal.roughness, 0.0F, 1.0F}, .alpha_passes = 1});
+        batch.add(without, kHalf, kHalf, {.colour = {0.0F, table.record(without).roughness, 0.0F, 1.0F}, .alpha_passes = 0});
+        run_batch(surface_probe, table, batch, "the kind's F0 and roughness read through the material; none without", tally);
         surface_probe.shutdown();
     }
-    // (round MATALB) the albedo's calibration in the record: a concrete texture (class 2) whose texels' mean albedo is
+    // (round MATALB) the albedo's calibration in the record: a smooth concrete texture whose texels' mean albedo is
     // under concrete's measured range brought to its low end (0.25 / 0.1), one inside it as painted, one not measured
-    // (an older map file: mean 0) as painted; the metal above (no diffuse range) as painted
+    // (mean 0) as painted; the metal above (no diffuse range) as painted
     const float metal_scale = record.albedo_scale;
     const auto calibrated = [&](float mean, uint32_t seed) {
         MadeTexture texture = make_texture(gpu, {.size = kSmall, .seed = Seed{seed}});
-        const bool fixed = render::surface::surface_maps()->attach(
-            texture.texture, {.width = kSmall, .height = kSmall, .material_class = 2, .f0 = 0.04F, .mean_albedo = mean},
-            map);
+        kinds->attach(texture.texture, {.kind = MaterialKind::kConcreteSmooth, .mean_albedo = mean});
         const rt::MaterialId id = rt::next_material_id();
         table.set(id, point_material(texture.texture));
-        const float scale = fixed ? table.record(id).albedo_scale : -1.0F;
+        const float scale = table.record(id).albedo_scale;
         table.remove(id);
         release(gpu, &texture);
         return scale;
@@ -1022,18 +1009,21 @@ void check_surface(render::Gpu& gpu, MaterialTable& table, Tally* tally)
     const float dark = calibrated(0.1F, kReleasedSeed + 1);
     const float inside = calibrated(0.3F, kReleasedSeed + 2);
     const float unknown = calibrated(0.0F, kReleasedSeed + 3);
-    const auto& concrete = render::rt::material_values(render::rt::kind_of_map_class(2)).albedo;
+    const auto& concrete = render::rt::material_values(MaterialKind::kConcreteSmooth).albedo;
     tally->check(std::abs(dark - (std::get<0>(concrete) / 0.1F)) < 1e-5F && inside == 1.0F && unknown == 1.0F &&
                      metal_scale == 1.0F && table.record(without).albedo_scale == 1.0F &&
-                     render::rt::material_albedo_scale(render::rt::kind_of_map_class(2), 0.9F) ==
+                     render::rt::material_albedo_scale(MaterialKind::kConcreteSmooth, 0.9F) ==
                          std::get<1>(concrete) / 0.9F,
                  text::format("the albedo's calibration (round MATALB): concrete's mean 0.1 x %.3f (to %.2f), 0.3 x %.3f, "
-                              "not measured x %.3f, a metal x %.3f, no map x %.3f",
+                              "not measured x %.3f, a metal x %.3f, no kind x %.3f",
                               static_cast<double>(dark), static_cast<double>(std::get<0>(concrete)),
                               static_cast<double>(inside), static_cast<double>(unknown), static_cast<double>(metal_scale),
                               static_cast<double>(table.record(without).albedo_scale)));
     release(gpu, &colour);
-    tally->check(table.record(with).surface_texture == 0, "the texture released: its map's slot cleared");
+    MadeTexture again = make_texture(gpu, {.size = kSmall, .seed = Seed{kSamplingSeed}}); // (its handle may be the same)
+    table.set(with, point_material(again.texture));
+    tally->check(table.record(with).roughness < 0.0F, "the texture released: its kind let go of with it");
+    release(gpu, &again);
     table.remove(with);
     table.remove(without);
     release(gpu, &plain);

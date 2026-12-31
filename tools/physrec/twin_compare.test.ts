@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { encodePng } from "../pbr_maps/png.ts";
+import { encodePng } from "../png.ts";
 import {
     compareScores,
     compareTraces,

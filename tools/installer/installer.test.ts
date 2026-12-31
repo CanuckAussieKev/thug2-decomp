@@ -8,14 +8,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, test } from "node:test";
-import { EXIT, planReport, prepare, run } from "./engine.ts";
+import { EXIT, planReport, prepare, run, runPrepared } from "./engine.ts";
 import { buildManifest, diffManifests } from "./files.ts";
 import { applyIni, iniHasAll, iniValue, wantedIni } from "./ini.ts";
 import { PAYLOAD_FILES, RETIRED } from "./payload.ts";
 import { resolveChoices, type ToolRun } from "./resolve.ts";
 import { hasState, lock } from "./state.ts";
 import { buildSteps, needed, planKeys } from "./steps.ts";
-import type { Choices, ProgressEvent } from "./types.ts";
+import type { Choices, PlannedStep, ProgressEvent } from "./types.ts";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "installer-test-"));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -55,7 +55,10 @@ mk(path.join(opt("--game"), "thug2-decomp-data", "anteara", "a.txt"));`,
     );
     stub("tools/anteara/anteara.ts", "");
     stub("tools/qbjs/unpack_game.ts", `mk(path.join(opt("--game"), "Data", "scripts", "game", "levels.ts"), "");`);
-    stub("tools/pbr_maps/pbr_maps.ts", `mk(path.join(opt("--game"), "Data", "levels", "bo", "bo.tex.xbx.pbr"));`);
+    stub(
+        "tools/material_kinds/material_kinds.ts",
+        `mk(path.join(opt("--game"), "Data", "levels", "bo", "bo.tex.xbx.kinds"));`,
+    );
     stub(
         "tools/game/lights_draft.ts",
         `for (const f of fs.readdirSync(opt("--from"))) fs.copyFileSync(path.join(opt("--from"), f), path.join(opt("--game"), "thug2-decomp-lights", f)) ?? 0;`.replace(
@@ -63,15 +66,7 @@ mk(path.join(opt("--game"), "thug2-decomp-data", "anteara", "a.txt"));`,
             "(fs.mkdirSync(path.join(opt('--game'), 'thug2-decomp-lights'), { recursive: true }), fs.copyFileSync)(",
         ),
     );
-    stub(
-        "tools/detail_materials/detail_materials.ts",
-        `if (a[0] === "pack") mk(path.join(opt("--game"), "thug2-decomp-materials.t2dm"));`,
-    );
     put(path.join(root, "data", "lights", "a.json"), "{}");
-    put(
-        path.join(root, "tools", "detail_materials", "materials.json"),
-        JSON.stringify({ materials: [{ asset: "m1", files: { colour: { url: "https://x/c.png", bytes: 3 } } }] }),
-    );
 }
 
 interface Fixture {
@@ -109,9 +104,7 @@ function fixture(over: Partial<Choices> = {}): Fixture {
         ports: [{ game: "thps3", folder: path.join(base, "thps3"), levels: ["Foun", "Can"] }],
         compat: "thugpro",
         thawBmx: false,
-        surfaceMaps: true,
-        detailMaterials: false,
-        detailCache: null,
+        materialKinds: true,
         mapLevels: [],
         lights: true,
         lightsFrom: null,
@@ -156,7 +149,7 @@ test("a fresh run: every step in order, the destination a copy plus our files, t
     assert.equal(await run(f.choices, emit, reserve), EXIT.ok);
     assert.deepEqual(
         f.calls().map((c) => c.tool),
-        ["run.ts", "make_menu_level.ts", "unpack_game.ts", "pbr_maps.ts", "lights_draft.ts"],
+        ["run.ts", "make_menu_level.ts", "unpack_game.ts", "material_kinds.ts", "lights_draft.ts"],
     );
     const root = path.join(f.choices.dest, "Game");
     for (const rel of [
@@ -311,7 +304,7 @@ test("disk accounting counts the steps still to run only", async () => {
         0,
     );
     assert.equal(changed.rows.find((r) => r.id === "copy")!.state, "up-to-date");
-    assert.equal(changed.rows.find((r) => r.id === "surface-maps")!.state, "changed");
+    assert.equal(changed.rows.find((r) => r.id === "material-kinds")!.state, "changed");
 });
 
 test("the source changing during the run is caught", async () => {
@@ -349,19 +342,33 @@ test("folders: not empty, inside each other, another source", async () => {
     );
 });
 
-test("a step that needs the network: blocked offline, done when its files are there", async () => {
-    const f = fixture({ detailMaterials: true, detailCache: undefined as unknown as null });
-    const cache = path.join(path.dirname(f.choices.dest), "cache");
-    const withCache = { ...f.choices, detailMaterials: true, detailCache: cache };
+test("a step that needs the network: blocked offline with those waiting on it, done when its files are there", async () => {
+    const f = fixture();
+    const fetched = path.join(path.dirname(f.choices.dest), "cache", "fetched.txt");
+    let ran = 0;
+    const step = (id: string, network: boolean, deps: string[]): PlannedStep => ({
+        id,
+        title: id,
+        network,
+        deps,
+        inputs: {},
+        estimate: 0,
+        done: () => !network || fs.existsSync(fetched),
+        run: async () => {
+            ran++;
+        },
+        key: id,
+    });
+    const steps = [step("fetch", true, []), step("use", false, ["fetch"]), step("other", false, [])];
     const { events, emit } = collect();
-    assert.equal(await run(withCache, emit, reserve), EXIT.incomplete);
-    assert.deepEqual(statusOf(events, "detail-fetch"), ["blocked"]);
-    assert.deepEqual(statusOf(events, "detail-pack"), ["skipped"]);
-    assert.equal(statusOf(events, "verify-source").at(-1), "done");
-    put(path.join(cache, "m1", "c.png"), "abc");
-    assert.equal(await run(withCache, () => {}, reserve), EXIT.ok);
-    assert.ok(fs.existsSync(path.join(f.choices.dest, "Game", "thug2-decomp-materials.t2dm")));
-    assert.ok(!f.calls().some((c) => c.tool === "detail_materials.ts" && c.args[0] === "fetch"), "nothing fetched");
+    const p = { ...prepare(f.choices, emit), steps };
+    assert.equal(await runPrepared(p, emit, 0), EXIT.incomplete);
+    assert.deepEqual(statusOf(events, "fetch"), ["blocked"]);
+    assert.deepEqual(statusOf(events, "use"), ["skipped"]);
+    assert.equal(statusOf(events, "other").at(-1), "done");
+    put(fetched, "abc");
+    assert.equal(await runPrepared({ ...prepare(f.choices, emit), steps }, emit, 0), EXIT.ok);
+    assert.equal(ran, 2, "nothing fetched");
 });
 
 test("steps: a step's key follows its inputs and its dependencies' keys", () => {
@@ -372,7 +379,7 @@ test("steps: a step's key follows its inputs and its dependencies' keys", () => 
     assert.deepEqual([...a], [...keys(f.choices)], "deterministic");
     const b = keys({ ...f.choices, mapLevels: ["bo"] });
     const differ = [...a.keys()].filter((id) => a.get(id) !== b.get(id));
-    assert.deepEqual(differ, ["surface-maps"]);
+    assert.deepEqual(differ, ["material-kinds"]);
 });
 
 test("the ini: our keys, the settings over them, nothing else touched", () => {
@@ -543,7 +550,7 @@ test("source check: what the game needs is kind game under Data, nothing else", 
     assert.equal(needed("Data/x", { size: 1, sha256: "", kind: "exe" }), false);
 });
 
-test("defaults: surface maps on, with their opt-out; the UI upscale off", async () => {
+test("defaults: the material kinds made, with their opt-out; the UI upscale off", async () => {
     const f = fixture();
     const base = {
         source: f.choices.source,
@@ -553,13 +560,13 @@ test("defaults: surface maps on, with their opt-out; the UI upscale off", async 
     };
     const none: ToolRun = async () => "";
     const d = (await resolveChoices(base, none)).choices;
-    assert.deepEqual(d.surfaceMaps, true);
-    const o = (await resolveChoices({ ...base, noSurfaceMaps: true }, none)).choices;
-    assert.deepEqual(o.surfaceMaps, false);
+    assert.deepEqual(d.materialKinds, true);
+    const o = (await resolveChoices({ ...base, noMaterialKinds: true }, none)).choices;
+    assert.deepEqual(o.materialKinds, false);
     const ids = (c: Choices): string[] =>
         buildSteps(c, { sourceBytes: 1, archiveBytes: 1, sourceRel: "Game" }).map((s) => s.id);
-    assert.ok(ids(d).includes("surface-maps"));
-    assert.ok(!ids(o).includes("surface-maps"));
+    assert.ok(ids(d).includes("material-kinds"));
+    assert.ok(!ids(o).includes("material-kinds"));
 });
 
 test("Anteara Mod: without it in the tools root the overlay step fails", async () => {

@@ -132,10 +132,7 @@ void normalise_fragment(FragmentKey& key, bool points)
         key.surface = 0;
     }
     key.surface = static_cast<uint8_t>(key.surface & kSurfaceKnown);
-    if (key.program == PixelProgram::kVertexFactor) {
-        key.surface = static_cast<uint8_t>(key.surface & ~kSurfaceMap); // (round VEIL: no texture - no surface map)
-    }
-    key.light =static_cast<uint8_t>(key.light & kLightKnown); // (NOT ORIGINAL - round V)
+    key.light = static_cast<uint8_t>(key.light & kLightKnown); // (NOT ORIGINAL - round V)
     // (NOT ORIGINAL - rt_water: flat, or the moving surface)
     key.water = key.water != 0U && takes_water(key) && !points ? std::min(key.water, kWaterMoving) : 0;
     if (key.program != PixelProgram::kStages) {
@@ -380,7 +377,7 @@ uint32_t sampled_stages(const FragmentKey& key)
 FragmentKey depth_only_fragment(FragmentKey key, bool half)
 {
     key.surface = 0;
-    key.detail = 0;
+    key.material = 0;
     key.trails = 0;
     key.water = 0;
     key.depth = 0;
@@ -414,7 +411,7 @@ ShaderKey normalised(const ShaderKey& key)
     result.fragment.motion = result.vertex.motion; // (the fragment half reads what the vertex half hands it)
     // (NOT ORIGINAL - rt_pbr) the per-pixel lighting needs camera-space positions (not pre-transformed vertices) and
     // stage 0's coordinates; the vertex half writes its inputs exactly when the fragment half reads them
-    // (round VEIL: the untextured program reads no coordinates - no texture, no surface map, its emission map's mean)
+    // (round VEIL: the untextured program reads no coordinates - no texture, its emission map's mean)
     const bool coordinates_read = result.fragment.program != PixelProgram::kVertexFactor;
     if (fvf_pre_transformed(result.vertex.fvf) || (coordinates_read && (result.vertex.coord_mask & 1U) == 0U) ||
         result.fragment.point_sprite) {
@@ -444,22 +441,12 @@ ShaderKey normalised(const ShaderKey& key)
     if ((result.vertex.fvf & kFvfNormal) == 0U) {
         surface = static_cast<uint8_t>(surface & ~kSurfaceCelHull);
     }
-    // (NOT ORIGINAL - rt_detail / rt_delight) the detail layer only on a surface-mapped draw lit per pixel, never in bands
-    if ((surface & kSurfaceMap) == 0U || (surface & kSurfaceCel) != 0U) {
-        result.fragment.detail = 0;
-    }
-    result.fragment.detail = static_cast<uint8_t>(result.fragment.detail & kDetailKnown);
-    // (added for the characters) their shading only lit by the draw's lights, and alone (the detail block's last
-    // vector is theirs); hair's highlight replaces the others
-    uint8_t& detail = result.fragment.detail;
-    if ((surface & kSurfaceLit) == 0U) {
-        detail = static_cast<uint8_t>(detail & ~kDetailCharacter);
-    }
-    if ((detail & kDetailCharacter) != 0U) {
-        detail = static_cast<uint8_t>(detail & kDetailCharacter);
-    }
-    if ((detail & kDetailHair) != 0U) {
-        detail = kDetailHair;
+    // (NOT ORIGINAL - rt_pbr) skin, cloth and hair only where the draw's lights light them per pixel, never in bands; hair's
+    // strands need stage 0's coordinates
+    uint8_t& material = result.fragment.material;
+    material = (surface & kSurfaceLit) != 0U && (surface & kSurfaceCel) == 0U ? static_cast<uint8_t>(material & kMaterialKnown) : 0;
+    if ((material & kMaterialHair) != 0U) {
+        material = coordinates_read ? kMaterialHair : 0;
     }
     result.vertex.surface =
         surface != 0 || result.fragment.water != 0U || result.fragment.trails != 0U ? kVertexSurfaceInputs : 0;
@@ -602,8 +589,8 @@ std::string describe(const FragmentKey& key)
         text += " surface=" + std::to_string(key.surface);
     }
     text += key.water != 0U ? (key.water == kWaterMoving ? " water(moving)" : " water") : ""; // (NOT ORIGINAL - rt_water)
-    if (key.detail != 0) {
-        text += " detail=" + std::to_string(key.detail); // (NOT ORIGINAL - rt_detail / rt_delight)
+    if (key.material != 0) {
+        text += " material=" + std::to_string(key.material); // (NOT ORIGINAL - rt_pbr)
     }
     text += (key.trails & kTrailSnow) != 0U ? " snow" : "";   // (NOT ORIGINAL - [Graphics] snow)
     text += (key.trails & kTrailSnowTraced) != 0U ? "-traced" : "";

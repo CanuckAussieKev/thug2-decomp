@@ -2268,11 +2268,11 @@ void surface_light_finish(Backend& state, const GpuStateBlock& block, ShaderKey*
             out->on = true;
             out->set = own.view_set;
             // (round LD2b) its light layer 1's alone, the water shader's (water_shader.cpp): its colour the program's under
-            // the neutral light - never lit by the surface path as well. Before, a water draw rt_pbr's surface map had made
+            // the neutral light - never lit by the surface path as well. Before, a water draw rt_pbr had made
             // lit per pixel (kSurfaceRelit) was lit there without the inputs - the sun at no visibility, no lamps: black at
             // night - and the water shader took that as the game's colour (Barcelona's fountain: its wet rim 0.72 of LD1's)
             fragment.surface = 0;
-            fragment.detail = 0;
+            fragment.material = 0;
             neutral();
         }
         return;

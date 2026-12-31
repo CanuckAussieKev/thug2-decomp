@@ -12,7 +12,7 @@ import { dirname, join, relative } from "node:path";
 import { readTex, type Texture } from "thug2-level-converter-core/level_port/tex.ts";
 import * as scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { exitWith, isMain } from "thug2-level-converter-core/lib/cli.ts";
-import { textureRgba } from "./pbr_maps/pbr_maps.ts";
+import { textureRgba } from "./material_kinds/image.ts";
 
 // The engine's rule (src/engine/gfx/rt_own_colour.h kPlainMostSpread / kPlainLeastLuma / kTinyMostTexels - keep the two
 // the same): a texture is "plain" when its texels' luma

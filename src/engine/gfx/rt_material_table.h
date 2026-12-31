@@ -9,23 +9,20 @@
 #include "engine/gfx/rt_brdf.h"
 
 // NOT ORIGINAL - round M: the material table (docs/design/vulkan.md "One light model: the BRDF and the material table").
-// A surface's light model needs its albedo, F0 and roughness (rt_brdf.h), its normal and height; the weather rounds
-// need how much light and air a sheet of it lets through. Where a texture has a surface map (tools/pbr_maps) its
-// texels give the normal, the roughness and the height; the albedo is the texture's colour (the de-lit sets take the
-// painted light out of it). Everything else comes from the surface's KIND - what it is made of - here: the real
-// material's values with where each comes from. Nothing in it is tuned to a look.
+// A surface's light model needs its albedo, F0 and roughness (rt_brdf.h) and its normal; the weather rounds need how much
+// light and air a sheet of it lets through. The normal is the mesh's own; the albedo is the texture's colour. Everything
+// else comes from the surface's KIND - what it is made of - here: one value for the whole material, the real material's,
+// with where each comes from. Nothing in it is tuned to a look. Which kind a texture shows is worked out offline
+// (tools/material_kinds) and read beside the textures (material_kinds.h).
 //
 // Each value's source, by its kind (the `source` text names the publication or measurement):
-//   - "scan": the mean of a CC0 photogrammetry scan's roughness map, the scan the detail-material library uses for the
-//     kind (Poly Haven, tools/detail_materials/materials.json - measured 2026-11-17 over its 1K roughness map; p10 - p90
-//     in the comment);
+//   - "scan": the mean roughness measured over a CC0 photogrammetry scan of the material (Poly Haven, 2026-11-17, its 1K
+//     roughness map; p10 - p90 in the comment);
 //   - "index": F0 from the refractive index, ((n - 1) / (n + 1))^2;
 //   - "measured": a measured value from the cited paper or standard;
 //   - "geometry": derived from the object's dimensions (stated);
-//   - "unmeasured": no measured source found - the surface-map generator's class value (tools/pbr_maps/classes.ts),
-//     listed in round M's record for a measurement to replace.
-// The relief is the height range of the surface's own relief in millimetres (parallax / displacement depth): the map's
-// height 0 - 1 spans it.
+//   - "unmeasured": no measured source found - a typical value for the kind, listed in round M's record for a measurement
+//     to replace.
 namespace render::rt {
 
 enum class MaterialKind : uint8_t {
@@ -51,7 +48,7 @@ enum class MaterialKind : uint8_t {
     kRubber,
     kHair,
     // (added for the reflections) a clear lacquer over a finish - car paint's clear coat, varnish: what a surface the game
-    // draws with an environment map (its shine) and no surface map is taken to be
+    // draws with an environment map (its shine) and whose texture has no known kind is taken to be
     kLacquer,
     kChainLink, // (round W) a chain-link fence's woven wire
     kGrating,   // (round W) a bar grating (walkways, drains, vents)
@@ -65,14 +62,16 @@ struct MaterialValues {
     std::string_view name;
     float index = 1.5F;                  // the dielectric's refractive index (0: a metal - metal_f0)
     brdf::Rgb metal_f0{};                // (metals) F0 per channel
-    float roughness = 0.5F;              // perceptual, a typical sample's
+    // perceptual. The streets' kinds (asphalt to gravel): the mean over the textures of the game's levels that show the
+    // kind, as they were drawn when each texel had its own - so a street keeps the gloss it had; the scan named in
+    // `source` is one real sample's, for comparison
+    float roughness = 0.5F;
     std::array<float, 2> albedo{};       // the range real samples' diffuse albedo falls in (reference, not shading input)
     brdf::Rgb scatter_mm{};              // the diffuse mean free path per channel (subsurface scattering), mm
     brdf::Rgb sheen{};                   // the sheen's colour (fibres at grazing angles)
     float sheen_roughness = 0.0F;
     float light_transmission = 0.0F;     // the share of light a sheet of it lets through (cut-outs: their texture's alpha)
     float air_transmission = 0.0F;       // the share of its area open to air (cut-outs: their texture's alpha)
-    float relief_mm = 0.0F;              // the height range of its surface relief
     std::string_view source;
 };
 
@@ -86,93 +85,76 @@ inline constexpr std::array<MaterialValues, kMaterialKindCount> kMaterialTable{{
      .index = 1.5F,
      .roughness = 0.72F,
      .albedo = {0.05F, 0.85F},
-     .source = "index: binders (acrylic, alkyd) n ~1.5; roughness unmeasured (classes.ts default); albedo: paints span black to "
-               "white"},
+     .source = "index: binders (acrylic, alkyd) n ~1.5; roughness unmeasured; albedo: paints span black to white"},
     {.name = "asphalt",
      .index = 1.6F,
-     .roughness = 0.77F,
+     .roughness = 0.87F,
      .albedo = {0.04F, 0.18F},
-     .relief_mm = 1.0F,
-     .source = "scan: asphalt_02 roughness 0.770 (p10 0.69, p90 0.84); index: bitumen n ~1.6; albedo: LBNL Heat Island Group "
-               "(fresh 0.04-0.05, aged 0.1-0.18); relief: ASTM E965 mean texture depth ~1 mm"},
+     .source = "scan: asphalt_02 roughness 0.770 (p10 0.69, p90 0.84); index: bitumen n ~1.6; albedo: LBNL Heat Island "
+               "Group (fresh 0.04-0.05, aged 0.1-0.18)"},
     {.name = "concrete_smooth",
      .index = 1.5F,
-     .roughness = 0.52F,
+     .roughness = 0.77F,
      .albedo = {0.25F, 0.45F},
-     .relief_mm = 0.5F,
      .source = "scan: concrete_floor_02 roughness 0.517 (p10 0.49, p90 0.55); albedo: LBNL (Portland cement concrete "
-               "0.25-0.45); relief: ASTM E965, a trowelled slab under 1 mm"},
+               "0.25-0.45)"},
     {.name = "concrete_rough",
      .index = 1.5F,
-     .roughness = 0.75F,
+     .roughness = 0.85F,
      .albedo = {0.2F, 0.4F},
-     .relief_mm = 1.5F,
-     .source = "scan: granular_concrete roughness 0.754 (p10 0.75, p90 0.76); albedo: LBNL; relief: ASTM E965 (broomed "
-               "concrete 1-2 mm)"},
+     .source = "scan: granular_concrete roughness 0.754 (p10 0.75, p90 0.76); albedo: LBNL"},
     {.name = "brick",
      .index = 1.5F,
-     .roughness = 0.79F,
+     .roughness = 0.82F,
      .albedo = {0.2F, 0.4F},
-     .relief_mm = 6.0F,
-     .source = "scan: brick_wall_02 roughness 0.789 (p10 0.76, p90 0.81); albedo: Oke 1987, Boundary Layer Climates (brick "
-               "0.2-0.4); relief: a raked mortar joint recessed 1/4 in (Brick Industry Association Technical Note 7B)"},
+     .source = "scan: brick_wall_02 roughness 0.789 (p10 0.76, p90 0.81); albedo: Oke 1987, Boundary Layer Climates "
+               "(brick 0.2-0.4)"},
     {.name = "stone",
      .index = 1.55F,
-     .roughness = 0.96F,
+     .roughness = 0.78F,
      .albedo = {0.15F, 0.4F},
-     .relief_mm = 10.0F,
-     .source = "scan: rock_04 roughness 0.956 (p10 0.90, p90 1.0); index: quartz / calcite n 1.55; relief: geometry - sett "
-               "and cobble joints about 10 mm deep"},
+     .source = "scan: rock_04 roughness 0.956 (p10 0.90, p90 1.0); index: quartz / calcite n 1.55"},
     {.name = "metal",
      .index = 0.0F,
      .metal_f0 = {0.56F, 0.57F, 0.58F},
-     .roughness = 0.59F,
+     .roughness = 0.54F,
      .albedo = {0.0F, 0.0F},
-     .relief_mm = 0.5F,
      .source = "measured: iron F0 (0.56, 0.57, 0.58) (Hoffman 2013, SIGGRAPH Physically Based Shading course; "
                "Real-Time Rendering 4th ed. table 9.2); scan: metal_plate roughness 0.589 (p10 0.49, p90 0.70)"},
     {.name = "wood",
      .index = 1.53F,
-     .roughness = 0.89F,
+     .roughness = 0.67F,
      .albedo = {0.1F, 0.5F},
-     .relief_mm = 2.0F,
-     .source = "scan: fine_grained_wood roughness 0.891 (p10 0.87, p90 0.91); index: cellulose n 1.53; relief: geometry - "
-               "plank gaps and grain about 2 mm"},
+     .source = "scan: fine_grained_wood roughness 0.891 (p10 0.87, p90 0.91); index: cellulose n 1.53"},
     {.name = "ground",
      .index = 1.5F,
-     .roughness = 0.94F,
+     .roughness = 0.92F,
      .albedo = {0.1F, 0.4F},
-     .relief_mm = 5.0F,
-     .source = "scan: dirt roughness 0.944 (p10 0.93, p90 0.96); albedo: Oke 1987 (dry soil 0.2-0.35, dark soil 0.1, sand "
-               "0.4); relief: geometry - clods and stones about 5 mm"},
+     .source = "scan: dirt roughness 0.944 (p10 0.93, p90 0.96); albedo: Oke 1987 (dry soil 0.2-0.35, dark soil 0.1, "
+               "sand 0.4)"},
     {.name = "grass",
      .index = 1.45F,
-     .roughness = 0.94F,
+     .roughness = 0.78F,
      .albedo = {0.15F, 0.26F},
      .light_transmission = 0.1F,
      .air_transmission = 0.0F,
-     .relief_mm = 0.0F,
      .source = "scan: sparse_grass roughness 0.943 (p10 0.92, p90 0.96); index: leaf cuticle n ~1.45; albedo: Oke 1987 "
                "(grass 0.16-0.26); light transmission: a leaf's in the visible ~0.1 (Gates et al. 1965, Applied Optics 4)"},
     {.name = "tile",
      .index = 1.5F,
-     .roughness = 0.70F,
+     .roughness = 0.46F,
      .albedo = {0.3F, 0.8F},
-     .relief_mm = 2.0F,
-     .source = "scan: interior_tiles roughness 0.696 (p10 0.67, p90 0.72); index: glaze (silicate glass) n ~1.5; relief: "
-               "geometry - grout joints about 2 mm below the tile"},
+     .source = "scan: interior_tiles roughness 0.696 (p10 0.67, p90 0.72); index: glaze (silicate glass) n ~1.5"},
     {.name = "plaster",
      .index = 1.5F,
-     .roughness = 0.91F,
+     .roughness = 0.74F,
      .albedo = {0.4F, 0.85F},
-     .relief_mm = 1.0F,
      .source = "scan: plastered_wall roughness 0.912 (p10 0.91, p90 0.92); index: gypsum / lime n ~1.52"},
     {.name = "gravel",
      .index = 1.55F,
-     .roughness = 0.51F,
+     .roughness = 0.88F,
      .albedo = {0.15F, 0.35F},
-     .relief_mm = 8.0F,
-     .source = "scan: gravel_floor roughness 0.506 (p10 0.46, p90 0.55); relief: geometry - half a 16 mm aggregate"},
+     .source = "scan: gravel_floor roughness 0.506 (p10 0.46, p90 0.55)"},
     {.name = "glass",
      .index = 1.52F,
      .roughness = 0.0F,
@@ -194,38 +176,37 @@ inline constexpr std::array<MaterialValues, kMaterialKindCount> kMaterialTable{{
      .albedo = {0.1F, 0.6F},
      .scatter_mm = kSkinScatterMm,
      .source = "index: skin n 1.4 (Tuchin, Tissue Optics); scatter: Jensen et al. 2001 skin1 (above); roughness "
-               "unmeasured (classes.ts skin)"},
+               "unmeasured"},
     {.name = "cloth",
      .index = 1.53F,
      .roughness = 0.88F,
      .albedo = {0.03F, 0.85F},
      .sheen = {0.04F, 0.04F, 0.04F},
      .sheen_roughness = 0.6F,
-     .source = "index: cellulose / polyester n 1.53-1.57 (the fibres' reflectance, the sheen's colour (0.04)); roughness "
-               "and the sheen's roughness unmeasured (classes.ts cloth)"},
+     .source = "index: cellulose / polyester n 1.53-1.57 (the fibres' reflectance, the sheen's colour (0.04)); "
+               "roughness and the sheen's roughness unmeasured"},
     {.name = "denim",
      .index = 1.53F,
      .roughness = 0.85F,
      .albedo = {0.03F, 0.6F},
      .sheen = {0.04F, 0.04F, 0.04F},
      .sheen_roughness = 0.75F,
-     .source = "index: cotton (cellulose) n 1.53 (the sheen's colour); roughness unmeasured (classes.ts denim)"},
+     .source = "index: cotton (cellulose) n 1.53 (the sheen's colour); roughness unmeasured"},
     {.name = "leather",
      .index = 1.5F,
      .roughness = 0.45F,
      .albedo = {0.03F, 0.5F},
-     .source = "index: a finished leather's lacquer n ~1.5; roughness unmeasured (classes.ts leather)"},
+     .source = "index: a finished leather's lacquer n ~1.5; roughness unmeasured"},
     {.name = "rubber",
      .index = 1.52F,
      .roughness = 0.75F,
      .albedo = {0.02F, 0.5F},
-     .source = "index: natural rubber n 1.52; roughness unmeasured (classes.ts rubber)"},
+     .source = "index: natural rubber n 1.52; roughness unmeasured"},
     {.name = "hair",
      .index = brdf::kHairIndex,
      .roughness = 0.42F,
      .albedo = {0.02F, 0.6F},
-     .source = "index: keratin n 1.55, cuticle tilt -5 to -10 degrees (Marschner et al. 2003); roughness unmeasured "
-               "(classes.ts hair)"},
+     .source = "index: keratin n 1.55, cuticle tilt -5 to -10 degrees (Marschner et al. 2003); roughness unmeasured"},
     {.name = "lacquer",
      .index = 1.5F,
      .roughness = 0.25F,
@@ -241,7 +222,7 @@ inline constexpr std::array<MaterialValues, kMaterialKindCount> kMaterialTable{{
      .light_transmission = 0.86F,
      .air_transmission = 0.86F,
      .source = "geometry: ASTM F668 / CLFMI standard fence fabric - 2 in (50.8 mm) mesh of 9 gauge (3.76 mm) galvanised "
-               "wire: open area (1 - 3.76 / 50.8)^2 = 0.857 for light and air alike; F0 / roughness as street steel"},
+               "wire: open area (1 - 3.76 / 50.8)^2 = 0.857 for light and air alike; F0 as street steel, roughness the metal plate's scan"},
     {.name = "grating",
      .index = 0.0F,
      .metal_f0 = {0.56F, 0.57F, 0.58F},
@@ -250,7 +231,7 @@ inline constexpr std::array<MaterialValues, kMaterialKindCount> kMaterialTable{{
      .light_transmission = 0.79F,
      .air_transmission = 0.79F,
      .source = "geometry: NAAMM MBG 531 welded bar grating 19-W-4 - 3/16 in bars at 1-3/16 in centres, cross bars 1/4 in "
-               "at 4 in: open area (1 - 4.76 / 30.2) x (1 - 6.35 / 101.6) = 0.79; F0 / roughness as street steel"},
+               "at 4 in: open area (1 - 4.76 / 30.2) x (1 - 6.35 / 101.6) = 0.79; F0 as street steel, roughness the metal plate's scan"},
     // (round W) snow lit through the one light model: ice grains (their facets the specular, the light scattered among
     // them the diffuse)
     {.name = "snow",
@@ -291,12 +272,12 @@ inline constexpr std::array<MaterialValues, kMaterialKindCount> kMaterialTable{{
 }
 
 // (round MATALB - a surface's reflectance from its texture and material alone) The factor a texture's colour takes to be
-// its kind's albedo: a texture whose texels' mean albedo `mean` (linear luminance, surface_map_format.h's mean_albedo -
-// tools/pbr_maps measures it) lies within the measured range of its kind (`albedo` above) is the albedo as painted (1);
-// one outside it is brought to the range's nearest end, its texels' spread kept. Base-colour validation against measured
+// its kind's albedo: a texture whose texels' mean albedo `mean` (linear luminance, material_kind_format.h's mean_albedo -
+// tools/material_kinds measures it) lies within the measured range of its kind (`albedo` above) is the albedo as painted
+// (1); one outside it is brought to the range's nearest end, its texels' spread kept. Base-colour validation against measured
 // ranges as PBR pipelines do it (Lagarde & de Rousiers 2014, "Moving Frostbite to Physically Based Rendering", the
 // albedo range check; Substance's PBR Validate, Unreal's base-colour view) - here applied, not only shown. 1 where the
-// mean isn't known (no map, an older map file) or the kind has no diffuse range (metals, glass, water: their colour is
+// mean isn't known or the kind has no diffuse range (metals, glass, water: their colour is
 // F0 or their own model). The original's vertex colours never enter an albedo: they are the original's light.
 [[nodiscard]] inline float material_albedo_scale(MaterialKind kind, float mean)
 {
@@ -337,28 +318,6 @@ inline constexpr std::array<MaterialValues, kMaterialKindCount> kMaterialTable{{
         }
     }
     return MaterialKind::kPainted;
-}
-
-// The kind of a surface map's class (formats/surface_map_format.h MaterialClass: 0 - 17) and of a detail-material kind
-// (formats/detail_material_format.h Kind: 0 - 12) - the numbers as those files define them (an unknown one: painted).
-[[nodiscard]] inline MaterialKind kind_of_map_class(uint8_t material_class)
-{
-    static constexpr std::array<MaterialKind, 18> kByClass{
-        MaterialKind::kPainted, MaterialKind::kAsphalt, MaterialKind::kConcreteSmooth, MaterialKind::kStone,
-        MaterialKind::kMetal,   MaterialKind::kWood,    MaterialKind::kGlass,          MaterialKind::kWater,
-        MaterialKind::kGrass,   MaterialKind::kGround,  MaterialKind::kCloth,          MaterialKind::kTile,
-        MaterialKind::kSkin,    MaterialKind::kCloth,   MaterialKind::kLeather,        MaterialKind::kDenim,
-        MaterialKind::kRubber,  MaterialKind::kHair};
-    return material_class < kByClass.size() ? core::at(kByClass, material_class) : MaterialKind::kPainted;
-}
-[[nodiscard]] inline MaterialKind kind_of_detail(uint8_t detail_kind)
-{
-    static constexpr std::array<MaterialKind, 13> kByDetail{
-        MaterialKind::kPainted, MaterialKind::kAsphalt, MaterialKind::kConcreteSmooth, MaterialKind::kConcreteRough,
-        MaterialKind::kBrick,   MaterialKind::kStone,   MaterialKind::kMetal,          MaterialKind::kWood,
-        MaterialKind::kGround,  MaterialKind::kGrass,   MaterialKind::kTile,           MaterialKind::kPlaster,
-        MaterialKind::kGravel};
-    return detail_kind < kByDetail.size() ? core::at(kByDetail, detail_kind) : MaterialKind::kPainted;
 }
 
 } // namespace render::rt

@@ -48,8 +48,7 @@ export const ESTIMATE = {
     >,
     overlay: 120e6,
     thawBmx: 40e6,
-    surfaceMaps: 400e6,
-    detailMaterials: 300e6,
+    materialKinds: 2e6,
     unpackFactor: 1.3, // of the Data\pre archives' size
     margin: 1e9,
 };
@@ -350,84 +349,25 @@ function mapLevelArgs(c: Choices): string[] {
     return c.mapLevels.length ? ["--levels", c.mapLevels.join(",")] : [];
 }
 
-function surfaceSteps(c: Choices, after: string): Step[] {
-    const out: Step[] = [];
-    const levels = c.mapLevels.map((l) => l.toLowerCase());
-    if (c.surfaceMaps) {
-        out.push({
-            id: "surface-maps",
-            title: "Make the surface maps",
-            network: false,
-            deps: [after],
-            inputs: { generator: "classical", levels },
-            estimate: ESTIMATE.surfaceMaps,
-            done: (ctx) => anyFile(path.join(ctx.root, "Data", "levels"), ".pbr"),
-            run: (ctx) =>
-                ctx
-                    .node(
-                        "surface-maps",
-                        ctx.tool("tools", "pbr_maps", "pbr_maps.ts"),
-                        ["make", "--game", ctx.root, ...mapLevelArgs(c)],
-                        nsEnv(ctx),
-                    )
-                    .then(() => undefined),
-        });
-    }
-    if (c.detailMaterials) {
-        const cache = c.detailCache ? path.resolve(c.detailCache) : null;
-        out.push({
-            id: "detail-fetch",
-            title: "Fetch the detail materials' scans",
-            network: true,
-            deps: [],
-            inputs: { cache },
-            estimate: 0,
-            done: (ctx) => detailCacheComplete(ctx, cache),
-            run: (ctx) =>
-                ctx
-                    .node(
-                        "detail-fetch",
-                        ctx.tool("tools", "detail_materials", "detail_materials.ts"),
-                        ["fetch", ...(cache ? ["--cache", cache] : [])],
-                        nsEnv(ctx),
-                    )
-                    .then(() => undefined),
-        });
-        out.push({
-            id: "detail-pack",
-            title: "Pack the detail materials",
-            network: false,
-            deps: [after, "detail-fetch"],
-            inputs: { levels, cache },
-            estimate: ESTIMATE.detailMaterials,
-            done: (ctx) => exists(path.join(ctx.root, "thug2-decomp-materials.t2dm")),
-            run: (ctx) =>
-                ctx
-                    .node(
-                        "detail-pack",
-                        ctx.tool("tools", "detail_materials", "detail_materials.ts"),
-                        ["pack", "--game", ctx.root, ...(cache ? ["--cache", cache] : []), ...mapLevelArgs(c)],
-                        nsEnv(ctx),
-                    )
-                    .then(() => undefined),
-        });
-    }
-    return out;
-}
-
-// Every scan the library lists is in the cache with its size (tools/detail_materials/materials.json): no download needed.
-export function detailCacheComplete(ctx: Ctx, cache: string | null): boolean {
-    const list = readJson<{ materials: { asset: string; files: Record<string, { url: string; bytes: number }> }[] }>(
-        ctx.tool("tools", "detail_materials", "materials.json"),
-    );
-    if (!list) return false;
-    const folder = cache ?? ctx.tool("out", "detail_materials");
-    return list.materials.every((m) =>
-        Object.values(m.files).every((f) => {
-            const p = path.join(folder, m.asset, f.url.slice(f.url.lastIndexOf("/") + 1));
-            return exists(p) && fs.statSync(p).size === f.bytes;
-        }),
-    );
+function materialKindsStep(c: Choices, after: string): Step {
+    return {
+        id: "material-kinds",
+        title: "Tell the textures' materials",
+        network: false,
+        deps: [after],
+        inputs: { levels: c.mapLevels.map((l) => l.toLowerCase()), models: true },
+        estimate: ESTIMATE.materialKinds,
+        done: (ctx) => anyFile(path.join(ctx.root, "Data", "levels"), ".kinds"),
+        run: (ctx) =>
+            ctx
+                .node(
+                    "material-kinds",
+                    ctx.tool("tools", "material_kinds", "material_kinds.ts"),
+                    ["make", "--game", ctx.root, "--models", ...mapLevelArgs(c)],
+                    nsEnv(ctx),
+                )
+                .then(() => undefined),
+    };
 }
 
 function lightsStep(c: Choices): Step {
@@ -530,7 +470,7 @@ export function buildSteps(c: Choices, facts: Facts, levelCounts: Record<string,
     steps.push(overlayStep(c, portIds));
     const tail = c.unpack ? "unpack" : "overlay";
     if (c.unpack) steps.push(unpackStep(facts));
-    steps.push(...surfaceSteps(c, tail));
+    if (c.materialKinds) steps.push(materialKindsStep(c, tail));
     if (c.lights) steps.push(lightsStep(c));
     steps.push(iniStep(c));
     steps.push(verifySourceStep());

@@ -9,7 +9,7 @@
 //   --source <folder>          the vanilla THUG2 install (the folder holding THUG2.exe, or the one above its Game folder)
 //   --dest <folder>            the new install (made; or the one a run was started in - the run resumes)
 //   --payload <folder>         our build's files (thug2-decomp.exe, its DLLs, plugins\, editor-tools\); --no-deploy: none
-//   --tools-root <folder>      where tools\ (pipeline, qbjs, pbr_maps, detail_materials, game) and data\lights are: the
+//   --tools-root <folder>      where tools\ (pipeline, qbjs, material_kinds, game) and data\lights are: the
 //                              checkout (the default) or the installer's bundle
 //   --manifest <file>          the vanilla install's manifest (tools/game/install_manifest.ts make): changed and missing
 //                              game files are warnings (--strict-source: errors)
@@ -18,7 +18,7 @@
 //                              (detected); repeat for more. --levels <game>=a,b the levels (default: the converter's)
 //   --compat thugpro|none      the converters' compatibility profile (default thugpro)
 //   --thaw-bmx                 (Anteara Mod is always installed: the game's own setting turns it on)
-//   --no-surface-maps  --detail-materials [--detail-cache <folder>]  --map-levels bo,au
+//   --no-material-kinds  --map-levels bo,au
 //   --no-lights  --lights-from <folder>  --no-unpack  --with-pdb  --settings <file.json>
 //   --offline                  steps that need the network don't run (one that finds its files there is done)
 //   --json                     plan: the plan as one JSON object
@@ -46,9 +46,7 @@ const OPTIONS = {
     levels: { type: "string", multiple: true },
     compat: { type: "string" },
     "thaw-bmx": { type: "boolean" },
-    "no-surface-maps": { type: "boolean" },
-    "detail-materials": { type: "boolean" },
-    "detail-cache": { type: "string" },
+    "no-material-kinds": { type: "boolean" },
     "map-levels": { type: "string" },
     "no-lights": { type: "boolean" },
     "lights-from": { type: "string" },

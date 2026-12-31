@@ -139,8 +139,8 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   specks over the settled picture (the median of the last N frames) and over their 5x5 neighbourhood, and the RMS error.
 - `node tools/game/workspace_parity.ts check|sync --workspace C:\Games\THUG2-<n> [--owner <lock holder>]
   [--settings main|<screenshot sidecar .txt>|none] [--dry-run]` - is a workspace the main install's game? `check`
-  compares, file by file (size and time), what a look depends on - the game's Data (its surface-map
-  files), the data overlays, the material library, the relit data (the folder's own files; its
+  compares, file by file (size and time), what a look depends on - the game's Data (its material-kinds
+  files), the data overlays, the relit data (the folder's own files; its
   archive and bake logs aside), the TypeScript scripts, the DLLs beside the exe - prints what the game's start-up line
   "settings: capabilities" would find in each, the places that differ and the [Graphics] / [features] / [debug] keys
   that differ (exit 1 when content does). `sync` copies what's missing or different from the main install (read only)
@@ -406,11 +406,11 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   20 and the mean (signed) within 6 levels, at most 0.1% turned black and 0.5% white; a level whose bake shows no sun
   changed at most 0.1%; the `on` logs show "rt_relit: ... meshes written" (or "the bake shows no sun"), the `off` ones
   no `rt_relit:` line; the analysis's lines and the frame times reported.
-  `--effect pbr` (both commands): per-pixel lighting and surface maps (`[Graphics] rt_pbr`) - `rt_pbr=0` / `1`, the rest
+  `--effect pbr` (both commands): per-pixel lighting (`[Graphics] rt_pbr`) - `rt_pbr=0` / `1`, the rest
   of the ini as the workspace has it with `--set`'s values (the user's look: `--set Graphics.ray_tracing=1 ...`); make
-  the workspace's maps first (`node tools/pbr_maps/pbr_maps.ts make --game <workspace> --levels foun,z_dt,bo,...`,
+  the workspace's material kinds first (`node tools/material_kinds/material_kinds.ts make --game <workspace> --levels foun,z_dt,bo,...`,
   under its lock; `remove` after). `--expect drawn`: the mean luma change at most 25, at most 0.1% turned black and 2%
-  white, some spot changed by 0.5% or more; the `on` logs showing "rt_pbr: per-pixel lighting on" and maps attached,
+  white, some spot changed by 0.5% or more; the `on` logs showing "rt_pbr: per-pixel lighting on" and kinds attached,
   the `off` ones neither; each configuration's frame times reported.
   `--effect upscale [--upscaler dlss|fsr|auto[:dlaa|quality|balanced|performance|ultra]]` (both commands): upscaling
   (`[Graphics] upscaler`) - `off` upscaler=off (the window's size, the workspace's msaa), `on` the `--upscaler` given

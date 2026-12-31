@@ -24,9 +24,7 @@ export interface RawArgs {
     levels?: string[] | undefined; // "<game>=a,b"
     compat?: string | undefined;
     thawBmx?: boolean | undefined;
-    noSurfaceMaps?: boolean | undefined;
-    detailMaterials?: boolean | undefined;
-    detailCache?: string | undefined;
+    noMaterialKinds?: boolean | undefined;
     mapLevels?: string | undefined;
     noLights?: boolean | undefined;
     lightsFrom?: string | undefined;
@@ -126,9 +124,7 @@ export async function resolveChoices(a: RawArgs, run: ToolRun): Promise<Resolved
         ports,
         compat,
         thawBmx: !!a.thawBmx,
-        surfaceMaps: !a.noSurfaceMaps,
-        detailMaterials: !!a.detailMaterials,
-        detailCache: a.detailCache ? path.resolve(a.detailCache) : null,
+        materialKinds: !a.noMaterialKinds,
         mapLevels: (a.mapLevels ?? "").split(",").filter((l) => l),
         lights: !a.noLights,
         lightsFrom: a.lightsFrom ? path.resolve(a.lightsFrom) : null,

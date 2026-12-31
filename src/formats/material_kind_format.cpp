@@ -1,5 +1,5 @@
-// NOT ORIGINAL - surface maps' file (surface_map_format.h).
-#include "formats/surface_map_format.h"
+// NOT ORIGINAL - material kinds' file (material_kind_format.h).
+#include "formats/material_kind_format.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,10 +9,9 @@
 #include <utility>
 #include <vector>
 
-#include "base/core/checked_index.h"
 #include "formats/byte_stream.h"
 
-namespace surface_map_format {
+namespace material_kind_format {
 
 namespace {
 
@@ -52,23 +51,11 @@ bool read_entries(std::span<const uint8_t> file, std::vector<Entry>* entries)
         const uint32_t low = reader.u32();
         const uint32_t high = reader.u32();
         entry.content_hash = (static_cast<uint64_t>(high) << kHighShift) | low;
-        entry.width = reader.u16();
-        entry.height = reader.u16();
-        const uint8_t material = reader.u8();
-        entry.material_class = material < kClassCount ? static_cast<MaterialClass>(material) : MaterialClass::kDefault;
-        entry.generator = static_cast<Generator>(reader.u8());
-        entry.flags = reader.u8(); // (added for the characters: 0 in the files made before them)
-        entry.mean_albedo = reader.u8(); // (round MATALB: 0 in the files made before it)
-        entry.f0 = reader.f32();
-        entry.offset = reader.u32();
-        entry.bytes = reader.u32();
+        entry.kind = reader.u8();
+        entry.flags = reader.u8();
+        entry.mean_albedo = reader.u8();
+        (void)reader.u8();
         if (!reader.ok()) {
-            return false;
-        }
-        const std::size_t expected = static_cast<std::size_t>(entry.width) * entry.height * kTexelBytes;
-        if (entry.width == 0 || entry.height == 0 || entry.width > kLargestSide || entry.height > kLargestSide ||
-            entry.bytes != expected || entry.offset > file.size() || entry.bytes > file.size() - entry.offset ||
-            !std::isfinite(entry.f0)) {
             return false;
         }
         read.push_back(entry);
@@ -77,39 +64,22 @@ bool read_entries(std::span<const uint8_t> file, std::vector<Entry>* entries)
     return true;
 }
 
-std::vector<uint8_t> write_file(std::span<const Entry> entries, std::span<const std::vector<uint8_t>> texels)
+std::vector<uint8_t> write_file(std::span<const Entry> entries)
 {
-    std::size_t size = kHeaderSize + (entries.size() * kEntrySize);
-    for (const std::vector<uint8_t>& data : texels) {
-        size += data.size();
-    }
-    std::vector<uint8_t> file(size);
+    std::vector<uint8_t> file(kHeaderSize + (entries.size() * kEntrySize));
     util::ByteWriter writer(file);
     writer.u32(kMagic);
     writer.u32(kVersion);
     writer.u32(static_cast<uint32_t>(entries.size()));
     writer.u32(0);
-    std::size_t offset = kHeaderSize + (entries.size() * kEntrySize);
-    for (std::size_t index = 0; index < entries.size(); ++index) {
-        const Entry& entry = core::at(entries, index);
-        const std::size_t bytes = index < texels.size() ? core::at(texels, index).size() : 0U;
+    for (const Entry& entry : entries) {
         writer.u32(entry.checksum);
         writer.u32(static_cast<uint32_t>(entry.content_hash));
         writer.u32(static_cast<uint32_t>(entry.content_hash >> kHighShift));
-        writer.u16(entry.width);
-        writer.u16(entry.height);
-        writer.u8(static_cast<uint8_t>(entry.material_class));
-        writer.u8(static_cast<uint8_t>(entry.generator));
+        writer.u8(entry.kind);
         writer.u8(entry.flags);
         writer.u8(entry.mean_albedo);
-        writer.f32(entry.f0);
-        writer.u32(static_cast<uint32_t>(offset));
-        writer.u32(static_cast<uint32_t>(bytes));
-        offset += bytes;
-    }
-    for (std::size_t index = 0; index < entries.size() && index < texels.size(); ++index) {
-        const std::vector<uint8_t>& data = core::at(texels, index);
-        writer.bytes(data.data(), data.size());
+        writer.u8(0);
     }
     return file;
 }
@@ -140,4 +110,4 @@ const Entry* find(std::span<const Entry> entries, uint32_t checksum, uint64_t co
     return nullptr;
 }
 
-} // namespace surface_map_format
+} // namespace material_kind_format

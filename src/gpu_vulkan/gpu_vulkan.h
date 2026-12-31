@@ -335,45 +335,16 @@ struct ReflexCounts {
     uint64_t sleeps = 0;
 };
 [[nodiscard]] ReflexCounts reflex_counts();
-// NOT ORIGINAL - per-pixel lighting and surface maps (vulkan_surface.h; docs/design/vulkan.md "Per-pixel lighting and
-// surface maps", "One light model"): [Graphics] rt_pbr, rt_pbr_objects. Off: no map is read and every shader is as
+// NOT ORIGINAL - per-pixel lighting and material kinds (vulkan_surface.h; docs/design/vulkan.md "Per-pixel lighting and
+// material kinds", "One light model"): [Graphics] rt_pbr, rt_pbr_objects. Off: no kinds are read and every shader is as
 // before. No ray tracing needed. (Round M: the light model is engine/gfx/rt_brdf.h's and every material value the
-// material table's - rt_material_table.h; the strengths rt_pbr_specular, rt_pbr_normal_strength, rt_relief_strength,
-// rt_characters_skin / _cloth / _hair are retired, and the bake's relighting by luma thresholds is gone.)
-inline constexpr float kRtReliefFadeStart = 0.5F; // (the map's level of detail - log2 texels a pixel - where relief fades)
-inline constexpr float kRtReliefFadeEnd = 2.5F;   // (... and where it is gone: its shift is under a pixel there)
+// material table's - rt_material_table.h.)
 struct RtPbrSettings {
     bool on = false;
     bool objects = true; // rt_pbr_objects: objects lit by lights per pixel too
-    // (added by surface relief - vulkan_surface.h "Relief"; docs/design/vulkan.md "Surface relief") [Graphics] rt_relief:
-    // parallax occlusion mapping on the surface-mapped draws whose material has relief (brick, stone, gravel, tiles,
-    // wood...), as deep as the material's relief (rt_material_table.h). The rest: the fade by the map's level of detail
-    // (sampling: the shift under a pixel).
-    bool relief = false;
-    float relief_fade_start = kRtReliefFadeStart;
-    float relief_fade_end = kRtReliefFadeEnd;
-    // (added for the characters - [Graphics] rt_characters; vulkan_surface.h "Characters"; docs/design/vulkan.md
-    // "Characters") the character models' surface maps used (tools/pbr_maps --models: the skaters', CAS parts', peds'
-    // textures as skin, cloth, denim, leather, rubber, hair) and shaded as their materials (round M: skin's diffusion,
-    // cloth's sheen, hair's fibres - the material table's values). Off: the models' maps aren't used.
-    bool characters = false;
 };
 void set_rt_pbr_settings(const RtPbrSettings& settings);
 [[nodiscard]] RtPbrSettings rt_pbr_settings();
-// NOT ORIGINAL - detail materials (vulkan_detail.h; docs/design/vulkan.md "Detail materials"): [Graphics] rt_detail,
-// rt_detail_strength. They act on the draws rt_pbr lights with a surface map (nothing without rt_pbr). rt_detail reads
-// the detail-material library (thug2-decomp-materials.t2dm, made by tools/detail_materials). Off: every shader is as
-// before. (The draw-time de-lighting, rt_delight, is retired.)
-inline constexpr float kRtDetailFadeStart = 0.5F; // (the detail's level of detail - log2 texels a pixel - where it fades)
-inline constexpr float kRtDetailFadeEnd = 3.0F;   // (... and where it is gone)
-struct RtDetailSettings {
-    bool on = false;          // rt_detail: the detail layer and the kinds' real materials
-    float strength = 1.0F;    // rt_detail_strength: the detail layer's strength (0 - 2)
-    float fade_start = kRtDetailFadeStart;
-    float fade_end = kRtDetailFadeEnd;
-};
-void set_rt_detail_settings(const RtDetailSettings& settings);
-[[nodiscard]] RtDetailSettings rt_detail_settings();
 // NOT ORIGINAL - an art style (vulkan_style.h; docs/design/vulkan.md "Art style"): [Graphics] rt_style and its
 // rt_style_* knobs - all put to use at once. A post-process over each viewport's world after the tone mapping and the
 // upscaler, before the 2D. off (the default): nothing changes. No ray tracing or HDR needed.

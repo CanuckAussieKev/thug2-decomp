@@ -23,9 +23,8 @@ namespace app {
 
 namespace {
 
-constexpr std::string_view kSurfaceMapSuffix = ".pbr";                  // (formats/surface_map_format.h)
-constexpr const char* kMaterialLibrary = "thug2-decomp-materials.t2dm"; // (gpu_vulkan/vulkan_detail.h)
-constexpr int kDeepest = 4; // (Data\models\<group>\<model>\...: the deepest a surface map lies)
+constexpr std::string_view kKindsSuffix = ".kinds"; // (formats/material_kind_format.h)
+constexpr int kDeepest = 4; // (Data\models\<group>\<model>\...: the deepest a texture dictionary lies)
 
 // The files and folders of a folder (its listing's names, "." and ".." left out).
 class Listing final : public fs::FoundVisitor {
@@ -42,8 +41,9 @@ public:
     std::vector<std::string> files;
 };
 
-// Whether a file ending in `suffix` - a surface map (a texture dictionary's name + ".pbr") - is in `folder` or below it, `depth` folders down: where tools/pbr_maps writes them (Data\levels,
-// Data\models and the data overlay's levels).
+// Whether a file ending in `suffix` - a texture dictionary's material kinds (its name + ".kinds") - is in `folder` or
+// below it, `depth` folders down: where tools/material_kinds writes them (Data\levels, Data\models and the data
+// overlay's levels).
 bool has_files(const std::string& folder, int depth, std::string_view suffix)
 {
     Listing listing;
@@ -87,19 +87,17 @@ FoundCapabilities find(int device_index)
     found.problem = "this build was made without the Vulkan library (THUG2_VULKAN)";
 #endif
     const std::string game = build_info::executable_directory();
-    // (round GRIT: the levels' maps told apart from the models' - an install with the characters' maps alone lit every
-    // level surface as one smooth material while this line said "found")
-    const bool level_maps = has_files(game + "Data\\levels", 1, kSurfaceMapSuffix) ||
-                            has_files(frontend::data_overlay::get_folder() + "\\levels", 1, kSurfaceMapSuffix);
-    const bool model_maps = has_files(game + "Data\\models", kDeepest, kSurfaceMapSuffix);
-    caps.surface_maps = level_maps || model_maps;
-    caps.material_library = fs::disk().kind((game + kMaterialLibrary).c_str()) == fs::PathKind::kFile;
-    get_log("settings: capabilities - %s%s, ray tracing %s, %s, surface maps %s, material library %s",
+    // (said in the log, no capability: without them every surface is lit as painted - render_pc/material_kind_load.h. Round
+    // GRIT: the levels' told apart from the models' - an install with the characters' alone lit every level surface as one
+    // smooth material while this line said "found")
+    const bool level_kinds = has_files(game + "Data\\levels", 1, kKindsSuffix) ||
+                             has_files(frontend::data_overlay::get_folder() + "\\levels", 1, kKindsSuffix);
+    const bool model_kinds = has_files(game + "Data\\models", kDeepest, kKindsSuffix);
+    get_log("settings: capabilities - %s%s, ray tracing %s, %s, material kinds %s",
             caps.gpu.empty() ? "no Vulkan device" : caps.gpu.c_str(),
             caps.rtx > 0 ? (" (RTX " + std::to_string(caps.rtx) + " series)").c_str() : "",
             caps.ray_queries ? "possible" : "not possible", caps.x64 ? "64-bit" : "32-bit",
-            level_maps ? "found" : model_maps ? "found for the models only - none for the levels" : "none",
-            caps.material_library ? "found" : "none");
+            level_kinds ? "found" : model_kinds ? "found for the models only - none for the levels" : "none");
     return found;
 }
 

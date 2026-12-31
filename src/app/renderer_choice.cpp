@@ -344,23 +344,11 @@ void reload_display()
     get_log("renderer: the upscaler's settings changed - %s, made again at the next frame", in_effect.value("upscaler").c_str());
 }
 
-// NOT ORIGINAL - per-pixel lighting and the surface maps beside the textures (gpu_vulkan/vulkan_surface.h)
+// NOT ORIGINAL - per-pixel lighting and the textures' material kinds (gpu_vulkan/vulkan_surface.h)
 void read_rt_pbr(const Resolution& in_effect)
 {
     render::vulkan::set_rt_pbr_settings({.on = in_effect.on("rt_pbr"),
-                                         .objects = in_effect.on("rt_pbr_objects"),
-                                         // (added by surface relief - parallax occlusion mapping, as deep as the material's)
-                                         .relief = in_effect.on("rt_relief"),
-                                         // (added for the characters - their surface maps, shaded as their materials)
-                                         .characters = in_effect.on("rt_characters")});
-}
-
-// NOT ORIGINAL - detail materials (gpu_vulkan/vulkan_detail.h): on the draws rt_pbr lights
-void read_rt_detail(const Resolution& in_effect)
-{
-    // (round M: the detail layer at its full weight - its fade by the texels' size is the sampling's; rt_detail_strength
-    // is retired)
-    render::vulkan::set_rt_detail_settings({.on = in_effect.on("rt_detail")});
+                                         .objects = in_effect.on("rt_pbr_objects")});
 }
 
 // [Graphics] rt_style_noir_dark / _light: r,g,b; anything else is the default (logged when it isn't empty).
@@ -603,9 +591,6 @@ void read_effect(config::Effect effect, const Resolution& in_effect)
         break;
     case Effect::kPbr:
         read_rt_pbr(in_effect);
-        break;
-    case Effect::kDetail:
-        read_rt_detail(in_effect);
         break;
     case Effect::kStyle:
         read_style(in_effect);

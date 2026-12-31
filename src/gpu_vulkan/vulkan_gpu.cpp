@@ -121,9 +121,8 @@ uint32_t release(Backend& state, Texture* texture)
     }
     const uint32_t left = --texture->refs;
     if (left == 0) {
-        Texture* const map = take_surface_map(texture); // NOT ORIGINAL - its surface map (rt_pbr) goes with it
+        forget_material_kind(texture); // NOT ORIGINAL - rt_pbr (vulkan_surface.h)
         destroy_texture(state, texture);
-        release(state, map);
     }
     return left;
 }

@@ -67,7 +67,7 @@ private:
     SamplerLimits limits_;
     std::map<SamplerKey, VkSampler> samplers_;
     // (round PERF2) the last keys asked for and their samplers, looked at before the map: a view's draws ask for the
-    // same few (four stages and the detail layer a draw, three thousand draws a view at NO), each a walk down the tree
+    // same few (four stages a draw, three thousand draws a view at NO), each a walk down the tree
     struct Recent {
         SamplerKey key;
         VkSampler sampler = VK_NULL_HANDLE;

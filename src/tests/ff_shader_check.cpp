@@ -4,22 +4,18 @@
 // SPIRV-Tools' validator (when the build has it: THUG2_SPIRV_VALIDATOR), and - unless --no-gpu - hands every module and
 // a pipeline for each sampled pair of shaders to a Vulkan driver (ff_shader_check_gpu.h).
 //   thug2_ff_shader_check [--all-materials] [--no-gpu] [--device N] [--pipelines N] [--jobs N] [--dump FOLDER] [--surface] [--motion] [--cel]
-//                         [--retro] [--detail] [--water] [--characters] [--trails] [--light]
+//                         [--retro] [--water] [--characters] [--trails] [--light]
 // --light (NOT ORIGINAL - round V, gpu_vulkan/vulkan_surface_light.h): every pair again as a prepass's draw (FragmentKey::
 // light kLightDepthOnly, and kLightDepthHalf - a blended one's; round SKIN: the shaded keys with kLightDepthHalf too, a
 // blended draw that writes depth kept where its prepass kept it), every pair not lit per pixel with the light inputs as
 // shares (kLightShare) - and as shares reading the front layer with their depth in it where they cover (kLightFront: round
 // FRONT's particles) -, and with --surface every pair lit per pixel with the light inputs (kLightInputs) - after
 // --surface's, --trails' and --water's, before --motion's.
-// --detail (NOT ORIGINAL - rt_detail / rt_delight, gpu_vulkan/vulkan_detail.h): with --surface, every pair lit per pixel
-// with a surface map added again with each of the detail layer's bit sets (ff_key.h kDetail*; the relief's - rt_relief -
-// alone, with the layer and with both) - after --surface's.
-// --characters (added for the characters - rt_characters, gpu_vulkan/vulkan_surface.h "Characters"): with --surface,
-// every pair lit by lights with a surface map added again with the characters' bits (skin, cloth, both, hair) - after
-// --detail's (its keys and their order unchanged).
+// --characters (gpu_vulkan/vulkan_surface.h "Characters"): with --surface, every pair lit by lights added again as each of
+// the characters' materials (skin, cloth, hair) - after --surface's.
 // --cel (added by cel shading): every pair that takes the bands added again with them (engine/gfx/rt_cel.h; add_cel_keys).
 // --surface (NOT ORIGINAL - rt_pbr): every pair that can be lit per pixel (ff_key.h kSurface*) added again with each
-// combination of the per-pixel lighting's bits (the map, lit by lights) - compiled, validated and made into pipelines
+// combination of the per-pixel lighting's bits (baked, lit by lights) - compiled, validated and made into pipelines
 // with the rest.
 // --motion (the upscaler's): every pair that isn't pre-transformed added again with its motion vectors (ff_key.h
 // VertexKey::motion) - after --surface's, so the per-pixel lighting and the motion output meet in one shader. Compiled,
@@ -109,7 +105,6 @@ struct Options {
     int batch = kDefaultBatch; // (the fragment shaders compiled, handed to the driver and freed together)
     std::string dump;
     bool surface = false;
-    bool detail = false; // (NOT ORIGINAL - rt_detail / rt_delight)
     bool motion = false;
     bool cel = false; // (added by cel shading)
     bool retro = false; // (the retro art style)
@@ -131,8 +126,6 @@ Options read_options(std::span<char*> arguments)
             options.cel = true;
         } else if (argument == "--motion") {
             options.motion = true;
-        } else if (argument == "--detail") {
-            options.detail = true;
         } else if (argument == "--retro") {
             options.retro = true;
         } else if (argument == "--water") {
@@ -340,10 +333,7 @@ void add_surface_keys(ff_check::KeySets& sets)
     std::size_t added = 0;
     for (const ShaderKey& pair : pairs) {
         for (const uint8_t bits : {render::vulkan::kSurfaceLighting,
-                                   static_cast<uint8_t>(render::vulkan::kSurfaceLighting | render::vulkan::kSurfaceMap),
-                                   static_cast<uint8_t>(render::vulkan::kSurfaceLighting | render::vulkan::kSurfaceLit),
-                                   static_cast<uint8_t>(render::vulkan::kSurfaceLighting | render::vulkan::kSurfaceMap |
-                                                        render::vulkan::kSurfaceLit)}) {
+                                   static_cast<uint8_t>(render::vulkan::kSurfaceLighting | render::vulkan::kSurfaceLit)}) {
             ShaderKey key = pair;
             key.fragment.surface = bits;
             key = render::vulkan::normalised(key);
@@ -393,52 +383,22 @@ void add_surface_keys(ff_check::KeySets& sets)
     text::print("surface: %u fragment keys lit per pixel added\n", static_cast<unsigned>(added));
 }
 
-// (NOT ORIGINAL - rt_detail / rt_delight) Each pair lit per pixel with a surface map again with the detail layer's bits
-// (normalised() keeps them only there).
-void add_detail_keys(ff_check::KeySets& sets)
-{
-    using namespace render::vulkan;
-    const std::vector<ShaderKey> pairs = sets.pairs;
-    std::size_t added = 0;
-    for (const ShaderKey& pair : pairs) {
-        if ((pair.fragment.surface & kSurfaceMap) == 0U || pair.fragment.detail != 0U) {
-            continue;
-        }
-        for (const uint8_t bits : {kDetailMaterial, kDetailRelief,
-                                   static_cast<uint8_t>(kDetailRelief | kDetailMaterial)}) { // (added by surface relief)
-            ShaderKey key = pair;
-            key.fragment.detail = bits;
-            key = normalised(key);
-            if (key.fragment.detail != bits) {
-                continue;
-            }
-            sets.vertex.insert(key.vertex);
-            if (sets.fragment.insert(key.fragment).second) {
-                ++added;
-            }
-            sets.pairs.push_back(key);
-        }
-    }
-    text::print("detail: %u fragment keys with the detail layer added\n", static_cast<unsigned>(added));
-}
-
-// (added for the characters) Each pair lit by lights with a surface map again with the characters' bits (normalised()
-// keeps them only there).
+// (added for the characters) Each pair lit by lights again as skin, cloth and hair (normalised() keeps the bits only
+// there; hair's only where the draw has coordinates to run its strands along).
 void add_character_keys(ff_check::KeySets& sets)
 {
     using namespace render::vulkan;
     const std::vector<ShaderKey> pairs = sets.pairs;
     std::size_t added = 0;
     for (const ShaderKey& pair : pairs) {
-        if ((pair.fragment.surface & kSurfaceMap) == 0U || (pair.fragment.surface & kSurfaceLit) == 0U ||
-            pair.fragment.detail != 0U) {
+        if ((pair.fragment.surface & kSurfaceLit) == 0U || pair.fragment.material != 0U) {
             continue;
         }
-        for (const uint8_t bits : {kDetailSkin, kDetailCloth, static_cast<uint8_t>(kDetailSkin | kDetailCloth), kDetailHair}) {
+        for (const uint8_t bits : {kMaterialSkin, kMaterialCloth, kMaterialHair}) {
             ShaderKey key = pair;
-            key.fragment.detail = bits;
+            key.fragment.material = bits;
             key = normalised(key);
-            if (key.fragment.detail != bits) {
+            if (key.fragment.material != bits) {
                 continue;
             }
             sets.vertex.insert(key.vertex);
@@ -889,9 +849,6 @@ int run(const Options& options)
     ff_check::KeySets sets = ff_check::measured_keys(options.all_materials);
     if (options.surface) {
         add_surface_keys(sets);
-    }
-    if (options.detail) {
-        add_detail_keys(sets); // (NOT ORIGINAL - rt_detail / rt_delight: needs --surface's keys)
     }
     if (options.characters) {
         add_character_keys(sets); // (added for the characters: needs --surface's keys)

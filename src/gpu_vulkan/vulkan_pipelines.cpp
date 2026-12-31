@@ -247,12 +247,11 @@ std::size_t PipelineKeyTableHash::operator()(const PipelineKey& key) const
 std::vector<VkDescriptorSetLayoutBinding> draw_set_bindings(bool ray_queries)
 {
     constexpr std::size_t kWaterBindings = 5; // (NOT ORIGINAL - rt_water: kWaterUniformsBinding - kWaterWavesBinding)
-    constexpr std::size_t kDetailBindings = 2; // (NOT ORIGINAL - rt_detail: kDetailUniformsBinding, kDetailMapBinding)
     constexpr std::size_t kSnowBindings = 2;   // (NOT ORIGINAL - snow: kSnowUniformsBinding, kSnowSkyBinding)
     constexpr std::size_t kPaintBindings = 3;  // (NOT ORIGINAL - paint: kPaintUniformsBinding - kPaintPlaceBinding)
     constexpr std::size_t kWetBindings = 2;    // (NOT ORIGINAL - rain: kWetUniformsBinding, kWetMapBinding)
     constexpr std::size_t kEmissionBindings = 1; // (NOT ORIGINAL - round SUBPIX: kEmissionMapBinding)
-    std::array<VkDescriptorSetLayoutBinding, 2 + kStageCount + 4 + kWaterBindings + kDetailBindings + kSnowBindings +
+    std::array<VkDescriptorSetLayoutBinding, 2 + kStageCount + 3 + kWaterBindings + kSnowBindings +
                                                  kPaintBindings + kWetBindings + kEmissionBindings>
         bindings{};
     core::at(bindings, 0) = {.binding = kVertexUniformsBinding,
@@ -272,24 +271,18 @@ std::vector<VkDescriptorSetLayoutBinding> draw_set_bindings(bool ray_queries)
                                          .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
                                          .pImmutableSamplers = nullptr};
     }
-    // (NOT ORIGINAL - rt_pbr, vulkan_surface.h) the per-pixel lighting's block and surface map: pushed only for the keys
-    // that read them, so the other draws' shaders and descriptors are as before
+    // (NOT ORIGINAL - rt_pbr, vulkan_surface.h) the per-pixel lighting's block: pushed only for the keys that read
+    // it, so the other draws' shaders and descriptors are as before
     core::at(bindings, 2 + kStageCount) = {.binding = kSurfaceUniformsBinding,
                                            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
                                            .descriptorCount = 1,
                                            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
                                            .pImmutableSamplers = nullptr};
-    core::at(bindings, 3 + kStageCount) = {.binding = kSurfaceMapBinding,
-                                           .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                           .descriptorCount = 1,
-                                           .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-                                           .pImmutableSamplers = nullptr};
     // (added by cel shading - vulkan_cel.h) its block, and with ray queries the frame's scene: pushed only for the keys
     // that read them. The scene is the array's last (left out of a layout without ray queries).
-    constexpr std::size_t kCelBlockSlot = 4 + kStageCount;
+    constexpr std::size_t kCelBlockSlot = 3 + kStageCount;
     constexpr std::size_t kWaterFirstSlot = kCelBlockSlot + 1;
-    constexpr std::size_t kDetailFirstSlot = kWaterFirstSlot + kWaterBindings;
-    constexpr std::size_t kSnowFirstSlot = kDetailFirstSlot + kDetailBindings;
+    constexpr std::size_t kSnowFirstSlot = kWaterFirstSlot + kWaterBindings;
     constexpr std::size_t kPaintFirstSlot = kSnowFirstSlot + kSnowBindings;
     constexpr std::size_t kWetFirstSlot = kPaintFirstSlot + kPaintBindings;
     constexpr std::size_t kEmissionSlot = kWetFirstSlot + kWetBindings;
@@ -319,18 +312,6 @@ std::vector<VkDescriptorSetLayoutBinding> draw_set_bindings(bool ray_queries)
             .pImmutableSamplers = nullptr};
     }
     static_assert(kWaterWavesBinding == kWaterUniformsBinding + kWaterBindings - 1, "the water's bindings follow each other");
-    // (NOT ORIGINAL - rt_detail / rt_delight, vulkan_detail.h) the detail layer's block and texture: pushed only for the
-    // keys that read them
-    core::at(bindings, kDetailFirstSlot) = {.binding = kDetailUniformsBinding,
-                                            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                                            .descriptorCount = 1,
-                                            .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-                                            .pImmutableSamplers = nullptr};
-    core::at(bindings, kDetailFirstSlot + 1) = {.binding = kDetailMapBinding,
-                                                .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                                .descriptorCount = 1,
-                                                .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-                                                .pImmutableSamplers = nullptr};
     // (NOT ORIGINAL - snow, vulkan_snow.h) the snow's block and the level's sky map: pushed only for the keys that read them
     core::at(bindings, kSnowFirstSlot) = {.binding = kSnowUniformsBinding,
                                           .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,

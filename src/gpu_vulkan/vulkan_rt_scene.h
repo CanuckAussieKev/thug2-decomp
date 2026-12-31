@@ -278,9 +278,8 @@ std::string_view cutout_rays_glsl();
 //   - base_colour: linear - the material's albedo (round MATALB, every origin alike): its texel x its material's colour,
 //     decoded, x its calibration toward its kind's measured range (vulkan_rt_materials.h material_albedo); never the
 //     store's tint or the vertex colours (the original's light);
-//   - material: the light model's (rt_brdf.h) - with a surface map, F0 the material table's for the map's kind
-//     (MaterialRecord::f0) and roughness the map's at the hit, the detail kind's where it replaces it; a metal's
-//     (HIT_KIND_METAL: F0 at least kHitMetalF0) F0 its base colour, no diffuse; without a map the table's painted
+//   - material: the light model's (rt_brdf.h) - F0 and roughness the material table's for its texture's kind (MaterialRecord); a metal's
+//     (HIT_KIND_METAL: F0 at least kHitMetalF0) F0 its base colour, no diffuse; without a known kind the table's painted
 //     surface (rt_material_table.h kPainted);
 //   - alpha: the texel's x the material's; cut_out: the material's alpha test rejects it there (the ray goes on);
 //   - emitted: the radiance the surface sends itself, in the light store's global unit (NOT pre-exposed): the store's
@@ -313,7 +312,7 @@ std::string_view hit_albedo_glsl();
 //   float emitter_cos(float sides, vec3 across, vec3 toward) - the cosine it sends `toward` with (|cos| two-sided, its
 //   front's one-sided). hit_surface_glsl holds it; alone it needs no scene table (the forward pass's lamps - ff_shaders.cpp).
 std::string_view emitter_faces_glsl();
-inline constexpr float kHitMetalF0 = 0.2F; // (a surface map's F0 at least this: a metal - the reflections' HIT_METAL_F0)
+inline constexpr float kHitMetalF0 = 0.2F; // (a material's F0 at least this: a metal - the reflections' HIT_METAL_F0)
 // The caller holds the backend's lock.
 SceneView current_scene(const Backend& state);
 

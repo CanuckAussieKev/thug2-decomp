@@ -10,6 +10,7 @@
 #include <volk.h>
 
 #include "engine/gfx/gpu_handles.h"
+#include "engine/gfx/material_kinds.h"
 #include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/vulkan_memory.h"
 
@@ -60,7 +61,9 @@ inline constexpr uint32_t kMaterialRecordsBinding = 0;
 inline constexpr uint32_t kMaterialSamplersBinding = 1;
 inline constexpr uint32_t kMaterialTexturesBinding = 2;
 
-// A row of binding 0 (scalar layout: 196 bytes). The GLSL's `Material` has the same members in the same order.
+inline constexpr float kNoRoughness = -1.0F; // MaterialRecord::roughness: the texture's kind isn't known
+
+// A row of binding 0 (scalar layout: 188 bytes). The GLSL's `Material` has the same members in the same order.
 struct MaterialRecord {
     uint32_t texture = 0; // slot in textures[] (0: white)
     uint32_t sampler = 0; // index in samplers[]
@@ -76,14 +79,13 @@ struct MaterialRecord {
     // (rt::kReflectEverywhere...)
     uint32_t reflection_class = 0;
     uint32_t reflection_mask = 0;
-    // (added by the per-pixel lighting, rt_pbr - vulkan_surface.h) the texture's surface map's slot in textures[] (0:
-    // none): RGBA = tangent-space normal x (+u), y (+v) as 0 - 1 for -1 - 1, roughness, height (0.5: the surface) - for
-    // hit shading and the effects
-    uint32_t surface_texture = 0;
+    // (rt_pbr) The material's roughness: its texture's kind's (engine/gfx/material_kinds.h, rt_material_table.h) - one value
+    // for the whole surface; negative: its texture has no known kind (a hit is shaded as the table's painted surface)
+    float roughness = kNoRoughness;
     // The surface's Fresnel reflectance face-on (Schlick's F0) - the one value the ray-traced passes read: water
-    // (reflection_class rt::kReflectWater) rt::kReflectWaterF0 whatever its map says; otherwise its surface map's class's
-    // (surface_map_format.h; 0: no map). Glass's reflections take rt_glass_reflectance instead (an art setting, not a
-    // material's: the game's windows are painted reflective sheets). record_f0() decides it.
+    // (reflection_class rt::kReflectWater) rt::kReflectWaterF0 whatever its texture's kind; otherwise its kind's (0: none
+    // known). Glass's reflections take rt_glass_reflectance instead (an art setting, not a material's: the game's windows
+    // are painted reflective sheets).
     float f0 = 0.0F;
     // (added for the walls with windows) rt::Material::mask_passes: each one's texture slot (0: white), sampler index
     // and mode - its kind (rt::kMaskNone / Clear / Opaque) in bits 0 - 3, its texture coordinate set in bits 4 - 7,
@@ -91,13 +93,8 @@ struct MaterialRecord {
     std::array<uint32_t, rt::Material::kMaskPasses> mask_texture{};
     std::array<uint32_t, rt::Material::kMaskPasses> mask_sampler{};
     std::array<uint32_t, rt::Material::kMaskPasses> mask_mode{};
-    // (added for the surface reflections) the surface kind's roughness (the detail-material library's, rt_detail) and
-    // how far it replaces the surface map's (0: the map's alone) - as the per-pixel lighting takes them
-    float kind_roughness = 0.0F;
-    float kind_roughness_weight = 0.0F;
-    // (round MATALB - in the place of the retired least roughness) the factor the composed colour takes to be the
-    // material's albedo: its texture's surface map's mean albedo held in its kind's measured range (vulkan_surface.h
-    // surface_map_albedo_scale, rt_material_table.h material_albedo_scale; 1: as painted - no map)
+    // (round MATALB) the factor the composed colour takes to be the material's albedo: its texture's mean albedo held in its
+    // kind's measured range (rt_material_table.h material_albedo_scale; 1: as painted)
     float albedo_scale = 1.0F;
     // (round BIAS) rt::Material::layers: each later pass composed over the first - its texture slot (0: white), sampler
     // index, mode word (its blend mode in bits 0 - 7, its coordinate set in 8 - 11, kLayerTextureAlpha; 0: none) and its
@@ -107,7 +104,7 @@ struct MaterialRecord {
     std::array<uint32_t, rt::Material::kLayerPasses> layer_mode{};
     std::array<std::array<float, 4>, rt::Material::kLayerPasses> layer_colour{};
 };
-inline constexpr std::size_t kMaterialRecordBytes = 196;
+inline constexpr std::size_t kMaterialRecordBytes = 188;
 inline constexpr uint32_t kLayerUvSetShift = 8;
 inline constexpr uint32_t kLayerTextureAlpha = 1U << 12;
 inline constexpr uint32_t kMaskUvSetShift = 4;
@@ -117,26 +114,24 @@ static_assert(sizeof(MaterialRecord) == kMaterialRecordBytes);
 // The sampler index for a material's address modes (gpu_value::kAddress*) and filter (gpu_value::kFilter*).
 uint32_t material_sampler_index(const rt::Material& material);
 // A record as the table writes it for `material` with its texture in `slot` (its mask passes' textures in
-// `mask_slots`; no surface map: the table adds it).
+// `mask_slots`; its texture's kind unknown: apply_kind adds it).
 MaterialRecord material_record(const rt::Material& material, uint32_t slot,
                                const std::array<uint32_t, rt::Material::kMaskPasses>& mask_slots = {},
                                const std::array<uint32_t, rt::Material::kLayerPasses>& layer_slots = {});
-// MaterialRecord::f0 for `material` whose surface map's class gives `map_f0` (0: no map): water's reflection class wins.
-[[nodiscard]] float record_f0(const rt::Material& material, float map_f0);
-// (added for the surface reflections) A record whose material isn't water or glass and isn't seen through, its texture
-// `colour` with a surface map: reflective as the map's material says (vulkan_surface.h surface_map_gloss) - reflectivity
-// the gloss, reflection class rt::kReflectSurface, f0 the map's - whether or not the game gave it a shine (the reflections
-// pass adds its reflection where the light model left its own estimate out). Otherwise unchanged.
-void surface_reflection(const rt::Material& material, const Texture* colour, MaterialRecord* record);
+// (rt_pbr) A record given its texture's kind: its F0 and roughness, its albedo's calibration, and - for a material that
+// isn't water or glass, isn't seen through and isn't a character model's - its reflections (rt::kReflectSurface: every
+// surface of a known kind reflects as its material does, whether or not the game gave it a shine; the reflections pass
+// adds its reflection where the light model left its own estimate out).
+void apply_kind(const rt::Material& material, const surface::TextureKind& kind, MaterialRecord* record);
 
 // The GLSL a shader puts right after its `#version 460` (and its own #extension lines; `#define THUG2_MATERIAL_SET n`
 // first to bind the table at set n, 1 by default). It enables GL_EXT_nonuniform_qualifier and
 // GL_EXT_scalar_block_layout, declares the three bindings and:
 //   struct Material { uint texture_slot; uint sampler_index; uint uv_set; uint blend; float alpha_ref; uint flags;
 //                     vec4 colour; float reflectivity; uint environment_pass;
-//                     uint reflection_class; uint reflection_mask; uint surface_slot; float f0;
+//                     uint reflection_class; uint reflection_mask; float roughness; float f0;
 //                     uint mask_texture[3]; uint mask_sampler[3]; uint mask_mode[3];
-//                     float kind_roughness; float kind_roughness_weight; float albedo_scale;
+//                     float albedo_scale;
 //                     uint layer_texture[3]; uint layer_sampler[3]; uint layer_mode[3]; vec4 layer_colour[3]; };
 //   const uint MATERIAL_ALPHA_TESTED = 2u, MATERIAL_TRANSPARENT = 64u, MATERIAL_TWO_SIDED = 1024u;   (rt::InstanceFlag's values)
 //   Material material(uint id)                       - the record (id: rt::MaterialId; 0: untextured white)
@@ -153,10 +148,7 @@ void surface_reflection(const rt::Material& material, const Texture* colour, Mat
 //                                                      the game's vertices usually hold, 128)
 //   vec3 material_albedo(uint id, vec3 linear)       - (round MATALB) its albedo from its composed colour (decoded): x
 //                                                      albedo_scale, at most 1 - every ray's surface albedo
-//   (rt_pbr) bool material_has_surface(uint id)      - whether its texture has a surface map
-//   vec4 material_surface_lod(uint id, vec2 uv, float lod) - the map's texel through the material's sampler: normal
-//                                                      x, y (0 - 1 for -1 - 1), roughness, height; (0.5, 0.5, 1, 0.5)
-//                                                      without a map
+//   (rt_pbr) bool material_known(uint id)            - whether its texture's kind is known (roughness, f0 set)
 //   float material_mask_alpha(uint id, uint k, vec2 uv, float lod) - mask pass k's texel alpha (uv: its set's
 //                                                      coordinates, (mask_mode[k] >> 4) & 15)
 //   (round BIAS) vec4 material_colour(uint id, vec2 uv, vec2 layer_uv[3], float vertex_alpha) - the surface's colour as

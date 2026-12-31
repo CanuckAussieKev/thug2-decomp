@@ -430,8 +430,7 @@ std::vector<Decl> declarations()
             .need(is_not("rt_lights", {"0"}))
             .live(E::kLights),
 
-        // ===== Surfaces: per-pixel lighting and the surface maps
-        // (gpu_vulkan/vulkan_surface.h), detail materials (vulkan_detail.h), reflections (vulkan_rt_reflections.h),
+        // ===== Surfaces: per-pixel lighting (gpu_vulkan/vulkan_surface.h), reflections (vulkan_rt_reflections.h),
         // water (vulkan_water.h)
         // (round LD2 - docs/design/lights-data.md: nothing of the original's bake lights a ray-traced level - every level
         // is lit by its light file's lamps and the sun, moon and sky; the relit mode and its rays are gone)
@@ -441,29 +440,10 @@ std::vector<Decl> declarations()
         gfx("rt_pbr", K::kSwitch, "0")
             .tab(G::kSurfaces, t::kOptPbr, t::kOptPbrHelp)
             .need(vulkan(), t::kNeedsVulkan)
-            .need(has(Cap::kSurfaceMaps))
             .live(E::kPbr),
         // (round M - the material table and the light model decide them: rt_material_table.h, rt_brdf.h)
         gfx("rt_pbr_specular", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("rt_pbr_normal_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
         gfx("rt_pbr_objects", K::kSwitch, "1").tab(G::kGraphics, t::kOptPbrObjects, t::kOptPbrObjectsHelp).need(on("rt_pbr")).live(E::kPbr),
-        // (added by surface relief: parallax occlusion mapping on the surface-mapped brick, stone, gravel...)
-        gfx("rt_relief", K::kSwitch, "0").tab(G::kSurfaces, t::kOptRelief, t::kOptReliefHelp).need(on("rt_pbr")).live(E::kPbr),
-        gfx("rt_relief_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
-        // (the material library makes it fuller; without it each surface's kind still comes from its surface map)
-        gfx("rt_detail", K::kSwitch, "0").tab(G::kSurfaces, t::kOptDetail, t::kOptDetailHelp).need(on("rt_pbr")).live(E::kDetail),
-        gfx("rt_detail_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
-        // (the offline relit data, not draw-time de-lighting)
-        gfx("rt_delight", K::kSwitch, "0").retire(t::kRetired),
-        gfx("rt_delight_strength", K::kNumber, "0.5").retire(t::kRetired),
-        // (added for the characters: their surface maps, skin, cloth and hair - on top of rt_pbr)
-        gfx("rt_characters", K::kSwitch, "1")
-            .tab(G::kSurfaces, t::kOptCharacters, t::kOptCharactersHelp)
-            .need(on("rt_pbr"))
-            .live(E::kPbr),
-        gfx("rt_characters_skin", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("rt_characters_cloth", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("rt_characters_hair", K::kNumber, "1").retire(t::kRetiredMaterials),
         gfx("rt_reflections", K::kSwitch, "0")
             .tab(G::kSurfaces, t::kOptReflections, t::kOptReflectionsHelp)
             .need(ray_tracing())
@@ -476,10 +456,10 @@ std::vector<Decl> declarations()
         // (retired by the physical air: glass reflects as glass does - F0 0.04)
         gfx("rt_glass_reflectance", K::kNumber, "0.2").retire(t::kRetiredPhysical),
         gfx("rt_glass_roughness", K::kNumber, "0.05").retire(t::kRetiredMaterials),
-        // (retired too: it multiplied the surface-mapped surfaces' reflections - a factor on a physical term. Not kept
-        // as a cost switch: a mapped surface leaves its environment's specular to the pass, so the only consistent
+        // (retired too: it multiplied the reflections of surfaces of a known material - a factor on a physical term. Not kept
+        // as a cost switch: such a surface leaves its environment's specular to the pass, so the only consistent
         // "off" is the surface keeping its own estimate, which rt_reflections=0 is; and the pass already traces only
-        // the texels smoother than kReflectionRoughest)
+        // the surfaces smoother than kReflectionRoughest)
         gfx("rt_reflection_surfaces", K::kNumber, "1").retire(t::kRetiredMaterials),
         // (snow: a layer over every outdoor level's open ground, its trails, its spray, snow falling - vulkan_snow.h)
         gfx("snow", K::kSwitch, "0")

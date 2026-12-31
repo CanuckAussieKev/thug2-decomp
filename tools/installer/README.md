@@ -28,14 +28,13 @@ processes with the same Node that runs the engine (`process.execPath`), from the
 | thaw-bmx | with `--thaw-bmx` and a THAW port | tools/pipeline/thaw_bmx/convert.ts |
 | overlay | the data overlay, Anteara Mod always in it (`anteara\`; the ini gets no `anteara_mod` line: the game's default, the player toggles it; the step fails when `tools/anteara` is not beside the pipeline in the tools root). | tools/pipeline/menu_level/make_menu_level.ts |
 | unpack | scripts as TypeScript and loose files (`ts_scripts=1`), after the overlay; `--no-unpack` skips it | tools/qbjs/unpack_game.ts |
-| surface-maps | the renderer's maps, on by default (`--no-surface-maps`; `--map-levels` limits the levels) | tools/pbr_maps |
-| detail-fetch (network), detail-pack | with `--detail-materials`: the CC0 scans (done without the network when `--detail-cache` holds them all), packed | tools/detail_materials |
+| material-kinds | what each texture shows (asphalt, brick, wood, skin...), a small file beside each texture dictionary: the renderer's roughness and reflectance per material; on by default (`--no-material-kinds`; `--map-levels` limits the levels) | tools/material_kinds |
 | lights | the levels' light files | tools/game/lights_draft.ts install |
 | ini | thug2-decomp.ini: the steps' own keys, then `--settings <json>` (section -> key -> value) over them | |
 | verify-source | the source hashed again from its files and compared | always runs |
 
 Changing a choice the overlay reads re-runs the overlay and the steps after it (the unpack refreshes: it puts the archives
-back and unpacks again, which removes the maps it recorded, so the two map steps follow); the copy, the ports, the lights
+back and unpacks again, which removes the files it made, so the material kinds follow); the copy, the ports, the lights
 are not touched.
 
 ## What the game needs
@@ -61,11 +60,11 @@ them. A folder that has files but no state is refused, as a folder of another so
 Each step estimates the bytes it writes (steps.ts `ESTIMATE`); `plan` shows them, `run` adds a 1 GB reserve to the steps
 still to run and refuses when the destination's drive has less free. Measured with THPS3 (3 levels) on a THUG2 install of
 2.4 GB: ports about 14 MB a level, overlay 78 MB (without the HD art - not measured), unpack 230 MB of archives written
-loose, surface maps about 12 MB a level.
+loose, the material kinds a few KB a level.
 
 ## Tools root
 
-Every tool (`tools/pipeline`, `tools/qbjs`, `tools/pbr_maps`, `tools/detail_materials`, `tools/game`, `data/lights`) is
+Every tool (`tools/pipeline`, `tools/qbjs`, `tools/material_kinds`, `tools/game`, `data/lights`) is
 found under `--tools-root` (the checkout by default, the installer's bundle later), never by notes or `out` paths. The
 engine's own modules (this folder, `tools/game/install_manifest.ts`, `workspace_ini.ts`) run in the engine's Node.
 

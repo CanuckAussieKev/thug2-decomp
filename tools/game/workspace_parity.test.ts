@@ -39,15 +39,12 @@ test("diffListings: missing, different (size or time over 2 s), extra - paths ca
 });
 
 test("capabilities reads what the game's start-up line finds", () => {
-    const found = listing([
-        ["thug2-decomp-data\\levels\\BO\\x.tex.Xbx.pbr", 1, 0],
-        ["thug2-decomp-materials.t2dm", 1, 0],
-    ]);
-    assert.equal(capabilities(found), "surface maps found, material library found");
-    assert.equal(capabilities(listing([])), "surface maps none, material library none");
+    const found = listing([["thug2-decomp-data\\levels\\BO\\x.tex.Xbx.kinds", 1, 0]]);
+    assert.equal(capabilities(found), "material kinds found");
+    assert.equal(capabilities(listing([])), "material kinds none");
     assert.equal(
-        capabilities(listing([["Data\\models\\Skater_Male\\a.tex.xbx.pbr", 1, 0]])),
-        "surface maps found for the models only - none for the levels, material library none",
+        capabilities(listing([["Data\\models\\Skater_Male\\a.tex.xbx.kinds", 1, 0]])),
+        "material kinds found for the models only - none for the levels",
     );
 });
 

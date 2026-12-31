@@ -150,7 +150,7 @@ add_library(thug2_engine STATIC
     gfx/rt_dev.cpp
     gfx/day_clock.cpp
     gfx/level_cover.cpp
-    gfx/surface_maps.cpp
+    gfx/material_kinds.cpp
     gfx/water_bodies.cpp
     gfx/water_surfaces.cpp
     gfx/water_waves.cpp

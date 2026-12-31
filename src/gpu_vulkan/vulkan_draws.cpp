@@ -480,21 +480,6 @@ bool same_image_info(const VkDescriptorImageInfo& a, const VkDescriptorImageInfo
     return a.sampler == b.sampler && a.imageView == b.imageView && a.imageLayout == b.imageLayout;
 }
 
-// (NOT ORIGINAL - rt_detail) The detail textures' sampler: repeating, linear between texels and levels, anisotropic.
-SamplerKey detail_sampler_key()
-{
-    return {.address_u = gpu_value::kAddressWrap,
-            .address_v = gpu_value::kAddressWrap,
-            .address_w = gpu_value::kAddressWrap,
-            .border_colour = 0,
-            .mag_filter = gpu_value::kFilterLinear,
-            .min_filter = gpu_value::kFilterAnisotropic,
-            .mip_filter = gpu_value::kFilterLinear,
-            .mip_lod_bias = 0,
-            .max_mip_level = 0,
-            .max_anisotropy = kDetailAnisotropy};
-}
-
 // The draw's descriptors pushed (when they differ from those last pushed; `light_inputs` false: without its light inputs -
 // its depth alone drawn).
 void push_descriptors(const Backend& state, BoundState& bound, VkCommandBuffer commands, const PreparedDraw& draw,
@@ -509,7 +494,6 @@ void push_descriptors(const Backend& state, BoundState& bound, VkCommandBuffer c
     const SurfaceInputDescriptors none;
     const SurfaceInputDescriptors& light = light_inputs ? draw.light : none;
     const bool same_surface = !surface.on || (bound.surface_pushed && same_buffer_info(bound.pushed_surface_block, surface.block) &&
-                                              (!surface.has_map || same_image_info(bound.pushed_surface_map, surface.map)) &&
                                               (!surface.has_emission || same_image_info(bound.pushed_emission, surface.emission)));
     // (NOT ORIGINAL - round V; round FL: the view's light inputs are a descriptor set of their own - set 1, bound once
     // for the view's draws)
@@ -531,18 +515,17 @@ void push_descriptors(const Backend& state, BoundState& bound, VkCommandBuffer c
     const bool same =bound.descriptors_set && same_buffer_info(bound.pushed_vertex_block, draw.vertex_block) &&
                       same_buffer_info(bound.pushed_fragment_block, draw.fragment_block) &&
                       std::ranges::equal(images, bound.images, same_image_info) && same_surface && !surface.cel &&
-                      !surface.detail && surface.scene == VK_NULL_HANDLE;
+                      surface.scene == VK_NULL_HANDLE;
     if (same && !water.on && !snow.on && !paint.on && !wet.on) {
         return;
     }
     constexpr std::size_t kWaterWrites = 5; // (NOT ORIGINAL - rt_water's: kWaterUniformsBinding - kWaterWavesBinding)
-    constexpr std::size_t kDetailWrites = 2; // (NOT ORIGINAL - rt_detail's: kDetailUniformsBinding, kDetailMapBinding)
     constexpr std::size_t kSnowWrites = 3;   // (NOT ORIGINAL - snow's: kSnowUniformsBinding, kSnowSkyBinding, the map)
     constexpr std::size_t kPaintWrites = 3;  // (NOT ORIGINAL - paint's: kPaintUniformsBinding - kPaintPlaceBinding)
     constexpr std::size_t kWetWrites = 2;    // (NOT ORIGINAL - rain's: kWetUniformsBinding, kWetMapBinding)
     constexpr std::size_t kEmissionWrites = 1; // (NOT ORIGINAL - round SUBPIX: kEmissionMapBinding)
     std::array<VkWriteDescriptorSet,
-               2 + kStageCount + 4 + kWaterWrites + kDetailWrites + kSnowWrites + kPaintWrites + kWetWrites + kEmissionWrites>
+               2 + kStageCount + 3 + kWaterWrites + kSnowWrites + kPaintWrites + kWetWrites + kEmissionWrites>
         writes{};
     for (VkWriteDescriptorSet& write : writes) {
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -566,12 +549,6 @@ void push_descriptors(const Backend& state, BoundState& bound, VkCommandBuffer c
         block.dstBinding = kSurfaceUniformsBinding;
         block.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         block.pBufferInfo = &surface.block;
-        if (surface.has_map) {
-            VkWriteDescriptorSet& map = core::at(writes, count++);
-            map.dstBinding = kSurfaceMapBinding;
-            map.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            map.pImageInfo = &surface.map;
-        }
         if (surface.has_emission) { // (NOT ORIGINAL - round SUBPIX: a relit draw's emission map)
             VkWriteDescriptorSet& emission = core::at(writes, count++);
             emission.dstBinding = kEmissionMapBinding;
@@ -613,18 +590,6 @@ void push_descriptors(const Backend& state, BoundState& bound, VkCommandBuffer c
             image.dstBinding = binding;
             image.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             image.pImageInfo = info;
-        }
-    }
-    if (surface.detail) { // (NOT ORIGINAL - rt_detail / rt_delight: the detail layer's block and texture)
-        VkWriteDescriptorSet& block = core::at(writes, count++);
-        block.dstBinding = kDetailUniformsBinding;
-        block.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        block.pBufferInfo = &surface.detail_block;
-        if (surface.has_detail_map) {
-            VkWriteDescriptorSet& map = core::at(writes, count++);
-            map.dstBinding = kDetailMapBinding;
-            map.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            map.pImageInfo = &surface.detail_map;
         }
     }
     if (snow.on) { // (NOT ORIGINAL - snow: its block and the sky map)
@@ -673,11 +638,10 @@ void push_descriptors(const Backend& state, BoundState& bound, VkCommandBuffer c
     bound.images = images;
     bound.pushed_vertex_block = draw.vertex_block;
     bound.pushed_fragment_block = draw.fragment_block;
-    // (added by cel shading: the next draw pushes again - its block is per draw; so the detail layer's)
-    bound.descriptors_set = !surface.cel && !surface.detail && surface.scene == VK_NULL_HANDLE; // (round SKIN2: the scene too)
+    // (added by cel shading: the next draw pushes again - its block is per draw)
+    bound.descriptors_set = !surface.cel && surface.scene == VK_NULL_HANDLE; // (round SKIN2: the scene too)
     bound.surface_pushed = surface.on;
     bound.pushed_surface_block = surface.block;
-    bound.pushed_surface_map = surface.map;
     bound.pushed_emission = surface.emission;
 }
 
@@ -736,44 +700,15 @@ bool set_cel_descriptors(Backend& state, const GpuStateBlock& block, uint8_t sur
     return true;
 }
 
-// (NOT ORIGINAL - rt_pbr) A draw lit per pixel's descriptors filled (its block in the ring, its map); nothing for one
+// (NOT ORIGINAL - rt_pbr) A draw lit per pixel's descriptors filled (its block in the ring); nothing for one
 // that isn't. False: the ring is full.
 struct SurfaceSource {
     SurfaceDraw surface;
     uint8_t flags = 0;          // the key's surface bits
-    const Image* image = nullptr; // the map's image (null: the blank texture)
     VkSampler sampler = VK_NULL_HANDLE; // stage 0's
-    // (added by the detail materials) the key's detail bits, the kind's texture's image and its sampler (repeating)
-    uint8_t detail = 0;
-    const Image* detail_image = nullptr;
-    VkSampler detail_sampler = VK_NULL_HANDLE;
     const Image* emission_image = nullptr; // (round SUBPIX) a relit draw's emission map (null: the blank texture)
 };
 
-// (NOT ORIGINAL - rt_detail / rt_delight) A draw's DetailUniforms into the ring and its texture; nothing without the bits.
-bool set_detail_descriptors(Backend& state, const SurfaceSource& source, SurfaceDescriptors* out)
-{
-    if (source.detail == 0U) {
-        return true;
-    }
-    // (round STILL: with the level bias the detail sampler is made with - the layer's fade reads the level it samples)
-    DetailUniforms uniforms = source.surface.detail_uniforms;
-    std::get<3>(uniforms.delight) = upscale_texture_lod_bias();
-    const void* const data = &uniforms;
-    const std::optional<RingSpan> span =
-        state.ring.copy(std::span<const uint8_t>(static_cast<const uint8_t*>(data), sizeof(uniforms)), state.uniform_alignment);
-    if (!span) {
-        return false;
-    }
-    out->detail = true;
-    out->detail_block = {.buffer = span->buffer, .offset = span->offset, .range = sizeof(uniforms)};
-    if ((source.detail & kDetailMaterial) != 0U) {
-        const Image& shown = source.detail_image != nullptr ? *source.detail_image : state.blank;
-        out->has_detail_map = true;
-        out->detail_map = {.sampler = source.detail_sampler, .imageView = shown.view, .imageLayout = shown.layout};
-    }
-    return true;
-}
 bool surface_descriptors_for(Backend& state, const GpuStateBlock& block, const SurfaceSource& source, SurfaceDescriptors* out)
 {
     if (source.flags == 0) {
@@ -783,20 +718,12 @@ bool surface_descriptors_for(Backend& state, const GpuStateBlock& block, const S
     if (!set_surface_uniforms(state, block, source.surface, source.flags, &out->block)) {
         return false;
     }
-    if ((source.flags & kSurfaceMap) != 0U) {
-        const Image& shown = source.image != nullptr ? *source.image : state.blank;
-        out->has_map = true;
-        out->map = {.sampler = source.sampler, .imageView = shown.view, .imageLayout = shown.layout};
-    }
     // (round SUBPIX) a relit draw's emission map, sampled with stage 0's sampler (its addressing, filter and level bias:
     // where the colour's texel is read). A relit mesh without one emits nothing (its store's emission is 0 there).
     if ((source.flags & kSurfaceRelit) != 0U) {
         const Image& shown = source.emission_image != nullptr ? *source.emission_image : state.blank;
         out->has_emission = true;
         out->emission = {.sampler = source.sampler, .imageView = shown.view, .imageLayout = shown.layout};
-    }
-    if (!set_detail_descriptors(state, source, out)) { // (added by the detail materials)
-        return false;
     }
     if ((source.flags & kSurfaceSunTraced) != 0U && (source.flags & kSurfaceCel) == 0U) {
         out->scene = cel_scene(); // (round SKIN2: a see-through surface's fragments trace their own sun - the frame's TLAS)
@@ -1422,7 +1349,7 @@ namespace {
 // translated fields (GpuStateBlock::translation - its states, which textures are set, the vertex format, the pixel
 // shader, the lights switched on), the draw's shape (primitive, stride, a relit light store), and the frame's state the
 // translation decides by (the draw's role, the view's per-surface light, the upscaler's motion and texture bias, the
-// retro geometry, the volumetric fog, the pipelines' scene); the surface map's bits (surface_draw - its maps and
+// retro geometry, the volumetric fog, the pipelines' scene); the surface's bits (surface_draw - its texture's kind and the
 // material table) are worked out again for each draw and must match. Everything made per draw is made for each draw as
 // before - the textures made ready, the uniform blocks copied into the ring, the surface's, the light inputs' and the
 // dynamic states' values. Not kept: a draw some feature decides alone (rt_water's water, the snow's cover, the paint, the
@@ -1463,14 +1390,13 @@ struct TranslationKeyHash {
 struct Translation {
     ShaderKey drawn;            // draw_shader_key's (with the motion and retro bits) - surface_draw's input
     uint8_t surface_flags = 0;  // surface_draw's bits it was made with (worked out again for each draw)
-    uint8_t surface_detail = 0;
+    uint8_t surface_material = 0;
     bool light_inputs = false;  // the view's light inputs given (surface_light_finish)
     PipelineKey key;            // its shaders' final key (key.shaders) and the pipeline's
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipeline hull = VK_NULL_HANDLE;
     std::array<VkSampler, kStageCount> samplers{}; // a stage's with its texture (VK_NULL_HANDLE: not made yet)
     VkSampler blank = VK_NULL_HANDLE;              // a stage's without one
-    VkSampler detail = VK_NULL_HANDLE;
     std::array<VkPipeline, 2> depth{}; // its depth prepass's pipelines, whole and by coverage (translation_depth_pipeline)
     VkPipeline laid = VK_NULL_HANDLE;  // (round EQUAL) its shading's over the laid depth (translation_laid_pipeline)
     VkPipeline under = VK_NULL_HANDLE; // (round RR2) its part a half or under (translation_under_pipeline)
@@ -1520,9 +1446,7 @@ bool translation_key(Backend& state, const GpuStateBlock& block, const DrawCall&
 // The images a draw samples, made ready to be sampled (for each draw).
 struct DrawImages {
     std::array<Image*, kStageCount> stages{};
-    Image* surface = nullptr;  // the surface map
     Image* emission = nullptr; // (round SUBPIX) a relit draw's emission map
-    Image* detail = nullptr;   // the detail material's texture
 };
 DrawImages draw_images(Backend& state, const GpuStateBlock& block, const DrawCall& call, const FragmentKey& fragment,
                        const SurfaceDraw& surface)
@@ -1534,19 +1458,16 @@ DrawImages draw_images(Backend& state, const GpuStateBlock& block, const DrawCal
     }
     DrawImages images;
     images.stages = sampled_images(state, block, sampled_stages(fragment));
-    images.surface = (fragment.surface & kSurfaceMap) != 0U ? image_to_sample(state, surface.map) : nullptr;
     // (round SUBPIX) a relit draw's emission map (the cel source's, with the store - rt_emission_map.h)
     images.emission =
         (fragment.surface & kSurfaceRelit) != 0U ? image_to_sample(state, relit_emission_of(state, call)) : nullptr;
-    // (added by the detail materials) the kind's detail texture, sampled repeating, trilinear and anisotropic
-    images.detail = (fragment.detail & kDetailMaterial) != 0U ? image_to_sample(state, surface.detail_map) : nullptr;
     return images;
 }
 
 // The rest of a draw's preparation, made for each draw (its translation made or reused): the uniform blocks into the
 // ring, the surface's descriptors, the dynamic states, the streams. `out` has its key, pipelines and images.
 Prepared finish_prepared(Backend& state, const GpuStateBlock& block, const DrawCall& call, const SurfaceDraw& surface,
-                         const DrawImages& images, VkSampler detail_sampler, Buffer* stream_source, PreparedDraw* out)
+                         const DrawImages& images, Buffer* stream_source, PreparedDraw* out)
 {
     const ShaderKey& shaders = out->key.shaders;
     {
@@ -1559,10 +1480,8 @@ Prepared finish_prepared(Backend& state, const GpuStateBlock& block, const DrawC
     out->vertex_block = state.bound.vertex_block;
     out->fragment_block = state.bound.fragment_block;
     out->surface = {}; // NOT ORIGINAL - rt_pbr
-    if (!surface_descriptors_for(state, block, {.surface = surface, .flags = shaders.fragment.surface, .image = images.surface,
-                                                .sampler = core::at(out->images, 0).sampler,
-                                                .detail = shaders.fragment.detail, .detail_image = images.detail,
-                                                .detail_sampler = detail_sampler, .emission_image = images.emission},
+    if (!surface_descriptors_for(state, block, {.surface = surface, .flags = shaders.fragment.surface,
+                                                .sampler = core::at(out->images, 0).sampler, .emission_image = images.emission},
                                  &out->surface)) {
         return Prepared::kRingFull;
     }
@@ -1586,9 +1505,7 @@ Prepared finish_prepared(Backend& state, const GpuStateBlock& block, const DrawC
     for (std::size_t stage = 0; stage < kStageCount; ++stage) {
         core::at(out->sampled, stage) = core::at(images.stages, stage);
     }
-    core::at(out->sampled, kStageCount) = images.surface;
-    core::at(out->sampled, kStageCount + 1) = images.detail;
-    core::at(out->sampled, kStageCount + 2) = images.emission;
+    core::at(out->sampled, kStageCount) = images.emission;
     for (Image* image : out->sampled) {
         if (image != nullptr) {
             image->used = serial;
@@ -1627,7 +1544,7 @@ Prepared prepare_translated(Backend& state, const GpuStateBlock& block, const Dr
     const SurfaceDraw surface = cel.flags != 0 ? SurfaceDraw{.flags = cel.flags} : surface_draw(block, shaders);
     if (surface.flags != 0) {
         shaders.fragment.surface = surface.flags;
-        shaders.fragment.detail = surface.detail; // (added by the detail materials - rt_detail / rt_delight)
+        shaders.fragment.material = surface.material;
         shaders = normalised(shaders);
     }
     // NOT ORIGINAL - water shaded where render_pc marked the material ([Graphics] rt_water, vulkan_water.h; nothing with
@@ -1733,35 +1650,31 @@ Prepared prepare_translated(Backend& state, const GpuStateBlock& block, const Dr
             core::at(made->samplers, stage) = sampler;
         }
     }
-    const VkSampler detail_sampler =
-        shaders.fragment.detail != 0U ? state.samplers.sampler(with_lod_bias(detail_sampler_key(), lod_bias)) : VK_NULL_HANDLE;
     // (added by cel shading) a lit object's outline
     out->hull = cel_hull_pipeline(state, block, shaders, call.primitive, cel.hull);
     const Prepared prepared =
-        finish_prepared(state, block, call, surface, images, detail_sampler,
-                        relit, out);
+        finish_prepared(state, block, call, surface, images, relit, out);
     if (made != nullptr && prepared == Prepared::kDraw && !fallback && out->water.on == false) {
         made->drawn = drawn;
         made->surface_flags = surface.flags;
-        made->surface_detail = surface.detail;
+        made->surface_material = surface.material;
         made->light_inputs = out->light.on;
         made->key = out->key;
         made->pipeline = out->pipeline;
         made->hull = out->hull;
         made->blank = state.samplers.sampler(SamplerKey{});
-        made->detail = detail_sampler;
         *keep = made->blank != VK_NULL_HANDLE;
     }
     return prepared;
 }
 
-// A draw prepared from its kept translation; none where it doesn't hold for this draw (its surface map's bits differ, or
+// A draw prepared from its kept translation; none where it doesn't hold for this draw (its surface bits differ, or
 // the pass it is drawn in takes another pipeline) - translated afresh then. `relit_store`: relit_stream_of's.
 std::optional<Prepared> prepare_reused(Backend& state, const GpuStateBlock& block, const DrawCall& call, Translation& kept,
                                        Buffer* relit_store, PreparedDraw* out)
 {
     const SurfaceDraw surface = surface_draw(block, kept.drawn);
-    if (surface.flags != kept.surface_flags || surface.detail != kept.surface_detail) {
+    if (surface.flags != kept.surface_flags || surface.material != kept.surface_material) {
         return std::nullopt;
     }
     const ShaderKey& shaders = kept.key.shaders;
@@ -1805,7 +1718,7 @@ std::optional<Prepared> prepare_reused(Backend& state, const GpuStateBlock& bloc
         core::at(out->images, stage) = {.sampler = sampler, .imageView = shown.view, .imageLayout = shown.layout};
     }
     Buffer* const relit = (shaders.vertex.surface & kVertexRelitColour) != 0U ? relit_store : nullptr;
-    return finish_prepared(state, block, call, surface, images, kept.detail, relit, out);
+    return finish_prepared(state, block, call, surface, images, relit, out);
 }
 
 // (the cache's check) Two preparations of a draw alike in all but where their surface blocks went in the ring.
@@ -1829,9 +1742,8 @@ bool same_prepared(const PreparedDraw& a, const PreparedDraw& b)
     }
     const SurfaceDescriptors& sa = a.surface;
     const SurfaceDescriptors& sb = b.surface;
-    return same && sa.on == sb.on && sa.has_map == sb.has_map && same_image_info(sa.map, sb.map) && sa.cel == sb.cel &&
-           sa.scene == sb.scene && sa.detail == sb.detail && sa.has_detail_map == sb.has_detail_map &&
-           same_image_info(sa.detail_map, sb.detail_map) && sa.has_emission == sb.has_emission &&
+    return same && sa.on == sb.on && sa.cel == sb.cel &&
+           sa.scene == sb.scene && sa.has_emission == sb.has_emission &&
            same_image_info(sa.emission, sb.emission) && a.call.vertex_buffer == b.call.vertex_buffer &&
            a.call.index_buffer == b.call.index_buffer && a.call.vertices == b.call.vertices;
 }

@@ -199,7 +199,7 @@ const float ROUGH_AGREE = 0.2;
 const float BOILING_BOUND = 10.0 / @BOILING@ - 9.0;
 // A history this short (frames) has its variance from its neighbourhood (SVGF).
 const float SHORT_HISTORY = 4.0;
-// The normal weight's exponents: the diffuse's (a wide lobe - the surface maps' bumps kept), the specular's at a lobe of
+// The normal weight's exponents: the diffuse's (a wide lobe - the smoothed normals' turns kept), the specular's at a lobe of
 // roughness 1 (tighter with the lobe: SPECULAR_NORMAL_POWER / GGX alpha)
 const float DIFFUSE_NORMAL_POWER = 32.0;
 const float SPECULAR_NORMAL_POWER = 32.0;

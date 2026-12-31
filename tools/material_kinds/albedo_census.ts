@@ -1,24 +1,23 @@
 // NOT ORIGINAL - the level surfaces' albedo by material class (round MATALB; docs/design/vulkan.md "One albedo
-// definition"): for each level texture drawn as a material's first pass, its class (the surface map's - tools/pbr_maps
-// classes.ts), its texels' mean albedo (linear, the drawn alpha's opaque texels), the area the level draws it over, the
+// definition"): for each level texture drawn as a material's first pass, its class (classes.ts), its texels' mean albedo (linear, the drawn alpha's opaque texels), the area the level draws it over, the
 // collision terrain under it and what the original's vertex colours put on it (their light factor and how much their
 // hue varies across the texture's surfaces - genuine painted colour, or light?). Summed per class, area-weighted, against
 // the measured range the engine's material table gives the class's kind (src/engine/gfx/rt_material_table.h).
 //
-//   node tools/pbr_maps/albedo_census.ts --game <folder> [--levels no,bo,ba,au,tr] [--json <file>] [--top N]
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+//   node tools/material_kinds/albedo_census.ts --game <folder> [--levels no,bo,ba,au,tr] [--json <file>] [--top N]
+import { writeFileSync } from "node:fs";
 import { readTex } from "thug2-level-converter-core/level_port/tex.ts";
 import * as scene from "thug2-level-converter-core/level_port/thug2_scene.ts";
 import { exitWith, isMain } from "thug2-level-converter-core/lib/cli.ts";
 import { gameRoot } from "../qbjs/game_scripts.ts";
-import { CLASS, type ClassName, classify, className } from "./classes.ts";
-import { readPbr, SUFFIX } from "./pbr_file.ts";
-import { dictionaries, meanAlbedo, statsOf, textureRgba, usageOf } from "./pbr_maps.ts";
-import { surfacesOf, terrainName } from "./surfaces.ts";
+import { type ClassName, classify } from "./classes.ts";
+import { dictionaries } from "./dictionaries.ts";
+import { meanAlbedo, statsOf, textureRgba } from "./image.ts";
+import { usageOf } from "./material_kinds.ts";
+import { textureTerrains } from "./texture_terrain.ts";
 
 // The measured ranges of the kinds the classes map to (rt_material_table.h kMaterialTable's `albedo`, by
-// kind_of_map_class) - for the report only; the engine's table is the one the game reads.
+// kinds.ts kindOfClass) - for the report only; the engine's table is the one the game reads.
 export const MEASURED: Partial<Record<ClassName, [number, number]>> = {
     default: [0.05, 0.85],
     asphalt: [0.04, 0.18],
@@ -43,7 +42,6 @@ export interface TextureRow {
     level: string;
     checksum: string;
     className: ClassName;
-    mapped: boolean; // a surface map (class) in the level's .pbr; else classified here
     area: number;
     texel: number; // mean linear albedo (luma) of its opaque texels
     colour: number; // the first pass's colour factor (luma, 1: neutral)
@@ -59,7 +57,7 @@ export interface TextureRow {
     variedBright: number;
 }
 
-// The vertex layout (surfaces.ts uvOffset): position, [normal], colour (B, G, R, A - 128 is 1), uv sets.
+// The vertex layout (thug2_scene.ts Mesh): position, [normal], colour (B, G, R, A - 128 is 1), uv sets.
 const colourOffset = (mesh: scene.Mesh): number => (mesh.stride >= 28 && (mesh.stride - 16) % 8 === 4 ? 24 : 12);
 
 interface VertexLight {
@@ -160,13 +158,8 @@ export function censusOfLevel(root: string, level: string): TextureRow[] {
         } catch {
             continue;
         }
-        const pbrPath = join(root, dictionary.folder, `${dictionary.name}${SUFFIX}`);
-        const classes = new Map<number, number>();
-        if (existsSync(pbrPath)) {
-            for (const entry of readPbr(readFileSync(pbrPath))) classes.set(entry.checksum, entry.materialClass);
-        }
         const usage = usageOf(scn);
-        const surfaces = surfacesOf(scn, dictionary.col());
+        const surfaces = textureTerrains(scn, dictionary.col(), dictionary.name);
         const lights = vertexLights(parsed);
         const colourOf = new Map<number, number>();
         for (const material of parsed.materials) {
@@ -180,28 +173,21 @@ export function censusOfLevel(root: string, level: string): TextureRow[] {
             if (seen.has(texture.checksum)) continue;
             seen.add(texture.checksum);
             const use = surfaces.get(texture.checksum);
-            if (!use || !(use.area > 0)) continue;
+            if (!use || !(use.total > 0)) continue;
             const image = textureRgba(texture);
             if (!image) continue;
-            const mapped = classes.get(texture.checksum);
-            let name: ClassName;
-            if (mapped !== undefined) name = className(mapped);
-            else {
-                const used = usage.get(texture.checksum);
-                const verdict = used
-                    ? classify(statsOf(image), used)
-                    : { name: "default" as ClassName, skip: "unused" };
-                if (verdict.skip) continue; // (no map: its albedo the texture as painted - not a class's)
-                name = verdict.name;
-            }
+            const used = usage.get(texture.checksum);
+            if (!used) continue;
+            const verdict = classify(statsOf(image), used);
+            if (verdict.skip) continue; // (no kind: its albedo the texture as painted - not a class's)
             const texel = meanAlbedo(image);
             if (!(texel > 0)) continue;
             let terrain = "-";
             let most = 0;
-            for (const [index, area] of use.terrains) {
+            for (const [name, area] of use.areas) {
                 if (area > most) {
                     most = area;
-                    terrain = terrainName(index) ?? String(index);
+                    terrain = name;
                 }
             }
             const vl = lights.get(texture.checksum);
@@ -244,9 +230,8 @@ export function censusOfLevel(root: string, level: string): TextureRow[] {
             rows.push({
                 level,
                 checksum: texture.checksum.toString(16).toUpperCase().padStart(8, "0"),
-                className: name,
-                mapped: mapped !== undefined,
-                area: use.area,
+                className: verdict.name,
+                area: use.total,
                 texel,
                 colour: colourOf.get(texture.checksum) ?? 1,
                 terrain,
@@ -298,7 +283,7 @@ export function main(args: string[]): void {
         );
         const byClass = new Map<ClassName, TextureRow[]>();
         for (const row of rows) byClass.set(row.className, [...(byClass.get(row.className) ?? []), row]);
-        for (const [name, group] of [...byClass].sort((a, b) => CLASS[a[0]] - CLASS[b[0]])) {
+        for (const [name, group] of [...byClass].sort((a, b) => a[0].localeCompare(b[0]))) {
             const area = group.reduce((s, r) => s + r.area, 0);
             const [t10, t50, t90] = quantiles(group, (r) => r.texel, [0.1, 0.5, 0.9]);
             const [c10, c50, c90] = quantiles(group, calibrated, [0.1, 0.5, 0.9]);
@@ -324,7 +309,7 @@ export function main(args: string[]): void {
         if (top > 0) {
             for (const row of [...rows].sort((a, b) => b.area - a.area).slice(0, top)) {
                 console.log(
-                    `  ${row.checksum} ${row.className.padEnd(9)} ${row.mapped ? "map" : "   "} ` +
+                    `  ${row.checksum} ${row.className.padEnd(9)} ` +
                         `${((100 * row.area) / total).toFixed(1).padStart(5)}%  texel ${row.texel.toFixed(3)} ` +
                         `colour ${row.colour.toFixed(2)} vc ${row.light.toFixed(2)} hue ${row.hueSpread.toFixed(3)} ` +
                         `(${(100 * row.hueVaried).toFixed(0)}%) vc-coloured ${(100 * row.painted).toFixed(0)}% ${row.terrain}`,

@@ -86,10 +86,6 @@ const char* cap_reason(Cap cap)
         return t::kNeedsNvidia;
     case Cap::kRtx:
         return t::kNeedsRtx;
-    case Cap::kSurfaceMaps:
-        return t::kNeedsSurfaceMaps;
-    case Cap::kMaterialLibrary:
-        return t::kNeedsMaterials;
     case Cap::kLevelOutdoor:
         return t::kLevelIndoors;
     case Cap::kNetworkGame:
@@ -114,10 +110,6 @@ bool has_cap(const Inputs& in, Cap cap)
         return caps.vendor == kVendorNvidia;
     case Cap::kRtx:
         return caps.vendor == kVendorNvidia && caps.rtx > 0;
-    case Cap::kSurfaceMaps:
-        return caps.surface_maps;
-    case Cap::kMaterialLibrary:
-        return caps.material_library;
     case Cap::kLevelOutdoor:
         return in.level.outdoor;
     case Cap::kNetworkGame:

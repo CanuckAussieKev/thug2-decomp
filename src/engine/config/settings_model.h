@@ -5,7 +5,7 @@
 // change is put to use at once or at the next start, and its rules:
 //   needs     - what it needs to be in effect: other settings (their effective values: Shadows needs Ray tracing on,
 //               Ray tracing needs the Vulkan renderer, a ray tracing GPU and the 64-bit game) and the machine, the build
-//               and the data (capabilities: an NVIDIA RTX, surface maps made...). A setting
+//               (capabilities: an NVIDIA RTX, the 64-bit game...). A setting
 //               that isn't in effect takes its `off` value (a switch 0) - so a setting that needs it is out of effect
 //               too, and says why at the root ("Needs a ray tracing GPU", not "Needs Shadows").
 //   choices   - a choice can have needs of its own and a choice used instead (DLSS on an AMD GPU: FSR).
@@ -80,7 +80,6 @@ enum class Effect : uint8_t {
     kSun,
     kSky,
     kPbr,
-    kDetail,
     kStyle,
     kCel,
     kWater,
@@ -119,8 +118,6 @@ enum class Cap : uint8_t {
     k64Bit,           // the 64-bit game (the upscalers and ray tracing are built for it alone)
     kNvidia,          // an NVIDIA GPU
     kRtx,             // an NVIDIA RTX (DLSS)
-    kSurfaceMaps,     // surface maps made beside the textures (tools/pbr_maps)
-    kMaterialLibrary, // the detail-material library (tools/detail_materials)
     kLevelWithoutFog, // the level has no fog of its own (true while no level is known)
     kLevelOutdoor,    // (added by the snow) the level is outdoors - it has a sky (true while no level is known)
     // (added by the time of day's clock) the game now is a network session (LevelFacts::network; false while none)
@@ -247,8 +244,6 @@ struct Capabilities {
     bool x64 = false;
     uint32_t vendor = 0; // the GPU's PCI vendor (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel; 0 unknown)
     int rtx = 0;         // an NVIDIA RTX's series (20, 30, 40, 50 ...; 0: none)
-    bool surface_maps = false;
-    bool material_library = false;
     int refresh_hz = 0;                    // the display's (0 unknown)
     std::string gpu;                       // the device's name (the report's)
     // (added with the graphics levels: what the recommendation classifies a GPU by - settings_recommend.h Machine)

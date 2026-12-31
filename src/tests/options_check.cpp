@@ -94,8 +94,6 @@ config::Capabilities rtx50()
             .x64 = true,
             .vendor = config::kVendorNvidia,
             .rtx = kSeries,
-            .surface_maps = true,
-            .material_library = true,
             .refresh_hz = kRefresh,
             .gpu = "NVIDIA GeForce RTX 5070 Ti"};
 }
@@ -156,12 +154,6 @@ config::Capabilities without(config::Capabilities caps, config::Cap cap)
         break;
     case config::Cap::kRtx:
         caps.rtx = 0;
-        break;
-    case config::Cap::kSurfaceMaps:
-        caps.surface_maps = false;
-        break;
-    case config::Cap::kMaterialLibrary:
-        caps.material_library = false;
         break;
     case config::Cap::kLevelWithoutFog:
     default:
@@ -790,7 +782,7 @@ void check_needs()
             }
         }
     }
-    expect(toggled > 150 && held < 15,
+    expect(toggled > 130 && held < 15,
            "the needs on other settings toggled (" + std::to_string(toggled) + ", " + std::to_string(held) + " held)");
 }
 
@@ -862,7 +854,7 @@ void check_capabilities()
             expect(core::at(base.items, i).in_effect || exclusive(setting), name_of(setting) + ": in effect with it");
         }
     }
-    expect(taken >= 7, "the capabilities taken away (" + std::to_string(taken) + ")");
+    expect(taken >= 5, "the capabilities taken away (" + std::to_string(taken) + ")");
     // (the level's fog: the haze is for levels without)
     config::Inputs foggy = inputs_of(rtx50(), everything_on());
     foggy.level = {.known = true, .fog = true};
@@ -910,14 +902,9 @@ void check_capabilities()
     expect(!resolve(rtx50(), {}).on("paint_trails") && !resolve(rtx50(), {}).at("paint_trail_colour").in_effect,
            "paint trails off by default, their knobs out");
     expect(resolve(rtx50(), {{"paint_trails", "1"}}).value("paint_trail_colour").empty(), "the paint's colour by player by default");
-    // (the offline relit data) the draw-time de-lighting, the bounce pass, the in-game analysis's knobs retired - never
+    // (the offline relit data) the bounce pass, the in-game analysis's knobs retired - never
     // in effect, "No longer used" / relit's own bounce
-    const config::Resolution asked_retired = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_pbr", "1"}, {"rt_delight", "1"},
-                                                              {"rt_gi", "1"}});
-    for (const char* key : {"rt_delight", "rt_delight_strength"}) {
-        expect(!asked_retired.at(key).in_effect && !asked_retired.at(key).reason.empty(),
-               std::string(key) + ": retired (" + asked_retired.at(key).reason + ")");
-    }
+    const config::Resolution asked_retired = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_pbr", "1"}, {"rt_gi", "1"}});
     // (lighting round A) the bounce light per pixel back - from the relit light store, relit on with it; one shadow
     // model (strength, the sky test, the bake's agreement retired); relit as the surfaces' colours lit (its blend with
     // the bake and its residual retired)
@@ -1140,7 +1127,7 @@ void check_forces()
            "the Options screen: Shadows greyed - needs a ray tracing GPU");
 }
 
-// --resolve <ini> [machine] [surface-maps] [refresh Hz]: an ini file resolved on one of the machines
+// --resolve <ini> [machine] [refresh Hz]: an ini file resolved on one of the machines
 // above (rtx50, rtx40, amd, no-rt, x86, no-vulkan): every setting the ini sets that is out of effect, set by another or
 // not what was asked, with the reason - a read-only look at what a player's ini does on a machine.
 int resolve_file(const std::span<char*>& args)
@@ -1151,22 +1138,19 @@ int resolve_file(const std::span<char*>& args)
         return EXIT_FAILURE;
     }
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    enum Arg : uint8_t { kFile = 2, kMachine, kSurfaceMaps, kRefresh };
+    enum Arg : uint8_t { kFile = 2, kMachine, kRefresh };
     const std::string machine = args.size() > kMachine ? core::at(args, kMachine) : "rtx50";
     const std::map<std::string, config::Capabilities (*)()> machines = {{"rtx50", &rtx50}, {"rtx40", &rtx40}, {"amd", &amd},
                                                                         {"no-rt", &no_rt_gpu}, {"x86", &x86_build},
                                                                         {"no-vulkan", &no_vulkan}};
     const auto made = machines.find(machine);
     config::Capabilities caps = made != machines.end() ? made->second() : rtx50();
-    if (args.size() > kSurfaceMaps) {
-        caps.surface_maps = std::string(core::at(args, kSurfaceMaps)) == "1";
-    }
     if (args.size() > kRefresh) {
         caps.refresh_hz = std::atoi(core::at(args, kRefresh));
     }
     const config::Resolution resolution = config::resolve({.ini = config::ini_values(text), .caps = caps, .level = {}});
-    std::printf("%s on %s (%s, surface maps %s, %d Hz)\n", core::at(args, 2), caps.gpu.empty() ? "no Vulkan GPU" : caps.gpu.c_str(),
-                caps.x64 ? "64-bit" : "32-bit", caps.surface_maps ? "yes" : "no", caps.refresh_hz);
+    std::printf("%s on %s (%s, %d Hz)\n", core::at(args, 2), caps.gpu.empty() ? "no Vulkan GPU" : caps.gpu.c_str(),
+                caps.x64 ? "64-bit" : "32-bit", caps.refresh_hz);
     const std::vector<config::Setting>& all = config::settings();
     for (const char* heading : {"dead (set, not in effect)", "set by another setting / not as asked"}) {
         std::printf("\n%s:\n", heading);
@@ -1602,10 +1586,6 @@ void check_recommendations()
     constexpr int kLaptopHz = 60;
     recommend::Machine integrated = fake(no_rt, "Intel(R) UHD Graphics 630", kShared, kLaptopWidth, kLaptopHeight, kLaptopHz);
     integrated.integrated = true;
-    // (the installer runs it before the surface maps and the other data are made: judged on the hardware alone)
-    config::Capabilities no_data = rtx50();
-    no_data.surface_maps = false;
-    no_data.material_library = false;
     const std::vector<FakeMachine> machines = {
         {.what = "the anchor: an RTX 5070 Ti at 1440p 144 Hz",
          .machine = fake(rtx50(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),
@@ -1613,10 +1593,6 @@ void check_recommendations()
          .expected = {{"renderer", "vulkan"}, {"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "quality"},
                       {"ray_reconstruction", "1"}, {"denoiser", "auto"}, {"reflex", "on"},
                       {"max_fps", "120"}, {"resolution", "2560x1440"}, {"window", "fullscreen"}}},
-        {.what = "the anchor before the installer made the data (no surface maps): Ultra still",
-         .machine = fake(no_data, "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 165),
-         .gpu_class = GpuClass::kHigh,
-         .expected = {{"graphics_preset", "ultra"}, {"upscale_quality", "quality"}, {"max_fps", "120"}}},
         {.what = "an RTX 4090 at 4K 120 Hz",
          .machine = fake(rtx40(), "NVIDIA GeForce RTX 4090", k24Gb, 3840, 2160, 120),
          .gpu_class = GpuClass::kTop,

@@ -29,7 +29,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { helpFromHeader, isMain, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
-import { decodePng } from "../pbr_maps/png.ts";
+import { decodePng } from "../png.ts";
 
 type Vec3 = [number, number, number];
 type Chroma = [number, number];

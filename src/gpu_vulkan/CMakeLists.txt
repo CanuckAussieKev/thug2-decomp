@@ -58,7 +58,6 @@ add_library(thug2_gpu_vulkan STATIC
     vulkan_streamline_needs.cpp
     vulkan_reflex.cpp
     vulkan_surface.cpp
-    vulkan_detail.cpp
     vulkan_style.cpp
     vulkan_style_looks.cpp
     vulkan_snow.cpp

@@ -1,29 +1,17 @@
-// NOT ORIGINAL - surface maps for the characters' models ([Graphics] rt_characters; docs/design/vulkan.md "Characters"):
-// the skaters', the CAS parts', the peds', the cutscenes' and the skating animals' texture dictionaries
-// (models\<folder>\<name>.tex.xbx). Their textures are classified as skin, cloth, denim, leather, rubber, hair (or a
-// world class - a board's wood, a watch's metal) from the dictionary's name - the CAS parts are one dictionary each:
-// Hair_M_Long2, pant_leather, Shirt_Longsleeve, Hands, Face_Male_01 - and each texture's colour statistics (the
-// skin's hue and saturation, the jeans' blue); the whole-body ones (Skater_Hawk, the peds, the cutscenes) by the
-// statistics alone. Every entry is flagged FLAG_MODEL: the game uses it only with rt_characters on. A hair texture
-// records which way its strands run (FLAG_STRANDS_U: its luma varies more along v than along u) for the anisotropic
-// highlight.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+// NOT ORIGINAL - the characters' models' material kinds (material_kinds.ts --models): the skaters', the CAS parts', the
+// peds', the cutscenes' and the skating animals' texture dictionaries (models\<folder>\<name>.tex.xbx). Their textures are
+// classified as skin, cloth, denim, leather, rubber, hair (or a world class - a board's wood, a watch's metal) from the
+// dictionary's name - the CAS parts are one dictionary each: Hair_M_Long2, pant_leather, Shirt_Longsleeve, Hands,
+// Face_Male_01 - and each texture's colour statistics (the skin's hue and saturation, the jeans' blue); the whole-body ones
+// (Skater_Hawk, the peds, the cutscenes) by the statistics alone. Every entry is flagged FLAG_MODEL. A hair texture records
+// which way its strands run (FLAG_STRANDS_U: its luma varies more along v than along u) for the anisotropic highlight.
+import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { archivesIn } from "thug2-level-converter-core/level_port/archive_files.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
-import { type ClassName, classify, type Stats, type Usage, type Verdict } from "./classes.ts";
-import type { Rgba } from "./classical.ts";
-
-// A model dictionary as the game reads it (pbr_maps.ts Dictionary's shape): its name under Data (lower case, / between
-// parts), its bytes, its model's (<x>.skin.xbx beside it - the materials, read as a scene: which textures are base
-// passes, overlays, environment maps), and the folder its maps go to.
-export interface ModelDictionary {
-    name: string;
-    tex: () => Buffer;
-    scn: () => Buffer | null;
-    col: () => Buffer | null;
-    folder: string;
-}
+import { classify, type Stats, type Usage, type Verdict } from "./classes.ts";
+import { type Dictionary, walk } from "./dictionaries.ts";
+import type { Rgba } from "./image.ts";
 
 // The characters' folders under models\ (lower case): the skaters' (Skater_Male, Skater_female, Skater_Pro,
 // Skater_Secret), the peds' (Ped_Male, Ped_Female, Peds), the cutscenes' people and the animals (the skating goat,
@@ -36,17 +24,12 @@ export function isCharacterDictionary(name: string): boolean {
     return CHARACTER_PATH.test(lower) && lower.endsWith(".tex.xbx") && !SHADOW.test(lower);
 }
 
-const walk = (path: string): string[] =>
-    !existsSync(path)
-        ? []
-        : statSync(path).isDirectory()
-          ? readdirSync(path).flatMap((name) => walk(join(path, name)))
-          : [path];
-
-// The character model dictionaries: loose under Data\models, in Data\pre's archives, in the data overlay - the overlay's
-// copy first (as the game reads them), the maps beside the copy read (an archive's: in Data).
-export function modelDictionaries(root: string, overlays: readonly string[]): ModelDictionary[] {
-    const found = new Map<string, ModelDictionary>();
+// The character model dictionaries (dictionaries.ts Dictionary: the scene is the model beside it, <x>.skin.xbx - its
+// materials say which textures are base passes, overlays, environment maps): loose under Data\models, in Data\pre's
+// archives, in the data overlay - the overlay's copy first (as the game reads them), the kinds beside the copy read (an
+// archive's: in Data).
+export function modelDictionaries(root: string, overlays: readonly string[]): Dictionary[] {
+    const found = new Map<string, Dictionary>();
     const skinOf = (name: string): string => name.replace(/\.tex\.xbx$/, ".skin.xbx");
     const add = (base: string, folder: string) => {
         const files = new Map<string, string>();
@@ -125,7 +108,7 @@ export function hintOf(name: string): Hint {
 
 // Whether a texel's colour (0 - 1 sRGB) is skin's: red over green over blue (any tone - the game's skins run from pale
 // to dark), the hue (g - b) / (r - b) 0.1 - 0.9 (6 - 54 degrees), the saturation (max - min) / max 0.11 - 0.75, not
-// near black. The shader's per-texel weight (ff_shaders.cpp "the characters") is this test with soft edges.
+// near black.
 export function skinTexel(r: number, g: number, b: number): boolean {
     if (!(r >= g && g >= b) || r < 0.15) return false;
     const saturation = (r - b) / r;
@@ -155,28 +138,20 @@ export function denimLike(stats: Stats): boolean {
 
 export const SKIN_WHOLE_BODY = 0.5; // ... in a whole body's dictionary
 export const SKIN_NAMED = 0.3; // ... in a dictionary named for skin (hands, a head: eyes, brows and lips are in it)
-export const SKIN_TEXELS = 0.15; // a garment's share from which its skin-coloured texels are shaded as skin (an atlas)
-export const SKIN_GARMENT = 0.85; // ... and up to which (past it the garment is skin-coloured: a brown jacket, a tan hat)
 
-export interface CharacterVerdict extends Verdict {
-    skinTexels?: boolean; // a garment with skin in it: its skin-coloured texels shaded as skin (FLAG_SKIN_TEXELS)
-}
-
-// A character texture's class, or why it gets no map: the level rules' skips first (too small, overlays, environment
+// A character texture's class, or why it gets no kind: the level rules' skips first (too small, overlays, environment
 // maps, decals, see-through or cut-out textures, flat art) - but hair keeps its cut-outs (strands on clear, as foliage);
 // a shiny material (an environment pass) is metal when grey (buckles, chains), else leather; then the dictionary's
 // hint with the texture's skin share (skinShare - the whole bodies' and pros' textures are atlases of skin and clothes):
 //   hair - hair (brown hair is skin-coloured: no test);
-//   skin (hands, heads, faces, legs) - skin from SKIN_NAMED, else default (eyes, teeth, brows: plain per-pixel
-//     lighting with a class bump that doesn't emboss an eye);
+//   skin (hands, heads, faces, legs) - skin from SKIN_NAMED, else default (eyes, teeth, brows);
 //   legwear - denim when blue, else cloth; denim, leather, rubber, cloth - that, never skin: a garment's colour can't
-//     tell a brown jacket from bare arms, so its skin-coloured texels are shaded as skin only when they are part of it
-//     (SKIN_TEXELS - SKIN_GARMENT: an atlas of a shirt and the arms in it);
+//     tell a brown jacket from bare arms;
 //   fur (the animals) - cloth;
 //   metal, wood - that class;
 //   none (a whole body: the pros, the peds, the cutscenes) - skin from SKIN_WHOLE_BODY, else denim when blue, else
-//     cloth, skin texels from SKIN_TEXELS.
-export function classifyCharacter(stats: Stats, usage: Usage, hint: Hint, skin: number): CharacterVerdict {
+//     cloth.
+export function classifyCharacter(stats: Stats, usage: Usage, hint: Hint, skin: number): Verdict {
     const level = classify(stats, usage);
     if (level.skip) {
         const strands =
@@ -186,22 +161,17 @@ export function classifyCharacter(stats: Stats, usage: Usage, hint: Hint, skin: 
         if (!strands) return level;
     }
     if (usage.shiny) return { name: stats.saturation < 0.15 ? "metal" : "leather" };
-    const garment = (name: ClassName): CharacterVerdict => ({
-        name,
-        skinTexels: skin >= SKIN_TEXELS && skin < SKIN_GARMENT,
-    });
     switch (hint) {
         case "hair":
             return { name: "hair" };
         case "skin":
             return { name: skin >= SKIN_NAMED ? "skin" : "default" };
         case "legwear":
-            return garment(denimLike(stats) ? "denim" : "cloth");
+            return { name: denimLike(stats) ? "denim" : "cloth" };
         case "denim":
         case "leather":
         case "rubber":
         case "cloth":
-            return garment(hint);
         case "metal":
         case "wood":
             return { name: hint };
@@ -209,7 +179,7 @@ export function classifyCharacter(stats: Stats, usage: Usage, hint: Hint, skin: 
             return { name: "cloth" };
         case "none":
             if (skin >= SKIN_WHOLE_BODY) return { name: "skin" };
-            return garment(denimLike(stats) ? "denim" : "cloth");
+            return { name: denimLike(stats) ? "denim" : "cloth" };
     }
 }
 

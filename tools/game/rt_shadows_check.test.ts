@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -536,10 +535,10 @@ test("pbr: a little lighter and darker passes; a big change, black or white-out 
     assert.deepEqual(configValues("on", "pbr"), { "Graphics.rt_pbr": "1" });
     assert.deepEqual(configValues("off", "pbr"), { "Graphics.rt_pbr": "0" });
     const on =
-        "rt_pbr: per-pixel lighting on (specular 1.00, normals 1.00, objects too)\n" +
-        "surface maps: levels/bo/bo.tex.xbx.pbr - 377 of 377 maps attached";
+        "rt_pbr: per-pixel lighting on (objects too)\n" +
+        "material kinds: levels/bo/bo.tex.xbx.kinds - 377 of 377 attached";
     assert.deepEqual(logProblems("on", on, "shadows", "pbr"), []);
-    assert.match(logProblems("on", "rt_pbr: per-pixel lighting on", "shadows", "pbr").join(), /no surface map/);
+    assert.match(logProblems("on", "rt_pbr: per-pixel lighting on", "shadows", "pbr").join(), /no material kind/);
     assert.match(logProblems("off", on, "shadows", "pbr").join(), /in the off log/);
     assert.deepEqual(logProblems("off", "", "shadows", "pbr"), []);
 });

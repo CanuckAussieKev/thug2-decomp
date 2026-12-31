@@ -136,7 +136,6 @@ struct BoundState {
     SurfaceUniforms surface_uniforms{};
     VkDescriptorBufferInfo surface_block{};
     VkDescriptorBufferInfo pushed_surface_block{};
-    VkDescriptorImageInfo pushed_surface_map{};
     VkDescriptorImageInfo pushed_emission{}; // (round SUBPIX: a relit draw's emission map)
     bool surface_kept = false;
     bool surface_pushed = false;

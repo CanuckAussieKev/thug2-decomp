@@ -142,9 +142,6 @@ const std::vector<Knob>& knobs()
 
         {"rt_pbr", S::kSurfaces, false},
         {"rt_pbr_objects", S::kSurfaces, false},
-        {"rt_detail", S::kSurfaces, false},
-        {"rt_relief", S::kSurfaces, false},
-        {"rt_characters", S::kSurfaces, false, P::kPlain, 0.0F, 0.0F, "Skin, cloth and hair"},
         {"rt_reflections", S::kSurfaces, false},
 
         {"rt_style", S::kStyle, true},

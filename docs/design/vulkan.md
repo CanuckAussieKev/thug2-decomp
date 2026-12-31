@@ -13,7 +13,12 @@ and menus are never replaced by processed copies: the maps beside them are side 
 below that describe those features are history.
 
 Removed (2026-12-31, THUG2's own shapes): the smoothed curves (`rt_tessellation`, `rt_tess_*`, `rt_displacement`) and
-building relief (`building_relief`). What draws a level is the level's own triangles.
+building relief (`building_relief`). What draws a level is the level's own triangles. The maps made from the textures
+too - normals, height and roughness per texel (`tools/pbr_maps`, the `.pbr` files, `rt_pbr_normal_strength`), the relief
+drawn from them (`rt_relief`), the characters' (`rt_characters`) - and the scanned detail layer (`rt_detail`,
+`tools/detail_materials`, the material library `thug2-decomp-materials.t2dm`), with the retired `rt_delight`: a surface is
+the game's own texture lit as one material - "Per-pixel lighting and material kinds" below. Files a player already made
+are not read any more. Passages below that measure or tune those maps are history.
 
 ## The goal
 
@@ -1644,7 +1649,8 @@ blue); the glass was the reflections'.
   direction (a golden-angle disc, turned by a quarter of its step in each pixel of a 2 x 2 block), averages their hits
   and stores its weight negative; the apply blurs such pixels with their rough neighbours (a 3 x 3 tent by weight) - 16
   directions seen per neighbourhood, no noise, no history. Water and shiny surfaces stay one deterministic mirror ray.
-- **Surfaces glossy by their surface maps** (`rt_reflection_surfaces`, 1; needs `rt_pbr`'s maps; added 2026-11-15):
+- **Surfaces glossy by their surface maps** (history: the maps are gone, a surface reflects as its kind - "One light
+  model for the weight" below; `rt_reflection_surfaces`, added 2026-11-15):
   before, only the environment-mapped materials reflected - polished floors and metal the game left without a shine
   never did. Now the material table (`vulkan_rt_materials.cpp` surface_reflection) gives a material with no shine of its
   own, not seen through, whose texture has a map a reflectivity from the map's surface kind (`vulkan_surface.cpp`
@@ -1679,21 +1685,21 @@ blue); the glass was the reflections'.
   colour; the weight is the largest channel). The lobe's rays spread over a cone of GGX's alpha radians (at most 0.5;
   narrower than three pixels' angle - what the apply's 3 x 3 blur resolves - one mirror ray). Two ways in, so the
   environment's specular is counted once:
-  - **added**: every surface the light model shades through its surface map (`rt::kReflectSurface` - every mapped
-    surface but water and glass, with or without the game's shine; the raster's `SurfaceDraw::traced`, which blended
-    draws no longer set: the pass sees only what the depth holds) left its environment's specular out where its texel
+  - **added**: every surface whose texture's kind is known (`rt::kReflectSurface` - every one
+    but water and glass, with or without the game's shine; the raster's `SurfaceDraw::traced`, which blended
+    draws no longer set: the pass sees only what the depth holds) left its environment's specular out where its material
     is smoother than `kReflectionRoughest` (`surface_finish` keeps smoothstep(0.525, 0.7, r) of its estimate): the pass
-    adds E x the share left out - F0 the material table's for the map's kind (a metal's its texel's colour), roughness
-    the map's at the hit. Rays that miss everything without a sky drawn take the surface's own estimate (its light store
+    adds E x the share left out - F0 and roughness the material table's for the kind (a metal's F0 its texel's
+    colour). Rays that miss everything without a sky drawn take the surface's own estimate (its light store
     word, probe or bake - `own_environment`), never a hole;
-  - **in place**: water, glass and the game's shine on a surface without a map hold the game's sphere-mapped sky in
+  - **in place**: water, glass and the game's shine on a surface of no known kind hold the game's sphere-mapped sky in
     their colour - the surface's estimate, which can't be taken out of the colour: colour x (1 - E) + reflection x E
     (the base layer's alpha carries what of the drawn pixel is replaced), the materials the table's water (n 1.333),
     glass (n 1.52, smooth) and a new `lacquer` kind (n 1.5, roughness 0.25 unmeasured - the old coat's 0.06 rad lobe)
     for car paint and the game's sheens. The game's shine (`reflectivity`) only says that a surface reflects; the
     mask passes still say where.
-  Checks: `thug2_vulkan_rt_reflections_check` - the perfect mirror (a white metal map: E 1, drawn black), water, glass,
-  lacquer, the masks and covers, a rough map, the sky's misses and a mapped tile / stone (added) against the processor's
+  Checks: `thug2_vulkan_rt_reflections_check` - the perfect mirror (a smooth white metal: E 1, drawn black), water, glass,
+  lacquer, the masks and covers, a rough metal, the sky's misses and a smooth tile / stone (added) against the processor's
   E; the light model's energy, Fresnel rise and white furnace on the processor.
 - **The skater's shadow** (`rt_shadow_objects`, now 1 by default): the skater, peds and vehicles cast ray-traced shadows,
   and while a shadow pass casts them `rt::set_object_shadows_replaced` (a contract addition) tells the shadow component
@@ -2937,7 +2943,7 @@ and without cel shading:
    are the uniforms and dynamic states, read for every draw), the draw's primitive and stride, whether its vertices have
    a relit light store, the draw's role, the view's per-surface light state (`surface_light_translation_bits` - every
    global `surface_light_force` / `_finish` read), the upscaler's motion and texture bias, the retro geometry, the
-   volumetric fog's replacing and the pipelines' scene. `surface_draw`'s bits (the surface maps, the material table) are
+   volumetric fog's replacing and the pipelines' scene. `surface_draw`'s bits (the material kinds, the material table) are
    worked out again for each draw and must match; the pass's formats must be the kept key's. The draws a feature decides
    alone are translated afresh while it is on (rt_water's candidates, the snow, the paint, the wet ground, cel shading),
    as is a draw drawn meanwhile without its traced light. The kept translations are forgotten when a pixel shader is
@@ -4022,8 +4028,7 @@ back exactly; a career level's own time of day unchanged; the frame time while t
 off by default - nothing is drawn differently then: no listener, no motion bit, the scale never published).
 
 - **The textures' level of detail** (round GRIT): the draws of the view being upscaled add log2(drawn / output width) to
-  their samplers' bias (`upscale_texture_lod_bias`, `with_lod_bias` - the game's stage textures, their surface maps and
-  the detail materials; -0.58 at Quality, 0 at DLAA - NVIDIA's DLSS Programming Guide's mip bias; one rule for FSR too).
+  their samplers' bias (`upscale_texture_lod_bias`, `with_lod_bias` - the game's stage textures; -0.58 at Quality, 0 at DLAA - NVIDIA's DLSS Programming Guide's mip bias; one rule for FSR too).
   Before, the textures were sampled for the drawn pixels: a level blurrier than the output can show, and Ray
   Reconstruction's albedo guide with them. BO noon against `pt ref`: the fine band 0.660 -> 0.704 of the reference's,
   the 15 x 15 local contrast 0.952 -> 0.982.
@@ -4319,8 +4324,7 @@ and native ours' 4 050 (base 4 228) - the coins' sub-pixel glints, the water's w
 point a pixel. FSR's native AA (100 %) keeps more (6 301 - with the reactive mask now letting the water's light through).
 Nothing for the denoiser to own there; the mode for a native picture without that sparkle is `upscale_quality=dlaa`.
 Named for later: the coins seen through the water are traced (the front layer's other side) and the rays read a texel at
-level 0 with no footprint - a ray cone's level of detail there would prefilter their glints (Toksvig on the surface maps
-is the raster's).
+level 0 with no footprint - a ray cone's level of detail there would prefilter their glints.
 
 **5. Ray Reconstruction boiling where ours is still (the user's Barcelona net, 09-55, a still camera).** At the user's pose
 (night, the world frozen, 1920 x 1080 / 1280 x 720 drawn; temporal deviation of display luma, per pixel and of 16 x 16
@@ -5146,363 +5150,61 @@ DLSS and the markers share one frame token (`streamline_frame_token`), let go at
 logged, nothing done. **Checked:** `thug2_vulkan_reflex_check` - off (not running, the upscaler still is), on, boost and
 on without an upscaler: running, each frame's start paced once.
 
-### Per-pixel lighting and surface maps (`rt_pbr`)
+### Per-pixel lighting and material kinds (`rt_pbr`)
 
-`gpu_vulkan/vulkan_surface` + the fixed-function generator (`ff_key.h` `kSurface*`, `ff_shaders.cpp` "the per-pixel
-lighting"), `[Graphics] rt_pbr` (off by default), `rt_pbr_specular`, `rt_pbr_normal_strength`, `rt_pbr_objects`. No ray
-tracing needed; with it the bake's sun (R4's fit) is the light the maps answer to.
+`gpu_vulkan/vulkan_surface` + the fixed-function generator (`ff_key.h` `kSurface*` and `kMaterial*`, `ff_shaders.cpp`),
+`[Graphics] rt_pbr`, `rt_pbr_objects`. No ray tracing needed. A surface is the game's own texture, lit per pixel with its
+smooth vertex normal as one material: the roughness and F0 are the material's, the same over the whole texture.
 
-- **The maps** are made offline from the player's own textures (`tools/pbr_maps/pbr_maps.ts make --game <folder>`, or
-  `unpack_game.ts --pbr-maps classical`, recorded so `--restore` removes them): for each level dictionary
-  `levels\<x>\<x>.tex.xbx` the game reads (skies left out) - the data overlay's copy (`thug2-decomp-data`: the ported
-  levels), else an archive's in `Data\pre`, else the loose one - a file `<x>.tex.xbx.pbr` beside that copy (in the
-  overlay, or in `Data\levels\<x>` for an archive's) (`formats/surface_map_format.h`:
-  "T2SM" v1, entries of checksum, the texture's content hash - FNV-1a 64 of its first level as stored -, size, class,
-  generator, F0, then RGBA8 texels: normal x along +u, y along +v as 0 - 255 for -1 - 1, roughness, height 0.5 = the
-  surface). A map is used only for the texels it was made from: an upscaled or modded texture keeps none until the
-  maps are made again (the log says so per dictionary).
-- **Which generator.** The classical one (`classical.ts`): height = the band-passed luma (scales 1-8 texels x size /
-  256, dark is low), normals by a Sobel filter x 3 x the texture's bump (below), roughness = the class's base ± half its range by
-  the local grain. The classical generator is the only one (a neural candidate, CHORD, was dropped: research-only
-  weights, a GPU run before play).
-- **Which textures** (`classes.ts`, in order): skipped - smaller than 16 texels, environment maps (the sky pictures
-  sphere-mapped on), textures used only as a later pass (overlays, light maps), decal passes, blended passes whose
-  texture is see-through (> 10% of it under 0.9 alpha, the game's doubled alpha read: 128 is opaque), cut-outs (> 20%
-  under half alpha) unless green (foliage), flat art and text (< 24 distinct 5-bit colours). The six levels of the
-  in-game check (foun, z_dt, BO, z_ho, sch, AU with their `_net` dictionaries): 2,697 maps of 5,222 textures in 12 s -
-  1,240 skipped as see-through, 444 overlays, 300 cut-outs, 251 flat art / text, 224 decals; classed concrete 987,
-  default 793, stone 449, wood 196, foliage 136, ground 45, tile 26, water 25, metal 23, asphalt 15, glass 2. (A first
-  look in BO had the default class at 0.45 - 0.8 and the normals at 4 x: plastered walls sparkled - raised to 0.55 -
-  0.85, 3 x.)
-- **Roughness** - AI or classical, a generator's roughness is clamped into its texture's class's range; the class from
-  the level's materials (a material with an environment pass is shiny: grey - metal, see-through - glass, else glazed
-  tile) and the texture's colour statistics (hue, saturation, luma, grain, streaks):
-
-  | class | roughness range | base | F0 | bump |
-  |---|---|---|---|---|
-  | default (painted) | 0.55 - 0.85 | 0.72 | 0.04 | 0.5 |
-  | asphalt | 0.75 - 0.95 | 0.88 | 0.04 | 0.4 |
-  | concrete | 0.7 - 0.95 | 0.85 | 0.04 | 0.6 |
-  | stone, brick | 0.6 - 0.95 | 0.8 | 0.04 | 1.3 |
-  | metal | 0.25 - 0.6 | 0.4 | 0.6 | 0.4 |
-  | wood | 0.55 - 0.85 | 0.7 | 0.04 | 0.7 |
-  | glass | 0.05 - 0.2 | 0.1 | 0.04 | 0 |
-  | water | 0.03 - 0.12 | 0.06 | 0.02 | 0.2 |
-  | foliage | 0.6 - 0.85 | 0.75 | 0.04 | 0.6 |
-  | ground (dirt, sand) | 0.8 - 1.0 | 0.92 | 0.04 | 1.0 |
-  | fabric, skin | 0.7 - 0.95 | 0.85 | 0.04 | 0.5 |
-  | tile (glazed) | 0.2 - 0.5 | 0.35 | 0.04 | 0.6 |
-
-- **Bump** - each texture's own (`surfaces.ts`), baked into its normals (no field in the file: it comes from the level,
-  so changing it means running the tool again anyway, and old files stay as they are). The classical generator turns
-  every speck of luma into relief; on a surface smooth by definition - a street, a slab, a sidewalk - that read as a
-  field of melted lumps, worst where an old 64 - 128 texel texture is stretched over a whole street (each speck a lump
-  a hand wide) and with `rt_pbr_normal_strength=2`. Two pieces of evidence from the level move the class's bump:
-  - *the terrain* under the faces the texture is drawn on: each scene triangle (a material's first pass) is matched to
-    the face of the collision object of its sector's checksum that holds its centre (plane within 6 units, normals
-    within ~45 degrees, 2 units past the edges allowed) - in LA ~60% of the drawn area lands on a telling terrain (the
-    rest DEFAULT); BO's huge backdrops have no collision, its streets do. Each terrain has a bump (smooth concrete 0.2, asphalt 0.2, sidewalk 0.25, glazed
-    tile 0.3, smooth metal 0.15, masonite 0.2, rough concrete 0.6, wood 0.6, brick 1.3, rock 1.3, gravel 1.2, shingle
-    1.0...; DEFAULT and GENERIC say nothing). A terrain is picked for its sound and a class from colour statistics, both
-    err (THPS3's LA paves its street with rough concrete; a facade's wall is "smooth concrete"), so the bump is the
-    geometric mean of the terrains' (area-weighted) and the class's, leaning to the class's when the telling terrains
-    cover less than half of the texture's area;
-  - *the texel size*: world units per texel (the area-weighted geometric mean of sqrt(world area / uv area) over the
-    triangles, over sqrt(width x height)); coarser than 1.5 units (THUG2's units are about an inch) scales the bump by
-    1.5 / size, down to 0.25 - a bump's slope is its height over its width, and a speck's height doesn't grow with the
-    texel it was stretched over.
-
-  LA (THUG2): the street (asphalt + smooth concrete, 3.7 units a texel) 0.8 -> 0.14, sidewalks and slabs 0.8 -> 0.2 -
-  0.35, its brick 1.3 -> 1.29; THPS3's LA (converted): its brick (rough concrete there) 1.3 -> 0.88, slabs 0.5 -> 0.19.
-  A model's maps (CHORD) are scaled to the same bump (x and y times bump / the class's, renormalised). The pictures
-  (`--pictures`) are the textures covering the most of the level, named with their class, bump and evidence.
-
-- **In the game.** With `rt_pbr=1` the Vulkan Gpu installs `engine/gfx/surface_maps.h`'s `SurfaceMaps`; render_pc's
-  dictionary loader (`render_pc/surface_map_load`) reads `<file>.pbr` and attaches each map to its texture (matched by
-  checksum and content hash). The map becomes an A8R8G8B8 texture with its mips made on the processor (normals averaged
-  and renormalised, roughness widened where they spread - Toksvig: alpha^2 + (1 - |n|) / |n|) and is let go of with its
-  texture. The dictionaries the game loads by name - levels' and models' (`load_tex_dict`, from an archive or a
-  file) - are looked up; those handed over as memory (`load_tex_dict_from_memory`: the asset loader's) get none.
+- **The kinds.** What a texture shows - its row of the material table ("One light model" below) - is worked out offline
+  from the player's own files (`tools/material_kinds/material_kinds.ts make --game <folder> [--models]`;
+  `unpack_game.ts --material-kinds` runs it and records the files for `--restore`; the installer runs it). For each
+  level dictionary the game reads (`levels\<x>\<x>.tex.xbx`, the skies left out: the data overlay's copy, else an
+  archive's in `Data\pre`, else the loose one) a file `<x>.tex.xbx.kinds` beside that copy
+  (`formats/material_kind_format.h`: "T2MK" v1, 16 bytes a texture: checksum, the content hash of its first level as
+  stored - FNV-1a 64 -, the kind, flags, its mean albedo). A kind is used only for the texels it was worked out from: a
+  modded texture keeps none until the files are made again (the log says so per dictionary).
+- **How a texture is classed.** Left out: smaller than 16 texels, environment maps, textures used only as a later pass
+  (overlays, light maps), decals, see-through textures (> 10% of it under 0.9 alpha), cut-outs (> 20% under half alpha)
+  unless green, flat art and text (< 24 distinct 5-bit colours). Then its class (`classes.ts`) from the level's
+  materials (one with an environment pass is shiny: grey - metal, see-through - glass, else glazed tile) and its colour
+  statistics (hue, saturation, luma, grain, streaks). Then the terrain of the collision faces under the triangles drawn
+  with it, over every level that draws it (`texture_terrain.ts`: a triangle's centre against the face within 6 units):
+  the terrain covering at least half of the matched area decides (`kinds.ts` `decideKind`), a painted texture mostly on
+  upright faces of the DEFAULT terrain is plaster, glass and water stay what they are, else the class's kind.
+- **The characters** (`characters.ts`, `--models`): the dictionaries `models\Skater_*`, `Ped_*`, `Peds`, `Cutscenes`,
+  `Animals` (shadows left out), with the model's `.skin.xbx` read as the scene. The CAS parts are one dictionary each, so
+  its name is the first evidence - `Hair_*` hair; `Hands`, `Face_*` skin; `pant_*` denim when blue, else cloth;
+  `*leather*`; shoes, kneepads rubber; watches metal; boards wood - then each texture's share of skin-coloured texels: a
+  skin-named dictionary's texture is skin from 30%, a whole body's from 50%; a garment is never skin (a brown jacket and
+  a tanned arm are the same colour). Their entries are flagged `kFlagModel`; hair's also which way its strands run
+  (`kFlagStrandsU`).
+- **In the game.** With `rt_pbr=1` the Vulkan Gpu installs `engine/gfx/material_kinds.h`'s `MaterialKinds`; render_pc's
+  dictionary loader (`render_pc/material_kind_load`) reads `<file>.kinds` and attaches each kind to its texture, which
+  keeps it for as long as it lives. A level dictionary with no file: every texture painted (roughness 0.72, F0 0.04), and
+  the log names the tool. The dictionaries handed over as memory (`load_tex_dict_from_memory`) get none.
 - **Which draws.** A draw whose program ends by multiplying with the vertex colour - a material's generated shader, the
-  single-texture `kTextureVertexX4` / `kTextureConstantAlpha` - not pre-transformed, not points: with a map on its first
-  texture it gets `kSurfaceLighting | kSurfaceMap` (+ `kSurfaceLit` when lit by lights with normals); without one, a
-  lit draw with normals gets `kSurfaceLighting | kSurfaceLit` (objects lit per pixel; `rt_pbr_objects=0` leaves them).
-  Everything else - and every draw with `rt_pbr=0` - keeps `surface` 0: its key's bytes, and so its shaders, are the
-  same as without this work (all 50,180 shaders the ff check generates are byte-identical to main's).
-- **The shader.** The vertex shader adds the camera-space normal and position and the lighting's parts that don't
-  depend on the normal (Ce + Ca (Ga + sum La), and Cd). The fragment shader: the normal - the vertex's, or the
-  triangle's own from the position's derivatives - bent by the map through a tangent frame made per pixel: the
-  gradients of u and v along the surface from the screen derivatives of the position and stage 0's coordinates,
-  (du/dx (dP/dy x N) + du/dy (N x dP/dx)) x sign(N . (dP/dx x dP/dy)), scaled by the longer of the two; no frame where
-  the coordinates don't change (beyond rounding). Lit draws: Direct3D 9's diffuse formula per pixel with the draw's
-  lights. The world: the bake kept, scaled by (a + N'.L) / (a + N.L) toward the sun where the bake is sunlit (its light
-  level, luma of 2 x v0, from 0.35 to 0.8) and by (1.5 + N'.up) / (1.5 + N.up) at 0.5 elsewhere (the sky), the scale held to
-  0.55 - 1.5; a = 0.45. The sun: the console's `rt sun`, else the bake's (R4's fit, with ray tracing), else the game's
-  shown sun at half weight, else none (the sky's part alone). Then the program runs with that in place of v0, and GGX
-  specular (Smith-Schlick, Schlick's Fresnel with the class's F0, pi x the BRDF x N.L - the convention in which the
-  diffuse term is the light x N.L) is added x `rt_pbr_specular`, per light or toward the sun where sunlit.
-- **Why per pixel and not per-mesh tangents.** The game's meshes have no tangents, share arenas, and the CPU rewrites
-  the skinned ones each frame; a tangent stream would need a second vertex binding per draw kept in step with all of
-  that. The derivative frame is the per-triangle (Lengyel) tangent frame exactly - what a MikkTSpace pass gives a flat
-  triangle before averaging at the vertices - follows the skinning by itself and turns with a mirrored mapping; the
-  check below compares it with the quad's own u / v gradients. The price: the frame is per triangle (a curved surface's
-  map is lit facet by facet along its tangents; its normal stays the interpolated one).
-- **How the effects meet it.** R4's shadows, R5's occlusion and the bounce are full-screen passes after the opaque
-  world: they act per pixel on what the lighting wrote (the traced shadow darkens the bent highlights with the rest).
-  R3's material table carries each material's map (`MaterialRecord::surface_texture`, its slot in the bindless array)
-  with `material_has_surface()` / `material_surface_lod()` in `material_glsl()` - for hit shading, a normal-mapped
-  bounce and rough reflections; GI doesn't read it yet. The record is 64 bytes a row: the water / glass work's
-  `reflection_class` and `reflection_mask`, then `surface_texture` and `f0`.
-- **One F0.** `MaterialRecord::f0` is the material's Fresnel reflectance face-on, decided in one place
-  (`record_f0()`, vulkan_rt_materials): a material the reflections class as water (`rt::kReflectWater`) gets
-  `rt::kReflectWaterF0` (0.02, engine/gfx/rt_scene.h) whatever its map says; any other its surface map's class's F0
-  (0 without a map). The reflections pass reads water's F0 from the record (it had its own 0.02 constant); glass keeps
-  `rt_glass_reflectance` (an art setting - the game's windows are reflective sheets, real glass's 0.04 showed nothing)
-  and shiny surfaces their reflectivity-based curve. The maps' classes give water 0.02 too (tools/pbr_maps/classes.ts),
-  so the per-pixel highlight (SurfaceUniforms' F0, from the map) and the reflections agree on a water texture.
-- **The key's bytes with the upscaler.** `FragmentKey::surface` and `motion` took its two spare bytes; `VertexKey`
-  had one spare, so it grew from 36 to 40 bytes (`motion`, `surface`, three spare - no padding). The varyings: the
-  per-pixel lighting's at locations 7 - 10, the motion vectors' at 11 and 12; a draw can have both (its fragment shader
-  writes `o_motion` at location 1 after the lit colour). With `rt_pbr=0` and `upscaler=off` the generated shaders are
-  byte-identical to before.
-- **Hooks for the other work streams.** The relit mode: `ff_key.h` `kSurfaceRelit` (reserved) and
-  `SurfaceUniforms::relit` - a key with it keeps the per-pixel normal (`surface_n`, `surface_geo`), view (`surface_v`),
-  roughness and specular, and replaces the bake's term where `surface_lighting()` builds `surface_v0`. Tessellation /
-  displacement: the height is the map's alpha (0.5 the surface), bound at `kSurfaceMapBinding` (7) for a key with
-  `kSurfaceMap` and in the material table (`surface_texture`); `surface_map_for(colour)` finds a texture's map.
-- **Checked.** `thug2_vulkan_pbr_check` (28 checks; the RTX 5070 Ti and the AMD Radeon, validation and synchronization
-  validation 0): a quad drawn with the game's material shader and a synthetic map (an 8 x 8 grid of tilted normals and
-  stepped roughness, point-sampled) into a float target, each of ~12,000 - 15,500 clear-cut pixels against the
-  processor's ray-cast of the same formulas with the quad's own tangent frame - lit facing the camera, turned 35 / 20
-  degrees, u mirrored, the mapping turned 90 degrees, u and v mirrored, baked sunlit and in the shade, no normals in the
-  vertices, constant coordinates (no frame), no map (lights per pixel): 100% within 0.003, the worst 0.0005 (16-bit
-  floats); `rt_pbr` off: the original's shader against Direct3D 9's vertex lighting the same way; every pixel finite;
-  the map changes a baked picture. `thug2_vulkan_rt_materials_check` (+2): a map in its own bindless slot, read through
-  the material texel for texel, cleared when its texture goes. `thug2_ff_shader_check --surface`: every key that can
-  take the bits (45,792 fragment keys more: 99,042 modules, 153,962 pipelines) generated, compiled, validated and
-  made into pipelines - none refused, no validation message, on both GPUs. `thug2_format_check`: the file's reader and
-  the TypeScript writer on one sample (the same bytes). `tools/pbr_maps/*.test.ts`: the hash, the file, the classical
-  maps' orientation (+u, +v), the classes. In the game: `tools/game/rt_shadows_check.ts --effect pbr` - with the
-  user's settings (every ray-traced effect on, 8x MSAA) 13 spots in foun, z_dt, BO, z_ho, sch and AU: mean luma change
-  1.0 - 7.0 of 255, at most 0.05% turned black and 0.01% white, maps attached in every level; with a plain ini and
-  main's build as the baseline, `rt_pbr=0` against main 0.00 - 0.01% (the noise). The sky's ratio was (1 + N'.up) /
-  (1 + N.up) in those runs: foun's indoor bake (no sun) was darkened at the clamp (8.9% of foun-deck, median 0.55);
-  with (1.5 + ...) foun, BO and z_dt again: foun-deck 0.9% changed (median 0.86), mean luma change 0.4 - 6.9.
-- **Cost** (`thug2_vulkan_pbr_check --perf`: a full-screen 1920 x 1080 layer of the material shader with a map):
-  RTX 5070 Ti 0.041 ms off, 0.056 lit, 0.052 baked; the AMD Radeon integrated GPU 0.21 ms off, 2.1 lit, 2.2 baked - the
-  shader's arithmetic (frame, two normalisations, GGX) is ten times the original's there. The game's frame lines were
-  too few to separate the difference from the noise (35 - 40 ms either way with everything on).
-
-### Detail materials and de-lighting (`rt_detail`, `rt_delight`)
-
-`gpu_vulkan/vulkan_detail` + `ff_key.h` `kDetail*` (the fragment key's `detail` byte, a former spare: the key stays
-52 bytes), `[Graphics] rt_detail` / `rt_detail_strength`, `rt_delight` / `rt_delight_strength` (all off by default).
-Both act only on the draws `rt_pbr` lights with a surface map (`kSurfaceMap`, never with cel shading's bands).
-
-- **The library** (`formats/detail_material_format.h`: "T2DM" v1, `thug2-decomp-materials.t2dm` in the game folder)
-  is made on the player's machine: `node tools/detail_materials/detail_materials.ts fetch` downloads one CC0 scan per
-  kind (`materials.json`: the URLs, MD5s, sizes and licences - Poly Haven, every asset CC0 per polyhaven.com/license;
-  1K PNGs, ~130 MB for the twelve, into `out\detail_materials`; nothing committed), `pack --game <folder>` makes each
-  kind's detail texture (`detail_texels.ts`: the scan's grain only - the normal and roughness less a wrapping box blur
-  of a sixteenth of the tile, the colour's luminance over its local mean (0.25 - 2) - so the scan's own layout, brick
-  courses or slabs, doesn't print over the game's) and assigns every texture that gets a surface map a kind, its world
-  size and its mean luminance.
-- **The kinds** (asphalt `asphalt_02`, smooth concrete `concrete_floor_02`, rough concrete `granular_concrete`, brick
-  `brick_wall_02`, stone `rock_04`, metal `metal_plate`, wood `fine_grained_wood`, dirt `dirt`, grass `sparse_grass`,
-  tiles `interior_tiles`, plaster `plastered_wall`, gravel `gravel_floor`) and each one's real material - roughness,
-  the detail's roughness swing, F0, metalness, how far the kind's roughness replaces the map's - in `materials.json`.
-- **Which kind.** `texture_terrain.ts` looks every scene triangle up among the level's collision faces by its centroid
-  (to 1/8 unit: the collision is made from the same geometry) and counts its area under the face's terrain type;
-  `kinds.ts decideKind`: glass and water never; a terrain kind (CONCSMOOTH / SIDEWALK / WETCONC smooth concrete,
-  CONCROUGH rough, ASPHALT, BRICK, ROCK stone, METAL*, WOOD*, DIRT / DIRTPACKED / SAND dirt, GRASS*, TILE, GRAVEL)
-  covering half the matched area; mostly DEFAULT faces, at most 30% of the area level and a painted (default) class:
-  plaster; else the surface map's class (`classes.ts`, the same classification as the maps). A texture the library
-  doesn't list (made before a level was added) takes its class's kind in the game too. All the main install's levels
-  (2026-11-14): 19,037 textures - smooth concrete 7,456, none 2,624, stone 1,945, wood 1,846, plaster 1,404, metal
-  1,279, grass 861, rough concrete 436, dirt 369, tile 287, brick 281, asphalt 200, gravel 49; 6,505 by terrain, 12,532
-  by class. `pack --report <file.tsv>` lists each texture's evidence.
-- **The shader** (`ff_shaders.cpp` "the detail layer"; `DetailUniforms` at binding 15, the kind's texture at 16 - a
-  1024-square RGBA8 texture with its mips, sampled repeating, trilinear, 8x anisotropic): the detail at stage 0's
-  coordinates x the texture's repeats (its metres per texture unit - the area-weighted median over its triangles -
-  over the scan's tile size); its weight = strength x (1 - smoothstep(0.5, 3, log2 of its texels a pixel)) - it fades
-  as it shrinks, so far away the original look is untouched; its slope added to the map's tangent-space normal (x the
-  map's z) before the per-pixel frame; the roughness moved toward the kind's and swung by the detail's; stage 0's
-  colour x mix(1, the detail's luminance ratio, weight) - the luminance only, the texture keeps its colour; the specular
-  tinted by the texel's colour by the kind's metalness. The kind's F0 replaces the map class's in the per-pixel
-  highlight and - `surface_map_f0()` - in R3's material table (`MaterialRecord::f0`: the reflections and the hit
-  shading).
-- **De-lighting** (`kDetailDelight`): stage 0's colour x (mean / local)^strength, clamped to 1/1.6 - 1.6 - the local
-  luminance a coarse mip's (8 texels across the texture), the mean the library's (else the texture's last mip),
-  bilinear by `texelFetch` (the game's samplers often allow no mips). It flattens the shadows, occlusion and highlights
-  painted into the 2004 colour maps toward the texture's average, leaving the fine detail, so the per-pixel and
-  ray-traced lighting do the shading. In the shader: the player's files are not changed. Glass and water are left.
-  (A de-lit texture set once listed textures that came de-lit and so skipped this; the sets are gone.)
-- **Off is as before.** With both off no key has `detail` set: every shader is the same - `thug2_ff_shader_check
-  --no-gpu --surface --cel --motion --retro --dump` wrote 341,478 shaders byte-identical to main's. `--detail` (after
-  `--surface`) adds every surface-mapped key with each of the three bit sets.
-- **Checked.** `thug2_vulkan_pbr_check` (+6): a library handed over from memory (`load_detail_library`), the detail at
-  full weight scales the albedo by its ratio exactly (0.5020, every channel), faded out the picture is as without it,
-  the de-lighting flattens a half-dark, half-bright texture's 3:1 contrast to 1.00, half strength to 1.73 (its square
-  root); validation 0. `thug2_format_check`: the file's reader and the TypeScript writer on one sample (the same bytes).
-  `tools/detail_materials/*.test.ts`: the file, the kinds' rules, the detail texels (neutral scans, the normal's +v),
-  the PNG reader (8 and 16 bits), `materials.json`.
-- **Not done yet:** the bounce (GI) and hit shading read the material table's F0 but not the detail layer; skinned
-  objects and models' dictionaries get no detail (their maps - "Characters" - are shaded as skin, cloth and hair instead); the kinds' numbers are first guesses for
-  the user to tune in `materials.json` (re-run `pack`).
-
-### Surface relief (`rt_relief`)
-
-Brick, cobbles, stone, gravel, tiles and wood planks look flat even with `rt_pbr`'s per-pixel normals: the texture
-doesn't shift with the view as a carved surface would. `[Graphics] rt_relief=1` (off by default; `rt_relief_strength`
-0.5 / 1 / 1.5, ini up to 4) adds parallax occlusion mapping to the draws `rt_pbr` lights with a surface map. It is a
-bit of the fragment key's `detail` byte (`kDetailRelief` - a free bit: the key stays 52 bytes) and the detail block's
-last vector (`DetailUniforms::relief`, the former spare), so it needs no new binding.
-
-- **How deep, per texture.** The surface maps' height (A) is the generator's band-passed luma, 0 - 1; its normals were
-  made from it as (-dh/du k, -dh/dv k, 1) with k = 3 x the texture's bump - its class's, moved by its level's terrains
-  and weakened for coarse texels (`tools/pbr_maps` `surfaces.ts bumpFor`). So the height's full range spans k of the
-  map's texels, and that is the relief's depth: the shading and the parallax agree. k isn't in the file - it is read
-  back from the map when it is attached (`relief_depth_of_map`: the least-squares ratio of the normals' slopes to the
-  height's wrapping Sobel gradients - over AU, BA and AP's maps it gives exactly 3 x the generator's bump: stone median
-  3.6 texels, wood 2.1, concrete 1.8), so the existing `.pbr` files work unchanged. Then x the surface kind's weight
-  (`relief_weight`; the detail-material library's kind with `rt_detail`, else the map's class's): brick and stone 1,
-  gravel 0.8, wood 0.7, tiles 0.6, rough concrete and dirt 0.5; smooth asphalt and concrete, metal, grass, plaster,
-  glass, water, fabric and painted textures 0 - their maps' grain is paint and stains, not depth - x the strength.
-  Below 0.05 texels the bit isn't set: those draws keep their shader.
-- **The shader** (`ff_shaders.cpp` "parallax occlusion mapping", before the surface map is read): the gradients of u
-  and v along the surface from the screen derivatives (the per-pixel lighting's frame with its length kept), the depth
-  in eye units D = depth x w / sqrt(|grad u| W |grad v| H) (W x H the map's size), the ray toward the pixel, p = (grad
-  u . r, grad v . r) D / (-r . N) - the coordinates' change from the height's top to its bottom along the ray. The ray
-  starts at height 1 half a p back (so the height's 0.5 stays at the polygon: the texture doesn't slide on average and
-  seams between textures line up), steps down in mix(32, 8, -r . N) layers until the map is at or above it, then halves
-  the last layer 5 times; stage 0, the surface map and the detail layer are read at the coordinates found - with
-  `textureGrad` and the original coordinates' derivatives, so the steps in the result aren't steps in the mip level.
-  Later passes of a multi-pass material keep their own coordinates (they may be mapped differently).
-- **Fades** (no swimming, no pop): w = (1 - smoothstep(0.5, 2.5, the map's level of detail)) x smoothstep(0.05, 0.2,
-  -r . N); D goes to 0 with it - far away (from 1.4 map texels a pixel; gone at 5.7, where the whole relief shifts less
-  than a pixel) and at grazing angles the relief flattens smoothly into the plain picture. The map's own mips (heights
-  averaged) flatten it further with distance.
-- **The sun's shadow** (the world's bake relit, not objects lit by lights): from the point found toward the sun, 8
-  reads up to the top; the most the height stands above that ray, x 4, clamped, x 0.6 x w, darkens the sun's N.L in the
-  bake's relighting and its highlight. Mortar and the gaps between cobbles fall into shade on the side away from the
-  sun.
-- **No depth is written** - `gl_FragDepth` would turn off early depth testing for every relief draw. So the relief has
-  no silhouette (a wall's edge and the outline of a step stay straight), doesn't hide what stands in front of it at its
-  depth, and casts no shadow on other things (ray-traced shadows and reflections see the flat polygon).
-- **Off is as before.** No key has the bit with it off: `thug2_ff_shader_check --no-gpu --dump` writes the same
-  50,180 shaders byte for byte as main's. `--detail` (opt-in, with `--surface`) adds the relief alone, with the detail
-  layer, and with both detail bits.
-- **Checked.** `thug2_vulkan_pbr_check` (+17, both GPUs): a brick-patterned height map (mortar 0, bricks 1 and 0.6) whose
-  normals are made from it with k = 2.5 - read back as 2.485; flat normals: depth 0; at five view angles (facing, 35 /
-  20, -50 / 10 mirrored, 20 / -40 with the mapping turned, 60 both mirrored) every judged pixel's colour (each texel its
-  own) against the processor marching the same ray through the same heights: 99.96 - 100% the same, 2,320 - 5,524
-  pixels moved to another texel by the relief; off, a smooth-concrete kind, a map without bump and the fade ended below
-  the texels' size: the picture exactly as with relief off; the texture repeated 48 times (~5 texels a pixel): with the
-  default fade the change 0.0000, unfaded 0.0004 (the mips already flatten most of it); the sun's shadow darkens 19,578
-  channels and brightens none; lit by lights, and with the detail layer and the de-lighting: drawn, finite; validation 0.
-  `thug2_options_check`: the two rows.
-- **Cost** (`thug2_vulkan_pbr_check --perf`, a full-screen 1920 x 1080 layer facing the camera - the cheapest view, 8
-  layers + 5 halvings + 8 shadow reads; grazing views take up to 32 layers): RTX 5070 Ti 0.09 ms a baked map, 0.29 ms
-  with relief; the AMD Radeon integrated GPU 2.2 ms, 3.8 ms. Only near relief kinds pay it.
-- **Not done yet:** the game run (the look - depth, shimmer at grazing angles, seams - is the user's to judge); the
-  bump isn't stored in the `.pbr` file (read back instead - a CHORD map whose normals were rescaled to the texture's
-  bump reads back that bump too, but a hand-made map with unrelated normals and height would get a wrong depth); the
-  kinds' weights are first guesses.
-
-### Characters (`rt_characters`)
-
-The skaters, the CAS parts and the peds were the flattest things on screen with `rt_pbr` on: one texture of painted skin,
-flat clothes, an ordinary highlight on hair. `[Graphics] rt_characters=1` (on by default since 2026-11-15 - nothing changes without the maps; with `rt_pbr`) gives their
-models surface maps of their own and shades skin, cloth and hair as such; `rt_characters_skin` / `_cloth` / `_hair`
-(0 - 2, default 1) set each; `rt_ao_characters` (0 - 1, default 1) is the ray-traced occlusion's strength on them.
-
-- **Why the skinned draws had no maps.** Nothing in the draw path left them out: `pc_mesh_render`'s skinned meshes
-  draw with the material's pixel shader (or the coloured one), lit by lights with normals, and `surface_draw` gives
-  any such draw `kSurfaceLighting | kSurfaceLit` and - with a map on its first texture - `kSurfaceMap`; the model
-  dictionaries (`load_model_textures` -> `load_tex_dict`, by name) are looked up for a `.pbr` like the levels'. The tool
-  simply made none: `tools/pbr_maps` walked `levels\` only. So without maps they were already lit per pixel with
-  their vertex normals - interpolated, smooth: the faceting fix the rays needed (the depth's per-triangle normals,
-  `rays_mask`) is not needed here, and the maps' tangent frame (per triangle, from the screen derivatives) bends that
-  smooth normal; skinned meshes get the same smooth shading in the per-pixel path as anything else.
-- **The maps** (`tools/pbr_maps/models.ts`; `pbr_maps.ts make --game <folder> --models`, `--models-only`;
-  `unpack_game.ts --pbr-maps` makes them too): the character dictionaries - `models\Skater_*`, `Ped_*`, `Peds`,
-  `Cutscenes`, `Animals` (shadows and everything else under `models\` left out), loose, in `Data\pre`'s archives or the
-  data overlay - with the model's `.skin.xbx` read as a scene for the materials (overlays, environment passes skipped
-  as for the levels). Each entry carries `kFlagModel` (`formats/surface_map_format.h`, the entry's former spare
-  flags byte; 0 in every older file): the game uses it only with `rt_characters` on - off, the draw is exactly as with
-  no map (lit per pixel with its normals, as before), and neither the material table (`surface_map_for`) nor the
-  reflections' F0 see it. No detail layer, de-lighting or relief on them.
-- **The classes** (six new ones, 12 - 17; an older reader takes them as the default class):
-
-  | class | roughness | base | F0 | bump | shading |
-  |---|---|---|---|---|---|
-  | skin | 0.45 - 0.7 | 0.55 | 0.028 | 0.08 | `kDetailSkin` |
-  | cloth | 0.75 - 0.98 | 0.88 | 0.04 | 0.9 | `kDetailCloth` |
-  | denim | 0.7 - 0.95 | 0.85 | 0.04 | 1.1 | `kDetailCloth` (sheen x 0.6) |
-  | leather | 0.3 - 0.65 | 0.45 | 0.04 | 0.45 | GGX alone |
-  | rubber (soles, pads) | 0.6 - 0.9 | 0.75 | 0.04 | 0.6 | GGX alone |
-  | hair | 0.3 - 0.6 | 0.42 | 0.046 | 0.6 | `kDetailHair` |
-
-  plus the world's metal (watches, rings, chains, buckles) and wood (boards). Skin's relief is pores and creases far
-  below a 32 - 128 texel face: almost none; cloth's and denim's weave and painted folds strong.
-- **How a texture is classed** (`classifyCharacter`): the game's dictionaries keep no texture names, but the CAS parts are
-  one dictionary each, so the dictionary's name is the first evidence - `Hair_*` (and bangs, mohawk, ponytail...) hair;
-  `Hands`, `Face_*`, `Head_*`, `*_Legs` skin; `pant_*`, `shorts`, `cargo` legwear (denim when blue: hue 195 - 240,
-  saturation 0.15 - 0.65; else cloth); `*leather*` leather; `*denim*`, `*jean*` denim; shoes, kneepads rubber; shirts,
-  hoodies, jackets, hats, socks cloth; watches, rings metal; boards wood; `Anl_*` fur (cloth). Then each texture's
-  skin share (`skinShare`: the share of its visible texels whose colour is skin's - red over green over blue, hue
-  (g - b) / (r - b) 0.1 - 0.9, saturation (r - b) / r 0.11 - 0.75, not near black): a skin-named dictionary's texture is
-  skin from 30% (else default - eyes, teeth, brows: plain per-pixel lighting, no cloth bump embossing an eye); a whole body's (the pros, the peds, the
-  cutscenes: `Skater_Hawk`, `Ped_*`, `*_BODY`, no telling name) skin from 50%, else denim when blue, else cloth; a
-  garment is never skin - a brown jacket and a tanned arm are the same colour - but a garment with 15 - 85% skin texels
-  (an atlas of a shirt and the arms in it) gets `kFlagSkinTexels`: its skin-coloured texels are shaded as skin. Hair
-  keeps its cut-out strands (the level rules' cut-out skip waived, as foliage's). A hair texture records which way its
-  strands run (`kFlagStrandsU`: its luma changes more along v than along u). On the main install: 628 dictionaries,
-  1,452 maps in 27 s (60 MB) - cloth 640, skin 474, denim 81, default 78, wood 71, hair 57, rubber 32, metal 15,
-  leather 4; skipped 674 (269 overlays, 191 see-through, 120 cut-outs, 92 flat art).
-- **The shading** (`ff_shaders.cpp` "the characters", `character_lighting`; only with `kSurfaceMap` and `kSurfaceLit`:
-  a character's map lit by the draw's lights): three free bits of the fragment key's `detail` byte - `kDetailSkin`,
-  `kDetailCloth`, `kDetailHair` (the key stays 52 bytes; `normalised()` keeps them only lit by lights, never with the
-  detail layer's bits, hair alone) - and a fifth vector of the detail block, `DetailUniforms::character` (strengths,
-  how far skin follows the texel's colour, the strands' axis; the other detail blocks stop before it, so their shaders
-  are unchanged). Per light:
-  - skin: the light wrapped round the terminator per channel, w = (0.45, 0.2, 0.12) k, (N.L + w) / (1 + w) clamped -
-    red reaches furthest into the shade, as light scattered under the skin does; a faint translucency, (1, 0.35, 0.2)
-    x 0.25 k x max(V.-L, 0)^4 x (1 - |N.V|): light from behind through the thin edges seen edge-on (ears, fingers).
-    k = `rt_characters_skin` x the texel's skin weight (stage 0's colour against skin's, `skinTexel` with soft edges) -
-    followed 60% on a skin texture (eyes, brows and lips less skin), wholly on a garment's skin texels;
-  - cloth: a sheen, 0.35 x s x (1 - N.V)^3 x (0.5 + 0.5 N.L), added to the light - a soft rim at grazing views, tinted
-    by the cloth because the light is multiplied by the texture; s = `rt_characters_cloth` (x 0.6 denim; x (1 - skin
-    weight) on a garment with skin texels);
-  - hair: Kajiya-Kay's highlight along the strand - T stage 0's u or v direction from the per-pixel frame, shifted
-    along the bent normal by (the map's height - 0.5) x 0.6 so the highlight wavers along the strands; sin(T, H)^e x
-    0.4 x smoothstep(0, 0.2, N.L), e = 2 / roughness^4 (4 - 512) - in place of GGX's (x `rt_characters_hair`; GGX's
-    x (1 - it) below 1).
-  At strength 0 a class's bit isn't set: that draw is a plain surface-mapped one.
-- **Occlusion on characters** (`rt_ao_characters`): the AO's rays already find, per pixel, whether it shows an object
-  (`rays_mask`, a ray from the camera against the objects alone); where that object's instance is skinned
-  (`rt::kSkinned` in the geometry table's instance flags) the pixel's occlusion is x the setting (the trace's push
-  constants, per mille) before the history - the skater in a dark corner keeps more of his own light. 1 (the default)
-  leaves every pixel as before.
-- **Off is as before.** `rt_characters=0`: model maps unused (`map_used`), no character bits; `thug2_ff_shader_check
-  --no-gpu --dump` writes the same 50,180 shaders byte for byte as main's. `--characters` (with `--surface`) adds every
-  lit surface-mapped key with skin, cloth, both and hair (32 fragment keys: 99,074 shaders, none failed).
-- **Checked.** `thug2_vulkan_pbr_check` (+19 checks, the RTX 5070 Ti and the AMD Radeon, validation 0): a model's map
-  classed skin (lit from the front, from behind for the translucency, at strength 2 with u mirrored), cloth, denim with
-  skin texels lit from behind, hair with its strands along v, along u with the mapping turned 90 degrees, at half
-  strength - each of 11,775 judged pixels against the processor's same formulas with the quad's own tangent frame:
-  100% within 0.003, the worst 0.0006; each moves 4,800 - 11,775 pixels from a plain map's picture; `rt_characters`
-  off with a skin and a hair map (from behind): the picture of no map; at strength 0: a plain map's. `thug2_format_check`
-  and `pbr_file.test.ts`: the class and flags byte. `tools/pbr_maps/models.test.ts`: the dictionaries picked, the names'
-  hints, skin's texels, the rules, the strands' axis. `thug2_options_check`: the five rows.
-- **Cost** (`thug2_vulkan_pbr_check --perf`, a full-screen 1920 x 1080 layer): RTX 5070 Ti 0.044 ms a plain lit map,
-  0.056 skin, 0.060 a garment with skin texels, 0.059 hair; the AMD Radeon integrated GPU 2.09, 2.66, 2.75, 2.52 ms.
-  The characters cover a few percent of the screen.
-- **Not done yet:** the game run (the look is the user's to judge - see the checklist); a texture the CAS rebuilds into
-  a new texture object (`PcTexture::copy_from`, an edit's kept copy) has no map (recoloured in place it keeps it); the
-  asset loader's dictionaries handed over as memory (`load_tex_dict_from_memory`) get none, as the levels'; the classes
-  come from names and colour, so a skin-coloured garment in a whole-body atlas is skin; leather and rubber have no
-  shading of their own beyond their roughness; the translucency uses the silhouette as its thickness (no thickness map).
+  single-texture `kTextureVertexX4` / `kTextureConstantAlpha` - not pre-transformed, not points: with a known kind on its
+  first texture it gets `kSurfaceLighting` (+ `kSurfaceLit` when lit by lights with normals); without one, a lit draw with
+  normals gets both (objects lit per pixel, as painted; `rt_pbr_objects=0` leaves them). Everything else - and every draw
+  with `rt_pbr=0` - keeps `surface` 0: its key's bytes, and so its shaders, are the original program's.
+- **The shader.** The vertex shader adds the camera-space normal and position and the lighting's parts that don't depend
+  on the normal. The fragment shader takes the interpolated vertex normal (the triangle's own from the position's
+  derivatives where the format has none) and the light model below. A character's kind sets `FragmentKey::material`
+  (`kMaterialSkin` / `kMaterialCloth` / `kMaterialHair`, only with `kSurfaceLit`): skin's diffusion, cloth's and denim's
+  sheen, hair's fibres along stage 0's u or v direction (from the screen derivatives of the position and the
+  coordinates). Leather, rubber, metal and wood are the plain light model.
+- **The rays.** The material table's record (`MaterialRecord`) holds the kind's F0, roughness and albedo scale;
+  `material_known()` says whether the texture has a kind (a surface without one is painted). Hit shading, the
+  reflections and the denoisers' and Ray Reconstruction's guides (normal, roughness, albedo) read the same values as the
+  raster. A material the reflections class as water has water's F0 whatever its texture shows.
+- **Checked.** `thug2_vulkan_pbr_check`: a quad drawn with the game's material shader into a float target, each clear-cut
+  pixel against the processor's ray-cast of the same formulas - lit and baked, turned, mirrored, metal, glass, no
+  normals, constant coordinates, no kind, a shine mask's coat, own colours, a character's skin, cloth, denim and hair (and
+  the same kinds on a world texture); `rt_pbr` off: the original's shader. `thug2_vulkan_rt_materials_check`: a kind in
+  the record, read through it, let go of with its texture. `thug2_ff_shader_check --surface --characters`: every key that
+  can take the bits. `thug2_format_check` and `tools/material_kinds/*.test.ts`: the file's reader and writer on one
+  sample (the same bytes), the classes, the kinds against the table's rows.
 
 ### One light model: the BRDF and the material table (round M)
 
@@ -5520,16 +5222,17 @@ light face-on (the frame's unit).
   TRT lobes in Karis's real-time form, keratin's index, the fibre's colour as its absorption.
 - **The material table** (`engine/gfx/rt_material_table.h`): per kind (painted, asphalt, concretes, brick, stone,
   metal, wood, ground, grass, tile, plaster, gravel, glass, water, skin, cloth, denim, leather, rubber, hair) the
-  refractive index (F0) or a metal's measured F0, the roughness (the detail library's CC0 scans' roughness maps,
-  measured), the albedo range of real samples, the mean free path, the sheen, the light and air transmission (for the
-  weather round) and the relief depth in millimetres - each with its source. A draw's kind is its surface map's class,
-  or the detail library's kind where it has one.
+  refractive index (F0) or a metal's measured F0, the roughness (the streets' kinds: the mean each was drawn with over
+  the levels' textures when every texel had its own - asphalt 0.87, smooth concrete 0.77, metal 0.54, tile 0.46 -, a CC0
+  scan's beside it for comparison), the albedo
+  range of real samples, the mean free path, the sheen, the light and air transmission (for the weather round) - each
+  with its source. A draw's kind is its texture's ("Per-pixel lighting and material kinds" above).
 - **The surfaces** (`ff_shaders.cpp` surface_finish): the draw's program makes the albedo under white light (v0 = 0.5),
   decoded; the relit world's draws read the light store's words (sky + bounce, tint and the sun's visibility, lamps -
-  `kSurfaceRelit`) and get the sun through `brdf_direct` with the bent normal and the rest as an environment through
-  `brdf_ambient`, its irradiance on the bent normal that of an even hemisphere round the surface's normal; the bake
+  `kSurfaceRelit`) and get the sun through `brdf_direct` with the shading normal and the rest as an environment through
+  `brdf_ambient`; the bake
   without a store is the environment's light; objects and characters their lights decoded. The result is linear light,
-  not clamped. The environment's specular is the store's estimate where the reflections pass doesn't trace it (texels
+  not clamped. The environment's specular is the store's estimate where the reflections pass doesn't trace it (materials
   rougher than `kReflectionRoughest`), faded across the same range as the pass's own fade.
 - **One albedo definition** (round ALBEDO): every pass - the raster's surfaces and Ray Reconstruction's albedo guide,
   every ray's `hit_surface` (ReSTIR DI / GI, `pt ref`, the light list, the front layer, the reflections) - takes a
@@ -5550,19 +5253,18 @@ light face-on (the frame's unit).
   texel x the material's colour, calibrated to its kind's measured reflectance - never the relit store's tint. The tint
   is the original's vertex colours over the bake's light model; one fitted unit a level can't tell a surface's colour
   from the art's local fill light in it (BAKEALB's tints put New Orleans' brick at 0.61 - 0.67 and Training's concrete
-  floor at 0.085), and a census of the test levels' vertex colours (`tools/pbr_maps/albedo_census.ts`) found no colour
+  floor at 0.085), and a census of the test levels' vertex colours (`tools/material_kinds/albedo_census.ts`) found no colour
   in them that light doesn't explain as well. So: the light store's tint word holds 1 (rt_relit.h `kRelitStoreTint`; the
   bake still makes the tint and the data keeps it, reported), its lamps' word is L alone, and the relit bounce's hits
   bring the light they receive x the hit's material albedo (`relit_received` x the ray probe's `hit_albedo`). The
   calibration (rt_material_table.h `material_albedo_scale`): the texture's texels' mean albedo (linear luminance of its
-  opaque texels - `tools/pbr_maps` measures it, the .pbr entry's byte 19, sRGB-encoded; 0 not measured) inside its
+  opaque texels - `tools/material_kinds` measures it, the .kinds entry's mean albedo, sRGB-encoded; 0 not measured) inside its
   kind's measured range (the table's `albedo`: LBNL, Oke 1987 ...) is the albedo as painted; outside, the texture is
   brought to the range's nearest end, its texels' spread kept - the base-colour validation PBR pipelines do (Lagarde &
-  de Rousiers 2014's albedo range check; Substance's PBR Validate), applied. The kind is the surface map's class (the
-  detail library's where it lists the texture); metals, glass and water have no diffuse range (as painted). One factor
+  de Rousiers 2014's albedo range check; Substance's PBR Validate), applied. The kind is the texture's; metals, glass and water have no diffuse range (as painted). One factor
   a material, read in one place by each side: the draws' `SurfaceUniforms::albedo` (surface_finish's `surface_albedo`)
   and the rays' `MaterialRecord::albedo_scale` (`material_albedo` - hit_surface, the probe, the reflections, the
-  classic lamps and effects passes). A lamp's emission takes the colour as drawn. The relit bake reads the maps
+  classic lamps and effects passes). A lamp's emission takes the colour as drawn. The relit bake reads the kinds
   (`rt_pbr` on in its settings) so its bounce's albedo is the game's. Relit data v20.
 - **Own colours** (round VCOLOUR): some object models are painted by their vertex colours over a texture with no
   colour of its own - THUG2's C-O-M-B-O and S-K-A-T-E letters (yellow / green vertex colours over an 8x8 white
@@ -5627,14 +5329,11 @@ light face-on (the frame's unit).
   its own hue against the original's (round WORLDPAINT3: and the shades left as light). Painted surfaces (round
   WORLDPAINT3, any time of day, the game's own textures): AU 12, BA 93, BO 56, NO 106, TR 3, nj 28, sch 21, Foundry 36
   (round WORLDPAINT2's: AU 26, BA 138, BO 57, NO 113, TR 4, nj 36, sch 26, Foundry 36).
-- **Retired**: rt_pbr_specular, rt_pbr_normal_strength, rt_relief_strength, rt_detail_strength, rt_characters_skin /
-  _cloth / _hair ("Set by the material now"); the bake relit by luma thresholds (kRtPbrAmbientShare, kRtPbrShade*,
+- **Retired**: rt_pbr_specular ("Set by the material now"); the bake relit by luma thresholds (kRtPbrAmbientShare, kRtPbrShade*,
   kRtPbrDetail*, kRtPbrSkyDetail, kRtPbrGameSun); the hue-found skin texels; the relief's per-kind weight and shadow
   strength; the per-kind gloss table of the reflections.
-- **Not done** (round M's record): a per-texel material mask in the character maps (a garment's
-  skin texels are cloth now); skin's translucency needs a thickness; the lamps' specular on the relit world (the store
-  has no directions); a directional sky term (SH-L1 / bent normals) instead of the even hemisphere; real displacement
-  in place of parallax for ray visibility.
+- **Not done** (round M's record): skin's translucency needs a thickness; the lamps' specular on the relit world (the
+  store has no directions); a directional sky term (SH-L1) instead of the even hemisphere.
 
 ### Art style: the toon filter (`rt_style`)
 
@@ -5796,8 +5495,7 @@ the snow's layer over all the open ground round the camera, banked against kerbs
   lawn's green and painted lines don't show through the snow - only the light stays. The pass colour (c0, the
   programs' x2) is set over too, a later texture stage's texel (a detail layer, a lawn's grass) goes to what leaves the
   colour as it is for its op, the untextured world program (`kVertexFactor`: the asphalt's) is covered as a texel, and
-  the per-pixel lighting's surface map loses its relief and gloss under the snow (its normal toward the surface's own,
-  its roughness 0.75).
+  the per-pixel lighting's material loses its gloss under the snow (its roughness 0.75).
 
 - **Where it settles: every outdoor level, by its geometry, not its textures.** No shipped level has snow surfaces (no
   snow terrain in any collision), so snow is weather: on, it covers the open ground of any level with a sky. Outdoors is
@@ -6635,8 +6333,8 @@ live reload keeps the start-up value for the HDR pass, the fog, the sun and the 
 `ray_reconstruction` (the targets and the provider) and
 `anisotropy` / `msaa` / the distance scales. On Direct3D 9 nothing is installed: the key is written and the screen says
 "Restart to apply".
-`rt_pbr` switched on while a level is loaded lights its objects per pixel at once; its surface maps are attached as
-the texture dictionaries load, so the level's own maps come with the next level loaded (switched off, nothing reads
+`rt_pbr` switched on while a level is loaded lights its objects per pixel at once; its material kinds are attached as
+the texture dictionaries load, so the level's own come with the next level loaded (switched off, nothing reads
 them at once).
 
 ## Order of work
@@ -6668,7 +6366,7 @@ them at once).
 | R5 fog | Volumetric fog and light shafts | R2, R4's baked sun | done - `gpu_vulkan/vulkan_rt_fog` (`[Graphics] rt_fog`, off by default): the level's own linear fog as a medium of the same transmittance, lit by the baked sun through ray queries at half resolution with temporal accumulation and a depth-aware upsample; replaces the game's fog (`rt_fog_mode=0`) or adds the shafts over it (1); a level without fog gets a haze's shafts (`rt_fog_haze`) - "Volumetric fog and light shafts" above |
 | GI | One-bounce diffuse indirect light ("secondary lighting") with ray queries | R2, R3, R5, the baked sun | done: `gpu_vulkan/vulkan_rt_effects` (`[Graphics] rt_gi`, `rt_gi_strength` / `_rays` / `_distance` / `_denoise`, off by default), a view listener at `kIndirect`: the sun's light bounced once off what is around a pixel (hits shaded with R3's material at R2's texture coordinates, a shadow ray toward the level's baked sun), R5's denoiser over the colour, added to the frame as strength x the pixel's albedo x the light through a screen blend (see "One-bounce indirect light"). `thug2_vulkan_rt_gi_check` (39 checks, both GPUs, validation and synchronization 0); `tools/game/rt_shadows_check.ts --effect gi`; 1080p on the RTX 5070 Ti: 1.5 / 2.0 / 2.4 ms for 1 / 2 / 4 rays |
 | Sun | The sun, its glare, screen-space rays (retired by the volumetric light), an energy-conserving bloom and a sky model (aerial perspective) | R2, R4's baked sun, R5 fog, H1 | done: `gpu_vulkan/vulkan_rt_sun` + `vulkan_rt_sky`, `engine/gfx/rt_sky` (`[Graphics] rt_sun`, `rt_bloom`, `rt_sky_model`, off by default): the original's sun sprite and lens flare replaced by a disc and aureole where the game shows its sun, (radial rays over the depth's sky mask - removed: the fog's volumetric shafts), a 13-tap / tent mip-chain bloom over float intermediates (the same with `rt_hdr` 0 and 1), the haze as aerial perspective coloured by a single-scattering sky (see "The sun, its glare and the sky"). `thug2_vulkan_rt_sun_check` (both GPUs, validation and synchronization 0); `tools/game/rt_shadows_check.ts --effect sun` |
-| PBR | Per-pixel lighting and surface maps (normal, roughness, height) made from the original textures | V3, V7 (R3, R4's sun to use them fully) | done: `gpu_vulkan/vulkan_surface`, `ff_key` `kSurface*`, `tools/pbr_maps` (`[Graphics] rt_pbr`, off by default): the classical generator, the bake relit per pixel toward its sun and the sky, objects' lights per pixel, GGX highlights, the maps in R3's table (see "Per-pixel lighting and surface maps"). `thug2_vulkan_pbr_check` (both GPUs, validation and synchronization 0); `tools/game/rt_shadows_check.ts --effect pbr` |
+| PBR | Per-pixel lighting, each texture as its own material | V3, V7 (R3, R4's sun to use them fully) | done: `gpu_vulkan/vulkan_surface`, `ff_key` `kSurface*`, `tools/material_kinds` (`[Graphics] rt_pbr`): the kinds in R3's table, objects' lights per pixel, one light model (see "Per-pixel lighting and material kinds"). `thug2_vulkan_pbr_check`; `tools/game/rt_shadows_check.ts --effect pbr` |
 
 
 ```
@@ -6846,7 +6544,7 @@ stacking another on top.
   | occlusion | relit's K (the bake's own occlusion in the tint); `rt_ao` leaves the stream's pixels | `rt_ao` | `rt_ao` (`rt_ao_characters`) | - |
   | bounce | relit (g x B, `bounce_local`); `rt_gi` out of effect with relit | the field | the game's fill x the field | - |
   | lamps | relit's residual; `rt_lights` adds max(L - residual, 0) | the field's local light, or `rt_lights` while it lights (`rt::lamps_drawn`) | the same | - |
-  | painted shading | per texture: `rt_delight` or the de-lit set (`delit-per-texture`) | the same | - | - |
+  | painted shading | as painted | the same | - | - |
   | exposure | `DayLight::exposure` (`rt_hdr`) once for all | | | |
 
   Before: `rt_shadows` multiplied the colour by 1 - strength x occlusion over relit's own traced S (the agreement grid

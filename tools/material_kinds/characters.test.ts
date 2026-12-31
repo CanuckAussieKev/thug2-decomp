@@ -1,17 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { classifyCharacter, hintOf, isCharacterDictionary, skinShare, skinTexel, strandsAlongU } from "./characters.ts";
 import type { Stats, Usage } from "./classes.ts";
-import type { Rgba } from "./classical.ts";
-import {
-    classifyCharacter,
-    hintOf,
-    isCharacterDictionary,
-    SKIN_GARMENT,
-    SKIN_TEXELS,
-    skinShare,
-    skinTexel,
-    strandsAlongU,
-} from "./models.ts";
+import type { Rgba } from "./image.ts";
 
 const base: Usage = { base: true, overlay: false, environment: false, shiny: false, decal: false, transparent: false };
 const stats = (over: Partial<Stats> = {}): Stats => ({
@@ -93,13 +84,8 @@ test("classes: names first, the skin share deciding skin", () => {
     assert.equal(classifyCharacter(stats({ hue: 215, saturation: 0.3 }), base, "none", 0).name, "denim");
     assert.equal(classifyCharacter(stats({ hue: 215, saturation: 0.3 }), base, "legwear", 0).name, "denim");
     assert.equal(classifyCharacter(stats({ hue: 0, saturation: 0.05 }), base, "legwear", 0).name, "cloth");
-    // a garment is never skin; its skin texels are, when they are part of it
-    const brown = classifyCharacter(stats(), base, "cloth", 1);
-    assert.equal(brown.name, "cloth");
-    assert.ok(!brown.skinTexels);
-    const arms = classifyCharacter(stats(), base, "cloth", (SKIN_TEXELS + SKIN_GARMENT) / 2);
-    assert.equal(arms.name, "cloth");
-    assert.ok(arms.skinTexels);
+    // a garment is never skin
+    assert.equal(classifyCharacter(stats(), base, "cloth", 1).name, "cloth");
     assert.equal(classifyCharacter(stats(), { ...base, shiny: true }, "cloth", 0).name, "leather");
     assert.equal(classifyCharacter(stats({ saturation: 0.05 }), { ...base, shiny: true }, "none", 0).name, "metal");
     assert.equal(classifyCharacter(stats(), base, "fur", 1).name, "cloth");

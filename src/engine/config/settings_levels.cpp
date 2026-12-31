@@ -116,11 +116,8 @@ std::vector<Group> make_groups()
         {.id = "surfaces",
          .name = t::kGfxSurfaces,
          .level_key = "level_surfaces",
-         .rows = {{"rt_pbr", {"0", "1", "1", "1", "1"}},
-                  {"rt_characters", {N, "0", "1", "1", "1"}},
-                  {"rt_detail", {N, "0", "0", "1", "1"}},
-                  {"rt_relief", {N, "0", "0", "1", "1"}}},
-         .members = {"rt_pbr", "rt_pbr_objects", "rt_characters", "rt_detail", "rt_relief"}},
+         .rows = {{"rt_pbr", {"0", "1", "1", "1", "1"}}},
+         .members = {"rt_pbr", "rt_pbr_objects"}},
         {.id = "scenery",
          .name = t::kGfxScenery,
          .level_key = "level_scenery",
@@ -187,10 +184,7 @@ const Resolution& classic_resolution()
                        .ray_queries = true,
                        .x64 = true,
                        .vendor = kVendorNvidia,
-                       .rtx = kEveryRtx,
-                       .surface_maps = true,
-                       .material_library = true,
-                       .relief_maps = true};
+                       .rtx = kEveryRtx};
         for (const Group& group : groups()) {
             for (const Row& row : group.rows) {
                 if (row.at.front() != nullptr) {

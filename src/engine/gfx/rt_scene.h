@@ -268,13 +268,12 @@ inline constexpr uint32_t kMaskClear = 1;  // the reflection shows where the pas
 inline constexpr uint32_t kMaskOpaque = 2; // where it is 1
 
 // Material::reflection_class's values (the reflection shaders' CLASS_*).
-inline constexpr uint32_t kReflectShiny = 0; // car paint, a sheen: without a surface map the material table's lacquer
+inline constexpr uint32_t kReflectShiny = 0; // car paint, a sheen: on a texture of no known kind the material table's lacquer
 inline constexpr uint32_t kReflectWater = 1; // the sea, pools, puddles: 2% face-on, a mirror at grazing angles
 inline constexpr uint32_t kReflectGlass = 2; // windows: the material table's glass (4% face-on, smooth)
-// (added for the surface reflections) a surface (not water or glass) whose surface map says what it is made of
-// (metal, glazed tiles, polished floors and stone, varnished wood, paint): its map's F0 face-on, as rough as the map's
-// texel - never set on an rt::Material, only by the Vulkan material table (vulkan_rt_materials.h, vulkan_surface.h
-// surface_map_gloss)
+// (added for the surface reflections) a surface (not water or glass) whose texture's kind says what it is made of (metal,
+// tiles, stone, wood, paint - engine/gfx/material_kinds.h): its kind's F0 and roughness - never set on an rt::Material,
+// only by the Vulkan material table (vulkan_rt_materials.h apply_kind)
 inline constexpr uint32_t kReflectSurface = 3;
 // (round SHINE - rt_surface_class.h reflection_class_on) a shine mask: an environment pass under a later pass that
 // covers it by its alpha, on a surface every ray meets as opaque - not a window (nothing is behind it to see through),
@@ -286,8 +285,7 @@ inline constexpr uint32_t kReflectSurface = 3;
 // read as glass, mirrored the lamp-lit hall in place with one light sample a hit - square specks every frame).
 inline constexpr uint32_t kReflectCoat = 4;
 // Water's Fresnel reflectance face-on (Schlick's F0; index 1.33): the reflections' and the material table's (its
-// MaterialRecord::f0 - gpu_vulkan/vulkan_rt_materials.h); the surface maps' water class gives the same
-// (tools/pbr_maps/classes.ts).
+// MaterialRecord::f0 - gpu_vulkan/vulkan_rt_materials.h).
 inline constexpr float kReflectWaterF0 = 0.02F;
 
 // Material::reflection_mask's values (the shaders' MASK_*): how the environment pass is blended in by the pass before's

@@ -12,7 +12,7 @@ start (and, for a live renderer setting, the part of the renderer it changes - `
 
 - **needs** - what it needs to be in effect: conditions over other settings' *effective* values (`is`, `is_not`,
   `all`, `any`, `negate`, across tabs), capabilities (`has(Cap::...)`: Vulkan, ray queries, the 64-bit game, NVIDIA, an
-  RTX, surface maps, the material library, height maps, a level without fog), or a computed test (the time of day running). A setting out of
+  RTX, a level without fog), or a computed test (the time of day running). A setting out of
   effect takes its `off` value (a switch's 0), so whatever needs it is out of effect too.
 - **choices** - a choice may have needs of its own and a choice that stands in for it (`upscaler=dlss` needs an RTX: elsewhere `fsr`; `renderer=vulkan` without a Vulkan GPU: `d3d9`).
 - **forces** (`forces()`) - a value one setting sets on another while a condition holds. The target's needs still
@@ -77,9 +77,8 @@ start-up one to a reason.
 - msaa and `AntiAliasing` are off while upscaling; `AntiAliasing` is out while msaa picks the samples. The AO and
   bounce denoisers are out while Ray Reconstruction cleans up. FSR's sharpening and version need FSR upscaling (or
   `auto` off an RTX).
-- `rt_pbr` needs surface maps; its knobs, `rt_relief`, `rt_detail` and `rt_characters` need it. (`rt_delight` is
-  retired; `rt_reflection_strength`, `_fresnel`,
-  `rt_glass_roughness` and `rt_reflection_surfaces` too: a reflection's weight is its material's.)
+- `rt_pbr_objects` needs `rt_pbr`. (`rt_reflection_strength`, `_fresnel`, `rt_glass_roughness` and
+  `rt_reflection_surfaces` are retired: a reflection's weight is its material's.)
 - (the offline relit data - vulkan.md "Relit: the bake taken apart, offline") The level's facts say what it is lit
   from (`LevelFacts::light`, render_pc/rt_relit_world.cpp at each new level): `rt_relit` needs its relit data built
   (`Cap::kLevelLightData`), made from the level's meshes as they are (`kLevelLightCurrent`) and sunlight in its bake

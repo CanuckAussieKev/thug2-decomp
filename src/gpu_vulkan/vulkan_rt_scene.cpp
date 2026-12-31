@@ -2467,7 +2467,7 @@ void VulkanRayTracing::update_mesh(rt::MeshId mesh, const rt::Geometry& geometry
 void VulkanRayTracing::set_material(rt::MaterialId material, const rt::Material& surface)
 {
     backend().materials.set(material, surface); // (the table's own lock)
-    // (added for the surface reflections: reflective too where the table made it so by its surface map)
+    // (added for the surface reflections: reflective too where the table made it so by its texture's kind)
     const bool reflective = surface.reflectivity > 0.0F || backend().materials.record(material).reflectivity > 0.0F;
     {
         const std::scoped_lock lock(backend().mutex);
@@ -4269,11 +4269,10 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
         s.origin = object ? HIT_OBJECT : HIT_BAKED_WORLD;
         s.base_colour = albedo;
     }
-    if (!material_has_surface(id) || surface.f0 <= 0.0) {
+    if (!material_known(id) || surface.f0 <= 0.0) {
         s.material = brdf_material(s.base_colour, vec3(HIT_SURFACE_F0), HIT_SURFACE_ROUGHNESS);
     } else {
-        float r = clamp(material_surface_lod(id, uv, 0.0).b, 0.0, 1.0);
-        r = mix(r, surface.kind_roughness, surface.kind_roughness_weight);
+        float r = surface.roughness;
         if (surface.f0 >= HIT_SURFACE_METAL_F0) {
             s.kind = HIT_KIND_METAL;
             s.material = brdf_material(vec3(0.0), s.base_colour, r);
