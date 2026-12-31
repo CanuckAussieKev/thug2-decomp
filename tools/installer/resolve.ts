@@ -25,7 +25,6 @@ export interface RawArgs {
     compat?: string | undefined;
     thawBmx?: boolean | undefined;
     noSurfaceMaps?: boolean | undefined;
-    noBuildingRelief?: boolean | undefined;
     detailMaterials?: boolean | undefined;
     detailCache?: string | undefined;
     mapLevels?: string | undefined;
@@ -128,7 +127,6 @@ export async function resolveChoices(a: RawArgs, run: ToolRun): Promise<Resolved
         compat,
         thawBmx: !!a.thawBmx,
         surfaceMaps: !a.noSurfaceMaps,
-        buildingRelief: !a.noBuildingRelief,
         detailMaterials: !!a.detailMaterials,
         detailCache: a.detailCache ? path.resolve(a.detailCache) : null,
         mapLevels: (a.mapLevels ?? "").split(",").filter((l) => l),

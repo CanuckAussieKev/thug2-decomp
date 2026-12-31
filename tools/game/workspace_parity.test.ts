@@ -34,21 +34,20 @@ test("diffListings: missing, different (size or time over 2 s), extra - paths ca
     assert.deepEqual(d.missing, ["thug2-decomp-relit\\34e098ec.relit"]);
     assert.deepEqual(d.different, ["Data\\b.pre", "SDL3.dll"]);
     assert.deepEqual(d.extra, ["thug2-decomp-relit\\old.relit"]);
-    assert.equal(placeOf("Data\\levels\\BO\\BO.relief"), "Data");
+    assert.equal(placeOf("Data\\levels\\BO\\BO.col"), "Data");
     assert.equal(placeOf("SDL3.dll"), "SDL3.dll");
 });
 
 test("capabilities reads what the game's start-up line finds", () => {
     const found = listing([
-        ["Data\\levels\\BO\\BO.tex.Xbx.relief", 1, 0],
         ["thug2-decomp-data\\levels\\BO\\x.tex.Xbx.pbr", 1, 0],
         ["thug2-decomp-materials.t2dm", 1, 0],
     ]);
-    assert.equal(capabilities(found), "surface maps found, material library found, building relief files found");
-    assert.equal(capabilities(listing([])), "surface maps none, material library none, building relief files none");
+    assert.equal(capabilities(found), "surface maps found, material library found");
+    assert.equal(capabilities(listing([])), "surface maps none, material library none");
     assert.equal(
         capabilities(listing([["Data\\models\\Skater_Male\\a.tex.xbx.pbr", 1, 0]])),
-        "surface maps found for the models only - none for the levels, material library none, building relief files none",
+        "surface maps found for the models only - none for the levels, material library none",
     );
 });
 

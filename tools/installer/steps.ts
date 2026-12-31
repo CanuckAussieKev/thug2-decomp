@@ -49,7 +49,6 @@ export const ESTIMATE = {
     overlay: 120e6,
     thawBmx: 40e6,
     surfaceMaps: 400e6,
-    buildingRelief: 20e6,
     detailMaterials: 300e6,
     unpackFactor: 1.3, // of the Data\pre archives' size
     margin: 1e9,
@@ -369,26 +368,6 @@ function surfaceSteps(c: Choices, after: string): Step[] {
                         "surface-maps",
                         ctx.tool("tools", "pbr_maps", "pbr_maps.ts"),
                         ["make", "--game", ctx.root, ...mapLevelArgs(c)],
-                        nsEnv(ctx),
-                    )
-                    .then(() => undefined),
-        });
-    }
-    if (c.buildingRelief) {
-        out.push({
-            id: "building-relief",
-            title: "Find the buildings' facades",
-            network: false,
-            deps: [after],
-            inputs: { levels },
-            estimate: ESTIMATE.buildingRelief,
-            done: (ctx) => anyFile(path.join(ctx.root, "Data", "levels"), ".relief"),
-            run: (ctx) =>
-                ctx
-                    .node(
-                        "building-relief",
-                        ctx.tool("tools", "pbr_maps", "building_relief.ts"),
-                        ["make", "--game", ctx.root, "--set", "none", ...mapLevelArgs(c)],
                         nsEnv(ctx),
                     )
                     .then(() => undefined),

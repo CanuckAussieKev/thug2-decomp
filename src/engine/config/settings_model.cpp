@@ -275,19 +275,6 @@ std::vector<Decl> declarations()
             .live(O::kView),
         // (round NOCULL: it scaled the distance objects stopped being drawn at - nothing is culled by distance now)
         gfx("lod_distance_scale", K::kNumber, "1").retire(t::kRetiredLodDistance),
-        // (added by building relief: facade_relief.h - the building fronts' windows, sills and bands as geometry, made at
-        // load from the facade structures beside the level textures)
-        gfx("building_relief", K::kSwitch, "1")
-            .tab(G::kGraphics, t::kOptBuildingRelief, t::kOptBuildingReliefHelp)
-            .need(vulkan(), t::kNeedsVulkan)
-            .need(has(Cap::kReliefMaps))
-            .off("0")
-            .reload(),
-        gfx("building_relief_strength", K::kNumber, "1")
-            .tab(G::kGraphics, t::kOptBuildingReliefStrength, t::kHelpBuildingReliefStrength)
-            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("1.5", t::kHigh)})
-            .need(on("building_relief"))
-            .reload(),
         // PartyMod's (engine/gfx/settings.cpp, platform/sdl_window.cpp)
         gfx("ResolutionX", K::kNumber, "0").live(O::kDisplay),
         gfx("ResolutionY", K::kNumber, "0").live(O::kDisplay),

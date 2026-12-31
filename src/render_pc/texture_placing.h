@@ -17,7 +17,7 @@ struct MaterialRef;
 
 namespace texture_placing {
 
-// The mesh body (read_mesh: the file's - relieved -, before the buffers are made) with its first texture
+// The mesh body (read_mesh: the file's, before the buffers are made) with its first texture
 // coordinates made world-aligned where they place nothing (texture_mapping.h): a plain vertex format with texture
 // coordinates; not skinned, no per-vertex colour animation, no bone-scaled positions, not dynamic; its material's first
 // pass opaque (neither transparent nor cut out) with a texture. The copies a triangle needed follow the vertices before

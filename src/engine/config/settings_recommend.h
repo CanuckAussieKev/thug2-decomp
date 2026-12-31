@@ -148,7 +148,7 @@ struct Recommendation {
 std::pair<GpuClass, std::string> classify(const Machine& machine);
 
 // The recommendation for `machine` over the ini's values now (`ini`: the keys it doesn't write stay as they are). Judged on
-// the hardware: the data the installer makes (surface maps, the material library, building relief) is taken as made.
+// the hardware: the data the installer makes (surface maps, the material library) is taken as made.
 Recommendation recommend(const Machine& machine_in, const IniValues& ini);
 
 // `text` (an ini file's) with every row's writes - every other line, comment and key as it was.

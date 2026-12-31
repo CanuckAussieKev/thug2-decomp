@@ -17,10 +17,7 @@
 // (an angular radius and several rays: only the clear-cut pixels further than the penumbra are compared); a split
 // view (the pass on the right viewport only - the left one, drawn the same, must be left alone); no scene (the pass
 // skipped, nothing changed) - all of these with rt_shadow_covered (shadows under roofs too) - and the sky test (the
-// default: a shadowed point that sees no sky - under the floating box - left lit; one that sees some of it, either);
-// and (added by building relief) a wall whose front is engine/gfx/facade_relief.h's geometry for one sill, against the
-// same wall with the sill as a box of its own - the sill's shadow on the wall under it (the reference's rays pushed off
-// the surface as the pass's are).
+// default: a shadowed point that sees no sky - under the floating box - left lit; one that sees some of it, either).
 //   thug2_vulkan_rt_shadow_check [--device N] [--display N] [--no-validation]
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan ray queries for this process.
 #include <SDL3/SDL.h>
@@ -47,11 +44,9 @@
 #include "base/maths/view_transforms.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_context.h"
-#include "engine/gfx/facade_relief.h"
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_scene.h"
-#include "engine/gfx/smoothing_groups.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_context.h"
@@ -86,7 +81,6 @@ constexpr double kNoHit = std::numeric_limits<double>::infinity();
 constexpr std::size_t kNoSurface = 0;
 constexpr int kMinShadowed = 400; // (the comparison isn't empty)
 constexpr int kMinLit = 400;
-constexpr int kMinReliefShadow = 40; // (building relief's case: the sill's shadow isn't empty)
 constexpr uint32_t kByteMask = 0xFF;
 constexpr uint32_t kRedShift = 16;
 constexpr uint32_t kGreenShift = 8;
@@ -150,22 +144,14 @@ struct Solid {
     Vec3 high{};
     uint32_t colour = 0;
     uint32_t mask = 0;
-    bool drawn = true; // (building relief's case) false: the reference's alone - drawn as part of another's mesh
 };
 
-// The scene checked: its solids (the reference's), the triangles drawn and traced for each (empty: the box's), the
-// camera and the way the light travels (the frame record's).
+// The scene checked: its solids, the camera and the way the light travels (the frame record's).
 struct World {
     std::vector<Solid> solids;
-    std::vector<std::vector<std::array<float, 3>>> meshes;
     Vec3 eye{};
     Vec3 at{};
     Vec3 light{};
-    std::size_t relief_wall = 0; // (building relief's case) the wall's solid + 1 (0: none)
-    // (building relief's case) the reference's shadow rays start as far off the surface as the pass's (its
-    // OFFSET_SCALE, growing with distance): a sill 4 units out shadows a band 5 tall, and the pass's push of about a
-    // unit moves that band's edge by more than the comparison's two pixels
-    bool pass_offset = false;
 };
 
 constexpr double kGroundHalf = 100.0;
@@ -185,7 +171,6 @@ World first_world()
         {.low = {-60.0, 40.0, -20.0}, .high = {-36.0, 40.0, 4.0}, .colour = 0xFF000000,
          .mask = render::vulkan::kMaskLightOnly},
     };
-    made.meshes.resize(made.solids.size());
     made.eye = {10.0, 120.0, 150.0};
     made.at = {0.0, 0.0, 0.0};
     made.light = {0.45, -1.0, 0.3};
@@ -408,13 +393,7 @@ Answer reference(const View& view, Pixel pixel, uint32_t casters, bool sky)
     answer.normal = nearest.normal;
     const Vec3 light = toward_light();
     constexpr double kOffSurface = 1e-6;
-    constexpr double kPassOffset = 1.0;         // (vulkan_rt_shadows.cpp: OFFSET_SCALE)
-    constexpr double kPassOffsetLinear = 0.0005; // ... x (1 + distance x this + distance^2 x the next)
-    constexpr double kPassOffsetSquare = 6e-8;
-    const double off = world().pass_offset ? kPassOffset * (1.0 + (nearest.distance * kPassOffsetLinear) +
-                                                            (nearest.distance * nearest.distance * kPassOffsetSquare))
-                                           : kOffSurface;
-    const Vec3 origin = step(step(eye, direction, nearest.distance), nearest.normal, off);
+    const Vec3 origin = step(step(eye, direction, nearest.distance), nearest.normal, kOffSurface);
     // (an object's face - the skater's - takes the world's shadows only, and is never shadowed for facing away from the
     // light: the pass's normal is the triangle's, flat - vulkan_rt_shadows.cpp)
     const bool object = (core::at(solids, answer.surface - 1).mask & render::vulkan::kMaskObjects) != 0;
@@ -588,24 +567,13 @@ bool build(render::vulkan::Backend& state, Scene* scene, const BuildInput& input
         [&](VkCommandBuffer commands) { vkCmdBuildAccelerationStructuresKHR(commands, 1, &info, &ranges); });
 }
 
-// A solid's triangles as drawn and traced: its mesh, or its box's; none for the reference's alone.
-std::vector<std::array<float, 3>> drawn_triangles(std::size_t solid)
-{
-    const Solid& it = core::at(world().solids, solid);
-    if (!it.drawn) {
-        return {};
-    }
-    const std::vector<std::array<float, 3>>& mesh = core::at(world().meshes, solid);
-    return mesh.empty() ? triangles_of(it) : mesh;
-}
-
 // A BLAS of some solids' triangles, and its instance (identity transform, the first solid's mask).
 bool make_bottom(render::vulkan::Backend& state, Scene* scene, std::span<const std::size_t> solids,
                  std::vector<VkAccelerationStructureInstanceKHR>* instances)
 {
     std::vector<std::array<float, 3>> vertices;
     for (const std::size_t solid : solids) {
-        const std::vector<std::array<float, 3>> more = drawn_triangles(solid);
+        const std::vector<std::array<float, 3>> more = triangles_of(core::at(world().solids, solid));
         vertices.insert(vertices.end(), more.begin(), more.end());
     }
     render::vulkan::DeviceBuffer& input = scene->inputs.emplace_back();
@@ -653,7 +621,7 @@ bool make_scene(render::vulkan::Backend& state, Scene* scene)
          {render::vulkan::kMaskWorld, render::vulkan::kMaskObjects, kMaskNever, render::vulkan::kMaskLightOnly}) {
         std::vector<std::size_t> solids;
         for (std::size_t index = 0; index < world().solids.size(); ++index) {
-            if (core::at(world().solids, index).mask == mask && !drawn_triangles(index).empty()) {
+            if (core::at(world().solids, index).mask == mask) {
                 solids.push_back(index);
             }
         }
@@ -758,7 +726,7 @@ void draw_scene(render::Gpu& gpu, const Rect& rect)
         if (core::at(world().solids, index).mask == render::vulkan::kMaskLightOnly) {
             continue; // (a seal isn't drawn)
         }
-        for (const std::array<float, 3>& corner : drawn_triangles(index)) {
+        for (const std::array<float, 3>& corner : triangles_of(core::at(world().solids, index))) {
             vertices.push_back({.position = corner, .colour = core::at(world().solids, index).colour});
         }
     }
@@ -880,7 +848,6 @@ struct Counts {
     int edge_wrong = 0;
     int sky_wrong = 0;
     int covered = 0; // clear-cut pixels the sky test leaves lit
-    int cast_on_relief = 0; // (building relief's case) clear-cut pixels of the wall's face shadowed by its relief
     std::string first_wrong;
 };
 
@@ -908,11 +875,6 @@ void count_pixel(const Expected& expected, const Rgb& got, Pixel pixel, Counts* 
             ++counts->lit;
         }
         counts->covered += expected.answer.covered ? 1 : 0;
-        // (the relief wall's front, facing the light, shadowed: by the sill standing out of it)
-        counts->cast_on_relief += world().relief_wall != 0 && expected.answer.surface == world().relief_wall &&
-                                          expected.answer.shadowed && z_of(expected.answer.normal) > 0.5
-                                      ? 1
-                                      : 0;
         return;
     }
     ++counts->edges;
@@ -946,11 +908,6 @@ void compare(const Case& test, const std::vector<uint8_t>& texels, Tally* tally)
                  text::format("edge pixels between their darkest and lightest answers: %d of %d outside",
                               counts.edge_wrong, counts.edges));
     tally->check(counts.sky_wrong == 0, text::format("the sky left alone: %d pixels changed", counts.sky_wrong));
-    if (world().relief_wall != 0) {
-        tally->check(counts.cast_on_relief >= kMinReliefShadow,
-                     text::format("building relief: %d clear-cut pixels of the wall in the sill's shadow",
-                                  counts.cast_on_relief));
-    }
 }
 
 // The case's targets: the colour and depth drawn into (multisampled or not), and a single-sampled copy for the
@@ -1210,72 +1167,6 @@ std::vector<Case> cases()
     };
 }
 
-// (added by building relief - engine/gfx/facade_relief.h) A wall whose front is built as relief: a box 80 wide, 80
-// tall, its front face (z = 0, facing the camera) replaced by facade_relief's geometry for a structure of one sill
-// (u 0.25 - 0.75, v 0.4 - 0.5, standing out 0.05 texture widths: 4 units - its cap - for a texture drawn 80 across);
-// the reference: the box and the sill as a box of its own (x -20 - 20, y 40 - 48, z 0 - 4, the wall's colour; not
-// drawn - its geometry is the relief's). The light from the front and above: the sill shadows the wall under it.
-World relief_world()
-{
-    constexpr uint32_t kWallColour = 0xFFB4A08C;
-    constexpr double kHalf = 40.0;
-    constexpr double kTall = 80.0;
-    World made;
-    made.solids = {
-        {.low = {-kGroundHalf, 0.0, -kGroundHalf},
-         .high = {kGroundHalf, 0.0, kGroundHalf},
-         .colour = 0xFFC8C8C8,
-         .mask = render::vulkan::kMaskWorld},
-        {.low = {-kHalf, 0.0, -20.0}, .high = {kHalf, kTall, 0.0}, .colour = kWallColour, .mask = render::vulkan::kMaskWorld},
-        {.low = {-20.0, 40.0, 0.0},
-         .high = {20.0, 48.0, 4.0},
-         .colour = kWallColour,
-         .mask = render::vulkan::kMaskWorld,
-         .drawn = false},
-    };
-    made.meshes.resize(made.solids.size());
-    made.eye = {70.0, 75.0, 120.0};
-    made.at = {0.0, 38.0, 0.0};
-    made.light = {0.3, -1.0, -0.4};
-    made.relief_wall = 2;
-    made.pass_offset = true;
-    // (the box without its front, then the front relieved: a quad of position + texture coordinates)
-    std::vector<std::array<float, 3>> box = triangles_of(core::at(made.solids, 1));
-    constexpr std::size_t kFrontFirst = 18; // (triangles_of: -y, +y, -z, +z - the fourth face's six corners)
-    constexpr std::size_t kFaceCorners = 6;
-    box.erase(box.begin() + static_cast<std::ptrdiff_t>(kFrontFirst),
-              box.begin() + static_cast<std::ptrdiff_t>(kFrontFirst + kFaceCorners));
-    struct QuadVertex {
-        std::array<float, 3> position{};
-        std::array<float, 2> uv{};
-    };
-    const std::array<QuadVertex, 4> quad{{{.position = {-40.0F, 0.0F, 0.0F}, .uv = {0.0F, 1.0F}},
-                                          {.position = {40.0F, 0.0F, 0.0F}, .uv = {1.0F, 1.0F}},
-                                          {.position = {-40.0F, 80.0F, 0.0F}, .uv = {0.0F, 0.0F}},
-                                          {.position = {40.0F, 80.0F, 0.0F}, .uv = {1.0F, 0.0F}}}};
-    std::vector<uint8_t> bytes(sizeof(quad));
-    std::memcpy(bytes.data(), quad.data(), sizeof(quad));
-    const std::array<uint16_t, 4> strip{0, 1, 2, 3};
-    render::relief::Structure sill;
-    sill.rects = {{.u0 = 0.25F, .v0 = 0.4F, .u1 = 0.75F, .v1 = 0.5F, .height = 0.05F, .window = false}};
-    const render::relief::Result relieved =
-        render::relief::build(bytes, 4, {.stride = sizeof(QuadVertex), .uv_offset = 12, .uv_sets = 1}, strip, sill, {});
-    std::vector<std::array<float, 3>>& mesh = core::at(made.meshes, 1);
-    mesh = box;
-    for (const std::array<uint16_t, 3>& triangle : render::smoothing::strip_triangles(relieved.strip)) {
-        for (const uint16_t corner : triangle) {
-            std::array<float, 3> position{};
-            std::memcpy(position.data(), &core::at(relieved.vertices, std::size_t{sizeof(QuadVertex)} * corner),
-                        sizeof(position));
-            mesh.push_back(position);
-        }
-    }
-    text::print("building relief: the wall's front %s - %u pieces, %u sides, %zu triangles\n",
-                relieved.changed ? "relieved" : "NOT relieved", relieved.pieces, relieved.sides,
-                (mesh.size() - box.size()) / 3);
-    return made;
-}
-
 // The device made with ray tracing asked for; false (and why printed) when it can't be.
 enum class Opened : uint8_t { kYes, kNoDevice, kNoRayQueries };
 Opened open_device(const Options& options, SDL_Window* window)
@@ -1355,27 +1246,6 @@ int run(const Options& options, SDL_Window* window)
         }
         check_sun_pattern(render::vulkan::gpu(), scene, &tally);
         check_sun_samples(&tally);
-    }
-    // (building relief: a relieved wall's sill and its shadow, as drawn and traced, against its reference's boxes)
-    render::vulkan::rt_shadows_set_scene(VK_NULL_HANDLE);
-    {
-        const std::scoped_lock lock(state.mutex);
-        render::vulkan::finish_work(state);
-        release_scene(state, &scene);
-    }
-    world() = relief_world();
-    {
-        const std::scoped_lock lock(state.mutex);
-        built = make_scene(state, &scene);
-    }
-    tally.check(built, "building relief: the relieved wall's acceleration structures built");
-    if (built) {
-        render::rt::set_sun_choice({.source = render::rt::SunSource::kFixed, .fixed = floats(toward_light())});
-        run_case(render::vulkan::gpu(),
-                 {.name = "building relief: a sill's shadow on its wall",
-                  .samples = 0,
-                  .settings = {.on = true}},
-                 scene, &tally);
     }
     render::vulkan::rt_shadows_set_scene(VK_NULL_HANDLE);
     render::vulkan::set_rt_shadow_settings({});

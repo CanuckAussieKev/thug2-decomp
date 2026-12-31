@@ -659,13 +659,12 @@ std::pair<GpuClass, std::string> classify(const Machine& machine)
 
 Recommendation recommend(const Machine& machine_in, const IniValues& ini)
 {
-    // (judged on the hardware: the data the installer makes - surface maps, the material library, the building relief
-    // files - taken as made, so a preset isn't stepped down for maps not made yet; what the GPU, the build and the display
+    // (judged on the hardware: the data the installer makes - surface maps, the material library -
+    // taken as made, so a preset isn't stepped down for maps not made yet; what the GPU, the build and the display
     // can't do still decides)
     Machine machine = machine_in;
     machine.caps.surface_maps = true;
     machine.caps.material_library = true;
-    machine.caps.relief_maps = true;
     Recommendation made;
     const auto [gpu_class, how] = classify(machine);
     made.gpu_class = gpu_class;

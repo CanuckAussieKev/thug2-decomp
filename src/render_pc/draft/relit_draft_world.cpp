@@ -134,14 +134,13 @@ bool read_world_mesh(const WorldMesh& world, BakeMesh* out)
     relit.two_sided = read.two_sided;
     relit.colours = read.colours;
     made.animated = read.animated;
-    // (added by building relief) a relieved mesh's made vertices take the flat wall's light: their sources, the last of
-    // its vertices
-    const std::span<const smoothing::VertexSource> relieved = mesh_source::sources_of(core::at(mesh->index_buffers(), 0));
-    if (!relieved.empty() && relieved.size() <= count && mesh->vertex_count() == count) {
+    // the vertices texture_placing copied take their sources' light: the last of the mesh's
+    const std::span<const smoothing::VertexSource> copied = mesh_source::sources_of(core::at(mesh->index_buffers(), 0));
+    if (!copied.empty() && copied.size() <= count && mesh->vertex_count() == count) {
         std::vector<rt::RelitMesh::Source> sources;
-        copy_sources(relieved, &sources);
+        copy_sources(copied, &sources);
         relit.sources.resize(count);
-        std::copy(sources.begin(), sources.end(), relit.sources.begin() + (count - relieved.size()));
+        std::copy(sources.begin(), sources.end(), relit.sources.begin() + (count - copied.size()));
     }
     // (round LV) the mesh as the level's file gives it: its own vertices and every vertex the load's passes made
     if (const mesh_source::MadeVertices file = mesh_source::made_of(core::at(mesh->index_buffers(), 0));

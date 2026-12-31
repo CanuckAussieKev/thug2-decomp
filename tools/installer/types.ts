@@ -21,7 +21,6 @@ export interface Choices {
     compat: "thugpro" | "none";
     thawBmx: boolean;
     surfaceMaps: boolean;
-    buildingRelief: boolean;
     detailMaterials: boolean;
     detailCache: string | null;
     mapLevels: string[]; // the surface steps' levels (empty: all)

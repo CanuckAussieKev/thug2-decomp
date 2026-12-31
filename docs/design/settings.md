@@ -41,8 +41,8 @@ changes as one and at once (round LIVELOOK): no member is read only at start-up 
 device is made for ray tracing wherever the game could run it, and `ray_tracing` installs or releases it while the game
 runs (`Effect::kRayTracing`: render_pc's record forgets its meshes and materials, the backend waits for the GPU and
 frees the structures and the passes - Classic then draws as on a device without ray tracing; turned on again, the next
-frame records the world as a new world's first). What is made as a level loads (building relief) changes
-with the level loaded again. (Round CLASSICLOOK's hold - the whole look kept until the next start while `ray_tracing`
+frame records the world as a new world's first). What is read as a level loads (`[debug] rt_smooth_normals`)
+changes with the level loaded again. (Round CLASSICLOOK's hold - the whole look kept until the next start while `ray_tracing`
 waited - is gone with the reason for it.)
 
 A group at a named level reads that level's values as the game now has them (round LIVELOOK, `follow_levels`): the
@@ -90,8 +90,6 @@ start-up one to a reason.
 - The haze is the volumetric fog's (it needs `rt_fog`) in a level without fog; its density and height need the haze and
   the sky model. The sun's colour needs the sun, its rays, the bloom or the sky model; clouds the real sky.
 - Each art style's knobs need that style.
-- Building relief (`building_relief`, on by default) needs the Vulkan renderer and the facade files
-  (`Cap::kReliefMaps`: a `.relief` beside a level dictionary); its strength needs it.
 - Each effect's knobs need its switch; `start_at` a start level; `language` the unpacked scripts; the BMX's knobs
   `thaw_bmx`; `collision_event_screenshots` and `rail_pass_events` `collision_events`.
 
@@ -147,7 +145,7 @@ settings_levels.cpp; the screen is src/frontend/new_frontend_options.* and the M
   the one whose every value the settings have, else Custom. Choosing a level on the group writes its column (and the
   group's `level_<group>` key); changing one setting writes that setting and sets the key to the level found (Custom).
   Classic is every group at Off - the Off column is the original's look (every effect off, `rt_tonemap=0`,
-  `DisableBlur=0`, scales 1, `anisotropy=0`, `building_relief=0`...) - plus the groups without levels at their
+  `DisableBlur=0`, scales 1, `anisotropy=0`...) - plus the groups without levels at their
   original values (no upscaler, no art style, the level's own time of day, no snow or rain).
 
 The ini stays the truth: `look` and each group's `level_*` are written by the screen and read only to choose between

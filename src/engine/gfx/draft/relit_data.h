@@ -15,15 +15,15 @@
 //     tints -, whether the bake has no sun, the reference day's sky) and the margins its verdict was decided with;
 //   - the level's lamps (rt_relit.h RelitLamp: position, colour x intensity, falloff core and reach) - the lights the
 //     L term was traced from;
-//   - each world mesh by the hash of its content (relit_mesh_content: its positions, its triangles and building
-//     relief's made vertices' sources - not its colours: the level's scene lights and colour animations rewrite those
+//   - each world mesh by the hash of its content (relit_mesh_content: its positions, its triangles and its
+//     made vertices' sources - not its colours: the level's scene lights and colour animations rewrite those
 //     while the game runs, the time of day's night lamps with them), its vertices: the tint - the surface's colour, none
 //     of the bake's light in it -, the sun's share toward the bake's sun, the sky's share K, the bounce B (of the relit
 //     light at the bake's sun) and the lamps' light L. The normals and which vertices are used are made again from the
 //     mesh (relit_normals, with the world's winding kept here).
 // The level's content key is the meshes' hashes, sorted: a level whose meshes changed (another overlay) no longer
-// matches its data - the game then runs the level's original lighting and says the data is out of date. (v18) Building
-// relief turned on or off since the bake doesn't: each mesh is also keyed by the mesh as the file
+// matches its data - the game then runs the level's original lighting and says the data is out of date. (v18) A mesh
+// split differently at load since the bake doesn't: each mesh is also keyed by the mesh as the file
 // gives it (relit_mesh_original) - its file's vertices take their data, the vertices those passes made their sources'.
 //
 // Little-endian; the vertices' parts as half floats. API-neutral (no file access here: the callers read and write).
@@ -81,7 +81,7 @@ inline constexpr uint32_t kRelitDataMagic = 0x44523254U; // "T2RD"
 // a light whose head is a found emitter one lamp with it (the head's surface emitting); the surfaces of another lighting
 // state looked at for lamp heads.
 // v18 (round LV - the data whatever the geometry settings): each mesh also keyed by the mesh as the level's file gives
-// it, before the load's geometry passes (building relief...) - RelitDataMesh::original, file_vertices. Data made
+// it, before the load's geometry passes - RelitDataMesh::original, file_vertices. Data made
 // with smoothing on was "made from other meshes" for a game with it off (and the other way round): Boston's 546
 // smoothed meshes not found, the level back to the original's lighting. A v17 file is still read (no original keys:
 // its meshes found by their content alone - kRelitDataOldestRead).

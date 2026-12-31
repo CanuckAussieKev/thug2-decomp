@@ -96,7 +96,6 @@ config::Capabilities rtx50()
             .rtx = kSeries,
             .surface_maps = true,
             .material_library = true,
-            .relief_maps = true,
             .refresh_hz = kRefresh,
             .gpu = "NVIDIA GeForce RTX 5070 Ti"};
 }
@@ -163,9 +162,6 @@ config::Capabilities without(config::Capabilities caps, config::Cap cap)
         break;
     case config::Cap::kMaterialLibrary:
         caps.material_library = false;
-        break;
-    case config::Cap::kReliefMaps:
-        caps.relief_maps = false;
         break;
     case config::Cap::kLevelWithoutFog:
     default:
@@ -442,12 +438,13 @@ void check_look_live()
     expect(look_after(enhanced_ini, levels::other_look(enhanced_ini, 3)) == 0, "the other look than Enhanced: Classic");
     const config::IniValues classic_ini = {{slot("look"), "classic"}};
     expect(look_after(classic_ini, levels::other_look(classic_ini, 3)) == 1, "the other look than Classic: Enhanced");
-    const config::IniValues ran_ini = {{slot("rt_bloom"), "0"}, {slot("building_relief"), "0"}};
+    const std::string smooth = config::ini_slot("debug", "rt_smooth_normals"); // (read as a level loads)
+    const config::IniValues ran_ini = {{slot("rt_bloom"), "0"}, {smooth, "0"}};
     const config::IniValues previewed = levels::with_preview(
-        ran_ini, {{slot("rt_bloom"), "1"}, {slot("building_relief"), "1"}, {slot("ray_tracing"), "1"}});
-    const config::Setting& relief = core::at(config::settings(), config::find("Graphics", "building_relief"));
+        ran_ini, {{slot("rt_bloom"), "1"}, {smooth, "1"}, {slot("ray_tracing"), "1"}});
+    const config::Setting& loads = core::at(config::settings(), config::find("debug", "rt_smooth_normals"));
     expect(value(previewed, "rt_bloom") == "1" && value(previewed, "ray_tracing") == "1", "a preview runs what changes at once");
-    expect(relief.apply == config::Apply::kReload && value(previewed, "building_relief") == "0",
+    expect(loads.apply == config::Apply::kReload && previewed.at(smooth) == "0",
            "a preview leaves what a level's load makes as it is");
     expect(levels::with_preview(ran_ini, {}) == ran_ini, "no preview: the ini's values");
     // (a setting read only at start-up still waits - alone)
@@ -1129,16 +1126,6 @@ void check_forces()
     expect(fsr.at("upscale_sharpness").in_effect, "auto on AMD is FSR: its sharpening in effect");
     expect(!resolve(rtx50(), {{"upscaler", "auto"}, {"upscale_sharpness", "0.5"}}).at("upscale_sharpness").in_effect,
            "auto on an RTX is DLSS: no FSR sharpening");
-    // (added by building relief) on by default with Vulkan and the facade files; off without either; its strength
-    // needs it
-    expect(resolve(rtx50(), {}).on("building_relief"), "building relief: on by default with Vulkan and the files");
-    config::Capabilities no_files = rtx50();
-    no_files.relief_maps = false;
-    expect(!resolve(no_files, {}).on("building_relief"), "building relief: off without the facade files");
-    expect(!resolve(no_vulkan(), {}).on("building_relief"), "building relief: off without Vulkan");
-    expect(!resolve(rtx50(), {{"building_relief", "0"}}).at("building_relief_strength").in_effect,
-           "building relief off: its strength out");
-
     // retired: rt_cel
     expect(!resolve(rtx50(), {{"rt_cel", "1"}}).at("rt_cel").in_effect, "rt_cel is retired");
     // the screen's rows: greyed with the reason, the value in use shown
@@ -1619,7 +1606,6 @@ void check_recommendations()
     config::Capabilities no_data = rtx50();
     no_data.surface_maps = false;
     no_data.material_library = false;
-    no_data.relief_maps = false;
     const std::vector<FakeMachine> machines = {
         {.what = "the anchor: an RTX 5070 Ti at 1440p 144 Hz",
          .machine = fake(rtx50(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),

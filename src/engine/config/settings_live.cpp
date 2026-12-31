@@ -256,7 +256,7 @@ std::string running_value(const IniValues& ini, const Setting& setting)
 }
 
 // (round LIVELOOK) Whether `index`'s value in effect moved from `before` to what runs now - what a level's load reads
-// (building relief - Apply::kReload): out of effect before and after, or the same value, nothing to load
+// (Apply::kReload): out of effect before and after, or the same value, nothing to load
 // again (Classic from Enhanced with no relief files: no reload).
 bool effect_moved(const Resolution& before, int index)
 {

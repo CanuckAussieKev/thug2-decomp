@@ -139,7 +139,7 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   specks over the settled picture (the median of the last N frames) and over their 5x5 neighbourhood, and the RMS error.
 - `node tools/game/workspace_parity.ts check|sync --workspace C:\Games\THUG2-<n> [--owner <lock holder>]
   [--settings main|<screenshot sidecar .txt>|none] [--dry-run]` - is a workspace the main install's game? `check`
-  compares, file by file (size and time), what a look depends on - the game's Data (its building relief and surface-map
+  compares, file by file (size and time), what a look depends on - the game's Data (its surface-map
   files), the data overlays, the material library, the relit data (the folder's own files; its
   archive and bake logs aside), the TypeScript scripts, the DLLs beside the exe - prints what the game's start-up line
   "settings: capabilities" would find in each, the places that differ and the [Graphics] / [features] / [debug] keys
@@ -597,10 +597,9 @@ and line endings kept), then put to use:
   `anisotropy`, `ResolutionX` / `ResolutionY` / `Windowed` / `Borderless` (the display is made again before the next
   frame: the back buffer, its samples, the swap chain), PartyMod's drawing keys, the split comparison, the input and
   glyph keys, `mute_audio` (a workspace's game stays muted), the [features] / [debug] switches;
-- by loading the level again (`building_relief`): the
-  game's own level load, then the skater put back where he stood, facing the same way; offline only (refused online,
-  with the level editor open, in the front end), and the level's run starts again; asked for while paused it waits
-  for the game to run;
+- by loading the level again (`[debug] rt_smooth_normals` and its gap): the game's own level load, then the skater put
+  back where he stood, facing the same way; offline only (refused online, with the level editor open, in the front end),
+  and the level's run starts again; asked for while paused it waits for the game to run;
 - at the next start - the few that say why (`restarts` lists them: `renderer`, `ray_tracing`, Reflex, `vulkan_device`, `vulkan_validation`, `gpu_crash_markers`, `rt_opacity_micromaps`, `dpi_aware`, the start-up
   choices).
 
@@ -650,7 +649,7 @@ the level asked for (its load script running, its world the scene its level stru
 under its name) and ends with exit code 2 when the level never came up or 3 when another scene did: FAILED in the
 report with the log's reason; --skip-built keeps only a level whose log shows it started. A level without data
 keeps the original game's lighting (relit, the time of day and the ray-traced lights out of effect there); data made
-with other geometry settings (building relief, smoothed curves, `rt_water_geometry`) is out of date: build it again. Needs the Vulkan
+with other geometry settings (`rt_water_geometry`) is out of date: build it again. Needs the Vulkan
 renderer's build with ray tracing (a ray tracing GPU, the 64-bit game). Nothing here goes online.
 
 **The archive** (relit_archive.ts): the bake is deterministic, so each finished bake is also kept in

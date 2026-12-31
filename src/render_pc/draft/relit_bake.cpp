@@ -360,7 +360,7 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
             return 0.5 * std::sqrt(static_cast<double>(rt::dot(n, n)));
         };
         // (round LAMPS3) a lamp's own triangles are the level file's (the found emitters' - rt_lights.h EmitterTriangle:
-        // the file's strip over its original vertices); the game's geometry passes at load (building relief...)
+        // the file's strip over its original vertices); the game's geometry passes at load
         // drew the mesh with other triangles over them and vertices made from theirs (RelitMesh::baked_triangles,
         // made). Before, the own triangles were looked for among the drawn ones: every lamp on a smoothed mesh - Training's
         // hall troffers - found none and had no vertex to emit from.

@@ -7,7 +7,7 @@ class Extension;
 }
 
 // NOT ORIGINAL - (round CS) the level loaded again where the player stands: what a setting read as a level loads
-// (engine/config/settings_model.h Apply::kReload - building relief) does when it is changed
+// (engine/config/settings_model.h Apply::kReload) does when it is changed
 // while the game runs (engine/config/settings_live.h: the console's `set`, the Options screen). The game's own load:
 // the level select's level_select_change_level with the level now loaded (its load script) - the loading screen, every
 // mesh, texture and script of the level made again - in the game mode it is in; once the level is up (the skater

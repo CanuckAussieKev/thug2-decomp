@@ -14,7 +14,6 @@
 #include "engine/memory/mem.h"
 #include "engine/file/file_load.h"
 #include "engine/gfx/engine_scene.h"
-#include "render_pc/building_relief.h"
 #include "render_pc/texture_placing.h"
 #include "render_pc/geom.h"
 #include "engine/gfx/surface_material.h"
@@ -166,7 +165,6 @@ gsl::owner<PcScene*> load_scene_from_memory(const uint8_t* data, size_t size, co
                                               [&in](PcSector* sector) { return sector->read_from_ram_block(in); });
     mesh_normals::log_totals("(from memory)"); // (not original - round RAMP1: mesh_normals.h)
     water_geometry::log_totals("(from memory)"); // (not original: the water's grid, water_geometry.h)
-    building_relief::log_totals("(from memory)"); // (not original: building relief's totals, building_relief.h)
     texture_placing::log_totals("(from memory)"); // (not original - round TRAIN: texture_placing.h)
     return scene;
 }
@@ -189,7 +187,6 @@ gsl::owner<PcScene*> load_scene_from_file(const char* name, const TextureSet* te
     file::shut(file);
     mesh_normals::log_totals(name); // (not original - round RAMP1: mesh_normals.h)
     water_geometry::log_totals(name); // (not original: the water's grid, water_geometry.h)
-    building_relief::log_totals(name); // (not original: building relief's totals, building_relief.h)
     texture_placing::log_totals(name); // (not original - round TRAIN: texture_placing.h)
     return scene;
 }

@@ -28,7 +28,7 @@ processes with the same Node that runs the engine (`process.execPath`), from the
 | thaw-bmx | with `--thaw-bmx` and a THAW port | tools/pipeline/thaw_bmx/convert.ts |
 | overlay | the data overlay, Anteara Mod always in it (`anteara\`; the ini gets no `anteara_mod` line: the game's default, the player toggles it; the step fails when `tools/anteara` is not beside the pipeline in the tools root). | tools/pipeline/menu_level/make_menu_level.ts |
 | unpack | scripts as TypeScript and loose files (`ts_scripts=1`), after the overlay; `--no-unpack` skips it | tools/qbjs/unpack_game.ts |
-| surface-maps, building-relief | the renderer's maps, on by default (`--no-surface-maps`, `--no-building-relief`; `--map-levels` limits the levels) | tools/pbr_maps |
+| surface-maps | the renderer's maps, on by default (`--no-surface-maps`; `--map-levels` limits the levels) | tools/pbr_maps |
 | detail-fetch (network), detail-pack | with `--detail-materials`: the CC0 scans (done without the network when `--detail-cache` holds them all), packed | tools/detail_materials |
 | lights | the levels' light files | tools/game/lights_draft.ts install |
 | ini | thug2-decomp.ini: the steps' own keys, then `--settings <json>` (section -> key -> value) over them | |

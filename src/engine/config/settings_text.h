@@ -88,7 +88,6 @@ inline constexpr const char* kGroupStyle = "Style";
 inline constexpr const char* kGroupUpscaling = "Upscaling";
 // (the graphics levels - settings_levels.h: the Graphics tab's look and groups)
 // (the short line under a setting on the Graphics tab)
-inline constexpr const char* kHelpBuildingReliefStrength = "How deep the bricks and panels look.";
 inline constexpr const char* kHelpClippingdistance = "How far the level draws when clipping is on.";
 inline constexpr const char* kHelpTodCycleMinutes = "Real minutes for a whole day.";
 inline constexpr const char* kHelpRtAoRays = "More rays, smoother corners, slower.";
@@ -223,9 +222,6 @@ inline constexpr const char* kOptRenderer = "Renderer";
 inline constexpr const char* kOptRendererHelp = "";
 inline constexpr const char* kOptRayTracing = "Ray tracing";
 inline constexpr const char* kOptRayTracingHelp = "Needed by most effects. RTX-class GPU.";
-inline constexpr const char* kOptBuildingRelief = "Building detail";
-inline constexpr const char* kOptBuildingReliefHelp = "Windows set into the walls, ledges and sills standing out.";
-inline constexpr const char* kOptBuildingReliefStrength = "Building depth";
 inline constexpr const char* kOptSunSource = "Sun";
 inline constexpr const char* kOptSunSourceHelp = "Sky: the sun you see lights and relights the level. Level: its own light.";
 inline constexpr const char* kOptSunSky = "Sky";
@@ -439,7 +435,6 @@ inline constexpr const char* kNeedsNvidia = "Needs an NVIDIA GPU";
 inline constexpr const char* kNeedsRtx = "Needs an NVIDIA RTX";
 inline constexpr const char* kNeedsSurfaceMaps = "Needs surface maps";
 inline constexpr const char* kNeedsMaterials = "Needs the material library";
-inline constexpr const char* kNeedsReliefMaps = "Needs building relief files";
 inline constexpr const char* kLevelHasFog = "This level has fog of its own";
 inline constexpr const char* kLevelIndoors = "This level is indoors";
 // (the offline relit data: the build step's name in the reason - tools/game/relit_bake.ts)

@@ -90,8 +90,6 @@ const char* cap_reason(Cap cap)
         return t::kNeedsSurfaceMaps;
     case Cap::kMaterialLibrary:
         return t::kNeedsMaterials;
-    case Cap::kReliefMaps:
-        return t::kNeedsReliefMaps;
     case Cap::kLevelOutdoor:
         return t::kLevelIndoors;
     case Cap::kNetworkGame:
@@ -120,8 +118,6 @@ bool has_cap(const Inputs& in, Cap cap)
         return caps.surface_maps;
     case Cap::kMaterialLibrary:
         return caps.material_library;
-    case Cap::kReliefMaps:
-        return caps.relief_maps;
     case Cap::kLevelOutdoor:
         return in.level.outdoor;
     case Cap::kNetworkGame:

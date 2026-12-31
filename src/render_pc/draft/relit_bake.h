@@ -5,8 +5,8 @@
 // level's name as -level takes it; tools/game/relit_bake.ts runs it for every level of a game folder). The game starts
 // straight in the level, muted, windowed and behind the user's windows (platform/test_workspace.h batch_run), with its
 // own settings over the user's ini (overrides: the Vulkan renderer with ray tracing, the level's own time of day, the
-// relit mode and the lighting passes off - the vertex buffers hold the bake); the geometry settings (building relief)
-// are the user's, so the data matches the meshes the user's game makes.
+// relit mode and the lighting passes off - the vertex buffers hold the bake); the geometry settings (the water's
+// grid) are the user's, so the data matches the meshes the user's game makes.
 //
 // Every mesh of the level's world scenes is recorded and traced, shown or hidden (rt_record.cpp: a bake's world is the
 // level's static meshes, whatever its scripts show in the first frames - the same data every time). Once the world's

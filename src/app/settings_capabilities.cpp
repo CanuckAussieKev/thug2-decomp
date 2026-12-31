@@ -24,7 +24,6 @@ namespace app {
 namespace {
 
 constexpr std::string_view kSurfaceMapSuffix = ".pbr";                  // (formats/surface_map_format.h)
-constexpr std::string_view kReliefSuffix = ".relief";                   // (formats/relief_format.h)
 constexpr const char* kMaterialLibrary = "thug2-decomp-materials.t2dm"; // (gpu_vulkan/vulkan_detail.h)
 constexpr int kDeepest = 4; // (Data\models\<group>\<model>\...: the deepest a surface map lies)
 
@@ -43,8 +42,7 @@ public:
     std::vector<std::string> files;
 };
 
-// Whether a file ending in `suffix` - a surface map (a texture dictionary's name + ".pbr"), a facade structure (+
-// ".relief") - is in `folder` or below it, `depth` folders down: where tools/pbr_maps writes them (Data\levels,
+// Whether a file ending in `suffix` - a surface map (a texture dictionary's name + ".pbr") - is in `folder` or below it, `depth` folders down: where tools/pbr_maps writes them (Data\levels,
 // Data\models and the data overlay's levels).
 bool has_files(const std::string& folder, int depth, std::string_view suffix)
 {
@@ -96,17 +94,12 @@ FoundCapabilities find(int device_index)
     const bool model_maps = has_files(game + "Data\\models", kDeepest, kSurfaceMapSuffix);
     caps.surface_maps = level_maps || model_maps;
     caps.material_library = fs::disk().kind((game + kMaterialLibrary).c_str()) == fs::PathKind::kFile;
-    // (added by building relief: tools/pbr_maps/building_relief.ts writes them beside the level dictionaries)
-    caps.relief_maps = has_files(game + "Data\\levels", 1, kReliefSuffix) ||
-                       has_files(frontend::data_overlay::get_folder() + "\\levels", 1, kReliefSuffix);
-    get_log("settings: capabilities - %s%s, ray tracing %s, %s, surface maps %s, material library %s, "
-            "building relief files %s",
+    get_log("settings: capabilities - %s%s, ray tracing %s, %s, surface maps %s, material library %s",
             caps.gpu.empty() ? "no Vulkan device" : caps.gpu.c_str(),
             caps.rtx > 0 ? (" (RTX " + std::to_string(caps.rtx) + " series)").c_str() : "",
             caps.ray_queries ? "possible" : "not possible", caps.x64 ? "64-bit" : "32-bit",
             level_maps ? "found" : model_maps ? "found for the models only - none for the levels" : "none",
-            caps.material_library ? "found" : "none",
-            caps.relief_maps ? "found" : "none");
+            caps.material_library ? "found" : "none");
     return found;
 }
 

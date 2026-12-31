@@ -57,10 +57,6 @@ mk(path.join(opt("--game"), "thug2-decomp-data", "anteara", "a.txt"));`,
     stub("tools/qbjs/unpack_game.ts", `mk(path.join(opt("--game"), "Data", "scripts", "game", "levels.ts"), "");`);
     stub("tools/pbr_maps/pbr_maps.ts", `mk(path.join(opt("--game"), "Data", "levels", "bo", "bo.tex.xbx.pbr"));`);
     stub(
-        "tools/pbr_maps/building_relief.ts",
-        `mk(path.join(opt("--game"), "Data", "levels", "bo", "bo.tex.xbx.relief"));`,
-    );
-    stub(
         "tools/game/lights_draft.ts",
         `for (const f of fs.readdirSync(opt("--from"))) fs.copyFileSync(path.join(opt("--from"), f), path.join(opt("--game"), "thug2-decomp-lights", f)) ?? 0;`.replace(
             "fs.copyFileSync(",
@@ -114,7 +110,6 @@ function fixture(over: Partial<Choices> = {}): Fixture {
         compat: "thugpro",
         thawBmx: false,
         surfaceMaps: true,
-        buildingRelief: true,
         detailMaterials: false,
         detailCache: null,
         mapLevels: [],
@@ -161,7 +156,7 @@ test("a fresh run: every step in order, the destination a copy plus our files, t
     assert.equal(await run(f.choices, emit, reserve), EXIT.ok);
     assert.deepEqual(
         f.calls().map((c) => c.tool),
-        ["run.ts", "make_menu_level.ts", "unpack_game.ts", "pbr_maps.ts", "building_relief.ts", "lights_draft.ts"],
+        ["run.ts", "make_menu_level.ts", "unpack_game.ts", "pbr_maps.ts", "lights_draft.ts"],
     );
     const root = path.join(f.choices.dest, "Game");
     for (const rel of [
@@ -208,7 +203,7 @@ test("a second run changes nothing; a changed choice re-runs only what reads it"
     const m = f.calls().length;
     await run({ ...f.choices, ports: [{ ...f.choices.ports[0]!, levels: ["Foun", "Can", "Rio"] }] }, () => {}, reserve);
     assert.deepEqual(f.calls().slice(m)[0]!.tool, "run.ts");
-    assert.equal(f.calls().slice(m).length, 5);
+    assert.equal(f.calls().slice(m).length, 4);
 });
 
 test("a deleted output is made again", async () => {
@@ -377,7 +372,7 @@ test("steps: a step's key follows its inputs and its dependencies' keys", () => 
     assert.deepEqual([...a], [...keys(f.choices)], "deterministic");
     const b = keys({ ...f.choices, mapLevels: ["bo"] });
     const differ = [...a.keys()].filter((id) => a.get(id) !== b.get(id));
-    assert.deepEqual(differ, ["surface-maps", "building-relief"]);
+    assert.deepEqual(differ, ["surface-maps"]);
 });
 
 test("the ini: our keys, the settings over them, nothing else touched", () => {
@@ -548,7 +543,7 @@ test("source check: what the game needs is kind game under Data, nothing else", 
     assert.equal(needed("Data/x", { size: 1, sha256: "", kind: "exe" }), false);
 });
 
-test("defaults: surface maps and building relief on, with their opt-outs; the UI upscale off", async () => {
+test("defaults: surface maps on, with their opt-out; the UI upscale off", async () => {
     const f = fixture();
     const base = {
         source: f.choices.source,
@@ -558,13 +553,13 @@ test("defaults: surface maps and building relief on, with their opt-outs; the UI
     };
     const none: ToolRun = async () => "";
     const d = (await resolveChoices(base, none)).choices;
-    assert.deepEqual([d.surfaceMaps, d.buildingRelief], [true, true]);
-    const o = (await resolveChoices({ ...base, noSurfaceMaps: true, noBuildingRelief: true }, none)).choices;
-    assert.deepEqual([o.surfaceMaps, o.buildingRelief], [false, false]);
+    assert.deepEqual(d.surfaceMaps, true);
+    const o = (await resolveChoices({ ...base, noSurfaceMaps: true }, none)).choices;
+    assert.deepEqual(o.surfaceMaps, false);
     const ids = (c: Choices): string[] =>
         buildSteps(c, { sourceBytes: 1, archiveBytes: 1, sourceRel: "Game" }).map((s) => s.id);
-    assert.ok(ids(d).includes("surface-maps") && ids(d).includes("building-relief"));
-    assert.ok(!ids(o).includes("surface-maps") && !ids(o).includes("building-relief"));
+    assert.ok(ids(d).includes("surface-maps"));
+    assert.ok(!ids(o).includes("surface-maps"));
 });
 
 test("Anteara Mod: without it in the tools root the overlay step fails", async () => {

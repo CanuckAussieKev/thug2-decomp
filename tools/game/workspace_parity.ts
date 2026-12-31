@@ -1,5 +1,5 @@
 // NOT ORIGINAL - is a workspace (C:\Games\THUG2-n) the main install's game? The content a look depends on (the game's
-// Data with its building relief and surface-map files, the data overlays, the material library, the
+// Data with its surface-map files, the data overlays, the material library, the
 // relit data, the TypeScript scripts, the DLLs beside the exe) and the settings, compared file by file - and brought
 // to the main install's, without make_workspace.ps1's full mirror (which needs the lock free and drops the
 // workspace's logs).
@@ -289,15 +289,12 @@ function report(diff: Diff, from: Listing): string[] {
 // What the game's start-up line "settings: capabilities" finds in a folder (src/app/settings_capabilities.cpp).
 export function capabilities(listing: Listing): string {
     const keys = [...listing.keys()].map((k) => k.toLowerCase());
-    const relief = keys.some(
-        (k) => k.endsWith(".relief") && (k.startsWith("data\\levels") || k.startsWith("thug2-decomp-data\\levels")),
-    );
     // (round GRIT) the levels' maps apart from the models' (as the game's line says)
     const pbr = keys.filter((k) => k.endsWith(".pbr"));
     const levelMaps = pbr.some((k) => k.startsWith("data\\levels") || k.startsWith("thug2-decomp-data\\levels"));
     const maps = levelMaps ? "found" : pbr.length ? "found for the models only - none for the levels" : "none";
     const library = keys.includes("thug2-decomp-materials.t2dm");
-    return `surface maps ${maps}, material library ${library ? "found" : "none"}, building relief files ${relief ? "found" : "none"}`;
+    return `surface maps ${maps}, material library ${library ? "found" : "none"}`;
 }
 
 function copyFile(fromGame: string, toGame: string, rel: string): void {

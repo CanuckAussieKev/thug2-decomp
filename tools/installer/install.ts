@@ -18,7 +18,7 @@
 //                              (detected); repeat for more. --levels <game>=a,b the levels (default: the converter's)
 //   --compat thugpro|none      the converters' compatibility profile (default thugpro)
 //   --thaw-bmx                 (Anteara Mod is always installed: the game's own setting turns it on)
-//   --no-surface-maps  --no-building-relief  --detail-materials [--detail-cache <folder>]  --map-levels bo,au
+//   --no-surface-maps  --detail-materials [--detail-cache <folder>]  --map-levels bo,au
 //   --no-lights  --lights-from <folder>  --no-unpack  --with-pdb  --settings <file.json>
 //   --offline                  steps that need the network don't run (one that finds its files there is done)
 //   --json                     plan: the plan as one JSON object
@@ -47,7 +47,6 @@ const OPTIONS = {
     compat: { type: "string" },
     "thaw-bmx": { type: "boolean" },
     "no-surface-maps": { type: "boolean" },
-    "no-building-relief": { type: "boolean" },
     "detail-materials": { type: "boolean" },
     "detail-cache": { type: "string" },
     "map-levels": { type: "string" },

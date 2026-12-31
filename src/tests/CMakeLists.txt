@@ -143,15 +143,6 @@ if(TARGET thug2_base)
     target_link_libraries(thug2_mesh_shape_check PRIVATE thug2_base)
 endif()
 
-# NOT ORIGINAL - thug2_relief_check.exe: building relief (engine/gfx/facade_relief.h) on walls whose result is known - a
-# window in, its sill and frame out, the surface closed, the outline where it was; seams, corners, what stays flat; and
-# the facade-structure file (formats/relief_format.h) against the tool's writer (src/tests/relief_check.cpp; pure).
-if(TARGET thug2_base AND TARGET thug2_formats)
-    add_executable(thug2_relief_check relief_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/facade_relief.cpp"
-                                      "${PROJECT_SOURCE_DIR}/src/engine/gfx/smoothing_groups.cpp")
-    target_link_libraries(thug2_relief_check PRIVATE thug2_base thug2_formats)
-endif()
-
 # NOT ORIGINAL - thug2_sky_parts_check.exe: the rule that tells a sky scene's meshes apart (engine/gfx/sky_parts.h) -
 # glows, painted domes, clouds, and the scenery standing in front of the sky - on made-up meshes
 # (src/tests/sky_parts_check.cpp; pure: no game, no device).
