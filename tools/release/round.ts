@@ -608,7 +608,10 @@ function release(planFile: string, from: Phase | undefined): number {
             const errors = read(`convert-${g}.log`)
                 .split(/\r?\n/)
                 .filter((l) => /^ERROR|ERROR -/i.test(l)).length;
-            if (errors > 0) print(`${g}: ${errors} error line(s) in its convert`);
+            if (errors > 0) {
+                print(`${g}: ${errors} error line(s) in its convert`);
+                problems.push(`${errors} error line(s) (convert-${g}.log)`);
+            }
         }
         // career_resolution reads the install's converted careers too: like the gates, it runs with the reconvert that
         // brings this release's data (T3CEND: the main install's old THPS3 data lacked its new end-of-run scripts).
