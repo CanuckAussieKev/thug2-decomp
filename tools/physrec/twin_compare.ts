@@ -26,7 +26,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { nameChecksum } from "thug2-level-converter-core/level_port/qb_data.ts";
 import { isMain, parseCli, print, runMain } from "thug2-level-converter-core/lib/cli.ts";
-import { decodePng, encodePng } from "../pbr_maps/png.ts";
+import { decodePng, encodePng } from "../png.ts";
 
 const USAGE =
     "usage: twin_compare.ts <thug1.trace> <ours.trace> [--window N] [--ignore regex] [--params] [--max N] " +

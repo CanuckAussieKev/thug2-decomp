@@ -4,7 +4,7 @@
 
 ```
 node tools/release/round.ts setup <round> [core|compat|thps2|thps3|thps4|thug1|thaw|thp8|thpg]
-node tools/release/round.ts release <plan.json> [--from repos|root|install|reconvert|checks] [--min-free <GB>]
+node tools/release/round.ts release <plan.json> [--from repos|root|install|reconvert|kinds|checks] [--min-free <GB>]
 node tools/release/round.ts cleanup <round> [--force]
 ```
 
@@ -54,7 +54,9 @@ The release runs these phases in order:
 4. **reconvert** - under the lock:
    - It runs the converters (`"reconvert"`: all, none, or a list - `[]` rebuilds only the overlay) and make_menu_level on the game as it is, packed or
      unpacked; on an unpacked game it then brings the scripts' .ts into step (`tools/qbjs/sync_scripts.ts`).
-5. **checks** - the release fails if any of these finds a problem:
+5. **kinds** - runs if there was an engine build or a reconvert: under the lock, the textures' material kinds are made
+   again (`tools/material_kinds`), as each is matched by its texture's content.
+6. **checks** - the release fails if any of these finds a problem:
    - 0 scripts that don't translate;
    - overlay names 0 and endless waits 0;
    - `career_resolution --check`;

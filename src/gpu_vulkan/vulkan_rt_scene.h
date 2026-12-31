@@ -46,7 +46,7 @@ inline constexpr uint32_t kMaskNoShadow = 0x80;    // kTransparent (not cut out)
                                                    // (round PT-B: ray_light, rt_surface_class.h kSeenThrough)
 inline constexpr uint32_t kMaskAddsLight = 0x40;   // (round PT-B) kAddsLight: no surface for a light ray (light passes it
                                                    // whole); only a path's rays and the camera's probes ask for it
-// (round PG) rt::kDrawnApart, solid or cut out (by its alpha, as kMaskAlphaTested): the clutter's items, the particles,
+// (round PG) rt::kDrawnApart, solid or cut out (by its alpha, as kMaskAlphaTested): the particles,
 // the billboards - drawn by passes of their own after the ray-traced lighting, so in the light rays' and the secondary
 // rays' masks (the sun's and the lamps' shadows, the occlusion, the bounce, the reflected rays, the fog's light, the path
 // tracer) and never in a camera ray's (their pixels aren't in the depth the passes read). A seen-through one is
@@ -276,11 +276,10 @@ std::string_view cutout_rays_glsl();
 //     shading_normal: the mesh's vertex normals blended there (same side) where it has them, else `normal`; area: the
 //     triangle's (world units^2 - a light sample's pdf);
 //   - base_colour: linear - the material's albedo (round MATALB, every origin alike): its texel x its material's colour,
-//     decoded, x its calibration toward its kind's measured range (vulkan_rt_materials.h material_albedo); never the
+//     decoded (vulkan_rt_materials.h material_albedo); never the
 //     store's tint or the vertex colours (the original's light);
-//   - material: the light model's (rt_brdf.h) - with a surface map, F0 the material table's for the map's kind
-//     (MaterialRecord::f0) and roughness the map's at the hit, the detail kind's where it replaces it; a metal's
-//     (HIT_KIND_METAL: F0 at least kHitMetalF0) F0 its base colour, no diffuse; without a map the table's painted
+//   - material: the light model's (rt_brdf.h) - F0 and roughness the material table's for its texture's kind (MaterialRecord); a metal's
+//     (HIT_KIND_METAL: F0 at least kHitMetalF0) F0 its base colour, no diffuse; without a known kind the table's painted
 //     surface (rt_material_table.h kPainted);
 //   - alpha: the texel's x the material's; cut_out: the material's alpha test rejects it there (the ray goes on);
 //   - emitted: the radiance the surface sends itself, in the light store's global unit (NOT pre-exposed): the store's
@@ -303,7 +302,7 @@ std::string_view hit_surface_glsl();
 //   vec3 hit_texel_at(... the same, vec3 a, vec3 b, vec3 c, HitCone cone) - that colour decoded (linear) - what a lamp
 //        drawn in it emits by; with a cone (the triangle's world corners) each pass at its texture's level for the pixel
 //        (ray differentials: the raster's mip); without, the most detailed
-//   vec3 hit_albedo_at(... the same) - (round MATALB) the material's albedo: hit_texel_at calibrated (material_albedo) -
+//   vec3 hit_albedo_at(... the same) - (round MATALB) the material's albedo: hit_texel_at's colour (material_albedo) -
 //        hit_surface's base_colour
 //   vec3 hit_albedo(uint instance, uint primitive, uint id, vec2 barycentrics) - the same without a cone, its uv and
 //        vertex alpha read (0 where the instance isn't live)
@@ -313,7 +312,7 @@ std::string_view hit_albedo_glsl();
 //   float emitter_cos(float sides, vec3 across, vec3 toward) - the cosine it sends `toward` with (|cos| two-sided, its
 //   front's one-sided). hit_surface_glsl holds it; alone it needs no scene table (the forward pass's lamps - ff_shaders.cpp).
 std::string_view emitter_faces_glsl();
-inline constexpr float kHitMetalF0 = 0.2F; // (a surface map's F0 at least this: a metal - the reflections' HIT_METAL_F0)
+inline constexpr float kHitMetalF0 = 0.2F; // (a material's F0 at least this: a metal - the reflections' HIT_METAL_F0)
 // The caller holds the backend's lock.
 SceneView current_scene(const Backend& state);
 

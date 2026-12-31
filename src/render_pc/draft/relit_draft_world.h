@@ -36,7 +36,7 @@ namespace relit_draft_world {
 using WorldMesh = rt_light_world::WorldMesh;
 
 // A world mesh as the relit bake and the draft read it (rt_light_world.h read_mesh, with the bake's evidence: the made
-// vertices' sources, the file's own triangles - mesh_smoothing.h - and the content hashes the relit data keys it by).
+// vertices' sources, the file's own triangles - mesh_source.h - and the content hashes the relit data keys it by).
 struct BakeMesh {
     rt::RelitMesh mesh;
     std::vector<uint8_t> animated;

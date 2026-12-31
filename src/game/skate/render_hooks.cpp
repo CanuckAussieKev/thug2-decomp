@@ -55,7 +55,7 @@ uint32_t level_script()
     const modules::Skate* skate = modules::Skate::sole();
     return skate ? skate->level() : 0;
 }
-// NOT ORIGINAL - the decals and clutter keep clear of the rails (engine/gfx/scatter.h)
+// NOT ORIGINAL - the level's grind rails, for the light drafts (render_pc/draft/lamp_inventory.cpp)
 void level_rails(std::vector<std::array<float, kRailSegmentFloats>>* segments)
 {
     segments->clear();

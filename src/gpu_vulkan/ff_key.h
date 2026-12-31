@@ -141,7 +141,7 @@ constexpr uint32_t kFvfKnownBits = 0xFFFF0FDEU;
 // kTextureVertexX4, kTextureConstantAlpha - take them (normalised() clears them on any other key); with any bit set
 // the vertex half's `surface` is 1. 0 leaves the key's bytes - and its shaders - exactly as without rt_pbr.
 constexpr uint8_t kSurfaceLighting = 0x01; // the light worked out per pixel: v0's colour replaced, a specular term added
-constexpr uint8_t kSurfaceMap = 0x02;      // a surface map bound at kSurfaceMapBinding (normal, roughness, height)
+// (0x02 is free)
 constexpr uint8_t kSurfaceLit = 0x04;      // lit by the draw's own lights (objects); without: the bake relit by the sun
 // (round LD2) a world draw of the lit level with a light store (engine/gfx/light_store.h): lit by the light inputs, its
 // own emission the store's - it keeps kSurfaceLighting's per-pixel normal and specular (vulkan_surface.h).
@@ -163,7 +163,7 @@ constexpr uint8_t kSurfaceCel = 0x10;
 constexpr uint8_t kSurfaceOwnColour = 0x20;
 constexpr uint8_t kSurfaceSunTraced = 0x40;
 constexpr uint8_t kSurfaceCelHull = 0x80;
-constexpr uint8_t kSurfaceKnown = kSurfaceLighting | kSurfaceMap | kSurfaceLit | kSurfaceRelit | kSurfaceCel |
+constexpr uint8_t kSurfaceKnown = kSurfaceLighting | kSurfaceLit | kSurfaceRelit | kSurfaceCel |
                                   kSurfaceOwnColour | kSurfaceSunTraced | kSurfaceCelHull;
 // VertexKey::surface's bits (1 alone: rt_pbr's inputs, as before cel shading).
 constexpr uint8_t kVertexSurfaceInputs = 0x01;
@@ -245,32 +245,16 @@ constexpr float kLayerLift = 4.0F;
 constexpr uint8_t kWaterFlat = 1;
 constexpr uint8_t kWaterMoving = 2;
 
-// (NOT ORIGINAL - [Graphics] rt_detail; gpu_vulkan/vulkan_detail.h) FragmentKey::detail's bits - only with
-// kSurfaceMap and without kSurfaceCel (normalised() clears them otherwise; the byte was a spare: 0 leaves the key's bytes
-// and its shaders exactly as before):
-//   kDetailMaterial - the texture's surface kind's tiling detail layer (DetailUniforms at kDetailUniformsBinding, its
-//     texture at kDetailMapBinding): the albedo modulated (luminance only), its normal and roughness blended into the
-//     map's, fading as its texels shrink on the screen; and the kind's real material - roughness, metalness;
-//   (0x02 is free: it was rt_delight's draw-time de-lighting, retired with the offline relit data.)
-//   kDetailRelief - (added by surface relief, [Graphics] rt_relief) parallax occlusion mapping: stage 0's coordinates (and
-//     the surface map's, the detail's) moved to where the view ray meets the map's height field (DetailUniforms::relief),
-//     the sun's light shadowed by the relief on the world's bake - the same byte's free bit, so the key stays 52 bytes.
-//   (added for the characters - [Graphics] rt_characters; vulkan_surface.h "Characters") a character model's surface
-//   map, lit by the draw's lights (kSurfaceLit) - the same byte's free bits, the key stays 52 bytes; never with the
-//   three above (the detail block's last vector is the characters' then: DetailUniforms::character):
-//   kDetailSkin - skin: the light wrapped round the terminator, red reaching furthest (a cheap subsurface scattering),
-//     a faint translucency where the light comes from behind a thin edge; per texel by its colour's skin weight;
-//   kDetailCloth - cloth's sheen: a soft rim of light at grazing views, tinted by the cloth (it is added to the light
-//     the texture is multiplied by); with kDetailSkin too: a garment's skin-coloured texels skin, the rest cloth;
-//   kDetailHair - hair: an anisotropic highlight along the strands (Kajiya-Kay, the strands along stage 0's u or v,
-//     shifted along the normal by the map's height) in place of GGX's.
-constexpr uint8_t kDetailMaterial = 0x01;
-constexpr uint8_t kDetailRelief = 0x04;
-constexpr uint8_t kDetailSkin = 0x08;
-constexpr uint8_t kDetailCloth = 0x10;
-constexpr uint8_t kDetailHair = 0x20;
-constexpr uint8_t kDetailCharacter = kDetailSkin | kDetailCloth | kDetailHair;
-constexpr uint8_t kDetailKnown = kDetailMaterial | kDetailRelief | kDetailCharacter;
+// (NOT ORIGINAL - [Graphics] rt_pbr) FragmentKey::material's bits: a character model's draw lit by its lights
+// (kSurfaceLit; normalised() clears them otherwise, and with kSurfaceCel) shaded as what its texture's kind says it is
+// (vulkan_surface.h), with the material table's constants in SurfaceUniforms:
+//   kMaterialSkin - skin: the light diffused under it, red reaching furthest (rt_brdf.h's wrap by the curvature);
+//   kMaterialCloth - cloth's and denim's sheen: a soft rim of light at grazing views;
+//   kMaterialHair - hair: Marschner's lobes along the strands (they run along stage 0's u or v) in place of GGX's.
+constexpr uint8_t kMaterialSkin = 0x01;
+constexpr uint8_t kMaterialCloth = 0x02;
+constexpr uint8_t kMaterialHair = 0x04;
+constexpr uint8_t kMaterialKnown = kMaterialSkin | kMaterialCloth | kMaterialHair;
 
 // (NOT ORIGINAL - the surface trails: [Graphics] snow - gpu_vulkan/vulkan_snow.h -, [Graphics] paint_trails -
 // gpu_vulkan/vulkan_paint.h; docs/design/vulkan.md "Surface trails") FragmentKey::trails: what the skaters leave on the
@@ -394,7 +378,7 @@ struct FragmentKey {
     uint8_t motion = 0;
     uint8_t surface = 0; // (NOT ORIGINAL - rt_pbr) the per-pixel lighting's switches (kSurface*); 0: as the original's
     uint8_t water = 0;   // (NOT ORIGINAL - rt_water) kWaterFlat / kWaterMoving: shaded as water (above); 0: as the original's
-    uint8_t detail = 0;  // (NOT ORIGINAL - rt_detail / rt_delight) the detail layer's switches (kDetail*); 0: as before
+    uint8_t material = 0; // (NOT ORIGINAL - rt_pbr) kMaterialSkin / Cloth / Hair: how the light is shaded; 0: as before
     uint8_t trails = 0;  // (NOT ORIGINAL - the surface trails) kTrail*: the snow's cover, the paint, on the colour; 0: as before
     uint8_t light = 0;   // (NOT ORIGINAL - round V, vulkan_surface_light.h) kLight*: the surface's light inputs; 0: as before
     std::array<StageKey, kStageCount> stages{};

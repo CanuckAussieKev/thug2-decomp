@@ -136,7 +136,6 @@ struct BoundState {
     SurfaceUniforms surface_uniforms{};
     VkDescriptorBufferInfo surface_block{};
     VkDescriptorBufferInfo pushed_surface_block{};
-    VkDescriptorImageInfo pushed_surface_map{};
     VkDescriptorImageInfo pushed_emission{}; // (round SUBPIX: a relit draw's emission map)
     bool surface_kept = false;
     bool surface_pushed = false;
@@ -336,9 +335,7 @@ struct ClearRequest {
 };
 long record_clear(Backend& state, const GpuStateBlock& block, std::span<const GpuRect> rects, const ClearRequest& request);
 long record_present(Backend& state);
-// The gamma ramp (Backend::gamma) as Direct3D 9 applies it: full screen only, and only when it changes something.
-bool gamma_ramp_applies(const Backend& state);
-// The frame (single-sampled) through the ramp into gamma_target, recorded in the stream outside a pass; null when the
+// The frame (single-sampled) through the gamma ramp (Backend::gamma) into gamma_target, recorded in the stream outside a pass; null when the
 // ramp changes nothing or the pass can't be made.
 Image* record_gamma_pass(Backend& state, Image* frame);
 // Occlusion queries: begun in the pass the draws go into (opened for it), ended there (or when the pass ends first).

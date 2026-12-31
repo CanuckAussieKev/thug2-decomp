@@ -162,8 +162,13 @@ export async function run(
     options: { reserve?: number; levelCounts?: Record<string, number> } = {},
 ): Promise<number> {
     checkFolders(choices);
-    const p = prepare(choices, emit, options.levelCounts);
-    const report = planReport(p, options.reserve);
+    return runPrepared(prepare(choices, emit, options.levelCounts), emit, options.reserve);
+}
+
+// The prepared steps run in order (run's, after the folders' check).
+export async function runPrepared(p: Prepared, emit: Emit, reserve?: number): Promise<number> {
+    const { choices } = p.ctx;
+    const report = planReport(p, reserve);
     if (!report.enoughSpace) {
         emit({
             step: "install",

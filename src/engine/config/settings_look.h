@@ -19,7 +19,7 @@
 
 namespace config::look {
 
-enum class Section : uint8_t { kTime, kSky, kColour, kCamera, kWater, kWeather, kStreet, kSurfaces, kStyle, kLight };
+enum class Section : uint8_t { kTime, kSky, kColour, kCamera, kWater, kWeather, kSurfaces, kStyle, kLight };
 inline constexpr int kSectionCount = static_cast<int>(Section::kLight) + 1;
 const char* section_name(Section section);
 

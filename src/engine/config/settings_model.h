@@ -5,13 +5,12 @@
 // change is put to use at once or at the next start, and its rules:
 //   needs     - what it needs to be in effect: other settings (their effective values: Shadows needs Ray tracing on,
 //               Ray tracing needs the Vulkan renderer, a ray tracing GPU and the 64-bit game) and the machine, the build
-//               and the data (capabilities: an NVIDIA RTX, surface maps made...). A setting
+//               (capabilities: an NVIDIA RTX, the 64-bit game...). A setting
 //               that isn't in effect takes its `off` value (a switch 0) - so a setting that needs it is out of effect
 //               too, and says why at the root ("Needs a ray tracing GPU", not "Needs Shadows").
-//   choices   - a choice can have needs of its own and a choice used instead (3x frame generation on an RTX 40: 2x).
-//   forces    - a value another setting sets (Frame generation turns the upscaler on at native size; a time of day or a
+//   choices   - a choice can have needs of its own and a choice used instead (DLSS on an AMD GPU: FSR).
+//   forces    - a value another setting sets (MSAA under ray tracing turns the upscaler on; a time of day or a
 //               sun other than the level's turns the relit mode on).
-//   conflicts - two settings that work against each other, both left in effect (V-sync holding generated frames).
 // The resolver (resolve) turns the ini's values, the device's capabilities and the level's facts into what is in effect,
 // each setting's effective value and the reason when it isn't what was asked - a pure function: the renderer reads its
 // settings through it (engine/config/settings_state.h running()), the Options screen greys a row with its reason, the
@@ -48,7 +47,6 @@ enum class Group : uint8_t {
     kSurfaces,
     kSky,
     kColour,
-    kCamera,
     kStyle,
     kUpscaling,
     kInterface,
@@ -82,13 +80,11 @@ enum class Effect : uint8_t {
     kSun,
     kSky,
     kPbr,
-    kDetail,
     kStyle,
     kCel,
-    kGrass,
-    kScatter,
     kWater,
-    kCameraFx,
+    kFisheye,
+    kDebugView,
     kSnow,
     kPaint, // (added by the paint trails)
     kRain,  // (added by the rain)
@@ -104,7 +100,7 @@ enum class Owner : uint8_t {
     kNone,
     kRenderer, // the renderer's part, Setting::effect, read again (app/renderer_choice.cpp)
     kDisplay,  // the display made again before the next frame: the back buffer, its samples and filtering, the
-               // window, the upscaler and frame generation (the device's reset - engine/sys/mlp.h)
+               // window, the upscaler (the device's reset - engine/sys/mlp.h)
     kView,     // the drawing's own (PartyMod's distance clipping, fog, shadows, blur; the distance scales): read again
     kPacing,   // the frame pacing and the frame-rate counter (engine/sys/frame_pacing.h)
     kCompare,  // the split comparison (devtools/compare_split.h)
@@ -119,15 +115,9 @@ enum class Owner : uint8_t {
 enum class Cap : uint8_t {
     kVulkan,          // a Vulkan 1.3 device the game can draw with (and a build with the Vulkan renderer)
     kRayQueries,      // the device has ray queries (VK_KHR_ray_query, acceleration structures)
-    k64Bit,           // the 64-bit game (the upscalers, frame generation and ray tracing are built for it alone)
+    k64Bit,           // the 64-bit game (the upscalers and ray tracing are built for it alone)
     kNvidia,          // an NVIDIA GPU
     kRtx,             // an NVIDIA RTX (DLSS)
-    kRtx40,           // an RTX 40 or 50 (DLSS frame generation)
-    kRtx50,           // an RTX 50 (DLSS frame generation 3x / 4x)
-    kSurfaceMaps,     // surface maps made beside the textures (tools/pbr_maps)
-    kMaterialLibrary, // the detail-material library (tools/detail_materials)
-    kHeightMaps,      // height maps for displacement (none are made yet)
-    kReliefMaps,      // (added by building relief) facade structures made beside the level textures (tools/pbr_maps)
     kLevelWithoutFog, // the level has no fog of its own (true while no level is known)
     kLevelOutdoor,    // (added by the snow) the level is outdoors - it has a sky (true while no level is known)
     // (added by the time of day's clock) the game now is a network session (LevelFacts::network; false while none)
@@ -217,13 +207,6 @@ struct Limit {
     const char* reason = nullptr;
 };
 
-// Two or more settings that work against each other while `when` holds - each stays in effect; each row says so.
-struct Conflict {
-    std::vector<const char*> keys;
-    Cond when;
-    const char* reason = nullptr;
-};
-
 // A graphics preset's values (the graphics_preset row's choices after Custom): [Graphics] key and value.
 struct PresetValue {
     const char* key = nullptr;
@@ -232,7 +215,6 @@ struct PresetValue {
 
 const std::vector<Setting>& settings();
 const std::vector<Force>& forces();
-const std::vector<Conflict>& conflicts();
 const std::vector<Limit>& limits();
 // What choosing graphics_preset's choice `choice` writes (none for Custom, 0).
 const std::vector<PresetValue>& preset_values(int choice);
@@ -262,10 +244,6 @@ struct Capabilities {
     bool x64 = false;
     uint32_t vendor = 0; // the GPU's PCI vendor (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel; 0 unknown)
     int rtx = 0;         // an NVIDIA RTX's series (20, 30, 40, 50 ...; 0: none)
-    bool surface_maps = false;
-    bool material_library = false;
-    bool height_maps = false;
-    bool relief_maps = false; // (added by building relief) "<dictionary>.relief" files: tools/pbr_maps/building_relief.ts
     int refresh_hz = 0;                    // the display's (0 unknown)
     std::string gpu;                       // the device's name (the report's)
     // (added with the graphics levels: what the recommendation classifies a GPU by - settings_recommend.h Machine)
@@ -302,9 +280,8 @@ struct Resolved {
     bool forced = false;    // another setting set it (Force)
     bool changed = false;   // the effective value isn't the one asked (forced, a choice not possible here, out of effect)
     std::string reason;     // why, for the player ("" when it is in effect as asked)
-    std::vector<std::string> conflicts; // what works against it (Conflict reasons)
     std::vector<std::string> limits;    // what it does only in part now (Limit reasons)
-    // One per choice: "" when it is possible here, else why not (3x without an RTX 50) -
+    // One per choice: "" when it is possible here, else why not (DLSS without an RTX) -
     // the Options screen offers only the possible ones.
     std::vector<std::string> blocked;
 };
@@ -312,7 +289,6 @@ struct Resolved {
 class Resolution {
 public:
     std::vector<Resolved> items; // one per settings() entry
-    std::vector<int> active;     // the conflicts() in force
     std::vector<int> limited;    // the limits() in force
 
     // The setting `key`'s answer (an undeclared key: an empty one, not in effect).

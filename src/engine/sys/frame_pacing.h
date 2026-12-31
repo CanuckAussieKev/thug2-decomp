@@ -17,11 +17,7 @@
 //   present_mode=vsync (the default: FIFO, presents wait for the display - the original's), mailbox (the newest frame
 //                      shown at the display's refresh, nothing waits) or immediate (shown at once, may tear) - each only
 //                      where the device offers it, else vsync. With vsync the display's refresh caps the rate too.
-//
-// Frame generation (DLSS Frame Generation, FSR 3 - [Graphics] frame_generation, gpu_vulkan/vulkan_framegen.h) works on
-// top of this: every presented frame - a tick's and each render-only one - is a drawn frame to it, and it shows its made
-// frames between them (frames shown = the frames drawn here x its multiplier). The main loop's latency markers
-// (GpuContext::latency_marker) time both kinds of frame for Reflex.
+// The main loop's latency markers (GpuContext::latency_marker) time both kinds of frame for Reflex.
 #include <cstdint>
 
 namespace frame_pacing {

@@ -8,19 +8,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <span>
 #include <string>
-#include <string_view>
-#include <utility>
 #include <vector>
 #include <volk.h>
 
 #include "base/core/checked_index.h"
 #include "base/core/no_destroy.h"
-#include "engine/file/disk.h"
 #include "engine/gfx/rt_dev.h"
 #include "engine/gfx/level_cover.h"
 #include "engine/gfx/rt_cel.h"
@@ -64,8 +60,6 @@ constexpr float kLeastContrast = 0.1F;
 constexpr float kMostContrast = 4.0F;
 constexpr float kMidGrey = 0.5F;
 constexpr int kBisections = 60;
-constexpr uint32_t kLeastLut = 2;
-constexpr uint32_t kMostLut = 128;
 constexpr std::array<float, 3> kLuma{0.2126F, 0.7152F, 0.0722F}; // Rec. 709
 // Narkowicz's ACES fit: x (a x + b) / (x (c x + d) + e)
 constexpr float kAcesA = 2.51F;
@@ -113,20 +107,16 @@ layout(set = 0, binding = 0) uniform sampler2DMS u_colour;
 #else
 layout(set = 0, binding = 0) uniform sampler2D u_colour;
 #endif
-layout(std430, set = 0, binding = 1) readonly buffer Lut { vec4 entries[]; } u_lut;
 // (added by the low sun's glare) the meter's state per viewport: x the exposure's factor now (linear light), y its
 // stops now, z the view's metered light, w the stops it is heading for
 #ifdef METER_WRITES
-layout(std430, set = 0, binding = 2) buffer Meter { vec4 slots[]; } u_meter;
+layout(std430, set = 0, binding = 1) buffer Meter { vec4 slots[]; } u_meter;
 #else
-layout(std430, set = 0, binding = 2) readonly buffer Meter { vec4 slots[]; } u_meter;
+layout(std430, set = 0, binding = 1) readonly buffer Meter { vec4 slots[]; } u_meter;
 #endif
 layout(push_constant) uniform Pass {
     vec4 grade;      // x: the exposure's factor; y: saturation; z: contrast; w: the curve (0, 1)
     vec4 shape;      // x: the knee; y: 1 - the knee; z: ACES's scale; w: samples
-    vec4 lut;        // x: the table's size (0: none)
-    vec4 lut_min;    // the domain's low corner
-    vec4 lut_scale;  // 1 / (the domain's high corner - low corner)
     vec4 meter;      // x: the viewport's slot; y: 1 metered; z: the seconds since its last pass (0: start there); w:
                      // the most stops down (rt_exposure_adapt)
     vec4 meter_rect; // the viewport in the copy's pixels: x, y, width, height
@@ -138,9 +128,9 @@ layout(push_constant) uniform Pass {
 // tile, LOCAL_SLICES each -, the blurred cells, each tile's whole (log2 sum, count), each tile's blurred luminance
 // (weighted log2 sum, weight)
 #ifdef LOCAL_WRITES
-layout(std430, set = 0, binding = 3) buffer Local { vec2 cells[]; } u_local;
+layout(std430, set = 0, binding = 2) buffer Local { vec2 cells[]; } u_local;
 #else
-layout(std430, set = 0, binding = 3) readonly buffer Local { vec2 cells[]; } u_local;
+layout(std430, set = 0, binding = 2) readonly buffer Local { vec2 cells[]; } u_local;
 #endif
 
 const float kLargest = 65504.0;
@@ -301,27 +291,8 @@ float local_factor(vec2 p, float y)
     return exp2((base - pivot) * (contrast - 1.0));
 }
 
-vec3 lut_entry(ivec3 i)
-{
-    int n = int(pc.lut.x);
-    return u_lut.entries[i.x + n * (i.y + n * i.z)].rgb;
-}
-
-vec3 graded(vec3 c)
-{
-    int n = int(pc.lut.x);
-    vec3 u = clamp((c - pc.lut_min.xyz) * pc.lut_scale.xyz, 0.0, 1.0) * float(n - 1);
-    ivec3 i = min(ivec3(u), ivec3(n - 2));
-    vec3 f = u - vec3(i);
-    vec3 c00 = mix(lut_entry(i), lut_entry(i + ivec3(1, 0, 0)), f.x);
-    vec3 c10 = mix(lut_entry(i + ivec3(0, 1, 0)), lut_entry(i + ivec3(1, 1, 0)), f.x);
-    vec3 c01 = mix(lut_entry(i + ivec3(0, 0, 1)), lut_entry(i + ivec3(1, 0, 1)), f.x);
-    vec3 c11 = mix(lut_entry(i + ivec3(0, 1, 1)), lut_entry(i + ivec3(1, 1, 1)), f.x);
-    return mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
-}
-
 // (round F: the frame is linear light) exposed in linear light, then encoded for the display once - the display's
-// preferences (saturation, contrast, the curve, the grade) act on the encoded colour
+// preferences (saturation, contrast, the curve) act on the encoded colour
 vec3 tone(vec3 c, vec2 p)
 {
     c = finite3(c) * exposure_factor();
@@ -345,9 +316,6 @@ vec3 tone(vec3 c, vec2 p)
         c = max(vec3(luma) + (c - vec3(luma)) * pc.grade.y, vec3(0.0));
     }
     c = curve_on_display(c);
-    if (pc.lut.x >= 2.0) {
-        c = graded(c);
-    }
     return clamp(c, 0.0, 1.0);
 }
 
@@ -847,14 +815,11 @@ void main()
 struct PassConstants {
     std::array<float, 4> grade{};
     std::array<float, 4> shape{};
-    std::array<float, 4> lut{};
-    std::array<float, 4> lut_min{};
-    std::array<float, 4> lut_scale{};
     std::array<float, 4> meter{};      // (added by the low sun's glare)
     std::array<float, 4> meter_rect{};
     std::array<float, 4> night{}; // (round S) the pre-exposure, the unit's luminance (rod vision)
 };
-constexpr std::size_t kPassConstantBytes = 128;
+constexpr std::size_t kPassConstantBytes = 80;
 static_assert(sizeof(PassConstants) == kPassConstantBytes, "the shader's push-constant block");
 constexpr VkShaderStageFlags kPassStages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
@@ -879,8 +844,6 @@ struct MeterSlot {
 struct HdrState {
     HdrSettings settings;
     ToneParameters parameters;
-    GradeLut lut;
-    bool lut_changed = false; // (the table's buffer made again at the next pass)
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
@@ -888,7 +851,6 @@ struct HdrState {
     std::vector<PassPipeline> pipelines;
     Image copy;     // the viewport's colour copied out for the pass to read
     Image resolved; // resolve_for_copy's
-    DeviceBuffer lut_buffer;
     // (added by the low sun's glare) the meter: its pipelines (single-sampled, multisampled), its buffer (kMeterSlots
     // vec4s), the viewports' slots
     std::array<VkPipeline, 4> meter_pipelines{}; // (the histogram, the gather - each single-sampled, multisampled)
@@ -956,8 +918,8 @@ HdrState& hdr()
 
 bool first_report(Backend& state, uint64_t what) { return state.reported.insert(what).second; }
 
-// The listener rt_scene tells when a view's world is drawn (kToneMapping: after every light, the upscaler, the camera
-// and the lens - before the art styles and the grade, which take the display's colours). (Round F) It also opens the
+// The listener rt_scene tells when a view's world is drawn (kToneMapping: after every light, the upscaler
+// and the lens - before the art styles, which take the display's colours). (Round F) It also opens the
 // view's linear phase: from view_begins to its pass the Gpu's draws into the float target write linear light
 // (Backend::linear_phase, ff_shaders' decode).
 class ToneListener final : public rt::ViewListener {
@@ -1037,7 +999,6 @@ float shoulder(const ToneParameters& parameters, float value)
 }
 
 using Rgb = std::array<float, 3>;
-using Index3 = std::array<uint32_t, 3>;
 
 // A matrix's rows on a colour.
 Rgb times(const Matrix3& matrix, const Rgb& colour)
@@ -1064,70 +1025,6 @@ Rgb aces_fitted(const Rgb& colour)
         x = std::clamp(x, 0.0F, 1.0F);
     }
     return out;
-}
-
-// The table's entry at (red, green, blue).
-Rgb lut_entry(const GradeLut& lut, const Index3& at)
-{
-    const std::size_t side = lut.size;
-    return core::at(lut.entries, core::at(at, 0) + (side * (core::at(at, 1) + (side * core::at(at, 2)))));
-}
-
-// From one colour toward another by `part`.
-Rgb mix(const Rgb& from, const Rgb& to, float part)
-{
-    Rgb mixed{};
-    for (std::size_t channel = 0; channel < mixed.size(); ++channel) {
-        core::at(mixed, channel) =
-            core::at(from, channel) + ((core::at(to, channel) - core::at(from, channel)) * part);
-    }
-    return mixed;
-}
-
-Rgb graded(const GradeLut& lut, const Rgb& colour)
-{
-    Index3 low{};
-    Rgb fraction{};
-    for (std::size_t channel = 0; channel < colour.size(); ++channel) {
-        const float span = core::at(lut.domain_max, channel) - core::at(lut.domain_min, channel);
-        const float scale = span != 0.0F ? 1.0F / span : 0.0F;
-        const float place =
-            std::clamp((core::at(colour, channel) - core::at(lut.domain_min, channel)) * scale, 0.0F, 1.0F) *
-            static_cast<float>(lut.size - 1);
-        const uint32_t below = std::min(static_cast<uint32_t>(place), lut.size - 2);
-        core::at(low, channel) = below;
-        core::at(fraction, channel) = place - static_cast<float>(below);
-    }
-    const auto entry = [&](const Index3& step) {
-        return lut_entry(lut, {core::at(low, 0) + core::at(step, 0), core::at(low, 1) + core::at(step, 1),
-                               core::at(low, 2) + core::at(step, 2)});
-    };
-    const float along_red = core::at(fraction, 0);
-    const Rgb near_near = mix(entry({0, 0, 0}), entry({1, 0, 0}), along_red);
-    const Rgb far_near = mix(entry({0, 1, 0}), entry({1, 1, 0}), along_red);
-    const Rgb near_far = mix(entry({0, 0, 1}), entry({1, 0, 1}), along_red);
-    const Rgb far_far = mix(entry({0, 1, 1}), entry({1, 1, 1}), along_red);
-    return mix(mix(near_near, far_near, core::at(fraction, 1)), mix(near_far, far_far, core::at(fraction, 1)),
-               core::at(fraction, 2));
-}
-
-// A whole file's text (empty when it can't be read).
-std::string read_text_file(const std::string& path)
-{
-    std::string text;
-    fs::DiskStream* const in = fs::disk().open_stream(path.c_str(), "rb", fs::StreamSharing::kAll);
-    if (in == nullptr) {
-        return text;
-    }
-    if (fs::disk().stream_seek(in, 0, SEEK_END) == 0) {
-        const long size = fs::disk().stream_tell(in);
-        if (size > 0 && fs::disk().stream_seek(in, 0, SEEK_SET) == 0) {
-            text.resize(static_cast<std::size_t>(size));
-            text.resize(fs::disk().stream_read(in, text.data(), 1, text.size()));
-        }
-    }
-    fs::disk().stream_close(in);
-    return text;
 }
 
 // --- the pass's objects -----------------------------------------------------------------------------------------
@@ -1160,7 +1057,7 @@ bool ensure_layouts(Backend& state, std::string* error)
         return true;
     }
     const VkDevice device = state.context.device();
-    const std::array<VkDescriptorSetLayoutBinding, 4> bindings{{
+    const std::array<VkDescriptorSetLayoutBinding, 3> bindings{{
         {.binding = 0,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
          .descriptorCount = 1,
@@ -1171,12 +1068,7 @@ bool ensure_layouts(Backend& state, std::string* error)
          .descriptorCount = 1,
          .stageFlags = kPassStages,
          .pImmutableSamplers = nullptr},
-        {.binding = 2,
-         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-         .descriptorCount = 1,
-         .stageFlags = kPassStages,
-         .pImmutableSamplers = nullptr},
-        {.binding = 3, // (round EX) the local exposure's grid
+        {.binding = 2, // (round EX) the local exposure's grid
          .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
          .descriptorCount = 1,
          .stageFlags = kPassStages,
@@ -1623,7 +1515,7 @@ void time_meter_slot(std::size_t slot_index, PassConstants* constants)
     // starts a new view's eye adaptation at its target (on a camera cut, a level loaded): each of them starts at its
     // target, so the first frame shown is exposed where the eye settles, with no adaptation after.
     // (round NOBIAS) A camera cut too - a teleport, a respawn, the camera snapped (frame_blend::note_cut): the one cut
-    // signal Ray Reconstruction's reset, the motion blur and frame generation read. The eye's state was of another
+    // signal Ray Reconstruction's reset reads. The eye's state was of another
     // place; before, it adapted from there over seconds while every history had started again (UE5's auto exposure
     // starts at its target on a camera cut).
     const uint64_t cut = rt::day_light().cut;
@@ -1852,35 +1744,6 @@ bool ensure_image_like(Backend& state, Image* image, const Image& like, VkImageU
     return true;
 }
 
-// The grade table's buffer (one entry when there is none: the descriptor needs a buffer), made again when it changed.
-bool ensure_lut_buffer(Backend& state)
-{
-    HdrState& own = hdr();
-    if (own.lut_buffer.buffer != VK_NULL_HANDLE && !own.lut_changed) {
-        return true;
-    }
-    retire_buffer(state, &own.lut_buffer);
-    own.lut_changed = false;
-    const std::size_t entries = std::max<std::size_t>(own.lut.entries.size(), 1);
-    constexpr std::size_t kEntryBytes = 4 * sizeof(float); // (std430 vec4)
-    if (!state.memory.create_buffer(entries * kEntryBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferPlace::kUpload,
-                                    &own.lut_buffer)) {
-        return false;
-    }
-    std::vector<float> values(entries * 4, 0.0F);
-    for (std::size_t entry = 0; entry < own.lut.entries.size(); ++entry) {
-        const Rgb& colour = core::at(own.lut.entries, entry);
-        for (std::size_t channel = 0; channel < colour.size(); ++channel) {
-            core::at(values, (entry * 4) + channel) = core::at(colour, channel);
-        }
-    }
-    const std::span<uint8_t> into(static_cast<uint8_t*>(own.lut_buffer.mapped), entries * kEntryBytes);
-    const auto from = std::as_bytes(std::span(values));
-    std::ranges::transform(from, into.begin(), [](std::byte b) { return static_cast<uint8_t>(b); });
-    state.memory.flush(own.lut_buffer, 0, entries * kEntryBytes);
-    return true;
-}
-
 // The image a surface draws into (a texture's level 0, a render target's).
 Image* colour_image_of(Surface* surface)
 {
@@ -1942,90 +1805,6 @@ const std::vector<uint8_t>& half_bytes()
     return kTable.get();
 }
 
-// A .cube line's words (split at spaces and tabs).
-std::vector<std::string_view> cube_words(std::string_view line)
-{
-    std::vector<std::string_view> found;
-    std::size_t at = 0;
-    const auto blank = [](char letter) { return letter == ' ' || letter == '\t'; };
-    while (at < line.size()) {
-        while (at < line.size() && blank(line.at(at))) {
-            ++at;
-        }
-        const std::size_t start = at;
-        while (at < line.size() && !blank(line.at(at))) {
-            ++at;
-        }
-        if (at > start) {
-            found.push_back(line.substr(start, at - start));
-        }
-    }
-    return found;
-}
-
-// A number word (all of it a number, finite).
-bool cube_number(std::string_view word, float* value)
-{
-    const std::string copy(word);
-    char* end = nullptr;
-    const double parsed = std::strtod(copy.c_str(), &end);
-    if (end == copy.c_str() || *end != '\0' || !std::isfinite(parsed)) {
-        return false;
-    }
-    *value = static_cast<float>(parsed);
-    return true;
-}
-
-// Three number words from `first` into `rgb`.
-bool cube_triple(const std::vector<std::string_view>& parts, std::size_t first, Rgb* rgb)
-{
-    if (parts.size() != first + rgb->size()) {
-        return false;
-    }
-    for (std::size_t channel = 0; channel < rgb->size(); ++channel) {
-        if (!cube_number(core::at(parts, first + channel), &core::at(*rgb, channel))) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// One line of a .cube file (not empty) into the table; false (and why, unless it isn't three numbers) when it's wrong.
-bool read_cube_line(const std::vector<std::string_view>& parts, GradeLut* made, std::string* error)
-{
-    const std::string_view key = parts.front();
-    if (key.starts_with('#') || key == "TITLE") {
-        return true;
-    }
-    if (key == "LUT_1D_SIZE") {
-        *error = "a 1D table (only LUT_3D_SIZE is read)";
-        return false;
-    }
-    if (key == "LUT_3D_SIZE") {
-        float size = 0.0F;
-        if (parts.size() != 2 || !cube_number(parts.back(), &size) || size < static_cast<float>(kLeastLut) ||
-            size > static_cast<float>(kMostLut) || size != std::floor(size)) {
-            *error = "LUT_3D_SIZE isn't 2 - 128";
-            return false;
-        }
-        made->size = static_cast<uint32_t>(size);
-        return true;
-    }
-    if (key == "DOMAIN_MIN" || key == "DOMAIN_MAX") {
-        if (!cube_triple(parts, 1, key == "DOMAIN_MIN" ? &made->domain_min : &made->domain_max)) {
-            *error = "a DOMAIN line without three numbers";
-            return false;
-        }
-        return true;
-    }
-    Rgb entry{};
-    if (!cube_triple(parts, 0, &entry)) {
-        return false;
-    }
-    made->entries.push_back(entry);
-    return true;
-}
-
 } // namespace
 
 // --- settings ----------------------------------------------------------------------------------------------------
@@ -2067,45 +1846,11 @@ ToneParameters tone_parameters(const HdrSettings& settings)
 
 void set_hdr_settings(const HdrSettings& settings)
 {
-    GradeLut lut;
-    // (a split comparison's swap between its sides with the same grading table: the table kept, not read again -
-    // rt_scene.h settings_swap)
-    if (rt::settings_swap()) {
-        const std::scoped_lock lock(backend().mutex);
-        HdrState& own = hdr();
-        if (own.settings.grade_lut == settings.grade_lut) {
-            own.settings = settings;
-            own.parameters = tone_parameters(settings);
-            if (settings.on) {
-                rt::add_view_listener(&meter_listener());
-                rt::add_view_listener(&listener());
-            } else {
-                rt::remove_view_listener(&meter_listener());
-                rt::remove_view_listener(&listener());
-            }
-            return;
-        }
-    }
-    if (!settings.grade_lut.empty()) {
-        const std::string text = read_text_file(settings.grade_lut);
-        std::string error;
-        if (text.empty()) {
-            get_log("vulkan: rt_grade_lut: %s can't be read - no grading table", settings.grade_lut.c_str());
-        } else if (!parse_cube(text, &lut, &error)) {
-            get_log("vulkan: rt_grade_lut: %s: %s - no grading table", settings.grade_lut.c_str(), error.c_str());
-            lut = GradeLut{};
-        } else {
-            get_log("vulkan: rt_grade_lut: %s (%u x %u x %u)", settings.grade_lut.c_str(), lut.size, lut.size,
-                    lut.size);
-        }
-    }
     {
         const std::scoped_lock lock(backend().mutex);
         HdrState& own = hdr();
         own.settings = settings;
         own.parameters = tone_parameters(settings);
-        own.lut = std::move(lut);
-        own.lut_changed = true;
     }
     if (settings.on) {
         rt::add_view_listener(&meter_listener());
@@ -2117,65 +1862,13 @@ void set_hdr_settings(const HdrSettings& settings)
     }
 }
 
-void set_hdr_lut(GradeLut lut)
-{
-    const std::scoped_lock lock(backend().mutex);
-    HdrState& own = hdr();
-    own.lut = std::move(lut);
-    own.lut_changed = true;
-}
-
 HdrSettings hdr_settings()
 {
     const std::scoped_lock lock(backend().mutex);
     return hdr().settings;
 }
 
-bool parse_cube(std::string_view text, GradeLut* lut, std::string* error)
-{
-    GradeLut made;
-    std::size_t at = 0;
-    int line_number = 0;
-    while (at < text.size()) {
-        std::size_t end = text.find('\n', at);
-        if (end == std::string_view::npos) {
-            end = text.size();
-        }
-        std::string_view line = text.substr(at, end - at);
-        at = end + 1;
-        ++line_number;
-        if (line.ends_with('\r')) {
-            line.remove_suffix(1);
-        }
-        const std::vector<std::string_view> parts = cube_words(line);
-        if (!parts.empty() && !read_cube_line(parts, &made, error)) {
-            if (error->empty()) {
-                *error = "line " + std::to_string(line_number) + " isn't three numbers";
-            }
-            return false;
-        }
-    }
-    if (made.size == 0) {
-        *error = "no LUT_3D_SIZE";
-        return false;
-    }
-    const std::size_t wanted = static_cast<std::size_t>(made.size) * made.size * made.size;
-    if (made.entries.size() != wanted) {
-        *error = std::to_string(made.entries.size()) + " entries, not " + std::to_string(wanted);
-        return false;
-    }
-    for (std::size_t channel = 0; channel < made.domain_min.size(); ++channel) {
-        if (!(core::at(made.domain_max, channel) > core::at(made.domain_min, channel))) {
-            *error = "DOMAIN_MAX not above DOMAIN_MIN";
-            return false;
-        }
-    }
-    *lut = std::move(made);
-    return true;
-}
-
-std::array<float, 3> tone_map_reference(const ToneParameters& parameters, const GradeLut* lut,
-                                        std::array<float, 3> colour)
+std::array<float, 3> tone_map_reference(const ToneParameters& parameters, std::array<float, 3> colour)
 {
     for (float& value : colour) {
         value = finite(value);
@@ -2215,9 +1908,6 @@ std::array<float, 3> tone_map_reference(const ToneParameters& parameters, const 
                 value = rt::display_from_linear(mapped);
             }
         }
-    }
-    if (lut != nullptr && lut->size >= kLeastLut) {
-        colour = graded(*lut, colour);
     }
     for (float& value : colour) {
         value = std::clamp(value, 0.0F, 1.0F);
@@ -2450,7 +2140,7 @@ float shown_grey(const ToneParameters& tone, float exposed)
     ToneParameters curve = tone;
     curve.scale = 1.0F;
     curve.saturation = 1.0F;
-    const std::array<float, 3> shown = tone_map_reference(curve, nullptr, {exposed, exposed, exposed});
+    const std::array<float, 3> shown = tone_map_reference(curve, {exposed, exposed, exposed});
     return rt::linear_from_display(core::at(shown, 1));
 }
 
@@ -2548,12 +2238,6 @@ ManualExposure manual_exposure()
 float exposure_at_ev100(float ev100) { return std::exp2(camera_ev100(0.0F) - ev100); }
 
 ToneParameters tone_parameters_locked() { return hdr().parameters; }
-
-const GradeLut* grade_lut_locked()
-{
-    const GradeLut& lut = hdr().lut;
-    return lut.size >= kLeastLut ? &lut : nullptr;
-}
 
 bool last_metered_ev100(Backend& state, float* ev100)
 {
@@ -2681,14 +2365,13 @@ bool hdr_wanted(const Backend& state)
 
 namespace {
 
-// The pass's descriptors (the viewport's copy, the grading table, the meter's slots, the local exposure's grid) - pushed
+// The pass's descriptors (the viewport's copy, the meter's slots, the local exposure's grid) - pushed
 // for the compute passes and the curve's. Filled in place (the writes point at its members).
 struct PassBindings {
     VkDescriptorImageInfo source{};
-    VkDescriptorBufferInfo table{};
     VkDescriptorBufferInfo metered{};
     VkDescriptorBufferInfo grid{};
-    std::array<VkWriteDescriptorSet, 4> writes{};
+    std::array<VkWriteDescriptorSet, 3> writes{};
     PassBindings() = default;
     PassBindings(const PassBindings&) = delete;
     PassBindings& operator=(const PassBindings&) = delete;
@@ -2698,7 +2381,6 @@ struct PassBindings {
     void fill(const HdrState& own)
     {
         source = {.sampler = own.sampler, .imageView = own.copy.view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        table = {.buffer = own.lut_buffer.buffer, .offset = 0, .range = VK_WHOLE_SIZE};
         metered = {.buffer = own.meter_buffer.buffer, .offset = 0, .range = VK_WHOLE_SIZE};
         grid = {.buffer = own.local_buffer.buffer, .offset = 0, .range = VK_WHOLE_SIZE};
         for (VkWriteDescriptorSet& write : writes) {
@@ -2710,13 +2392,10 @@ struct PassBindings {
         core::at(writes, 0).pImageInfo = &source;
         core::at(writes, 1).dstBinding = 1;
         core::at(writes, 1).descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        core::at(writes, 1).pBufferInfo = &table;
+        core::at(writes, 1).pBufferInfo = &metered;
         core::at(writes, 2).dstBinding = 2;
         core::at(writes, 2).descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        core::at(writes, 2).pBufferInfo = &metered;
-        core::at(writes, 3).dstBinding = 3;
-        core::at(writes, 3).descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        core::at(writes, 3).pBufferInfo = &grid;
+        core::at(writes, 2).pBufferInfo = &grid;
     }
 };
 
@@ -2752,7 +2431,8 @@ struct WhiteConstants {
     std::array<float, 4> misc{};
     std::array<float, 16> pixel_to_world{};
 };
-static_assert(sizeof(WhiteConstants) == kPassConstantBytes, "the white meter's push-constant block");
+constexpr std::size_t kWhiteConstantBytes = 128;
+static_assert(sizeof(WhiteConstants) == kWhiteConstantBytes, "the white meter's push-constant block");
 
 // The white meter's bindings and push constants (its two pipelines' - made once).
 bool ensure_white_layouts(VkDevice device, std::string* error)
@@ -2987,7 +2667,7 @@ bool record_meter_pass(Backend& state, const rt::ViewDrawn& view)
         return false;
     }
     if (!ensure_image_like(state, &own.copy, *colour, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) ||
-        !ensure_lut_buffer(state) || !ensure_meter_buffer(state) || !ensure_local_buffer(state, 1)) {
+        !ensure_meter_buffer(state) || !ensure_local_buffer(state, 1)) {
         return false;
     }
     // what is metered: the world as drawn (ViewDrawn::rect - the drawn size's part when an upscaler is on); the slot kept
@@ -3077,7 +2757,7 @@ bool record_tone_map_pass(Backend& state, const rt::ViewDrawn& view)
     const bool copy_made = pipeline != VK_NULL_HANDLE &&
                            ensure_image_like(state, &own.copy, *colour,
                                              VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) &&
-                           ensure_lut_buffer(state) && ensure_meter_buffer(state);
+                           ensure_meter_buffer(state);
     if (!copy_made) {
         own.failed = true;
         if (first_report(state, kReportPipeline)) {
@@ -3103,15 +2783,6 @@ bool record_tone_map_pass(Backend& state, const rt::ViewDrawn& view)
     // (the user's exposure; the camera's own is the meter's - changed by the physical air: one controller)
     constants.grade = {tone.scale, tone.saturation, tone.contrast, static_cast<float>(tone.curve)};
     constants.shape = {tone.knee, tone.room, tone.aces_scale, static_cast<float>(colour->samples)};
-    const GradeLut& lut = own.lut;
-    if (lut.size >= kLeastLut) {
-        constants.lut = {static_cast<float>(lut.size), 0.0F, 0.0F, 0.0F};
-        for (std::size_t channel = 0; channel < lut.domain_min.size(); ++channel) {
-            const float low = core::at(lut.domain_min, channel);
-            core::at(constants.lut_min, channel) = low;
-            core::at(constants.lut_scale, channel) = 1.0F / (core::at(lut.domain_max, channel) - low);
-        }
-    }
     // (round AE) the meter's slot - metered before the upscaler this frame by the view's meter listener (record_meter_pass)
     const ManualExposure manual = manual_exposure(); // (path tracing, stage 1: the camera set by hand - no meter)
     const bool multisampled = colour->samples != VK_SAMPLE_COUNT_1_BIT;
@@ -3200,11 +2871,11 @@ bool record_tone_map_pass(Backend& state, const rt::ViewDrawn& view)
     ++own.passes;
     if (first_report(state, kReportFirstPass)) {
         get_log("vulkan: rt_hdr: the first tone-mapping pass (%ux%u, %u sample%s; exposure %+.2f, curve %u, white "
-                "point %.2f - knee %.3f, saturation %.2f, contrast %.2f%s; %s; local exposure %s)",
+                "point %.2f - knee %.3f, saturation %.2f, contrast %.2f; %s; local exposure %s)",
                 width, height, static_cast<unsigned>(colour->samples), colour->samples == 1 ? "" : "s",
                 static_cast<double>(own.settings.exposure), tone.curve, static_cast<double>(own.settings.white_point),
                 static_cast<double>(tone.knee), static_cast<double>(tone.saturation),
-                static_cast<double>(tone.contrast), lut.size >= kLeastLut ? ", a grading table" : "",
+                static_cast<double>(tone.contrast),
                 metered ? "metered before the upscaler: a histogram auto exposure" : "not metered",
                 local_on ? "on" : "off");
     }
@@ -3310,7 +2981,6 @@ void release_hdr(Backend& state)
         state.memory.destroy_image(&own.copy);
         state.memory.destroy_image(&own.resolved);
         state.memory.destroy_image(&own.white_blank);
-        state.memory.destroy_buffer(&own.lut_buffer);
         state.memory.destroy_buffer(&own.meter_buffer);
         state.memory.destroy_buffer(&own.meter_read);
         state.memory.destroy_buffer(&own.local_buffer);
@@ -3326,7 +2996,6 @@ void release_hdr(Backend& state)
     own.white_layout = VK_NULL_HANDLE;
     own.white_set_layout = VK_NULL_HANDLE;
     own.white_failed = false;
-    own.lut_changed = true;
     own.failed = false;
 }
 

@@ -125,13 +125,12 @@ std::unique_ptr<UpscaleProvider> make_dlss_provider(Backend& state, Extent outpu
 // Whether the device has DLSS Ray Reconstruction (after the device is made).
 [[nodiscard]] bool ray_reconstruction_ready();
 // (round FASTBOOT) Streamline's device set-up begun with the device and still running on its own thread (or done and
-// not yet taken - Context::switch_to_additions): DLSS, DLSS-G and Reflex wait for it (no provider chosen meanwhile -
+// not yet taken - Context::switch_to_additions): DLSS and Reflex wait for it (no provider chosen meanwhile -
 // no FSR stand-in made and thrown away); false in a build without DLSS.
 [[nodiscard]] bool dlss_device_pending();
 // (round FASTBOOT) Streamline taken between frames (vulkan_draws.cpp record_present, after the work in flight is done):
-// the upscaler's provider chosen again at its next view, frame generation's before the swapchain is made again. The
-// caller holds the lock.
-void streamline_taken(Backend& state);
+// the upscaler's provider chosen again at its next view. The caller holds the lock.
+void streamline_taken();
 // Whether Ray Reconstruction denoises the view being drawn (the effects' own denoisers are skipped then: their raw rays
 // go into the frame). (Round RR1) THE one decision - every pass that makes its guides, leaves its own denoising out or
 // hands it its light reads this, and so does our denoiser (vulkan_denoise.h denoiser_takes_layer): decided when the

@@ -23,21 +23,14 @@
 // shaded later - as a modern renderer submits one prepared draw list to its depth prepass and its base pass.
 namespace render::vulkan {
 
-// (NOT ORIGINAL - rt_pbr) A draw lit per pixel's own descriptors: its block and its surface map (vulkan_surface.h).
+// (NOT ORIGINAL - rt_pbr) A draw lit per pixel's own descriptors: its block (vulkan_surface.h).
 struct SurfaceDescriptors {
     bool on = false;
-    bool has_map = false;
     VkDescriptorBufferInfo block{};
-    VkDescriptorImageInfo map{};
     // (added by cel shading, vulkan_cel_draw.h) its block, and the scene its ray queries trace (VK_NULL_HANDLE: none)
     bool cel = false;
     VkDescriptorBufferInfo cel_block{};
     VkAccelerationStructureKHR scene = VK_NULL_HANDLE;
-    // (added by the detail materials - rt_detail / rt_delight, vulkan_detail.h) its block, and the kind's texture
-    bool detail = false;
-    bool has_detail_map = false;
-    VkDescriptorBufferInfo detail_block{};
-    VkDescriptorImageInfo detail_map{};
     // (round SUBPIX) a relit draw's emission map (kEmissionMapBinding: the mesh's - rt_emission_map.h -, or blank)
     bool has_emission = false;
     VkDescriptorImageInfo emission{};
@@ -57,8 +50,8 @@ struct DrawDynamics {
 };
 
 // The images a prepared draw samples that a later emission must find in the layout its descriptors name (the stages'
-// textures, the surface map, the detail texture; null: none, or a texture destroyed since - surface_light_forget_image).
-inline constexpr std::size_t kPreparedImages = kStageCount + 3; // (round SUBPIX: + the emission map)
+// textures, the emission map; null: none, or a texture destroyed since - surface_light_forget_image).
+inline constexpr std::size_t kPreparedImages = kStageCount + 1; // (round SUBPIX: + the emission map)
 
 struct PreparedDraw {
     PipelineKey key{};

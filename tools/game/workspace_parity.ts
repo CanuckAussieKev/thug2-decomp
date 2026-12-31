@@ -1,6 +1,5 @@
 // NOT ORIGINAL - is a workspace (C:\Games\THUG2-n) the main install's game? The content a look depends on (the game's
-// Data with its building relief and surface-map files, the data overlays, the material library, the
-// relit data, the TypeScript scripts, the DLLs beside the exe) and the settings, compared file by file - and brought
+// Data with its material-kind files, the data overlays, the relit data, the TypeScript scripts, the DLLs beside the exe) and the settings, compared file by file - and brought
 // to the main install's, without make_workspace.ps1's full mirror (which needs the lock free and drops the
 // workspace's logs).
 //
@@ -55,7 +54,7 @@ export const TREES = [
     "thug2-decomp-thug1",
 ] as const;
 export const FLAT = ["thug2-decomp-relit"] as const;
-export const FILES = ["thug2-decomp-materials.t2dm", "gamecontrollerdb.txt"] as const;
+export const FILES = ["gamecontrollerdb.txt"] as const;
 
 // The workspace's own keys: its window and its test switches (make_workspace.ps1, workspace_ini.ts).
 export const WORKSPACE_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -289,15 +288,11 @@ function report(diff: Diff, from: Listing): string[] {
 // What the game's start-up line "settings: capabilities" finds in a folder (src/app/settings_capabilities.cpp).
 export function capabilities(listing: Listing): string {
     const keys = [...listing.keys()].map((k) => k.toLowerCase());
-    const relief = keys.some(
-        (k) => k.endsWith(".relief") && (k.startsWith("data\\levels") || k.startsWith("thug2-decomp-data\\levels")),
-    );
-    // (round GRIT) the levels' maps apart from the models' (as the game's line says)
-    const pbr = keys.filter((k) => k.endsWith(".pbr"));
-    const levelMaps = pbr.some((k) => k.startsWith("data\\levels") || k.startsWith("thug2-decomp-data\\levels"));
-    const maps = levelMaps ? "found" : pbr.length ? "found for the models only - none for the levels" : "none";
-    const library = keys.includes("thug2-decomp-materials.t2dm");
-    return `surface maps ${maps}, material library ${library ? "found" : "none"}, building relief files ${relief ? "found" : "none"}`;
+    // (the levels' apart from the models', as the game's line says)
+    const kinds = keys.filter((k) => k.endsWith(".kinds"));
+    const levels = kinds.some((k) => k.startsWith("data\\levels") || k.startsWith("thug2-decomp-data\\levels"));
+    const found = levels ? "found" : kinds.length ? "found for the models only - none for the levels" : "none";
+    return `material kinds ${found}`;
 }
 
 function copyFile(fromGame: string, toGame: string, rel: string): void {

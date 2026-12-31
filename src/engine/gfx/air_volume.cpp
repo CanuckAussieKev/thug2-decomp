@@ -769,33 +769,4 @@ Sample sample_at(const Vec3& point)
     return now != nullptr ? now->at(point) : Sample{};
 }
 
-std::array<int, 3> window_first(const Vec3& centre)
-{
-    return {static_cast<int>(std::floor(centre[0] / kWindowCell)) - (kWindowCells / 2),
-            static_cast<int>(std::floor(centre[1] / kWindowCell)) - (kWindowLayers / 2),
-            static_cast<int>(std::floor(centre[2] / kWindowCell)) - (kWindowCells / 2)};
-}
-
-Window air_window(const Volume& volume, const Vec3& centre)
-{
-    Window out;
-    out.first = window_first(centre);
-    out.serial = volume.serial();
-    out.texels.resize(static_cast<std::size_t>(kWindowCells) * kWindowLayers * kWindowCells * 2);
-    std::size_t at = 0;
-    for (int y = 0; y < kWindowLayers; ++y) {
-        for (int z = 0; z < kWindowCells; ++z) {
-            for (int x = 0; x < kWindowCells; ++x) {
-                const Vec3 point{(static_cast<float>(out.first[0] + x) + 0.5F) * kWindowCell,
-                                 (static_cast<float>(out.first[1] + y) + 0.5F) * kWindowCell,
-                                 (static_cast<float>(out.first[2] + z) + 0.5F) * kWindowCell};
-                const Sample s = volume.at(point);
-                core::at(out.texels, at++) = static_cast<uint8_t>(std::lround(std::clamp(s.wind, 0.0F, 1.0F) * kByte));
-                core::at(out.texels, at++) = static_cast<uint8_t>(std::lround(std::clamp(s.sky, 0.0F, 1.0F) * kByte));
-            }
-        }
-    }
-    return out;
-}
-
 } // namespace render::air

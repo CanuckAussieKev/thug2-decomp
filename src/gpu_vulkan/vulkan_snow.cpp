@@ -33,7 +33,6 @@
 #include "gpu_vulkan/vulkan_rt_fog.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
-#include "gpu_vulkan/vulkan_camera_fx.h"
 #include "gpu_vulkan/vulkan_cel_draw.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_motion.h"
@@ -1804,7 +1803,7 @@ Block block_for(const Backend& state, const ViewPlan& plan, const rt::ViewDrawn&
                                                           std::abs(core::at(core::at(projection, 1), 1))
                                                     : 1.0F;
     const float focus = view.focus_known && view.focus_distance > 1.0F ? view.focus_distance : kSnowFocus;
-    block.lens = {focal, view_defocus_aperture(view, kSnowAperture), focus, kSnowLeastPixels}; // (the depth of field's lens when on)
+    block.lens = {focal, kSnowAperture, focus, kSnowLeastPixels};
     // the haze while snow falls: the one snowfall's extinction (snow::extinction - the fog's march's too)
     if (settings.falling) {
         block.haze = {core::at(haze, 0), core::at(haze, 1), core::at(haze, 2),
@@ -2344,20 +2343,6 @@ void begin_snow_view(Backend& state, const rt::ViewDrawn& view)
             get_log("vulkan: snow: the trails couldn't be put on the device - none drawn");
         }
     }
-}
-
-SnowGround snow_ground(Backend& state)
-{
-    SnowState& own = snow_state();
-    const std::shared_ptr<const snow::SkyMap>& map = own.sky_uploaded;
-    if (!own.settings.on || own.sky.image == VK_NULL_HANDLE || map == nullptr || own.nearest == VK_NULL_HANDLE) {
-        return {};
-    }
-    own.sky.used = state.frames.serial();
-    return {.on = true,
-            .sky = {.sampler = own.nearest, .imageView = own.sky.view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            .map = {map->x0, map->z0, map->cell, snow::kOpenSlack + (snow::kOpenCellShare * map->cell)},
-            .range = {map->low, map->span, static_cast<float>(map->columns), static_cast<float>(map->rows)}};
 }
 
 bool snow_may_cover()

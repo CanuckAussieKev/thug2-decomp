@@ -115,9 +115,6 @@ void add_setting(Fields* out, const config::Setting& setting, const config::Reso
                     " isn't read: " + by + "]";
         }
     }
-    for (const std::string& conflict : now.conflicts) {
-        text += " [conflict: " + conflict + "]";
-    }
     for (const std::string& limit : now.limits) {
         text += " [limited: " + limit + "]";
     }
@@ -278,14 +275,6 @@ public:
                 const config::Resolved& item = now.at("debug", key.c_str());
                 out->fields.emplace_back("debug " + key, value + (item.set && !item.in_effect ? " -> not in effect (" + item.reason + ")" : ""));
             }
-        }
-        for (const int index : now.active) {
-            const config::Conflict& conflict = core::at(config::conflicts(), index);
-            std::string keys;
-            for (const char* key : conflict.keys) {
-                keys += (keys.empty() ? "" : " + ") + std::string(key);
-            }
-            out->fields.emplace_back("conflict " + keys, conflict.reason);
         }
         for (const int index : now.limited) {
             const config::Limit& limit = core::at(config::limits(), index);

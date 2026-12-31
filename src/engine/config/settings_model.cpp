@@ -158,34 +158,6 @@ Cond tod_runs()
 // DLSS upscales: asked for (its choice needs an RTX), or auto on an RTX (vulkan_upscale.cpp: DLSS first on NVIDIA).
 Cond dlss_upscaling() { return any({is("upscaler", {"dlss"}), all({is("upscaler", {"auto"}), has(Cap::kRtx)})}); }
 Cond fsr_upscaling() { return any({is("upscaler", {"fsr"}), all({is("upscaler", {"auto"}), negate(has(Cap::kRtx))})}); }
-// DLSS frame generation makes the frames (an RTX 40 / 50, not told to use FSR's).
-Cond dlss_frames()
-{
-    return all({is_not("frame_generation", {"off"}), has(Cap::kRtx40), negate(asked_is("frame_generation_provider", {"fsr"}))});
-}
-
-// More frames shown than the display shows: max_fps (0: the original's 60, uncapped: no limit) times frame
-// generation's multiplier, past its refresh rate.
-bool past_refresh(const Reader& reader)
-{
-    const int refresh = reader.caps().refresh_hz;
-    const std::string mode = reader.value("frame_generation");
-    if (refresh <= 0 || mode.size() != 2 || mode.back() != 'x') {
-        return false;
-    }
-    const double multiplier = mode.front() - '0';
-    constexpr double kRounding = 0.5; // (a refresh rate of 143.9 Hz is 144)
-    const std::string fps = reader.value("max_fps");
-    if (fps == "uncapped") {
-        return true;
-    }
-    constexpr double kOriginalRate = 60.0;
-    char* end = nullptr;
-    const double asked = std::strtod(fps.c_str(), &end);
-    const double rate = end == fps.c_str() || asked <= 0.0 ? kOriginalRate : asked;
-    return rate * multiplier > static_cast<double>(refresh) + kRounding;
-}
-
 // A group's level: Off, Low, ... Ultra, and Custom - the values match none (settings_levels.h).
 std::vector<Choice> level_choices()
 {
@@ -211,7 +183,7 @@ std::vector<Decl> declarations()
     using K = Kind;
     return {
         // ===== Graphics: the preset, the renderer (app/renderer_choice.h), the frame pacing (engine/sys/frame_pacing.h),
-        // engine/gfx/graphics_options.h, smooth curves (render_pc/mesh_smoothing.h)
+        // engine/gfx/graphics_options.h
         // (the Options screen's Graphics tab offers the look and the groups' levels instead - settings_levels.h; this one
         // is still what the installer's recommendation writes through, settings_recommend.h)
         gfx("graphics_preset", K::kChoice, "")
@@ -268,25 +240,7 @@ std::vector<Decl> declarations()
             .pick({c("0", t::kMaxFpsOriginal), c("120", "120"), c("144", "144"), c("165", "165"), c("240", "240"), c("uncapped", t::kMaxFpsUncapped)})
             .open()
             .live(O::kPacing),
-        // (frame generation and Reflex: gpu_vulkan/vulkan_framegen.h - FSR's makes 2x at most, DLSS-G's 4x on an RTX 50)
-        gfx("frame_generation", K::kChoice, "off")
-            .tab(G::kGraphics, t::kOptFrameGeneration, t::kOptFrameGenerationHelp)
-            .pick({c("off", t::kOff),
-                   c("2x", "2x"),
-                   {.value = "3x", .label = "3x", .needs = {{.cond = all({has(Cap::kRtx50), negate(asked_is("frame_generation_provider", {"fsr"}))}), .reason = t::kMultiNeedsRtx50}}, .instead = "2x"},
-                   {.value = "4x", .label = "4x", .needs = {{.cond = all({has(Cap::kRtx50), negate(asked_is("frame_generation_provider", {"fsr"}))}), .reason = t::kMultiNeedsRtx50}}, .instead = "2x"}})
-            .need(vulkan(), t::kNeedsVulkan)
-            .need(has(Cap::k64Bit))
-            .off("off")
-            .restart(t::kRestartFrameGeneration),
-        gfx("frame_generation_provider", K::kChoice, "auto")
-            .tab(G::kGraphics, t::kOptFrameGenerationProvider, t::kHelpFrameGenerationProvider)
-            .pick({c("auto", t::kAuto),
-                   {.value = "dlss", .label = "DLSS", .needs = {{.cond = has(Cap::kRtx40), .reason = t::kDlssgNeedsRtx40}}, .instead = "fsr"},
-                   c("fsr", "FSR")})
-            .need(is_not("frame_generation", {"off"}))
-            .off("auto")
-            .restart(t::kRestartFrameGeneration),
+        // (Reflex: gpu_vulkan/vulkan_reflex.h)
         gfx("reflex", K::kChoice, "off")
             .tab(G::kGraphics, t::kOptReflex, t::kOptReflexHelp)
             .pick({c("off", t::kOff), c("on", t::kOn), c("boost", t::kReflexBoost)})
@@ -294,7 +248,7 @@ std::vector<Decl> declarations()
             .need(has(Cap::k64Bit))
             .need(has(Cap::kNvidia))
             .off("off")
-            .restart(t::kRestartFrameGeneration),
+            .restart(t::kRestartReflex),
         gfx("present_mode", K::kChoice, "vsync")
             .tab(G::kGraphics, t::kOptPresentMode, t::kOptPresentModeHelp)
             .pick({c("vsync", t::kOn), c("mailbox", t::kPresentMailbox), c("immediate", t::kPresentImmediate)})
@@ -321,43 +275,6 @@ std::vector<Decl> declarations()
             .live(O::kView),
         // (round NOCULL: it scaled the distance objects stopped being drawn at - nothing is culled by distance now)
         gfx("lod_distance_scale", K::kNumber, "1").retire(t::kRetiredLodDistance),
-        gfx("rt_tessellation", K::kSwitch, "0").tab(G::kGraphics, t::kOptTessellation, t::kOptTessellationHelp).reload(),
-        gfx("rt_tess_max_deviation", K::kNumber, "2")
-            .tab(G::kGraphics, t::kOptTessDeviation, t::kOptTessDeviationHelp)
-            .pick({c("1", "1"), c("2", "2"), c("3", "3"), c("4", "4")})
-            .need(on("rt_tessellation"))
-            .reload(),
-        // (smooth_tess.h "Smoothing": rails and poles rounded, hard edges kept by the meshes' normals)
-        gfx("rt_tess_smooth", K::kSwitch, "0").tab(G::kGraphics, t::kOptTessSmooth, t::kOptTessSmoothHelp).need(on("rt_tessellation")).reload(),
-        gfx("rt_tess_smooth_strength", K::kNumber, "1")
-            .tab(G::kGraphics, t::kOptTessSmoothStrength, t::kOptTessSmoothStrengthHelp)
-            .pick({c("0.5", "50%"), c("0.75", "75%"), c("1", "100%")})
-            .need(on("rt_tess_smooth"))
-            .reload(),
-        gfx("rt_tess_level", K::kNumber, "3")
-            .tab(G::kGraphics, t::kOptTessLevel, t::kOptTessLevelHelp)
-            .pick({c("2", "2"), c("3", "3"), c("4", "4"), c("6", "6"), c("8", "8")})
-            .need(on("rt_tessellation"))
-            .reload(),
-        gfx("rt_tess_test_heights", K::kSwitch, "0").need(on("rt_tessellation")).reload(),
-        gfx("rt_displacement", K::kNumber, "0")
-            .need(on("rt_tessellation"))
-            .need(any({has(Cap::kHeightMaps), on("rt_tess_test_heights")}), t::kNeedsHeightMaps)
-            .off("0")
-            .reload(),
-        // (added by building relief: facade_relief.h - the building fronts' windows, sills and bands as geometry, made at
-        // load from the facade structures beside the level textures)
-        gfx("building_relief", K::kSwitch, "1")
-            .tab(G::kGraphics, t::kOptBuildingRelief, t::kOptBuildingReliefHelp)
-            .need(vulkan(), t::kNeedsVulkan)
-            .need(has(Cap::kReliefMaps))
-            .off("0")
-            .reload(),
-        gfx("building_relief_strength", K::kNumber, "1")
-            .tab(G::kGraphics, t::kOptBuildingReliefStrength, t::kHelpBuildingReliefStrength)
-            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("1.5", t::kHigh)})
-            .need(on("building_relief"))
-            .reload(),
         // PartyMod's (engine/gfx/settings.cpp, platform/sdl_window.cpp)
         gfx("ResolutionX", K::kNumber, "0").live(O::kDisplay),
         gfx("ResolutionY", K::kNumber, "0").live(O::kDisplay),
@@ -513,9 +430,8 @@ std::vector<Decl> declarations()
             .need(is_not("rt_lights", {"0"}))
             .live(E::kLights),
 
-        // ===== Surfaces: per-pixel lighting and the surface maps
-        // (gpu_vulkan/vulkan_surface.h), detail materials (vulkan_detail.h), reflections (vulkan_rt_reflections.h),
-        // grass (vulkan_grass.h), decals and clutter (vulkan_scatter.h), water (vulkan_water.h)
+        // ===== Surfaces: per-pixel lighting (gpu_vulkan/vulkan_surface.h), reflections (vulkan_rt_reflections.h),
+        // water (vulkan_water.h)
         // (round LD2 - docs/design/lights-data.md: nothing of the original's bake lights a ray-traced level - every level
         // is lit by its light file's lamps and the sun, moon and sky; the relit mode and its rays are gone)
         gfx("rt_relit", K::kSwitch, "0").retire(t::kRetiredLightFile),
@@ -524,29 +440,10 @@ std::vector<Decl> declarations()
         gfx("rt_pbr", K::kSwitch, "0")
             .tab(G::kSurfaces, t::kOptPbr, t::kOptPbrHelp)
             .need(vulkan(), t::kNeedsVulkan)
-            .need(has(Cap::kSurfaceMaps))
             .live(E::kPbr),
         // (round M - the material table and the light model decide them: rt_material_table.h, rt_brdf.h)
         gfx("rt_pbr_specular", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("rt_pbr_normal_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
         gfx("rt_pbr_objects", K::kSwitch, "1").tab(G::kGraphics, t::kOptPbrObjects, t::kOptPbrObjectsHelp).need(on("rt_pbr")).live(E::kPbr),
-        // (added by surface relief: parallax occlusion mapping on the surface-mapped brick, stone, gravel...)
-        gfx("rt_relief", K::kSwitch, "0").tab(G::kSurfaces, t::kOptRelief, t::kOptReliefHelp).need(on("rt_pbr")).live(E::kPbr),
-        gfx("rt_relief_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
-        // (the material library makes it fuller; without it each surface's kind still comes from its surface map)
-        gfx("rt_detail", K::kSwitch, "0").tab(G::kSurfaces, t::kOptDetail, t::kOptDetailHelp).need(on("rt_pbr")).live(E::kDetail),
-        gfx("rt_detail_strength", K::kNumber, "1").retire(t::kRetiredMaterials),
-        // (the offline relit data, not draw-time de-lighting)
-        gfx("rt_delight", K::kSwitch, "0").retire(t::kRetired),
-        gfx("rt_delight_strength", K::kNumber, "0.5").retire(t::kRetired),
-        // (added for the characters: their surface maps, skin, cloth and hair - on top of rt_pbr)
-        gfx("rt_characters", K::kSwitch, "1")
-            .tab(G::kSurfaces, t::kOptCharacters, t::kOptCharactersHelp)
-            .need(on("rt_pbr"))
-            .live(E::kPbr),
-        gfx("rt_characters_skin", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("rt_characters_cloth", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("rt_characters_hair", K::kNumber, "1").retire(t::kRetiredMaterials),
         gfx("rt_reflections", K::kSwitch, "0")
             .tab(G::kSurfaces, t::kOptReflections, t::kOptReflectionsHelp)
             .need(ray_tracing())
@@ -559,25 +456,11 @@ std::vector<Decl> declarations()
         // (retired by the physical air: glass reflects as glass does - F0 0.04)
         gfx("rt_glass_reflectance", K::kNumber, "0.2").retire(t::kRetiredPhysical),
         gfx("rt_glass_roughness", K::kNumber, "0.05").retire(t::kRetiredMaterials),
-        // (retired too: it multiplied the surface-mapped surfaces' reflections - a factor on a physical term. Not kept
-        // as a cost switch: a mapped surface leaves its environment's specular to the pass, so the only consistent
+        // (retired too: it multiplied the reflections of surfaces of a known material - a factor on a physical term. Not kept
+        // as a cost switch: such a surface leaves its environment's specular to the pass, so the only consistent
         // "off" is the surface keeping its own estimate, which rt_reflections=0 is; and the pass already traces only
-        // the texels smoother than kReflectionRoughest)
+        // the surfaces smoother than kReflectionRoughest)
         gfx("rt_reflection_surfaces", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("grass", K::kSwitch, "0").tab(G::kSurfaces, t::kOptGrass, t::kOptGrassHelp).need(vulkan(), t::kNeedsVulkan).live(E::kGrass),
-        gfx("grass_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptGrassDensity, t::kHelpGrassDensity)
-            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("1.5", t::kHigh), c("2.5", "Thick")})
-            .need(on("grass"))
-            .live(E::kGrass),
-        gfx("grass_height", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptGrassHeight, t::kHelpGrassHeight)
-            .pick({c("0.6", "Short"), c("1", t::kMedium), c("1.5", "Long"), c("2.2", "Wild")})
-            .need(on("grass"))
-            .live(E::kGrass),
-        // (round CULL2: the distance the blades sank into the ground by - grass is drawn as far as it is seen now,
-        // thinned with the distance)
-        gfx("grass_distance", K::kNumber, "50").retire(t::kRetiredGrassDistance),
         // (snow: a layer over every outdoor level's open ground, its trails, its spray, snow falling - vulkan_snow.h)
         gfx("snow", K::kSwitch, "0")
             .tab(G::kSurfaces, t::kOptSnow, t::kOptSnowHelp)
@@ -619,18 +502,6 @@ std::vector<Decl> declarations()
             .open()
             .need(on("paint_trails"))
             .live(E::kPaint),
-        gfx("rt_decals", K::kSwitch, "0").tab(G::kSurfaces, t::kOptDecals, t::kOptDecalsHelp).need(vulkan(), t::kNeedsVulkan).live(E::kScatter),
-        gfx("rt_decals_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptDecalsDensity, t::kHelpRtDecalsDensity)
-            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh), c("3", "Grimy")})
-            .need(on("rt_decals"))
-            .live(E::kScatter),
-        gfx("clutter", K::kSwitch, "0").tab(G::kSurfaces, t::kOptClutter, t::kOptClutterHelp).need(vulkan(), t::kNeedsVulkan).live(E::kScatter),
-        gfx("clutter_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptClutterDensity, t::kHelpClutterDensity)
-            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh), c("3", "Messy")})
-            .need(on("clutter"))
-            .live(E::kScatter),
         gfx("rt_water", K::kSwitch, "0").tab(G::kSurfaces, t::kOptWater, t::kOptWaterHelp).need(vulkan(), t::kNeedsVulkan).live(E::kWater),
         // (added by the physical waves: the weather's wind 10 m up, metres a second - engine/gfx/wind.h; auto: the air's
         // weather's, rt_fog_air. Each water body's waves are its wind's, fetch's and depth's - water_waves.h)
@@ -638,7 +509,7 @@ std::vector<Decl> declarations()
             .tab(G::kSurfaces, t::kOptWaterWind, t::kOptWindHelp)
             .pick({c("auto", t::kAuto), c("0", "Still"), c("2", "Light air"), c("5", "Breeze"), c("9", "Fresh"),
                    c("14", "Strong")})
-            .live(E::kWater), // (round W: the one wind - water, grass, clutter, snow, rain and clouds; not only rt_water's)
+            .live(E::kWater), // (round W: the one wind - water, snow, rain and clouds; not only rt_water's)
         // (retired by the physical waves: the waves' height and the wind's strength and way are the weather's wind over
         // each body - rt_wind)
         gfx("rt_water_waves", K::kNumber, "1").retire(t::kRetiredWaves),
@@ -804,59 +675,9 @@ std::vector<Decl> declarations()
             .pick(percent({{"0.9", "90%"}, {"1", "100%"}, {"1.1", "110%"}, {"1.2", "120%"}}))
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kHdr),
-        gfx("rt_grade_lut", K::kText, "").need(vulkan(), t::kNeedsVulkan).live(E::kHdr),
         gfx("rt_bloom", K::kSwitch, "0").tab(G::kColour, t::kOptBloom, t::kOptBloomHelp).need(vulkan(), t::kNeedsVulkan).live(E::kSun),
         // (retired by the physical air: the glare is the eye's - vulkan_rt_sun.h kGlarePerOctave)
         gfx("rt_bloom_strength", K::kNumber, "0.05").retire(t::kRetiredPhysical),
-        gfx("rt_lens_dirt", K::kSwitch, "0").tab(G::kGraphics, t::kOptLensDirt, t::kOptLensDirtHelp).need(any({on("rt_bloom"), on("rt_sun")}), t::kNeedsBloomOrSun).live(E::kSun),
-
-        // ===== Camera: motion blur, depth of field, the colour grade (gpu_vulkan/vulkan_camera_fx.h)
-        gfx("rt_motion_blur", K::kSwitch, "0")
-            .tab(G::kCamera, t::kOptMotionBlur, t::kOptMotionBlurHelp)
-            .need(vulkan(), t::kNeedsVulkan)
-            .live(E::kCameraFx),
-        gfx("rt_motion_blur_strength", K::kNumber, "0.5")
-            .tab(G::kCamera, t::kOptMotionBlurStrength, t::kHelpRtMotionBlurStrength)
-            .pick({c("0.25", t::kLow), c("0.5", t::kMedium), c("0.75", t::kHigh), c("1", "Max")})
-            .need(on("rt_motion_blur"))
-            .live(E::kCameraFx),
-        gfx("rt_dof", K::kSwitch, "0").tab(G::kCamera, t::kOptDof, t::kOptDofHelp).need(vulkan(), t::kNeedsVulkan).live(E::kCameraFx),
-        // (the lens's f-number since round DOF - engine/gfx/camera_lens.h; the old Low / Medium strengths read as those
-        // steps - the old High and Max, 0.7 and 1, are f-numbers of the new steps as they stand: Max and High)
-        gfx("rt_dof_strength", K::kNumber, "1.4")
-            .tab(G::kCamera, t::kOptDofStrength, t::kHelpRtDofStrength)
-            .pick({c("2.8", t::kLow), c("1.4", t::kMedium), c("1", t::kHigh), c("0.7", "Max")})
-            .alias("0.2", "2.8")
-            .alias("0.4", "1.4")
-            .need(on("rt_dof"))
-            .live(E::kCameraFx),
-        gfx("rt_grade", K::kChoice, "off")
-            .tab(G::kCamera, t::kOptGrade, t::kOptGradeHelp)
-            .pick({c("off", t::kOff), c("neutral", t::kGradeNeutral), c("warm", t::kGradeWarm), c("cool", t::kGradeCool),
-                   c("filmic", t::kGradeFilmic), c("bleach", t::kGradeBleach), c("skate_video", t::kGradeSkateVideo),
-                   c("level", t::kGradeLevel)})
-            .need(vulkan(), t::kNeedsVulkan)
-            .off("off")
-            .live(E::kCameraFx),
-        gfx("rt_grade_strength", K::kNumber, "1")
-            .tab(G::kCamera, t::kOptGradeStrength, t::kHelpRtGradeStrength)
-            .pick(percent({{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}}))
-            .need(is_not("rt_grade", {"off", "neutral"}), t::kNeedsLook)
-            .live(E::kCameraFx),
-        // (an art style with a vignette / grain of its own keeps it: vulkan_camera_fx.cpp)
-        gfx("rt_grade_vignette", K::kNumber, "0")
-            .tab(G::kCamera, t::kOptGradeVignette, t::kHelpRtGradeVignette)
-            .pick({c("0", t::kOff), c("0.35", t::kLow), c("0.65", t::kMedium), c("1", t::kHigh)})
-            .need(is_not("rt_grade", {"off"}))
-            .need(negate(is("rt_style", {"noir", "thermal"})), t::kStyleOwnVignette)
-            .live(E::kCameraFx),
-        gfx("rt_grade_grain", K::kNumber, "0")
-            .tab(G::kCamera, t::kOptGradeGrain, t::kHelpRtGradeGrain)
-            .pick({c("0", t::kOff), c("0.35", t::kLow), c("0.65", t::kMedium), c("1", t::kHigh)})
-            .need(is_not("rt_grade", {"off"}))
-            .need(negate(is("rt_style", {"noir", "thermal", "comic", "sketch"})), t::kStyleOwnGrain)
-            .live(E::kCameraFx),
-        gfx("rt_grade_levels", K::kText, "").need(is("rt_grade", {"level"}), t::kNeedsPerLevelGrade).live(E::kCameraFx),
 
         // ===== Style: the art styles (gpu_vulkan/vulkan_style.h, vulkan_style_looks.h, vulkan_style_film.h) - rt_style
         // first, then each style's knobs; cel is cel shading (engine/gfx/rt_cel.h), fisheye the lens (vulkan_fisheye.h)
@@ -880,17 +701,17 @@ std::vector<Decl> declarations()
             .tab(G::kStyle, t::kOptFisheyeStrength, t::kHelpRtFisheyeStrength)
             .pick({c("0.4", t::kLow), c("0.6", t::kMedium), c("0.75", t::kHigh), c("1", "Max")})
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
-            .live(E::kCameraFx),
+            .live(E::kFisheye),
         gfx("rt_fisheye_vignette", K::kNumber, "0.5")
             .tab(G::kStyle, t::kOptFisheyeVignette, t::kHelpRtFisheyeVignette)
             .pick({c("0", t::kOff), c("0.25", t::kLow), c("0.5", t::kMedium), c("1", t::kHigh)})
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
-            .live(E::kCameraFx),
+            .live(E::kFisheye),
         gfx("rt_fisheye_circle", K::kNumber, "0.5")
             .tab(G::kStyle, t::kOptFisheyeCircle, t::kOptFisheyeCircleHelp)
             .pick({c("0", t::kFisheyeFullFrame), c("0.5", t::kFisheyeRounded), c("1", t::kFisheyePorthole)})
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
-            .live(E::kCameraFx),
+            .live(E::kFisheye),
         gfx("rt_style_smooth", K::kNumber, "4")
             .tab(G::kStyle, t::kOptStyleSmooth, t::kHelpRtStyleSmooth)
             .pick({c("0", t::kOff), c("2", t::kLow), c("4", t::kMedium), c("6", t::kHigh)})
@@ -1228,7 +1049,6 @@ std::vector<Decl> declarations()
         debug("world_paint", K::kSwitch, "1").need(ray_tracing()).restart(t::kRestartStartUp),
         debug("world_paint_regions", K::kSwitch, "0").need(on("world_paint")).restart(t::kRestartStartUp),
         debug("rt_opacity_micromaps", K::kSwitch, "1").need(ray_tracing()).restart(t::kRestartDevice),
-        debug("rt_clutter", K::kSwitch, "1").need(ray_tracing()).live(O::kSelf),
         debug("rt_particles", K::kSwitch, "1").need(ray_tracing()).live(O::kSelf),
         debug("particles", K::kSwitch, "1").live(O::kSelf), // (round HAZE: 0 - drawn and traced neither)
         debug("rt_lights_log", K::kSwitch, "0").need(is_not("rt_lights", {"0"})).live(E::kLights),
@@ -1237,15 +1057,14 @@ std::vector<Decl> declarations()
         debug("lamp_inventory", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
         // (round LD1 - render_pc/draft/lamp_inventory.h: the level's light file drafted from the inventory)
         debug("lights_draft", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
-        // (round FA - gpu_vulkan/vulkan_debug_view.h: one term of the light at a time, or the flicker as a heat map; the
-        // camera effects' part of the renderer draws it)
+        // (round FA - gpu_vulkan/vulkan_debug_view.h: one term of the light at a time, or the flicker as a heat map)
         debug("rt_debug_view", K::kChoice, "off")
             .need(ray_tracing())
             .pick({c("off", "Off"), c("lamps", "Lamps"), c("lamps_specular", "Lamps specular"), c("gi", "Bounce"),
                    c("gi_specular", "Bounce specular"), c("sky", "Sky, sun and moon"), c("sun", "Sun and moon alone"), c("reflections", "Reflections"),
                    c("fog", "Fog"), c("front", "Front layer"), c("emission", "Emission"), c("sky_seen", "Sky taken away"),
                    c("sky_drawn", "Sky as drawn"), c("flicker", "Flicker")})
-            .live(E::kCameraFx),
+            .live(E::kDebugView),
         // (round RAMP1 - render_pc/mesh_normals.h: 0 loads and shades the meshes without normals as before, flat)
         debug("rt_smooth_normals", K::kSwitch, "1").reload(),
         // (the curves' bound: how far a curve's strips may stand off its round surface, in units - shade_normals.h)
@@ -1253,7 +1072,6 @@ std::vector<Decl> declarations()
         // (rt_brdf.h lift_bound: how far over its triangle a light ray may start; 0 no bound. Read at start-up)
         debug("rt_lift_bound", K::kNumber, "6").restart(t::kRestartStartUp),
         debug("rt_water_materials", K::kSwitch, "0").need(on("rt_water")).live(O::kSelf),
-        debug("tess_log", K::kSwitch, "0").need(on("rt_tessellation")).reload(),
         debug("thaw_bmx_steer", K::kSwitch, "0").need(on("thaw_bmx")).live(O::kSelf),
         debug("thaw_bmx_wheels", K::kSwitch, "0").need(on("thaw_bmx")).live(O::kSelf),
         debug("soft_bounds", K::kSwitch, "0").restart(t::kRestartStartUp),
@@ -1304,14 +1122,8 @@ const std::vector<Setting>& settings()
 
 const std::vector<Force>& forces()
 {
-    // (frame generation makes its frames from the upscaler's motion vectors and depth: with none asked for, the upscaler
-    // runs at its quality step (upscale_quality; never DLAA by itself); DLSS-G needs Reflex running; THUGPRO's lobbies speak its
-    // messages)
+    // (THUGPRO's lobbies speak its messages)
     static const std::vector<Force> kForces = {
-        {.key = "upscaler",
-         .value = "auto",
-         .when = all({asked_is("upscaler", {"off"}), is_not("frame_generation", {"off"})}),
-         .reason = t::kOnForFrameGeneration},
         {.key = "upscale_quality", .value = "dlaa", .when = is("dlaa", {"1"}), .reason = t::kDlaaIsOn},
         // (round SKATERLIGHT) multisampling asked for under ray tracing: a ray-traced view is lit pixel by pixel on
         // single-sampled targets (gpu_vulkan/vulkan_surface_light.h view_can_be_lit) - a multisampled one fell back to a
@@ -1322,23 +1134,9 @@ const std::vector<Force>& forces()
          .when = all({asked_is("upscaler", {"off"}), ray_tracing(),
                       any({negate(asked_is("msaa", {"0"})), asked_is("AntiAliasing", {"1"})})}),
          .reason = t::kOnForRayTracedAa},
-        {.key = "reflex", .value = "on", .when = all({asked_is("reflex", {"off"}), dlss_frames()}), .reason = t::kOnForFrameGeneration},
         {.key = "thugpro_peer", .value = "1", .when = is("OnlineGameName", {"thugpro"}), .reason = t::kOnForThugproLobbies},
     };
     return kForces;
-}
-
-const std::vector<Conflict>& conflicts()
-{
-    static const std::vector<Conflict> kConflicts = {
-        {.keys = {"frame_generation", "present_mode"},
-         .when = all({is_not("frame_generation", {"off"}), is("present_mode", {"vsync"})}),
-         .reason = t::kVsyncHoldsFrames},
-        {.keys = {"frame_generation", "max_fps"},
-         .when = all({is_not("frame_generation", {"off"}), computed(&past_refresh, {"frame_generation", "max_fps"})}),
-         .reason = t::kPastRefresh},
-    };
-    return kConflicts;
 }
 
 const std::vector<Limit>& limits()
@@ -1357,19 +1155,19 @@ const std::vector<Limit>& limits()
 const std::vector<PresetValue>& preset_values(int choice)
 {
     // Original - every effect off, the game as it was; High - the cheaper effects (shadows, occlusion, reflections, the
-    // sky and sun, the volumetric light, bloom, smooth curves); Ultra - every effect on. Upscaling is left as it
+    // sky and sun, the volumetric light, bloom); Ultra - every effect on. Upscaling is left as it
     // is (it trades sharpness for speed, whatever the preset).
     // (rt_gi back with lighting round A - the bounce light per pixel from the relit light store - on in Ultra. High's
     // light shafts were the screen-space rays, rt_shafts, until the volumetric light: they are the fog pass's now -
     // rt_fog on in High)
     constexpr std::array kKeys = {"ray_tracing", "rt_shadows",   "rt_ao",     "rt_reflections", "rt_pbr",
                                   "rt_fog",      "rt_sky",       "rt_sky_model", "rt_clouds",   "rt_sun",
-                                  "rt_bloom",    "rt_tessellation", "rt_gi"};
-    constexpr std::array<const char*, kKeys.size()> kOriginal = {"0", "0", "0", "0", "0", "0", "0",
+                                  "rt_bloom",    "rt_gi"};
+    constexpr std::array<const char*, kKeys.size()> kOriginal = {"0", "0", "0", "0", "0", "0",
                                                                  "0", "0", "0", "0", "0", "0"};
-    constexpr std::array<const char*, kKeys.size()> kHigh = {"1", "1", "1", "1", "0", "1", "1",
-                                                             "1", "0", "1", "1", "1", "0"};
-    constexpr std::array<const char*, kKeys.size()> kUltra = {"1", "1", "1", "1", "1", "1", "1",
+    constexpr std::array<const char*, kKeys.size()> kHigh = {"1", "1", "1", "1", "0", "1",
+                                                             "1", "1", "0", "1", "1", "0"};
+    constexpr std::array<const char*, kKeys.size()> kUltra = {"1", "1", "1", "1", "1", "1",
                                                               "1", "1", "1", "1", "1", "1"};
     const auto list = [&kKeys](const std::array<const char*, kKeys.size()>& values) {
         std::vector<PresetValue> made;

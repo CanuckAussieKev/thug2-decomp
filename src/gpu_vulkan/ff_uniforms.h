@@ -27,10 +27,9 @@ constexpr uint32_t kFirstTextureBinding = 2; // stage n's texture (combined imag
 // (NOT ORIGINAL - [Graphics] rt_pbr, vulkan_surface.h) the per-pixel lighting's: read only by keys with
 // FragmentKey::surface set (pushed only for their draws)
 constexpr uint32_t kSurfaceUniformsBinding = 6; // SurfaceUniforms
-constexpr uint32_t kSurfaceMapBinding = 7;      // stage 0's texture's surface map (kSurfaceMap)
 // (added by cel shading, vulkan_cel.h) read only by keys with kSurfaceCel (pushed only for their draws); the scene
 // only in the layout of a device with ray tracing (kSurfaceSunTraced)
-constexpr uint32_t kCelUniformsBinding = 8; // CelUniforms (vertex and fragment)
+constexpr uint32_t kCelUniformsBinding = 8; // CelUniforms (vertex and fragment; 7 is free)
 constexpr uint32_t kCelSceneBinding = 9;    // the frame's top-level acceleration structure
 // (NOT ORIGINAL - [Graphics] rt_water, vulkan_water.h) the water's: read only by keys with FragmentKey::water (pushed
 // only for their draws; after cel shading's)
@@ -39,12 +38,8 @@ constexpr uint32_t kWaterSceneBinding = 11;   // what was drawn before the view'
 constexpr uint32_t kWaterDepthBinding = 12;   // ... its linear depth (R32F: the distance along the view, 1e9 the sky)
 constexpr uint32_t kWaterSkyBinding = 13;     // the level's sky captured (rt::SkyCapture: 3 x 2 faces), or blank
 constexpr uint32_t kWaterWavesBinding = 14;   // the ripples' tiling texture (slope x, slope z, height, foam pattern)
-// (NOT ORIGINAL - [Graphics] rt_detail / rt_delight, vulkan_detail.h) the detail layer's: read only by keys with
-// FragmentKey::detail (pushed only for their draws; after the water's)
-constexpr uint32_t kDetailUniformsBinding = 15; // DetailUniforms
-constexpr uint32_t kDetailMapBinding = 16;      // the surface kind's tiling detail texture (kDetailMaterial)
 // (NOT ORIGINAL - [Graphics] snow, vulkan_snow.h) the snow's cover: read only by keys with FragmentKey::snow (pushed only
-// for their draws; after the detail layer's)
+// for their draws; after the water's, 15 and 16 free)
 constexpr uint32_t kSnowUniformsBinding = 17; // SnowUniforms
 constexpr uint32_t kSnowSkyBinding = 18;      // the level's sky map (RG16: the top's height, its cover - engine/gfx/snow.h)
 // (NOT ORIGINAL - [Graphics] paint_trails, vulkan_paint.h) the paint's coat: read only by keys with kTrailPaint (pushed
@@ -183,15 +178,14 @@ struct SurfaceUniforms {
     std::array<Float4, kMaxLights> light_toward{}; // the draw's enabled lights (kSurfaceLit); a zero vector: none
     std::array<Float4, kMaxLights> light_colour{}; // their diffuse colours (rgb)
     // (round M - ff_shaders.cpp "the per-pixel lighting", engine/gfx/rt_brdf.h)
-    Float4 sun{};       // toward the relit world's sun (camera space, xyz); w: 1 when there is one (also the relief's shadow)
+    Float4 sun{};       // toward the relit world's sun (camera space, xyz); w: 1 when there is one
     Float4 sun_light{}; // rgb: the sun's light per N.L (the relit store's, linear - rt_cel.h CelWorld::sun); w: millimetres
                         // a world unit (skin's curvature)
     Float4 scatter{};   // rgb: the material's diffuse mean free path (mm; skin); w: hair - 1 its strands run along u, 0 v
     Float4 params{};    // x: metalness (0 / 1); y: 1 - the reflections pass traces this surface's environment; z: the
-                        // roughness without a map; w: a dielectric's F0
+                        // material's roughness; w: a dielectric's F0
     Float4 sheen{};     // rgb: the sheen's colour (cloth); w: its roughness
-    Float4 albedo{};    // (round MATALB) x: the factor the texture's colour takes to be the material's albedo
-                        // (SurfaceDraw::albedo_scale); y, z: (round SKIN) a shine mask's coat - its strength and its
+    Float4 albedo{};    // x: spare; y, z: (round SKIN) a shine mask's coat - its strength and its
                         // mask passes packed (GpuStateBlock::surface_coat, rt_surface_class.h surface_coat); w: (round U2)
                         // the coat's material (rt_surface_class.h in_place_material)
     // (NOT ORIGINAL - round SKIN2) camera space to the world (rows, w the offset - CelUniforms::eye_to_world's twin): set
@@ -252,28 +246,6 @@ struct WaterUniforms {
     Float4 sea{};
 };
 
-// (NOT ORIGINAL - rt_detail; round STILL) The detail textures' sampler's anisotropy (vulkan_draws.cpp detail_sampler_key)
-// - the detail layer's fade reads its level of detail as that sampler resolves it.
-inline constexpr uint32_t kDetailAnisotropy = 8;
-
-// (NOT ORIGINAL - rt_detail / rt_delight) Binding 15, the detail layer's (fragment shader): vulkan_detail.cpp fills it.
-struct DetailUniforms {
-    Float4 scale{};    // x: the detail's tiles per unit of stage 0's coordinates; y: its strength (0 - 2); z, w: its
-                       // level of detail (log2 of detail texels a pixel) where it starts to fade and where it is gone
-    Float4 material{}; // x: the kind's roughness; y: the detail's roughness swing; z: metalness (0 - 1); w: how far the
-                       // kind's roughness replaces the map's (0 - 1)
-    Float4 delight{};  // x: the de-lighting's strength (0: none); y: the texture's mean luminance (< 0: unknown - its last
-                       // mip read); z: the most the scale may brighten or darken (a factor); w: (round STILL) the
-                       // detail sampler's level bias (the upscaler's - vulkan_upscale.h upscale_texture_lod_bias)
-    // (added by surface relief - kDetailRelief; zeros without it) x: the relief's depth - the world units the map's
-    // height's full range (0 - 1) spans: its material's relief (rt_material_table.h, millimetres); y, z: the map's level of
-    // detail (log2 of its texels a pixel) where the relief starts to fade and where it is gone; w: the map's own k - the texels
-    // its height's full range spans (relief_depth_of_map): the depth never goes past it (round LD4d)
-    Float4 relief{};
-    // (added for the characters; unused since round M - their materials are SurfaceUniforms' - kept for the layout)
-    Float4 character{};
-};
-
 // (NOT ORIGINAL - [Graphics] snow) Binding 17, the snow's cover (fragment shader): one per view, vulkan_snow.cpp fills it.
 struct SnowUniforms {
     Float4x4 eye_to_world{}; // the view's inverse: camera space -> the world
@@ -320,7 +292,6 @@ constexpr std::size_t kCelVectors = 11;
 static_assert(sizeof(CelUniforms) == kCelVectors * kVectorBytes, "std140: no padding");
 constexpr std::size_t kWaterVectors = 13;
 static_assert(sizeof(WaterUniforms) == (3 * kMatrixBytes) + (kWaterVectors * kVectorBytes), "std140: no padding");
-static_assert(sizeof(DetailUniforms) == 5 * kVectorBytes, "std140: no padding");
 static_assert(sizeof(SnowUniforms) == kMatrixBytes + (9 * kVectorBytes), "std140: no padding");
 
 } // namespace render::vulkan

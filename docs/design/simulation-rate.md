@@ -3,7 +3,7 @@
 The game simulates at exactly the original's rate: one step every 1/60 s, each step the original's - physics, scripts,
 timers, collisions, input, the network - computed with the original's constants (the step `slomo x (1.0F / 60)`, 16 ms
 timer ticks, frame-counted waits and windows). Nothing in the simulation knows how often the picture is drawn. The
-display runs at whatever rate the machine and `[Graphics] max_fps` / `present_mode` / `frame_generation` allow, by
+display runs at whatever rate the machine and `[Graphics] max_fps` / `present_mode` allow, by
 drawing between the simulation's states (render-only frames), never by changing them.
 
 So two players on any hardware, at any frame rate, run the same physics: online games and score competitions are fair,
@@ -80,7 +80,7 @@ the render-only frames after it draw every instance's transform, its bone palett
 step before and this one, by `alpha` = the time since this step was due / 1/60 s. Before the draw the blended values are
 written into the instances and cameras; after it every one is put back (`frame_interp::end_frame`), and a render-only
 frame runs no task, counts no vblank, reads no input and puts the game's random streams and the C runtime's `rand` back
-as it found them. Frame generation (DLSS-G, FSR 3) makes its frames from the drawn ones, after the fact.
+as it found them.
 
 When the device can't reach the cap (a frame takes at least 1 / max_fps - `frame_pacing::frame_fits`), the render-only
 frames come back to back: each starts as soon as the last one's slot is free and the next step isn't due yet, after a

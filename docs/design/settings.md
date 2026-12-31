@@ -12,13 +12,11 @@ start (and, for a live renderer setting, the part of the renderer it changes - `
 
 - **needs** - what it needs to be in effect: conditions over other settings' *effective* values (`is`, `is_not`,
   `all`, `any`, `negate`, across tabs), capabilities (`has(Cap::...)`: Vulkan, ray queries, the 64-bit game, NVIDIA, an
-  RTX / RTX 40 / RTX 50, surface maps, the material library, height maps, a level without fog), or a computed test (the time of day running, more frames than the display shows). A setting out of
+  RTX, a level without fog), or a computed test (the time of day running). A setting out of
   effect takes its `off` value (a switch's 0), so whatever needs it is out of effect too.
-- **choices** - a choice may have needs of its own and a choice that stands in for it (`3x` frame generation needs an
-  RTX 50: on an RTX 40, `2x`; `upscaler=dlss` needs an RTX: elsewhere `fsr`; `renderer=vulkan` without a Vulkan GPU: `d3d9`).
+- **choices** - a choice may have needs of its own and a choice that stands in for it (`upscaler=dlss` needs an RTX: elsewhere `fsr`; `renderer=vulkan` without a Vulkan GPU: `d3d9`).
 - **forces** (`forces()`) - a value one setting sets on another while a condition holds. The target's needs still
   apply.
-- **conflicts** (`conflicts()`) - settings that work against each other; both stay in effect, each row says so.
 - **limits** (`limits()`) - a setting kept in effect but only in part while a condition holds; each row says so (the
   Options row's note, the settings report's `[limited: ...]`, the log). The time of day in a network session
   (`Cap::kNetworkGame`, the session a fact the simulation's clock publishes): its lighting only, never the level's own
@@ -28,8 +26,8 @@ start (and, for a live renderer setting, the part of the renderer it changes - `
 
 `config::resolve(Inputs)` - the ini's values, the machine's `Capabilities` and the level's facts - gives each setting:
 the value asked, the effective value, whether it is in effect, whether a force set it, the reason when it isn't what
-was asked (short, for the player: "Needs a ray tracing GPU", "On - needed by Frame generation", "Off while upscaling"),
-its conflicts, and which of its choices are possible here. It is a pure function (`thug2_options_check` runs it on six
+was asked (short, for the player: "Needs a ray tracing GPU", "DLAA is on", "Off while upscaling"),
+its limits, and which of its choices are possible here. It is a pure function (`thug2_options_check` runs it on six
 machines). A reason is given at the root: Shadow darkness on a GPU without ray queries says "Needs a ray tracing GPU",
 not "Needs Shadows".
 
@@ -43,8 +41,8 @@ changes as one and at once (round LIVELOOK): no member is read only at start-up 
 device is made for ray tracing wherever the game could run it, and `ray_tracing` installs or releases it while the game
 runs (`Effect::kRayTracing`: render_pc's record forgets its meshes and materials, the backend waits for the GPU and
 frees the structures and the passes - Classic then draws as on a device without ray tracing; turned on again, the next
-frame records the world as a new world's first). What is made as a level loads (building relief, tessellation) changes
-with the level loaded again. (Round CLASSICLOOK's hold - the whole look kept until the next start while `ray_tracing`
+frame records the world as a new world's first). What is read as a level loads (`[debug] rt_smooth_normals`)
+changes with the level loaded again. (Round CLASSICLOOK's hold - the whole look kept until the next start while `ray_tracing`
 waited - is gone with the reason for it.)
 
 A group at a named level reads that level's values as the game now has them (round LIVELOOK, `follow_levels`): the
@@ -68,24 +66,19 @@ start-up one to a reason.
 
 - `ray_tracing` needs the Vulkan renderer, a ray tracing GPU and the 64-bit game. Shadows, occlusion, bounce light,
   lamps, reflections, volumetric fog, the relit mode, the sky model and Ray Reconstruction need ray tracing.
-- Vulkan only: every `rt_*` effect, grass, decals, clutter, water, the art styles, the camera effects, HDR, the
-  upscaler, frame generation, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day, smooth curves,
+- Vulkan only: every `rt_*` effect, water, the art styles, HDR, the
+  upscaler, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day,
   the frame pacing, anisotropy and msaa, the distance scales.
-- The upscaler and frame generation need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX; DLSS frame generation an
-  RTX 40 / 50, its 3x / 4x an RTX 50 (FSR's makes 2x).
-- Frame generation with no upscaler: the upscaler on (`auto`) at its quality step. DLAA is its own switch
-  (`dlaa`): nothing else turns it on, and while it is on `upscale_quality` is out of the player's hands. DLSS frame generation: Reflex
-  on. A sun other than the level's (`rt_sun_source`) or a running time of day: the relit mode on - and its knobs in
+- The upscaler and Reflex need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX. DLAA is its own switch
+  (`dlaa`): nothing else turns it on, and while it is on `upscale_quality` is out of the player's hands. A sun other than the level's (`rt_sun_source`) or a running time of day: the relit mode on - and its knobs in
   effect with it. `OnlineGameName=thugpro`: `thugpro_peer` on.
-- The time of day's sun replaces `rt_sun_source=game`; a fixed direction beats the clock (a conflict). Online the time
-  of day is lighting only (a limit). Frame generation
-  under V-sync, and `max_fps` times the multiplier past the display's refresh rate, are conflicts.
+- The time of day's sun replaces `rt_sun_source=game`; a fixed direction beats the clock. Online the time
+  of day is lighting only (a limit).
 - msaa and `AntiAliasing` are off while upscaling; `AntiAliasing` is out while msaa picks the samples. The AO and
   bounce denoisers are out while Ray Reconstruction cleans up. FSR's sharpening and version need FSR upscaling (or
   `auto` off an RTX).
-- `rt_pbr` needs surface maps; its knobs, `rt_relief`, `rt_detail` and `rt_characters` need it. (`rt_delight` is
-  retired; `rt_reflection_strength`, `_fresnel`,
-  `rt_glass_roughness` and `rt_reflection_surfaces` too: a reflection's weight is its material's.)
+- `rt_pbr_objects` needs `rt_pbr`. (`rt_reflection_strength`, `_fresnel`, `rt_glass_roughness` and
+  `rt_reflection_surfaces` are retired: a reflection's weight is its material's.)
 - (the offline relit data - vulkan.md "Relit: the bake taken apart, offline") The level's facts say what it is lit
   from (`LevelFacts::light`, render_pc/rt_relit_world.cpp at each new level): `rt_relit` needs its relit data built
   (`Cap::kLevelLightData`), made from the level's meshes as they are (`kLevelLightCurrent`) and sunlight in its bake
@@ -94,14 +87,8 @@ start-up one to a reason.
   (`rt_shadows`, `rt_ao`, `rt_lights`) need `rt_relit` and turn it on (a Force): none ever stacks on a bake. `rt_gi`,
   `rt_relit_detail`, `rt_relit_cache` are retired.
 - The haze is the volumetric fog's (it needs `rt_fog`) in a level without fog; its density and height need the haze and
-  the sky model. The sun's colour needs the sun, its rays, the bloom or the sky model; the lens dirt the bloom or the
-  sun; clouds the real sky.
-- The grade's vignette and grain are out under an art style with its own; each art style's knobs need that style; the
-  grade's strength needs a look other than neutral; per-level grades `rt_grade=level`.
-- Smooth curves' knobs need `rt_tessellation`; the smoothing strength needs smooth shapes; displacement needs height
-  maps or the test pattern.
-- Building relief (`building_relief`, on by default) needs the Vulkan renderer and the facade files
-  (`Cap::kReliefMaps`: a `.relief` beside a level dictionary); its strength needs it.
+  the sky model. The sun's colour needs the sun, its rays, the bloom or the sky model; clouds the real sky.
+- Each art style's knobs need that style.
 - Each effect's knobs need its switch; `start_at` a start level; `language` the unpacked scripts; the BMX's knobs
   `thaw_bmx`; `collision_event_screenshots` and `rail_pass_events` `collision_events`.
 
@@ -124,13 +111,13 @@ its native size, refresh rate and modes. The choice is data (src/engine/config/s
 - **The GPU's class** (entry, low, mid, high, top): its name against a table of families (the longest that matches; a
   laptop's one class lower), else by its memory - conservatively; without ray tracing (or in the 32-bit game) entry;
   little memory caps the class (under ~4 GB entry, ~8 GB low, ~12 GB mid). The anchor is an RTX 5070 Ti ("high"): Ultra
-  with DLSS Quality and Ray Reconstruction at 2560x1440, near 120 FPS without frame generation.
+  with DLSS Quality and Ray Reconstruction at 2560x1440, near 120 FPS.
 - **The output band** by the display's pixels: 1080p (up to 1920x1200), 1440p (up to 3440x1440), 4K.
 - **The plan** (class x band): the preset and the upscaler's quality - e.g. high: Ultra + Quality at 1080p and 1440p,
   Performance at 4K; entry: Original, no upscaler.
 - **The upscaler** by capability: an RTX DLSS with Ray Reconstruction (the denoiser on auto); any other ray tracing GPU
   FSR and our denoiser.
-- Always: frame generation off, Reflex on (where the model has it), max FPS the display's refresh rate up to 120 - the project's target (60 Hz or less:
+- Always: Reflex on (where the model has it), max FPS the display's refresh rate up to 120 - the project's target (60 Hz or less:
   the original's 60), the native resolution, full screen. `texture_set` and `hd_ui` (removed settings) are never written.
 
 The settings model judges every value: the rows are resolved on the machine - a choice it replaces is taken as it
@@ -157,8 +144,8 @@ settings_levels.cpp; the screen is src/frontend/new_frontend_options.* and the M
   the one whose every value the settings have, else Custom. Choosing a level on the group writes its column (and the
   group's `level_<group>` key); changing one setting writes that setting and sets the key to the level found (Custom).
   Classic is every group at Off - the Off column is the original's look (every effect off, `rt_tonemap=0`,
-  `DisableBlur=0`, scales 1, `anisotropy=0`, `building_relief=0`...) - plus the groups without levels at their
-  original values (no upscaler, no art style, the level's own time of day, no snow or rain, no frame generation).
+  `DisableBlur=0`, scales 1, `anisotropy=0`...) - plus the groups without levels at their
+  original values (no upscaler, no art style, the level's own time of day, no snow or rain).
 
 The ini stays the truth: `look` and each group's `level_*` are written by the screen and read only to choose between
 levels that share their values (Reflections' High and Ultra do). An ini written before them, or by hand, works: its

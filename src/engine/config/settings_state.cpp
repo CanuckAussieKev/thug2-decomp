@@ -64,25 +64,13 @@ Inputs make_running_inputs()
 
 void set_capabilities(const Capabilities& caps)
 {
-    const int refresh = settings_state().caps.refresh_hz;
     settings_state().caps = caps;
-    if (caps.refresh_hz == 0) {
-        settings_state().caps.refresh_hz = refresh;
-    }
     if (settings_state().started) {
         refresh_running();
     }
 }
 
 const Capabilities& capabilities() { return settings_state().caps; }
-
-void set_display_refresh(int hz)
-{
-    settings_state().caps.refresh_hz = hz;
-    if (settings_state().started) {
-        refresh_running();
-    }
-}
 
 void set_level_facts(const LevelFacts& level)
 {
@@ -209,14 +197,6 @@ std::string describe(const Resolution& resolution)
         lines += std::string("[") + setting.section + "] " + setting.key + "=" + item.asked + " -> " +
                  (item.in_effect ? item.value : std::string("not in effect")) +
                  (item.reason.empty() ? std::string() : " (" + item.reason + ")") + "\n";
-    }
-    for (const int index : resolution.active) {
-        const Conflict& conflict = core::at(conflicts(), index);
-        std::string keys;
-        for (const char* key : conflict.keys) {
-            keys += (keys.empty() ? "" : " + ") + std::string(key);
-        }
-        lines += "conflict: " + keys + " - " + conflict.reason + "\n";
     }
     for (const int index : resolution.limited) {
         const Limit& limit = core::at(limits(), index);

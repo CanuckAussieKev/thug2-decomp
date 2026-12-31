@@ -16,12 +16,12 @@
 //     floor material's E (engine/gfx/rt_brdf.h specular_albedo at the angle the pixel is seen at - the processor's own
 //     twin of the pass's weight), and the pass's own weight (its image's alpha) must be that E. One sample and four
 //     (resolved for the read-back).
-//   - The perfect mirror: the floor's white texture given a smooth metal surface map (rt_pbr) - F0 its white texel's,
+//   - The perfect mirror: the floor's white texture given a smooth metal's kind (rt_pbr) - F0 its white texel's,
 //     1: E is 1 at every angle (the light model's white furnace), its own colour drawn black (a mirror has no diffuse) -
 //     every reflected pixel exactly what its ray sees, added to nothing; where the ray misses, the floor's own estimate
 //     of its environment (its bake: the vertex colour doubled).
 //   - The game's shine (in place of the pixel: colour x (1 - E) + reflection x E): water, glass and the shine of a
-//     surface without a map - the material table's water, glass and lacquer; the glass mask (the first pass's alpha:
+//     texture of no known kind - the material table's water, glass and lacquer; the glass mask (the first pass's alpha:
 //     the floor's white texture opaque) mirroring everywhere one way and nowhere the other, the glass's own colour put
 //     back under it; the floor under a cover pass (a wall texture drawn over its environment pass by its alpha, through
 //     the floor's second texture coordinate set - stripes of clear and opaque texels): reflected through the clear
@@ -30,7 +30,7 @@
 //     above 1 for water, glass, lacquer, tile and metal at every roughness and angle; smooth water and glass E = F0
 //     face-on, rising toward 1 at grazing angles; a white metal 1 everywhere (Schlick's curve also against the exact
 //     Fresnel reflectance of water and glass).
-//   - A rough surface (the perfect mirror's map rougher): what the rays see averaged over a cone and blurred - the light
+//   - A rough surface (the perfect mirror's rougher): what the rays see averaged over a cone and blurred - the light
 //     about the same, softer, no pixel black.
 //   - Nothing reflective (the floor's reflectivity 0): no pass, nothing changed; rt_reflections off: no pass.
 //   - (added for the skinned meshes' attributes) The box as the skater's skinned meshes' vertices (format 0x152: the
@@ -41,9 +41,9 @@
 //   - rt_sky (the sky's misses): the perfect mirror's reflections that miss the box show the sky drawn - the sky-view
 //     table toward the reflected direction, as the frame's linear light - where without a sky drawn they show the
 //     floor's own estimate.
-//   - (added for the surface reflections) Surfaces with a surface map (rt_pbr): a smooth glazed tile and polished stone
+//   - (added for the surface reflections) Surfaces of a known kind (rt_pbr): a smooth glazed tile and polished stone
 //     reflect by E of the table's F0 for their kind, ADDED to the floor's colour (the light model left their estimate
-//     out); the game's shine on a mapped surface reflects as the map's material, not the lacquer; a rough tile changes
+//     out); the game's shine on one reflects as its kind's material, not the lacquer; a rough tile changes
 //     nothing; smooth concrete and the game's shine on smooth concrete or stone reflect; rt_pbr off: no pass.
 //   thug2_vulkan_rt_reflections_check [--device N] [--display N] [--no-validation] [--seed N]
 // Exit code: 0 when every check passed, 1 when one failed, 2 when this machine has no Vulkan ray queries for this process.
@@ -82,8 +82,7 @@
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_vertex_attributes.h"
-#include "engine/gfx/surface_maps.h"
-#include "formats/surface_map_format.h"
+#include "engine/gfx/material_kinds.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_context.h"
@@ -1106,7 +1105,7 @@ struct Mirror {
     TestMesh box;
     render::GpuTexture* texture = nullptr;
     render::GpuTexture* cover = nullptr; // (the floor's cover pass: the mask's texture)
-    render::GpuTexture* surface = nullptr; // (added for the surface reflections) the floor's white texture with a map
+    render::GpuTexture* surface = nullptr; // (added for the surface reflections) the floor's white texture, given a kind
     rt::MaterialId floor_material = 0;
     rt::MaterialId box_material = 0;
     uint32_t floor_colour = kFloorColour; // (the raster's: the perfect mirror's black)
@@ -1150,8 +1149,7 @@ struct MirrorCase {
     bool cover = false; // the floor under a cover pass: reflecting only through its clear texels
     bool rough = false; // its rays spread over a cone and blurred: its weights alone, at most the processor's
     uint32_t box_colour = kGrey; // (added for the skinned meshes' attributes) the box's vertex colour
-    // (added for the surface reflections) the floor's white texture with the surface map its caller attached (smooth),
-    // of this kind: the reflection added, E of the kind's F0 (a metal's: its white texel, 1)
+    // (added for the surface reflections) the floor's white texture as its caller made it (smooth), of this kind: the reflection added, E of the kind's F0 (a metal's: its white texel, 1)
     bool surface = false;
     rt::MaterialKind surface_kind = rt::MaterialKind::kTile;
     uint32_t floor_colour = kFloorColour;
@@ -1593,28 +1591,18 @@ void run_mirror(render::Gpu& gpu, Mirror& mirror, const MirrorCase& test, Tally*
     release_targets(gpu, targets);
 }
 
-// (added for the surface reflections) A surface map on the floor's white texture: flat, its roughness `roughness`
-// (0 - 255), its class `material_class` (rt_pbr on first).
-bool attach_surface_map(const Mirror& mirror, surface_map_format::MaterialClass material_class, uint8_t roughness)
+// (added for the surface reflections) The floor's white texture made to show `kind` at `roughness` (rt_pbr on first).
+bool attach_kind(const Mirror& mirror, rt::MaterialKind kind, float roughness)
 {
-    constexpr uint8_t kFlat = 128;
-    std::vector<uint8_t> map(static_cast<std::size_t>(kTextureSide) * kTextureSide * 4);
-    for (std::size_t i = 0; i < map.size(); i += 4) {
-        map.at(i) = kFlat;
-        map.at(i + 1) = kFlat;
-        map.at(i + 2) = roughness;
-        map.at(i + 3) = kFlat;
+    if (mirror.surface == nullptr || render::surface::material_kinds() == nullptr) {
+        return false;
     }
-    constexpr float kAnyF0 = 0.5F; // (the record's F0 is the material table's for the class's kind)
-    return mirror.surface != nullptr && render::surface::surface_maps() != nullptr &&
-           render::surface::surface_maps()->attach(mirror.surface,
-                                                   {.width = kTextureSide, .height = kTextureSide,
-                                                    .material_class = static_cast<uint8_t>(material_class), .f0 = kAnyF0},
-                                                   map);
+    render::surface::material_kinds()->attach(mirror.surface, {.kind = kind, .roughness = roughness});
+    return true;
 }
 
-// The perfect mirror (the header's): rt_pbr on, the floor's white texture a smooth metal by its map, drawn black.
-const MirrorCase kPerfectMirror{.name = "the perfect mirror - smooth metal by its map, F0 1: E 1",
+// The perfect mirror (the header's): rt_pbr on, the floor's white texture a smooth metal, drawn black.
+const MirrorCase kPerfectMirror{.name = "the perfect mirror - smooth metal, F0 1: E 1",
                                 .reflectivity = 0.0F,
                                 .surface = true,
                                 .surface_kind = rt::MaterialKind::kMetal,
@@ -1622,7 +1610,7 @@ const MirrorCase kPerfectMirror{.name = "the perfect mirror - smooth metal by it
 bool use_perfect_mirror(Mirror& mirror)
 {
     render::vulkan::set_rt_pbr_settings({.on = true});
-    const bool attached = attach_surface_map(mirror, surface_map_format::MaterialClass::kMetal, 0);
+    const bool attached = attach_kind(mirror, rt::MaterialKind::kMetal, 0.0F);
     rt::Material floor = floor_surface(0.0F);
     floor.texture = mirror.surface;
     rt::ray_tracing()->set_material(mirror.floor_material, floor);
@@ -1689,15 +1677,15 @@ void run_skinned(render::Gpu& gpu, Mirror& mirror, Tally* tally)
     release_mesh(gpu, &skinned);
 }
 
-// A rough surface against the same surface smooth: the perfect mirror's map made rough (perceptual roughness 0.3 - a
+// A rough surface against the same surface smooth: the perfect mirror made rough (perceptual roughness 0.3 - a
 // lobe of alpha 0.09 rad), its rays averaged over a cone and blurred - the light the reflection adds about the same (a
 // white metal's E is 1 at every roughness: no energy made or lost but the rays that miss past the box's edges), no pixel
 // black where the mirror's isn't, no NaN, the box's reflection softened (its texels' edges spread: the squared
 // differences between neighbours smaller - a blur keeps their plain sum).
 void run_rough(render::Gpu& gpu, Mirror& mirror, Tally* tally)
 {
-    constexpr uint8_t kRoughByte = 77; // (0.3 x 255)
-    text::print("a rough surface (the perfect mirror's map at roughness 0.3 against it smooth):\n");
+    constexpr float kRough = 0.3F;
+    text::print("a rough surface (the perfect mirror at roughness 0.3 against it smooth):\n");
     Targets targets;
     const bool made = make_targets(gpu, 0, &targets);
     tally->check(made, "the targets made");
@@ -1706,11 +1694,11 @@ void run_rough(render::Gpu& gpu, Mirror& mirror, Tally* tally)
         return;
     }
     std::array<std::vector<uint8_t>, 3> frames; // off, the mirror, rough
-    const std::array<uint8_t, 3> roughness{0, 0, kRoughByte};
+    const std::array<float, 3> roughness{0.0F, 0.0F, kRough};
     bool read = true;
     for (std::size_t k = 0; k < frames.size(); ++k) {
         read = read && use_perfect_mirror(mirror) &&
-               attach_surface_map(mirror, surface_map_format::MaterialClass::kMetal, core::at(roughness, k));
+               attach_kind(mirror, rt::MaterialKind::kMetal, core::at(roughness, k));
         rt::Material floor = floor_surface(0.0F);
         floor.texture = mirror.surface;
         rt::ray_tracing()->set_material(mirror.floor_material, floor);
@@ -1718,7 +1706,7 @@ void run_rough(render::Gpu& gpu, Mirror& mirror, Tally* tally)
         draw_frame(gpu, targets, mirror, k + 1);
         read = read && read_colour(gpu, targets, &core::at(frames, k));
     }
-    tally->check(read, "the maps attached, the targets read back");
+    tally->check(read, "the kinds attached, the targets read back");
     if (read) {
         const View view = view_from(kEye);
         std::array<double, 2> added{}; // the mirror's, the rough's: the light each adds (all channels) over the floor
@@ -1911,69 +1899,65 @@ OnOff draw_off_on(render::Gpu& gpu, Mirror& mirror, const render::vulkan::RtRefl
     return out;
 }
 
-// (added for the surface reflections) The floor's white texture given a surface map (rt_pbr): a smooth glazed tile and
+// (added for the surface reflections) The floor's white texture given a kind (rt_pbr): a smooth glazed tile and
 // polished stone reflect by E of their kind's F0, added to the floor's colour (the pass's weights against the
-// processor's, as the mirrors'); the game's shine on a mapped surface reflects as its map's material; a rough map's
-// texels change nothing; smooth concrete and the game's shine on smooth concrete or stone reflect; a surface map with
-// rt_pbr off: no pass.
+// processor's, as the mirrors'); the game's shine on one reflects as its kind's material; a rough one's texels
+// change nothing; smooth concrete and the game's shine on smooth concrete or stone reflect; rt_pbr off: no pass.
 void run_surface(render::Gpu& gpu, Mirror& mirror, Tally* tally)
 {
-    namespace smf = surface_map_format;
-    constexpr uint8_t kRoughest = 255;
-    text::print("surfaces by their surface maps:\n");
+    using rt::MaterialKind;
+    constexpr float kRoughest = 1.0F;
+    text::print("surfaces by their kinds:\n");
     render::vulkan::set_rt_pbr_settings({.on = true});
-    const auto kind_of = [](smf::MaterialClass material_class) {
-        return rt::kind_of_map_class(static_cast<uint8_t>(material_class));
-    };
-    const bool stone = attach_surface_map(mirror, smf::MaterialClass::kStone, 0);
-    tally->check(stone, "a white texture with a smooth stone surface map");
+    const bool stone = attach_kind(mirror, MaterialKind::kStone, 0.0F);
+    tally->check(stone, "a white texture that shows smooth stone");
     if (stone) {
-        run_mirror(gpu, mirror, {.name = "polished stone by its surface map (E of the table's F0, added)",
+        run_mirror(gpu, mirror, {.name = "polished stone (E of the table's F0, added)",
                                  .reflectivity = 0.0F, .surface = true,
-                                 .surface_kind = kind_of(smf::MaterialClass::kStone)},
+                                 .surface_kind = MaterialKind::kStone},
                    tally);
     }
-    const bool tile = attach_surface_map(mirror, smf::MaterialClass::kTile, 0);
-    tally->check(tile, "a white texture with a smooth glazed tile's surface map");
+    const bool tile = attach_kind(mirror, MaterialKind::kTile, 0.0F);
+    tally->check(tile, "a white texture that shows a smooth glazed tile");
     if (tile) {
-        run_mirror(gpu, mirror, {.name = "a glazed tile by its surface map (E of the table's F0, added)",
+        run_mirror(gpu, mirror, {.name = "a glazed tile (E of the table's F0, added)",
                                  .reflectivity = 0.0F, .surface = true,
-                                 .surface_kind = kind_of(smf::MaterialClass::kTile)},
+                                 .surface_kind = MaterialKind::kTile},
                    tally);
-        // the game's shine on it: the map's material, not the lacquer
-        run_mirror(gpu, mirror, {.name = "the game's shine on a smooth tile's map (the map's material, added)",
+        // the game's shine on it: the tile's material, not the lacquer
+        run_mirror(gpu, mirror, {.name = "the game's shine on a smooth tile (the tile's material, added)",
                                  .reflectivity = 1.0F, .surface = true,
-                                 .surface_kind = kind_of(smf::MaterialClass::kTile)},
+                                 .surface_kind = MaterialKind::kTile},
                    tally);
         rt::Material floor = floor_surface(0.0F);
         floor.texture = mirror.surface;
         const render::vulkan::RtReflectionSettings on{.on = true};
-        // a rough tile (its map's roughness 1): no reflection
-        const bool rough = attach_surface_map(mirror, smf::MaterialClass::kTile, kRoughest);
+        // a rough tile (roughness 1): no reflection
+        const bool rough = attach_kind(mirror, MaterialKind::kTile, kRoughest);
         rt::ray_tracing()->set_material(mirror.floor_material, floor);
         OnOff got = draw_off_on(gpu, mirror, on);
         tally->check(rough && got.read && got.passes == 1 && got.same,
                      "a rough tile (roughness 1): the pass ran, every pixel as drawn");
-        // (round M) concrete whose map says it is smooth reflects by its material's F0 like any surface
-        const bool concrete = attach_surface_map(mirror, smf::MaterialClass::kConcrete, 0);
+        // (round M) smooth concrete reflects by its material's F0 like any surface
+        const bool concrete = attach_kind(mirror, MaterialKind::kConcreteSmooth, 0.0F);
         rt::ray_tracing()->set_material(mirror.floor_material, floor);
         got = draw_off_on(gpu, mirror, on);
         tally->check(concrete && got.read && got.passes == 1 && !got.same,
-                     "smooth concrete (map roughness 0): reflects by its F0 - the pass ran, the floor changed");
-        // the floor given the game's own shine (an environment pass): with a map, its map's material
+                     "smooth concrete (roughness 0): reflects by its F0 - the pass ran, the floor changed");
+        // the floor given the game's own shine (an environment pass): its kind's material
         rt::Material shiny = floor_surface(1.0F);
         shiny.texture = mirror.surface;
         rt::ray_tracing()->set_material(mirror.floor_material, shiny);
         got = draw_off_on(gpu, mirror, on);
         tally->check(concrete && got.read && got.passes == 1 && !got.same,
-                     "the game's shine on smooth concrete: the pass ran, the floor reflects by its map");
-        const bool shiny_stone = attach_surface_map(mirror, smf::MaterialClass::kStone, 0);
+                     "the game's shine on smooth concrete: the pass ran, the floor reflects as its kind");
+        const bool shiny_stone = attach_kind(mirror, MaterialKind::kStone, 0.0F);
         rt::ray_tracing()->set_material(mirror.floor_material, shiny);
         got = draw_off_on(gpu, mirror, on);
         tally->check(shiny_stone && got.read && got.passes == 1 && !got.same,
-                     "the game's shine on smooth stone: reflects by its map (the pass changed the floor)");
-        // rt_pbr off (no maps used): no pass
-        attach_surface_map(mirror, smf::MaterialClass::kTile, 0);
+                     "the game's shine on smooth stone: reflects as its kind (the pass changed the floor)");
+        // rt_pbr off (no kinds used): no pass
+        attach_kind(mirror, MaterialKind::kTile, 0.0F);
         render::vulkan::set_rt_pbr_settings({});
         rt::ray_tracing()->set_material(mirror.floor_material, floor);
         got = draw_off_on(gpu, mirror, on);
@@ -2224,7 +2208,7 @@ int run(const Options& options, SDL_Window* window)
     if (made) {
         constexpr uint32_t kFourSamples = 4;
         // (the perfect mirror: E 1 - every reflected pixel what its ray sees)
-        tally.check(use_perfect_mirror(mirror), "the perfect mirror's map attached");
+        tally.check(use_perfect_mirror(mirror), "the perfect mirror's kind attached");
         run_mirror(gpu, mirror, kPerfectMirror, &tally);
         MirrorCase four = kPerfectMirror;
         four.samples = kFourSamples;
@@ -2241,7 +2225,7 @@ int run(const Options& options, SDL_Window* window)
                     .kind = rt::kReflectGlass},
                    &tally);
         run_mirror(gpu, mirror,
-                   {.name = "the game's shine without a map (the table's lacquer: a rough lobe)",
+                   {.name = "the game's shine on no known kind (the table's lacquer: a rough lobe)",
                     .reflectivity = kMostlyShiny, .rough = true},
                    &tally);
         // (the mask: the floor's white texture is opaque - a reflection where the base is opaque everywhere, none where
@@ -2273,6 +2257,18 @@ int run(const Options& options, SDL_Window* window)
         render::vulkan::set_rt_pbr_settings({});
         rt::ray_tracing()->set_material(mirror.floor_material, floor_surface(0.0F));
         run_surface(gpu, mirror, &tally); // (added for the surface reflections)
+        // the trace with the rain's puddles (with and without the sky)
+        {
+            std::string wet_why;
+            bool wet_made = false;
+            {
+                render::vulkan::Backend& state = render::vulkan::backend();
+                const std::scoped_lock lock(state.mutex);
+                wet_made = render::vulkan::make_rt_reflection_wet_trace(state, &wet_why);
+            }
+            tally.check(wet_made, "the trace with the puddles made (with and without the sky)" +
+                                      (wet_made ? std::string() : ": " + wet_why));
+        }
         // (round WF) the traces whose hits the light list and the radiance cache light (a view ReSTIR GI lit)
         std::string why;
         bool listed = false;

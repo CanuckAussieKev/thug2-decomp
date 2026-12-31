@@ -3,7 +3,7 @@
 
 #include "render_pc/sub_mesh.h"
 #include "render_pc/mesh_normals.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/water_bodies.h"
 #include "render_pc/water_geometry.h"
 #include "base/core/layout_32bit.h"
@@ -293,8 +293,8 @@ MeshRef* MeshRef::replicate(bool share)
             upload_indices(from); // (the original's too)
             upload_indices(buffer); // (the slot's)
         }
-        // (not original: a smoothed mesh's original strip kept for its copy too, mesh_smoothing.h)
-        mesh_smoothing::copy_original(core::at(index_buffers_, 0), core::at(copy->index_buffers_, 0));
+        // (not original: the mesh's original strip kept for its copy too, mesh_source.h)
+        mesh_source::copy_original(core::at(index_buffers_, 0), core::at(copy->index_buffers_, 0));
         // (not original - round RAMP1: its shading normals, mesh_normals.h)
         mesh_normals::copy(core::at(index_buffers_, 0), core::at(copy->index_buffers_, 0));
         water_geometry::copy(core::at(index_buffers_, 0), core::at(copy->index_buffers_, 0)); // (not original: the water's grid)

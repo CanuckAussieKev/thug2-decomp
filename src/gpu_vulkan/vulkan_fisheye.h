@@ -8,18 +8,17 @@
 #include "gpu_vulkan/vulkan_style_film.h"
 
 // NOT ORIGINAL - the fisheye lens (the art styles [Graphics] rt_style=fisheye and fisheye_vhs - gpu_vulkan.h
-// style_has_lens -, its knobs rt_fisheye_strength, rt_fisheye_vignette, rt_fisheye_circle: CameraFxSettings';
+// style_has_lens -, its knobs rt_fisheye_strength, rt_fisheye_vignette, rt_fisheye_circle: FisheyeSettings;
 // docs/design/vulkan.md "Fisheye lens"): a 90s skate video's fisheye adapter on a camcorder - strong barrel distortion
 // over a wider field of view, the adapter's dark corners (or a round frame), colour fringes and softness toward the
-// edges. fisheye_vhs lays the vhs style over it (without the vhs' own barrel); motion blur, depth of field and the
-// grade work with either.
+// edges. fisheye_vhs lays the vhs style over it (without the vhs' own barrel).
 //
 // Not a warp of the normal picture (that would magnify the middle and lose the edges): render_pc widens the game camera's
 // field of view for the lens (rt_scene.h ViewLens, engine/gfx/fisheye_lens.h - the culling follows), and this pass maps
-// the wider picture through the lens. The camera effects' listener at rt::ViewOrder::kLens (970) runs it over each widened
-// view's world: after the upscaler (950), cel shading's outlines (960) and the motion blur and depth of field (965) - at
+// the wider picture through the lens. Its listener at rt::ViewOrder::kLens (970) runs it over each widened
+// view's world: after the upscaler (950), cel shading's outlines (960) - at
 // the output's resolution, the motion vectors and the upscaler's history the widened picture's -, before the art style
-// (975: its overlays, the VHS's REC, stay straight) and the grade (985); the 2D (the HUD, menus, text) is never touched.
+// (975: its overlays, the VHS's REC, stay straight); the 2D (the HUD, menus, text) is never touched.
 //
 // One full-screen pass (film_kit's: the viewport's colour copied out and read filtered, clamped inside the viewport).
 // Per output pixel, its place from the viewport's centre in the original view's focal units n (x / fx, y / fy - fx, fy
@@ -49,9 +48,18 @@ inline constexpr float kFisheyeEdgeShare = 0.006F;      // the round frame's sof
 // The pass on the processor (the check's reference): the viewport's pixels (RGB, row by row) as the pass writes them.
 [[nodiscard]] std::vector<FilmRgb> fisheye_reference(const FilmConstants& constants, const std::vector<FilmRgb>& colour);
 
-// The pass over the target (the caller holds the lock: the camera effects' listener). False: nothing recorded (the
+// The pass over the target (the caller holds the lock). False: nothing recorded (the
 // pass can't be made - logged once).
 bool record_fisheye(Backend& state, const FilmConstants& constants, const FilmTarget& target);
+// The pass for a view its camera was widened for (ViewDrawn::lens; the listener's work): the caller holds the lock. False:
+// nothing recorded.
+bool record_lens_pass(Backend& state, const rt::ViewDrawn& view);
+// The lens put on or off (rt::set_view_lens, its listener) as the art style (style_has_lens) and the knobs say:
+// set_fisheye_settings and set_style_settings call it (the caller doesn't hold the lock).
+void apply_view_lens();
+// The passes recorded since start-up, and the last one's constants (the check's reference input).
+[[nodiscard]] uint64_t lens_passes();
+[[nodiscard]] FilmConstants lens_last_constants();
 void release_fisheye(Backend& state);
 
 } // namespace render::vulkan

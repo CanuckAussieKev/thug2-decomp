@@ -86,18 +86,6 @@ const char* cap_reason(Cap cap)
         return t::kNeedsNvidia;
     case Cap::kRtx:
         return t::kNeedsRtx;
-    case Cap::kRtx40:
-        return t::kNeedsRtx40;
-    case Cap::kRtx50:
-        return t::kNeedsRtx50;
-    case Cap::kSurfaceMaps:
-        return t::kNeedsSurfaceMaps;
-    case Cap::kMaterialLibrary:
-        return t::kNeedsMaterials;
-    case Cap::kHeightMaps:
-        return t::kNeedsHeightMaps;
-    case Cap::kReliefMaps:
-        return t::kNeedsReliefMaps;
     case Cap::kLevelOutdoor:
         return t::kLevelIndoors;
     case Cap::kNetworkGame:
@@ -111,8 +99,6 @@ const char* cap_reason(Cap cap)
 bool has_cap(const Inputs& in, Cap cap)
 {
     const Capabilities& caps = in.caps;
-    constexpr int kRtx40 = 40;
-    constexpr int kRtx50 = 50;
     switch (cap) {
     case Cap::kVulkan:
         return caps.vulkan;
@@ -124,18 +110,6 @@ bool has_cap(const Inputs& in, Cap cap)
         return caps.vendor == kVendorNvidia;
     case Cap::kRtx:
         return caps.vendor == kVendorNvidia && caps.rtx > 0;
-    case Cap::kRtx40:
-        return caps.vendor == kVendorNvidia && caps.rtx >= kRtx40;
-    case Cap::kRtx50:
-        return caps.vendor == kVendorNvidia && caps.rtx >= kRtx50;
-    case Cap::kSurfaceMaps:
-        return caps.surface_maps;
-    case Cap::kMaterialLibrary:
-        return caps.material_library;
-    case Cap::kHeightMaps:
-        return caps.height_maps;
-    case Cap::kReliefMaps:
-        return caps.relief_maps;
     case Cap::kLevelOutdoor:
         return in.level.outdoor;
     case Cap::kNetworkGame:
@@ -171,20 +145,6 @@ public:
     {
         for (size_t i = 0; i < out_.items.size(); ++i) {
             resolve_one(i);
-        }
-        const std::vector<Conflict>& list = conflicts();
-        for (size_t i = 0; i < list.size(); ++i) {
-            const Conflict& conflict = core::at(list, i);
-            if (!holds(conflict.when)) {
-                continue;
-            }
-            out_.active.push_back(static_cast<int>(i));
-            for (const char* key : conflict.keys) {
-                const int found = find(key);
-                if (found >= 0) {
-                    core::at(out_.items, found).conflicts.emplace_back(conflict.reason);
-                }
-            }
         }
         const std::vector<Limit>& limited = limits();
         for (size_t i = 0; i < limited.size(); ++i) {
@@ -596,7 +556,7 @@ int rtx_series(const std::string& device_name)
     while (end < name.size() && std::isdigit(static_cast<unsigned char>(core::at(name, end))) != 0) {
         ++end;
     }
-    constexpr int kWorkstation = 30; // (RTX A-series and other workstation cards without a model number: DLSS, no DLSS-G)
+    constexpr int kWorkstation = 30; // (RTX A-series and other workstation cards without a model number: DLSS)
     constexpr int kFirstSeries = 20; // (the RTX 20s: the first with DLSS)
     constexpr int kTens = 10;
     constexpr size_t kModelDigits = 4; // (a GeForce model: 5070, 4090 - its first two digits the series)
@@ -704,8 +664,8 @@ void check_setting(const Setting& setting, std::set<std::string>* slots, std::st
     }
 }
 
-// The forces' and the conflicts' keys, values and conditions.
-void check_forces_and_conflicts(std::string* problems)
+// The forces' and the limits' keys, values and conditions.
+void check_forces_and_limits(std::string* problems)
 {
     const auto add = [problems](const std::string& line) { *problems += line + "\n"; };
     for (const Force& force : forces()) {
@@ -719,14 +679,6 @@ void check_forces_and_conflicts(std::string* problems)
             add(std::string("force on ") + force.key + ": " + force.value + " isn't a choice");
         }
         check_cond(force.when, std::string("force on ") + force.key, problems);
-    }
-    for (const Conflict& conflict : conflicts()) {
-        for (const char* key : conflict.keys) {
-            if (find(key) < 0) {
-                add(std::string("conflict: ") + key + " is no setting");
-            }
-        }
-        check_cond(conflict.when, "conflict", problems);
     }
     for (const Limit& limit : limits()) {
         for (const char* key : limit.keys) {
@@ -825,7 +777,7 @@ std::string check_model()
     for (const Setting& setting : settings()) {
         check_setting(setting, &slots, &problems);
     }
-    check_forces_and_conflicts(&problems);
+    check_forces_and_limits(&problems);
     check_cycles(&problems);
     if (find("graphics_preset") < 0) {
         problems += "no graphics_preset\n";

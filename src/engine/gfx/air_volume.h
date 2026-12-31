@@ -31,8 +31,7 @@
 // the wind isn't stiller than its windward side), recirculation in street canyons, buoyancy (a warm room's stack draught).
 //
 // Sampled trilinearly (a cell inside a wall takes the most open of the cells beside it, so a surface's wind is the air's
-// beside it); outside the volume (beyond the level) everything is free stream and open sky. API-neutral; the GLSL twin
-// samples a window of it round the camera that a backend uploads (air_window; gpu_vulkan/vulkan_air.h).
+// beside it); outside the volume (beyond the level) everything is free stream and open sky. API-neutral.
 
 #include <array>
 #include <cstddef>
@@ -108,22 +107,5 @@ void set_volume(std::shared_ptr<const Volume> volume);
 [[nodiscard]] std::shared_ptr<const Volume> volume();
 // The air at a point (open where there is no volume).
 [[nodiscard]] Sample sample_at(const Vec3& point);
-
-// A window of the volume round a point, for a backend to put on the device (gpu_vulkan/vulkan_air.h - its GLSL twin):
-// kWindowCells cells a side across the ground and kWindowLayers up, each kWindowCell units (the GPU's consumers want the
-// air's broad shape, not its 16-unit detail), its first cell `first` (absolute, in window cells); its texels RG8 (wind,
-// sky), x fastest, then z, then y (the layers one after another) - each the volume sampled at the texel's centre, so a
-// linear filter between texel centres is the volume's own trilinear sampling.
-inline constexpr int kWindowCells = 128;
-inline constexpr int kWindowLayers = 32;
-inline constexpr float kWindowCell = 2.0F * kCell;
-struct Window {
-    std::array<int, 3> first{};
-    uint64_t serial = 0; // the volume's it was filled from
-    std::vector<uint8_t> texels;
-};
-[[nodiscard]] Window air_window(const Volume& volume, const Vec3& centre);
-// The window's first cell for a centre (the centre in its middle).
-[[nodiscard]] std::array<int, 3> window_first(const Vec3& centre);
 
 } // namespace render::air

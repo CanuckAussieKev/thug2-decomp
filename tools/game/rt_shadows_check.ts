@@ -32,9 +32,9 @@
 //   --effect relit (both commands): the relit mode ([Graphics] rt_relit, engine/gfx/draft/rt_relit.h - the bake taken apart
 //   and lit again) - rt_relit 0 / 1, the other effects as the workspace's ini and --set have them; --set reaches the
 //   baseline too (main's build with the same look: `off` must be it).
-//   --effect pbr (both commands): per-pixel lighting and surface maps ([Graphics] rt_pbr, vulkan_surface.h) - rt_pbr
-//   0 / 1, the other effects as the workspace's ini and --set have them; the workspace's levels need their surface maps
-//   (tools/pbr_maps/pbr_maps.ts make).
+//   --effect pbr (both commands): per-pixel lighting ([Graphics] rt_pbr, vulkan_surface.h) - rt_pbr
+//   0 / 1, the other effects as the workspace's ini and --set have them; the workspace's levels need their material
+//   kinds (tools/material_kinds/material_kinds.ts make).
 //
 // run: under the workspace's lock (game_lock.ps1, released at the end - which puts the folder's own build and ini back),
 // the x64 build deployed (deploy_build.ps1 -Arch x64: the exe and every DLL beside it), then for each run and each
@@ -124,13 +124,6 @@
 //     - the logs: "rt_sky: the first pass" and the level's matched colours ("rt_sky: the level's sky") in every `on`
 //       group's, no "couldn't" / "can't" line of rt_sky / rt_clouds, no crash; in `off` logs neither; the device time
 //       ("rt_sky: the passes take") reported.
-//   --effect tess --expect drawn: rt_tessellation 0 / 1 (engine/gfx/smooth_tess.h; the plan's qp* groups: quarter pipes
-//   and round props), the rest of the ini as the workspace's and --set have it
-//     - bounded: the picture's mean luma change at most 6 (the shapes move by a unit or two: edges and shading shift);
-//       turned black (a NaN, a hole) at most 0.1%; turned white (the sky through a crack) at most 0.1%;
-//     - drawn: some spot changed by 0.05% or more;
-//     - the logs: "rt_tessellation: on" and a "meshes smoothed" line in every `on` group's, neither in `off`; no
-//       crash; the smoothing's totals for the levels' scenes (meshes, triangles, deviation) and the frame times reported.
 //   --effect relit --expect drawn: on against off
 //     - bounded: the picture's mean luma change at most 20; the mean change (signed, every channel) within 6 levels -
 //       relighting shouldn't make a level darker or brighter overall; turned black at most 0.1% (a NaN, a zero tint),
@@ -141,10 +134,9 @@
 //       "couldn't" line, no crash; no "rt_relit:" line in `off`'s; the analysis's lines ("rt_relit: level ...: N meshes
 //       (C from the cache, T traced ...), X ms") and the frame times reported.
 //   --effect pbr --expect drawn: on against off
-//     - bounded: the picture's mean luma change at most 25 (the maps reshape the bake's light, the highlights add
-//       some; they don't relight the level); turned black at most 0.1%; turned white at most 2% (highlights);
+//     - bounded: the picture's mean luma change at most 25 (the highlights add some; the level isn't relit); turned black at most 0.1%; turned white at most 2% (highlights);
 //     - drawn: some spot changed (lighter or darker) in 0.5% of its pixels or more;
-//     - the logs: "rt_pbr: per-pixel lighting on" and a "surface maps: ... attached" line with some attached in every
+//     - the logs: "rt_pbr: per-pixel lighting on" and a "material kinds: ... attached" line with some attached in every
 //       `on` group's, neither in `off`'s, no crash; the frame times of each configuration reported (the cost).
 // report.txt / report.json in the folder; exit 1 when a check fails.
 
@@ -170,7 +162,7 @@ import {
 import { ensureWorkspaceMuted, isWorkspace } from "./workspace_ini.ts";
 
 const USAGE = `usage: rt_shadows_check.ts run --game <workspace> --out <folder> --build <folder> [--baseline-build <folder>]
-                           [--effect shadows|ao|reflections|hdr|fog|gi|sun|sky|tess|relit|upscale|pbr] [--upscaler dlss|fsr|auto[:quality]] [--plan <plan.json>] [--groups a,b] [--runs N] [--owner name] [--set S.key=v]...
+                           [--effect shadows|ao|reflections|hdr|fog|gi|sun|sky|relit|upscale|pbr] [--upscaler dlss|fsr|auto[:quality]] [--plan <plan.json>] [--groups a,b] [--runs N] [--owner name] [--set S.key=v]...
        rt_shadows_check.ts compare <folder> [--expect shadows|drawn|none|brighter] [--strength 0.5] [--threshold 8] [--grow 1]
 
 Ray-traced sun shadows in the game: the same spots with rt_shadows off and on, compared (tools/game/README.md).`;
@@ -188,7 +180,6 @@ export type Effect =
     | "gi"
     | "sun"
     | "sky"
-    | "tess"
     | "relit"
     | "upscale"
     | "pbr";
@@ -201,7 +192,6 @@ export const EFFECTS: readonly Effect[] = [
     "gi",
     "sun",
     "sky",
-    "tess",
     "relit",
     "upscale",
     "pbr",
@@ -259,11 +249,6 @@ export function configValues(config: Config, effect: Effect = "shadows"): Record
     if (effect === "hdr") {
         if (config === "baseline") return {};
         return { "Graphics.rt_hdr": config === "on" ? "1" : "0" };
-    }
-    if (effect === "tess") {
-        // (the smoothed curves alone; the rest as the workspace's ini and --set have it)
-        if (config === "baseline") return {};
-        return { "Graphics.rt_tessellation": config === "on" ? "1" : "0" };
     }
     if (effect === "gi") {
         if (config === "baseline") return {};
@@ -579,16 +564,6 @@ export function judgeSpot(
             if (difference.meanDelta > HDR_MAX_MEAN)
                 problems.push(`the mean change ${difference.meanDelta.toFixed(2)} (at most ${HDR_MAX_MEAN})`);
         }
-    } else if (limits.expect === "shadows" && limits.effect === "tess") {
-        // (the curves move by a unit or two: edges and shading shift, nothing turns black or lets the sky through)
-        if (difference.meanLumaChange > MAX_TESS_LUMA_CHANGE)
-            problems.push(
-                `the smoothing changed the picture's luma by ${difference.meanLumaChange.toFixed(1)} on average`,
-            );
-        if (share(difference.blackened, difference) > limits.maxBrighter)
-            problems.push(`turned black with the smoothing on: ${pct(share(difference.blackened, difference))}`);
-        if (share(difference.whitened, difference) > limits.maxBrighter)
-            problems.push(`turned white with the smoothing on: ${pct(share(difference.whitened, difference))}`);
     } else if (limits.expect === "shadows" && limits.effect === "sun") {
         // (the sun, its glare and the bloom: a bright patch where the sun is, a little light everywhere - bounded)
         if (difference.meanLumaChange > MAX_SUN_LUMA_CHANGE)
@@ -737,10 +712,6 @@ export function anyShadow(verdicts: readonly SpotVerdict[], limits: Limits): boo
         return verdicts.some(
             (v) => share(v.difference.brighter + v.difference.darkened, v.difference) >= limits.minDarkenedSomewhere,
         );
-    if (limits.effect === "tess")
-        return verdicts.some(
-            (v) => share(v.difference.brighter + v.difference.darkened, v.difference) >= MIN_TESS_CHANGED_SOMEWHERE,
-        );
     if (limits.effect === "pbr")
         return verdicts.some(
             (v) => share(v.difference.brighter + v.difference.darkened, v.difference) >= limits.minDarkenedSomewhere,
@@ -764,11 +735,8 @@ export const MAX_SUN_WHITENED = 0.04;
 export const MAX_PBR_LUMA_CHANGE = 25;
 export const MAX_PBR_WHITENED = 0.02;
 export const PBR_ON = "rt_pbr: per-pixel lighting on";
-const MAPS_ATTACHED = /surface maps: .* - ([0-9]+) of [0-9]+ maps attached/g;
+const KINDS_ATTACHED = /material kinds: .* - ([0-9]+) of [0-9]+ attached/g;
 export const MAX_SUN_LUMA_CHANGE = 45;
-// (the smoothed curves: the mean luma change a picture may get, and the least share some spot must change)
-export const MAX_TESS_LUMA_CHANGE = 6;
-export const MIN_TESS_CHANGED_SOMEWHERE = 0.0005;
 // (the sky: a picture looking up is mostly sky - all of it replaced)
 export const MAX_SKY_LUMA_CHANGE = 60;
 // (the sky: near-black interiors seen through a darker haze - the haze takes the matched sky's colour - drop under the
@@ -811,9 +779,6 @@ export const SKY_MATCHED = "rt_sky: the level's sky";
 const SKY_FAILED = /rt_(sky|clouds): .*(couldn't|can't)/;
 export const SKY_TIMING =
     /rt_sky: the passes take ([0-9.]+) ms on the device - clouds ([0-9.]+), temporal ([0-9.]+), composite ([0-9.]+) \(([0-9]+)x([0-9]+)/g;
-export const TESS_ON = "rt_tessellation: on";
-export const TESS_SMOOTHED =
-    /rt_tessellation: (.*) - (\d+) of (\d+) meshes smoothed: (\d+) of their (\d+) triangles split, \+(\d+) vertices, indices (\d+) -> (\d+); deviation at most ([0-9.]+) \(([0-9.]+) uncapped, (\d+) capped\), displacement ([0-9.]+); ([0-9.]+) ms/g;
 export const RELIT_WRITTEN = /rt_relit: [0-9]+ meshes written/;
 export const RELIT_NO_SUN = "the bake shows no sun - the bake kept";
 const RELIT_FAILED = /rt_relit: .*(couldn't|can't)/;
@@ -851,16 +816,6 @@ export function logProblems(
         if (expect === "shadows" && !log.includes(SKY_MATCHED)) problems.push("no matched colours in the log");
         return problems;
     }
-    if (effect === "tess") {
-        const smoothed = [...log.matchAll(TESS_SMOOTHED)].length > 0;
-        if (config === "on") {
-            if (expect === "shadows" && !log.includes(TESS_ON)) problems.push("rt_tessellation not on in the log");
-            if (expect === "shadows" && !smoothed) problems.push("no mesh smoothed in the log");
-        } else if (log.includes(TESS_ON) || smoothed) {
-            problems.push(`meshes smoothed in the ${config} log`);
-        }
-        return problems;
-    }
     if (effect === "relit") {
         if (config !== "on") {
             if (log.includes("rt_relit:")) problems.push(`relit lines in the ${config} log`);
@@ -878,8 +833,9 @@ export function logProblems(
             return problems;
         }
         if (!log.includes(PBR_ON)) problems.push("per-pixel lighting not on in the log");
-        const attached = [...log.matchAll(MAPS_ATTACHED)].reduce((sum, m) => sum + Number(m[1]), 0);
-        if (expect === "shadows" && attached === 0) problems.push("no surface map attached (made for this workspace?)");
+        const attached = [...log.matchAll(KINDS_ATTACHED)].reduce((sum, m) => sum + Number(m[1]), 0);
+        if (expect === "shadows" && attached === 0)
+            problems.push("no material kind attached (made for this workspace?)");
         return problems;
     }
     if (effect === "sun") {
@@ -936,23 +892,6 @@ export function logProblems(
         problems.push("the log doesn't say the pass was skipped");
     }
     return problems;
-}
-
-// The smoothing's totals in the first `on` run's logs: each level scene's "meshes smoothed" line (the models loaded from
-// memory and the front end's left out) - meshes, triangles, indices, the largest deviation, the time.
-export function tessTotals(folders: readonly string[]): string[] {
-    const out: string[] = [];
-    for (const folder of folders.slice(0, 1))
-        for (const f of fs.readdirSync(folder).filter((n) => n.endsWith(".log"))) {
-            const text = fs.readFileSync(path.join(folder, f), "utf8");
-            for (const m of text.matchAll(TESS_SMOOTHED)) {
-                if (!/\.scn\./i.test(m[1]!) || /mainmenu/i.test(m[1]!)) continue;
-                out.push(
-                    `smoothed in ${f.slice(0, -4)}: ${m[1]} - ${m[2]} of ${m[3]} meshes, ${m[4]} of ${m[5]} triangles split, +${m[6]} vertices, indices ${m[7]} -> ${m[8]}, deviation at most ${m[9]} (${m[10]} uncapped, ${m[11]} capped), ${m[13]} ms`,
-                );
-            }
-        }
-    return out;
 }
 
 // The Vulkan frame lines' "<x> ms a frame (<y> ms of it waiting ...)" averaged over a log: x and x - y.
@@ -1238,7 +1177,6 @@ function compareFolder(
                 (limits.effect === "fog" ||
                 limits.effect === "sun" ||
                 limits.effect === "sky" ||
-                limits.effect === "tess" ||
                 limits.effect === "relit" ||
                 limits.effect === "pbr"
                     ? `, turned black ${pct(share(d.blackened, d))}, turned white ${pct(share(d.whitened, d))}, mean luma change ${d.meanLumaChange.toFixed(1)}`
@@ -1295,17 +1233,11 @@ function compareFolder(
             gi: "indirect light",
             sun: "sun",
             sky: "sky",
-            tess: "smoothing",
             relit: "relit colours",
             upscale: "upscaling",
             pbr: "per-pixel lighting",
         }[limits.effect ?? "shadows"];
-        const how =
-            limits.effect === "gi"
-                ? "brightened"
-                : limits.effect === "tess" || limits.effect === "pbr"
-                  ? "changed"
-                  : "darkened";
+        const how = limits.effect === "gi" ? "brightened" : limits.effect === "pbr" ? "changed" : "darkened";
         lines.push(`FAIL no spot ${how} by ${pct(limits.minDarkenedSomewhere)} or more: no ${drawn} drawn`);
     }
     if (limits.expect === "shadows" && limits.effect === "gi") {
@@ -1334,7 +1266,6 @@ function compareFolder(
                     lines.push(`FAIL ${config}/${path.basename(folder)}/${log}: ${problems.join("; ")}`);
                 }
             }
-    if (limits.effect === "tess") lines.push(...tessTotals(runs.on));
     if (limits.effect === "relit")
         for (const folder of runs.on)
             for (const f of fs.readdirSync(folder).filter((n) => n.endsWith(".log")))
@@ -1342,7 +1273,7 @@ function compareFolder(
                     lines.push(
                         `relit's analysis, ${path.basename(folder)}/${f.slice(0, -4)}: ${m[2]} meshes (${m[3]} from the cache, ${m[4]} traced: ${m[5]} vertices, ${m[6]} rays) in ${m[7]} ms`,
                     );
-    if (limits.effect === "hdr" || limits.effect === "tess" || limits.effect === "relit" || limits.effect === "pbr") {
+    if (limits.effect === "hdr" || limits.effect === "relit" || limits.effect === "pbr") {
         if (limits.effect === "hdr" && !anyShadow(verdicts, limits)) {
             failed = true;
             lines.push(`FAIL no spot brighter by ${HDR_LEAST_BRIGHTER} or more on average with the exposure raised`);
@@ -1370,7 +1301,6 @@ function compareFolder(
         gi: "rt_gi check",
         sun: "rt_sun check",
         sky: "rt_sky check",
-        tess: "rt_tessellation check",
         relit: "rt_relit check",
         upscale: "upscale check",
         pbr: "rt_pbr check",
@@ -1568,7 +1498,7 @@ async function main(): Promise<number> {
     if (expect !== "shadows" && expect !== "none" && expect !== "brighter")
         exitWith("--expect shadows | drawn | none | brighter");
     if (!(EFFECTS as readonly string[]).includes(values.effect))
-        exitWith("--effect shadows | ao | reflections | hdr | fog | gi | sun | sky | tess | relit | upscale | pbr");
+        exitWith("--effect shadows | ao | reflections | hdr | fog | gi | sun | sky | relit | upscale | pbr");
     const effect = values.effect as Effect;
     if (!setUpscalerOn(values.upscaler)) exitWith("--upscaler dlss|fsr|auto[:dlaa|quality|balanced|performance|ultra]");
     const set: Record<string, string> = {};
@@ -1587,7 +1517,6 @@ async function main(): Promise<number> {
         hdr: "Graphics.rt_exposure",
         fog: "Graphics.rt_fog_density",
         sky: "Graphics.rt_cloud_coverage",
-        tess: "Graphics.rt_tess_max_deviation",
         upscale: "Graphics.upscale_sharpness",
         pbr: "Graphics.rt_pbr_specular",
     };
@@ -1601,7 +1530,6 @@ async function main(): Promise<number> {
         gi: "1",
         sun: "0.05",
         sky: "0.8",
-        tess: "2",
         relit: "1",
         upscale: "0",
         pbr: "1",

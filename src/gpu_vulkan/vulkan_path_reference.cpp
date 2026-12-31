@@ -1579,10 +1579,9 @@ bool write_png(const std::string& path, uint32_t width, uint32_t height, const s
 {
     ToneParameters tone = tone_parameters_locked();
     tone.scale *= exposure_at_ev100(ev100);
-    const GradeLut* lut = grade_lut_locked();
     std::vector<uint8_t> pixels(static_cast<std::size_t>(width) * height * 3);
     for (std::size_t i = 0; i < rgb.size() && (i * 3) + 2 < pixels.size(); ++i) {
-        const std::array<float, 3> shown = tone_map_reference(tone, lut, core::at(rgb, i));
+        const std::array<float, 3> shown = tone_map_reference(tone, core::at(rgb, i));
         for (std::size_t ch = 0; ch < 3; ++ch) {
             core::at(pixels, (i * 3) + ch) =
                 static_cast<uint8_t>(std::lround(std::clamp(core::at(shown, ch), 0.0F, 1.0F) * 255.0F));

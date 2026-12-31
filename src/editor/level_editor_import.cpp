@@ -587,8 +587,8 @@ std::vector<Park> list_parks()
             if (std::from_chars(number.data(), number.data() + number.size(), slot).ec != std::errc{}) {
                 continue;
             }
-            const std::string name = premade_name(slot);
-            premade.emplace_back(slot, Park{.path = path, .title = name.empty() ? stem : name});
+            const std::string title = premade_name(slot);
+            premade.emplace_back(slot, Park{.path = path, .title = title.empty() ? stem : title});
         }
     }
     std::ranges::sort(saved, {}, [](const Park& park) { return lowered(park.title); });

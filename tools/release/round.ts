@@ -4,7 +4,7 @@
 // (README.md here).
 //
 //   node tools/release/round.ts setup <round> [core|compat|thps3|...]     worktree + clones + npm links
-//   node tools/release/round.ts release <plan.json> [--from <phase>] [--min-free <GB>]   phases: repos root install reconvert checks
+//   node tools/release/round.ts release <plan.json> [--from <phase>] [--min-free <GB>]   phases: repos root install reconvert kinds checks
 //   node tools/release/round.ts cleanup <round> [--force]                 links, worktree, clones, branch
 //
 // release keeps its progress in out/release/<label>/state.json: run it again (or with --from) after a failure and the
@@ -37,7 +37,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const COAUTHOR = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
-const PHASES = ["repos", "root", "install", "reconvert", "checks"] as const;
+const PHASES = ["repos", "root", "install", "reconvert", "kinds", "checks"] as const;
 type Phase = (typeof PHASES)[number];
 
 interface Config {
@@ -587,6 +587,30 @@ function release(planFile: string, from: Phase | undefined): number {
             if (failed > 0) throw new Error(`${failed} converter(s) failed - convert-*.log`);
         } finally {
             ps(["-File", lock, "-Action", "release", "-Owner", "lead-reconvert", "-Game", game], { allowFail: true });
+        }
+    });
+
+    // A texture's material kind is matched by the texture's content: a converter that wrote other textures, or an engine
+    // that reads another form of the files, needs them made again.
+    phase("kinds", () => {
+        const engine = plan.engine ?? state.engine ?? false;
+        if (!engine && plan.reconvert === "none") {
+            print("no engine change, no reconvert - the material kinds stay");
+            return;
+        }
+        const lock = path.join(ROOT, "tools", "game", "game_lock.ps1");
+        waitForGameClosed(game);
+        ps(["-File", lock, "-Action", "acquire", "-Owner", "lead-kinds", "-Game", game, "-WaitMinutes", "30"]);
+        try {
+            waitForMemory("material kinds");
+            fs.writeFileSync(path.join(dir, "kinds.log"), "");
+            node(["tools/material_kinds/material_kinds.ts", "make", "--game", gameRoot, "--models"], {
+                log: path.join(dir, "kinds.log"),
+                timeout: 1500_000,
+            });
+            print("material kinds made");
+        } finally {
+            ps(["-File", lock, "-Action", "release", "-Owner", "lead-kinds", "-Game", game], { allowFail: true });
         }
     });
 

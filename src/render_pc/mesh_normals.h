@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "engine/gfx/facade_relief.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "engine/gfx/shade_normals.h"
 
 // NOT ORIGINAL - (round RAMP1) the shading normals of scene meshes that have none (engine/gfx/shade_normals.h, docs/
@@ -44,13 +44,13 @@ struct Pending {
 
 // read_mesh, before the other geometry passes: the body's groups found and - a mesh that takes normals - its vertices
 // repeated where two groups share one (the body's vertices and every level's strip written again; `made` gets each
-// copy's source). Pending::file_strip is what mesh_smoothing::remember_original keeps.
+// copy's source). Pending::file_strip is what mesh_source::remember_original keeps.
 [[nodiscard]] Pending begin(scene_format::MeshBody* body, uint32_t fvf, const MaterialRef* material, bool dynamic,
-                            std::vector<relief::VertexSource>* made);
+                            std::vector<smoothing::VertexSource>* made);
 // read_mesh, once the mesh's buffers are made: the mesh handed to the scene's pass. `made`: every vertex after the
 // file's own (the copies first) with its sources; `whole`: the list covers them all (else the mesh takes no normals -
 // the later passes made vertices nobody can place).
-void end(Pending pending, const IndexBufferData* drawn, uint32_t vertex_count, std::span<const relief::VertexSource> made,
+void end(Pending pending, const IndexBufferData* drawn, uint32_t vertex_count, std::span<const smoothing::VertexSource> made,
          bool whole);
 
 // The scene's loader: a new sector begins (the meshes of a scene with a hierarchy join only within their sector); the

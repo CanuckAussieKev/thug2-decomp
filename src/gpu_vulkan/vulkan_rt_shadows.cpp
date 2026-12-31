@@ -1080,7 +1080,7 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
         // (round RR4) the primary surfaces' device address, its two words' bits (0 in a view without them)
         std::bit_cast<float>(static_cast<uint32_t>(primary.address & 0xFFFFFFFFULL)),
         std::bit_cast<float>(static_cast<uint32_t>(primary.address >> 32U))};
-    // (round PG) and what is drawn apart - the clutter, the particles, the billboards (kMaskDrawnApart)
+    // (round PG) and what is drawn apart - the particles, the billboards (kMaskDrawnApart)
     const uint32_t mask =
         kMaskWorld | (own.settings.objects ? kMaskObjects : 0U) | (alpha ? kMaskAlphaTested : 0U) | kMaskDrawnApart |
         (pattern << 8U);

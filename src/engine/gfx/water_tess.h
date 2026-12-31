@@ -4,12 +4,12 @@
 #include <span>
 #include <vector>
 
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 
 // NOT ORIGINAL - the water's moving surface (docs/design/vulkan.md "Water", "Moving water"; [Graphics] rt_water_geometry):
 // a water mesh - big flat sheets, two triangles a quad - split at load into a fine grid, so that a backend that moves
 // its vertices by the swell (gpu_vulkan/vulkan_water.h) has points to move. API-neutral: positions and the vertex's
-// other parts (tess::VertexLayout) only; render_pc/water_geometry.h decides which meshes.
+// other parts (smoothing::VertexLayout) only; render_pc/water_geometry.h decides which meshes.
 //
 // Which meshes: every triangle near horizontal (its normal within about 20 degrees of up or down: the sea, a canal - not
 // a waterfall, whose vertices would be lifted sideways) and some edge longer than the grid's spacing.
@@ -47,7 +47,7 @@ struct Result {
 };
 
 // The mesh split into a grid (Result::changed false: keep it as it is).
-[[nodiscard]] Result subdivide(std::span<const uint8_t> vertices, uint32_t vertex_count, const tess::VertexLayout& layout,
+[[nodiscard]] Result subdivide(std::span<const uint8_t> vertices, uint32_t vertex_count, const smoothing::VertexLayout& layout,
                                std::span<const uint16_t> strip, const Options& options);
 
 // The pieces an edge of this length is split into (1: not split) - the same for every mesh that shares the edge.

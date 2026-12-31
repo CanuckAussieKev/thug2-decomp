@@ -1923,10 +1923,10 @@ void check_unbaked_casters(const Scene& scene, Tally* tally)
                             found);
 }
 
-// (the bake's evidence) A level whose meshes the game's geometry passes split at load (smoothing, building relief, the
+// (the bake's evidence) A level whose meshes the game's geometry passes split at load (the
 // water's grid): its made vertices carry their corners' colours blended, not the bake's light - the fit reads the file's
 // triangles (RelitMesh::baked_triangles) and finds the same light as on the level unsplit. Read from every triangle,
-// Boston's and Barcelona's relief and water grids took their sun (the fit 1.0000 x worse without it).
+// Boston's and Barcelona's split walls and water grids took their sun (the fit 1.0000 x worse without it).
 void check_made_vertices(const Scene& scene, Tally* tally)
 {
     text::print("the fit over a level split at load (on the processor):\n");
@@ -3378,8 +3378,8 @@ void check_game_lights(Tally* tally)
                  "no script) off, a light it never made off");
 }
 
-// (round LV) Data made with other geometry settings: a level baked with smoothing on (or building relief) and played
-// with it off - or the other way round - found every smoothed mesh "not in the data" (Boston: 546 meshes, 88 % of the
+// (round LV) Data made with other geometry settings: a level baked with meshes split at load and played
+// without - or the other way round - found every such mesh "not in the data" (Boston: 546 meshes, 88 % of the
 // level's vertices matched, under the 95 % line - the level back to the original's lighting). Each mesh is also keyed
 // by the mesh as the level's file gives it: its file's vertices take the data's own, the vertices the load's passes
 // made their sources' blend.

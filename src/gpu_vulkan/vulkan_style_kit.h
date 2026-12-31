@@ -56,6 +56,12 @@ void destroy_pipeline(Backend& state, VkPipeline* pipeline);
 bool ensure_work_image(Backend& state, Image* image, Extent extent);
 void destroy_image(Backend& state, Image* image);
 
+// Where a view's colour is, for a pass that runs at the view's world_drawn: the bound colour target, and the viewport it
+// is shown in (its output rectangle when the upscaler ran on the view - `upscales_seen`: upscale_passes() at the view's
+// opaque_drawn, brought up to date here). False: a target that can't be read (logged once) or an empty viewport. The
+// caller holds the lock.
+bool view_target(Backend& state, const rt::ViewDrawn& view, uint64_t* upscales_seen, FilmTarget* target);
+
 // The images a pass reads and writes (null: not bound).
 struct Bound {
     const Image* source = nullptr;

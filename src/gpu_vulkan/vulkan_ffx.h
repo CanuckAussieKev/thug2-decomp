@@ -1,7 +1,6 @@
 #pragma once
 
-// NOT ORIGINAL - AMD's FSR API loader, shared by the upscaler's FSR provider (vulkan_upscale_fsr.cpp, which defines it)
-// and FSR 3's frame generation (vulkan_framegen_fsr.cpp): amd_fidelityfx_loader_vk.dll from beside the exe (a 64-bit
+// NOT ORIGINAL - AMD's FSR API loader, for the upscaler's FSR provider (vulkan_upscale_fsr.cpp, which defines it): amd_fidelityfx_loader_vk.dll from beside the exe (a 64-bit
 // build with THUG2_FSR only - cmake/upscalers.cmake), its five functions, and an image as the API's resource.
 #ifdef THUG2_FSR
 #include <SDL3/SDL_loadso.h>

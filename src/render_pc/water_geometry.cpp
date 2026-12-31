@@ -10,14 +10,14 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "engine/gfx/surface_material.h"
 #include "engine/gfx/water_surfaces.h"
 #include "engine/gfx/water_tess.h"
 #include "formats/scene_format.h"
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/water_materials.h"
 
 namespace render::water_geometry {
@@ -62,8 +62,8 @@ std::vector<uint16_t> split_body(scene_format::MeshBody* body, uint32_t fvf, con
         fvf == 0 || core::at(body->index_counts, 0) < 3 || !water_materials::is_water(material)) {
         return {};
     }
-    tess::VertexLayout layout;
-    if (!mesh_smoothing::layout_of(fvf, *body, &layout) || !scene_format::vertices_fit(*body, body->stride)) {
+    smoothing::VertexLayout layout;
+    if (!mesh_source::layout_of(fvf, *body, &layout) || !scene_format::vertices_fit(*body, body->stride)) {
         return {};
     }
     Totals& sum = totals();

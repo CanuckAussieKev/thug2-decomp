@@ -94,10 +94,6 @@ config::Capabilities rtx50()
             .x64 = true,
             .vendor = config::kVendorNvidia,
             .rtx = kSeries,
-            .surface_maps = true,
-            .material_library = true,
-            .height_maps = false,
-            .relief_maps = true,
             .refresh_hz = kRefresh,
             .gpu = "NVIDIA GeForce RTX 5070 Ti"};
 }
@@ -159,24 +155,6 @@ config::Capabilities without(config::Capabilities caps, config::Cap cap)
     case config::Cap::kRtx:
         caps.rtx = 0;
         break;
-    case config::Cap::kRtx40:
-        caps.rtx = config::rtx_series("RTX 3080");
-        break;
-    case config::Cap::kRtx50:
-        caps.rtx = config::rtx_series("RTX 4080");
-        break;
-    case config::Cap::kSurfaceMaps:
-        caps.surface_maps = false;
-        break;
-    case config::Cap::kMaterialLibrary:
-        caps.material_library = false;
-        break;
-    case config::Cap::kHeightMaps:
-        caps.height_maps = false;
-        break;
-    case config::Cap::kReliefMaps:
-        caps.relief_maps = false;
-        break;
     case config::Cap::kLevelWithoutFog:
     default:
         break;
@@ -220,14 +198,11 @@ Ini everything_on()
                        {"msaa", "0"},
                        {"AntiAliasing", "0"},
                        {"rt_shadow_rays", "4"},
-                       {"rt_displacement", "1"},
                        {"tod", "noon"},
                        {"tod_cycle", "on"},
                        {"rt_lights", "1"},
-                       {"rt_grade", "level"},
                        {"rt_style", "off"},
                        {"upscaler", "off"},
-                       {"frame_generation", "off"},
                        {"reflex", "on"},
                        {"present_mode", "mailbox"},
                        {"features/start_level", "TR"},
@@ -259,7 +234,7 @@ bool exclusive(const config::Setting& setting)
     // (round SKATERLIGHT: msaa out under ray tracing - the upscaler anti-aliases at full size in its place)
     constexpr std::array kOthers = {"AntiAliasing",      "msaa",        "upscale_quality",          "dlaa",
                                     "ray_reconstruction",
-                                    "upscale_sharpness", "fsr_version", "frame_generation_provider",
+                                    "upscale_sharpness", "fsr_version",
                                     "rt_white_point"}; // (round LOOK: ACES has its own)
     return std::ranges::any_of(kStyleKnobs, [&key](const char* each) { return key.starts_with(each); }) ||
            std::ranges::any_of(kOthers, [&key](const char* each) { return key == each; });
@@ -284,7 +259,7 @@ void check_tables()
     }
     expect(rows == options::get_specs().size() && seen.size() == rows, "every offered setting in one tab, once");
     // (the Graphics tab: the guided setup, the look, then each group - every graphics setting in one group, once; the
-    // art styles' knobs and the colour grade's in the Style group, the camera effects in Image)
+    // art styles' knobs in the Style group)
     const std::vector<int> closed = options::graphics_rows({});
     expect(closed.size() == 2 + config::levels::groups().size(), "the Graphics tab closed: the setup, the look and the heads");
     const std::vector<config::levels::Group>& level_groups = config::levels::groups();
@@ -302,9 +277,8 @@ void check_tables()
         if (std::strcmp(core::at(level_groups, g).id, "style") == 0) {
             for (const char* key : core::at(level_groups, g).members) {
                 const std::string name = key;
-                expect(name.starts_with("rt_style") || name.starts_with("rt_cel") || name.starts_with("rt_fisheye") ||
-                           name.starts_with("rt_grade"),
-                       name + " isn't a style's or the grade's setting");
+                expect(name.starts_with("rt_style") || name.starts_with("rt_cel") || name.starts_with("rt_fisheye"),
+                       name + " isn't a style's setting");
             }
         }
     }
@@ -456,12 +430,13 @@ void check_look_live()
     expect(look_after(enhanced_ini, levels::other_look(enhanced_ini, 3)) == 0, "the other look than Enhanced: Classic");
     const config::IniValues classic_ini = {{slot("look"), "classic"}};
     expect(look_after(classic_ini, levels::other_look(classic_ini, 3)) == 1, "the other look than Classic: Enhanced");
-    const config::IniValues ran_ini = {{slot("rt_dof"), "0"}, {slot("building_relief"), "0"}};
+    const std::string smooth = config::ini_slot("debug", "rt_smooth_normals"); // (read as a level loads)
+    const config::IniValues ran_ini = {{slot("rt_bloom"), "0"}, {smooth, "0"}};
     const config::IniValues previewed = levels::with_preview(
-        ran_ini, {{slot("rt_dof"), "1"}, {slot("building_relief"), "1"}, {slot("ray_tracing"), "1"}});
-    const config::Setting& relief = core::at(config::settings(), config::find("Graphics", "building_relief"));
-    expect(value(previewed, "rt_dof") == "1" && value(previewed, "ray_tracing") == "1", "a preview runs what changes at once");
-    expect(relief.apply == config::Apply::kReload && value(previewed, "building_relief") == "0",
+        ran_ini, {{slot("rt_bloom"), "1"}, {smooth, "1"}, {slot("ray_tracing"), "1"}});
+    const config::Setting& loads = core::at(config::settings(), config::find("debug", "rt_smooth_normals"));
+    expect(value(previewed, "rt_bloom") == "1" && value(previewed, "ray_tracing") == "1", "a preview runs what changes at once");
+    expect(loads.apply == config::Apply::kReload && previewed.at(smooth) == "0",
            "a preview leaves what a level's load makes as it is");
     expect(levels::with_preview(ran_ini, {}) == ran_ini, "no preview: the ini's values");
     // (a setting read only at start-up still waits - alone)
@@ -521,8 +496,8 @@ void check_ini()
     expect(old.value("rt_style") == "toon" && old.value("tod_cycle") == "on" && old.at("upscale_quality").asked == "dlaa" &&
                old.on("rt_bloom"),
            "older spellings read as their choices");
-    const config::Resolution bad = resolve(rtx50(), {{"rt_grade", "sepia"}, {"rt_gi_distance", "far"}});
-    expect(bad.value("rt_grade") == "off" && bad.at("rt_grade").reason == t::kNotAChoice, "a value that is no choice: the default, said so");
+    const config::Resolution bad = resolve(rtx50(), {{"rt_style", "sepia"}, {"rt_gi_distance", "far"}});
+    expect(bad.value("rt_style") == "off" && bad.at("rt_style").reason == t::kNotAChoice, "a value that is no choice: the default, said so");
     expect(same_value(bad.at("rt_gi_distance").asked, "600"), "a number that isn't one: the default");
 }
 
@@ -807,7 +782,7 @@ void check_needs()
             }
         }
     }
-    expect(toggled > 150 && held < 15,
+    expect(toggled > 130 && held < 15,
            "the needs on other settings toggled (" + std::to_string(toggled) + ", " + std::to_string(held) + " held)");
 }
 
@@ -879,7 +854,7 @@ void check_capabilities()
             expect(core::at(base.items, i).in_effect || exclusive(setting), name_of(setting) + ": in effect with it");
         }
     }
-    expect(taken >= 7, "the capabilities taken away (" + std::to_string(taken) + ")");
+    expect(taken >= 5, "the capabilities taken away (" + std::to_string(taken) + ")");
     // (the level's fog: the haze is for levels without)
     config::Inputs foggy = inputs_of(rtx50(), everything_on());
     foggy.level = {.known = true, .fog = true};
@@ -927,14 +902,9 @@ void check_capabilities()
     expect(!resolve(rtx50(), {}).on("paint_trails") && !resolve(rtx50(), {}).at("paint_trail_colour").in_effect,
            "paint trails off by default, their knobs out");
     expect(resolve(rtx50(), {{"paint_trails", "1"}}).value("paint_trail_colour").empty(), "the paint's colour by player by default");
-    // (the offline relit data) the draw-time de-lighting, the bounce pass, the in-game analysis's knobs retired - never
+    // (the offline relit data) the bounce pass, the in-game analysis's knobs retired - never
     // in effect, "No longer used" / relit's own bounce
-    const config::Resolution asked_retired = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_pbr", "1"}, {"rt_delight", "1"},
-                                                              {"rt_gi", "1"}});
-    for (const char* key : {"rt_delight", "rt_delight_strength"}) {
-        expect(!asked_retired.at(key).in_effect && !asked_retired.at(key).reason.empty(),
-               std::string(key) + ": retired (" + asked_retired.at(key).reason + ")");
-    }
+    const config::Resolution asked_retired = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_pbr", "1"}, {"rt_gi", "1"}});
     // (lighting round A) the bounce light per pixel back - from the relit light store, relit on with it; one shadow
     // model (strength, the sky test, the bake's agreement retired); relit as the surfaces' colours lit (its blend with
     // the bake and its residual retired)
@@ -954,15 +924,13 @@ void check_capabilities()
 void check_machines()
 {
     const Ini ini = {{"ray_tracing", "1"}, {"rt_shadows", "1"},     {"rt_shadow_rays", "4"},     {"rt_ao", "1"},
-                     {"upscaler", "dlss"}, {"frame_generation", "4x"}, {"ray_reconstruction", "1"}, {"rt_pbr", "1"},
-                     {"msaa", "4"},        {"grass", "1"}};
-    // RTX 50: everything as asked; DLSS-G makes 4x, Reflex on with it
+                     {"upscaler", "dlss"}, {"ray_reconstruction", "1"}, {"rt_pbr", "1"},
+                     {"msaa", "4"},        {"rt_water", "1"}};
+    // RTX 50: everything as asked
     const config::Resolution r50 = resolve(rtx50(), ini);
     expect(r50.on("rt_shadows") && r50.on("rt_pbr"), "RTX 50: the effects on");
-    expect(r50.value("frame_generation") == "4x" && r50.value("upscaler") == "dlss", "RTX 50: 4x frame generation over DLSS");
+    expect(r50.value("upscaler") == "dlss", "RTX 50: DLSS");
     expect(r50.on("ray_reconstruction"), "RTX 50: Ray Reconstruction in effect");
-    expect(r50.value("reflex") == "on" && r50.at("reflex").forced && r50.at("reflex").reason == t::kOnForFrameGeneration,
-           "RTX 50: Reflex on - DLSS frame generation needs it");
     // (round SKATERLIGHT: ray tracing's reason first - a ray-traced view is single-sampled whether it upscales or not)
     expect(!r50.at("msaa").in_effect && r50.value("msaa") == "0" && r50.at("msaa").reason == t::kMsaaUnderRayTracing,
            "RTX 50: msaa off under ray tracing");
@@ -972,20 +940,14 @@ void check_machines()
     expect(!r50.on("rt_ao_denoise") || !r50.on("rt_ao"), "RTX 50: no AO denoiser while Ray Reconstruction cleans it up");
     expect(!r50.on("rt_ao_denoise") && r50.at("rt_ao_denoise").reason == t::kRayReconstructionDenoises,
            "RTX 50: the occlusion's denoiser left to Ray Reconstruction");
-    expect(r50.on("grass"), "RTX 50: grass");
-    // RTX 40: DLSS-G at 2x - 3x and 4x need an RTX 50
-    const config::Resolution r40 = resolve(rtx40(), ini);
-    expect(r40.value("frame_generation") == "2x" && r40.at("frame_generation").reason == t::kMultiNeedsRtx50,
-           "RTX 40: 4x asked, 2x made");
-    expect(!core::at(r40.at("frame_generation").blocked, 3).empty() && core::at(r40.at("frame_generation").blocked, 1).empty(),
-           "RTX 40: 4x not offered, 2x offered");
-    expect(r40.value("reflex") == "on", "RTX 40: Reflex on with DLSS-G");
+    expect(r50.on("rt_water"), "RTX 50: water");
+    const config::Resolution r40 = resolve(rtx40(), with(ini, "reflex", "on"));
+    expect(r40.value("reflex") == "on", "RTX 40: Reflex as asked");
     expect(r40.on("ray_reconstruction"), "RTX 40: Ray Reconstruction");
-    // AMD: FSR for both; no Reflex, no Ray Reconstruction
-    const config::Resolution ramd = resolve(amd(), ini);
+    // AMD: FSR; no Reflex, no Ray Reconstruction
+    const config::Resolution ramd = resolve(amd(), with(ini, "reflex", "on"));
     expect(ramd.value("upscaler") == "fsr" && ramd.at("upscaler").reason == t::kDlssNeedsRtx, "AMD: DLSS asked, FSR used");
-    expect(ramd.value("frame_generation") == "2x", "AMD: FSR frame generation, 2x");
-    expect(!ramd.on("reflex") && !ramd.at("reflex").forced, "AMD: no Reflex");
+    expect(ramd.value("reflex") == "off" && !ramd.at("reflex").in_effect, "AMD: no Reflex");
     expect(!ramd.on("ray_reconstruction") && ramd.at("ray_reconstruction").reason == t::kNeedsDlss,
            "AMD: no Ray Reconstruction - it needs DLSS");
     expect(ramd.on("rt_shadows"), "AMD: ray tracing works");
@@ -997,19 +959,19 @@ void check_machines()
         expect(!nort.at(key).in_effect && nort.at(key).reason == t::kNeedsRayGpu,
                std::string("no RT GPU: ") + key + " out - " + nort.at(key).reason);
     }
-    expect(nort.on("rt_pbr") && nort.on("grass"), "no RT GPU: per-pixel lighting and grass still on");
-    // the 32-bit game: no ray tracing, no upscaler or frame generation
+    expect(nort.on("rt_pbr") && nort.on("rt_water"), "no RT GPU: per-pixel lighting and water still on");
+    // the 32-bit game: no ray tracing, no upscaler
     const config::Resolution r86 = resolve(x86_build(), ini);
     expect(!r86.on("ray_tracing") && r86.at("ray_tracing").reason == t::kNeeds64Bit, "x86: ray tracing out - 64-bit");
     expect(!r86.on("rt_shadows") && r86.at("rt_shadows").reason == t::kNeeds64Bit, "x86: shadows out, at the root");
-    expect(r86.value("upscaler") == "off" && r86.value("frame_generation") == "off", "x86: no upscaler or frame generation");
+    expect(r86.value("upscaler") == "off", "x86: no upscaler");
     expect(r86.on("msaa"), "x86: msaa in effect (no upscaler)");
-    // no Vulkan: Direct3D 9, its reason; the Vulkan effects out; the time of day and smooth curves still in effect
-    const config::Resolution nvk = resolve(no_vulkan(), with(with(ini, "tod", "dusk"), "rt_tessellation", "1"));
+    // no Vulkan: Direct3D 9, its reason; the Vulkan effects out; the time of day still in effect
+    const config::Resolution nvk = resolve(no_vulkan(), with(ini, "tod", "dusk"));
     expect(nvk.value("renderer") == "d3d9" && nvk.at("renderer").reason == t::kNoVulkanGpu, "no Vulkan: Direct3D 9");
     expect(!nvk.on("rt_shadows") && nvk.at("rt_shadows").reason == t::kNoVulkanGpu, "no Vulkan: shadows out at the root");
-    expect(!nvk.on("grass") && nvk.at("grass").reason == t::kNoVulkanGpu, "no Vulkan: grass out, at the root");
-    expect(nvk.value("tod") == "dusk" && nvk.on("rt_tessellation"), "no Vulkan: the time of day and smooth curves");
+    expect(!nvk.on("rt_water") && nvk.at("rt_water").reason == t::kNoVulkanGpu, "no Vulkan: water out, at the root");
+    expect(nvk.value("tod") == "dusk", "no Vulkan: the time of day");
     // renderer=d3d9 asked on a Vulkan machine
     const config::Resolution d3d = resolve(rtx50(), with(ini, "renderer", "d3d9"));
     expect(!d3d.on("rt_shadows") && d3d.at("rt_shadows").reason == t::kNeedsVulkan, "renderer=d3d9: Vulkan's effects out");
@@ -1021,14 +983,9 @@ void check_machines()
            "RTX series from the device's name");
 }
 
-// The choices' needs, the forces and the conflicts, one by one.
-void check_forces_and_conflicts()
+// The choices' needs and the forces, one by one.
+void check_forces()
 {
-    // frame generation turns the upscaler on, at its quality step, when none is asked for
-    const config::Resolution fg = resolve(rtx50(), {{"frame_generation", "2x"}});
-    expect(fg.value("upscaler") == "auto" && fg.at("upscaler").forced && fg.at("upscaler").reason == t::kOnForFrameGeneration,
-           "frame generation: the upscaler on");
-    expect(fg.value("upscale_quality") == "quality" && !fg.at("upscale_quality").forced, "frame generation: never DLAA by itself");
     // DLAA: its own switch - the only thing that gives it, whatever upscale_quality asks for
     const config::Resolution dlaa = resolve(rtx50(), {{"upscaler", "dlss"}, {"dlaa", "1"}, {"upscale_quality", "balanced"}});
     expect(dlaa.value("upscale_quality") == "dlaa" && dlaa.at("upscale_quality").forced &&
@@ -1039,9 +996,6 @@ void check_forces_and_conflicts()
            "upscale_quality=dlaa without the switch: Quality, said so");
     const config::Resolution no_upscaler = resolve(rtx50(), {{"upscaler", "off"}, {"dlaa", "1"}});
     expect(no_upscaler.value("upscaler") == "off" && !no_upscaler.at("dlaa").in_effect, "dlaa without an upscaler: out of effect");
-    const config::Resolution fg_dlss = resolve(rtx50(), {{"frame_generation", "2x"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}});
-    expect(!fg_dlss.at("upscaler").forced && fg_dlss.value("upscale_quality") == "balanced",
-           "frame generation with an upscaler asked for: as asked");
     // (round SKATERLIGHT) multisampling under ray tracing: a ray-traced view is lit per pixel on single-sampled targets -
     // msaa (and the original's AntiAliasing) out, the upscaler on in its place; without ray tracing as asked
     const config::Resolution rt_msaa = resolve(rtx50(), {{"ray_tracing", "1"}, {"msaa", "2"}});
@@ -1064,15 +1018,6 @@ void check_forces_and_conflicts()
     expect(raster_msaa.on("msaa") && raster_msaa.value("upscaler") == "off", "no ray tracing: msaa as asked");
     const config::Resolution nort_msaa = resolve(no_rt_gpu(), {{"ray_tracing", "1"}, {"msaa", "2"}});
     expect(nort_msaa.on("msaa") && nort_msaa.value("upscaler") == "off", "no ray-tracing GPU: msaa as asked");
-    // the provider: DLSS-G on an RTX 40 / 50, else FSR; told FSR, no Reflex forced
-    const config::Resolution fsr_frames = resolve(rtx50(), {{"frame_generation", "4x"}, {"frame_generation_provider", "fsr"}});
-    expect(fsr_frames.value("frame_generation") == "2x" && fsr_frames.value("reflex") == "off",
-           "FSR's frame generation: 2x, Reflex as asked");
-    const config::Resolution dlssg_amd = resolve(amd(), {{"frame_generation", "2x"}, {"frame_generation_provider", "dlss"}});
-    expect(dlssg_amd.value("frame_generation_provider") == "fsr" && dlssg_amd.at("frame_generation_provider").reason == t::kDlssgNeedsRtx40,
-           "DLSS-G asked on AMD: FSR's");
-    const config::Resolution no_fg = resolve(rtx50(), {{"frame_generation_provider", "dlss"}});
-    expect(!no_fg.at("frame_generation_provider").in_effect, "a provider without frame generation: out of effect");
     const config::Resolution tod = resolve(rtx50(), {{"ray_tracing", "1"}, {"tod", "night"}});
     // (round S) the moon's phase: in effect with the clock
     expect(tod.at("tod_moon").in_effect && tod.value("tod_moon") == "full", "tod_moon: full by default, with the clock");
@@ -1084,26 +1029,12 @@ void check_forces_and_conflicts()
     // (round S) rt_sun_source and rt_shadow_softness retired: the clock's sun is the sun; the shadows' cone the light's own
     const config::Resolution retired = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_sun_source", "game"},
                                                          {"rt_shadow_softness", "2"}, {"tod", "dusk"}});
-    expect(!retired.at("rt_sun_source").in_effect && !retired.at("rt_shadow_softness").in_effect &&
-               retired.at("tod").conflicts.empty(),
+    expect(!retired.at("rt_sun_source").in_effect && !retired.at("rt_shadow_softness").in_effect,
            "rt_sun_source / rt_shadow_softness retired: the clock's sun, the light's own size");
     // THUGPRO's lobbies speak its messages
     const config::Resolution thugpro = resolve(rtx50(), {{"Miscellaneous/OnlineGameName", "thugpro"}});
     expect(thugpro.on("thugpro_peer") && thugpro.at("thugpro_peer").forced, "THUGPRO lobbies: its chat on");
-    // conflicts: frame generation under V-sync; more frames than the display shows
-    const config::Resolution vsync = resolve(rtx50(), {{"frame_generation", "2x"}});
-    expect(!vsync.at("present_mode").conflicts.empty() && vsync.at("present_mode").conflicts.front() == t::kVsyncHoldsFrames,
-           "frame generation with V-sync: a conflict");
-    const config::Resolution mailbox = resolve(rtx50(), {{"frame_generation", "2x"}, {"present_mode", "mailbox"}});
-    expect(mailbox.active.empty(), "frame generation, 60 x 2 under 144 Hz, mailbox: no conflict");
-    const config::Resolution fast = resolve(rtx50(), {{"frame_generation", "4x"}, {"present_mode", "immediate"}, {"max_fps", "120"}});
-    expect(!fast.at("max_fps").conflicts.empty() && fast.at("max_fps").conflicts.front() == t::kPastRefresh,
-           "120 x 4 on a 144 Hz display: a conflict");
-    config::Capabilities fast_display = rtx50();
-    fast_display.refresh_hz = 480;
-    expect(resolve(fast_display, {{"frame_generation", "4x"}, {"present_mode", "immediate"}, {"max_fps", "120"}}).active.empty(),
-           "120 x 4 on a 480 Hz display: none");
-    // the haze, its air and the sky model; smooth curves' strength; the grade under an art style with its own
+    // the haze, its air and the sky model
     // (changed by the physical air) the weather: clear by default; the ini's old numbers and "cinematic" as its steps;
     // the sky's aerosol too - in effect with the real sky or the sky model alone
     const config::Resolution air = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}});
@@ -1118,12 +1049,6 @@ void check_forces_and_conflicts()
            "the weather with the real sky alone: in effect");
     expect(!resolve(rtx50(), {{"rt_fog_air", "hazy"}}).at("rt_fog_air").in_effect,
            "the weather without the fog or a sky: out");
-    // (round DOF) the depth of field's strength is the lens's f-number: f/1.4 by default; an older ini's Low and Medium
-    // read as the same steps
-    expect(resolve(rtx50(), {{"rt_dof", "1"}}).value("rt_dof_strength") == "1.4", "the depth of field: f/1.4 by default");
-    expect(resolve(rtx50(), {{"rt_dof", "1"}, {"rt_dof_strength", "0.2"}}).value("rt_dof_strength") == "2.8" &&
-               resolve(rtx50(), {{"rt_dof", "1"}, {"rt_dof_strength", "0.4"}}).value("rt_dof_strength") == "1.4",
-           "an older ini's depth of field strengths 0.2 / 0.4 (Low / Medium): f/2.8, f/1.4");
     // (added by the god rays) on by default with the fog; on or off (an older ini's strong: on)
     expect(air.value("rt_fog_god_rays") == "1" && air.at("rt_fog_god_rays").in_effect, "the god rays: on by default");
     expect(resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_fog_god_rays", "2"}})
@@ -1177,11 +1102,7 @@ void check_forces_and_conflicts()
     expect(haze.on("rt_fog_haze"), "the haze with volumetric fog: on");
     expect(!resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_sky_model", "1"}}).at("rt_fog_haze").in_effect,
            "the haze without volumetric fog: out of effect (the fog pass draws it)");
-    const config::Resolution tess = resolve(rtx50(), {{"rt_tessellation", "1"}});
-    expect(!tess.at("rt_tess_smooth_strength").in_effect, "smooth curves without smooth shapes: its strength out");
-    const config::Resolution noir = resolve(rtx50(), {{"rt_style", "noir"}, {"rt_grade", "warm"}, {"rt_grade_vignette", "0.65"}});
-    expect(!noir.at("rt_grade_vignette").in_effect && noir.at("rt_grade_vignette").reason == t::kStyleOwnVignette,
-           "noir: the grade's vignette out - the style's own");
+    const config::Resolution noir = resolve(rtx50(), {{"rt_style", "noir"}});
     expect(noir.at("rt_style_vignette").in_effect && noir.at("rt_style_noir_contrast").in_effect, "noir: its own knobs in");
     // ray reconstruction: DLSS upscaling alone (auto on an RTX is DLSS)
     expect(resolve(rtx50(), {{"ray_tracing", "1"}, {"upscaler", "auto"}, {"ray_reconstruction", "1"}}).on("ray_reconstruction"),
@@ -1192,25 +1113,10 @@ void check_forces_and_conflicts()
     expect(fsr.at("upscale_sharpness").in_effect, "auto on AMD is FSR: its sharpening in effect");
     expect(!resolve(rtx50(), {{"upscaler", "auto"}, {"upscale_sharpness", "0.5"}}).at("upscale_sharpness").in_effect,
            "auto on an RTX is DLSS: no FSR sharpening");
-    // rt_displacement: height maps or the test pattern
-    expect(resolve(rtx50(), {{"rt_tessellation", "1"}, {"rt_displacement", "2"}}).value("rt_displacement") == "0",
-           "displacement without height maps: 0");
-    expect(resolve(rtx50(), {{"rt_tessellation", "1"}, {"rt_displacement", "2"}, {"rt_tess_test_heights", "1"}}).on("rt_displacement"),
-           "displacement with the test pattern");
-    // (added by building relief) on by default with Vulkan and the facade files; off without either; its strength
-    // needs it
-    expect(resolve(rtx50(), {}).on("building_relief"), "building relief: on by default with Vulkan and the files");
-    config::Capabilities no_files = rtx50();
-    no_files.relief_maps = false;
-    expect(!resolve(no_files, {}).on("building_relief"), "building relief: off without the facade files");
-    expect(!resolve(no_vulkan(), {}).on("building_relief"), "building relief: off without Vulkan");
-    expect(!resolve(rtx50(), {{"building_relief", "0"}}).at("building_relief_strength").in_effect,
-           "building relief off: its strength out");
-
     // retired: rt_cel
     expect(!resolve(rtx50(), {{"rt_cel", "1"}}).at("rt_cel").in_effect, "rt_cel is retired");
     // the screen's rows: greyed with the reason, the value in use shown
-    const std::vector<options::RowState> rows = options::row_states(fg);
+    const std::vector<options::RowState> rows = options::row_states(rt_msaa);
     const int upscaler = options::get_find("Graphics", "upscaler");
     expect(upscaler >= 0 && core::at(rows, upscaler).forced &&
                core::at(core::at(options::get_specs(), upscaler).choices, core::at(rows, upscaler).shown).value == std::string("auto"),
@@ -1221,9 +1127,9 @@ void check_forces_and_conflicts()
            "the Options screen: Shadows greyed - needs a ray tracing GPU");
 }
 
-// --resolve <ini> [machine] [surface-maps] [refresh Hz]: an ini file resolved on one of the machines
+// --resolve <ini> [machine] [refresh Hz]: an ini file resolved on one of the machines
 // above (rtx50, rtx40, amd, no-rt, x86, no-vulkan): every setting the ini sets that is out of effect, set by another or
-// not what was asked, with the reason, and the conflicts - a read-only look at what a player's ini does on a machine.
+// not what was asked, with the reason - a read-only look at what a player's ini does on a machine.
 int resolve_file(const std::span<char*>& args)
 {
     std::ifstream file(core::at(args, 2), std::ios::binary);
@@ -1232,37 +1138,31 @@ int resolve_file(const std::span<char*>& args)
         return EXIT_FAILURE;
     }
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    enum Arg : uint8_t { kFile = 2, kMachine, kSurfaceMaps, kRefresh };
+    enum Arg : uint8_t { kFile = 2, kMachine, kRefresh };
     const std::string machine = args.size() > kMachine ? core::at(args, kMachine) : "rtx50";
     const std::map<std::string, config::Capabilities (*)()> machines = {{"rtx50", &rtx50}, {"rtx40", &rtx40}, {"amd", &amd},
                                                                         {"no-rt", &no_rt_gpu}, {"x86", &x86_build},
                                                                         {"no-vulkan", &no_vulkan}};
     const auto made = machines.find(machine);
     config::Capabilities caps = made != machines.end() ? made->second() : rtx50();
-    if (args.size() > kSurfaceMaps) {
-        caps.surface_maps = std::string(core::at(args, kSurfaceMaps)) == "1";
-    }
     if (args.size() > kRefresh) {
         caps.refresh_hz = std::atoi(core::at(args, kRefresh));
     }
     const config::Resolution resolution = config::resolve({.ini = config::ini_values(text), .caps = caps, .level = {}});
-    std::printf("%s on %s (%s, surface maps %s, %d Hz)\n", core::at(args, 2), caps.gpu.empty() ? "no Vulkan GPU" : caps.gpu.c_str(),
-                caps.x64 ? "64-bit" : "32-bit", caps.surface_maps ? "yes" : "no", caps.refresh_hz);
+    std::printf("%s on %s (%s, %d Hz)\n", core::at(args, 2), caps.gpu.empty() ? "no Vulkan GPU" : caps.gpu.c_str(),
+                caps.x64 ? "64-bit" : "32-bit", caps.refresh_hz);
     const std::vector<config::Setting>& all = config::settings();
-    for (const char* heading : {"dead (set, not in effect)", "set by another setting / not as asked", "in conflict"}) {
+    for (const char* heading : {"dead (set, not in effect)", "set by another setting / not as asked"}) {
         std::printf("\n%s:\n", heading);
         for (size_t i = 0; i < all.size(); ++i) {
             const config::Setting& setting = core::at(all, i);
             const config::Resolved& item = core::at(resolution.items, i);
             const bool dead = item.set && !item.in_effect;
             const bool moved = item.in_effect && item.changed;
-            const bool fight = !item.conflicts.empty();
             const std::string which = heading;
             if ((which.starts_with("dead") && dead) || (which.starts_with("set by") && moved)) {
                 std::printf("  %s=%s -> %s (%s)\n", name_of(setting).c_str(), item.asked.c_str(),
                             item.in_effect ? item.value.c_str() : "off", item.reason.c_str());
-            } else if (which.starts_with("in conflict") && fight) {
-                std::printf("  %s=%s: %s\n", name_of(setting).c_str(), item.value.c_str(), item.conflicts.front().c_str());
             }
         }
     }
@@ -1365,9 +1265,9 @@ void check_level_looks()
     expect(look::check_table().empty(), "the look panel's table: " + look::check_table());
     std::string dropped;
     const look::Look kept = look::checked({{"rt_saturation", "1.3"}, {"rt_exposure", "bright"}, {"RT_CONTRAST", "1.1"},
-                                           {"ray_tracing", "0"}, {"rt_grade", "Warm"}, {"nonsense", "1"}, {"tod", "18:30"}},
+                                           {"ray_tracing", "0"}, {"rt_fog_air", "Misty"}, {"nonsense", "1"}, {"tod", "18:30"}},
                                           &dropped);
-    const look::Look wanted = {{"tod", "18:30"}, {"rt_contrast", "1.1"}, {"rt_saturation", "1.3"}, {"rt_grade", "warm"}};
+    const look::Look wanted = {{"tod", "18:30"}, {"rt_fog_air", "misty"}, {"rt_contrast", "1.1"}, {"rt_saturation", "1.3"}};
     expect(kept == wanted, "a level's look: what a level can have, in the table's order and the model's spelling");
     for (const char* gone : {"rt_exposure", "ray_tracing", "nonsense"}) {
         expect(dropped.find(gone) != std::string::npos, std::string("a level's look: told that ") + gone + " is left out");
@@ -1433,12 +1333,11 @@ void check_levels()
                 }
             }
         }
-        // (Off is the original's look: it is the only level whose values every setting of the group has by default
-        // nowhere - Off differs from every other level)
-        for (int level = 1; level < levels::kLevelCount; ++level) {
-            expect(!levels::matches(group, levels::lookup_of({}), level) || !levels::matches(group, levels::lookup_of({}), levels::kOff),
-                   std::string(group.id) + ": the defaults aren't both Off and another level");
-        }
+        // (Off is the original's look: the defaults aren't both it and the group's best - the levels between may share
+        // Off's values, Scenery's do up to Medium)
+        expect(!levels::matches(group, levels::lookup_of({}), levels::kLevelCount - 1) ||
+                   !levels::matches(group, levels::lookup_of({}), levels::kOff),
+               std::string(group.id) + ": the defaults aren't both Off and the best level");
     }
     // (an ini of individual values, no group keys: levels worked out - the old Ultra preset gives Lighting Ultra, and
     // one value off a level is Custom)
@@ -1470,14 +1369,14 @@ void check_levels()
                original.value("draw_distance_scale") == "1" && original.value("anisotropy") == "0",
            "Classic: the original's lighting, colours, blur and draw distance");
     // (round CLASSICLOOK: the original's launcher at its best - its high-quality shadow, its anti-aliasing's 2 samples)
-    expect(original.on("HQShadows") && original.value("msaa") == "2" && !original.on("rt_dof") && !original.on("rt_motion_blur") &&
+    expect(original.on("HQShadows") && original.value("msaa") == "2" && !original.on("rt_bloom") &&
                original.value("rt_exposure") == "0" && original.value("rt_saturation") == "1" && original.value("rt_contrast") == "1",
-           "Classic: the original's best options, no camera effects, the colours as drawn");
-    // (Classic whatever the player had: an ini with depth of field and a colour of its own goes back to the original's)
-    const config::IniValues tuned = config::ini_values("[Graphics]\nrt_dof=1\nrt_saturation=1.2\nrt_exposure=0.5\n");
+           "Classic: the original's best options, no bloom, the colours as drawn");
+    // (Classic whatever the player had: an ini with bloom and a colour of its own goes back to the original's)
+    const config::IniValues tuned = config::ini_values("[Graphics]\nrt_bloom=1\nrt_saturation=1.2\nrt_exposure=0.5\n");
     const config::Resolution back = config::resolve({.ini = with(tuned, levels::choose_classic(tuned)), .caps = rtx50(), .level = {}});
-    expect(!back.on("rt_dof") && back.value("rt_saturation") == "1" && back.value("rt_exposure") == "0",
-           "Classic over a tuned ini: depth of field off, the colours the original's");
+    expect(!back.on("rt_bloom") && back.value("rt_saturation") == "1" && back.value("rt_exposure") == "0",
+           "Classic over a tuned ini: the bloom off, the colours the original's");
     for (int level = levels::kLow; level <= levels::kUltra; ++level) {
         const config::IniValues enhanced = with({}, levels::choose_enhanced({}, level));
         expect(levels::look_of(enhanced) == 1, std::string("Enhanced ") + levels::level_id(level) + " reads as Enhanced");
@@ -1495,7 +1394,7 @@ void check_levels()
     }
     // (Low runs on any machine the effects can; Ultra, on the RTX 50, has every ray tracing effect in effect)
     const config::Resolution ultra = config::resolve({.ini = with({}, levels::choose_enhanced({}, levels::kUltra)), .caps = rtx50(), .level = {}});
-    for (const char* key : {"ray_tracing", "rt_shadows", "rt_ao", "rt_gi", "rt_reflections", "rt_fog", "rt_clouds", "rt_pbr", "rt_tessellation"}) {
+    for (const char* key : {"ray_tracing", "rt_shadows", "rt_ao", "rt_gi", "rt_reflections", "rt_fog", "rt_clouds", "rt_pbr"}) {
         expect(ultra.on(key), std::string("Ultra on an RTX 50: ") + key + " in effect");
     }
     // (the screen's rows: a head's choices, Custom possible only while it is, the writes of a pick)
@@ -1536,22 +1435,22 @@ void check_follow()
     const auto resolved = [](const config::IniValues& ini) {
         return config::resolve({.ini = levels::follow_levels(ini), .caps = rtx50(), .level = {}});
     };
-    // (an ini written by an older build's Classic: its then-values - depth of field, no skater shadow, no anti-aliasing)
+    // (an ini written by an older build's Classic: its then-values - bloom, no skater shadow, no anti-aliasing)
     const config::IniValues stale = config::ini_values(
-        "[Graphics]\nray_tracing=0\nrt_dof=1\nrt_dof_strength=2.8\nHQShadows=0\nmsaa=0\nlevel_lighting=off\nlevel_shadows=off\n"
+        "[Graphics]\nray_tracing=0\nrt_bloom=1\nrt_saturation=1\nHQShadows=0\nmsaa=0\nlevel_lighting=off\nlevel_shadows=off\n"
         "level_reflections=off\nlevel_sky=off\nlevel_surfaces=off\nlevel_scenery=off\nlevel_image=off\nlook=classic\n");
     const config::Resolution old_classic = resolved(stale);
-    expect(!old_classic.on("rt_dof") && old_classic.on("HQShadows") && old_classic.value("msaa") == "2",
-           "a stale Classic ini: Classic's current values (no depth of field, the skater's shadow, 2 samples)");
+    expect(!old_classic.on("rt_bloom") && old_classic.on("HQShadows") && old_classic.value("msaa") == "2",
+           "a stale Classic ini: Classic's current values (no bloom, the skater's shadow, 2 samples)");
     expect(levels::look_of(stale) == 0, "a stale Classic ini reads as Classic");
     for (const levels::Group& group : groups) {
         if (group.level_key != nullptr) {
             expect(levels::level_of(group, stale) == levels::kOff, std::string("a stale Classic ini: ") + group.id + " is Off");
         }
     }
-    expect(levels::set_by_level(stale, "rt_dof") == std::string(config::text::kGfxImage) + " is at off" &&
+    expect(levels::set_by_level(stale, "rt_bloom") == std::string(config::text::kGfxImage) + " is at off" &&
                levels::set_by_level(stale, "HQShadows") == std::string(config::text::kGfxShadows) + " is at off" &&
-               levels::set_by_level(stale, "rt_dof_strength").empty() && levels::set_by_level(stale, "ray_tracing").empty(),
+               levels::set_by_level(stale, "rt_saturation").empty() && levels::set_by_level(stale, "ray_tracing").empty(),
            "the report names what a level sets over the ini's key (and nothing the ini already has so)");
     // (the same keys with the group at Custom: kept)
     config::IniValues custom = stale;
@@ -1559,9 +1458,9 @@ void check_follow()
     custom[config::ini_slot("Graphics", "level_image")] = "custom";
     custom[config::ini_slot("Graphics", "level_shadows")] = "custom";
     const config::Resolution kept = resolved(custom);
-    expect(kept.on("rt_dof") && !kept.on("HQShadows") && kept.value("msaa") == "0" &&
-               levels::level_of(groups.at(static_cast<size_t>(levels::group_of("rt_dof"))), custom) == levels::kCustom &&
-               levels::set_by_level(custom, "rt_dof").empty(),
+    expect(kept.on("rt_bloom") && !kept.on("HQShadows") && kept.value("msaa") == "0" &&
+               levels::level_of(groups.at(static_cast<size_t>(levels::group_of("rt_bloom"))), custom) == levels::kCustom &&
+               levels::set_by_level(custom, "rt_bloom").empty(),
            "a group at Custom keeps its members' keys");
     // (every group at every level: the table's values over whatever its members' keys say)
     for (const levels::Group& group : groups) {
@@ -1596,12 +1495,12 @@ void check_follow()
     const levels::Writes tuned = levels::change_setting(stale, "anisotropy", "4");
     const config::IniValues after = with(stale, tuned);
     const levels::Group& image = groups.at(static_cast<size_t>(levels::group_of("anisotropy")));
-    expect(writes_key(tuned, "level_image", "custom") && writes_key(tuned, "look", "enhanced") && writes_key(tuned, "rt_dof", "0") &&
+    expect(writes_key(tuned, "level_image", "custom") && writes_key(tuned, "look", "enhanced") && writes_key(tuned, "rt_bloom", "0") &&
                writes_key(tuned, "msaa", "2"),
            "a member changed at a named level: Custom stored, the level's values written over the stale keys");
     const config::Resolution custom_after = resolved(after);
     expect(levels::level_of(image, after) == levels::kCustom && custom_after.value("anisotropy") == "4" &&
-               !custom_after.on("rt_dof") && custom_after.value("msaa") == "2",
+               !custom_after.on("rt_bloom") && custom_after.value("msaa") == "2",
            "read back: Custom, the change and the values it ran with");
     expect(levels::level_of(groups.at(static_cast<size_t>(levels::group_of("rt_shadows"))), after) == levels::kOff,
            "the other groups stay at their level");
@@ -1613,7 +1512,7 @@ void check_follow()
     const config::IniValues enhanced = with({}, levels::choose_enhanced({}, levels::kHigh));
     const config::IniValues back = with(enhanced, levels::change_setting(enhanced, "look", "classic"));
     expect(levels::look_of(back) == 0 && levels::is_classic(levels::lookup_of(back)), "the look set to Classic alone writes Classic's values");
-    expect(!levels::level_keyed("show_fps") && levels::level_keyed("rt_dof") && levels::level_keyed("level_image") &&
+    expect(!levels::level_keyed("show_fps") && levels::level_keyed("rt_bloom") && levels::level_keyed("level_image") &&
                levels::level_keyed("look"),
            "the keys the levels follow: members, level keys, the look");
 }
@@ -1687,27 +1586,17 @@ void check_recommendations()
     constexpr int kLaptopHz = 60;
     recommend::Machine integrated = fake(no_rt, "Intel(R) UHD Graphics 630", kShared, kLaptopWidth, kLaptopHeight, kLaptopHz);
     integrated.integrated = true;
-    // (the installer runs it before the surface maps and the other data are made: judged on the hardware alone)
-    config::Capabilities no_data = rtx50();
-    no_data.surface_maps = false;
-    no_data.material_library = false;
-    no_data.relief_maps = false;
     const std::vector<FakeMachine> machines = {
         {.what = "the anchor: an RTX 5070 Ti at 1440p 144 Hz",
          .machine = fake(rtx50(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),
          .gpu_class = GpuClass::kHigh,
          .expected = {{"renderer", "vulkan"}, {"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "quality"},
-                      {"ray_reconstruction", "1"}, {"denoiser", "auto"}, {"frame_generation", "off"}, {"reflex", "on"},
+                      {"ray_reconstruction", "1"}, {"denoiser", "auto"}, {"reflex", "on"},
                       {"max_fps", "120"}, {"resolution", "2560x1440"}, {"window", "fullscreen"}}},
-        {.what = "the anchor before the installer made the data (no surface maps): Ultra still",
-         .machine = fake(no_data, "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 165),
-         .gpu_class = GpuClass::kHigh,
-         .expected = {{"graphics_preset", "ultra"}, {"upscale_quality", "quality"}, {"max_fps", "120"}}},
         {.what = "an RTX 4090 at 4K 120 Hz",
          .machine = fake(rtx40(), "NVIDIA GeForce RTX 4090", k24Gb, 3840, 2160, 120),
          .gpu_class = GpuClass::kTop,
-         .expected = {{"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}, {"max_fps", "120"},
-                      {"frame_generation", "off"}}},
+         .expected = {{"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}, {"max_fps", "120"}}},
         {.what = "an RTX 5090 at 1080p 240 Hz",
          .machine = fake(rtx50(), "NVIDIA GeForce RTX 5090", 32607, 1920, 1080, 240),
          .gpu_class = GpuClass::kTop,
@@ -1737,7 +1626,7 @@ void check_recommendations()
          .machine = fake(rtx_amd, "AMD Radeon RX 7900 XTX", k24Gb, 2560, 1440, 165),
          .gpu_class = GpuClass::kLow,
          .expected = {{"graphics_preset", "high"}, {"upscaler", "fsr"}, {"upscale_quality", "performance"},
-                      {"ray_reconstruction", nullptr}, {"denoiser", "ours"}, {"reflex", nullptr}, {"frame_generation", "off"}}},
+                      {"ray_reconstruction", nullptr}, {"denoiser", "ours"}, {"reflex", nullptr}}},
         {.what = "an AMD RX 9070 XT at 4K 60 Hz",
          .machine = fake(rtx_amd, "AMD Radeon RX 9070 XT", k16Gb, 3840, 2160, 60),
          .gpu_class = GpuClass::kMid,
@@ -1753,7 +1642,7 @@ void check_recommendations()
         {.what = "the 32-bit game on an RTX 5070 Ti: no ray tracing, no upscalers",
          .machine = fake(x86_build(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),
          .gpu_class = GpuClass::kEntry,
-         .expected = {{"graphics_preset", "original"}, {"upscaler", nullptr}, {"frame_generation", nullptr}, {"reflex", nullptr},
+         .expected = {{"graphics_preset", "original"}, {"upscaler", nullptr}, {"reflex", nullptr},
                       {"max_fps", "120"}}},
         {.what = "no Vulkan GPU: the model's Direct3D 9",
          .machine = fake(no_vulkan(), "", 0, 1920, 1080, 60),
@@ -1882,7 +1771,7 @@ int main(int argc, char** argv)
     check_needs();
     check_capabilities();
     check_machines();
-    check_forces_and_conflicts();
+    check_forces();
     check_live();
     check_recommendations();
     check_levels();

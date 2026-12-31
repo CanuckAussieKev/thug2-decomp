@@ -121,9 +121,8 @@ uint32_t release(Backend& state, Texture* texture)
     }
     const uint32_t left = --texture->refs;
     if (left == 0) {
-        Texture* const map = take_surface_map(texture); // NOT ORIGINAL - its surface map (rt_pbr) goes with it
+        forget_material_kind(texture); // NOT ORIGINAL - rt_pbr (vulkan_surface.h)
         destroy_texture(state, texture);
-        release(state, map);
     }
     return left;
 }
@@ -1836,9 +1835,6 @@ void release_device_objects(Backend& state)
     }
     destroy_ui_windows(state); // (the UI's own windows' swapchains and surfaces - vulkan_ui_windows.cpp)
     finish_work(state);
-    if (SwapchainOwner* owner = state.context.swapchain_owner()) {
-        owner->settle(); // (NOT ORIGINAL - frame generation's swapchain threads done before the device is waited idle)
-    }
     vkDeviceWaitIdle(state.memory.device());
     release_ray_tracing(state); // NOT ORIGINAL - its structures (vulkan_rt_scene.h)
     state.textures.for_each([&state](Texture* texture) { state.memory.destroy_image(&texture->image); });

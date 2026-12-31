@@ -47,7 +47,7 @@
 
 // NOT ORIGINAL - every setting the renderer reads comes from the settings model (engine/config/settings_model.h): its
 // effective values - a setting out of effect is off (Shadows without ray tracing), one another sets has that value
-// (the relit mode under a time of day; the upscaler under frame generation), a choice this machine can't run has the
+// (the relit mode under a time of day), a choice this machine can't run has the
 // one that stands in for it. The model says why (the log, the Options screen, the settings report); nothing here
 // decides it again.
 
@@ -218,15 +218,9 @@ render::vulkan::RtReflectionSettings make_rt_reflections(const Resolution& in_ef
     return render::vulkan::RtReflectionSettings{.on = in_effect.on("rt_reflections")};
 }
 
-// NOT ORIGINAL - HDR rendering and tone mapping (gpu_vulkan/vulkan_hdr.h). The grading table's path is the game
-// folder's unless it is a full one.
+// NOT ORIGINAL - HDR rendering and tone mapping (gpu_vulkan/vulkan_hdr.h).
 render::vulkan::HdrSettings make_hdr(const Resolution& in_effect)
 {
-    std::string lut_path = in_effect.at("rt_grade_lut").in_effect ? in_effect.value("rt_grade_lut") : std::string();
-    const bool full = lut_path.find(':') == 1 || lut_path.starts_with('\\') || lut_path.starts_with('/');
-    if (!lut_path.empty() && !full) {
-        lut_path = build_info::executable_directory() + lut_path;
-    }
     const render::vulkan::HdrSettings defaults;
     // (round F - a linear, scene-referred frame: always; rt_hdr retired - the frame no longer depends on it)
     return render::vulkan::HdrSettings{.on = true,
@@ -238,8 +232,7 @@ render::vulkan::HdrSettings make_hdr(const Resolution& in_effect)
                                        .white_point = in_effect.number("rt_white_point", defaults.white_point),
                                        .exposure_adapt = in_effect.number("rt_exposure_adapt", defaults.exposure_adapt),
                                        .local_exposure = in_effect.on("rt_local_exposure"),
-                                       .white_balance = in_effect.on("rt_white_balance"),
-                                       .grade_lut = lut_path};
+                                       .white_balance = in_effect.on("rt_white_balance")};
 }
 
 // NOT ORIGINAL - volumetric fog, its light shafts and the haze of a level without fog (gpu_vulkan/vulkan_rt_fog.h).
@@ -272,8 +265,7 @@ render::vulkan::RtSunSettings make_rt_sun(const Resolution& in_effect)
 {
     return {.sun = in_effect.on("rt_sun"),
             .bloom = in_effect.on("rt_bloom"),
-            .sky_model = in_effect.on("rt_sky_model"),
-            .lens_dirt = in_effect.on("rt_lens_dirt")};
+            .sky_model = in_effect.on("rt_sky_model")};
 }
 
 // NOT ORIGINAL - a modern sky: the atmosphere and volumetric clouds (gpu_vulkan/vulkan_rt_sky_pass.h).
@@ -301,26 +293,18 @@ render::vulkan::RtSkySettings make_rt_sky(const Resolution& in_effect)
                                          .cloud_shadows = in_effect.on("rt_cloud_shadows")};
 }
 
-// NOT ORIGINAL - frame generation and Reflex (gpu_vulkan/vulkan_framegen.h): DLSS-G / FSR 3 from beside the exe. Read
-// at start-up only (the swapchain and the device's queues are made for it).
-void read_frame_generation(const Resolution& in_effect)
+// NOT ORIGINAL - Reflex (gpu_vulkan/vulkan_reflex.h). Read at start-up only (Streamline starts with it).
+void read_reflex(const Resolution& in_effect)
 {
-    render::vulkan::FrameGenSettings settings;
-    if (!render::vulkan::parse_frame_generation(in_effect.value("frame_generation"), &settings.mode)) {
-        settings.mode = render::vulkan::FrameGeneration::kOff;
+    render::vulkan::Reflex reflex = render::vulkan::Reflex::kOff;
+    if (!render::vulkan::parse_reflex(in_effect.value("reflex"), &reflex)) {
+        reflex = render::vulkan::Reflex::kOff;
     }
-    if (!render::vulkan::parse_frame_generation_source(in_effect.value("frame_generation_provider"), &settings.source)) {
-        settings.source = render::vulkan::FrameGenSource::kAuto;
-    }
-    if (!render::vulkan::parse_reflex(in_effect.value("reflex"), &settings.reflex)) {
-        settings.reflex = render::vulkan::Reflex::kOff;
-    }
-    render::vulkan::set_frame_generation_settings(settings);
+    render::vulkan::set_reflex(reflex);
 }
 
 // NOT ORIGINAL - upscaling (gpu_vulkan/vulkan_upscale.h): DLSS / FSR from beside the exe. Read at start-up only (the
-// device's targets and the provider are made for it). Under frame generation with no upscaler asked for, the model has
-// it on at its quality step (frame generation makes its frames from its motion vectors).
+// device's targets and the provider are made for it).
 render::vulkan::UpscaleSettings make_upscale(const Resolution& in_effect)
 {
     render::vulkan::UpscaleSettings upscale;
@@ -360,23 +344,11 @@ void reload_display()
     get_log("renderer: the upscaler's settings changed - %s, made again at the next frame", in_effect.value("upscaler").c_str());
 }
 
-// NOT ORIGINAL - per-pixel lighting and the surface maps beside the textures (gpu_vulkan/vulkan_surface.h)
+// NOT ORIGINAL - per-pixel lighting and the textures' material kinds (gpu_vulkan/vulkan_surface.h)
 void read_rt_pbr(const Resolution& in_effect)
 {
     render::vulkan::set_rt_pbr_settings({.on = in_effect.on("rt_pbr"),
-                                         .objects = in_effect.on("rt_pbr_objects"),
-                                         // (added by surface relief - parallax occlusion mapping, as deep as the material's)
-                                         .relief = in_effect.on("rt_relief"),
-                                         // (added for the characters - their surface maps, shaded as their materials)
-                                         .characters = in_effect.on("rt_characters")});
-}
-
-// NOT ORIGINAL - detail materials (gpu_vulkan/vulkan_detail.h): on the draws rt_pbr lights
-void read_rt_detail(const Resolution& in_effect)
-{
-    // (round M: the detail layer at its full weight - its fade by the texels' size is the sampling's; rt_detail_strength
-    // is retired)
-    render::vulkan::set_rt_detail_settings({.on = in_effect.on("rt_detail")});
+                                         .objects = in_effect.on("rt_pbr_objects")});
 }
 
 // [Graphics] rt_style_noir_dark / _light: r,g,b; anything else is the default (logged when it isn't empty).
@@ -474,15 +446,6 @@ void read_style(const Resolution& in_effect)
     read_style_film(in_effect);
 }
 
-// NOT ORIGINAL - grass (gpu_vulkan/vulkan_grass.h): blades where the level's collision says grass
-void read_grass(const Resolution& in_effect)
-{
-    const render::vulkan::GrassSettings defaults;
-    render::vulkan::set_grass_settings({.on = in_effect.on("grass"),
-                                        .density = in_effect.number("grass_density", defaults.density),
-                                        .height = in_effect.number("grass_height", defaults.height)});
-}
-
 // NOT ORIGINAL - snow (gpu_vulkan/vulkan_snow.h): a layer over every outdoor level's open ground, its trails and spray
 void read_snow(const Resolution& in_effect)
 {
@@ -508,16 +471,6 @@ void read_paint(const Resolution& in_effect)
     render::vulkan::set_paint_settings({.on = in_effect.on("paint_trails"),
                                         .scale = in_effect.number("paint_trail_scale", defaults.scale),
                                         .colour = render::paint::colour_from_text(in_effect.value("paint_trail_colour").c_str())});
-}
-
-// NOT ORIGINAL - decals and clutter (gpu_vulkan/vulkan_scatter.h): marks and small props over the level's surfaces
-void read_scatter(const Resolution& in_effect)
-{
-    const render::vulkan::ScatterSettings defaults;
-    render::vulkan::set_scatter_settings({.decals = in_effect.on("rt_decals"),
-                                          .decal_density = in_effect.number("rt_decals_density", defaults.decal_density),
-                                          .clutter = in_effect.on("clutter"),
-                                          .clutter_density = in_effect.number("clutter_density", defaults.clutter_density)});
 }
 
 // NOT ORIGINAL - water shading (gpu_vulkan/vulkan_water.h). rt_water_tint: auto (the water's own colour as the game
@@ -554,10 +507,10 @@ void read_water(const Resolution& in_effect)
     render::vulkan::set_water_settings(water);
 }
 
-// NOT ORIGINAL - the camera effects (gpu_vulkan/vulkan_camera_fx.h): motion blur, depth of field, the colour grade, the
-// fisheye lens' knobs (vulkan_fisheye.h - the lens itself is the art styles fisheye and fisheye_vhs: rt_style).
+// NOT ORIGINAL - the fisheye lens' knobs (gpu_vulkan/vulkan_fisheye.h - the lens itself is the art styles fisheye and
+// fisheye_vhs: rt_style).
 // An older ini's rt_fisheye line (the lens' own switch before it became an art style) does nothing - logged once.
-void read_camera_fx(const Resolution& in_effect)
+void read_fisheye(const Resolution& in_effect)
 {
     static bool old_switch_told = false;
     if (!old_switch_told) {
@@ -571,27 +524,17 @@ void read_camera_fx(const Resolution& in_effect)
                     old_switch.data());
         }
     }
-    const render::vulkan::CameraFxSettings defaults;
-    render::vulkan::CameraFxSettings settings{
-        .motion_blur = in_effect.on("rt_motion_blur"),
-        .motion_blur_strength = in_effect.number("rt_motion_blur_strength", defaults.motion_blur_strength),
-        .dof = in_effect.on("rt_dof"),
-        .dof_strength = in_effect.number("rt_dof_strength", defaults.dof_strength),
-        .grade = render::vulkan::GradeLook::kOff,
-        .grade_strength = in_effect.number("rt_grade_strength", defaults.grade_strength),
-        // (out of effect under an art style with its own: the style's is used)
-        .grade_vignette = in_effect.at("rt_grade_vignette").in_effect ? in_effect.number("rt_grade_vignette", defaults.grade_vignette) : 0.0F,
-        .grade_grain = in_effect.at("rt_grade_grain").in_effect ? in_effect.number("rt_grade_grain", defaults.grade_grain) : 0.0F,
-        .grade_levels = in_effect.value("rt_grade_levels"),
-        .fisheye_strength = in_effect.number("rt_fisheye_strength", defaults.fisheye_strength),
-        .fisheye_vignette = in_effect.number("rt_fisheye_vignette", defaults.fisheye_vignette),
-        .fisheye_circle = in_effect.number("rt_fisheye_circle", defaults.fisheye_circle),
-        // (round FA) the lighting's debug view (gpu_vulkan/vulkan_debug_view.h) - the camera effects' listener draws it
-        .debug_view = in_effect.at("rt_debug_view").in_effect ? in_effect.value("rt_debug_view") : std::string("off")};
-    if (!render::vulkan::parse_grade_look(in_effect.value("rt_grade"), &settings.grade)) {
-        settings.grade = render::vulkan::GradeLook::kOff;
-    }
-    render::vulkan::set_camera_fx_settings(settings);
+    const render::vulkan::FisheyeSettings defaults;
+    render::vulkan::set_fisheye_settings({.strength = in_effect.number("rt_fisheye_strength", defaults.strength),
+                                          .vignette = in_effect.number("rt_fisheye_vignette", defaults.vignette),
+                                          .circle = in_effect.number("rt_fisheye_circle", defaults.circle)});
+}
+
+// NOT ORIGINAL - (round FA) the lighting's debug view (gpu_vulkan/vulkan_debug_view.h).
+void read_debug_view(const Resolution& in_effect)
+{
+    render::vulkan::set_debug_view_setting(in_effect.at("rt_debug_view").in_effect ? in_effect.value("rt_debug_view")
+                                                                                   : std::string("off"));
 }
 
 // NOT ORIGINAL - (round LIVELOOK) [Graphics] ray_tracing: the device is made with ray tracing wherever the game could run
@@ -649,21 +592,12 @@ void read_effect(config::Effect effect, const Resolution& in_effect)
     case Effect::kPbr:
         read_rt_pbr(in_effect);
         break;
-    case Effect::kDetail:
-        read_rt_detail(in_effect);
-        break;
     case Effect::kStyle:
         read_style(in_effect);
         read_rt_cel(in_effect); // (rt_style=cel is cel shading)
         break;
     case Effect::kCel:
         read_rt_cel(in_effect);
-        break;
-    case Effect::kGrass:
-        read_grass(in_effect);
-        break;
-    case Effect::kScatter:
-        read_scatter(in_effect);
         break;
     case Effect::kWater:
         read_water(in_effect);
@@ -680,8 +614,11 @@ void read_effect(config::Effect effect, const Resolution& in_effect)
     case Effect::kRayTracing:
         read_ray_tracing(in_effect);
         break;
-    case Effect::kCameraFx:
-        read_camera_fx(in_effect);
+    case Effect::kFisheye:
+        read_fisheye(in_effect);
+        break;
+    case Effect::kDebugView:
+        read_debug_view(in_effect);
         break;
     case Effect::kNone:
     default:
@@ -925,7 +862,7 @@ void install_vulkan(const Resolution& in_effect)
                                .upscalers = config::capabilities().x64,
                                .dlss = config::capabilities().rtx > 0,
                                .background_pipelines = true});
-    read_frame_generation(in_effect);
+    read_reflex(in_effect);
     read_upscale(in_effect);
     read_all_effects(in_effect);
     render::graphics_options::set_live_reload(&reload_live_key);

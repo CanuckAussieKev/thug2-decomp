@@ -46,20 +46,17 @@ add_library(thug2_render_pc STATIC
     pc_scene.cpp
     pc_sprite.cpp
     pc_texture.cpp
-    surface_map_load.cpp
+    material_kind_load.cpp
     pc_texture_projection.cpp
     pc_viewport.cpp
     pc_weather.cpp
     rt_record.cpp
     rt_apart.cpp
-    grass_world.cpp
     snow_world.cpp
-    scatter_world.cpp
     sky_scenery.cpp
     water_materials.cpp
-    mesh_smoothing.cpp
+    mesh_source.cpp
     mesh_normals.cpp
-    building_relief.cpp
     texture_placing.cpp
     water_bodies.cpp
     air_world.cpp

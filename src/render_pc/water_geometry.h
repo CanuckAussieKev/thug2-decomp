@@ -26,7 +26,7 @@ namespace water_geometry {
 // The mesh body (read_mesh: the file's, before its buffers are made) split when it is a water material's flat mesh: a
 // vertex format of a position, an optional normal and colour and texture coordinate pairs; not skinned, no per-vertex
 // colour animation, no bone-scaled positions, not dynamic. Returns the first level of detail's strip as the file had it
-// when it was split (empty: left as it was) - for mesh_smoothing::remember_original (the baked sun's samples).
+// when it was split (empty: left as it was) - for mesh_source::remember_original (the baked sun's samples).
 [[nodiscard]] std::vector<uint16_t> split_body(scene_format::MeshBody* body, uint32_t fvf, const MaterialRef* material, bool dynamic);
 
 // The split meshes, by their first level of detail's index buffer (shared by the copies that share its buffers).

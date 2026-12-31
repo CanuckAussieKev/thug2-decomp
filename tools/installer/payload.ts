@@ -38,11 +38,8 @@ export const PAYLOAD_FILES: readonly string[] = [
     "nvngx_dlssd.dll",
     "nvngx_dlss.license.txt",
     "streamline_license.txt",
-    "amd_fidelityfx_framegeneration_vk.dll",
-    "sl.dlss_g.dll",
     "sl.reflex.dll",
     "sl.pcl.dll",
-    "nvngx_dlssg.dll",
     "NvLowLatencyVk.dll",
     "reflex.license.txt",
 ];

@@ -24,7 +24,6 @@
 #include <cstring>
 
 #include "engine/ext/extension.h"
-#include "engine/objects/movie_manager.h"
 #include "render_pc/load_cover.h"
 #include "render_pc/rt_light_world.h"
 #include "engine/memory/arena_alloc.h"
@@ -52,9 +51,7 @@
 #include "render_pc/render_state.h"
 #include "render_pc/scene_render.h"
 #include "render_pc/rt_record.h"
-#include "render_pc/grass_world.h"
 #include "render_pc/snow_world.h"
-#include "render_pc/scatter_world.h"
 #include "render_pc/sky_scenery.h"
 #include "platform/frame_profile.h"
 #include "engine/gfx/screen.h"
@@ -797,14 +794,10 @@ rt::ViewDrawn view_drawn(int index)
                        static_cast<float>(fog_colour & kByte) * kPerByte};
     // (the game's own bloom: drawn over the frame by the screen effects - a listener's bloom leaves the frame's light alone)
     view.game_bloom = effects_state().bloom_on() != 0U && renderer().shaders_available();
-    // (not original either - the camera effects, rt_scene.h: a menu or the editor over the view, the game's own screen
-    // blur, the level, the distance along the view to what the camera follows)
-    view.menu = current_level() == 0 || objects::simulation_halted() || ext::game_owner() != nullptr;
-    view.game_blur = effects_state().screen_blur() != 0;
-    view.level = rt_light_world::level_scene();
+    // (not original either - rt_scene.h: the distance along the view to what the camera follows)
     // (round FOUNLOOK) the view is right-handed (look_from: the camera looks along its -z), so a point ahead has a
-    // negative view z - the distance ahead is its negation (taken as it was, the depth of field focused only on points
-    // behind the camera); and only the camera that follows the point focuses on it (rt_scene.h focus_point)
+    // negative view z - the distance ahead is its negation (taken as it was, only points behind the
+    // camera had a focus); and only the camera that follows the point focuses on it (rt_scene.h focus_point)
     if (std::array<float, 3> focus{}; rt::focus_point(&focus, view.camera.position)) {
         const auto& v = view.camera.view;
         view.focus_distance = -((core::at(focus, 0) * core::at(core::at(v, 0), 2)) +
@@ -1382,12 +1375,6 @@ void draw_world()
             const frame_profile::Scope phase("rt_record"); // (not original: [debug] frame_profile)
             rt_record::record_frame();
         }
-        // Not original - grass (grass_world.h): the world's grass found and handed to the backend that draws it, the
-        // skaters and peds that push it aside. Original behaviour: nothing.
-        grass_world::frame();
-        // Not original - decals and clutter (scatter_world.h): the world's surfaces and rails read and handed to the
-        // backend that draws them. Original behaviour: nothing.
-        scatter_world::frame();
         set_render_state(RenderStateId::kZWrite, 1);
         set_render_state(RenderStateId::kZTest, 1);
         {

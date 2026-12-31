@@ -19,8 +19,8 @@
 #include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/glsl_compiler.h"
-#include "gpu_vulkan/vulkan_camera_fx.h" // (the fisheye styles' lens)
 #include "gpu_vulkan/vulkan_backend.h"
+#include "gpu_vulkan/vulkan_fisheye.h"
 #include "gpu_vulkan/vulkan_formats.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_objects.h"
@@ -1168,7 +1168,7 @@ void set_style_settings(const StyleSettings& settings)
     } else {
         rt::remove_view_listener(&listener());
     }
-    apply_view_lens(); // (the fisheye styles: the lens is the camera effects' - vulkan_camera_fx.h)
+    apply_view_lens(); // (the fisheye styles' lens - vulkan_fisheye.h)
 }
 
 StyleSettings style_settings()
@@ -1229,11 +1229,11 @@ bool style_built(ArtStyle style)
     case ArtStyle::kVhs:         // (vulkan_style_film.h)
     case ArtStyle::kRetro:       // (likewise)
     case ArtStyle::kWatercolour: // (likewise)
-    case ArtStyle::kFisheyeVhs:  // (the vhs' pass; the lens is the camera effects')
+    case ArtStyle::kFisheyeVhs:  // (the vhs' pass; the lens is vulkan_fisheye.h's)
         return true;
     case ArtStyle::kOff:
     case ArtStyle::kCel:     // (cel shading: no pass of its own)
-    case ArtStyle::kFisheye: // (the lens alone: the camera effects' pass - vulkan_fisheye.h)
+    case ArtStyle::kFisheye: // (the lens alone - vulkan_fisheye.h)
         break;
     }
     return false;

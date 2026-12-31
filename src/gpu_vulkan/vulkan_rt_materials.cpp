@@ -16,6 +16,8 @@
 #include "base/core/checked_index.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/gpu_handles.h"
+#include "engine/gfx/material_kinds.h"
+#include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_memory.h"
@@ -94,14 +96,11 @@ struct Material {
     uint environment_pass;
     uint reflection_class;
     uint reflection_mask;
-    uint surface_slot;
+    float roughness;
     float f0;
     uint mask_texture[3];
     uint mask_sampler[3];
     uint mask_mode[3];
-    float kind_roughness;
-    float kind_roughness_weight;
-    float albedo_scale;
     uint layer_texture[3];
     uint layer_sampler[3];
     uint layer_mode[3];
@@ -115,7 +114,7 @@ const uint MATERIAL_TRANSPARENT = 64u;
 const uint MATERIAL_TWO_SIDED = 1024u; // (round EMIT: rt::kTwoSided - drawn without culling; an emitter's faces are its light's since round LD3)
 // (round PERF4) An id past the table reads its last row - always the default record (MaterialTable keeps one spare row:
 // texture 0, white, no environment pass). One record loaded by index: the compiler loads only the fields the caller
-// reads. Before, a whole 49-word record chosen between the table's and a constant - every field loaded and kept live
+// reads. Before, the whole record chosen between the table's and a constant - every field loaded and kept live
 // (the ray-traced shaders' registers).
 Material material(uint id)
 {
@@ -163,28 +162,17 @@ bool material_alpha_passes_at(uint id, vec2 uv)
 {
     return material_alpha_passes(id, material_drawn_alpha(id, uv, 0.5));
 }
-// (round MATALB - one albedo definition) The material's albedo from its composed colour `linear` (decoded): x the
-// calibration toward its kind's measured range (Material::albedo_scale - rt_material_table.h material_albedo_scale), at
-// most 1. Every ray's surface reads its albedo through here, as the draws' surface_finish does with the same factor;
+// (round MATALB - one albedo definition) The material's albedo from its composed colour `linear` (decoded): the texture
+// as painted. Every ray's surface reads its albedo through here, as the draws' surface_finish does;
 // the original's vertex colours and the relit store's tint never enter it (the original's light). A lamp's emission
 // takes the colour as drawn, not this.
 vec3 material_albedo(uint id, vec3 linear)
 {
-    return min(linear * material(id).albedo_scale, vec3(1.0));
+    return min(linear, vec3(1.0));
 }
-bool material_has_surface(uint id)
+bool material_known(uint id)
 {
-    return material(id).surface_slot != 0u;
-}
-vec4 material_surface_lod(uint id, vec2 uv, float lod)
-{
-    Material m = material(id);
-    if (m.surface_slot == 0u) {
-        return vec4(0.5, 0.5, 1.0, 0.5);
-    }
-    uint chosen = min(m.sampler_index, 31u);
-    return textureLod(sampler2D(material_textures[nonuniformEXT(m.surface_slot)], material_samplers[nonuniformEXT(chosen)]),
-                      uv, lod);
+    return material(id).roughness >= 0.0;
 }
 float material_mask_alpha(uint id, uint k, vec2 uv, float lod)
 {
@@ -291,33 +279,22 @@ uint32_t material_sampler_index(const rt::Material& material)
            (address_place(material.address_u) * kMaterialAddressModes) + address_place(material.address_v);
 }
 
-float record_f0(const rt::Material& material, float map_f0)
+void apply_kind(const rt::Material& material, const surface::TextureKind& kind, MaterialRecord* record)
 {
-    return material.reflection_class == rt::kReflectWater ? rt::kReflectWaterF0 : map_f0;
-}
-
-void surface_reflection(const rt::Material& material, const Texture* colour, MaterialRecord* record)
-{
-    if ((material.flags & rt::kTransparent) != 0U) {
+    const bool water = material.reflection_class == rt::kReflectWater;
+    const float f0 = std::get<0>(rt::material_f0(kind.kind));
+    record->roughness = surface::roughness_of(kind);
+    record->f0 = water ? rt::kReflectWaterF0 : f0;
+    // (the surface reflections) shaded by the light model, which leaves its environment's specular to the reflections pass
+    // where the material is smooth (ff_shaders.cpp surface_finish), a surface reflects as its material does. Water and glass
+    // keep their own classes (their materials the table's); one seen through - glows, panes, leaves - its own look
+    if (kind.model || (material.flags & rt::kTransparent) != 0U ||
+        (record->reflectivity > 0.0F && record->reflection_class != rt::kReflectShiny)) {
         return;
     }
-    SurfaceGloss found;
-    // (changed for the reflections' one light model) a surface with a surface map is shaded by the light model, which
-    // leaves its environment's specular to the reflections pass where its texels are smooth (ff_shaders.cpp
-    // surface_finish) - it reflects as its map's material says, whether or not the game drew it with a shine (the
-    // environment-mapped pass was the game's only evidence of a gloss: a kerb, a ledge drawn with a sheen). Water and
-    // glass keep their own classes (their materials the table's).
-    if (record->reflectivity > 0.0F && record->reflection_class != rt::kReflectShiny) {
-        return;
-    }
-    if (surface_map_gloss(colour, &found) && found.gloss > 0.0F && found.f0 > 0.0F) {
-        record->reflectivity = found.gloss;
-        record->reflection_class = rt::kReflectSurface;
-        record->reflection_mask = rt::kReflectEverywhere;
-        record->f0 = found.f0;
-        record->kind_roughness = found.kind_roughness;
-        record->kind_roughness_weight = found.kind_roughness_weight;
-    }
+    record->reflectivity = 1.0F;
+    record->reflection_class = rt::kReflectSurface;
+    record->reflection_mask = rt::kReflectEverywhere;
 }
 
 MaterialRecord material_record(const rt::Material& material, uint32_t slot,
@@ -335,8 +312,8 @@ MaterialRecord material_record(const rt::Material& material, uint32_t slot,
                           .environment_pass = material.environment_pass,
                           .reflection_class = material.reflection_class,
                           .reflection_mask = material.reflection_mask,
-                          .surface_texture = 0,
-                          .f0 = record_f0(material, 0.0F)};
+                          .roughness = kNoRoughness,
+                          .f0 = material.reflection_class == rt::kReflectWater ? rt::kReflectWaterF0 : 0.0F};
 
     for (std::size_t k = 0; k < rt::Material::kMaskPasses; ++k) {
         const rt::Material::MaskPass& mask = core::at(material.mask_passes, k);
@@ -732,20 +709,8 @@ void MaterialTable::set(rt::MaterialId id, const rt::Material& material)
     if (slot != 0 && !user_known) {
         core::at(slot_users_, slot).push_back(id);
     }
-    // (NOT ORIGINAL - rt_pbr) the texture's surface map in a slot of its own (vulkan_surface.h)
-    if (Texture* const map = texture != nullptr ? surface_map_for(texture) : nullptr; map != nullptr) {
-        record.surface_texture = slot_for(map);
-        record.f0 = record_f0(material, surface_map_f0(texture));
-        // (round MATALB: the albedo's calibration; round POOL - water's body colour is its own model, as rt_material_table.h
-        // material_albedo_scale says: its texture as drawn, the raster's water body's - water_shader.cpp)
-        record.albedo_scale =
-            material.reflection_class == rt::kReflectWater ? 1.0F : surface_map_albedo_scale(texture);
-        if (record.surface_texture != 0) {
-            core::at(slot_users_, record.surface_texture).push_back(id);
-            // (added for the surface reflections) a surface the game gave no shine reflects as its map says it is glossy
-            // (not one seen through: glows, panes and leaves keep their own look)
-            surface_reflection(material, texture, &record);
-        }
+    if (const std::optional<surface::TextureKind> kind = material_kind_of(texture)) { // (NOT ORIGINAL - rt_pbr)
+        apply_kind(material, *kind, &record);
     }
     for (std::size_t k = 0; k < rt::Material::kMaskPasses; ++k) {
         if (core::at(mask_slots, k) != 0 && !core::at(mask_known, k)) {
@@ -791,10 +756,6 @@ void MaterialTable::texture_released(Backend& state, Texture* texture)
         if (core::at(record_textures_, id) == texture) {
             core::at(records_, id).texture = 0;
             core::at(record_textures_, id) = nullptr;
-            mark_dirty(id);
-        }
-        if (core::at(records_, id).surface_texture == slot) { // (NOT ORIGINAL - rt_pbr: a surface map let go of)
-            core::at(records_, id).surface_texture = 0;
             mark_dirty(id);
         }
         for (std::size_t k = 0; k < rt::Material::kMaskPasses; ++k) {

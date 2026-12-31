@@ -275,7 +275,7 @@ void trace_in_batches(std::span<const RelitMesh> meshes, std::span<const uint8_t
         const std::size_t vertices = mesh.positions.size();
         const bool made = mesh.sources.size() == vertices;
         for (std::size_t vi = 0; vi < vertices; ++vi) {
-            // (building relief's made vertices take their sources' light: relit_derive)
+            // (made vertices take their sources' light: relit_derive)
             const uint32_t count = made && core::at(mesh.sources, vi).count != 0 ? 0U : rays_of(mi, vi);
             if (count == 0) {
                 continue;
@@ -293,7 +293,7 @@ void trace_in_batches(std::span<const RelitMesh> meshes, std::span<const uint8_t
     flush();
 }
 
-// (added by building relief) The made vertices of the meshes `wanted` says given their sources' light.
+// The made vertices of the meshes `wanted` says given their sources' light.
 void derive_wanted(std::span<const RelitMesh> meshes, std::span<const uint8_t> wanted, std::vector<RelitVertices>* light)
 {
     for (std::size_t mi = 0; mi < meshes.size() && mi < light->size(); ++mi) {
@@ -876,8 +876,8 @@ void relit_normals(const RelitMesh& mesh, float facing, RelitVertices* out)
             core::at(areas, corner) += area;
         }
     }
-    // (added by building relief) a made vertex's sources are traced for it - corners of no triangle any more (the
-    // relief's pieces replaced theirs): used, their normal the made vertices' that come from them
+    // a made vertex's sources are traced for it - corners of no triangle any more, it may be (the made one replaced
+    // them): used, their normal the made vertices' that come from them
     if (mesh.sources.size() == count) {
         for (std::size_t vi = 0; vi < count; ++vi) {
             const RelitMesh::Source& source = core::at(mesh.sources, vi);
@@ -1060,7 +1060,7 @@ void trace_relit_sky(std::span<const RelitMesh> meshes, std::span<const uint8_t>
             vertex.bounce = bounce;
         },
         ask);
-    derive_traced(meshes, wanted, light, ask); // (added by building relief: the made vertices' light)
+    derive_traced(meshes, wanted, light, ask); // (the made vertices' light)
 }
 
 void trace_relit_sun(std::span<const RelitMesh> meshes, std::span<const uint8_t> wanted, const Vec3& toward,
@@ -1126,7 +1126,7 @@ void trace_relit_sun(std::span<const RelitMesh> meshes, std::span<const uint8_t>
             core::at(core::at(*light, ref.mesh), ref.vertex).sun = open / static_cast<float>(ref.count);
         },
         ask);
-    derive_traced(meshes, wanted, light, ask); // (added by building relief: the made vertices' light)
+    derive_traced(meshes, wanted, light, ask); // (the made vertices' light)
 }
 
 namespace {
@@ -2558,7 +2558,7 @@ void trace_relit_lamps(std::span<const RelitMesh> meshes, std::span<const uint8_
             }
         },
         nullptr);
-    derive_wanted(meshes, wanted, light); // (building relief's made vertices: their sources' light)
+    derive_wanted(meshes, wanted, light); // (the made vertices: their sources' light)
     if (links != nullptr) {
         links->assign(meshes.size(), {});
         for (std::size_t mi = 0; mi < meshes.size(); ++mi) {
@@ -2786,7 +2786,7 @@ void relit_mesh_lamp_light(const RelitMesh& mesh, RelitVertices* light, const Re
         core::at(vertices, vi).lamp = sum;
     }
     if (!mesh.sources.empty()) {
-        relit_derive(mesh, &vertices); // (building relief's made vertices: their sources' light)
+        relit_derive(mesh, &vertices); // (the made vertices: their sources' light)
     }
 }
 

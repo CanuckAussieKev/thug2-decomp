@@ -10,15 +10,13 @@ add_library(thug2_formats STATIC
     face_skin_format.cpp
     image_format.cpp
     lzss_unpack.cpp
+    material_kind_format.cpp
     park_map_format.cpp
     pre_format.cpp
     rail_buffer_format.cpp
     save_file_format.cpp
     skeleton_format.cpp
     struct_buffer_format.cpp
-    detail_material_format.cpp
-    surface_map_format.cpp
-    relief_format.cpp
     texture_format.cpp
     wave_format.cpp
 )

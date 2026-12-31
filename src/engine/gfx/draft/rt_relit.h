@@ -45,8 +45,8 @@
 //     the sun's visibility from the rays.
 // Where E is small next to the level's median the tint is taken from its neighbours too (their tints averaged over the
 // mesh's edges, in logarithms, weighted by their confidence, smoothed kRelitSmoothPasses times). Tints are clamped to
-// kRelitMaxTint. (Round MATALB: the tint is reported and kept, never an albedo - the albedo is the material's, texture x
-// its kind's calibration (rt_material_table.h material_albedo_scale); the tint carried the art's fill light with any
+// kRelitMaxTint. (Round MATALB: the tint is reported and kept, never an albedo - the albedo is the texture's
+// colour as painted; the tint carried the art's fill light with any
 // colour, and one fitted unit a level could not tell them apart - kRelitStoreTint.)
 //
 // A vertex relit: albedo x (a' S N.L + b' K + g B' + L x the lamps on) - round MATALB: the albedo the material's, a', b' the model's sun and sky at the light now
@@ -114,10 +114,10 @@ inline constexpr uint32_t kRelitSmoothPasses = 4;
 inline constexpr float kRelitTintPerByte = 64.0F;
 inline constexpr float kRelitMaxTint = 255.0F / kRelitTintPerByte;
 // (round MATALB - a surface's reflectance from its texture and material alone) The light store's tint word holds 1: no
-// renderer takes the bake's tint as albedo any more (the albedo is the material's - rt_material_table.h
-// material_albedo_scale). The tint is the original's colours over the bake's light model - its art's fill light (TR's
+// renderer takes the bake's tint as albedo any more (the albedo is the texture's
+// colour as painted). The tint is the original's colours over the bake's light model - its art's fill light (TR's
 // dark room under bright vertex colours: tints at the word's top), not only colour - and the census of the test levels'
-// vertex colours (tools/pbr_maps/albedo_census.ts) found no colour in them that light doesn't explain as well. The
+// vertex colours (tools/material_kinds/albedo_census.ts) found no colour in them that light doesn't explain as well. The
 // bake still makes it (its fit's evidence, reported); the data keeps it.
 inline constexpr Rgbf kRelitStoreTint{1.0F, 1.0F, 1.0F};
 inline constexpr float kRelitLampLow = 1.2F;
@@ -151,11 +151,8 @@ struct RelitMesh {
     // (round EMIT) drawn with no culling (its material's two-sided flag - rt_scene.h kTwoSided): an emitting surface of it
     // sends its light from both faces, a one-sided one from its front alone (the bake's drawn area counts the faces)
     bool two_sided = false;
-    // (added by building relief - engine/gfx/facade_relief.h) A vertex made from others: the relief's points lie on a
-    // flat wall's triangle (moved off it), so their traced light is that triangle's corners' blended - the wall's light
-    // at that point, as without relief - never traced from the relief's own corners (a point at the foot of a sill's
-    // side or in a recess's corner would see half its rays blocked, and its light spread over the whole piece: per
-    // vertex the relief's own shadows can't be drawn - the shadow pass draws them per pixel). One per vertex, or empty.
+    // A vertex the load made from others (texture_placing's copies): its traced light is its sources' blended, never
+    // traced from it - as the file's mesh is lit. One per vertex, or empty.
     struct Source {
         std::array<uint32_t, 3> from{};
         std::array<float, 3> weight{};
@@ -163,16 +160,16 @@ struct RelitMesh {
     };
     std::vector<Source> sources;
     // (the bake's evidence) The triangles as the level's file has them, before the game's own geometry passes at load
-    // (smoothing, building relief, the water's grid - render_pc/mesh_smoothing.h original_strip; their original
+    // (the water's grid, texture_placing - render_pc/mesh_source.h original_strip; their original
     // vertices are still first): the bake's light is on these - a vertex those passes made carries only its corners'
-    // colours blended, not the bake's light, beside its own traced light (a relief side turned from the wall with the
-    // wall's colour said "no sun": BO, BA). What the fit reads (edges, terms, the faces' turning); empty: `triangles`.
+    // colours blended, not the bake's light, beside its own traced light.
+    // What the fit reads (edges, terms, the faces' turning); empty: `triangles`.
     // `baked_vertices`: how many of the vertices they use (the first); 0: all. Not in the data's content key.
     std::vector<std::array<uint32_t, 3>> baked_triangles;
     uint32_t baked_vertices = 0;
     // (round LV - the relit data whatever the geometry settings) The mesh as the level's file gives it, before those
     // passes: its own vertices are the first `file_vertices` (0: all - none made), and each vertex after them was made
-    // from earlier ones (`made`: smoothing's from the file's, relief's from those it relieved; one per made vertex). The
+    // from earlier ones (`made`; one per made vertex). The
     // relit data keys each mesh by this too (relit_mesh_original), so data made with other geometry settings still
     // gives the file's vertices their light and the made ones their sources' (relit_data_for_geometry). Not in the
     // content key; nothing traced reads it.
@@ -374,7 +371,7 @@ void relit_vertex_from_data(const RelitVertex& stored, bool clock_lit, RelitVert
 // (lighting round A3) Where a vertex's rays start: kRelitOffset off its surface along its normal and `inward` into it
 // (every ray of the analysis - sky, bounce, sun, lamps - and the game's traces again).
 [[nodiscard]] Vec3 relit_ray_origin(const Vec3& position, const RelitVertex& vertex);
-// (added by building relief) The meshes' made vertices (RelitMesh::sources) given their sources' traced light - the
+// The meshes' made vertices (RelitMesh::sources) given their sources' traced light - the
 // sun's, the sky's and the bounce's shares - blended (their own normals, colours and the rest kept). The tracing does it
 // last; also for light read back (the cache).
 void relit_derive(const RelitMesh& mesh, RelitVertices* light);
@@ -886,7 +883,7 @@ struct TwinTransform {
 [[nodiscard]] Vec3 relit_twin_direction(const TwinTransform& turn, const Vec3& direction);
 [[nodiscard]] std::vector<uint32_t> relit_twin_classes(std::span<const RelitMesh> meshes, std::span<const uint64_t> looks,
                                                        std::vector<TwinTransform>* turns = nullptr);
-// Each vertex's L from its links and the lamps' intensities (building relief's made vertices from their sources) - with
+// Each vertex's L from its links and the lamps' intensities (made vertices from their sources) - with
 // all lamps on, or (`on`, one a lamp) each x how much it is on.
 void relit_lamp_light(std::span<const RelitMesh> meshes, std::span<RelitVertices> light, const RelitLampLinks& links,
                       std::span<const RelitLamp> lamps, std::span<const float> on = {});

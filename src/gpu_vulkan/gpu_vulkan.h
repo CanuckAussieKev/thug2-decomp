@@ -67,7 +67,7 @@ void configure(const Choices& choices);
 
 // NOT ORIGINAL - (round FASTBOOT) Streamline's device set-up (NGX's start) goes on on a thread of its own after the
 // device is made; the game draws its first frames without it and switches over between two frames once it is done
-// (vulkan_context.h switch_to_additions). This waits for it and switches now - for a program that needs DLSS, DLSS-G or
+// (vulkan_context.h switch_to_additions). This waits for it and switches now - for a program that needs DLSS or
 // Reflex from its first frame (the check programs). The swapchain is made again before the next frame. False when
 // nothing was pending.
 bool finish_streamline_set_up();
@@ -165,9 +165,9 @@ struct RtReflectionSettings {
 void set_rt_reflection_settings(const RtReflectionSettings& settings);
 [[nodiscard]] RtReflectionSettings rt_reflection_settings();
 
-// NOT ORIGINAL - the linear frame, its exposure, tone mapping and colour grading (vulkan_hdr.h, docs/design/vulkan.md
+// NOT ORIGINAL - the linear frame, its exposure and tone mapping (vulkan_hdr.h, docs/design/vulkan.md
 // "HDR" and "A linear, scene-referred frame"): [Graphics] rt_exposure, rt_exposure_adapt, rt_local_exposure, rt_white_balance, rt_tonemap,
-// rt_saturation, rt_contrast, rt_white_point, rt_grade_lut. Independent of ray tracing. `on` (the game: always - round F; rt_hdr
+// rt_saturation, rt_contrast, rt_white_point. Independent of ray tracing. `on` (the game: always - round F; rt_hdr
 // retired): the world is drawn into 16-bit float targets in linear light and brought to the display's 0 - 1 by one
 // pass before the 2D; false (a check's): the 8-bit display-referred frame, nothing changed. Read when the device is made
 // (`on`; the rest any time).
@@ -192,7 +192,6 @@ struct HdrSettings {
     // (round U0b LIGHT COLOUR) the camera's auto white balance (vulkan_hdr.h, engine/gfx/rt_white_balance.h): balanced to
     // the light falling on the visible surfaces, along the Planckian locus; false: a fixed daylight (D65) white
     bool white_balance = true;
-    std::string grade_lut;  // a 3D LUT (.cube) applied last; empty: none (a path, as given)
 };
 void set_hdr_settings(const HdrSettings& settings);
 [[nodiscard]] HdrSettings hdr_settings();
@@ -253,7 +252,7 @@ void set_rt_fog_settings(const RtFogSettings& settings);
 [[nodiscard]] RtFogSettings rt_fog_settings();
 
 // NOT ORIGINAL - the sun, its glare and the bloom (vulkan_rt_sun.h, vulkan_rt_sky.h; docs/design/vulkan.md "The sun,
-// its glare and the sky"): [Graphics] rt_sun, rt_bloom, rt_sky_model, rt_lens_dirt. Nothing is drawn
+// its glare and the sky"): [Graphics] rt_sun, rt_bloom, rt_sky_model. Nothing is drawn
 // differently while all are off. The sun's parts need a sun - where the game shows one, else the level's baked one (ray
 // tracing enabled); the glare needs neither. (The screen-space rays, rt_shafts, were retired by the volumetric light:
 // the fog pass's shafts are the one light in the air. Retired by the physical air: rt_sun_size - the disc is the real
@@ -262,7 +261,6 @@ struct RtSunSettings {
     bool sun = false;          // the sun's disc drawn, the original's sun sprite and lens flare hidden
     bool bloom = false;        // the eye's glare: the frame's light spread (energy-conserving, a mip chain)
     bool sky_model = false;    // the sky model's colours used by the fog (aerial perspective) and the bounce light
-    bool lens_dirt = false;    // a faint dirt on the lens lit by the bloom (procedural)
 };
 void set_rt_sun_settings(const RtSunSettings& settings);
 [[nodiscard]] RtSunSettings rt_sun_settings();
@@ -325,83 +323,28 @@ bool parse_upscaler(const std::string& text, Upscaler* upscaler);
 bool parse_upscale_quality(const std::string& text, UpscaleQuality* quality);
 // (round DENOISE) auto / rr / ours; false: not one of them.
 bool parse_denoiser(const std::string& text, Denoiser* denoiser);
-// NOT ORIGINAL - frame generation and low latency (vulkan_framegen.h, docs/design/vulkan.md "Frame generation"):
-// [Graphics] frame_generation, frame_generation_provider, reflex. Frames made between the drawn ones from their motion
-// vectors and depth (the upscaler's - frame generation turns it on at native resolution when upscaler=off) by NVIDIA
-// DLSS Frame Generation (Streamline's DLSS-G, with Reflex; 2x - 4x where the device and driver allow) or AMD FSR 3 frame
-// generation (2x), the 2D kept out of the made frames. kOff (the default): nothing of either is loaded or made, and every
-// frame is as before. Read at start-up (the swap chain and the device's queues are made for it).
-enum class FrameGeneration : uint8_t { kOff, k2x, k3x, k4x };
-enum class FrameGenSource : uint8_t { kAuto, kDlss, kFsr }; // auto: DLSS-G where it runs, else FSR
-enum class Reflex : uint8_t { kOff, kOn, kBoost };          // NVIDIA Reflex low latency (always on with DLSS-G)
-struct FrameGenSettings {
-    FrameGeneration mode = FrameGeneration::kOff;
-    FrameGenSource source = FrameGenSource::kAuto;
-    Reflex reflex = Reflex::kOff;
-};
-void set_frame_generation_settings(const FrameGenSettings& settings);
-[[nodiscard]] FrameGenSettings frame_generation_settings();
-// The frames shown for each drawn one a mode asks for (1 - 4).
-[[nodiscard]] uint32_t frame_generation_multiplier(FrameGeneration mode);
-// Parsed from the ini's words (off / 2x / 3x / 4x - also 0 and 2 - 4; auto / dlss / fsr; off / on / boost - also 0 - 2);
-// false: not one of them.
-bool parse_frame_generation(const std::string& text, FrameGeneration* mode);
-bool parse_frame_generation_source(const std::string& text, FrameGenSource* source);
+// NOT ORIGINAL - NVIDIA Reflex low latency (vulkan_reflex.h, docs/design/vulkan.md "Reflex"): [Graphics] reflex. kOff
+// (the default): nothing of it is loaded. Read at start-up (Streamline is initialised with it before the device is made).
+enum class Reflex : uint8_t { kOff, kOn, kBoost };
+void set_reflex(Reflex reflex);
+// Parsed from the ini's words (off / on / boost - also 0 - 2); false: not one of them.
 bool parse_reflex(const std::string& text, Reflex* reflex);
-// What frame generation did so far (the checks', the log's): which provider runs ("DLSS-G" / "FSR"; null: none), at
-// what multiplier, its features made and released, the frames it was on for, and the frames the display was handed
-// (drawn and made) as the provider reports them.
-struct FrameGenCounts {
-    const char* provider = nullptr;
-    uint32_t multiplier = 1;
-    uint64_t features_made = 0;
-    uint64_t features_released = 0;
-    uint64_t frames_on = 0;
-    uint64_t frames_off = 0;
-    uint64_t frames_shown = 0;
-    uint64_t resets = 0;
-    bool reflex = false; // Reflex low latency is on
+// What Reflex did so far (the check's): whether it runs on the device, and the frame starts it paced (slReflexSleep).
+struct ReflexCounts {
+    bool running = false;
+    uint64_t sleeps = 0;
 };
-[[nodiscard]] FrameGenCounts frame_generation_counts();
-// NOT ORIGINAL - per-pixel lighting and surface maps (vulkan_surface.h; docs/design/vulkan.md "Per-pixel lighting and
-// surface maps", "One light model"): [Graphics] rt_pbr, rt_pbr_objects. Off: no map is read and every shader is as
+[[nodiscard]] ReflexCounts reflex_counts();
+// NOT ORIGINAL - per-pixel lighting and material kinds (vulkan_surface.h; docs/design/vulkan.md "Per-pixel lighting and
+// material kinds", "One light model"): [Graphics] rt_pbr, rt_pbr_objects. Off: no kinds are read and every shader is as
 // before. No ray tracing needed. (Round M: the light model is engine/gfx/rt_brdf.h's and every material value the
-// material table's - rt_material_table.h; the strengths rt_pbr_specular, rt_pbr_normal_strength, rt_relief_strength,
-// rt_characters_skin / _cloth / _hair are retired, and the bake's relighting by luma thresholds is gone.)
-inline constexpr float kRtReliefFadeStart = 0.5F; // (the map's level of detail - log2 texels a pixel - where relief fades)
-inline constexpr float kRtReliefFadeEnd = 2.5F;   // (... and where it is gone: its shift is under a pixel there)
+// material table's - rt_material_table.h.)
 struct RtPbrSettings {
     bool on = false;
     bool objects = true; // rt_pbr_objects: objects lit by lights per pixel too
-    // (added by surface relief - vulkan_surface.h "Relief"; docs/design/vulkan.md "Surface relief") [Graphics] rt_relief:
-    // parallax occlusion mapping on the surface-mapped draws whose material has relief (brick, stone, gravel, tiles,
-    // wood...), as deep as the material's relief (rt_material_table.h). The rest: the fade by the map's level of detail
-    // (sampling: the shift under a pixel).
-    bool relief = false;
-    float relief_fade_start = kRtReliefFadeStart;
-    float relief_fade_end = kRtReliefFadeEnd;
-    // (added for the characters - [Graphics] rt_characters; vulkan_surface.h "Characters"; docs/design/vulkan.md
-    // "Characters") the character models' surface maps used (tools/pbr_maps --models: the skaters', CAS parts', peds'
-    // textures as skin, cloth, denim, leather, rubber, hair) and shaded as their materials (round M: skin's diffusion,
-    // cloth's sheen, hair's fibres - the material table's values). Off: the models' maps aren't used.
-    bool characters = false;
 };
 void set_rt_pbr_settings(const RtPbrSettings& settings);
 [[nodiscard]] RtPbrSettings rt_pbr_settings();
-// NOT ORIGINAL - detail materials (vulkan_detail.h; docs/design/vulkan.md "Detail materials"): [Graphics] rt_detail,
-// rt_detail_strength. They act on the draws rt_pbr lights with a surface map (nothing without rt_pbr). rt_detail reads
-// the detail-material library (thug2-decomp-materials.t2dm, made by tools/detail_materials). Off: every shader is as
-// before. (The draw-time de-lighting, rt_delight, is retired.)
-inline constexpr float kRtDetailFadeStart = 0.5F; // (the detail's level of detail - log2 texels a pixel - where it fades)
-inline constexpr float kRtDetailFadeEnd = 3.0F;   // (... and where it is gone)
-struct RtDetailSettings {
-    bool on = false;          // rt_detail: the detail layer and the kinds' real materials
-    float strength = 1.0F;    // rt_detail_strength: the detail layer's strength (0 - 2)
-    float fade_start = kRtDetailFadeStart;
-    float fade_end = kRtDetailFadeEnd;
-};
-void set_rt_detail_settings(const RtDetailSettings& settings);
-[[nodiscard]] RtDetailSettings rt_detail_settings();
 // NOT ORIGINAL - an art style (vulkan_style.h; docs/design/vulkan.md "Art style"): [Graphics] rt_style and its
 // rt_style_* knobs - all put to use at once. A post-process over each viewport's world after the tone mapping and the
 // upscaler, before the 2D. off (the default): nothing changes. No ray tracing or HDR needed.
@@ -419,8 +362,7 @@ enum class ArtStyle : uint8_t {
     kNoir = 8,        // a high-contrast duotone, film grain, a vignette (vulkan_style_looks.cpp)
     kThermal = 9,     // a false-colour heat camera (vulkan_style_looks.cpp)
     // (added by the fisheye lens - vulkan_fisheye.h: the camera widened and the picture through a 90s fisheye adapter,
-    // the camera effects' pass at rt::ViewOrder::kLens; its knobs rt_fisheye_strength, _vignette, _circle are
-    // CameraFxSettings')
+    // its pass at rt::ViewOrder::kLens; its knobs rt_fisheye_strength, _vignette, _circle are FisheyeSettings')
     kFisheye = 10,    // the lens alone: no style pass
     kFisheyeVhs = 11, // the lens and the vhs style's pass - without the vhs' own barrel (rt_style_vhs_fisheye): the lens replaces it
 };
@@ -472,17 +414,6 @@ struct StyleSettings {
 };
 void set_style_settings(const StyleSettings& settings);
 [[nodiscard]] StyleSettings style_settings();
-// NOT ORIGINAL - grass (vulkan_grass.h; docs/design/vulkan.md "Grass"): [Graphics] grass, grass_density, grass_height -
-// all put to use at once (grass_distance retired, round CULL2: drawn as far as it is seen, thinned with the distance). Blades on the ground where the level's collision says grass, drawn after the
-// opaque world and the ray-traced effects (each blade takes the shaded ground at its root). `on` false (the default): nothing is gathered or
-// drawn. No ray tracing needed.
-struct GrassSettings {
-    bool on = false;
-    float density = 1.0F;              // x the blades a square metre (0.25 - 4)
-    float height = 1.0F;               // x the blades' height (0.25 - 3)
-};
-void set_grass_settings(const GrassSettings& settings);
-[[nodiscard]] GrassSettings grass_settings();
 // NOT ORIGINAL - snow (vulkan_snow.h; docs/design/vulkan.md "Snow"): [Graphics] snow, snow_depth, snow_trail_quality,
 // snowfall - all put to use at once. A layer of snow over every outdoor level's open ground that the skaters, peds and
 // vehicles part, its spray, snow falling. `on` false (the default): nothing is gathered or drawn. No ray tracing needed.
@@ -514,18 +445,6 @@ struct PaintSettings {
 };
 void set_paint_settings(const PaintSettings& settings);
 [[nodiscard]] PaintSettings paint_settings();
-// NOT ORIGINAL - decals and clutter (vulkan_scatter.h; docs/design/vulkan.md "Decals and clutter"): [Graphics] rt_decals,
-// rt_decals_density, clutter, clutter_density - all put to use at once. Marks (cracks, stains, oil, tyre marks, gum, wet
-// patches, grime) and small props (leaves, litter, weeds, pebbles) over the level's surfaces, read from its collision and
-// kept off its skate lines. Both off (the default): nothing is gathered or drawn. No ray tracing needed.
-struct ScatterSettings {
-    bool decals = false;
-    float decal_density = 1.0F;   // x the decals a square metre (0.25 - 4)
-    bool clutter = false;
-    float clutter_density = 1.0F; // x the items (0.25 - 4)
-};
-void set_scatter_settings(const ScatterSettings& settings);
-[[nodiscard]] ScatterSettings scatter_settings();
 // NOT ORIGINAL - water shading (vulkan_water.h; docs/design/vulkan.md "Water"): [Graphics] rt_water, rt_wind (the
 // weather's, engine/gfx/wind.h), rt_water_clarity, rt_water_foam, rt_water_tint, rt_water_geometry. The game's
 // water surfaces (the moving materials render_pc marks - engine/gfx/water_surfaces.h - where they face up) drawn with
@@ -546,57 +465,25 @@ struct WaterSettings {
 };
 void set_water_settings(const WaterSettings& settings);
 [[nodiscard]] WaterSettings water_settings();
-// NOT ORIGINAL - the camera effects (vulkan_camera_fx.h; docs/design/vulkan.md "Camera effects"): [Graphics]
-// rt_motion_blur, rt_motion_blur_strength, rt_dof, rt_dof_strength, rt_grade, rt_grade_strength, rt_grade_vignette,
-// rt_grade_grain, rt_grade_levels, the fisheye lens' knobs (vulkan_fisheye.h) - all put to use at once.
-// Post-processes over each viewport's world: motion blur and depth of field after the upscaler, the fisheye lens after
-// them (on with the art styles fisheye and fisheye_vhs - StyleSettings, style_has_lens), the grade after the art style,
-// all before the 2D. Everything off (the default): nothing changes - no pass, no motion vectors, the camera's field of
-// view as the game sets it. No ray tracing or HDR needed.
-// rt_grade's looks (tables made here from formulas, no files): neutral changes no colour (the vignette and grain only),
-// level the look rt_grade_levels names for the level being played (neutral when it names none).
-enum class GradeLook : uint8_t {
-    kOff = 0,
-    kNeutral = 1,
-    kWarm = 2,        // late afternoon sun: warm highlights, a touch of gold
-    kCool = 3,        // overcast morning: blue-green shadows, cooler whites
-    kFilmic = 4,      // a film print: a soft S curve, rich mid-tones, quieter highlights
-    kBleach = 5,      // bleach bypass: silvery, low saturation, hard contrast
-    kSkateVideo = 6,  // a 2000s skate video: punchy colour, deep blacks, teal shadows and warm skin
-    kLevel = 7,       // the level's own (rt_grade_levels)
+// NOT ORIGINAL - the fisheye lens' knobs (vulkan_fisheye.h; engine/gfx/fisheye_lens.h): [Graphics] rt_fisheye_strength,
+// rt_fisheye_vignette, rt_fisheye_circle. The lens itself is on with the art styles fisheye and fisheye_vhs (rt_style;
+// style_has_lens): the camera's field of view widened and the picture drawn through a 90s fisheye adapter, after the
+// upscaler, before the 2D. No ray tracing or HDR needed. strength: the distortion and the widening together (0 none, 0.5
+// equidistant, 0.75 equisolid, 1 orthographic); vignette: the adapter's dark corners; circle: 0 the whole frame, 1 a round
+// frame touching the picture's top and bottom.
+inline constexpr float kFisheyeStrength = 0.75F; // (rt_fisheye_strength's default: equisolid - fisheye_lens.h kStrengthDefault)
+inline constexpr float kFisheyeVignette = 0.5F;  // (rt_fisheye_vignette's)
+inline constexpr float kFisheyeCircle = 0.5F;    // (rt_fisheye_circle's: rounded - the adapter's black corners, the 90s look)
+struct FisheyeSettings {
+    float strength = kFisheyeStrength;
+    float vignette = kFisheyeVignette;
+    float circle = kFisheyeCircle;
 };
-inline constexpr unsigned kGradeLookCount = 8;
-// "off", "neutral", ... "skate_video", "level" (an unknown value: "off").
-[[nodiscard]] const char* grade_look_name(GradeLook look);
-// A name (any case; "skate video" and "skatevideo" read as skate_video); false (untouched) when it is none.
-bool parse_grade_look(const std::string& text, GradeLook* look);
-inline constexpr float kMotionBlurShutter = 0.5F; // (rt_motion_blur_strength's default: a 180-degree shutter)
-inline constexpr float kDofStrength = 1.4F;       // (rt_dof_strength's: the f-number - engine/gfx/camera_lens.h)
-inline constexpr float kFisheyeStrength = 0.75F;  // (rt_fisheye_strength's: equisolid - fisheye_lens.h kStrengthDefault)
-inline constexpr float kFisheyeVignette = 0.5F;   // (rt_fisheye_vignette's)
-inline constexpr float kFisheyeCircle = 0.5F;     // (rt_fisheye_circle's: rounded - the adapter's black corners, the 90s look)
-struct CameraFxSettings {
-    bool motion_blur = false;
-    float motion_blur_strength = kMotionBlurShutter; // the shutter's share of the frame's time (0 - 1)
-    bool dof = false;
-    float dof_strength = kDofStrength; // the lens's f-number (0.7 - 32; engine/gfx/camera_lens.h): lower, softer away from the focus
-    GradeLook grade = GradeLook::kOff;
-    float grade_strength = 1.0F; // the look over the picture (0 - 1)
-    float grade_vignette = 0.0F; // with a look: the corners darkened (0 - 1)
-    float grade_grain = 0.0F;    // with a look: film grain (0 - 1)
-    std::string grade_levels;    // rt_grade_levels: "<scene>:<look>,..." - the look of each level under rt_grade=level
-    // The fisheye lens' knobs (vulkan_fisheye.h; engine/gfx/fisheye_lens.h) - the lens itself is on with the art styles
-    // fisheye and fisheye_vhs ([Graphics] rt_style; style_has_lens): the camera's field of view widened and the picture
-    // drawn through a 90s fisheye adapter. strength: the distortion and the widening together (0 none, 0.5 equidistant,
-    // 0.75 equisolid, 1 orthographic); vignette: the adapter's dark corners; circle: 0 the whole frame, 1 a round frame
-    // touching the picture's top and bottom.
-    float fisheye_strength = kFisheyeStrength;
-    float fisheye_vignette = kFisheyeVignette;
-    float fisheye_circle = kFisheyeCircle;
-    // (round FA) [debug] rt_debug_view: the lighting's debug view (vulkan_debug_view.h - "off", "lamps", ... "flicker")
-    std::string debug_view = "off";
-};
-void set_camera_fx_settings(const CameraFxSettings& settings);
-[[nodiscard]] CameraFxSettings camera_fx_settings();
+void set_fisheye_settings(const FisheyeSettings& settings);
+[[nodiscard]] FisheyeSettings fisheye_settings();
+
+// (round FA) [debug] rt_debug_view: the lighting's debug view by its name (vulkan_debug_view.h - "off", "lamps", ...
+// "flicker"; an unknown one: off, logged).
+void set_debug_view_setting(const std::string& name);
 
 } // namespace render::vulkan

@@ -46,8 +46,8 @@ namespace {
 bool graphics_family(config::Group group)
 {
     return group == config::Group::kGraphics || group == config::Group::kLighting || group == config::Group::kSurfaces ||
-           group == config::Group::kSky || group == config::Group::kColour || group == config::Group::kCamera ||
-           group == config::Group::kStyle || group == config::Group::kUpscaling;
+           group == config::Group::kSky || group == config::Group::kColour || group == config::Group::kStyle ||
+           group == config::Group::kUpscaling;
 }
 
 // The tab a spec is shown in (the graphics families are one tab: Graphics).
@@ -239,9 +239,6 @@ std::vector<RowState> row_states(const config::Resolution& resolution, const std
         row.reason = item.reason;
         if (row.reason.empty() && !item.limits.empty()) {
             row.reason = item.limits.front(); // (in effect, only in part: the time of day online)
-        }
-        if (!item.conflicts.empty()) {
-            row.conflict = item.conflicts.front();
         }
         for (size_t choice = 0; choice < spec.choices.size() && choice < item.blocked.size(); ++choice) {
             core::at(row.possible, choice) = core::at(item.blocked, choice).empty();

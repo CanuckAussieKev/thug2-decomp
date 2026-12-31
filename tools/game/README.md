@@ -139,8 +139,8 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   specks over the settled picture (the median of the last N frames) and over their 5x5 neighbourhood, and the RMS error.
 - `node tools/game/workspace_parity.ts check|sync --workspace C:\Games\THUG2-<n> [--owner <lock holder>]
   [--settings main|<screenshot sidecar .txt>|none] [--dry-run]` - is a workspace the main install's game? `check`
-  compares, file by file (size and time), what a look depends on - the game's Data (its building relief and surface-map
-  files), the data overlays, the material library, the relit data (the folder's own files; its
+  compares, file by file (size and time), what a look depends on - the game's Data (its material-kinds
+  files), the data overlays, the relit data (the folder's own files; its
   archive and bake logs aside), the TypeScript scripts, the DLLs beside the exe - prints what the game's start-up line
   "settings: capabilities" would find in each, the places that differ and the [Graphics] / [features] / [debug] keys
   that differ (exit 1 when content does). `sync` copies what's missing or different from the main install (read only)
@@ -400,23 +400,17 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   brightened more often than the baked-bright ones (more in the shade); the `on` logs showing "rt_gi: the first indirect
   light pass" and no skip. `--set Graphics.rt_gi_rays=4` etc. try the other settings; the passes' device time is in the
   logs ("rt_gi: <x> ms a pass on the device").
-  `--effect tess` (both commands): smoothed curves (`[Graphics] rt_tessellation`) - 0 / 1, the rest as the ini and --set
-  have it; the plan's `qpsch` and `qpBO` groups (`--groups qpsch,qpBO`: sch's quarter pipe still and with the skater
-  riding up it, fences, barriers, a taxi; BO's start, cannons, statues). `--expect drawn`: the mean luma change at most 6,
-  at most 0.1% turned black (a hole) or white (the sky through a crack), some spot changed by 0.05% or more; the `on`
-  logs show "rt_tessellation: on" and a "meshes smoothed" line, the `off` ones neither; the levels' smoothing totals and
-  the frame times reported.
   `--effect relit` (both commands): the relit mode (`[Graphics] rt_relit` - the level lit again from its relit data,
   engine/gfx/draft/rt_relit.h; the data made first by relit_bake.ts below) - 0 / 1 with `ray_tracing=1`, the other effects as the ini and --set have them; `--set` reaches
   the baseline too (main's build with the same look: `off` must be it). `--expect drawn`: the mean luma change at most
   20 and the mean (signed) within 6 levels, at most 0.1% turned black and 0.5% white; a level whose bake shows no sun
   changed at most 0.1%; the `on` logs show "rt_relit: ... meshes written" (or "the bake shows no sun"), the `off` ones
   no `rt_relit:` line; the analysis's lines and the frame times reported.
-  `--effect pbr` (both commands): per-pixel lighting and surface maps (`[Graphics] rt_pbr`) - `rt_pbr=0` / `1`, the rest
+  `--effect pbr` (both commands): per-pixel lighting (`[Graphics] rt_pbr`) - `rt_pbr=0` / `1`, the rest
   of the ini as the workspace has it with `--set`'s values (the user's look: `--set Graphics.ray_tracing=1 ...`); make
-  the workspace's maps first (`node tools/pbr_maps/pbr_maps.ts make --game <workspace> --levels foun,z_dt,bo,...`,
+  the workspace's material kinds first (`node tools/material_kinds/material_kinds.ts make --game <workspace> --levels foun,z_dt,bo,...`,
   under its lock; `remove` after). `--expect drawn`: the mean luma change at most 25, at most 0.1% turned black and 2%
-  white, some spot changed by 0.5% or more; the `on` logs showing "rt_pbr: per-pixel lighting on" and maps attached,
+  white, some spot changed by 0.5% or more; the `on` logs showing "rt_pbr: per-pixel lighting on" and kinds attached,
   the `off` ones neither; each configuration's frame times reported.
   `--effect upscale [--upscaler dlss|fsr|auto[:dlaa|quality|balanced|performance|ultra]]` (both commands): upscaling
   (`[Graphics] upscaler`) - `off` upscaler=off (the window's size, the workspace's msaa), `on` the `--upscaler` given
@@ -439,14 +433,6 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   corners, lamps, the skater's box) with limits, heat maps and the worst cells (with the nearest probe's mesh and
   material); `html <out>` a self-contained page; `textures --game <folder> --out <folder>` every level's textures by
   their file's alpha against how the levels draw them (nothing run). Workspaces only, under the lock, muted.
-- `node tools/game/tess_gap.ts run --game C:\Games\THUG2-<n> --build <x64 build> --level <name> --at x,y,z,heading --out
-  <folder> [--set S.key=v]...` - how far the drawn surfaces are from the collision with `rt_tessellation` 0 and 1: under
-  the workspace's lock, the build deployed, the level loaded twice (`ray_tracing=1`), the skater stood at --at and a fan
-  of rays (every 10 degrees round, four pitches down, from 150 units over him) cast with `colprobe` and `rtprobe`; per
-  ray hitting a slope (the collision's normal 0.2 - 0.97 up) on the same surface both ways, the gap along its normal
-  (positive: the drawn surface behind the collision - the wheels float; negative: they sink). Fails when the smoothing
-  moved a surface more than --cap (2). `report <folder>` reads the logs again. E.g. sch's quarter pipe: `--level sch
-  --at 960,-440,2550,90`.
 - `node tools/game/frame_bench.ts run --game C:\Games\THUG2-<n> --out <folder> [--build <x64 build>] [--settings <ini>]
   [--levels BO,AU,z_dt,sch,foun] [--seconds 30] [--runs 1] [--samples] [--no-lock] [--owner <name>] [--set S.key=v]...` -
   frame times in the game (`[debug] frame_profile`, src/platform/frame_profile.h): under the workspace's lock (`--no-lock`:
@@ -611,12 +597,10 @@ and line endings kept), then put to use:
   `anisotropy`, `ResolutionX` / `ResolutionY` / `Windowed` / `Borderless` (the display is made again before the next
   frame: the back buffer, its samples, the swap chain), PartyMod's drawing keys, the split comparison, the input and
   glyph keys, `mute_audio` (a workspace's game stays muted), the [features] / [debug] switches;
-- by loading the level again (`rt_tessellation` and its knobs, `rt_displacement`, `building_relief`, `tess_log`): the
-  game's own level load, then the skater put back where he stood, facing the same way; offline only (refused online,
-  with the level editor open, in the front end), and the level's run starts again; asked for while paused it waits
-  for the game to run;
-- at the next start - the few that say why (`restarts` lists them: `renderer`, `ray_tracing`, frame generation and
-  Reflex, `vulkan_device`, `vulkan_validation`, `gpu_crash_markers`, `rt_opacity_micromaps`, `dpi_aware`, the start-up
+- by loading the level again (`[debug] rt_smooth_normals` and its gap): the game's own level load, then the skater put
+  back where he stood, facing the same way; offline only (refused online, with the level editor open, in the front end),
+  and the level's run starts again; asked for while paused it waits for the game to run;
+- at the next start - the few that say why (`restarts` lists them: `renderer`, `ray_tracing`, Reflex, `vulkan_device`, `vulkan_validation`, `gpu_crash_markers`, `rt_opacity_micromaps`, `dpi_aware`, the start-up
   choices).
 
 Commands (keys as `section/key`, `[section]key` or the key alone; `help` lists them):
@@ -665,7 +649,7 @@ the level asked for (its load script running, its world the scene its level stru
 under its name) and ends with exit code 2 when the level never came up or 3 when another scene did: FAILED in the
 report with the log's reason; --skip-built keeps only a level whose log shows it started. A level without data
 keeps the original game's lighting (relit, the time of day and the ray-traced lights out of effect there); data made
-with other geometry settings (building relief, smoothed curves, `rt_water_geometry`) is out of date: build it again. Needs the Vulkan
+with other geometry settings (`rt_water_geometry`) is out of date: build it again. Needs the Vulkan
 renderer's build with ray tracing (a ray tracing GPU, the 64-bit game). Nothing here goes online.
 
 **The archive** (relit_archive.ts): the bake is deterministic, so each finished bake is also kept in

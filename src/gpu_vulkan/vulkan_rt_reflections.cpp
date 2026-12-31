@@ -47,7 +47,6 @@
 #include "gpu_vulkan/vulkan_ring.h"
 #include "engine/gfx/rain.h"
 #include "gpu_vulkan/vulkan_rain.h"
-#include "gpu_vulkan/vulkan_scatter.h"
 #include "platform/run_log.h"
 
 namespace render::vulkan {
@@ -68,7 +67,7 @@ constexpr uint64_t kReportNoMaterials = 0x52360008U;
 // 1707 x 960, BO at night - the shine's rough pixels most of it; under Ray Reconstruction one ray a pixel a frame, as
 // 2026's path-traced games trace their reflections)
 constexpr uint32_t kRoughRays = 1;
-// (added for the surface reflections) the roughest surface-map texel that reflects (perceptual roughness; faded out from
+// (added for the surface reflections) the roughest surface that reflects (perceptual roughness; faded out from
 // three quarters of it), a rough surface's cone per GGX alpha (radians)
 constexpr float kSurfaceRoughest = kReflectionRoughest; // (round M: the surface shading's twin, vulkan_rt_reflections.h)
 constexpr float kSurfaceConePerAlpha = 1.0F;
@@ -141,7 +140,7 @@ layout(set = 0, binding = 3, std140) uniform Pass {
 const uint INSTANCE_OBJECT = 32u; // (rt::InstanceFlag kObject)
 const uint CLASS_WATER = 1u;      // (rt::kReflectWater, kReflectGlass)
 const uint CLASS_GLASS = 2u;
-const uint CLASS_SURFACE = 3u;    // (rt::kReflectSurface: glossy by its surface map)
+const uint CLASS_SURFACE = 3u;    // (rt::kReflectSurface: by its material's kind)
 const uint CLASS_COAT = 4u;       // (rt::kReflectCoat: a shine mask's coat - round SHINE)
 const uint MASK_PASS_CLEAR = 1u;  // (a mask pass's kind: rt::kMaskClear; kMaskOpaque 2)
 const float MAX_CONE = 0.5;       // (a rough surface's cone at most, radians)
@@ -285,30 +284,26 @@ vec3 hit_lamps(BrdfMaterial m, vec3 point, vec3 n, vec3 v)
     return sum * pass.lamp_scale.x;
 }
 
-// (round M) A hit's material, as its own pixels' (ff_shaders.cpp surface_material): `albedo` the texel decoded; with a
-// surface map, the record's F0 (the material table's, by the map's kind - MaterialRecord::f0) and the map's roughness
-// at the hit (level 0: a reflection's hit is seen small and its highlight alone depends on it), the detail kind's
-// where it replaces it; a metal (F0 above any dielectric's) reflects its albedo as its F0; without a map the table's
-// painted surface (HIT_F0 / HIT_ROUGHNESS).
+// (round M) A hit's material, as its own pixels' (ff_shaders.cpp surface_material): `albedo` the texel decoded; the
+// record's F0 and roughness (the material table's, by its texture's kind - MaterialRecord); a metal (F0 above any
+// dielectric's) reflects its albedo as its F0; without a known kind the table's painted surface (HIT_F0 / HIT_ROUGHNESS).
 const float HIT_METAL_F0 = 0.2;
-BrdfMaterial hit_material(uint id, HitVertices v, vec2 barycentrics, vec3 albedo)
+BrdfMaterial hit_material(uint id, vec3 albedo)
 {
     Material surface = material(id);
-    if (!material_has_surface(id) || surface.f0 <= 0.0) {
+    if (!material_known(id) || surface.f0 <= 0.0) {
         return brdf_material(albedo, vec3(HIT_F0), HIT_ROUGHNESS);
     }
-    float r = clamp(material_surface_lod(id, hit_uv(v, barycentrics), 0.0).b, 0.0, 1.0);
-    r = mix(r, surface.kind_roughness, surface.kind_roughness_weight);
     if (surface.f0 >= HIT_METAL_F0) {
-        return brdf_material(vec3(0.0), albedo, r);
+        return brdf_material(vec3(0.0), albedo, surface.roughness);
     }
-    return brdf_material(albedo, vec3(surface.f0), r);
+    return brdf_material(albedo, vec3(surface.f0), surface.roughness);
 }
 
 // (round O - one light for everything, the audit's M8 / D1) The light a reflection ray's hit shows, as the surface's own
 // pixels show it, through round M's light model (engine/gfx/rt_brdf.h brdf_direct / brdf_ambient): `texel` its
 // texture's colour x its material's (display-referred), `point` / `n` where and which way it faces, `v` toward the
-// ray's start, `travelled` the path to it. Its material: the albedo the texel decoded and calibrated (round MATALB:
+// ray's start, `travelled` the path to it. Its material: the albedo the texel decoded (round MATALB:
 // material_albedo - no tint), F0 and roughness its material's (hit_material - round M's material table).
 //  - the relit world: the light store at the hit - the sky and the bounce (word 0: its every-direction light, as the
 //    ambient's diffuse and specular light), the sun's light x its visibility traced here, the lamps the store lights
@@ -329,14 +324,14 @@ vec3 hit_light(uint id, uint instance, uint primitive, vec2 barycentrics, HitVer
         // (round LD2: a world surface with a light store - the sun by the light model x its visibility traced here, its
         // own emission (a lamp's lens or bulb seen in a reflection at its luminance), the lamps; nothing of the bake)
         vec3 albedo = material_albedo(id, linear_from_display(texel));
-        BrdfMaterial m = hit_material(id, v, barycentrics, albedo);
+        BrdfMaterial m = hit_material(id, albedo);
         float seen = dot(n, pass.sun.xyz) > 0.0 ? sun_seen(point, n, travelled) : 0.0;
         vec3 sun = pass.sun.w > 0.0 ? brdf_direct(m, n, to_eye, pass.sun.xyz, pass.sun_light.rgb * seen) : vec3(0.0);
         return sun + linear_from_display(texel) * emit * GEOMETRY_LIGHT_EXPOSURE + hit_lamps(m, point, n, to_eye);
     }
     ObjectLight l;
     if (object && hit_object_light(instance, l) && l.linear) {
-        BrdfMaterial m = hit_material(id, v, barycentrics, material_albedo(id, linear_from_display(texel)));
+        BrdfMaterial m = hit_material(id, material_albedo(id, linear_from_display(texel)));
         vec3 around = object_light_with(l, n, 0.0); // (the probe's light at the normal: no key)
         float key_length = length(l.key_direction);
         vec3 toward = key_length > 1.0e-6 ? -l.key_direction / key_length : vec3(0.0, 1.0, 0.0);
@@ -590,14 +585,13 @@ void main()
                     float lod = level_for(id, v, a, b, c, pass.ambient.w * t);
                     // The surface's material - its reflection is weighed by the one light model's E for it
                     // (specular_share) - and how the reflection enters the pixel:
-                    //  - a surface shaded by the light model through its surface map (CLASS_SURFACE: rt_pbr's maps - the
-                    //    record's F0 the material table's for the map's kind, a metal's its texel's colour; the map's
-                    //    roughness at the hit, the detail kind's where it replaces it): its own shading left its
-                    //    environment's specular out where the texel is smoother than kReflectionRoughest (ff_shaders.cpp
+                    //  - a surface shaded by the light model as its texture's kind (CLASS_SURFACE: rt_pbr's - the record's
+                    //    F0 and roughness the material table's, a metal's F0 its texel's colour): its own shading left its
+                    //    environment's specular out where the material is smoother than kReflectionRoughest (ff_shaders.cpp
                     //    surface_finish: smoothstep(0.75 x it, it, roughness) of it kept) - the traced reflection is ADDED,
                     //    E x the share left out; nothing of the drawn pixel is taken away (never twice);
                     //  - the game's own shine (an environment-mapped pass - water, glass and the rest: car paint, a
-                    //    kerb's sheen - with no surface map): the drawn pixel holds the game's picture of the sky as the
+                    //    kerb's sheen - on a texture of no known kind): the drawn pixel holds the game's picture of the sky as the
                     //    surface's estimate of its environment, which can't be taken out of the colour - the reflection
                     //    REPLACES E of the pixel (colour x (1 - E) + reflection x E); its material the table's water,
                     //    glass or lacquer (rt_material_table.h).
@@ -612,8 +606,7 @@ void main()
                     float left_out = 1.0;
                     if (kind == CLASS_SURFACE) {
                         vec2 uv = hit_uv(v, bary);
-                        r = clamp(material_surface_lod(id, uv, lod).b, 0.0, 1.0);
-                        r = mix(r, surface.kind_roughness, surface.kind_roughness_weight); // (the kind's, rt_detail)
+                        r = surface.roughness;
                         vec3 albedo = linear_from_display(clamp((material_texel_lod(id, uv, lod) * surface.colour).rgb,
                                                                 0.0, 1.0));
                         f0 = surface.f0 >= HIT_METAL_F0 ? albedo : vec3(surface.f0);
@@ -622,7 +615,7 @@ void main()
                         if (pass.surface.w > 0.5) {
                             left_out = 0.0; // (ReSTIR GI's: its shading took the traced environment's specular)
                         }
-                        mask = 1.0; // (the whole surface is the map's material: its shading left the estimate out everywhere)
+                        mask = 1.0; // (the whole surface is one material: its shading left the estimate out everywhere)
                     } else if (kind == CLASS_WATER) {
                         f0 = vec3(WATER_F0);
                         r = WATER_ROUGHNESS;
@@ -940,7 +933,7 @@ constexpr uint32_t kBindingBase = 8; // (added for the glass) the base layer: wr
 constexpr uint32_t kBindingSky = 9;
 constexpr uint32_t kBindingSkyCloudLight = kBindingSky + 2;
 constexpr uint32_t kBindingSkyCloudInfo = kBindingSky + 3;
-constexpr uint32_t kBindingWet = 13; // (added by the decals) the puddles' wet mask (vulkan_scatter.h), WET only
+constexpr uint32_t kBindingWet = 13; // (added by the rain) the puddles' wet mask (vulkan_rain.h rain_wet_mask), WET only
 // (round WF) 14 - 21: the light list and the radiance cache (vulkan_light_list.h FrameLightList - the alias table, the
 // emitters, the lamps, the instances' first triangles, the triangles' slots, the sky's grid and its alias, the cache),
 // 22 their block (ListBlock) - the LIST variants only
@@ -998,7 +991,7 @@ struct ReflectionState {
     VkSampler sampler = VK_NULL_HANDLE;
     VkShaderModule vertex = VK_NULL_HANDLE;
     std::array<VkPipeline, 4> trace{}; // single-sampled depth, multisampled; then the same with the sky (SKY)
-    std::array<VkPipeline, 2> trace_wet{}; // (added by the decals) single-sampled, without and with the sky (on first use)
+    std::array<VkPipeline, 2> trace_wet{}; // (added by the rain) single-sampled, without and with the sky (on first use)
     // (round WF) the same lit by the light list (a view ReSTIR GI lit): the trace's 4, then the puddles' 2 (on first use)
     std::array<VkPipeline, 6> trace_listed{};
     bool listed_failed = false;
@@ -1008,7 +1001,7 @@ struct ReflectionState {
     std::vector<std::unique_ptr<ViewSlot>> slots;
     bool standard_samples = false;
     bool failed = false;
-    bool wet_failed = false; // (added by the decals) the puddles' trace couldn't be made
+    bool wet_failed = false; // (added by the rain) the puddles' trace couldn't be made
     std::string wet_error;   // ... and why
     uint64_t passes = 0;
     uint64_t without_mirrors = 0;
@@ -1189,7 +1182,7 @@ std::string compute_source(const char* body, bool multisampled, bool materials, 
     // (round M) the hits' surface without a map: the material table's painted surface
     source += "#define HIT_F0 " + std::to_string(std::get<0>(rt::material_f0(rt::MaterialKind::kPainted))) +
               "\n#define HIT_ROUGHNESS " + std::to_string(rt::material_values(rt::MaterialKind::kPainted).roughness) + "\n";
-    // the reflecting surfaces' materials without a surface map (the material table's): water, glass and lacquer (the
+    // the reflecting surfaces' materials without a known kind (the material table's): water, glass and lacquer (the
     // game's shine on anything else)
     const auto material_defines = [&source](const char* name, rt::MaterialKind kind) {
         source += std::string("#define ") + name + "_F0 " + std::to_string(std::get<0>(rt::material_f0(kind))) +
@@ -1236,7 +1229,7 @@ std::string compute_source(const char* body, bool multisampled, bool materials, 
     return source;
 }
 
-// (added by the decals - vulkan_scatter.h) The trace's body with the puddles: where the decals' wet mask (kBindingWet)
+// (added by the rain - vulkan_rain.h) The trace's body with the puddles: where the rain's wet mask (kBindingWet)
 // has a puddle and the surface shown is the world's, it reflects as water does - its reflectivity the mask's (if more
 // than its own), rt::kReflectWaterF0 face-on and Schlick's curve, the whole of it (no environment mask). (Round W2) A
 // surface the light model shades through its map (CLASS_SURFACE) is the world shader's wet material instead - its F0
@@ -2135,7 +2128,7 @@ VkImageUsageFlags rt_reflections_depth_usage(const Backend& state, VkFormat form
 
 namespace {
 
-// (added by the decals) The trace with the puddles (vulkan_scatter.h), single-sampled, with or without the sky - made on
+// (added by the rain) The trace with the puddles (vulkan_rain.h), single-sampled, with or without the sky - made on
 // first use; null (logged once, the reason in `why` when given) when it can't be.
 VkPipeline wet_pipeline(Backend& state, bool sky, std::string* why = nullptr)
 {
@@ -2243,14 +2236,13 @@ bool record_rt_reflection_pass(Backend& state, const rt::ViewDrawn& view)
         }
         return false;
     }
-    // (added by the decals) the puddles' wet mask the decals drew for this viewport (single-sampled targets); (added by the
-    // rain - vulkan_rain.h) the rain's when it drew one: its films and puddles over the decals' puddles
-    const Image* const rain_wet = rain_wet_mask(state, view.rect);
-    const Image* const wet = rain_wet != nullptr ? rain_wet : scatter_wet_mask(state, view.rect);
+    // (added by the rain - vulkan_rain.h) the wet mask it drew for this viewport (single-sampled targets): its films and
+    // puddles
+    const Image* const wet = rain_wet_mask(state, view.rect);
     if (scene.reflective_instances == 0 && wet == nullptr) {
         ++own.without_mirrors;
         if (first_report(state, kReportNoMirrors)) {
-            get_log("vulkan: rt_reflections: nothing reflective in the scene (no environment-mapped material, none glossy by its surface map) - the "
+            get_log("vulkan: rt_reflections: nothing reflective in the scene (no environment-mapped material, none of a known kind) - the "
                     "reflection pass skipped while that lasts");
         }
         return false;

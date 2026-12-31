@@ -19,7 +19,7 @@
 //       full  rt_relit=1, rt_shadows=1, rt_ao=1, rt_gi=1, rt_lights=auto - every light term on (rt_gi stays out of effect
 //             where the settings model says relit owns the bounce)
 //     Both: tod=level, and the look effects that don't light (HDR, bloom, fog, reflections, per-pixel lighting,
-//     smoothing, depth of field) off, so only the lighting differs.
+//     smoothing) off, so only the lighting differs.
 //   node tools/game/light_audit.ts compare <out> --a <tag-config> --b <tag-config> [--limits <json>]
 //     Per picture, per region of `a` (the reference): the mean brightness of `b` over `a`'s - the whole picture,
 //     `lit` (above the picture's Otsu split: sunlit), `shade` (below it), `corners` (its darkest tenth), `lamps` (its
@@ -88,14 +88,9 @@ export const SHARED: Record<string, string> = {
     "Graphics.rt_shafts": "0",
     "Graphics.rt_reflections": "0",
     "Graphics.rt_pbr": "0",
-    "Graphics.rt_tessellation": "0",
-    "Graphics.rt_dof": "0",
-    "Graphics.rt_motion_blur": "0",
     "Graphics.rt_cel": "0",
     "Graphics.rt_style": "off",
-    "Graphics.rt_decals": "0",
     "Graphics.upscaler": "off",
-    "Graphics.frame_generation": "off",
 };
 export const CONFIGS = {
     bake: {
@@ -619,7 +614,7 @@ function textureCensus(game: string, out: string, levels: string[] | null): numb
     const smoothSolid = table.get("smooth|solid") ?? 0;
     const smoothCut = table.get("smooth|cut-out") ?? 0;
     lines.push(
-        `soft alpha in the file but drawn solid (the alpha never looked at - a surface like any other: eligible for de-lighting): ${smoothSolid}`,
+        `soft alpha in the file but drawn solid (the alpha never looked at - a surface like any other): ${smoothSolid}`,
         `soft alpha in the file, drawn as a cut-out (alpha-tested: binary as drawn): ${smoothCut}`,
     );
     fs.writeFileSync(path.join(out, "textures.txt"), `${lines.join("\n")}\n`);

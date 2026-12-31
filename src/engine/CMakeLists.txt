@@ -137,10 +137,9 @@ add_library(thug2_engine STATIC
     gfx/rt_surface_class.cpp
     gfx/rt_world_paint.cpp
     gfx/fisheye_lens.cpp
-    gfx/smooth_tess.cpp
+    gfx/smoothing_groups.cpp
     gfx/shade_normals.cpp
     gfx/texture_mapping.cpp
-    gfx/facade_relief.cpp
     gfx/rt_sun.cpp
     gfx/rt_daylight.cpp
     gfx/rt_path.cpp
@@ -151,7 +150,7 @@ add_library(thug2_engine STATIC
     gfx/rt_dev.cpp
     gfx/day_clock.cpp
     gfx/level_cover.cpp
-    gfx/surface_maps.cpp
+    gfx/material_kinds.cpp
     gfx/water_bodies.cpp
     gfx/water_surfaces.cpp
     gfx/water_waves.cpp
@@ -165,10 +164,8 @@ add_library(thug2_engine STATIC
     gfx/texel_decode.cpp
     gfx/rt_emission_map.cpp
     gfx/rt_volume_light.cpp
-    gfx/grass.cpp
     gfx/snow.cpp
     gfx/rain.cpp
-    gfx/camera_lens.cpp
     gfx/precip_occlusion.cpp
     gfx/air_volume.cpp
     gfx/draft/lamp_fixtures.cpp
@@ -179,9 +176,6 @@ add_library(thug2_engine STATIC
     gfx/look_panel.cpp
     gfx/surface_trail.cpp
     gfx/paint_trails.cpp
-    gfx/scatter.cpp
-    gfx/scatter_art.cpp
-    gfx/scatter_rays.cpp
     gfx/sky_parts.cpp
     gfx/rt_cel.cpp
     gfx/ui_backend.cpp

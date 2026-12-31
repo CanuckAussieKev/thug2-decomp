@@ -34,21 +34,17 @@ test("diffListings: missing, different (size or time over 2 s), extra - paths ca
     assert.deepEqual(d.missing, ["thug2-decomp-relit\\34e098ec.relit"]);
     assert.deepEqual(d.different, ["Data\\b.pre", "SDL3.dll"]);
     assert.deepEqual(d.extra, ["thug2-decomp-relit\\old.relit"]);
-    assert.equal(placeOf("Data\\levels\\BO\\BO.relief"), "Data");
+    assert.equal(placeOf("Data\\levels\\BO\\BO.col"), "Data");
     assert.equal(placeOf("SDL3.dll"), "SDL3.dll");
 });
 
 test("capabilities reads what the game's start-up line finds", () => {
-    const found = listing([
-        ["Data\\levels\\BO\\BO.tex.Xbx.relief", 1, 0],
-        ["thug2-decomp-data\\levels\\BO\\x.tex.Xbx.pbr", 1, 0],
-        ["thug2-decomp-materials.t2dm", 1, 0],
-    ]);
-    assert.equal(capabilities(found), "surface maps found, material library found, building relief files found");
-    assert.equal(capabilities(listing([])), "surface maps none, material library none, building relief files none");
+    const found = listing([["thug2-decomp-data\\levels\\BO\\x.tex.Xbx.kinds", 1, 0]]);
+    assert.equal(capabilities(found), "material kinds found");
+    assert.equal(capabilities(listing([])), "material kinds none");
     assert.equal(
-        capabilities(listing([["Data\\models\\Skater_Male\\a.tex.xbx.pbr", 1, 0]])),
-        "surface maps found for the models only - none for the levels, material library none, building relief files none",
+        capabilities(listing([["Data\\models\\Skater_Male\\a.tex.xbx.kinds", 1, 0]])),
+        "material kinds found for the models only - none for the levels",
     );
 });
 
@@ -58,8 +54,8 @@ test("parseSidecarSettings: values, defaults, (empty), arrows; not the running l
         "Graphics msaa:                                   4",
         "Graphics rt_tonemap:                             2 (default)",
         "Graphics rt_relit:                               1 -> 1 (On - needed by Time of day)",
-        "Graphics frame_generation_provider:              auto (default) -> not in effect (Needs Frame generation)",
-        "Graphics rt_grade_lut:                           (empty) (default)",
+        "Graphics fsr_version:                            0 (default) -> not in effect (Needs FSR upscaling)",
+        "Graphics rt_water_tint:                          (empty) (default)",
         "Graphics tod_levels:                             (empty)",
         "features mouse_menus:                            1",
         "debug collision_events:                          1",
@@ -68,8 +64,8 @@ test("parseSidecarSettings: values, defaults, (empty), arrows; not the running l
         { section: "graphics", key: "msaa", value: "4" },
         { section: "graphics", key: "rt_tonemap", value: null },
         { section: "graphics", key: "rt_relit", value: "1" },
-        { section: "graphics", key: "frame_generation_provider", value: null },
-        { section: "graphics", key: "rt_grade_lut", value: null },
+        { section: "graphics", key: "fsr_version", value: null },
+        { section: "graphics", key: "rt_water_tint", value: null },
         { section: "graphics", key: "tod_levels", value: "" },
         { section: "features", key: "mouse_menus", value: "1" },
         { section: "debug", key: "collision_events", value: "1" },
@@ -94,14 +90,14 @@ test("settingsFor: the main ini taken whole, the workspace's window and test key
 });
 
 test("settingsFor: a sidecar's settings over the workspace's ini - defaults taken out", () => {
-    const ws = "[Graphics]\r\nResolutionX=1280\r\nrt_tonemap=0\r\nclutter=1\r\n";
+    const ws = "[Graphics]\r\nResolutionX=1280\r\nrt_tonemap=0\r\nrain=1\r\n";
     const sidecar = parseSidecarSettings(
-        ["Graphics ResolutionX:   2560", "Graphics rt_tonemap:   2 (default)", "Graphics clutter:   0"].join("\n"),
+        ["Graphics ResolutionX:   2560", "Graphics rt_tonemap:   2 (default)", "Graphics rain:   0"].join("\n"),
     );
     const out = settingsFor(ws, { sidecar });
     assert.equal(getIniValue(out, "Graphics", "ResolutionX"), "1280");
     assert.equal(getIniValue(out, "Graphics", "rt_tonemap"), null);
-    assert.equal(getIniValue(out, "Graphics", "clutter"), "0");
+    assert.equal(getIniValue(out, "Graphics", "rain"), "0");
     assert.equal(removeIniValue("[a]\nk=1\n[b]\nk=2", "b", "K"), "[a]\nk=1\n[b]");
 });
 

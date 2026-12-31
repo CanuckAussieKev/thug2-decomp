@@ -63,10 +63,10 @@ struct MotionCamera {
 };
 
 struct MotionVectors {
-    bool active = false;        // a view is being drawn with motion (for upscaling, the motion blur, our denoiser)
+    bool active = false;        // a view is being drawn with motion (for upscaling, our denoiser)
     // (round DENOISE2) a temporal resolve - the upscaler - draws the view: what jitters a frame's samples (a blended
     // surface's stochastic coverage, since round RR2 the comparison switch's rule alone - rt_coverage.h) only then; the
-    // motion alone (the denoiser's, the blur's) is no resolve
+    // motion alone (the denoiser's) is no resolve
     bool resolve = false;
     Surface* target = nullptr;  // its colour and depth targets
     Surface* depth = nullptr;
@@ -98,8 +98,7 @@ void scale_pre_transformed(const Backend& state, VertexUniforms* uniforms);
 // A buffer's release: no draw reads its vertices as the frame before's any more.
 void motion_forget_buffer(MotionVectors* motion, const Buffer* buffer);
 
-// (added by the camera effects) The view's motion begun - by the upscaler's view_begins, and by the motion blur's when
-// no upscaler took the view: the attachment made the colour target's size (`colour`), the frame before's cameras and
+// The view's motion begun - by the upscaler's view_begins, and by our denoiser's when no upscaler took the view: the attachment made the colour target's size (`colour`), the frame before's cameras and
 // worlds kept (once a frame), this frame's camera noted (its jitter, ViewDrawn::jitter, taken out), the draws given motion
 // from here to the view's world_drawn. `output`: the view's output size (pre-transformed draws scaled into the drawn
 // part). False (motion not active): the attachment couldn't be made.

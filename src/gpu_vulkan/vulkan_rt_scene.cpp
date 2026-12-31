@@ -1452,7 +1452,7 @@ InstanceShape shape_of(const rt::Instance& given, bool alpha_tested)
     } else if ((given.flags & rt::kObject) != 0) {
         mask = kMaskObjects;
     }
-    // (round PG) drawn apart (clutter, particles, billboards): its solid and cut-out kinds a mask of their own - a light
+    // (round PG) drawn apart (particles, billboards): its solid and cut-out kinds a mask of their own - a light
     // ray's and a secondary ray's, never a camera ray's; seen-through and added ones keep theirs
     if ((given.flags & rt::kDrawnApart) != 0 && mask != kMaskAddsLight && mask != kMaskNoShadow) {
         mask = kMaskDrawnApart;
@@ -1610,7 +1610,7 @@ void plan_micromaps(Backend& state, Scene& made, const rt::FrameRecord& record)
     });
     for (const rt::Instance& given : record.instances) {
         if ((given.flags & rt::kDrawnApart) != 0U) {
-            continue; // (round PG: an object's - never a micromap; thousands of clutter instances, no lookup each)
+            continue; // (round PG: an object's - never a micromap)
         }
         const auto found = made.meshes.find(given.mesh);
         if (found == made.meshes.end()) {
@@ -1997,7 +1997,7 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     frame.meshes.clear();
     frame.meshes.reserve(record.instances.size());
     frame.reflective = 0;
-    // (round PG: the scene's own, kept from frame to frame - thousands of clutter instances made no new memory a frame)
+    // (round PG: the scene's own, kept from frame to frame - no new memory a frame)
     std::vector<VkAccelerationStructureInstanceKHR>& instances = made.instance_scratch;
     instances.clear();
     instances.reserve(record.instances.size());
@@ -2053,8 +2053,7 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     }
     const VkDeviceAddress waters_address =
         waters > 0 ? address_of(made.device, frame.water_surfaces) : VkDeviceAddress{0};
-    // (round PG) a mesh's row made once a frame - every instance of it has the same one but for its flags (the clutter:
-    // thousands of instances of a few meshes)
+    // (round PG) a mesh's row made once a frame - every instance of it has the same one but for its flags)
     // (round CPU: in the scene's map, kept from frame to frame - Scene::mesh_rows)
     // (round PERSIST: made again only when its inputs changed - mesh_row)
     const uint64_t now = ++made.rows_made;
@@ -2071,7 +2070,7 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     if (made.places.size() < record.instances.size()) {
         made.places.resize(record.instances.size());
     }
-    // (the run of instances of one mesh and material before - the clutter's, emitted in such runs: no lookups)
+    // (the run of instances of one mesh and material before: no lookups)
     Scene::MeshRow* last_row = nullptr;
     rt::MeshId last_mesh = 0;
     uint64_t last_material = std::numeric_limits<uint64_t>::max();
@@ -2468,7 +2467,7 @@ void VulkanRayTracing::update_mesh(rt::MeshId mesh, const rt::Geometry& geometry
 void VulkanRayTracing::set_material(rt::MaterialId material, const rt::Material& surface)
 {
     backend().materials.set(material, surface); // (the table's own lock)
-    // (added for the surface reflections: reflective too where the table made it so by its surface map)
+    // (added for the surface reflections: reflective too where the table made it so by its texture's kind)
     const bool reflective = surface.reflectivity > 0.0F || backend().materials.record(material).reflectivity > 0.0F;
     {
         const std::scoped_lock lock(backend().mutex);
@@ -3900,8 +3899,8 @@ float hit_cone_level(uint instance, uint primitive, uint slot, uint set, vec2 ba
     return max(texture_level(slot, hit_uv_set(instance, primitive, bx, set) - uv, hit_uv_set(instance, primitive, by, set) - uv,
                              cone.bias, cone.most_anisotropy), 0.0);
 }
-// (round BAKEALB) The material's composed colour at a hit, decoded (linear): what a lamp drawn in it emits by, and - x its
-// calibration, hit_albedo_at - its albedo. With a cone (a camera ray's: the triangle's world corners a, b, c) each pass at
+// (round BAKEALB) The material's composed colour at a hit, decoded (linear): what a lamp drawn in it emits by, and -
+// hit_albedo_at - its albedo. With a cone (a camera ray's: the triangle's world corners a, b, c) each pass at
 // its texture's level for the pixel - the raster's mips, so the rays' primary and the raster's albedo are one; without,
 // every pass at its most detailed level.
 const uint HIT_INSTANCE_OWN_COLOUR = 2048u; // (round FIREFLY: rt::kOwnColour - a particle's vertex colour its own)
@@ -3972,8 +3971,8 @@ vec3 hit_texel_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec
                                           linear_from_display(clamp(material_colour_from_lod(id, first, layer_uv, layer_lod,
                                                                                              vertex_alpha).rgb, 0.0, 1.0))));
 }
-// (round BAKEALB, round MATALB - one albedo definition) The material's albedo at a hit: its composed colour calibrated
-// (material_albedo - the material table's measured range for its kind), never the light store's tint. hit_surface's
+// (round BAKEALB, round MATALB - one albedo definition) The material's albedo at a hit: its composed colour as
+// painted (material_albedo), never the light store's tint. hit_surface's
 // base_colour; the relit bake's bounce rays (the ray probe's hit albedo) read it too - what a hit reflects of the light
 // it receives.
 vec3 hit_albedo_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec2 uv, float vertex_alpha, vec3 a,
@@ -4236,7 +4235,7 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
     vec2 uv = hit_uv_set(instance, primitive, barycentrics, surface.uv_set);
     vec3 linear = hit_texel_at(instance, primitive, id, barycentrics, uv, hit_colour(v, barycentrics).a, a, b, c, cone);
 
-    vec3 albedo = material_albedo(id, linear); // (round MATALB: hit_albedo_at's - the composed colour calibrated)
+    vec3 albedo = material_albedo(id, linear); // (round MATALB: hit_albedo_at's)
     // (stage 3: the alpha the game draws and tests - material_drawn_alpha -, not x the pass's fixed alpha)
     s.alpha = material_drawn_alpha(id, uv, hit_colour(v, barycentrics).a);
     s.cut_out = !material_alpha_passes(id, s.alpha);
@@ -4270,11 +4269,10 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
         s.origin = object ? HIT_OBJECT : HIT_BAKED_WORLD;
         s.base_colour = albedo;
     }
-    if (!material_has_surface(id) || surface.f0 <= 0.0) {
+    if (!material_known(id) || surface.f0 <= 0.0) {
         s.material = brdf_material(s.base_colour, vec3(HIT_SURFACE_F0), HIT_SURFACE_ROUGHNESS);
     } else {
-        float r = clamp(material_surface_lod(id, uv, 0.0).b, 0.0, 1.0);
-        r = mix(r, surface.kind_roughness, surface.kind_roughness_weight);
+        float r = surface.roughness;
         if (surface.f0 >= HIT_SURFACE_METAL_F0) {
             s.kind = HIT_KIND_METAL;
             s.material = brdf_material(vec3(0.0), s.base_colour, r);
@@ -4306,8 +4304,7 @@ bool hit_surface(uint instance, uint primitive, uint id, vec2 barycentrics, mat4
 // (round BAKEALB - one layer set) A camera ray's surface: trace_drawn's (its `expected` depth), its passes at the cone's
 // levels, and the blended world layer lying on it (a painted line, a grime card - trace_drawn_layered) laid over its
 // material by the layer's drawn alpha - albedo, F0 and roughness, the DBuffer's blend the raster lays it with (round
-// DECAL: kLightLayerWrite), so the rays' primary and the raster's albedo hold the same layer. The scatter's own marks
-// (vulkan_scatter.h decals) are the raster's alone: they aren't in the scene the rays trace.
+// DECAL: kLightLayerWrite), so the rays' primary and the raster's albedo hold the same layer.
 bool camera_surface(vec3 eye, vec3 dir, float reach, float expected, HitCone cone, out uint instance, out uint primitive,
                     out uint id, out vec2 barycentrics, out float t, out mat4x3 to_world, out HitSurface h)
 {

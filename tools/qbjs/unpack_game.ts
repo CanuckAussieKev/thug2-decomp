@@ -19,9 +19,9 @@
 //   node tools/qbjs/unpack_game.ts --game <folder> --refresh  put back, then unpack again (a new emitter, a new layout)
 //   node tools/qbjs/unpack_game.ts --game <folder> --restore  everything put back as it was, the made files removed
 //   [--check]  the script check's translation (emit_ts.ts check) - for its runs only, never the game's
-//   [--pbr-maps classical|none]  (NOT ORIGINAL - [Graphics] rt_pbr) surface maps made beside the level texture
-//              dictionaries and the character models' (rt_characters) (tools/pbr_maps/pbr_maps.ts), recorded with the made
-//              files so --restore removes them; none (the default) makes none
+//   [--material-kinds]  (NOT ORIGINAL - [Graphics] rt_pbr) what the textures show, for the levels' and the character
+//              models' dictionaries (tools/material_kinds/material_kinds.ts), recorded with the made files so --restore
+//              removes them
 // After an overlay or a script was changed (make_menu_level.ts, a converter, a hand edit of a .ts or a .qb):
 // tools/qbjs/sync_scripts.ts - no need to unpack again.
 //
@@ -54,7 +54,7 @@ import {
 } from "thug2-level-converter-core/level_port/qbts/game_files.ts";
 import { syncScripts, translateScript } from "thug2-level-converter-core/level_port/qbts/sync.ts";
 import type { TriggerData } from "thug2-level-converter-core/level_port/qbts/trigger_data.ts";
-import { make as makeSurfaceMaps } from "../pbr_maps/pbr_maps.ts";
+import { make as makeMaterialKinds } from "../material_kinds/material_kinds.ts";
 import { gameRoot, gameTriggerData, scriptPatches } from "./game_scripts.ts";
 
 export type { ArchiveFileList };
@@ -101,13 +101,10 @@ export function restore(game: string): { moved: number; removed: number } {
     return { moved, removed: record.made.length + record.folders.length };
 }
 
-// The surface maps' generator (--pbr-maps): none or the classical one.
-export type PbrMaps = { generator: "none" | "classical" };
-
 export function unpack(
     game: string,
     check = false,
-    pbr: PbrMaps = { generator: "none" },
+    materialKinds = false,
 ): { record: Record; failed: string[]; different: string[] } {
     const root = gameRoot(game);
     if (readRecord(root)) throw Error(`${root}: already unpacked (--refresh to do it again, --restore to put it back)`);
@@ -285,11 +282,8 @@ export function unpack(
     record.kept = [...kept].map(([archive, why]) => ({ archive, why }));
     save();
     for (const [archive, why] of kept) console.log(`archive kept in Data\\pre: ${archive} - ${why}`);
-    if (pbr.generator !== "none") {
-        const maps = makeSurfaceMaps(root, {
-            models: "also", // (added for the characters: their maps too - used only with [Graphics] rt_characters)
-        });
-        record.made.push(...maps.made);
+    if (materialKinds) {
+        record.made.push(...makeMaterialKinds(root, { models: "also" }).made);
         save();
     }
     writeFileSync(
@@ -377,19 +371,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (!game)
         throw Error(
             "Usage: node tools/qbjs/unpack_game.ts --game <folder> [--refresh | --restore] [--check] " +
-                "[--pbr-maps classical|none]",
+                "[--material-kinds]",
         );
     if (args.includes("--restore") || args.includes("--refresh")) {
         const put = restore(game);
         console.log(`put back: ${put.moved} files moved back, ${put.removed} made files / folders removed`);
     }
-    const pbrAt = args.indexOf("--pbr-maps");
-    const generator = pbrAt >= 0 ? args[pbrAt + 1] : "none";
-    if (generator !== "none" && generator !== "classical") throw Error(`--pbr-maps ${generator}: classical or none`);
     if (!args.includes("--restore")) {
-        const { record, failed, different } = unpack(game, args.includes("--check"), {
-            generator,
-        });
+        const { record, failed, different } = unpack(game, args.includes("--check"), args.includes("--material-kinds"));
         for (const name of failed) console.log(`ERROR - doesn't translate (the game won't load it): ${name}`);
         for (const name of different) console.log(`WARNING - its .ts doesn't compile back to its .qb's bytes: ${name}`);
         console.log(

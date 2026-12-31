@@ -87,9 +87,8 @@ enum InstanceFlag : uint32_t {
     // (rt_surface_class.h kAddsLight): no surface for a light ray (its own instance mask)
     kAddsLight = 1U << 8,
     // (round PG - an instance's flags only, with kObject) drawn by a pass of its own after the ray-traced lighting - the
-    // clutter's items, the particles, the level's billboards (render_pc/rt_apart.h, scatter_world.h): an occluder and a
-    // surface for the light rays and the secondary rays (shadows, occlusion, bounce, reflections, the path tracer),
-    // never a camera ray's surface (its pixels are not in the depth those passes read)
+    // particles, the level's billboards (render_pc/rt_apart.h): an occluder and a surface for the light rays and the
+    // secondary rays (shadows, occlusion, bounce, reflections, the path tracer), never a camera ray's surface (its pixels are not in the depth those passes read)
     kDrawnApart = 1U << 9,
     // (round EMIT - a Material's flags only) drawn with no culling (the material's two-sided flag): both its faces are
     // seen, so an emitting one sends its light from both; without it only its front (kFrontFaceSign) is ever drawn, and
@@ -269,13 +268,12 @@ inline constexpr uint32_t kMaskClear = 1;  // the reflection shows where the pas
 inline constexpr uint32_t kMaskOpaque = 2; // where it is 1
 
 // Material::reflection_class's values (the reflection shaders' CLASS_*).
-inline constexpr uint32_t kReflectShiny = 0; // car paint, a sheen: without a surface map the material table's lacquer
+inline constexpr uint32_t kReflectShiny = 0; // car paint, a sheen: on a texture of no known kind the material table's lacquer
 inline constexpr uint32_t kReflectWater = 1; // the sea, pools, puddles: 2% face-on, a mirror at grazing angles
 inline constexpr uint32_t kReflectGlass = 2; // windows: the material table's glass (4% face-on, smooth)
-// (added for the surface reflections) a surface (not water or glass) whose surface map says what it is made of
-// (metal, glazed tiles, polished floors and stone, varnished wood, paint): its map's F0 face-on, as rough as the map's
-// texel - never set on an rt::Material, only by the Vulkan material table (vulkan_rt_materials.h, vulkan_surface.h
-// surface_map_gloss)
+// (added for the surface reflections) a surface (not water or glass) whose texture's kind says what it is made of (metal,
+// tiles, stone, wood, paint - engine/gfx/material_kinds.h): its kind's F0 and roughness - never set on an rt::Material,
+// only by the Vulkan material table (vulkan_rt_materials.h apply_kind)
 inline constexpr uint32_t kReflectSurface = 3;
 // (round SHINE - rt_surface_class.h reflection_class_on) a shine mask: an environment pass under a later pass that
 // covers it by its alpha, on a surface every ray meets as opaque - not a window (nothing is behind it to see through),
@@ -287,8 +285,7 @@ inline constexpr uint32_t kReflectSurface = 3;
 // read as glass, mirrored the lamp-lit hall in place with one light sample a hit - square specks every frame).
 inline constexpr uint32_t kReflectCoat = 4;
 // Water's Fresnel reflectance face-on (Schlick's F0; index 1.33): the reflections' and the material table's (its
-// MaterialRecord::f0 - gpu_vulkan/vulkan_rt_materials.h); the surface maps' water class gives the same
-// (tools/pbr_maps/classes.ts).
+// MaterialRecord::f0 - gpu_vulkan/vulkan_rt_materials.h).
 inline constexpr float kReflectWaterF0 = 0.02F;
 
 // Material::reflection_mask's values (the shaders' MASK_*): how the environment pass is blended in by the pass before's
@@ -511,15 +508,9 @@ struct ViewDrawn {
     // no picture): the one view an upscaler takes. False: drawn whole and unjittered - no upscaler's view, and so not
     // Ray Reconstruction's (the light's own denoiser cleans it: gpu_vulkan/vulkan_denoise.h).
     bool scaled = false;
-    // (added by the camera effects - the Vulkan Gpu's vulkan_camera_fx.h) `menu`: the game is paused under a menu, is in
-    // the front end, or the level editor owns it - the depth of field and the motion blur stay off. `game_blur`: the
-    // game's own screen blur (SetScreenBlur, with DisableBlur=0) is on - the motion blur stands aside. `level`: the
-    // level's main scene (its checksum; 0: none) - rt_grade=level's look. `focus_known` / `focus_distance`: how far
-    // along the view (ahead of the camera, positive) what the camera follows (the skater: focus_point below) is, in world
-    // units; not known when it isn't ahead or the view isn't drawn from the camera that follows it.
-    bool menu = false;
-    bool game_blur = false;
-    uint32_t level = 0;
+    // (the rain's and the snow's lens) `focus_known` / `focus_distance`: how far along the view (ahead of the camera,
+    // positive) what the camera follows (the skater: focus_point below) is, in world units; not known when it isn't ahead
+    // or the view isn't drawn from the camera that follows it.
     bool focus_known = false;
     float focus_distance = 0.0F;
     // (added by the fisheye lens - engine/gfx/fisheye_lens.h, set_view_lens below) This view's camera was widened for the
@@ -568,39 +559,33 @@ inline constexpr int kIndirect = 300;   // global illumination (one bounce)
 inline constexpr int kReflections = 400;
 inline constexpr int kFog = 500;        // volumetric fog / light shafts (world_drawn)
 inline constexpr int kSun = 600;        // (added by the sun's glare) the sun's disc, its rays and the bloom (world_drawn)
-inline constexpr int kToneMapping = 972; // linear light -> the display (world_drawn; round F: after the upscaler,
-                                         // the camera and the lens - which take linear light -, before the art styles)
+inline constexpr int kToneMapping = 972; // linear light -> the display (world_drawn; round F: after the upscaler
+                                         // and the lens - which take linear light -, before the art styles)
 inline constexpr int kSky = 50;          // (added by the sky) the atmosphere and the clouds (sky_drawn)
 inline constexpr int kUpscale = 950;      // (added by the upscaler) the view's lower resolution up to its output_rect
 inline constexpr int kMeter = 940;        // (round AE) the camera's meter on the scene's light as drawn - after every lit
                                           // pass, before the upscaler / denoiser (world_drawn)
 inline constexpr int kStyle = 975;        // (added by the art style) the toon filter, at the output's size (world_drawn)
-inline constexpr int kDecals = 390;      // (added by the decals) the marks on the shaded ground, before the reflections
-inline constexpr int kRain = 395;        // (added by the rain) the wet mask after the decals, before the reflections; the
+inline constexpr int kRain = 395;        // (added by the rain) the wet mask after the shading, before the reflections; the
                                          // drops and splashes before the fog (opaque_drawn, world_drawn)
 inline constexpr int kSnow = 440;        // (added by the snow) the trails' layer over the shaded ground; its spray and the
                                          // falling snow before the fog (opaque_drawn, world_drawn)
-inline constexpr int kClutter = 445;     // (added by the clutter) the small props, after the reflections, before the grass
-inline constexpr int kGrass = 450;        // (added by the grass) the blades, over the shaded ground (opaque_drawn)
 inline constexpr int kCel = 960;          // (added by cel shading) the world's outlines, at the output's size (world_drawn)
-inline constexpr int kCameraEffects = 965; // (added by the camera effects) depth of field, motion blur (world_drawn)
-inline constexpr int kLens = 970;          // (added by the fisheye lens) the warp, after the blur, before the art style (world_drawn)
-inline constexpr int kGrade = 985;         // (added by the camera effects) the colour grade, after the art style (world_drawn)
+inline constexpr int kLens = 970;          // (added by the fisheye lens) the warp, before the art style (world_drawn)
 inline constexpr int kPathReference = 971; // (gpu_vulkan/vulkan_path_reference.h) `pt ref`'s picture: after the
                                              // lens, before the tone mapping (world_drawn)
 inline constexpr int kDebugView = 990;     // (round FA) the lighting's debug views: the exposure held, the flicker heat
                                            // map over the finished picture (world_drawn)
-inline constexpr int kFrameGeneration = 999; // (added by frame generation) the HUD-less colour copied out, last (world_drawn)
 inline constexpr int kSurfaceInputs = 60;   // (round V - gpu_vulkan/vulkan_surface_light.h) a view lit per surface: its
                                             // light inputs begun from the prepass's depth, before the shadows
-inline constexpr int kSurfaceShading = 392; // ... its kept draws shaded with them: after the lamps and the decals (which
-                                            // write the inputs), before the rain's wet mask and the reflections
+inline constexpr int kSurfaceShading = 392; // ... its kept draws shaded with them: after the lamps (which write
+                                            // the inputs), before the rain's wet mask and the reflections
 inline constexpr int kLayerOne = 61;        // (round U1 LAYERS - gpu_vulkan/vulkan_front_layer.h) layer 1's G-buffer: the
                                             // nearest see-through surface's depth and tile list, before ReSTIR DI
 inline constexpr int kFrontLayer = 391;     // (round FL - gpu_vulkan/vulkan_front_layer.h) the disc's light on layer 1 and its
                                             // mirror and what is behind (after ReSTIR GI's light list), before the shading
 inline constexpr int kDenoise = 380;      // (round DENOISE - gpu_vulkan/vulkan_denoise.h) the light inputs denoised where
-                                          // Ray Reconstruction doesn't: after ReSTIR GI, before the decals and the shading
+                                          // Ray Reconstruction doesn't: after ReSTIR GI, before the shading
 inline constexpr int kDenoiseMotion = 951; // (round RR1) ... its view's motion begun where the upscaler didn't take the
                                            // view: view_begins, right after the upscaler's (kUpscale) has decided
 inline constexpr int kLights = 350;       // (added by the night lighting) the lamps' light: after the bounce, before the
@@ -638,13 +623,6 @@ struct ViewScale {
 };
 void set_view_scale(const ViewScale& scale);
 ViewScale view_scale();
-// The height, in pixels, the view is shown at (the upscaler's output; the drawn one where the view isn't scaled): what a
-// size "in pixels" that decides what is drawn or how big - a grass blade's least width, how small a leaf is left out -
-// is measured by, so the picture's content is the same at every upscale_quality.
-[[nodiscard]] inline uint32_t shown_height(const ViewDrawn& view)
-{
-    return std::max({std::get<3>(view.output_rect), std::get<3>(view.rect), 1U});
-}
 // The rectangle `output` (x, y, width, height) drawn at `scale`: its top-left part, at least a pixel.
 std::array<uint32_t, 4> scaled_rect(const std::array<uint32_t, 4>& output, float scale);
 // The projection (D3D's row-vector layout) moved by `jitter` pixels of a `width` x `height` viewport: the clip-space x and
@@ -668,7 +646,7 @@ struct ViewLens {
 void set_view_lens(const ViewLens& lens);
 ViewLens view_lens();
 
-// (added by the camera effects) The point the game's camera follows (the skater camera's look-at, set each tick it
+// The point the game's camera follows (the skater camera's look-at, set each tick it
 // places itself, with where it put the camera; world units). focus_point gives it while it was set lately (half a
 // second: a camera that stopped following - a pause - leaves it stale) and only to the view drawn from that camera
 // (round FOUNLOOK): `drawn_camera` within a couple of units of where the noting camera was put this tick or the last (a

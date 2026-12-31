@@ -6,7 +6,7 @@
 //     plus its coupled diffuse, cloth's sheen over its base), integrated numerically (GGX importance sampling for the
 //     lobe, a fine sphere grid for the broad ones);
 //   - direct() is the sum of its parts at a few directions; skin's wrap keeps Lambert's total over a sphere of lights;
-//   - the material table: kinds looked up from the surface maps' classes and the detail kinds, values recomputed from
+//   - the material table: values recomputed from
 //     their cited sources (an index's F0, Jensen et al.'s skin coefficients).
 #include <algorithm>
 #include <array>
@@ -296,28 +296,23 @@ void check_hair()
 
 void check_table()
 {
-    using render::rt::kind_of_detail;
-    using render::rt::kind_of_map_class;
     using render::rt::material_f0;
     using render::rt::material_values;
-    expect(kind_of_map_class(4) == MaterialKind::kMetal && std::fabs(std::get<0>(material_f0(MaterialKind::kMetal)) - 0.56F) < 1e-6F,
-           "a metal-classed map is iron, F0 0.56 (Hoffman 2013)");
+    expect(std::fabs(std::get<0>(material_f0(MaterialKind::kMetal)) - 0.56F) < 1e-6F,
+           "metal is iron, F0 0.56 (Hoffman 2013)");
     expect(std::fabs(std::get<0>(material_f0(MaterialKind::kWater)) - 0.0204F) < 2e-4F, "water's F0 from n 1.333: 0.0204");
     expect(std::fabs(std::get<0>(material_f0(MaterialKind::kGlass)) - 0.0426F) < 2e-4F, "glass's F0 from n 1.52: 0.0426");
     expect(std::fabs(std::get<0>(material_f0(MaterialKind::kHair)) - 0.0465F) < 2e-4F, "keratin's F0 from n 1.55: 0.0465");
     // Jensen et al. 2001 skin1: 1 / sqrt(3 sigma_a (sigma_a + sigma_s')) per channel
     constexpr std::array<float, 3> kScatter{0.74F, 0.88F, 1.01F};
     constexpr std::array<float, 3> kAbsorb{0.032F, 0.17F, 0.48F};
-    bool skin = kind_of_map_class(12) == MaterialKind::kSkin;
+    bool skin = true;
     for (std::size_t ch = 0; ch < 3; ++ch) {
         const float a = core::at(kAbsorb, ch);
         const float path = 1.0F / std::sqrt(3.0F * a * (a + core::at(kScatter, ch)));
         skin = skin && std::fabs(path - core::at(material_values(MaterialKind::kSkin).scatter_mm, ch)) < 0.01F;
     }
     expect(skin, "skin's mean free path from Jensen et al.'s skin1 coefficients (3.67, 1.37, 0.68 mm)");
-    expect(kind_of_detail(4) == MaterialKind::kBrick && material_values(MaterialKind::kBrick).relief_mm == 6.0F,
-           "a brick detail kind is brick: its joint 6 mm deep (BIA TN 7B's 1/4 in rake)");
-    expect(kind_of_map_class(200) == MaterialKind::kPainted, "an unknown class is painted");
     bool sources = true;
     for (const render::rt::MaterialValues& values : render::rt::kMaterialTable) {
         sources = sources && !values.source.empty() && !values.name.empty() && values.roughness >= 0.0F && values.roughness <= 1.0F;

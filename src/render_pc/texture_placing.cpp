@@ -8,14 +8,13 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
-#include "engine/gfx/facade_relief.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "engine/gfx/surface_material.h"
 #include "engine/gfx/texture_mapping.h"
 #include "formats/scene_format.h"
 #include "platform/run_log.h"
 #include "render_pc/bitmap_texture.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 
 namespace render::texture_placing {
 
@@ -44,7 +43,7 @@ Totals& totals()
 } // namespace
 
 std::vector<uint16_t> place_body(scene_format::MeshBody* body, uint32_t fvf, const MaterialRef* material, bool dynamic,
-                                 std::vector<relief::VertexSource>* sources)
+                                 std::vector<smoothing::VertexSource>* sources)
 {
     if (body == nullptr || material == nullptr || dynamic || body->has_vertex_bytes || !body->scaled.empty() || fvf == 0 ||
         core::at(body->index_counts, 0) < 3) {
@@ -57,8 +56,8 @@ std::vector<uint16_t> place_body(scene_format::MeshBody* body, uint32_t fvf, con
     if (texture == nullptr) {
         return {};
     }
-    tess::VertexLayout layout;
-    if (!mesh_smoothing::layout_of(fvf, *body, &layout) || layout.uv_offset < 0 ||
+    smoothing::VertexLayout layout;
+    if (!mesh_source::layout_of(fvf, *body, &layout) || layout.uv_offset < 0 ||
         !scene_format::vertices_fit(*body, body->stride)) {
         return {};
     }

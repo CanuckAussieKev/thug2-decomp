@@ -56,23 +56,15 @@ add_library(thug2_gpu_vulkan STATIC
     vulkan_upscale_fsr.cpp
     vulkan_upscale_dlss.cpp
     vulkan_streamline_needs.cpp
-    # NOT ORIGINAL - frame generation and Reflex (vulkan_framegen.h)
-    vulkan_framegen.cpp
-    vulkan_framegen_dlss.cpp
-    vulkan_framegen_fsr.cpp
+    vulkan_reflex.cpp
     vulkan_surface.cpp
-    vulkan_detail.cpp
     vulkan_style.cpp
     vulkan_style_looks.cpp
-    vulkan_grass.cpp
     vulkan_snow.cpp
     vulkan_rain.cpp
     vulkan_precip.cpp
-    vulkan_air.cpp
-    vulkan_light_window.cpp
     vulkan_surface_trail.cpp
     vulkan_paint.cpp
-    vulkan_scatter.cpp
     vulkan_cel.cpp
     vulkan_surface_light.cpp
     vulkan_denoise.cpp
@@ -83,10 +75,8 @@ add_library(thug2_gpu_vulkan STATIC
     water_shader.cpp
     # NOT ORIGINAL - the vhs, retro and watercolour art styles (vulkan_style_film.h)
     vulkan_style_film.cpp
-    vulkan_camera_fx.cpp
     vulkan_fisheye.cpp
     vulkan_debug_view.cpp
-    vulkan_grade_looks.cpp
     vulkan_style_kit.cpp
     vulkan_style_vhs.cpp
     vulkan_style_retro.cpp

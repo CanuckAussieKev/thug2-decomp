@@ -48,7 +48,7 @@ const Setting* setting_of(const char* key)
     return index < 0 ? nullptr : &core::at(settings(), index);
 }
 
-// The graphics settings of the Style group: the art styles' and the colour grade's.
+// The graphics settings of the Style group: the art styles'.
 std::vector<const char*> style_members()
 {
     std::vector<const char*> members;
@@ -56,9 +56,6 @@ std::vector<const char*> style_members()
         if (setting.group == config::Group::kStyle) {
             members.push_back(setting.key);
         }
-    }
-    for (const char* key : {"rt_grade", "rt_grade_strength", "rt_grade_vignette", "rt_grade_grain"}) {
-        members.push_back(key);
     }
     return members;
 }
@@ -119,33 +116,16 @@ std::vector<Group> make_groups()
         {.id = "surfaces",
          .name = t::kGfxSurfaces,
          .level_key = "level_surfaces",
-         .rows = {{"rt_pbr", {"0", "1", "1", "1", "1"}},
-                  {"rt_characters", {N, "0", "1", "1", "1"}},
-                  {"rt_detail", {N, "0", "0", "1", "1"}},
-                  {"rt_relief", {N, "0", "0", "1", "1"}},
-                  {"building_relief", {"0", "0", "1", "1", "1"}},
-                  {"rt_tessellation", {"0", "0", "0", "1", "1"}},
-                  {"rt_tess_max_deviation", {N, N, N, "2", "1"}},
-                  {"rt_tess_smooth", {N, N, N, "0", "1"}}},
-         .members = {"rt_pbr", "rt_pbr_objects", "rt_characters", "rt_detail", "rt_relief", "building_relief",
-                     "building_relief_strength", "rt_tessellation", "rt_tess_max_deviation", "rt_tess_smooth",
-                     "rt_tess_smooth_strength", "rt_tess_level"}},
+         .rows = {{"rt_pbr", {"0", "1", "1", "1", "1"}}},
+         .members = {"rt_pbr", "rt_pbr_objects"}},
         {.id = "scenery",
          .name = t::kGfxScenery,
          .level_key = "level_scenery",
-         .rows = {{"grass", {"0", "1", "1", "1", "1"}},
-                  {"grass_density", {N, "0.5", "1", "1", "1.5"}},
-                  {"clutter", {"0", "0", "1", "1", "1"}},
-                  {"clutter_density", {N, N, "0.5", "1", "2"}},
-                  {"rt_decals", {"0", "0", "0", "1", "1"}},
-                  {"rt_decals_density", {N, N, N, "1", "2"}},
-                  {"draw_distance_scale", {"1", "1", "1", "1.5", "2"}},
+         .rows = {{"draw_distance_scale", {"1", "1", "1", "1.5", "2"}},
                   {"DistanceClipping", {"0", N, N, N, N}},
                   {"Fog", {"0", N, N, N, N}},
                   {"OcclusionCulling", {"1", N, N, N, N}}},
-         .members = {"grass", "grass_density", "grass_height", "clutter", "clutter_density", "rt_decals",
-                     "rt_decals_density", "draw_distance_scale", "DistanceClipping",
-                     "ClippingDistance", "OcclusionCulling", "Fog"}},
+         .members = {"draw_distance_scale", "DistanceClipping", "ClippingDistance", "OcclusionCulling", "Fog"}},
         {.id = "image",
          .name = t::kGfxImage,
          .level_key = "level_image",
@@ -158,16 +138,13 @@ std::vector<Group> make_groups()
                   {"rt_exposure", {"0", N, N, N, N}},
                   {"rt_saturation", {"1", N, N, N, N}},
                   {"rt_contrast", {"1", N, N, N, N}},
-                  {"rt_motion_blur", {"0", N, N, N, N}},
-                  {"rt_dof", {"0", N, N, N, N}},
                   // (the original's filtering: no anisotropy at today's sizes - engine/gfx/graphics_options.h)
                   {"anisotropy", {"0", "2", "4", "8", "16"}},
                   // (the original's best: its launcher's anti-aliasing - options & 0x20 - 2 samples)
                   {"msaa", {"2", N, N, N, N}},
                   {"DisableBlur", {"0", N, N, N, N}}},
          .members = {"level_looks", "rt_tonemap", "rt_white_point", "rt_exposure", "rt_exposure_adapt", "rt_local_exposure",
-                     "rt_white_balance", "rt_saturation", "rt_contrast", "rt_bloom", "rt_lens_dirt", "rt_motion_blur",
-                     "rt_motion_blur_strength", "rt_dof", "rt_dof_strength", "DisableBlur", "anisotropy", "msaa"}},
+                     "rt_white_balance", "rt_saturation", "rt_contrast", "rt_bloom", "DisableBlur", "anisotropy", "msaa"}},
         // (the groups without levels: what a player picks to taste, not a quality - their Off column is what Classic sets)
         {.id = "weather",
          .name = t::kGfxWeather,
@@ -181,7 +158,7 @@ std::vector<Group> make_groups()
         {.id = "style",
          .name = t::kGfxStyle,
          .level_key = nullptr,
-         .rows = {{"rt_style", {"off", N, N, N, N}}, {"rt_grade", {"off", N, N, N, N}}},
+         .rows = {{"rt_style", {"off", N, N, N, N}}},
          .members = style_members()},
         {.id = "upscaling",
          .name = t::kGfxUpscaling,
@@ -191,9 +168,8 @@ std::vector<Group> make_groups()
         {.id = "performance",
          .name = t::kGfxPerformance,
          .level_key = nullptr,
-         .rows = {{"frame_generation", {"off", N, N, N, N}}},
-         .members = {"renderer", "max_fps", "present_mode", "show_fps", "frame_generation", "frame_generation_provider",
-                     "reflex", "Windowed", "Borderless"}},
+         .rows = {},
+         .members = {"renderer", "max_fps", "present_mode", "show_fps", "reflex", "Windowed", "Borderless"}},
     };
 }
 
@@ -208,11 +184,7 @@ const Resolution& classic_resolution()
                        .ray_queries = true,
                        .x64 = true,
                        .vendor = kVendorNvidia,
-                       .rtx = kEveryRtx,
-                       .surface_maps = true,
-                       .material_library = true,
-                       .height_maps = true,
-                       .relief_maps = true};
+                       .rtx = kEveryRtx};
         for (const Group& group : groups()) {
             for (const Row& row : group.rows) {
                 if (row.at.front() != nullptr) {
@@ -639,6 +611,20 @@ bool waits(const Setting& setting, const IniValues& now, const IniValues& runnin
     return !same(value_in(now, setting), runs);
 }
 
+namespace {
+
+// Whether a level sets something in a group to another value than Off does.
+bool off_differs(const Group& group, int level)
+{
+    return group.level_key != nullptr && std::ranges::any_of(group.rows, [level](const Row& row) {
+        const char* off = row.at.front();
+        const char* other = core::at(row.at, static_cast<size_t>(level));
+        return off != nullptr && other != nullptr && !same(off, other);
+    });
+}
+
+} // namespace
+
 std::string check_tables()
 {
     std::string problems;
@@ -698,19 +684,16 @@ std::string check_tables()
                 add(name + ": " + member + " is read only at start-up - the look couldn't switch while the game runs");
             }
         }
-        // (a level is a set of values: Off differs from every other level, so Classic is never mistaken for one)
-        if (group.level_key != nullptr) {
-            for (int level = 1; level < kLevelCount; ++level) {
-                bool differs = false;
-                for (const Row& row : group.rows) {
-                    const char* off = row.at.front();
-                    const char* other = core::at(row.at, static_cast<size_t>(level));
-                    differs = differs || (off != nullptr && other != nullptr && !same(off, other));
-                }
-                if (!differs) {
-                    add(name + ": Off and " + level_id(level) + " have the same values");
-                }
-            }
+        // (Off is not the group's best: levels between may share Off's values - Scenery's draw distance is the
+        // original's up to Medium -, the group's stored level then tells them apart)
+        if (group.level_key != nullptr && !off_differs(group, kLevelCount - 1)) {
+            add(name + ": Off and " + level_id(kLevelCount - 1) + " have the same values");
+        }
+    }
+    // (a look is a level of every group: Off differs from every other one somewhere, so Classic is never mistaken for one)
+    for (int level = 1; level < kLevelCount; ++level) {
+        if (std::ranges::none_of(groups(), [level](const Group& group) { return off_differs(group, level); })) {
+            add(std::string("the looks: Off and ") + level_id(level) + " have the same values");
         }
     }
     return problems;

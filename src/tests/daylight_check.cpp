@@ -473,8 +473,8 @@ void check_settings()
 
 // (round ONESUN) One lighting state a frame, in every time-of-day mode: who makes it (light_source), the level's own
 // sun's one rule (native_inputs), and what the consumers read of it - the scene's sun (rt_sun.h resolve_scene_sun: the
-// shadows', the world surfaces', the air's), the sun's and the sky's light (the lit world's, the objects' key light, the
-// clutter's: rt_cel.h CelWorld is this, the pre-exposure divided out) and the frame's pre-exposure - for the clock off
+// shadows', the world surfaces', the air's), the sun's and the sky's light (the lit world's, the objects' key
+// light's: rt_cel.h CelWorld is this, the pre-exposure divided out) and the frame's pre-exposure - for the clock off
 // and on x a level with no light file / a file with a sun / a file without one / a file that says outside none.
 void check_one_state()
 {

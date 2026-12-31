@@ -9,7 +9,7 @@ if(TARGET thug2_wire)
         format_check_net.cpp
         format_check_files.cpp
         format_check_demo.cpp
-        format_check_surface.cpp
+        format_check_kinds.cpp
         format_check_gate.cpp
         format_check_outbound.cpp
         format_check_text.cpp)
@@ -130,39 +130,17 @@ if(TARGET thug2_base)
     target_link_libraries(thug2_viewer_check PRIVATE thug2_base)
 endif()
 
-# NOT ORIGINAL - thug2_tess_check.exe: the smoothed curves' tessellation (engine/gfx/smooth_tess.h) on a faceted
-# cylinder, a rail and a quarter pipe against their analytic surfaces - no cracks, the cap, displacement; smoothing
-# (rt_tess_smooth: prisms rounded, hard edges kept); the water's grid (engine/gfx/water_tess.h) on flat quads; the
-# shading normals of meshes without normals (engine/gfx/shade_normals.h; `--normals <folder>...`: their audit); with
-# `--level <folder>...` a level's own meshes measured against its collision, offline (src/tests/tess_check.cpp).
+# NOT ORIGINAL - thug2_mesh_shape_check.exe: what the load makes of a scene mesh - the water's grid
+# (engine/gfx/water_tess.h) on flat quads, texture coordinates that place nothing (engine/gfx/texture_mapping.h), the
+# shading normals of meshes without normals (engine/gfx/shade_normals.h; `--normals <folder>...`: their audit over
+# levels, offline) (src/tests/mesh_shape_check.cpp).
 if(TARGET thug2_base)
-    add_executable(thug2_tess_check tess_check.cpp tess_check_normals.cpp
-                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/smooth_tess.cpp"
-                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/shade_normals.cpp"
-                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/water_tess.cpp"
-                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/texture_mapping.cpp")
-    target_link_libraries(thug2_tess_check PRIVATE thug2_base)
-endif()
-
-# NOT ORIGINAL - thug2_relief_check.exe: building relief (engine/gfx/facade_relief.h) on walls whose result is known - a
-# window in, its sill and frame out, the surface closed, the outline where it was; seams, corners, what stays flat; and
-# the facade-structure file (formats/relief_format.h) against the tool's writer (src/tests/relief_check.cpp; pure).
-if(TARGET thug2_base AND TARGET thug2_formats)
-    add_executable(thug2_relief_check relief_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/facade_relief.cpp"
-                                      "${PROJECT_SOURCE_DIR}/src/engine/gfx/smooth_tess.cpp")
-    target_link_libraries(thug2_relief_check PRIVATE thug2_base thug2_formats)
-endif()
-
-# NOT ORIGINAL - thug2_scatter_check.exe: the decals' and clutter's placement rules (engine/gfx/scatter.h) on made-up
-# collision - the "covered" rule: a low roof covers, a tall canopy, a scrap of scenery a unit up or a thin branch's side
-# don't; with `--level <folder>...` a level's own collision read offline and the decals / clutter counted
-# (src/tests/scatter_check.cpp; pure: no game, no device).
-if(TARGET thug2_base)
-    add_executable(thug2_scatter_check scatter_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/scatter.cpp"
-                                       "${PROJECT_SOURCE_DIR}/src/engine/gfx/air_volume.cpp"
-                                       "${PROJECT_SOURCE_DIR}/src/engine/gfx/scatter_art.cpp"
-                                       "${PROJECT_SOURCE_DIR}/src/engine/gfx/scatter_rays.cpp")
-    target_link_libraries(thug2_scatter_check PRIVATE thug2_base)
+    add_executable(thug2_mesh_shape_check mesh_shape_check.cpp mesh_shape_check_normals.cpp
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/smoothing_groups.cpp"
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/shade_normals.cpp"
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/water_tess.cpp"
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/texture_mapping.cpp")
+    target_link_libraries(thug2_mesh_shape_check PRIVATE thug2_base)
 endif()
 
 # NOT ORIGINAL - thug2_sky_parts_check.exe: the rule that tells a sky scene's meshes apart (engine/gfx/sky_parts.h) -
@@ -385,11 +363,11 @@ if(TARGET thug2_gpu_vulkan)
     target_compile_definitions(thug2_vulkan_rt_effects_check PRIVATE SDL_MAIN_HANDLED)
 endif()
 
-# NOT ORIGINAL - thug2_vulkan_pbr_check.exe: the Vulkan Gpu's per-pixel lighting and surface maps (gpu_vulkan/
-# vulkan_surface.h, [Graphics] rt_pbr) on this machine - quads drawn with the game's material shader and a synthetic
-# normal / roughness map into a float target, each pixel against the same light worked out on the processor: lit and
-# baked, turned, mirrored and rotated texture coordinates, no normals, no map, the setting off (the original's shader),
-# no NaN (src/tests/vulkan_pbr_check.cpp). No ray tracing needed.
+# NOT ORIGINAL - thug2_vulkan_pbr_check.exe: the Vulkan Gpu's per-pixel lighting and material kinds (gpu_vulkan/
+# vulkan_surface.h, [Graphics] rt_pbr) on this machine - quads drawn with the game's material shader into a float target,
+# each pixel against the same light worked out on the processor: lit and baked, metal, glass, a character's skin, cloth
+# and hair, no normals, no kind, the setting off (the original's shader), no NaN (src/tests/vulkan_pbr_check.cpp). No ray
+# tracing needed.
 if(TARGET thug2_gpu_vulkan)
     add_executable(thug2_vulkan_pbr_check vulkan_pbr_check.cpp)
     target_link_libraries(thug2_vulkan_pbr_check PRIVATE thug2_gpu_vulkan sdl3)
@@ -400,7 +378,7 @@ endif()
 # this machine - float targets filled with synthetic colours (the 16-bit floats 0 - 16, random ones, not-a-number and
 # the infinities), the pass run through rt_scene's listener and compared with the processor's curve; identity below the
 # knee; a viewport; 8-bit targets left alone; four samples resolved in floats and mapped per sample; the back buffer's
-# read-backs and present; .cube files (src/tests/vulkan_hdr_check.cpp). No ray tracing needed.
+# read-backs and present (src/tests/vulkan_hdr_check.cpp). No ray tracing needed.
 if(TARGET thug2_gpu_vulkan)
     add_executable(thug2_vulkan_hdr_check vulkan_hdr_check.cpp)
     target_link_libraries(thug2_vulkan_hdr_check PRIVATE thug2_gpu_vulkan sdl3)
@@ -416,17 +394,6 @@ if(TARGET thug2_gpu_vulkan)
     add_executable(thug2_vulkan_style_check vulkan_style_check.cpp)
     target_link_libraries(thug2_vulkan_style_check PRIVATE thug2_gpu_vulkan sdl3)
     target_compile_definitions(thug2_vulkan_style_check PRIVATE SDL_MAIN_HANDLED)
-endif()
-
-# NOT ORIGINAL - thug2_vulkan_grass_check.exe: the grass (engine/gfx/grass.h's field, gpu_vulkan/vulkan_grass.h's pass)
-# on this machine - a lawn with a box on it and a ground of two colours: the field's blades only on the grass faces,
-# none under the box, the same field and picture every time, the blades only over the lawn and in the ground's colours,
-# the device's blade shapes against the processor's twin, the level-of-detail fade, the push away from a skater, no NaN,
-# a multisampled target, validation; the cost at 2560x1440 (src/tests/vulkan_grass_check.cpp). No ray tracing needed.
-if(TARGET thug2_gpu_vulkan)
-    add_executable(thug2_vulkan_grass_check vulkan_grass_check.cpp)
-    target_link_libraries(thug2_vulkan_grass_check PRIVATE thug2_gpu_vulkan sdl3)
-    target_compile_definitions(thug2_vulkan_grass_check PRIVATE SDL_MAIN_HANDLED)
 endif()
 
 # NOT ORIGINAL - thug2_vulkan_snow_check.exe: the snow (engine/gfx/snow.h's sky map, trails and spray,
@@ -464,18 +431,6 @@ if(TARGET thug2_gpu_vulkan)
     target_compile_definitions(thug2_vulkan_paint_check PRIVATE SDL_MAIN_HANDLED)
 endif()
 
-# NOT ORIGINAL - thug2_vulkan_scatter_check.exe: the decals and clutter (engine/gfx/scatter.h's placement,
-# gpu_vulkan/vulkan_scatter.h's passes) on this machine - a synthetic street's collision: the same placement every time,
-# each decal's kind its surface's, every vertex on its face and none past an edge, nothing on the skate lines (a quarter
-# pipe, a rail, a ledge's top, steps), clutter only near kerbs and walls; the passes over a drawn road: marks only darker,
-# only in decals' footprints, none behind a wall or over nothing; items only at the kerb's foot; four samples; off as
-# before; validation; the cost at 2560x1440 (src/tests/vulkan_scatter_check.cpp). No ray tracing needed.
-if(TARGET thug2_gpu_vulkan)
-    add_executable(thug2_vulkan_scatter_check vulkan_scatter_check.cpp)
-    target_link_libraries(thug2_vulkan_scatter_check PRIVATE thug2_gpu_vulkan sdl3)
-    target_compile_definitions(thug2_vulkan_scatter_check PRIVATE SDL_MAIN_HANDLED)
-endif()
-
 # NOT ORIGINAL - thug2_vulkan_cel_check.exe: cel shading (engine/gfx/rt_cel.h, gpu_vulkan/vulkan_cel.h) on this machine
 # - the bands of a lit gradient (the relit stream, 2 - 4 bands; the bake without it; an object lit by a light, its rim),
 # the shadow band's tint, hard ray-traced shadows (with ray tracing), a lit cube's hull and the world's lines, flatter
@@ -497,14 +452,14 @@ if(TARGET thug2_gpu_vulkan)
     target_compile_definitions(thug2_vulkan_water_check PRIVATE SDL_MAIN_HANDLED)
 endif()
 
-# NOT ORIGINAL - thug2_vulkan_camera_fx_check.exe: the camera effects (gpu_vulkan/vulkan_camera_fx.h) on this machine -
-# everything off (no listener, no motion vectors, the picture unchanged); each grade look against the processor's twin;
-# the depth of field sharp at the focus and blurred away from it, near and far; the motion blur along a known camera
-# move, none across a cut or a jump; the cost at 2560x1440 (src/tests/vulkan_camera_fx_check.cpp). No ray tracing needed.
+# NOT ORIGINAL - thug2_vulkan_fisheye_check.exe: the fisheye lens' pass (gpu_vulkan/vulkan_fisheye.h) on this machine -
+# off (no listener, the picture unchanged); each case against the processor's twin; a straight line bowed, the centre's
+# scale, the vignette; the lens on with its art styles alone; the lighting's debug views' names and terms
+# (src/tests/vulkan_fisheye_check.cpp). No ray tracing needed.
 if(TARGET thug2_gpu_vulkan)
-    add_executable(thug2_vulkan_camera_fx_check vulkan_camera_fx_check.cpp)
-    target_link_libraries(thug2_vulkan_camera_fx_check PRIVATE thug2_gpu_vulkan sdl3)
-    target_compile_definitions(thug2_vulkan_camera_fx_check PRIVATE SDL_MAIN_HANDLED)
+    add_executable(thug2_vulkan_fisheye_check vulkan_fisheye_check.cpp)
+    target_link_libraries(thug2_vulkan_fisheye_check PRIVATE thug2_gpu_vulkan sdl3)
+    target_compile_definitions(thug2_vulkan_fisheye_check PRIVATE SDL_MAIN_HANDLED)
 endif()
 
 # NOT ORIGINAL - thug2_vulkan_style_film_check.exe: the vhs, retro and watercolour art styles
@@ -535,19 +490,18 @@ if(TARGET thug2_gpu_vulkan)
     endif()
 endif()
 
-# NOT ORIGINAL - thug2_vulkan_framegen_check.exe: frame generation and Reflex (gpu_vulkan/vulkan_framegen.h) on this
-# machine - off (no provider, no feature, Vulkan's own swapchain), DLSS-G (an NVIDIA RTX 40 / 50) and FSR 3 (its own
-# swapchain): the feature made and released, frames on while moving, more frames shown than drawn, off under a menu, a
-# cut resetting the history (src/tests/vulkan_framegen_check.cpp). The DLLs are copied beside it. Exit 2 when neither
-# provider runs here.
+# NOT ORIGINAL - thug2_vulkan_reflex_check.exe: NVIDIA Reflex (gpu_vulkan/vulkan_reflex.h) on this machine - off (it
+# doesn't run, the upscaler does), on and boost with the upscaler, on alone: running, every frame's start paced, the
+# frames presented, the picture as without it (src/tests/vulkan_reflex_check.cpp). The DLLs are copied beside it. Exit
+# 2 where Reflex doesn't run.
 if(TARGET thug2_gpu_vulkan)
-    add_executable(thug2_vulkan_framegen_check vulkan_framegen_check.cpp)
-    target_link_libraries(thug2_vulkan_framegen_check PRIVATE thug2_gpu_vulkan sdl3)
-    target_compile_definitions(thug2_vulkan_framegen_check PRIVATE SDL_MAIN_HANDLED)
+    add_executable(thug2_vulkan_reflex_check vulkan_reflex_check.cpp)
+    target_link_libraries(thug2_vulkan_reflex_check PRIVATE thug2_gpu_vulkan sdl3)
+    target_compile_definitions(thug2_vulkan_reflex_check PRIVATE SDL_MAIN_HANDLED)
     if(THUG2_UPSCALER_DLLS)
-        add_custom_command(TARGET thug2_vulkan_framegen_check POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${THUG2_UPSCALER_DLLS} "$<TARGET_FILE_DIR:thug2_vulkan_framegen_check>"
-            COMMENT "Copying the upscalers' and frame generation's DLLs next to thug2_vulkan_framegen_check.exe")
+        add_custom_command(TARGET thug2_vulkan_reflex_check POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${THUG2_UPSCALER_DLLS} "$<TARGET_FILE_DIR:thug2_vulkan_reflex_check>"
+            COMMENT "Copying the upscalers' and Reflex's DLLs next to thug2_vulkan_reflex_check.exe")
     endif()
 endif()
 

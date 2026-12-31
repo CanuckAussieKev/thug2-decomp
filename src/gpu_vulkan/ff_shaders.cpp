@@ -643,18 +643,13 @@ float light_seen(vec4 l, float own) { return l.r >= 0.0 ? l.r : own; }
 float light_share(vec4 l) { return l.g * light_seen(l, 1.0) + (1.0 - l.g) * l.b; })";
 
 // --- (NOT ORIGINAL - [Graphics] rt_pbr) the per-pixel lighting ------------------------------------------------------
-// (vulkan_surface.h; docs/design/vulkan.md "Per-pixel lighting and surface maps", "One light model") A key with
+// (vulkan_surface.h; docs/design/vulkan.md "Per-pixel lighting and material kinds", "One light model") A key with
 // FragmentKey::surface set works out the light per pixel with round M's light model (engine/gfx/rt_brdf.h, its GLSL
 // twin pasted in: brdf_direct, brdf_ambient, brdf_hair_direct):
 //   - the normal: the vertex's (camera space, interpolated; a format without normals: the triangle's own, from the
-//     position's screen derivatives, toward the eye), bent by the surface map's tangent-space normal (kSurfaceMap) as
-//     the map holds it, through a tangent frame made per pixel from the screen derivatives of the position and stage
-//     0's texture coordinates: the gradients of u and v along the surface, (du/dx (dP/dy x N) + du/dy (N x dP/dx)) / det
-//     with det = N . (dP/dx x dP/dy) - only its sign kept, the frame scaled by its longer axis. A mirrored mapping
-//     turns the frame with it; no tangents are stored (the game's meshes have none, the frame follows the CPU's
-//     skinning);
+//     position's screen derivatives, toward the eye);
 //   - the material: the albedo is what the draw's program makes of its textures under white light (v0 = 0.5 - the
-//     game's light 1), decoded to linear; the roughness the map's (B) or params.z; F0 params.w, or the albedo for a
+//     game's light 1), decoded to linear; the roughness params.z; F0 params.w, or the albedo for a
 //     metal (params.x its metalness - the material table's kind, rt_material_table.h); skin's mean free path
 //     (scatter.rgb) with the surface's radius of curvature from the derivatives of the position and the normal; cloth's
 //     sheen (sheen);
@@ -663,15 +658,15 @@ float light_share(vec4 l) { return l.g * light_seen(l, 1.0) + (1.0 - l.g) * l.b;
 //         brdf_direct (hair: brdf_hair_direct along the strands); the parts of Direct3D 9's formula that don't depend
 //         on the normal (Ce + Ca (Ga + sum La)) as the ambient light;
 //       kSurfaceRelit (the lit world - its light store: engine/gfx/light_store.h): the sun (sun_light per N.L toward
-//         sun.xyz, x its visibility traced at the pixel - x the relief's own shadow, only above the surface's own plane)
-//         through brdf_direct with the bent normal, the lamps' and the indirect light from the light inputs, its own
+//         sun.xyz, x its visibility traced at the pixel, only above the surface's own plane)
+//         through brdf_direct, the lamps' and the indirect light from the light inputs, its own
 //         emission (round LD2: nothing of the bake's light);
 //       the world without the store (the bake): the vertex colour decoded as the environment's light, the same way;
 //     the environment's specular is the light store's estimate, faded out where the reflections pass traces it (a
-//     texel smoother than params.y: vulkan_rt_reflections.h kReflectionRoughest - the pass's reflection fades in there);
+//     material smoother than params.y: vulkan_rt_reflections.h kReflectionRoughest - the pass's reflection fades in there);
 //   - the result is linear light, not clamped (in a linear frame; outside one it is encoded for the display and
 //     clamped) - the fog and the blend follow.
-// The names a later part may read: surface_n (the bent normal), surface_geo (the surface's), surface_v (toward the
+// The names a later part may read: surface_n (the shaded normal: the water's in a puddle), surface_geo (the surface's), surface_v (toward the
 // eye), surface_rough, surface_v0.
 constexpr const char* kSurfaceBlock = R"(layout(set = 0, binding = 6, std140) uniform SurfaceUniforms {
     vec4 light_toward[8];
@@ -1222,95 +1217,6 @@ void cel_lighting(std::string& out, const FragmentKey& key)
     add(out, {"    vec4 surface_v0 = vec4(clamp(cel_out * 0.5, 0.0, 1.0), v_diffuse.a);"});
 }
 
-// --- (NOT ORIGINAL - [Graphics] rt_detail) the detail layer ---------------------------------------------------------------
-// (vulkan_detail.h; docs/design/vulkan.md "Detail materials") A key with FragmentKey::detail set (always with
-// kSurfaceMap):
-//   - kDetailMaterial: the surface kind's tiling detail texture (R, G its high-passed normal's x along +u and y along +v,
-//     B its roughness swing about 0.5, A the albedo's luminance ratio x 0.5) read at stage 0's coordinates x scale.x;
-//     its weight w = strength x (1 - smoothstep(scale.z, scale.w, its level of detail)) - log2 of its texels a pixel, so
-//     it fades as it shrinks on the screen and the original texture is left alone far away. The normal: the map's
-//     tangent-space normal with the detail's slope added (x the map's z) and renormalised; the roughness: the map's moved
-//     toward the kind's (material.x by material.w) plus the detail's swing x material.y x w; stage 0's colour x
-//     mix(1, A x 2, w) - its luminance only, so the colour stays the texture's; the specular tinted by the texel's colour
-//     by the kind's metalness (material.z).
-// (The block's `delight` vector is unused since rt_delight was retired; kept so the block's layout stays.)
-constexpr const char* kDetailBlock = R"(layout(set = 0, binding = 15, std140) uniform DetailUniforms {
-    vec4 scale;
-    vec4 material;
-    vec4 delight;
-    vec4 spare;
-} d;)";
-// --- (added by surface relief - [Graphics] rt_relief, vulkan_surface.h) parallax occlusion mapping ------------------------
-// (docs/design/vulkan.md "Surface relief") A key with kDetailRelief (with kSurfaceMap) moves stage 0's coordinates - and
-// the surface map's and the detail's - to where the view ray meets the map's height field (A: 0 the deepest, 1 the top):
-//   - the frame: the gradients of u and v along the surface, gu = (du/dx (dP/dy x N) + du/dy (N x dP/dx)) / det (as the
-//     per-pixel lighting's, the length kept); the depth in the eye's units D = min(relief.x, relief.w / t) x w - the
-//     material's relief (rt_material_table.h, millimetres) in world units, but never more than the map's own k texels
-//     (relief.w: the height's full range spans k texels, the shading's normals were made from it) along the way the
-//     texture is densest, t = max(|gu| W, |gv| H) texels a unit (round LD4d: a face whose texture is stretched far more
-//     one way than the other - TR's pendant bays - moved the coordinates by tens of texels and read another part of the
-//     texture, the bricks lost; where relief.x t <= k, as on a texture mapped near its physical size, D is as it was);
-//     the ray r = the eye position normalised, rn = -r.N;
-//     p = (gu.r, gv.r) D / rn: the coordinates' change from the height's top to its bottom along the ray;
-//   - the fade w = (1 - smoothstep(relief.y, relief.z, the map's level of detail)) x smoothstep(0.05, 0.2, rn): D goes
-//     to 0 with it, so the relief flattens smoothly far away and at grazing angles (no step, no swimming);
-//   - the ray starts where the height is 1 at uv - p / 2 (the surface's 0.5 stays where the polygon is: the texture
-//     doesn't slide on average), steps down in n = int(mix(32, 8, rn)) layers until the height is at or above the ray's,
-//     then 5 halvings between the last layer above and the first below; the coordinates are the one below's. Every
-//     read is textureGrad with the coordinates' own derivatives (a step in the result is no step in the mip level);
-//   - the sun (the world's light store, kSurfaceLit off): from the hit toward the sun in 8 steps to the top,
-//     q = (gu.L, gv.L) D / max(L.N, 0.1) a unit of height; where any read stands above the ray the sun is hidden there
-//     (relief_shadow 0: a visibility - the sun's disc, 0.27 degrees across, is far sharper than the steps).
-// No depth is written (the polygon's own: the relief has no silhouette and casts no shadow on other things).
-constexpr const char* kDetailReliefBlock = R"(layout(set = 0, binding = 15, std140) uniform DetailUniforms {
-    vec4 scale;
-    vec4 material;
-    vec4 delight;
-    vec4 relief;
-} d;
-float relief_height(vec2 uv, vec2 dx, vec2 dy)
-{
-    return textureGrad(surface_map, uv, dx, dy).a;
-})";
-// --- (added for the characters - [Graphics] rt_characters, vulkan_surface.h "Characters") skin, cloth and hair ---------
-// (docs/design/vulkan.md "Characters") A key with kDetailSkin / kDetailCloth / kDetailHair (with kSurfaceMap and
-// kSurfaceLit: a character model's surface map, lit by the draw's lights) shades the material as what it is - round M's
-// light model with the material table's values in SurfaceUniforms (rt_brdf.h): skin with its diffusion's wrap
-// (scatter), cloth with its sheen (sheen), hair with Marschner's lobes along the strands (scatter.w: 1 along stage 0's
-// u, else v). The block's `character` vector is unused (kept: the block's layout).
-constexpr const char* kDetailCharacterBlock = R"(layout(set = 0, binding = 15, std140) uniform DetailUniforms {
-    vec4 scale;
-    vec4 material;
-    vec4 delight;
-    vec4 relief;
-    vec4 character;
-} d;)";
-
-void detail_declarations(std::string& out, const FragmentKey& key)
-{
-    static_assert(kDetailUniformsBinding == 15 && kDetailMapBinding == 16, "kDetailBlock names them");
-    if ((key.detail & kDetailCharacter) != 0U) { // (added for the characters: their block alone - ff_key.h)
-        add(out, {kDetailCharacterBlock});
-        return;
-    }
-    add(out, {(key.detail & kDetailRelief) != 0U ? kDetailReliefBlock : kDetailBlock});
-    if ((key.detail & kDetailMaterial) != 0U) {
-        add(out, {"layout(set = 0, binding = 16) uniform sampler2D detail_map;"});
-        // (round STILL) The detail's level of detail as its anisotropic sampler resolves it - the Vulkan specification's
-        // rule (Texel Filtering, "Level-of-Detail Operation"): the footprint's longer axis over its taps, eta = min(longer /
-        // shorter, the sampler's anisotropy), plus the sampler's bias (the upscaler's). Before, the longer axis alone - an
-        // isotropic footprint: at a grazing view the layer faded out where the anisotropic sampling still resolved it
-        // (Training's floor: its concrete grain only in the bottom rows of the frame, near or far from the upscaler).
-        add(out, {"float detail_level(vec2 dx, vec2 dy)\n{\n"
-                  "    vec2 size = d.scale.x * vec2(textureSize(detail_map, 0));\n"
-                  "    float a = length(dx * size);\n    float b = length(dy * size);\n"
-                  "    float longer = max(a, b);\n    float shorter = max(min(a, b), 1.0e-12);\n"
-                  "    float eta = clamp(longer / shorter, 1.0, ",
-                  std::to_string(kDetailAnisotropy), ".0);\n"
-                  "    return log2(max(longer / eta, 1.0e-6)) + d.delight.w;\n}"});
-    }
-}
-
 // --- (NOT ORIGINAL - [Graphics] snow) the snow's cover ------------------------------------------------------------------
 // (vulkan_snow.h; docs/design/vulkan.md "Snow") A key with FragmentKey::snow works out snow_amount at the start (its
 // derivatives in uniform control flow) and blends the snow's colour into the surface's before its light:
@@ -1494,8 +1400,8 @@ void trail_main(std::string& out, const FragmentKey& key)
     if ((key.trails & kTrailPaint) != 0U) {
         add(out, {"    vec4 paint_coat = paint_at(trail_world, trail_normal);"});
     }
-    if ((key.trails & kTrailWet) != 0U) { // (NOT ORIGINAL - [Graphics] rain: the water there; porous unless the surface map
-                                          // says otherwise - surface_lighting)
+    if ((key.trails & kTrailWet) != 0U) { // (NOT ORIGINAL - [Graphics] rain: the water there; porous unless the
+                                          // material says otherwise - surface_lighting)
         add(out, {"    float rain_flux = max(dot(trail_normal, -rain.precip_fall.xyz), 0.0) / max(-rain.precip_fall.y, 0.05);\n"
                   "    float rain_reach = rain_flux > 0.0 ? precip_reached(trail_world + trail_normal * 0.5) : 0.0;\n"
                   "    vec4 rain_wet = rain_wetness(trail_world, trail_normal, rain_reach, rain_flux);\n"
@@ -1526,60 +1432,13 @@ void trail_albedo(std::string& out, const FragmentKey& key, const char* target, 
     }
 }
 
-// (added by surface relief) relief_uv / relief_dx / relief_dy (stage 0's coordinates moved, their derivatives) and
-// relief_shadow (the sun's share the relief lets through) - kDetailReliefBlock's comment has the formulas.
-void relief_march(std::string& out, const FragmentKey& key)
-{
-    add(out, {"    vec2 relief_uv = ", coord_of(key, 0), ";\n"
-              "    vec2 relief_dx = dFdx(relief_uv);\n    vec2 relief_dy = dFdy(relief_uv);\n    float relief_shadow = 1.0;\n"
-              "    {\n        vec3 c1 = cross(surface_dy, surface_geo);\n        vec3 c2 = cross(surface_geo, surface_dx);\n"
-              "        float det = dot(surface_geo, cross(surface_dx, surface_dy));\n"
-              "        vec2 size = vec2(textureSize(surface_map, 0));\n"
-              "        float lod = log2(max(max(length(relief_dx * size), length(relief_dy * size)), 1.0e-6));\n"
-              "        vec3 r = normalize(surface_eye);\n        float rn = -dot(r, surface_geo);\n"
-              "        float w = (1.0 - smoothstep(d.relief.y, d.relief.z, lod)) * smoothstep(0.05, 0.2, rn);\n"
-              "        if (w > 0.0 && det != 0.0) {\n"
-              "            vec3 gu = (c1 * relief_dx.x + c2 * relief_dy.x) / det;\n"
-              "            vec3 gv = (c1 * relief_dx.y + c2 * relief_dy.y) / det;\n"
-              "            float texels = max(length(gu) * size.x, length(gv) * size.y);\n"
-              "            if (texels > 0.0) {\n                float depth = min(d.relief.x, d.relief.w / texels) * w;\n"
-              "                vec2 p = vec2(dot(gu, r), dot(gv, r)) * (depth / rn);\n"
-              "                int steps = int(mix(32.0, 8.0, rn));\n                float layer = 1.0 / float(steps);\n"
-              "                float above = 1.0;\n                float below = 1.0;\n"
-              "                float h = relief_height(relief_uv - 0.5 * p, relief_dx, relief_dy);\n"
-              "                for (int i = 0; i < steps && h < below; ++i) {\n                    above = below;\n"
-              "                    below -= layer;\n"
-              "                    h = relief_height(relief_uv + p * (0.5 - below), relief_dx, relief_dy);\n                }\n"
-              "                for (int i = 0; i < 5; ++i) {\n                    float mid = 0.5 * (above + below);\n"
-              "                    if (relief_height(relief_uv + p * (0.5 - mid), relief_dx, relief_dy) < mid) above = mid;\n"
-              "                    else below = mid;\n                }\n"
-              "                relief_uv += p * (0.5 - below);"});
-    if ((key.surface & kSurfaceLit) == 0U) {
-        add(out, {"                float ln = dot(s.sun.xyz, surface_geo);\n"
-                  "                if (s.sun.w > 0.0 && ln > 0.0 && below < 1.0) {\n"
-                  "                    vec2 q = vec2(dot(gu, s.sun.xyz), dot(gv, s.sun.xyz)) * (depth / max(ln, 0.1));\n"
-                  "                    float blocked = 0.0;\n"
-                  "                    for (int i = 1; i <= 8; ++i) {\n"
-                  "                        float rise = (1.0 - below) * float(i) / 8.0;\n"
-                  "                        blocked = max(blocked, relief_height(relief_uv + q * rise, relief_dx, relief_dy) - "
-                  "(below + rise));\n                    }\n"
-                  "                    relief_shadow = blocked > 0.0 ? 0.0 : 1.0;\n"
-                  "                }"});
-    }
-    add(out, {"            }\n        }\n    }"});
-}
-
 void surface_declarations(std::string& out, const FragmentKey& key)
 {
     constexpr uint32_t kBlockBinding = 6; // (kSurfaceBlock's numbers)
-    constexpr uint32_t kMapBinding = 7;
     constexpr std::size_t kBlockLights = 8;
-    static_assert(kSurfaceUniformsBinding == kBlockBinding && kSurfaceMapBinding == kMapBinding && kMaxLights == kBlockLights,
+    static_assert(kSurfaceUniformsBinding == kBlockBinding && kMaxLights == kBlockLights,
                   "kSurfaceBlock names them");
     add(out, {kSurfaceVaryingsIn});
-    if ((key.surface & kSurfaceMap) != 0U) {
-        add(out, {"layout(set = 0, binding = 7) uniform sampler2D surface_map;"});
-    }
     add(out, {kSurfaceBlock});
     out += rt::brdf::brdf_glsl(); // (round M: the light model)
     if ((key.surface & kSurfaceCel) != 0U) {
@@ -1594,9 +1453,6 @@ void surface_declarations(std::string& out, const FragmentKey& key)
         add(out, {kCelVaryingsIn}); // (round M: the world's light store - round LD2: its flags and emission)
         out += rt::kWorldPaintGlsl; // (round WORLDPAINT: the vertex colour's paint - surface_finish)
         out += '\n';
-    }
-    if (key.detail != 0U) {
-        detail_declarations(out, key); // (NOT ORIGINAL - rt_detail / rt_delight)
     }
 }
 
@@ -1616,64 +1472,30 @@ void surface_lighting(std::string& out, const FragmentKey& key)
               "brdf_shading_normal(normalize(v_surface_normal), surface_face) : surface_face;\n"
               "    vec3 surface_n = surface_geo;\n    vec3 surface_v = normalize(-surface_eye);\n"
               "    float surface_rough = s.params.z;"});
-    if ((key.detail & kDetailSkin) != 0U) {
+    if ((key.material & kMaterialSkin) != 0U) {
         // (round M) the surface's radius of curvature, millimetres: how far the position moves over how far the normal
         // turns between neighbouring pixels (sun_light.w: millimetres a world unit) - skin's diffusion wraps by it
         add(out, {"    float surface_curvature = length(fwidth(surface_eye)) / max(length(fwidth(surface_geo)), 1.0e-6) * "
                   "s.sun_light.w;"});
     }
-    const bool hair = (key.detail & kDetailHair) != 0U; // (added for the characters: the strands' frame kept)
-    if (hair) {
-        add(out, {"    vec3 surface_t = vec3(0.0);\n    vec3 surface_b = vec3(0.0);"});
-    }
-    const bool detail = (key.detail & kDetailMaterial) != 0U; // (NOT ORIGINAL - rt_detail)
-    if (detail) {
-        add(out, {"    vec4 detail_m = vec4(0.5);\n    float detail_w = 0.0;"});
-    }
-    const bool relief = (key.detail & kDetailRelief) != 0U && (key.surface & kSurfaceMap) != 0U; // (added by surface relief)
-    if (relief) {
-        relief_march(out, key);
-    }
-    if ((key.surface & kSurfaceMap) != 0U) {
-        if (relief) { // (added by surface relief: the moved coordinates, read with their own derivatives)
-            add(out, {"    {\n        vec2 uv = relief_uv;\n        vec4 m = textureGrad(surface_map, uv, relief_dx, relief_dy);"});
-        } else {
-            add(out, {"    {\n        vec2 uv = ", coord_of(key, 0), ";\n        vec4 m = texture(surface_map, uv);"});
-        }
-        add(out, {"        surface_rough = m.b;\n        vec2 xy = (m.rg * 255.0 - 127.5) / 127.5;\n"
-                  "        vec3 nt = vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));\n",
-                  relief ? "        vec2 uv_dx = relief_dx;\n        vec2 uv_dy = relief_dy;"
-                         : "        vec2 uv_dx = dFdx(uv);\n        vec2 uv_dy = dFdy(uv);"});
-        if (detail) {
-            add(out, {relief ? "        detail_m = textureGrad(detail_map, uv * d.scale.x, uv_dx * d.scale.x, uv_dy * d.scale.x);\n"
-                             : "        detail_m = texture(detail_map, uv * d.scale.x);\n",
-                      "        float detail_lod = detail_level(uv_dx, uv_dy);\n"
-                      "        detail_w = d.scale.y * (1.0 - smoothstep(d.scale.z, d.scale.w, detail_lod));\n"
-                      "        vec2 detail_xy = (detail_m.rg * 255.0 - 127.5) / 127.5 * detail_w;\n"
-                      "        nt = normalize(vec3(nt.xy + detail_xy * nt.z, nt.z));"});
-        }
-        add(out, {"        vec3 c1 = cross(surface_dy, surface_geo);\n        vec3 c2 = cross(surface_geo, surface_dx);\n"
+    if ((key.material & kMaterialHair) != 0U) {
+        // hair's strands run along stage 0's u or v: the frame made per pixel from the screen derivatives of the position
+        // and those coordinates (the gradients of u and v along the surface, (du/dx (dP/dy x N) + du/dy (N x dP/dx)) / det
+        // with det = N . (dP/dx x dP/dy) - only its sign kept; a mirrored mapping turns the frame with it). No tangents are
+        // stored: the game's meshes have none. Zero where the coordinates don't change: no strands, lit as a plain surface
+        add(out, {"    vec3 surface_t = vec3(0.0);\n    vec3 surface_b = vec3(0.0);\n    {\n        vec2 uv = ", coord_of(key, 0),
+                  ";\n        vec2 uv_dx = dFdx(uv);\n        vec2 uv_dy = dFdy(uv);\n"
+                  "        vec3 c1 = cross(surface_dy, surface_geo);\n        vec3 c2 = cross(surface_geo, surface_dx);\n"
                   "        float det = dot(surface_geo, cross(surface_dx, surface_dy));\n"
-                  "        vec3 t = (c1 * uv_dx.x + c2 * uv_dy.x) * sign(det);\n"
-                  "        vec3 b = (c1 * uv_dx.y + c2 * uv_dy.y) * sign(det);\n"
-                  "        float scale = max(dot(t, t), dot(b, b));\n"
                   "        vec4 uv_change = abs(vec4(uv_dx, uv_dy));\n"
                   "        float uv_floor = 1.0e-6 * max(1.0, max(abs(uv.x), abs(uv.y)));\n"
-                  "        if (scale > 0.0 && det != 0.0 && max(max(uv_change.x, uv_change.y), max(uv_change.z, uv_change.w)) > "
-                  "uv_floor) {\n            float inv = inversesqrt(scale);\n"
-                  "            surface_n = normalize(t * (inv * nt.x) + b * (inv * nt.y) + surface_geo * nt.z);",
-                  hair ? "\n            surface_t = t;\n            surface_b = b;" : "", "\n        }\n    }"});
+                  "        if (det != 0.0 && max(max(uv_change.x, uv_change.y), max(uv_change.z, uv_change.w)) > uv_floor) {\n"
+                  "            surface_t = (c1 * uv_dx.x + c2 * uv_dy.x) * sign(det);\n"
+                  "            surface_b = (c1 * uv_dx.y + c2 * uv_dy.y) * sign(det);\n        }\n    }"});
     }
-    if (detail) {
-        add(out, {"    surface_rough = mix(surface_rough, d.material.x, d.material.w) + (detail_m.b - 0.5) * 2.0 * "
-                  "d.material.y * detail_w;"});
-    }
-    add(out, {"    surface_rough = clamp(surface_rough, 0.0, 1.0);"});
     if ((key.trails & kTrailSnow) != 0U) {
-        // (NOT ORIGINAL - the snow: what it covers loses its own relief and gloss - the bricks' joints, the asphalt's
-        // grain - under it: the surface's own shape, the snow's roughness)
-        add(out, {"    surface_n = normalize(mix(surface_n, surface_geo, snow_amount));\n"
-                  "    surface_rough = mix(surface_rough, 0.75, snow_amount);"});
+        // (NOT ORIGINAL - the snow: what it covers loses its own gloss under it - the snow's roughness)
+        add(out, {"    surface_rough = mix(surface_rough, 0.75, snow_amount);"});
     }
     if ((key.trails & kTrailWet) != 0U) {
         // (NOT ORIGINAL - [Graphics] rain: the surface's porosity from its roughness - rain.h porosity_of, the material
@@ -1811,7 +1633,7 @@ std::string surface_rays_kept(const FragmentKey& key)
 // lit the pixel, whose samples are then its indirect light. Before, the colour's direct share (the bake's sun x the
 // field's ratio, held to a byte) stood for the sun: the bake's light at its own time scaled by a ratio that explodes
 // where the bake was dark, on an albedo that isn't the material's.
-std::string no_store_light(const std::string& light, const std::string& indent, bool inputs, bool relief)
+std::string no_store_light(const std::string& light, const std::string& indent, bool inputs)
 {
     // (round DEPTH: the environment's specular by its own weight - surface_spec_w, the diffuse's where it is < 0)
     const auto ambient = [&](const std::string& weight) {
@@ -1824,8 +1646,8 @@ std::string no_store_light(const std::string& light, const std::string& indent, 
     }
     return ambient("surface_li.r >= 0.0 ? (1.0 - surface_li.g) * surface_li.b : light_share(surface_li)") + lamps +
            indent + "if (surface_li.r >= 0.0 && s.sun.w > 0.5 && dot(surface_geo, s.sun.xyz) > 0.0) {\n" + indent +
-           "    surface_out += brdf_direct(surface_m, surface_n, surface_v, s.sun.xyz, s.sun_light.rgb * surface_li.r" +
-           (relief ? " * relief_shadow" : "") + ");\n" + indent + "}\n";
+           "    surface_out += brdf_direct(surface_m, surface_n, surface_v, s.sun.xyz, s.sun_light.rgb * surface_li.r);\n" +
+           indent + "}\n";
 }
 
 void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
@@ -1835,8 +1657,7 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // itself (the vertex's, the draw's own lights); the light this renderer makes (the store's, the lamps', the rays')
     // doesn't take it. Linear: the display's power law makes the colour's factor the light's.
     add(out, {"    vec3 surface_tint_light = linear_from_display(pass_tint_of(0));"});
-    // (round MATALB - one albedo definition: rt_material_table.h material_albedo_scale) the albedo is the texture's colour
-    // x the material's, calibrated to its kind's measured range (s.albedo.x), at most 1 - never the original's vertex
+    // (round MATALB - one albedo definition) the albedo is the texture's colour as painted - never the original's vertex
     // colours nor the relit store's tint (the original's light); surface_texel the colour as drawn
     // (round WORLDPAINT - engine/gfx/rt_world_paint.h) a world surface whose vertex colour is its paint (the store's paint
     // word: v_world_paint, its a 0 for none) takes its hue at the texel's luminance, x its brightness - the rays'
@@ -1844,7 +1665,7 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     const bool paints = (key.surface & kSurfaceRelit) != 0U && (key.surface & kSurfaceCel) == 0U;
     add(out, {"    vec3 surface_texel = linear_from_display(clamp(colour.rgb, 0.0, 1.0));\n",
               paints ? "    surface_texel = world_paint(surface_texel, v_world_paint);\n" : "",
-              "    vec3 surface_albedo = min(surface_texel * s.albedo.x, vec3(1.0));\n"
+              "    vec3 surface_albedo = min(surface_texel, vec3(1.0));\n"
               "    float surface_nv = max(dot(surface_n, surface_v), 1.0e-4);\n"
               "    float surface_hemi = 0.5 + 0.5 * dot(surface_n, surface_geo);\n"
               "    vec3 surface_out = vec3(0.0);"});
@@ -1856,10 +1677,10 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
         // the roughness set before; where the water lies flat its F0 is water's)
         add(out, {"    surface_m.f0 = mix(surface_m.f0, vec3(RAIN_WATER_F0), rain_wet.w);"});
     }
-    if ((key.detail & kDetailSkin) != 0U) {
+    if ((key.material & kMaterialSkin) != 0U) {
         add(out, {"    surface_m.scatter_mm = s.scatter.rgb;\n    surface_m.curvature_mm = surface_curvature;"});
     }
-    if ((key.detail & kDetailCloth) != 0U) {
+    if ((key.material & kMaterialCloth) != 0U) {
         add(out, {"    surface_m.sheen = s.sheen.rgb;\n    surface_m.sheen_roughness = s.sheen.w;"});
     }
     if (key.program != PixelProgram::kStages) {
@@ -1976,7 +1797,7 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // lamp and bounce counted the light the specular reflects a second time in the diffuse (1 / (1 - E) too bright -
     // 4 - 30 % on a dielectric, most at grazing views), against the reference and the processor check's own model.
     if ((key.surface & kSurfaceLit) != 0U) {
-        const bool hair = (key.detail & kDetailHair) != 0U;
+        const bool hair = (key.material & kMaterialHair) != 0U;
         if (hair) {
             add(out, {"    vec3 surface_strand = mix(surface_b, surface_t, s.scatter.w);\n"
                       "    bool surface_fibre = dot(surface_strand, surface_strand) > 1.0e-12;\n"
@@ -2020,7 +1841,6 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
         }
         add(out, {"        surface_out += brdf_direct(surface_lit, surface_n, surface_v, l, light);\n    }"});
     } else if ((key.surface & kSurfaceRelit) != 0U) {
-        const bool relief = (key.detail & kDetailRelief) != 0U && (key.surface & kSurfaceMap) != 0U;
         // (round LD2 - docs/design/lights-data.md: nothing of the original's bake as light) a world surface with a store is
         // lit by the light inputs alone - the sun's or the moon's direct light by the light model x its visibility traced
         // here (none where it wasn't: the store holds no vertex visibility), the lamps' light (ReSTIR DI), the indirect
@@ -2029,9 +1849,8 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
         // (round SUBPIX: engine/gfx/rt_emission_map.h - its lamp texels' linear colour, the flux kept at every mip),
         // sampled where stage 0's texture is and as it is.
         const std::string emission_at =
-            relief ? std::string("textureGrad(emission_map, relief_uv, relief_dx, relief_dy).rgb")
-                   : (has_stage(sampled, 0) ? "texture(emission_map, " + coord_of(key, 0) + ").rgb"
-                                            : std::string("textureLod(emission_map, vec2(0.5), 0.0).rgb"));
+            has_stage(sampled, 0) ? "texture(emission_map, " + coord_of(key, 0) + ").rgb"
+                                  : std::string("textureLod(emission_map, vec2(0.5), 0.0).rgb");
         // (round LD2b) A vertex without a store's words (an animated one - the light file's emission can't follow it) is lit
         // the same way and emits nothing. Before, its vertex colour - the original's bake - was its environment's light.
         // (Round LD3) Shown only on the faces its light sends from - the store's flags' green (light_store.h
@@ -2045,8 +1864,7 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
         add(out, {layer_m,
                   "    if (s.sun.w > 0.5 && dot(surface_geo, s.sun.xyz) > 0.0) {\n"
                   "        surface_out += brdf_direct(surface_m, surface_n, surface_v, s.sun.xyz, s.sun_light.rgb * "
-                  "light_seen(surface_li, max(surface_traced, 0.0))",
-                  relief ? " * relief_shadow" : "", ");\n    }\n"
+                  "light_seen(surface_li, max(surface_traced, 0.0)));\n    }\n"
                   "    uint emit_faces = uint(v_cel_flags.g * 255.0 + 0.5);\n"
                   "    if (v_cel_flags.a > 0.5 && (emit_faces == 3u || gl_FrontFacing == (emit_faces == 2u))) {\n"
                   "        surface_out += v_cel_emit.rgb * ", emission_at, " * emission_kept;\n    }\n"
@@ -2054,8 +1872,7 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     } else {
         // the bake: its light (the vertex colour doubled, display-referred) as the environment's (round V: its light not
         // separated - taken by shares, light_share; round CENSUS: where the sun was traced, no_store_light)
-        const bool relief = (key.detail & kDetailRelief) != 0U && (key.surface & kSurfaceMap) != 0U;
-        std::string lit = no_store_light("surface_bake", "    ", inputs, relief);
+        std::string lit = no_store_light("surface_bake", "    ", inputs);
         lit.pop_back(); // (add ends the line)
         // (round VCOLOUR - kSurfaceOwnColour) where the vertex colour is the material's colour it is no light: the game's
         // neutral light (1) there, x the original's light on the object (surface_tint_light) - its colour in the albedo
@@ -2504,27 +2321,14 @@ void ps_common(std::string& out, const FragmentKey& key, uint32_t textures)
         }
     }
     add(out, {"    vec4 c4 = clamp(u.constant[4], -1.0, 1.0);"});
-    const bool relief = (key.detail & kDetailRelief) != 0U && (key.surface & kSurfaceMap) != 0U; // (added by surface relief)
     for (uint32_t index = 0; index < textures; ++index) {
-        if (index == 0 && relief) { // (added by surface relief: stage 0 where the view ray meets the relief)
-            add(out, {"    vec4 t0 = stage_texel(0, textureGrad(t0_map, relief_uv, relief_dx, relief_dy));"});
-            // (round EQUAL) its alpha - the cut-out's coverage - the polygon's: the relief has no silhouette (no depth
-            // written, no shadow cast), so the surface covers the pixels its depth prepass and its rays take it to
-            // cover. Read where the view ray meets the height field, a cut-out's edge moved off the prepass's: a pixel
-            // the prepass kept and the shading discarded, or the other way round.
-            add(out, {"    t0.a = stage_texel(0, texture(t0_map, ", coord_of(key, 0), ")).a;"});
-        } else {
-            add(out, {"    vec4 t", num(index), " = stage_texel(", num(index), ", texture(t", num(index), "_map, ",
-                      coord_of(key, index), "));"});
-        }
+        add(out, {"    vec4 t", num(index), " = stage_texel(", num(index), ", texture(t", num(index), "_map, ",
+                  coord_of(key, index), "));"});
         environment_texel_black(out, key, index, "t" + num(index), "    ");
         if ((key.surface & kSurfaceCel) != 0U && (key.surface & kSurfaceCelHull) == 0U) {
             // (added by cel shading - rt_cel_flatten) the colour toward a blurrier mip, its alpha (cut-outs) as it was
             add(out, {"    t", num(index), ".rgb = mix(t", num(index), ".rgb, texture(t", num(index), "_map, ",
                       coord_of(key, index), ", c.flatten.x).rgb, c.flatten.y);"});
-        }
-        if (index == 0 && (key.detail & kDetailMaterial) != 0U) { // (NOT ORIGINAL - rt_detail: the albedo's luminance)
-            add(out, {"    t0.rgb *= mix(1.0, detail_m.a * 2.0, clamp(detail_w, 0.0, 1.0));"});
         }
         if (index == 0 && key.program != PixelProgram::kMaterial) { // (NOT ORIGINAL - the surface trails' cover)
             // (the pass colour c0 is the surface's colour too - x 2: 0.5 leaves the texel as it is - so the snow is set

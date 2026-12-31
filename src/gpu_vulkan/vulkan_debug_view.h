@@ -80,8 +80,8 @@ inline constexpr float kFlickerFull = 16.0F;     // its heat map's white: a stan
 // The terms `view` lets in: every one off and with `flicker`, `sky_seen` and `sky_drawn`, the one named, none with `emission`.
 [[nodiscard]] uint32_t debug_view_terms(DebugView view);
 
-// The view now ([debug] rt_debug_view - the camera effects' settings set it: set_camera_fx_settings; any thread), and its
-// terms - what every producer reads.
+// The view now ([debug] rt_debug_view - gpu_vulkan.h set_debug_view_setting; any thread), and its terms - what every
+// producer reads.
 [[nodiscard]] DebugView debug_view();
 [[nodiscard]] uint32_t debug_terms();
 // The view put to use (logged when it changes); off gives the exposure back to the meter.
@@ -90,10 +90,10 @@ void set_debug_view(DebugView view);
 // The view's frame kept (the caller holds the lock; once a frame, at a view's world_drawn): the exposure held at the
 // whole frame's while a term view is on, given back when it goes; the change logged.
 void keep_debug_view(Backend& state);
-// (`flicker`) The heat map over the view's picture (after the grade, before frame generation), its history started
+// (`flicker`) The heat map over the view's picture, its history started
 // again when the view starts or the picture's size changes. False: nothing drawn (another view, or the pass couldn't
 // be made - logged once).
-// `target` the view's picture (the camera effects' listener at rt::ViewOrder::kDebugView plans it).
+// `target` the view's picture (the listener at rt::ViewOrder::kDebugView finds it).
 bool record_flicker_view(Backend& state, const FilmTarget& target);
 void release_debug_view(Backend& state);
 

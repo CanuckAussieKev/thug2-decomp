@@ -256,8 +256,8 @@ std::string running_value(const IniValues& ini, const Setting& setting)
 }
 
 // (round LIVELOOK) Whether `index`'s value in effect moved from `before` to what runs now - what a level's load reads
-// (building relief, smooth curves - Apply::kReload): out of effect before and after, or the same value, nothing to load
-// again (Classic from Enhanced with no relief files: no reload).
+// (Apply::kReload): out of effect before and after, or the same value, nothing to load
+// again.
 bool effect_moved(const Resolution& before, int index)
 {
     const Resolved& was = core::at(before.items, static_cast<size_t>(index));
@@ -486,9 +486,6 @@ std::string get(const std::string& name)
         out << " (" << runs.reason << ")";
     }
     out << "\n";
-    for (const std::string& conflict : runs.conflicts) {
-        out << "  conflict: " << conflict << "\n";
-    }
     for (const std::string& limit : runs.limits) {
         out << "  limited: " << limit << "\n";
     }

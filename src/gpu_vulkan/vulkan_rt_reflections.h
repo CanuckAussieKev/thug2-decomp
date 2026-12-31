@@ -45,12 +45,12 @@
 //   E is coloured: the reflection carries its colour, the weight its largest channel. Its rays spread over a cone as
 //   wide as GGX's alpha (at most 0.5 rad; narrower than the apply's 3 x 3 blur resolves: a mirror), blurred over its
 //   rough neighbours. Two ways in:
-//     - added: a surface the light model shades through its surface map (rt_pbr; rt::kReflectSurface - every mapped
+//     - added: a surface the light model shades as its texture's kind (rt_pbr; rt::kReflectSurface - every such
 //       surface but water and glass, with or without the game's shine) left its environment's specular out where its
-//       texel is smoother than kReflectionRoughest (ff_shaders.cpp surface_finish): the pass adds E x the share left
-//       out - its F0 the material table's for the map's kind (a metal's its texel's colour), its roughness the map's -
+//       material is smoother than kReflectionRoughest (ff_shaders.cpp surface_finish): the pass adds E x the share left
+//       out - its F0 and roughness the material table's for its kind (a metal's F0 its texel's colour) -
 //       and where its rays miss everything (no sky drawn) the surface's own estimate stands in (own_environment);
-//     - in place: water, glass and the game's shine without a map (car paint, a kerb's sheen) hold the game's
+//     - in place: water, glass and the game's shine without a kind (car paint, a kerb's sheen) hold the game's
 //       sphere-mapped picture of the sky in their colour - the surface's estimate, which can't be taken out of it: the
 //       reflection replaces E of the pixel, the material the table's water, glass or lacquer (rt_material_table.h);
 //       the misses keep the game's picture. Masked glass (its environment painted into its texture's clear texels)
@@ -61,10 +61,10 @@ struct Backend;
 
 inline constexpr uint32_t kReflectionMask = 0x01 | 0x02 | 0x04; // (world, objects, alpha-tested)
 // (round PG) the reflected rays' (not the camera's): + what is drawn apart (vulkan_rt_scene.h kMaskDrawnApart - the
-// clutter, particles, billboards are seen in a reflection; the camera's ray finds the pixel's own surface without them)
+// particles, billboards are seen in a reflection; the camera's ray finds the pixel's own surface without them)
 inline constexpr uint32_t kReflectedRayMask = kReflectionMask | 0x08;
 inline constexpr float kReflectionDistance = 20000.0F;         // how far a reflection ray looks (world units)
-// (added for the surface reflections; round M) the roughest surface-map texel the pass traces: its reflection fades out
+// (added for the surface reflections; round M) the roughest surface the pass traces: its reflection fades out
 // from 0.75 of it to it, and the surface's own shading (ff_shaders.cpp surface_finish) takes the light store's estimate of
 // the environment in as the traced one fades - one environment term, either source (a cost limit, not a look)
 inline constexpr float kReflectionRoughest = 0.7F;
@@ -73,8 +73,7 @@ inline constexpr float kReflectionRoughest = 0.7F;
 // rt_reflections is on, ray tracing is enabled and the format can be sampled, else none (make_depth_surface).
 [[nodiscard]] VkImageUsageFlags rt_reflections_depth_usage(const Backend& state, VkFormat format);
 
-// (added by the decals) Whether the reflections run (rt_reflections on, ray tracing enabled): the decals' pass then draws
-// the puddles' wet mask (vulkan_scatter.h scatter_wet_mask), which the trace reads - a puddle reflects as water. No lock.
+// Whether the reflections run (rt_reflections on, ray tracing enabled). No lock.
 [[nodiscard]] bool rt_reflections_active(const Backend& state);
 // (the check's) The trace with the puddles made (both variants): whether it compiled - why not in `error` (the shader
 // compiler's messages). The caller holds the lock.

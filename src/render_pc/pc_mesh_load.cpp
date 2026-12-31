@@ -12,7 +12,7 @@
 #include <array>
 #include <gsl/pointers>
 
-#include "engine/gfx/facade_relief.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/mesh_formats.h"
 #include "base/core/dbg.h"
@@ -35,10 +35,9 @@
 #include "engine/gfx/vertex_view.h"
 #include "engine/gfx/renderer.h"
 #include "render_pc/mesh_pass.h"
-#include "render_pc/building_relief.h"
 #include "render_pc/texture_placing.h"
 #include "render_pc/mesh_normals.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/water_bodies.h"
 #include "render_pc/water_geometry.h"
 
@@ -188,18 +187,15 @@ bool read_mesh(MeshRef* mesh, Stream& in, uint32_t material_checksum, SceneRef* 
         in.fail();
         return false;
     }
-    // Not original - smoothed curves ([Graphics] rt_tessellation, mesh_smoothing.h): the body's curved triangles split
-    // before its buffers are made. Original behaviour: the body as read.
     // Not original - the physical waves (water_bodies.h): a water mesh's triangles as the file has them, for measuring
     // its body against the level.
     std::vector<water::Triangle> water_triangles = water_bodies::triangles_of(
         body, vertex_format(core::at(body.vertex_types, 0)),
         static_cast<const MaterialRef*>(scene->find_material(material_checksum)), dynamic);
     std::vector<uint16_t> original_strip;
-    std::vector<relief::VertexSource> relief_sources; // (not original: building relief's made vertices)
-    // (not original - round LV) the file's own vertex count and every made vertex's sources, smoothing's then relief's
+    // (not original - round LV) the file's own vertex count and every made vertex's sources, in the passes' order
     const uint32_t file_vertices = body.vertex_count;
-    std::vector<relief::VertexSource> made_vertices;
+    std::vector<smoothing::VertexSource> made_vertices;
     // Not original - (round RAMP1) the shading normals of a mesh without normals (mesh_normals.h): its smoothing groups
     // found, a vertex two groups share repeated after the file's (first, so the passes below see every vertex in one
     // group). Original behaviour: the body as read.
@@ -207,25 +203,6 @@ bool read_mesh(MeshRef* mesh, Stream& in, uint32_t material_checksum, SceneRef* 
         &body, vertex_format(core::at(body.vertex_types, 0)),
         static_cast<const MaterialRef*>(scene->find_material(material_checksum)), dynamic, &made_vertices);
     original_strip = std::move(normals.file_strip);
-    if (mesh_smoothing::on()) {
-        std::vector<uint16_t> before = mesh_smoothing::smooth_body(
-            &body, vertex_format(core::at(body.vertex_types, 0)),
-            static_cast<const MaterialRef*>(scene->find_material(material_checksum)), dynamic, &made_vertices);
-        if (original_strip.empty()) {
-            original_strip = std::move(before);
-        }
-    }
-    // Not original - building relief ([Graphics] building_relief, building_relief.h): a building front's windows, frames,
-    // sills and bands built as relief from its texture's facade structure (after smoothing: its walls are flat). The
-    // strip kept is the file's. Original behaviour: the body as read.
-    if (building_relief::on()) {
-        std::vector<uint16_t> before = building_relief::relieve_body(
-            &body, vertex_format(core::at(body.vertex_types, 0)),
-            static_cast<const MaterialRef*>(scene->find_material(material_checksum)), dynamic, &relief_sources);
-        if (original_strip.empty()) {
-            original_strip = std::move(before);
-        }
-    }
     // Not original - the water's moving surface ([Graphics] rt_water_geometry, water_geometry.h): a water material's flat
     // mesh split into a grid. Original behaviour: the body as read.
     bool water_grid = false;
@@ -237,10 +214,11 @@ bool read_mesh(MeshRef* mesh, Stream& in, uint32_t material_checksum, SceneRef* 
     }
     // Not original - (round TRAIN) texture coordinates that place nothing (one row of the texture drawn across a
     // triangle - texture_placing.h) made world-aligned. Original behaviour: the body's coordinates as read.
+    std::vector<smoothing::VertexSource> copied; // (the vertices it repeated: each one's source)
     if (!water_grid) {
         std::vector<uint16_t> before = texture_placing::place_body(
             &body, vertex_format(core::at(body.vertex_types, 0)),
-            static_cast<const MaterialRef*>(scene->find_material(material_checksum)), dynamic, &relief_sources);
+            static_cast<const MaterialRef*>(scene->find_material(material_checksum)), dynamic, &copied);
         if (original_strip.empty()) {
             original_strip = std::move(before);
         }
@@ -257,16 +235,16 @@ bool read_mesh(MeshRef* mesh, Stream& in, uint32_t material_checksum, SceneRef* 
         std::memcpy(ib->indices(), core::at(body.indices, i).data(), count * 2U);
         ib->get_unlock();
     }
-    // (not original: the smoothed mesh's original strip kept for the baked sun's samples, mesh_smoothing.h)
-    mesh_smoothing::remember_original(core::at(mesh->index_buffers(), 0), std::move(original_strip));
+    // (not original: the file's strip kept for the baked sun's samples when another is drawn, mesh_source.h)
+    mesh_source::remember_original(core::at(mesh->index_buffers(), 0), std::move(original_strip));
     // (not original - round LV) every vertex past the file's made from earlier ones - else (the water's grid) not kept
-    made_vertices.insert(made_vertices.end(), relief_sources.begin(), relief_sources.end());
+    made_vertices.insert(made_vertices.end(), copied.begin(), copied.end());
     // (not original - round RAMP1: the mesh handed to its scene's pass, with the vertices made after its own)
     mesh_normals::end(std::move(normals), core::at(mesh->index_buffers(), 0), body.vertex_count, made_vertices, !water_grid);
     if (!water_grid && body.vertex_count > file_vertices && made_vertices.size() == body.vertex_count - file_vertices) {
-        mesh_smoothing::remember_made(core::at(mesh->index_buffers(), 0), file_vertices, std::move(made_vertices));
+        mesh_source::remember_made(core::at(mesh->index_buffers(), 0), file_vertices, std::move(made_vertices));
     }
-    mesh_smoothing::remember_sources(core::at(mesh->index_buffers(), 0), body.vertex_count, std::move(relief_sources));
+    mesh_source::remember_sources(core::at(mesh->index_buffers(), 0), body.vertex_count, std::move(copied));
     if (water_grid) {
         water_geometry::remember(core::at(mesh->index_buffers(), 0)); // (not original: water_geometry.h)
     }

@@ -6,14 +6,14 @@
 #include <span>
 #include <vector>
 
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 
 // NOT ORIGINAL - (round RAMP1) the shading normals of meshes that have none (docs/design/vulkan.md "Curves shaded by
 // their curve").
 //
 // Most level meshes carry no vertex normals, so a surface was shaded by each triangle's own facing: a quarter pipe of
 // eight strips showed eight bands of light. Here a scene's meshes get the normals their geometry describes, from the
-// same smoothing groups that round the shape (smooth_tess.h `groups`: the crease angle, the prisms' rings), in two
+// mesh's smoothing groups (smoothing_groups.h: the crease angle, the prisms' rings), in two
 // steps:
 //
 // 1. A mesh by itself (`analyse`, as its body is read): its groups; where one vertex is a corner of two groups (a hard
@@ -21,7 +21,7 @@
 //    further group, after the file's own vertices, and the strips are written again with each triangle naming its own
 //    group's copy. The copies are the same vertex in everything but their index (position, colour, texture
 //    coordinates), so whatever draws the mesh without normals draws the same picture. After it every vertex is in one
-//    group: one normal a vertex is enough, and a made vertex (tessellation, relief) takes the blend of its sources'.
+//    group: one normal a vertex is enough, and a made vertex (a later pass's copy) takes the blend of its sources'.
 //
 // 2. The scene as a whole (`scene_normals`, once its meshes are all read): positions welded over every mesh of one
 //    space, so a curve that runs on from one mesh into the next (another sector, another material) is one curve - an
@@ -49,15 +49,15 @@ inline constexpr uint32_t kMostVertices = 0xFFFF; // a mesh's vertices are count
 inline constexpr uint32_t kMostIndices = 0xFFFF;  // ... and a strip's indices
 
 // What a group's faces are weighted by. kFace is the rule; the other two are kept for the check program's comparison
-// (tess_check: floor to quarter pipe, deck to coping, wall - bevel - wall, an even pipe, an uneven one).
+// (mesh_shape_check: floor to quarter pipe, deck to coping, wall - bevel - wall, an even pipe, an uneven one).
 enum class Weight : uint8_t {
     kFace,  // the area of the face's flat piece, shared out among its triangles at the place
-    kAngle, // the triangle's corner angle (what smooth_tess rounds the shape by)
+    kAngle, // the triangle's corner angle (the common modelling tools' weight)
     kArc,   // sin(corner angle) / (the corner's two edge lengths): exact for points on a sphere (Max 1999)
 };
 
 struct Options {
-    float crease_degrees = tess::kDefaultCreaseDegrees;
+    float crease_degrees = smoothing::kDefaultCreaseDegrees;
     float flat_degrees = kFlatDegrees;
     float most_gap = kMostGap;
     Weight weight = Weight::kFace;

@@ -29,14 +29,12 @@
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
-#include "gpu_vulkan/vulkan_camera_fx.h"
 #include "gpu_vulkan/vulkan_memory.h"
 #include "gpu_vulkan/vulkan_motion.h"
 #include "gpu_vulkan/vulkan_precip.h"
 #include "gpu_vulkan/vulkan_ring.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
 #include "gpu_vulkan/vulkan_rt_scene.h"
-#include "gpu_vulkan/vulkan_scatter.h"
 #include "gpu_vulkan/vulkan_snow.h"
 #include "gpu_vulkan/vulkan_surface_trail.h"
 #include "platform/run_log.h"
@@ -60,9 +58,8 @@ constexpr uint32_t kBindingMap = 1;    // the precipitation occlusion map (usamp
 constexpr uint32_t kBindingEnv = 2;    // the frame blurred (a mip chain): what lies behind a drop
 constexpr uint32_t kBindingDrops = 3;  // the drops and splashes placed and lit (storage)
 constexpr uint32_t kBindingDepth = 4;  // the depth (the wet mask's)
-constexpr uint32_t kBindingDecals = 5; // the decals' wet mask (the wet mask's)
-constexpr uint32_t kBindingScene = 6;  // the frame's scene (the drops' rays toward the light; ray tracing only)
-constexpr uint32_t kBindingCount = 7;
+constexpr uint32_t kBindingScene = 5;  // the frame's scene (the drops' rays toward the light; ray tracing only)
+constexpr uint32_t kBindingCount = 6;
 constexpr uint32_t kComputeGroup = 64;
 constexpr uint32_t kStripVertices = 4;
 constexpr std::size_t kDropBytes = 48; // three vec4 a drop
@@ -92,7 +89,7 @@ layout(std140, set = 0, binding = 0) uniform Block {
                            // splash's
     vec4 light;            // xyz toward the sun or the moon; w 1 when it lights
     vec4 light_colour;     // rgb its light (the frame's unit, per unit of N.L); w the drops' phase's g
-    vec4 lamps;            // x how many; y how much they're on; z 1 with the decals' wet mask bound; w unused
+    vec4 lamps;            // x how many; y how much they're on; zw unused
     vec4 rect;             // the viewport: x, y, width, height (pixels)
     vec4 offsets;          // x, y Direct3D 9's half pixel (1 / the size); z, w the jitter (clip space)
     vec4 lens;             // x the focal length (pixels); y the aperture (units); z the focus (units); w the least radius (px)
@@ -141,7 +138,7 @@ layout(local_size_x = 64) in;
 layout(std430, set = 0, binding = 3) buffer Drops { Drop drops[]; };
 layout(set = 0, binding = 2) uniform sampler2D u_env;
 #ifdef TRACED
-layout(set = 0, binding = 6) uniform accelerationStructureEXT u_scene;
+layout(set = 0, binding = 5) uniform accelerationStructureEXT u_scene;
 bool blocked(vec3 origin, vec3 direction, float reach)
 {
     rayQueryEXT q;
@@ -383,7 +380,7 @@ void main()
 )";
 
 // The wet mask: a full-screen triangle - each pixel's surface (the depth back to the world, its normal from its
-// neighbours'), the water's share on it (rain_wetness: the film's or the puddle's), the decals' puddles over it.
+// neighbours'), the water's share on it (rain_wetness: the film's or the puddle's).
 constexpr const char* kMaskVertexBody = R"(
 out gl_PerVertex { vec4 gl_Position; };
 void main()
@@ -394,7 +391,6 @@ void main()
 )";
 constexpr const char* kMaskFragmentBody = R"(
 layout(set = 0, binding = 4) uniform sampler2D u_depth;
-layout(set = 0, binding = 5) uniform sampler2D u_decals;
 layout(location = 0) out vec4 o_wet;
 void main()
 {
@@ -414,9 +410,6 @@ void main()
         float reach = flux > 0.0 ? precip_reached(world + n * 0.5) : 0.0;
         vec4 water = rain_wetness(world, n, reach, flux);
         wet = water.w; // (the flat water: a puddle, a film over the texture)
-    }
-    if (rain.lamps.z > 0.5) {
-        wet = max(wet, texelFetch(u_decals, pixel, 0).r);
     }
     o_wet = vec4(wet, 0.0, 0.0, 0.0);
 }
@@ -1501,7 +1494,7 @@ Block block_for(Backend& state, const ViewPlan& plan, const rt::ViewDrawn& view,
                                                           std::abs(core::at(core::at(projection, 1), 1))
                                                     : 1.0F;
     const float focus = view.focus_known && view.focus_distance > 1.0F ? view.focus_distance : kSnowFocus;
-    block.lens = {focal, view_defocus_aperture(view, kSnowAperture), focus, kSnowLeastPixels}; // (the depth of field's lens when on)
+    block.lens = {focal, kSnowAperture, focus, kSnowLeastPixels};
     // the blurred frame: the level whose texels span about kRainEnvironmentPixels across the view
     float level_of_env = -1.0F;
     if (env && own.env.image != VK_NULL_HANDLE) {
@@ -1535,7 +1528,6 @@ struct Bound {
     VkDescriptorBufferInfo block{};
     bool env = false;
     const Image* depth = nullptr;
-    const Image* decals = nullptr;
     VkAccelerationStructureKHR scene = VK_NULL_HANDLE;
 };
 
@@ -1572,13 +1564,6 @@ void push_descriptors(Backend& state, VkCommandBuffer commands, VkPipelineBindPo
                                            .imageView = bound.depth->view,
                                            .imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
         add(kBindingDepth, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &core::at(images, kBindingDepth), nullptr);
-        const Image* const decals = bound.decals != nullptr ? bound.decals : bound.depth;
-        core::at(images, kBindingDecals) = {.sampler = own.nearest,
-                                            .imageView = decals->view,
-                                            .imageLayout = bound.decals != nullptr
-                                                               ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-                                                               : VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
-        add(kBindingDecals, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &core::at(images, kBindingDecals), nullptr);
     }
     const VkWriteDescriptorSetAccelerationStructureKHR scene{
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
@@ -1815,8 +1800,7 @@ bool record_rain_wet_mask(Backend& state, const rt::ViewDrawn& view)
         return false;
     }
     Block block = block_for(state, plan, view, false, false);
-    const Image* const decals = scatter_wet_mask(state, view.rect);
-    block.lamps = {0.0F, 0.0F, decals != nullptr ? 1.0F : 0.0F, 0.0F};
+    block.lamps = {};
     const void* const bytes = &block;
     const std::optional<VkDescriptorBufferInfo> ring =
         in_ring(state, std::span(static_cast<const uint8_t*>(bytes), sizeof(block)));
@@ -1857,7 +1841,7 @@ bool record_rain_wet_mask(Backend& state, const rt::ViewDrawn& view)
     vkCmdSetScissor(commands, 0, 1, &area);
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     push_descriptors(state, commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                     {.block = *ring, .depth = plan.depth, .decals = decals});
+                     {.block = *ring, .depth = plan.depth});
     vkCmdDraw(commands, 3, 1, 0, 0);
     vkCmdEndRendering(commands);
     Memory::transition(commands, &own.mask, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -1871,8 +1855,7 @@ bool record_rain_wet_mask(Backend& state, const rt::ViewDrawn& view)
     own.mask_rect = view.rect;
     ++own.stats.wet_masks;
     if (first_report(state, kReportFirstMask)) {
-        get_log("vulkan: rain: the first wet mask drawn (%ux%u%s)", core::at(plan.rect, 2), core::at(plan.rect, 3),
-                decals != nullptr ? ", over the decals' puddles" : "");
+        get_log("vulkan: rain: the first wet mask drawn (%ux%u)", core::at(plan.rect, 2), core::at(plan.rect, 3));
     }
     return true;
 }

@@ -395,8 +395,8 @@ void load_option_values()
         }
     }
     menu_state().set_option_values(choices);
-    // (each row as the settings model has it with this machine's capabilities: greyed with its reason, set by another,
-    // a conflict - and the choices possible here)
+    // (each row as the settings model has it with this machine's capabilities: greyed with its reason, set by another
+    // - and the choices possible here)
     config::Inputs inputs = config::current_inputs();
     inputs.ini = values;
     menu_state().set_option_states(options::row_states(config::resolve(inputs), choices));

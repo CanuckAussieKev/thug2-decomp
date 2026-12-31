@@ -41,8 +41,6 @@ constexpr std::array kLeftOut = std::to_array<LeftOut>({
     {.key = "rt_lights_max", .why = "ReSTIR samples every lamp"},
     {.key = "rt_shadow_rays", .why = "nothing to see in it with the denoiser"},
     {.key = "tod_levels", .why = "a level's own time is its look's tod"},
-    {.key = "rt_grade_levels", .why = "a level's own grade is its look's rt_grade"},
-    {.key = "rt_grade_lut", .why = "a file's path"},
     {.key = "rt_fog_steps", .why = "rt_fog_quality's, by hand"},
     {.key = "rt_ao", .why = "only where a view isn't lit per surface"},
     {.key = "rt_ao_rays", .why = "rt_ao's"},
@@ -81,8 +79,6 @@ const char* section_name(Section section)
         return "WATER";
     case Section::kWeather:
         return "WEATHER";
-    case Section::kStreet:
-        return "PLANTS AND STREET";
     case Section::kSurfaces:
         return "SURFACES";
     case Section::kStyle:
@@ -128,17 +124,8 @@ const std::vector<Knob>& knobs()
         {"rt_white_point", S::kColour, true, P::kSlider, 1.0F, 8.0F},
         {"rt_contrast", S::kColour, true, P::kSlider, 0.5F, 2.0F},
         {"rt_saturation", S::kColour, true, P::kSlider, 0.0F, 2.0F},
-        {"rt_grade", S::kColour, true},
-        {"rt_grade_strength", S::kColour, true, P::kSlider, 0.0F, 1.0F},
-        {"rt_grade_vignette", S::kColour, true, P::kSlider, 0.0F, 1.0F},
-        {"rt_grade_grain", S::kColour, true, P::kSlider, 0.0F, 1.0F},
 
         {"rt_bloom", S::kCamera, false},
-        {"rt_lens_dirt", S::kCamera, false},
-        {"rt_motion_blur", S::kCamera, false},
-        {"rt_motion_blur_strength", S::kCamera, false, P::kSlider, 0.0F, 1.0F},
-        {"rt_dof", S::kCamera, false},
-        {"rt_dof_strength", S::kCamera, false, P::kSlider, 0.7F, 8.0F},
 
         {"rt_water", S::kWater, false},
         {"rt_water_clarity", S::kWater, true, P::kSlider, 0.25F, 4.0F},
@@ -153,25 +140,9 @@ const std::vector<Knob>& knobs()
         {"snowfall", S::kWeather, true},
         {"snow_trail_quality", S::kWeather, false},
 
-        {"grass", S::kStreet, false},
-        {"grass_density", S::kStreet, true, P::kSlider, 0.25F, 4.0F},
-        {"grass_height", S::kStreet, true, P::kSlider, 0.25F, 3.0F},
-        {"rt_decals", S::kStreet, false},
-        {"rt_decals_density", S::kStreet, true, P::kSlider, 0.25F, 4.0F},
-        {"clutter", S::kStreet, false},
-        {"clutter_density", S::kStreet, true, P::kSlider, 0.25F, 4.0F},
-
         {"rt_pbr", S::kSurfaces, false},
         {"rt_pbr_objects", S::kSurfaces, false},
-        {"rt_detail", S::kSurfaces, false},
-        {"rt_relief", S::kSurfaces, false},
-        {"rt_characters", S::kSurfaces, false, P::kPlain, 0.0F, 0.0F, "Skin, cloth and hair"},
         {"rt_reflections", S::kSurfaces, false},
-        {"building_relief", S::kSurfaces, false},
-        {"building_relief_strength", S::kSurfaces, false, P::kSlider, 0.25F, 2.0F},
-        {"rt_tessellation", S::kSurfaces, false},
-        {"rt_tess_smooth", S::kSurfaces, false},
-        {"rt_tess_smooth_strength", S::kSurfaces, false, P::kSlider, 0.0F, 1.0F},
 
         {"rt_style", S::kStyle, true},
         {"rt_style_strength", S::kStyle, true, P::kSlider, 0.0F, 1.0F},

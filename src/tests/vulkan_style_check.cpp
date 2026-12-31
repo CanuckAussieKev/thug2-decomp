@@ -1200,7 +1200,7 @@ void check_look_viewports(render::Gpu& gpu, const Picture& picture, Tally* tally
         passes = 1;
         changes(vk::ArtStyle::kFisheye, &passes, &inside, &outside);
         tally->check(passes == 0 && inside == 0 && outside == 0,
-                     "fisheye (the camera effects' lens: no style pass): no pass, every pixel as it was");
+                     "fisheye (the lens alone: no style pass): no pass, every pixel as it was");
     }
     // the names: each read back as itself, the old numbers, anything else refused
     bool names = true;

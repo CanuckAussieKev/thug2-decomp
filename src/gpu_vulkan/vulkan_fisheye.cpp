@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <volk.h>
@@ -16,10 +17,13 @@
 #include "base/core/checked_index.h"
 #include "engine/gfx/fisheye_lens.h"
 #include "engine/gfx/rt_scene.h"
+#include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_formats.h"
+#include "gpu_vulkan/vulkan_style.h"
 #include "gpu_vulkan/vulkan_style_film.h"
 #include "gpu_vulkan/vulkan_style_kit.h"
+#include "gpu_vulkan/vulkan_upscale.h"
 #include "platform/run_log.h"
 
 namespace render::vulkan {
@@ -128,6 +132,11 @@ struct FisheyeState {
     std::vector<film_kit::FragmentPipeline> pipelines;
     std::string source;
     bool failed = false;
+    FisheyeSettings settings;
+    uint64_t upscales_seen = 0; // the upscaler's passes when the view's opaque world was drawn
+    uint64_t passes = 0;
+    FilmConstants last;
+    std::string logged; // the lens last put to use, as logged (logged again when it changes)
 };
 
 FisheyeState& fisheye_state()
@@ -258,6 +267,114 @@ bool record_fisheye(Backend& state, const FilmConstants& constants, const FilmTa
                 (core::at(constants.info, 0) & kFlagFramed) != 0 ? ", framed" : "", static_cast<double>(core::at(b, 1)));
     }
     return true;
+}
+
+namespace {
+
+// The lens' listener (rt::ViewOrder::kLens).
+class LensListener final : public rt::ViewListener {
+public:
+    [[nodiscard]] int order() const override { return rt::ViewOrder::kLens; }
+    void opaque_drawn(const rt::ViewDrawn& /*view*/) override { fisheye_state().upscales_seen = upscale_passes(); }
+    void world_drawn(const rt::ViewDrawn& view) override
+    {
+        Backend& state = backend();
+        const std::scoped_lock lock(state.mutex);
+        if (state.device_made && state.draws_made) {
+            record_lens_pass(state, view);
+        }
+    }
+};
+
+LensListener& lens_listener()
+{
+    static LensListener instance;
+    return instance;
+}
+
+float share_or(float value, float fallback) { return std::isfinite(value) ? std::clamp(value, 0.0F, 1.0F) : fallback; }
+
+} // namespace
+
+bool record_lens_pass(Backend& state, const rt::ViewDrawn& view)
+{
+    FisheyeState& own = fisheye_state();
+    FilmTarget target;
+    // (a view the game camera wasn't widened for - a menu's front end, the editor, split screen - left as it is)
+    if (!style_has_lens(style_settings_locked().style) || !view.lens.on ||
+        !film_kit::view_target(state, view, &own.upscales_seen, &target)) {
+        return false;
+    }
+    const FilmConstants constants = fisheye_constants(view.lens, own.settings.vignette, target.shown);
+    if (!record_fisheye(state, constants, target)) {
+        return false;
+    }
+    ++own.passes;
+    own.last = constants;
+    return true;
+}
+
+void set_fisheye_settings(const FisheyeSettings& settings)
+{
+    {
+        const std::scoped_lock lock(backend().mutex);
+        fisheye_state().settings = {.strength = share_or(settings.strength, kFisheyeStrength),
+                                    .vignette = share_or(settings.vignette, kFisheyeVignette),
+                                    .circle = share_or(settings.circle, kFisheyeCircle)};
+    }
+    apply_view_lens();
+}
+
+FisheyeSettings fisheye_settings()
+{
+    const std::scoped_lock lock(backend().mutex);
+    return fisheye_state().settings;
+}
+
+void apply_view_lens()
+{
+    ArtStyle style = ArtStyle::kOff;
+    FisheyeSettings kept;
+    {
+        const std::scoped_lock lock(backend().mutex);
+        style = style_settings_locked().style;
+        kept = fisheye_state().settings;
+    }
+    // the lens: the game camera widened (render_pc, rt_scene.h ViewLens) only while it is drawn - with nothing to do
+    // (no distortion, vignette or frame) neither
+    const bool lens_on = style_has_lens(style) && (kept.strength > 0.0F || kept.vignette > 0.0F || kept.circle > 0.0F);
+    const rt::ViewLens lens{.on = lens_on, .strength = kept.strength, .circle = kept.circle};
+    rt::set_view_lens(lens);
+    if (lens_on) {
+        rt::add_view_listener(&lens_listener());
+    } else {
+        rt::remove_view_listener(&lens_listener());
+    }
+    std::array<char, 160> text{};
+    if (lens_on) {
+        std::snprintf(text.data(), text.size(), "on (rt_style=%s; strength %.2f, vignette %.2f, circle %.2f)",
+                      art_style_name(style), static_cast<double>(kept.strength), static_cast<double>(kept.vignette),
+                      static_cast<double>(kept.circle));
+    } else {
+        std::snprintf(text.data(), text.size(), "off");
+    }
+    std::string& logged = fisheye_state().logged;
+    if (logged != text.data() && (lens_on || !logged.empty())) {
+        logged = text.data();
+        get_log("vulkan: fisheye lens: %s", text.data());
+    }
+}
+
+uint64_t lens_passes()
+{
+    const std::scoped_lock lock(backend().mutex);
+    return fisheye_state().passes;
+}
+
+FilmConstants lens_last_constants()
+{
+    const std::scoped_lock lock(backend().mutex);
+    return fisheye_state().last;
 }
 
 void release_fisheye(Backend& state)

@@ -25,7 +25,6 @@
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/graphics_options.h"
 #include "engine/gfx/rt_scene.h"
-#include "engine/gfx/scatter.h"
 #include "engine/gfx/settings.h"
 #include "platform/run_log.h"
 #include "platform/startup_timeline.h"
@@ -236,7 +235,6 @@ void start_device_early()
         return;
     }
     startup_timeline::mark("the renderer: its instance and device begun on a thread");
-    scatter::begin_decal_atlas(); // (the decals' art beside it: the level's first frames would paint it - scatter.h)
     rt::begin_absolute_light();   // (and the light unit and the day's light by the sun's height - rt_daylight.h)
     rt::start_cloud_amounts();    // (and the clouds' amounts - rt_clouds.h)
     early_device().thread = std::thread([] {
@@ -440,7 +438,6 @@ void release_render_targets()
 {
     release_view_targets(); // (NOT ORIGINAL: the game view's - engine/gfx/game_view.h)
     outline_draw::release(); // (NOT ORIGINAL: the outlines' mask - render_pc/outline_draw.h)
-    auto& gfx = renderer();
     frame_targets().back_buffer_ = nullptr;
     frame_targets().back_depth_ = nullptr;
     for (int i = 0; i < kScreenSurfaceCount; ++i) {

@@ -8,7 +8,7 @@ class Extension;
 // level editor (View > Lights, L) and photo mode (L) open it; this is the one implementation.
 //
 // What it shows: every surface of the level's light file outlined and tinted in its light's colour, over everything
-// (visible through clutter); a light that is off now in grey; the surface the pointer is on (the camera ray's hit - `rt
+// (visible through what stands in front); a light that is off now in grey; the surface the pointer is on (the camera ray's hit - `rt
 // probe`'s trace) outlined yellow, with its light or NO LIGHT and the draft's note; the selection white; the copies of the
 // selected fixture cyan (SAME LAMP EVERYWHERE). Near lights are labelled with their id.
 //
