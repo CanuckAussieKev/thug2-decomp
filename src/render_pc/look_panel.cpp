@@ -148,8 +148,15 @@ const std::string* own_value(const Look& look, const std::string& key)
     return found == look.end() ? nullptr : &found->second;
 }
 
-// The value a knob runs with now (as asked: whether or not it is in effect).
-const std::string& value_now(const Knob& knob) { return config::running().at(kGraphics, knob.key).asked; }
+// The value a knob shows: the one it is held at, else what it runs with (as asked: whether or not it is in effect). A
+// setting a level's load reads isn't run while it is held: shown from what runs, its slider went back under the hand and
+// the old value was written when it was let go.
+const std::string& value_now(const Knob& knob)
+{
+    const State& st = state();
+    const auto held = st.held.find(slot_of(knob.key));
+    return held != st.held.end() ? held->second : config::running().at(kGraphics, knob.key).asked;
+}
 
 // The player's own value, as thug2-decomp.ini has it (none: not in it).
 Value ini_value(const std::string& key)
