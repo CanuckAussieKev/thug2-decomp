@@ -38,7 +38,6 @@
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_debug_view.h"
 #include "gpu_vulkan/vulkan_fisheye.h"
-#include "gpu_vulkan/vulkan_formats.h"
 #include "gpu_vulkan/vulkan_loader.h"
 #include "gpu_vulkan/vulkan_style_film.h"
 #include "tests/check_window.h"

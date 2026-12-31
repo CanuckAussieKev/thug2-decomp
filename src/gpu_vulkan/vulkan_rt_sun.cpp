@@ -1225,7 +1225,6 @@ RtSunFrame frame_for(const RtSunSettings& settings, const rt::ViewDrawn& view, c
 
 // What the block is made from.
 struct BlockInput {
-    const RtSunSettings* settings = nullptr;
     const rt::ViewDrawn* view = nullptr;
     const Matrix* to_world = nullptr;
     const RtSunFrame* frame = nullptr;
@@ -1236,7 +1235,6 @@ struct BlockInput {
 
 SunBlock block_for(const BlockInput& input)
 {
-    const RtSunSettings& settings = *input.settings;
     const rt::ViewDrawn& view = *input.view;
     const RtSunFrame& frame = *input.frame;
     const Plan& plan = *input.plan;
@@ -1552,8 +1550,7 @@ bool record_pass(Backend& state, const rt::ViewDrawn& view)
         return false;
     }
     own.frame.glare_levels = static_cast<uint32_t>(recording.slot->down.size());
-    const SunBlock block = block_for({.settings = &settings,
-                                      .view = &clipped,
+    const SunBlock block = block_for({.view = &clipped,
                                       .to_world = &matrices.to_world,
                                       .frame = &frame,
                                       .plan = &plan,

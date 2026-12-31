@@ -438,7 +438,6 @@ void release_render_targets()
 {
     release_view_targets(); // (NOT ORIGINAL: the game view's - engine/gfx/game_view.h)
     outline_draw::release(); // (NOT ORIGINAL: the outlines' mask - render_pc/outline_draw.h)
-    auto& gfx = renderer();
     frame_targets().back_buffer_ = nullptr;
     frame_targets().back_depth_ = nullptr;
     for (int i = 0; i < kScreenSurfaceCount; ++i) {
