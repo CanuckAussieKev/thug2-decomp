@@ -243,6 +243,14 @@ if(TARGET thug2_fs_win32)
     target_link_libraries(thug2_language_copy_check PRIVATE thug2_fs_win32)
 endif()
 
+# NOT ORIGINAL - thug2_network_files_check.exe: a data overlay file's network variant (<name>_network.<...> -
+# engine/file/data_overlay.h) read in its place in a network game, by every way the game asks for a file, and never
+# outside one (src/tests/network_files_check.cpp).
+if(TARGET thug2_fs_win32)
+    add_executable(thug2_network_files_check network_files_check.cpp)
+    target_link_libraries(thug2_network_files_check PRIVATE thug2_fs_win32)
+endif()
+
 # NOT ORIGINAL - thug2_lan_text_check.exe: the LAN test's text parts - the command line's words, which addresses are LAN
 # ones, the game modes' names (src/tests/lan_text_check.cpp).
 add_executable(thug2_lan_text_check lan_text_check.cpp "${PROJECT_SOURCE_DIR}/src/game/online/lan_text.cpp")

@@ -10,6 +10,7 @@ import {
     findArchive,
     archiveAt as readArchiveAt,
 } from "thug2-level-converter-core/level_port/archive_files.ts";
+import { networkName } from "thug2-level-converter-core/level_port/mode_layers.ts";
 import * as prx from "thug2-level-converter-core/level_port/prx.ts";
 import { checksum, Name, QbFile, type QbValue, Struct, tokens } from "thug2-level-converter-core/level_port/qb.ts";
 import { dataGlobals, qbValue } from "thug2-level-converter-core/level_port/qb_data_values.ts";
@@ -64,6 +65,12 @@ export function findCaseless(dir: string, rel: string): string | null {
         at = next;
     }
     return at;
+}
+
+/** The file a network game reads for `rel` in `dir`: its network variant (<name>_network.<...>) when there is one, as the
+ * game's overlay lookup does (src/engine/file/data_overlay.h), else the file; null without either. */
+export function findNetwork(dir: string, rel: string): string | null {
+    return findCaseless(dir, networkName(rel)) ?? findCaseless(dir, rel);
 }
 
 const sha = (data: Uint8Array) => createHash("sha1").update(data).digest("hex");
@@ -349,8 +356,8 @@ export function loadOurs(root: string, cat: OursCatalogue, loadKey: string): Lev
         const rel = p.replaceAll("\\", "/").replace(/\.qb$/i, "");
         let any = false;
         for (const d of cat.dirs) {
-            const json = findCaseless(d, `${rel}.json`);
-            const ts = findCaseless(d, `${rel}.ts`);
+            const json = findNetwork(d, `${rel}.json`);
+            const ts = findNetwork(d, `${rel}.ts`);
             if (!json && !ts) continue;
             any = true;
             if (json) {
@@ -383,22 +390,12 @@ export function loadOurs(root: string, cat: OursCatalogue, loadKey: string): Lev
         ["scn.xbx", "scn"],
     ] as const) {
         for (const d of cat.dirs) {
-            const f = findCaseless(d, `levels/${dir}/${dir}.${ext}`);
+            const f = findNetwork(d, `levels/${dir}/${dir}.${ext}`);
             if (!f) continue;
             const data = fs.readFileSync(f);
             const file = path.relative(root, f).replaceAll("\\", "/");
             if (field === "col") side.col = summariseCol(data, file);
             else side.scn = { file, bytes: data.length, digest: sha(data) };
-            break;
-        }
-    }
-    // the collision a network game loads: a level with entries scoped to some modes has a second file for them
-    // (thug2_levels/thugpro_apply.ts; the base file is the one the other modes load)
-    for (const suffix of ["_network", "_outside_career"]) {
-        for (const d of cat.dirs) {
-            const f = findCaseless(d, `levels/${dir}/${dir}${suffix}.col.xbx`);
-            if (!f) continue;
-            side.col = summariseCol(fs.readFileSync(f), path.relative(root, f).replaceAll("\\", "/"));
             break;
         }
     }

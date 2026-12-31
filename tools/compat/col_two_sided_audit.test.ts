@@ -118,7 +118,6 @@ test("compareSides: a source surface two-sided across objects - kept, one side l
 
 test("sourceName: a scoped variant's source is its level's main collision", () => {
     assert.equal(sourceName("levels\\sch\\sch_network.col.xbx"), "levels\\sch\\sch.col.xbx");
-    assert.equal(sourceName("levels\\ap\\ap_outside_career.col.xbx"), "levels\\ap\\ap.col.xbx");
     assert.equal(sourceName("levels\\sch\\sch.col.xbx"), "levels\\sch\\sch.col.xbx");
 });
 

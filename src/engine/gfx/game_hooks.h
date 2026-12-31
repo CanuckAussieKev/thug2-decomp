@@ -43,12 +43,6 @@ struct GameHooks {
     // and the points of a combo a remote player landed (its total's rise, as the game was sent it). None outside the
     // modes that paint (free skate, one or two players; the online lobby's free skate).
     void (*paint_brushes)(std::vector<paint::Brush>* brushes);
-    // (added by the level collision files - engine/gfx/engine_scene_sectors.cpp) Whether the game mode is story or classic
-    // (the game mode's is_career or is_classic): a level's data overlay may carry a second collision file for every other
-    // mode. False without a game mode installed.
-    bool (*career_mode)();
-    // Whether a network game is on (InNetGame); the level's `_network` collision file is for those.
-    bool (*network_game)();
     // (added by the ported careers' levels, round CAREERSOURCE) Whether the game mode is a ported career (its
     // is_ported_career): a ported level's `_career` collision file - the source game's own, none of a compatibility
     // profile's edits (port decision D-144) - is for those. False without a game mode installed. (round TWIN18: also
