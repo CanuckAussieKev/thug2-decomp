@@ -1028,6 +1028,13 @@ enum class EngineDifference : uint8_t {
     // left is added to the next straight's along by 0x00493220; THUG2's 0x0046A640 and THPS4's 0x004ABF60 zero it -
     // Foundry's valve peds leaving a corner (objects::set_path_corner_carry).
     kPathCornerCarry,
+    // (round PORTGAP 6) THPS4's part of kFirstUpdateByClass: a game object's (Class GameObject / LevelObject, made by the
+    // inits 0x0049AF12 / 0x0049B2C5) first un-suspended update - its task 0x0049B3C0 -> 0x0049B2E0 - runs its script
+    // (0x00412B90) and only marks +0x6A8 (0 -> 1), skipping the base update 0x004A1840(1); a pedestrian's (0x004AE290) and
+    // a vehicle's (0x004981A0) are whole. The far test's counter (+0x2A4) is taken off in that base update: 2 on the
+    // game objects and 1 on the peds, cars and pros at School's frame 0, so the cash icons are held off a frame later.
+    // objects::set_first_update_by_class (compositemgr.h), FirstUpdateRule::kGameObjects.
+    kGameObjectScriptFirst,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's
