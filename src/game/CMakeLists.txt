@@ -99,6 +99,7 @@ add_library(thug2_game STATIC
     skate/ported_career_story.cpp
     skate/level_intro_script.cpp
     skate/ported_level_queries.cpp
+    skate/source_commands.cpp
     skate/front_end_models.cpp
     skate/front_end_rotation.cpp
     skate/resident_front_end.cpp
