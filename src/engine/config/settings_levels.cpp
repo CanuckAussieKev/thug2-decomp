@@ -624,6 +624,20 @@ bool waits(const Setting& setting, const IniValues& now, const IniValues& runnin
     return !same(value_in(now, setting), runs);
 }
 
+namespace {
+
+// Whether a level sets something in a group to another value than Off does.
+bool off_differs(const Group& group, int level)
+{
+    return group.level_key != nullptr && std::ranges::any_of(group.rows, [level](const Row& row) {
+        const char* off = row.at.front();
+        const char* other = core::at(row.at, static_cast<size_t>(level));
+        return off != nullptr && other != nullptr && !same(off, other);
+    });
+}
+
+} // namespace
+
 std::string check_tables()
 {
     std::string problems;
@@ -683,19 +697,16 @@ std::string check_tables()
                 add(name + ": " + member + " is read only at start-up - the look couldn't switch while the game runs");
             }
         }
-        // (a level is a set of values: Off differs from every other level, so Classic is never mistaken for one)
-        if (group.level_key != nullptr) {
-            for (int level = 1; level < kLevelCount; ++level) {
-                bool differs = false;
-                for (const Row& row : group.rows) {
-                    const char* off = row.at.front();
-                    const char* other = core::at(row.at, static_cast<size_t>(level));
-                    differs = differs || (off != nullptr && other != nullptr && !same(off, other));
-                }
-                if (!differs) {
-                    add(name + ": Off and " + level_id(level) + " have the same values");
-                }
-            }
+        // (Off is not the group's best: levels between may share Off's values - Scenery's draw distance is the
+        // original's up to Medium -, the group's stored level then tells them apart)
+        if (group.level_key != nullptr && !off_differs(group, kLevelCount - 1)) {
+            add(name + ": Off and " + level_id(kLevelCount - 1) + " have the same values");
+        }
+    }
+    // (a look is a level of every group: Off differs from every other one somewhere, so Classic is never mistaken for one)
+    for (int level = 1; level < kLevelCount; ++level) {
+        if (std::ranges::none_of(groups(), [level](const Group& group) { return off_differs(group, level); })) {
+            add(std::string("the looks: Off and ") + level_id(level) + " have the same values");
         }
     }
     return problems;

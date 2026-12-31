@@ -2431,7 +2431,8 @@ struct WhiteConstants {
     std::array<float, 4> misc{};
     std::array<float, 16> pixel_to_world{};
 };
-static_assert(sizeof(WhiteConstants) == kPassConstantBytes, "the white meter's push-constant block");
+constexpr std::size_t kWhiteConstantBytes = 128;
+static_assert(sizeof(WhiteConstants) == kWhiteConstantBytes, "the white meter's push-constant block");
 
 // The white meter's bindings and push constants (its two pipelines' - made once).
 bool ensure_white_layouts(VkDevice device, std::string* error)

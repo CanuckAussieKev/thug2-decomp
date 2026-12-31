@@ -3,11 +3,14 @@
 
 #include "game/skate/render_hooks.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
+#include "base/maths/vec4.h"
 #include "engine/gfx/game_hooks.h"
+#include "engine/objects/rail_manager.h"
 #include "game/front_end/front_end.h"
 #include "game/rider/paint_brushes.h"
 #include "game/park_editing/park_editor.h"
@@ -52,6 +55,27 @@ uint32_t level_script()
     const modules::Skate* skate = modules::Skate::sole();
     return skate ? skate->level() : 0;
 }
+// NOT ORIGINAL - the level's grind rails, for the light drafts (render_pc/draft/lamp_inventory.cpp)
+void level_rails(std::vector<std::array<float, kRailSegmentFloats>>* segments)
+{
+    segments->clear();
+    const modules::Skate* skate = modules::Skate::sole();
+    objects::GrindRailHub* hub = skate ? skate->rail_manager().get() : nullptr;
+    if (hub == nullptr) {
+        return;
+    }
+    for (const objects::GrindPoint& node : hub->node_run()) {
+        if ((node.flag_bits() & objects::kRailFlagClimbing) != 0U) {
+            continue;
+        }
+        maths::Vec4 from;
+        maths::Vec4 to;
+        hub->get_absolute_pos(&from, &node);
+        hub->get_absolute_pos(&to, node.succ() != nullptr ? node.succ() : &node);
+        segments->push_back({from.x, from.y, from.z, to.x, to.y, to.z});
+    }
+}
+
 } // namespace
 
 void install_game_hooks()
@@ -62,6 +86,7 @@ void install_game_hooks()
                     .game_halted = &game_halted,
                     .park_shell = &park_shell,
                     .level_script = &level_script,
+                    .level_rails = &level_rails,
                     .paint_brushes = &skater::paint_brushes::gather,
                     .career_mode = &career_mode,
                     .network_game = &network_game,

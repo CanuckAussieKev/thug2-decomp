@@ -1154,7 +1154,7 @@ void check_forces()
     // retired: rt_cel
     expect(!resolve(rtx50(), {{"rt_cel", "1"}}).at("rt_cel").in_effect, "rt_cel is retired");
     // the screen's rows: greyed with the reason, the value in use shown
-    const std::vector<options::RowState> rows = options::row_states(fg);
+    const std::vector<options::RowState> rows = options::row_states(rt_msaa);
     const int upscaler = options::get_find("Graphics", "upscaler");
     expect(upscaler >= 0 && core::at(rows, upscaler).forced &&
                core::at(core::at(options::get_specs(), upscaler).choices, core::at(rows, upscaler).shown).value == std::string("auto"),
@@ -1167,7 +1167,7 @@ void check_forces()
 
 // --resolve <ini> [machine] [surface-maps] [refresh Hz]: an ini file resolved on one of the machines
 // above (rtx50, rtx40, amd, no-rt, x86, no-vulkan): every setting the ini sets that is out of effect, set by another or
-// not what was asked, with the reason, and the conflicts - a read-only look at what a player's ini does on a machine.
+// not what was asked, with the reason - a read-only look at what a player's ini does on a machine.
 int resolve_file(const std::span<char*>& args)
 {
     std::ifstream file(core::at(args, 2), std::ios::binary);
@@ -1193,20 +1193,17 @@ int resolve_file(const std::span<char*>& args)
     std::printf("%s on %s (%s, surface maps %s, %d Hz)\n", core::at(args, 2), caps.gpu.empty() ? "no Vulkan GPU" : caps.gpu.c_str(),
                 caps.x64 ? "64-bit" : "32-bit", caps.surface_maps ? "yes" : "no", caps.refresh_hz);
     const std::vector<config::Setting>& all = config::settings();
-    for (const char* heading : {"dead (set, not in effect)", "set by another setting / not as asked", "in conflict"}) {
+    for (const char* heading : {"dead (set, not in effect)", "set by another setting / not as asked"}) {
         std::printf("\n%s:\n", heading);
         for (size_t i = 0; i < all.size(); ++i) {
             const config::Setting& setting = core::at(all, i);
             const config::Resolved& item = core::at(resolution.items, i);
             const bool dead = item.set && !item.in_effect;
             const bool moved = item.in_effect && item.changed;
-            const bool fight = !item.conflicts.empty();
             const std::string which = heading;
             if ((which.starts_with("dead") && dead) || (which.starts_with("set by") && moved)) {
                 std::printf("  %s=%s -> %s (%s)\n", name_of(setting).c_str(), item.asked.c_str(),
                             item.in_effect ? item.value.c_str() : "off", item.reason.c_str());
-            } else if (which.starts_with("in conflict") && fight) {
-                std::printf("  %s=%s: %s\n", name_of(setting).c_str(), item.value.c_str(), item.conflicts.front().c_str());
             }
         }
     }
@@ -1377,12 +1374,11 @@ void check_levels()
                 }
             }
         }
-        // (Off is the original's look: it is the only level whose values every setting of the group has by default
-        // nowhere - Off differs from every other level)
-        for (int level = 1; level < levels::kLevelCount; ++level) {
-            expect(!levels::matches(group, levels::lookup_of({}), level) || !levels::matches(group, levels::lookup_of({}), levels::kOff),
-                   std::string(group.id) + ": the defaults aren't both Off and another level");
-        }
+        // (Off is the original's look: the defaults aren't both it and the group's best - the levels between may share
+        // Off's values, Scenery's do up to Medium)
+        expect(!levels::matches(group, levels::lookup_of({}), levels::kLevelCount - 1) ||
+                   !levels::matches(group, levels::lookup_of({}), levels::kOff),
+               std::string(group.id) + ": the defaults aren't both Off and the best level");
     }
     // (an ini of individual values, no group keys: levels worked out - the old Ultra preset gives Lighting Ultra, and
     // one value off a level is Custom)
