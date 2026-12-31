@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 
 // NOT ORIGINAL - (round TRAIN) surfaces whose texture coordinates don't lay their texture on them (docs/design/vulkan.md
 // "Texture maps that place nothing"). Some of a level's surfaces were mapped along one direction only: every corner of
@@ -64,7 +64,7 @@ struct Result {
 // layout.uv_offset) of a strip, the triangles the rule finds given world-aligned first coordinates (the other sets as
 // they were). A triangle is placed whole: a corner a sound triangle also draws - or another plane's triangle already
 // took - is copied for it, and the strip made again over the copies. `texels`: the base pass's texture's larger side.
-Result world_aligned(std::span<const uint8_t> vertices, uint32_t count, const tess::VertexLayout& layout,
+Result world_aligned(std::span<const uint8_t> vertices, uint32_t count, const smoothing::VertexLayout& layout,
                      std::span<const uint16_t> strip, uint32_t texels);
 
 } // namespace render::texture_mapping

@@ -49,11 +49,11 @@ private:
 // A texture's structure forgotten (it is being destroyed).
 void forget(const TextureImage* texture);
 
-// The mesh body (read_mesh: the file's - or smoothed -, before the buffers are made) with its building fronts built,
+// The mesh body (read_mesh: the file's, before the buffers are made) with its building fronts built,
 // when its material's first texture has a structure: a plain vertex format with texture coordinates; not skinned, no
 // per-vertex colour animation, no bone-scaled positions, not dynamic; its material neither transparent nor cut out.
-// Returns the first level of detail's strip as it was (empty: left as it was), for mesh_smoothing::remember_original.
-// `sources`: each new vertex's sources (facade_relief.h VertexSource) - for mesh_smoothing::remember_sources.
+// Returns the first level of detail's strip as it was (empty: left as it was), for mesh_source::remember_original.
+// `sources`: each new vertex's sources (facade_relief.h VertexSource) - for mesh_source::remember_sources.
 [[nodiscard]] std::vector<uint16_t> relieve_body(scene_format::MeshBody* body, uint32_t fvf, const MaterialRef* material,
                                                  bool dynamic, std::vector<relief::VertexSource>* sources);
 

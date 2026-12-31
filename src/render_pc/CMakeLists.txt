@@ -55,7 +55,7 @@ add_library(thug2_render_pc STATIC
     snow_world.cpp
     sky_scenery.cpp
     water_materials.cpp
-    mesh_smoothing.cpp
+    mesh_source.cpp
     mesh_normals.cpp
     building_relief.cpp
     texture_placing.cpp

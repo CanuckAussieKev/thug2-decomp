@@ -121,7 +121,7 @@ int level_of(const Group& group, const IniValues& ini);
 // for it wherever the game could run it, and the setting installs or releases it (gpu_vulkan.h set_ray_tracing_running)
 // - so the look switches live, never half of it (round CLASSICLOOK's hold - the whole look waiting with ray tracing for
 // the next start - is gone with the reason for it; check_tables holds that no member is read only at start-up). What
-// is made as a level loads (tessellation, building relief - Apply::kReload) changes with the level loaded again.
+// is made as a level loads (building relief - Apply::kReload) changes with the level loaded again.
 // What the game runs from the ini's values `now`: the start-up settings as they were at the start (`at_start`).
 IniValues running_ini(const IniValues& now, const IniValues& at_start);
 // (round LIVELOOK) `runs` with `preview`'s values over it - only for the settings put to use at once (Apply::kLive,

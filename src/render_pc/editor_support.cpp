@@ -25,7 +25,7 @@
 #include "engine/gfx/gpu_handles.h"
 #include "render_pc/draw_frame.h"
 #include "render_pc/geom.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/water_bodies.h"
 #include "render_pc/water_geometry.h"
 #include "render_pc/pc_billboards.h"
@@ -168,7 +168,7 @@ IndexBufferData* grow_index_buffer(MeshData* mesh, uint32_t slot, uint32_t bytes
     }
     std::memcpy(made->indices(), old->indices(), old->size());
     if (slot == 0) { // (the records go by the first level of detail's buffer - sub_mesh.cpp MeshRef::replicate)
-        mesh_smoothing::copy_original(old, made);
+        mesh_source::copy_original(old, made);
         water_geometry::copy(old, made);
         water_bodies::copy(old, made);
     }

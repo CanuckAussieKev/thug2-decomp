@@ -360,7 +360,7 @@ std::vector<std::vector<rt::RelitEmitting>> emitting_vertices(std::span<const rt
             return 0.5 * std::sqrt(static_cast<double>(rt::dot(n, n)));
         };
         // (round LAMPS3) a lamp's own triangles are the level file's (the found emitters' - rt_lights.h EmitterTriangle:
-        // the file's strip over its original vertices); the game's geometry passes at load (smoothing, building relief)
+        // the file's strip over its original vertices); the game's geometry passes at load (building relief...)
         // drew the mesh with other triangles over them and vertices made from theirs (RelitMesh::baked_triangles,
         // made). Before, the own triangles were looked for among the drawn ones: every lamp on a smoothed mesh - Training's
         // hall troffers - found none and had no vertex to emit from.
@@ -1324,7 +1324,7 @@ void log_told_lamps(std::span<const rt::RelitLamp> solved, std::span<const rt::R
 
 // (round A2) The median share of the sky the level's upward faces see (their traced K): under kRelitIndoorSky the
 // level is roofed - indoors. The level's own surfaces' vertices (rt_relit.h relit_baked_vertex: not the water's grid or
-// the smoothing's made ones - a grid's density would outvote the rest).
+// the made ones - a grid's density would outvote the rest).
 float open_sky(std::span<const rt::RelitMesh> meshes, std::span<const rt::RelitVertices> light)
 {
     constexpr float kUpward = 0.7F;

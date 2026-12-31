@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 
 // NOT ORIGINAL - building relief (docs/design/vulkan.md "Building relief"; [Graphics] building_relief): a building
 // front's windows, frames, sills and floor bands - painted on a flat wall - built as real geometry once, at load, on the
@@ -67,14 +67,9 @@ struct Options {
     bool windows_only = false; // (the second try of a mesh too big with everything)
 };
 
-// A new vertex's sources: the original vertices (the wall triangle's corners) it is blended from, and their weights -
-// where it lies on the original surface (the ray-traced relit light reads the flat wall's light there: rt_relit.h
-// RelitMesh::sources).
-struct VertexSource {
-    std::array<uint16_t, 3> from{};
-    std::array<float, 3> weight{};
-    uint8_t count = 0;
-};
+// (A new vertex's sources - smoothing::VertexSource - are the wall triangle's corners: where it lies on the original
+// surface.)
+using VertexSource = smoothing::VertexSource;
 
 struct Result {
     bool changed = false;          // false: the mesh is left as it was
@@ -100,7 +95,7 @@ struct Result {
 
 // The mesh with its walls relieved (Result::changed false: keep it as it is). `layout` must have texture coordinates;
 // the first set is the structure's.
-[[nodiscard]] Result build(std::span<const uint8_t> vertices, uint32_t vertex_count, const tess::VertexLayout& layout,
+[[nodiscard]] Result build(std::span<const uint8_t> vertices, uint32_t vertex_count, const smoothing::VertexLayout& layout,
                            std::span<const uint16_t> strip, const Structure& structure, const Options& options);
 
 } // namespace render::relief

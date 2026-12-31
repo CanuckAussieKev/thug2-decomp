@@ -78,7 +78,7 @@ struct MaterialRecord {
     uint32_t reflection_mask = 0;
     // (added by the per-pixel lighting, rt_pbr - vulkan_surface.h) the texture's surface map's slot in textures[] (0:
     // none): RGBA = tangent-space normal x (+u), y (+v) as 0 - 1 for -1 - 1, roughness, height (0.5: the surface) - for
-    // displacement (tessellation), hit shading and the effects
+    // hit shading and the effects
     uint32_t surface_texture = 0;
     // The surface's Fresnel reflectance face-on (Schlick's F0) - the one value the ray-traced passes read: water
     // (reflection_class rt::kReflectWater) rt::kReflectWaterF0 whatever its map says; otherwise its surface map's class's

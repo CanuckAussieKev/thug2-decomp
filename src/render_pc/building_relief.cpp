@@ -16,14 +16,14 @@
 #include "engine/config/settings_state.h"
 #include "engine/file/file_load.h"
 #include "engine/gfx/facade_relief.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "engine/gfx/surface_material.h"
 #include "formats/relief_format.h"
 #include "formats/scene_format.h"
 #include "formats/surface_map_format.h"
 #include "platform/run_log.h"
 #include "render_pc/bitmap_texture.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/surface_map_load.h"
 
 namespace render::building_relief {
@@ -193,8 +193,8 @@ std::vector<uint16_t> relieve_body(scene_format::MeshBody* body, uint32_t fvf, c
     if (found == structures().end()) {
         return {};
     }
-    tess::VertexLayout layout;
-    if (!mesh_smoothing::layout_of(fvf, *body, &layout) || layout.uv_offset < 0 ||
+    smoothing::VertexLayout layout;
+    if (!mesh_source::layout_of(fvf, *body, &layout) || layout.uv_offset < 0 ||
         !scene_format::vertices_fit(*body, body->stride)) {
         return {};
     }

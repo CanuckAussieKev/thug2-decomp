@@ -16,7 +16,7 @@
 
 #include "base/core/checked_index.h"
 #include "engine/gfx/rt_brdf.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 
 namespace render::shade_normals {
 
@@ -445,7 +445,7 @@ void Scene::measure()
     }
 }
 
-// The faces that may be one surface across an edge. Inside a mesh: the ones its own rule joins (smooth_tess.h: under
+// The faces that may be one surface across an edge. Inside a mesh: the ones its own rule joins (smoothing_groups.h: under
 // the crease angle, or a prism's ring). Between two meshes: an edge open in both, their two faces the only ones on it,
 // wound alike, under the crease angle. Those that turn by under the flat angle are one flat piece.
 void Scene::find_candidates(Sets* pieces)
@@ -919,7 +919,7 @@ std::vector<std::vector<Vec3>> Scene::run(Audit* audit)
 }
 
 // A mesh by itself: its triangles with area, each corner a group of its own.
-MeshShape shape_alone(const tess::Grouping& grouping, const std::vector<uint32_t>& shape_triangle, uint32_t kept,
+MeshShape shape_alone(const smoothing::Grouping& grouping, const std::vector<uint32_t>& shape_triangle, uint32_t kept,
                       std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t stride)
 {
     MeshShape alone;
@@ -928,7 +928,7 @@ MeshShape shape_alone(const tess::Grouping& grouping, const std::vector<uint32_t
         core::at(alone.positions, vertex) = read_position(vertices, stride, vertex);
     }
     alone.triangles.reserve(kept);
-    for (const tess::Grouping::Triangle& triangle : grouping.triangles) {
+    for (const smoothing::Grouping::Triangle& triangle : grouping.triangles) {
         if (triangle.degenerate) {
             continue;
         }
@@ -938,7 +938,7 @@ MeshShape shape_alone(const tess::Grouping& grouping, const std::vector<uint32_t
             core::at(made.corner, k) = core::at(triangle.corner, k);
             core::at(made.group, k) = (at * 3) + static_cast<uint32_t>(k);
             core::at(made.faces, k) = core::at(triangle.faces, k);
-            if (core::at(triangle.across, k) != tess::Grouping::kNone) {
+            if (core::at(triangle.across, k) != smoothing::Grouping::kNone) {
                 core::at(made.across, k) = core::at(shape_triangle, core::at(triangle.across, k));
             }
         }
@@ -948,7 +948,7 @@ MeshShape shape_alone(const tess::Grouping& grouping, const std::vector<uint32_t
     return alone;
 }
 // A refused mesh's triangles: the file's own corners again.
-void keep_file_corners(const tess::Grouping& grouping, MeshShape* shape)
+void keep_file_corners(const smoothing::Grouping& grouping, MeshShape* shape)
 {
     for (std::size_t tri = 0, at = 0; tri < grouping.triangles.size(); ++tri) {
         if (!core::at(grouping.triangles, tri).degenerate) {
@@ -1030,12 +1030,9 @@ Split analyse(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t
     if (strips.empty() || stride < kPositionBytes) {
         return out;
     }
-    tess::VertexLayout layout;
-    layout.stride = stride;
-    tess::Options rule;
-    rule.smooth = true; // (the prisms' rings too: a rail's six sides are one round)
-    rule.crease_degrees = options.crease_degrees;
-    const tess::Grouping grouping = tess::groups(vertices, vertex_count, layout, core::at(strips, 0), rule);
+    // (the prisms' rings too: a rail's six sides are one round)
+    const smoothing::Grouping grouping =
+        smoothing::groups(vertices, vertex_count, stride, core::at(strips, 0), options.crease_degrees);
     if (!grouping.readable) {
         return out;
     }
@@ -1056,14 +1053,14 @@ Split analyse(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t
     for (const uint32_t group : corner_group) {
         group_number.try_emplace(group, static_cast<uint32_t>(group_number.size()));
     }
-    const auto group_of = [&](const tess::Grouping::Triangle& triangle, std::size_t corner) {
+    const auto group_of = [&](const smoothing::Grouping::Triangle& triangle, std::size_t corner) {
         const uint32_t at = core::at(shape_triangle, static_cast<std::size_t>(&triangle - grouping.triangles.data()));
         return group_number.at(core::at(corner_group, (std::size_t{at} * 3) + corner));
     };
     // each vertex's groups: the first keeps the vertex, each further one gets a copy after the file's vertices
     std::vector<std::vector<Copy>> copies(vertex_count);
     uint32_t total = vertex_count;
-    for (const tess::Grouping::Triangle& triangle : grouping.triangles) {
+    for (const smoothing::Grouping::Triangle& triangle : grouping.triangles) {
         if (triangle.degenerate) {
             continue;
         }
@@ -1096,7 +1093,7 @@ Split analyse(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t
     shape->positions.resize(split ? total : vertex_count);
     shape->triangles.reserve(kept);
     std::vector<uint16_t> first_strip;
-    for (const tess::Grouping::Triangle& triangle : grouping.triangles) {
+    for (const smoothing::Grouping::Triangle& triangle : grouping.triangles) {
         if (triangle.degenerate) {
             continue;
         }
@@ -1107,7 +1104,7 @@ Split analyse(std::span<const uint8_t> vertices, uint32_t vertex_count, uint32_t
             core::at(renamed, k) = copy_of(core::at(triangle.corner, k), core::at(made.group, k));
             core::at(made.corner, k) = core::at(renamed, k);
             core::at(made.faces, k) = core::at(triangle.faces, k);
-            if (core::at(triangle.across, k) != tess::Grouping::kNone) {
+            if (core::at(triangle.across, k) != smoothing::Grouping::kNone) {
                 core::at(made.across, k) = core::at(shape_triangle, core::at(triangle.across, k));
             }
         }

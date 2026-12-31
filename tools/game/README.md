@@ -400,12 +400,6 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   brightened more often than the baked-bright ones (more in the shade); the `on` logs showing "rt_gi: the first indirect
   light pass" and no skip. `--set Graphics.rt_gi_rays=4` etc. try the other settings; the passes' device time is in the
   logs ("rt_gi: <x> ms a pass on the device").
-  `--effect tess` (both commands): smoothed curves (`[Graphics] rt_tessellation`) - 0 / 1, the rest as the ini and --set
-  have it; the plan's `qpsch` and `qpBO` groups (`--groups qpsch,qpBO`: sch's quarter pipe still and with the skater
-  riding up it, fences, barriers, a taxi; BO's start, cannons, statues). `--expect drawn`: the mean luma change at most 6,
-  at most 0.1% turned black (a hole) or white (the sky through a crack), some spot changed by 0.05% or more; the `on`
-  logs show "rt_tessellation: on" and a "meshes smoothed" line, the `off` ones neither; the levels' smoothing totals and
-  the frame times reported.
   `--effect relit` (both commands): the relit mode (`[Graphics] rt_relit` - the level lit again from its relit data,
   engine/gfx/draft/rt_relit.h; the data made first by relit_bake.ts below) - 0 / 1 with `ray_tracing=1`, the other effects as the ini and --set have them; `--set` reaches
   the baseline too (main's build with the same look: `off` must be it). `--expect drawn`: the mean luma change at most
@@ -439,14 +433,6 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
   corners, lamps, the skater's box) with limits, heat maps and the worst cells (with the nearest probe's mesh and
   material); `html <out>` a self-contained page; `textures --game <folder> --out <folder>` every level's textures by
   their file's alpha against how the levels draw them (nothing run). Workspaces only, under the lock, muted.
-- `node tools/game/tess_gap.ts run --game C:\Games\THUG2-<n> --build <x64 build> --level <name> --at x,y,z,heading --out
-  <folder> [--set S.key=v]...` - how far the drawn surfaces are from the collision with `rt_tessellation` 0 and 1: under
-  the workspace's lock, the build deployed, the level loaded twice (`ray_tracing=1`), the skater stood at --at and a fan
-  of rays (every 10 degrees round, four pitches down, from 150 units over him) cast with `colprobe` and `rtprobe`; per
-  ray hitting a slope (the collision's normal 0.2 - 0.97 up) on the same surface both ways, the gap along its normal
-  (positive: the drawn surface behind the collision - the wheels float; negative: they sink). Fails when the smoothing
-  moved a surface more than --cap (2). `report <folder>` reads the logs again. E.g. sch's quarter pipe: `--level sch
-  --at 960,-440,2550,90`.
 - `node tools/game/frame_bench.ts run --game C:\Games\THUG2-<n> --out <folder> [--build <x64 build>] [--settings <ini>]
   [--levels BO,AU,z_dt,sch,foun] [--seconds 30] [--runs 1] [--samples] [--no-lock] [--owner <name>] [--set S.key=v]...` -
   frame times in the game (`[debug] frame_profile`, src/platform/frame_profile.h): under the workspace's lock (`--no-lock`:
@@ -611,7 +597,7 @@ and line endings kept), then put to use:
   `anisotropy`, `ResolutionX` / `ResolutionY` / `Windowed` / `Borderless` (the display is made again before the next
   frame: the back buffer, its samples, the swap chain), PartyMod's drawing keys, the split comparison, the input and
   glyph keys, `mute_audio` (a workspace's game stays muted), the [features] / [debug] switches;
-- by loading the level again (`rt_tessellation` and its knobs, `rt_displacement`, `building_relief`, `tess_log`): the
+- by loading the level again (`building_relief`): the
   game's own level load, then the skater put back where he stood, facing the same way; offline only (refused online,
   with the level editor open, in the front end), and the level's run starts again; asked for while paused it waits
   for the game to run;

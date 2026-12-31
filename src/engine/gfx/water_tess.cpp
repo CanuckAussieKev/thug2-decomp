@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 
 namespace render::water_tess {
 
@@ -101,7 +101,7 @@ struct NewVertex {
 
 class Grid {
 public:
-    Grid(std::span<const uint8_t> vertices, uint32_t count, const tess::VertexLayout& layout,
+    Grid(std::span<const uint8_t> vertices, uint32_t count, const smoothing::VertexLayout& layout,
          const std::vector<std::array<uint16_t, 3>>& triangles, const Options& options)
         : vertices_(vertices), count_(count), layout_(layout), triangles_(triangles), options_(options)
     {
@@ -127,7 +127,7 @@ private:
 
     std::span<const uint8_t> vertices_;
     uint32_t count_;
-    const tess::VertexLayout& layout_;
+    const smoothing::VertexLayout& layout_;
     const std::vector<std::array<uint16_t, 3>>& triangles_;
     const Options& options_;
     float spacing_ = 0.0F;
@@ -320,7 +320,7 @@ int pieces_of(float length, const Options& options, float spacing)
     return pieces >= static_cast<float>(options.most_pieces) ? std::max(options.most_pieces, 1) : static_cast<int>(pieces);
 }
 
-Result subdivide(std::span<const uint8_t> vertices, uint32_t vertex_count, const tess::VertexLayout& layout,
+Result subdivide(std::span<const uint8_t> vertices, uint32_t vertex_count, const smoothing::VertexLayout& layout,
                  std::span<const uint16_t> strip, const Options& options)
 {
     Result out;
@@ -334,7 +334,7 @@ Result subdivide(std::span<const uint8_t> vertices, uint32_t vertex_count, const
         out.why = "an index past the vertices";
         return out;
     }
-    const std::vector<std::array<uint16_t, 3>> triangles = tess::strip_triangles(strip);
+    const std::vector<std::array<uint16_t, 3>> triangles = smoothing::strip_triangles(strip);
     out.triangles = static_cast<uint32_t>(triangles.size());
     // every triangle near horizontal (a sliver with no area says nothing), and one with an edge to split
     bool long_edge = false;
@@ -377,7 +377,7 @@ Result subdivide(std::span<const uint8_t> vertices, uint32_t vertex_count, const
             }
             grid.write_vertices(&out);
             out.spacing = spacing;
-            out.made = static_cast<uint32_t>(tess::strip_triangles(out.strip).size());
+            out.made = static_cast<uint32_t>(smoothing::strip_triangles(out.strip).size());
             out.changed = true;
             return out;
         }

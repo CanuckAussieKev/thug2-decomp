@@ -31,7 +31,7 @@
 #include "base/maths/mat4.h"
 #include "base/core/raw_view.h"
 #include "render_pc/mesh_normals.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/water_bodies.h"
 #include "render_pc/water_geometry.h"
 #include "render_pc/rt_record.h"
@@ -323,7 +323,7 @@ MeshRef::~MeshRef()
         memory::Hub::dealloc(transform);
     }
     if ((flags_ & 1) == 0U) { // (its own buffers, not another mesh's)
-        mesh_smoothing::forget_original(core::at(index_buffers_, 0)); // (not original: mesh_smoothing.h)
+        mesh_source::forget_original(core::at(index_buffers_, 0)); // (not original: mesh_source.h)
         mesh_normals::forget(core::at(index_buffers_, 0));            // (not original - round RAMP1: mesh_normals.h)
         water_geometry::forget(core::at(index_buffers_, 0));           // (not original: water_geometry.h)
         water_bodies::forget(core::at(index_buffers_, 0));             // (not original: water_bodies.h)

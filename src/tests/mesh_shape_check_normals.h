@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <span>
 
-// NOT ORIGINAL - (round RAMP1) thug2_tess_check's part for the shading normals of meshes without normals (engine/gfx/
+// NOT ORIGINAL - (round RAMP1) thug2_mesh_shape_check's part for the shading normals of meshes without normals (engine/gfx/
 // shade_normals.h): shapes whose answer is known, and `--normals <a level's folder>...` - the audit over the levels' own
 // scene files (offline; nothing written).
 namespace tests {

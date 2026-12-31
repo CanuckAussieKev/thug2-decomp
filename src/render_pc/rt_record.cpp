@@ -3,7 +3,7 @@
 #include "render_pc/rt_record.h"
 #include "platform/frame_profile.h"
 #include "render_pc/mesh_normals.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 
 #include <algorithm>
 #include <array>
@@ -1776,10 +1776,10 @@ bool mesh_triangles(const MeshRef* mesh, bool colourless, std::vector<MeshTriang
             return false;
         }
         const uint32_t colour = coloured ? geometry.colour_offset : MeshTriangles::kNoColour;
-        // Not original - a mesh smoothed at load (mesh_smoothing.h) sampled on its original triangles (its original
-        // vertices are still first), so the sun and the bake's agreement are found as without smoothing.
+        // Not original - a mesh whose load made another strip (mesh_source.h) sampled on its original triangles (its original
+        // vertices are still first), so the sun and the bake's agreement are found on the original surfaces.
         rt::Geometry sampled = geometry;
-        const std::span<const uint16_t> original = mesh_smoothing::original_strip(core::at(mesh->index_buffers(), 0));
+        const std::span<const uint16_t> original = mesh_source::original_strip(core::at(mesh->index_buffers(), 0));
         if (!original.empty()) {
             sampled.cpu_indices = original.data();
             sampled.index_offset = 0;

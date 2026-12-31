@@ -163,7 +163,7 @@ struct RelitMesh {
     };
     std::vector<Source> sources;
     // (the bake's evidence) The triangles as the level's file has them, before the game's own geometry passes at load
-    // (smoothing, building relief, the water's grid - render_pc/mesh_smoothing.h original_strip; their original
+    // (building relief, the water's grid - render_pc/mesh_source.h original_strip; their original
     // vertices are still first): the bake's light is on these - a vertex those passes made carries only its corners'
     // colours blended, not the bake's light, beside its own traced light (a relief side turned from the wall with the
     // wall's colour said "no sun": BO, BA). What the fit reads (edges, terms, the faces' turning); empty: `triangles`.
@@ -172,7 +172,7 @@ struct RelitMesh {
     uint32_t baked_vertices = 0;
     // (round LV - the relit data whatever the geometry settings) The mesh as the level's file gives it, before those
     // passes: its own vertices are the first `file_vertices` (0: all - none made), and each vertex after them was made
-    // from earlier ones (`made`: smoothing's from the file's, relief's from those it relieved; one per made vertex). The
+    // from earlier ones (`made`; one per made vertex). The
     // relit data keys each mesh by this too (relit_mesh_original), so data made with other geometry settings still
     // gives the file's vertices their light and the made ones their sources' (relit_data_for_geometry). Not in the
     // content key; nothing traced reads it.

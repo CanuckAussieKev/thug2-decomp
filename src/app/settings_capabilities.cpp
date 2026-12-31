@@ -96,7 +96,6 @@ FoundCapabilities find(int device_index)
     const bool model_maps = has_files(game + "Data\\models", kDeepest, kSurfaceMapSuffix);
     caps.surface_maps = level_maps || model_maps;
     caps.material_library = fs::disk().kind((game + kMaterialLibrary).c_str()) == fs::PathKind::kFile;
-    caps.height_maps = false; // (none are made yet: rt_displacement shows its test pattern alone)
     // (added by building relief: tools/pbr_maps/building_relief.ts writes them beside the level dictionaries)
     caps.relief_maps = has_files(game + "Data\\levels", 1, kReliefSuffix) ||
                        has_files(frontend::data_overlay::get_folder() + "\\levels", 1, kReliefSuffix);

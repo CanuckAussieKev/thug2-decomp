@@ -23,7 +23,7 @@
 
 #include "base/core/checked_index.h"
 #include "engine/gfx/facade_relief.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "formats/relief_format.h"
 #include "formats/surface_map_format.h"
 #include "tests/no_error_dialogs.h"
@@ -84,7 +84,7 @@ void add_vertex(Mesh* mesh, P3 p, P3 n, float u, float v)
     ++mesh->count;
 }
 
-tess::VertexLayout layout()
+smoothing::VertexLayout layout()
 {
     return {.stride = kStride, .normal_offset = kNormalAt, .colour_offset = kColourAt, .uv_offset = kUvAt, .uv_sets = 1};
 }
@@ -145,7 +145,7 @@ Key key(P3 p)
 std::map<std::pair<Key, Key>, EdgeCount> edges_of(const relief::Result& r)
 {
     std::map<std::pair<Key, Key>, EdgeCount> edges;
-    for (const std::array<uint16_t, 3>& t : tess::strip_triangles(r.strip)) {
+    for (const std::array<uint16_t, 3>& t : smoothing::strip_triangles(r.strip)) {
         for (int e = 0; e < 3; ++e) {
             const Key a = key(position_of(r, core::at(t, e)));
             const Key b = key(position_of(r, core::at(t, (e + 1) % 3)));
@@ -261,7 +261,7 @@ bool about(float a, float b) { return std::fabs(a - b) < kSlack; }
 float surface_z(const relief::Result& r, float x, float y)
 {
     float best = std::nanf("");
-    for (const std::array<uint16_t, 3>& t : tess::strip_triangles(r.strip)) {
+    for (const std::array<uint16_t, 3>& t : smoothing::strip_triangles(r.strip)) {
         const P3 a = position_of(r, t[0]);
         const P3 b = position_of(r, t[1]);
         const P3 c = position_of(r, t[2]);
@@ -433,7 +433,7 @@ void check_unchanged()
     add_vertex(&floor, {.x = 400, .y = 0, .z = -300}, up, 1.0F, 0.0F);
     quad_strip(&floor, 0);
     expect(!relief::build(floor.vertices, floor.count, layout(), floor.strip, facade(), {}).changed, "a floor: unchanged");
-    tess::VertexLayout no_uv = layout();
+    smoothing::VertexLayout no_uv = layout();
     no_uv.uv_offset = -1;
     no_uv.uv_sets = 0;
     expect(!relief::build(mesh.vertices, mesh.count, no_uv, mesh.strip, facade(), {}).changed,

@@ -106,7 +106,7 @@ bool places_nothing(const std::array<Vec3, 3>& at, const std::array<Uv, 3>& uv, 
     return narrow_size(at) * stretch.most * static_cast<float>(texels) >= kVisibleTexels;
 }
 
-Result world_aligned(std::span<const uint8_t> vertices, uint32_t count, const tess::VertexLayout& layout,
+Result world_aligned(std::span<const uint8_t> vertices, uint32_t count, const smoothing::VertexLayout& layout,
                      std::span<const uint16_t> strip, uint32_t texels)
 {
     Result result;
@@ -118,7 +118,7 @@ Result world_aligned(std::span<const uint8_t> vertices, uint32_t count, const te
     if (uv_offset + sizeof(Uv) > layout.stride) {
         return result;
     }
-    const std::vector<std::array<uint16_t, 3>> triangles = tess::strip_triangles(strip);
+    const std::vector<std::array<uint16_t, 3>> triangles = smoothing::strip_triangles(strip);
     std::vector<uint8_t> nothing(triangles.size(), 0);
     std::vector<uint8_t> axis_of(triangles.size(), 0); // (the axis a triangle faces most: 0 x, 1 y, 2 z)
     std::vector<uint8_t> kept_uses(count, 0);          // (a vertex a triangle with a sound map draws)

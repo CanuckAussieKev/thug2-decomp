@@ -41,7 +41,7 @@ changes as one and at once (round LIVELOOK): no member is read only at start-up 
 device is made for ray tracing wherever the game could run it, and `ray_tracing` installs or releases it while the game
 runs (`Effect::kRayTracing`: render_pc's record forgets its meshes and materials, the backend waits for the GPU and
 frees the structures and the passes - Classic then draws as on a device without ray tracing; turned on again, the next
-frame records the world as a new world's first). What is made as a level loads (building relief, tessellation) changes
+frame records the world as a new world's first). What is made as a level loads (building relief) changes
 with the level loaded again. (Round CLASSICLOOK's hold - the whole look kept until the next start while `ray_tracing`
 waited - is gone with the reason for it.)
 
@@ -67,7 +67,7 @@ start-up one to a reason.
 - `ray_tracing` needs the Vulkan renderer, a ray tracing GPU and the 64-bit game. Shadows, occlusion, bounce light,
   lamps, reflections, volumetric fog, the relit mode, the sky model and Ray Reconstruction need ray tracing.
 - Vulkan only: every `rt_*` effect, water, the art styles, HDR, the
-  upscaler, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day, smooth curves,
+  upscaler, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day,
   the frame pacing, anisotropy and msaa, the distance scales.
 - The upscaler and Reflex need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX. DLAA is its own switch
   (`dlaa`): nothing else turns it on, and while it is on `upscale_quality` is out of the player's hands. A sun other than the level's (`rt_sun_source`) or a running time of day: the relit mode on - and its knobs in
@@ -90,8 +90,6 @@ start-up one to a reason.
 - The haze is the volumetric fog's (it needs `rt_fog`) in a level without fog; its density and height need the haze and
   the sky model. The sun's colour needs the sun, its rays, the bloom or the sky model; clouds the real sky.
 - Each art style's knobs need that style.
-- Smooth curves' knobs need `rt_tessellation`; the smoothing strength needs smooth shapes; displacement needs height
-  maps or the test pattern.
 - Building relief (`building_relief`, on by default) needs the Vulkan renderer and the facade files
   (`Cap::kReliefMaps`: a `.relief` beside a level dictionary); its strength needs it.
 - Each effect's knobs need its switch; `start_at` a start level; `language` the unpacked scripts; the BMX's knobs

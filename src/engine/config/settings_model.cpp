@@ -183,7 +183,7 @@ std::vector<Decl> declarations()
     using K = Kind;
     return {
         // ===== Graphics: the preset, the renderer (app/renderer_choice.h), the frame pacing (engine/sys/frame_pacing.h),
-        // engine/gfx/graphics_options.h, smooth curves (render_pc/mesh_smoothing.h)
+        // engine/gfx/graphics_options.h
         // (the Options screen's Graphics tab offers the look and the groups' levels instead - settings_levels.h; this one
         // is still what the installer's recommendation writes through, settings_recommend.h)
         gfx("graphics_preset", K::kChoice, "")
@@ -275,30 +275,6 @@ std::vector<Decl> declarations()
             .live(O::kView),
         // (round NOCULL: it scaled the distance objects stopped being drawn at - nothing is culled by distance now)
         gfx("lod_distance_scale", K::kNumber, "1").retire(t::kRetiredLodDistance),
-        gfx("rt_tessellation", K::kSwitch, "0").tab(G::kGraphics, t::kOptTessellation, t::kOptTessellationHelp).reload(),
-        gfx("rt_tess_max_deviation", K::kNumber, "2")
-            .tab(G::kGraphics, t::kOptTessDeviation, t::kOptTessDeviationHelp)
-            .pick({c("1", "1"), c("2", "2"), c("3", "3"), c("4", "4")})
-            .need(on("rt_tessellation"))
-            .reload(),
-        // (smooth_tess.h "Smoothing": rails and poles rounded, hard edges kept by the meshes' normals)
-        gfx("rt_tess_smooth", K::kSwitch, "0").tab(G::kGraphics, t::kOptTessSmooth, t::kOptTessSmoothHelp).need(on("rt_tessellation")).reload(),
-        gfx("rt_tess_smooth_strength", K::kNumber, "1")
-            .tab(G::kGraphics, t::kOptTessSmoothStrength, t::kOptTessSmoothStrengthHelp)
-            .pick({c("0.5", "50%"), c("0.75", "75%"), c("1", "100%")})
-            .need(on("rt_tess_smooth"))
-            .reload(),
-        gfx("rt_tess_level", K::kNumber, "3")
-            .tab(G::kGraphics, t::kOptTessLevel, t::kOptTessLevelHelp)
-            .pick({c("2", "2"), c("3", "3"), c("4", "4"), c("6", "6"), c("8", "8")})
-            .need(on("rt_tessellation"))
-            .reload(),
-        gfx("rt_tess_test_heights", K::kSwitch, "0").need(on("rt_tessellation")).reload(),
-        gfx("rt_displacement", K::kNumber, "0")
-            .need(on("rt_tessellation"))
-            .need(any({has(Cap::kHeightMaps), on("rt_tess_test_heights")}), t::kNeedsHeightMaps)
-            .off("0")
-            .reload(),
         // (added by building relief: facade_relief.h - the building fronts' windows, sills and bands as geometry, made at
         // load from the facade structures beside the level textures)
         gfx("building_relief", K::kSwitch, "1")
@@ -1129,7 +1105,6 @@ std::vector<Decl> declarations()
         // (rt_brdf.h lift_bound: how far over its triangle a light ray may start; 0 no bound. Read at start-up)
         debug("rt_lift_bound", K::kNumber, "6").restart(t::kRestartStartUp),
         debug("rt_water_materials", K::kSwitch, "0").need(on("rt_water")).live(O::kSelf),
-        debug("tess_log", K::kSwitch, "0").need(on("rt_tessellation")).reload(),
         debug("thaw_bmx_steer", K::kSwitch, "0").need(on("thaw_bmx")).live(O::kSelf),
         debug("thaw_bmx_wheels", K::kSwitch, "0").need(on("thaw_bmx")).live(O::kSelf),
         debug("soft_bounds", K::kSwitch, "0").restart(t::kRestartStartUp),
@@ -1213,19 +1188,19 @@ const std::vector<Limit>& limits()
 const std::vector<PresetValue>& preset_values(int choice)
 {
     // Original - every effect off, the game as it was; High - the cheaper effects (shadows, occlusion, reflections, the
-    // sky and sun, the volumetric light, bloom, smooth curves); Ultra - every effect on. Upscaling is left as it
+    // sky and sun, the volumetric light, bloom); Ultra - every effect on. Upscaling is left as it
     // is (it trades sharpness for speed, whatever the preset).
     // (rt_gi back with lighting round A - the bounce light per pixel from the relit light store - on in Ultra. High's
     // light shafts were the screen-space rays, rt_shafts, until the volumetric light: they are the fog pass's now -
     // rt_fog on in High)
     constexpr std::array kKeys = {"ray_tracing", "rt_shadows",   "rt_ao",     "rt_reflections", "rt_pbr",
                                   "rt_fog",      "rt_sky",       "rt_sky_model", "rt_clouds",   "rt_sun",
-                                  "rt_bloom",    "rt_tessellation", "rt_gi"};
-    constexpr std::array<const char*, kKeys.size()> kOriginal = {"0", "0", "0", "0", "0", "0", "0",
+                                  "rt_bloom",    "rt_gi"};
+    constexpr std::array<const char*, kKeys.size()> kOriginal = {"0", "0", "0", "0", "0", "0",
                                                                  "0", "0", "0", "0", "0", "0"};
-    constexpr std::array<const char*, kKeys.size()> kHigh = {"1", "1", "1", "1", "0", "1", "1",
-                                                             "1", "0", "1", "1", "1", "0"};
-    constexpr std::array<const char*, kKeys.size()> kUltra = {"1", "1", "1", "1", "1", "1", "1",
+    constexpr std::array<const char*, kKeys.size()> kHigh = {"1", "1", "1", "1", "0", "1",
+                                                             "1", "1", "0", "1", "1", "0"};
+    constexpr std::array<const char*, kKeys.size()> kUltra = {"1", "1", "1", "1", "1", "1",
                                                               "1", "1", "1", "1", "1", "1"};
     const auto list = [&kKeys](const std::array<const char*, kKeys.size()>& values) {
         std::vector<PresetValue> made;

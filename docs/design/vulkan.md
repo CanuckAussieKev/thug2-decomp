@@ -1915,7 +1915,7 @@ their depth and stay in front of any sky).
   the sky-view table toward its reflection (29,338 pixels, 0 off by more than 3 / 255), and with no sky drawn the misses
   are unchanged. The other checks on both GPUs: sun 77, fog 76, hdr 80, gi 32, rt 20, shadows 45, effects 51,
   materials 34, rt_scene, format. In the game `tools/game/rt_shadows_check.ts --effect sky` (tools/game/rt_sky.json, the
-  user's [Graphics] settings - every RT effect, 8 x MSAA, tessellation): drawn everywhere; bounded but one picture -
+  user's [Graphics] settings - every RT effect, 8 x MSAA): drawn everywhere; bounded but one picture -
   TR-horizon, looking into the low sun from 1500 units up, has 12.7% turned white (the bound is 8%: the original is
   near-white there too, 230 - 245; the drawn sky's glare reaches 255); mean luma change at most 55.8 (NO-up), at most
   0.34% turned black.
@@ -1995,133 +1995,6 @@ model's table / sun colour was made by the sun's pass, after the bounce light ha
   / 265 ms (the structures 13 - 55 ms of it, the rest the sun's fit), the first frame 389 / 1557 / 330 / 365 ms in all
   (the seeded histories and the pipelines first used there; the front end's first frame ~330 ms). Before, the first
   frame showed no shadows / bounce / haze sun and AO / GI faded in; the fit's ~0.35 s came a second into play.
-
-### Smoothed curves (`rt_tessellation`)
-
-THUG2's curves are facets: a quarter pipe is 6-12 flat strips, a rail 6-8 sides, a cannon wheel or a car's wing a few
-dozen triangles, and their silhouettes and shading show it. `[Graphics] rt_tessellation=1` (off by default;
-`rt_tessellation=0` loads and draws exactly what main does - one test of a flag per mesh at load) rounds them off.
-
-- **Where it is done: once, at load, on the processor** (`engine/gfx/smooth_tess`, `render_pc/mesh_smoothing`). A
-  scene mesh's body (`read_mesh`, before its buffers are made) gets its curved triangles split: the new vertices after
-  its own, a new strip for its first level of detail. Nothing in the draw path changes - the fixed-function emulation,
-  the pipelines, the Direct3D 9 renderer and the ray tracing all get more triangles - so it costs no shader variant, no
-  tessellation stage (absent from the AMD integrated GPU's and MoltenVK's portability subsets anyway) and no mesh
-  shaders, and **what rays see is what is drawn**: `rt_record` registers each mesh's first level of detail from its
-  buffers, so its BLAS is built from the smoothed geometry (the shadows, occlusion and reflections fall on the rounded
-  surface; `rtprobe` hits it - below). The other levels of detail keep the original vertices (still first) and strips.
-  One reader keeps the original triangles: the baked sun's samples (R4: `fit_baked_sun` and the bake's agreement walk
-  the world's triangles, each counted the same) - split triangles would weigh 9 - 16 times and move the fitted sun (sch:
-  elevation 36 -> 31, the agreement's samples 195,000 -> 673,000: shadows changed level-wide, the first check run caught
-  it); `mesh_smoothing` keeps each smoothed mesh's original strip by its index buffer (shared copies share it, copies
-  copy it) and `rt_record` samples that.
-  Distance-adaptive factors would mean a second strip per mesh or a tessellation stage; instead each mesh gets the level
-  its curves need (below), which keeps it crack-free with a fixed vertex buffer.
-- **Which meshes**: every scene mesh (levels, objects, cars - models loaded from memory too) with a plain vertex format
-  (a position, optionally a normal, a colour and texture coordinate pairs), not skinned (skaters and peds are left
-  out), no per-vertex colour animation, no bone-scaled positions, not dynamic, its material's first pass neither
-  transparent (decals, glass, water) nor cut out (alpha reference above 8: foliage, fences' meshes). Within a mesh only
-  triangles with a **curved edge** are split: the corners' normals come from the geometry (the file's normals are
-  lighting, and most level meshes have none) - faces joined across edges where they meet at under 50 degrees (smoothing
-  groups, the faces' normals averaged by their corner angles) - and an edge is curved when exactly two faces of the mesh
-  share it, wound alike, at under 50 degrees, and its curve leaves the straight edge by more than 0.02 units. Flat walls
-  and floors (parallel normals: no curve), hard edges (creases), open edges and the meshes' boundaries stay straight.
-  Measured: BO 585 of 2173 meshes (11,577 triangles split; indices 39,250 -> 294,202), sch 961 of 1711 (24,380;
-  117,492 -> 650,697); 52 / 104 ms at load.
-- **The shape**: Phong tessellation (Boubekeur and Alexa 2008: a point of the flat triangle pulled toward its corners'
-  tangent planes) with shape factor 0.5, raised per edge by 2 (1 / cos h - 1) / sin^2 h (h half the angle between the
-  edge's two normals) so an edge's middle lies on the circular arc its normals describe; inside a triangle the edges'
-  factors blend toward their own edge. On a 16-sided cylinder of radius 100 the new points lie within 0.02 of the circle
-  (the facets: 1.92); on an 8-sided rail of radius 3, 0.008 (0.23). A mesh's level (2 - `rt_tess_level`, default 3) is
-  the one that follows its largest curve to about 0.05 units (the error falls as 1 / level^2).
-- **Crack-free**: one level a mesh, so two split triangles on an edge cut it alike; a curved edge's points are made from
-  its two ends' positions and normals only, in one order (the lower welded position first), so the triangles on it - with
-  the same vertex indices or across a texture seam (positions repeated) - get the same points to the bit; a straight edge
-  of a split triangle is not cut: its points collapse onto its two ends (degenerate slivers, a fan), so meshes and
-  triangles beside it meet it at its original two vertices - no T-junctions anywhere.
-- **Collision is the original's** (nothing in physics changes; the game's collision is its own `.col` data), so the
-  drawn surface must stay near it: each mesh's largest distance of a new point from its original flat triangle is
-  measured, and past `rt_tess_max_deviation` (default 2 units) the shape factor is scaled down until it is exactly that.
-  Measured per level ([debug] `tess_log=1` logs every mesh): sch's median 0.69, BO's 1.36; 270 meshes a level reach the
-  cap (big low-poly shapes - mounds, domes, statues - whose uncapped bulge would be 2 - 99 units). At sch's quarter pipe
-  `tools/game/tess_gap.ts` (a fan of rays cast both through the collision - `colprobe` - and the ray-traced scene -
-  `rtprobe` - with rt_tessellation 0 and 1, the gap along the slope's normal) finds the drawn surface moved by at most
-  0.77 (mean 0.16) and only behind the collision (the arc lies behind its chords): the wheels can float that much over
-  the drawn curve between its original vertices, never sink (0.04 at most in front); the original's own drawn meshes
-  already differ from its collision by up to 2.5 there.
-- **Displacement** (`rt_displacement` > 0: units for the full height range): a new point moves along the smoothed normal
-  by scale x (height - 0.5), inside the cap left by the curve; only new points shared outright by both triangles of an
-  edge, or inside a triangle (a seam's two sides would read different texels and open); never on thin meshes (bounds'
-  smallest side under 24 units: rails, poles). The heights come from `mesh_smoothing::set_height_lookup` - the seam for
-  generated height maps (a material's lookup on the processor, at load); none is installed yet, and
-  `rt_tess_test_heights=1` gives every material a test pattern (ridges along u) to see it work.
-- **Checked**: `thug2_tess_check` (processor only - the tessellation runs there, so it is the same on every GPU): a
-  16-sided cylinder with a seam down its side and one round its middle (every inner edge shared by two triangles wound
-  opposite ways after welding by position; the seam's new points made on both sides at the same positions; texture
-  coordinates continuous; every triangle still facing out; the original vertices first and unchanged; nothing NaN),
-  capped to 0.5 (the deviation exactly the cap, every point between the facets and the circle), displaced by a ridged
-  height (within the cap, still crack-free); an 8-sided rail (smoothed, not displaced); a quarter pipe with floor and
-  deck in two meshes side by side (on the arc within 0.0014 between its end segments - 0.26 at the floor's and the
-  coping's corners, which have one side's normals only -, the deck behind the coping's crease untouched, the two meshes
-  meeting at their original vertices only); a flat floor, a box and `rt_tess_level=1` unchanged; a mesh too big for 16
-  bits left as it is. In the game `tools/game/rt_shadows_check.ts --effect tess` (the plan's `qpsch` / `qpBO` groups:
-  sch's quarter pipe still and with the skater riding up it, fences, barriers, a taxi; BO's start, cannons, statues):
-  off against main's build changed 0.00 - 0.01% (identical but for animation), on against off bounded (mean luma change
-  at most 0.8, nothing turned black or white - no holes, no sky through a crack).
-- **Cost**: the draws' triangles - the smoothed meshes' indices x 5.5 - 7.5 (BO 39,250 -> 294,202; the split triangles'
-  rows are strips of their own, joined by degenerate triangles); in sch at the start with the user's settings (every
-  ray-traced effect on, 8 x MSAA, 1280 x 720, RTX 5070 Ti) the frame lines read 21.9 / 24.5 ms against 22.0 / 25.1 off -
-  within the run-to-run noise (the frame is bound by the processor; the device waits 0.3 ms); memory: sch +66,780
-  vertices (~2.5 MB) and +533,205 indices (~1 MB); 50 - 180 ms more at load.
-- **Not done**: no distance-adaptive or screen-space factors (one level a mesh, made at load: changing it needs the level
-  reloaded); skinned meshes; the generated height maps (the seam is there).
-
-**Smoothing (`rt_tess_smooth`, `rt_tess_smooth_strength`)** - with `rt_tessellation=1`, off by default; `rt_tess_smooth=0`
-is the crease angle's rule above to the bit (`thug2_tess_check --level` hashes every result of five levels: the same
-hashes as the build before it). The crease angle alone can't tell a six-sided rail (60 degrees between sides) from a
-box's corner, nor a ledge's 45-degree chamfer from a curve. With smoothing an edge's two faces are joined by these rules
-in order (`smooth_tess.cpp` `joins`):
-
-1. over 85 degrees: hard (a box's corners, stairs, a ledge's top - whatever the normals say);
-2. a **prism's edge**: round. Rails, pipes and poles: both faces run along the edge (`|n . e| < 0.03`), the edge is at
-   least twice as long as they are wide, they are alike in width (within 25%) and at most 16 units wide, the angle is
-   over the crease angle and at most 75 degrees (5 - 7 sides), and across each face the next edge parallel to it is such
-   an edge at an angle within 10 degrees - a ring of equal sides (a kerb's or a roof's profile isn't one: its next edge
-   meets the ground at another angle). Round whatever its normals say: the levels' rails are mostly flat-shaded;
-3. the **mesh's normals** where it has them: both ends of the edge sharing their vertices or their normals (under 8
-   degrees apart) - smooth (up to 85 degrees: a car's roof, a prop modelled with smooth normals); split normals - hard
-   from 20 degrees (bevels, chamfers, a kerb's edges);
-4. otherwise the crease angle (50 degrees), as without smoothing.
-
-The level: the error's (as above, up to `rt_tess_level`), or more - enough pieces that none of an edge's turns by more
-than 15 degrees (up to 4; a curve the cap flattens counted by its capped bulge), so outlines read round whatever their
-size on screen: a six-sided rail is cut into 4 pieces a side. The strength scales Phong's shape factor (0.5 - 1 of the
-way from the facets to the arc). Everything else - crack-free edges, the cap, the original vertices first, displacement
-off on thin meshes - is the same code.
-
-- **Checked** (`thug2_tess_check`, 21 more checks): a flat-shaded six-sided rail of radius 3 (split normals, every edge
-  welded by position) unchanged without smoothing, round with it - 24 prism edges, level 4, the new points within 0.027
-  of the circle and the drawn surface (sampled across every triangle) within 0.046 inside it, the facets' 0.40; no
-  cracks; the original vertices first; the same bytes smoothed twice; strength 0.5 moves it half as far, 0 not at all;
-  a six-sided column 40 wide and a square beam stay faceted; a box with averaged normals keeps its corners; a ledge's
-  flat-shaded 45-degree chamfer rounded without smoothing and kept crisp with it (2 edges kept by their normals); a
-  six-sided cylinder of radius 100 with shared normals capped at 1 (11.9 uncapped) without cracks; the seamed cylinder
-  crack-free.
-- **The levels** (`thug2_tess_check --level <folder>...`, offline: the game's .scn and .col read, every mesh the game
-  would smooth smoothed): BO, AU, NO, BA and sch - 58 - 305 prism edges a level rounded, 307 - 2,423 edges joined by
-  their shared normals, 28 - 482 kept hard by split ones; indices (the smoothed meshes') off -> on: BO 294,202 ->
-  393,990, AU 499,727 -> 626,063, NO 267,197 -> 297,156, BA 347,282 -> 413,401, sch 650,697 -> 708,694 (+9 - 34%); load
-  time 27 -> 30, 37 -> 41, 25 -> 26, 27 -> 29, 44 -> 45 ms.
-- **The wheels and the collision**: the collision is the game's own (`.col`, never touched). For every new point whose
-  place on the original surface lies on the collision (within 0.1) where the collision is a slope - the vert faces
-  (quarter pipes' faces carry the vert flag) and the other slopes (banks, bowls, transitions; normal's up share 0.05 -
-  0.97) - its gap to the collision. Quarter pipes with smoothing: median 0.22 - 0.53, 95% 1.38 - 1.81, at most the cap
-  (2) - the same as without it (0.22 - 0.53, 1.30 - 1.82); nearly all behind the collision (the arc lies behind its
-  chords: the wheels float over the drawn curve between its original vertices, never sink - the most in front 0.8 -
-  1.97 on convex parts). With `rt_tess_max_deviation=1`: quarter pipes' median 0.11 - 0.32, 95% 0.80 - 0.99, at most 1.
-- **Ray tracing**: unchanged - the BLAS is built from the drawn (smoothed) buffers, so shadows, occlusion and
-  reflections fall on the rounded shapes; the baked sun's samples keep reading the original strips.
-- **Not done**: the optional bevel highlight on hard edges (a lighting change, not geometry); a per-distance level.
 
 ### Building relief (`building_relief`)
 
@@ -2306,11 +2179,11 @@ traced or fitted while the game loads a level: the game reads the level's data a
   the time of day (with ray tracing on) and the lighting passes - `rt_shadows`, `rt_ao`, `rt_lights` need the level
   relit and turn `rt_relit` on (a pass replaces its own part of the relit light; none ever stacks on a bake). `rt_gi`
   is retired: the relit level bounces its light itself.
-- **Data whatever the geometry settings** (relit data v18, round LV): smoothed curves or building relief turned on or
+- **Data whatever the geometry settings** (relit data v18, round LV): building relief turned on or
   off since the bake don't make the data another level's. Each data mesh is also keyed by the mesh as the level's file
   gives it (`relit_mesh_original`: its file's vertices, still first, and the file's triangles); a mesh not found by its
   content is found by that key - its file's vertices take the data's own, each vertex the load's passes made
-  (smoothing's edge and inner points, relief's pieces - `mesh_smoothing::made_of`) its sources' blend
+  (`mesh_source::made_of`) its sources' blend
   (`relit_data_for_geometry`: the stored parts, the lamp links by weight, a lamp's surface where all its sources are
   that lamp's); the sun and the bounce are traced for every vertex in the game as always. Before, a Boston bake made
   with smoothing off was "made from other meshes" for a game with it on (546 meshes not found, 88% of the vertices
@@ -5610,9 +5483,6 @@ last vector (`DetailUniforms::relief`, the former spare), so it needs no new bin
 - **No depth is written** - `gl_FragDepth` would turn off early depth testing for every relief draw. So the relief has
   no silhouette (a wall's edge and the outline of a step stay straight), doesn't hide what stands in front of it at its
   depth, and casts no shadow on other things (ray-traced shadows and reflections see the flat polygon).
-- **Tessellation**: `rt_tessellation` subdivides only curved faces, at load, on the processor - the flat walls and
-  floors relief is for get no new vertices there, so displacing them would need a subdivision of its own (more
-  triangles for every brick wall, for rays as well). Not done; parallax is the whole of it.
 - **Off is as before.** No key has the bit with it off: `thug2_ff_shader_check --no-gpu --dump` writes the same
   50,180 shaders byte for byte as main's. `--detail` (opt-in, with `--surface`) adds the relief alone, with the detail
   layer, and with both detail bits.
@@ -6673,7 +6543,7 @@ flat sheet to the bit; `rt_water=0` or `rt_water_geometry=0` draws as before.
   their winding). Colours, texture coordinates and normals are blended from the corners; the original vertices stay
   first (the other levels of detail use them) and the strip is rebuilt; more than 16 bits of vertices or indices widen
   the spacing x 1.5 until it fits (logged as "coarser than asked"). The first level of detail only; the original strip
-  is kept for the baked sun's samples (`mesh_smoothing::remember_original`). The ray tracing's copy of the mesh is this
+  is kept for the baked sun's samples (`mesh_source::remember_original`). The ray tracing's copy of the mesh is this
   flat grid - its BLAS doesn't move (the shadows, occlusion and bounce light see the water at rest; its reflections are
   the screen's anyway). A level loaded while either setting was off stays flat until it loads again; the switch
   itself is live (no moving key without it). `[debug] rt_water_geometry_log=1` logs each water mesh split or left;
@@ -6699,7 +6569,7 @@ flat sheet to the bit; `rt_water=0` or `rt_water_geometry=0` draws as before.
 - **How high** (changed by the physical waves): each body's wind sea - BA's sea in the hazy weather's 3 m/s a
   significant height of 0.22 m (8.7 units) over an 8 m peak wavelength, a sheltered puddle none; the slope cap still
   holds the sum below breaking.
-- **Checked:** `thug2_tess_check` (the grid on the processor: the sea's two triangles -> 2,840, every edge at most 1.5 x
+- **Checked:** `thug2_mesh_shape_check` (the grid on the processor: the sea's two triangles -> 2,840, every edge at most 1.5 x
   the spacing, the same area, wound as before, every inside edge shared once each way, texture coordinates and colours
   blended, a canal beside it meeting at the same points to the bit, a waterfall, a small quad and a bad index left
   alone, a huge quad within 16 bits); `thug2_vulkan_water_check` (15 more checks): the shore's sea split and drawn as
@@ -6856,7 +6726,7 @@ start-up; the shadows are followed by the bounce (their `off` clears the baked s
 again, and the sky is matched again, so a change shows at once. What the device or the level's load was made for
 waits for the restart: `renderer`, `ray_tracing` (the device's extensions), `rt_hdr` (the colour targets' format - a
 live reload keeps the start-up value for the HDR pass, the fog, the sun and the sky), `upscaler` / `upscale_quality` /
-`ray_reconstruction` (the targets and the provider), `rt_tessellation` (read once, when meshes load) and
+`ray_reconstruction` (the targets and the provider) and
 `anisotropy` / `msaa` / the distance scales. On Direct3D 9 nothing is installed: the key is written and the screen says
 "Restart to apply".
 `rt_pbr` switched on while a level is loaded lights its objects per pixel at once; its surface maps are attached as
@@ -7552,8 +7422,7 @@ and GI's temporal passes):
   In GI (its check, against the reference): permutation sampling -0.3 % (glossy floor -0.51 -> -0.82 %, smooth -0.33 ->
   -1.07 %), the boiling filter's dropped outliers -1.3 % more on the smooth floor (its rare bright glossy samples) -
   together glossy -1.0 %, smooth -2.3 %. RTXDI's stated trade.
-- **The depth's own surface**: a pixel whose camera ray doesn't find the drawn surface at its depth (outlines drawn
-  smoothed by the tessellation, skinned bodies) is lit from the depth - its
+- **The depth's own surface**: a pixel whose camera ray doesn't find the drawn surface at its depth (skinned bodies) is lit from the depth - its
   point, its normal from the nearer neighbours' depths, a diffuse material. Before, ReSTIR DI gave such a pixel no lamps
   and ReSTIR GI left it the light store's environment - another owner's light, far brighter at night than ReSTIR GI's:
   white halos round the archways and the skater that flickered with the jitter.
@@ -8603,7 +8472,7 @@ untouched; the meshes without are the ports' - 370,219 of 534,765 over the 316 l
 skate shop's 589. Now such a mesh gets the normals its shape describes, made once at load and read by everything.
 
 - **The rule** (`engine/gfx/shade_normals.h`; no level, mesh or material is named):
-  1. Faces that may be one surface across an edge: inside a mesh those its own smoothing rule joins (`smooth_tess.h
+  1. Faces that may be one surface across an edge: inside a mesh those its own smoothing rule joins (`smoothing_groups.h
      groups`: under the 50-degree crease, or a prism's ring - a six-sided rail); between two meshes an edge open in
      both, their two faces the only ones on it, wound alike, under the crease. Positions are welded bit for bit over
      the whole scene (a sector each where the scene has a hierarchy), so a curve runs on from one mesh, sector or
@@ -8623,7 +8492,7 @@ skate shop's 589. Now such a mesh gets the normals its shape describes, made onc
      hollow curves facing up (pipes, bowls) are under 6, most between 0.5 and 3; walls and towers have the same
      distribution, so the bound tells scale, not kind.
   5. A group's normal is the sum of its faces' normals, each weighted by its flat piece's area shared among that
-     piece's triangles at the place. Measured on five shapes (tess_check; degrees a flat face's normal is moved / a
+     piece's triangles at the place. Measured on five shapes (mesh_shape_check; degrees a flat face's normal is moved / a
      curve's is off the circle's): face weight 0.41 on the floor before a quarter pipe, 1.96 on a wall beside a bevel,
      7.5 on a pipe of uneven strips; angle weight 2.81 / 22.5 / 3.75; arc weight (Max 1999) 5.22 / 43 / 0. The wide
      flat stays flat and the narrow strip takes the bend.
@@ -8634,8 +8503,7 @@ skate shop's 589. Now such a mesh gets the normals its shape describes, made onc
   normals draws what it drew. After that a vertex has one normal. A mesh is first decided by itself (that is when its
   vertices can be repeated), then the scene's pass joins what its neighbours add: it can only join more. A mesh that
   would pass 65,535 vertices or indices is left as it was, shaded flat, and counted in the log (none in any level
-  audited). Vertices made later (tessellation, building relief) take the blend of their sources' normals, so with
-  `rt_tessellation` on or off the normals are the same rule's.
+  audited). Vertices made later (building relief) take the blend of their sources' normals.
 - **Who reads it**: the Vulkan draw binds the stream at binding 3, at the normal's location (free in such a format),
   and hands it on as the surface normal while the fixed-function normal stays zero (`kVertexNormalStream`); the rays'
   geometry record names the stream's address (`kGeometryNormalStream`) and `hit_corner_normals` reads it - so primary
@@ -8657,7 +8525,7 @@ skate shop's 589. Now such a mesh gets the normals its shape describes, made onc
   99.9% before round RR4): the light such normals wrap round a box shrinks to a band at its edges. Of the faces over
   the bound, 40% have a normal over 45 degrees off the face. One number for both languages (`lift_bound()`, written
   into the GLSL); `[debug] rt_lift_bound` (0: none) is its before / after, read at start-up.
-- **Numbers** (thug2_tess_check `--normals <level folders> [--gap <units>]`, the audit kept as the tool): at a bound
+- **Numbers** (thug2_mesh_shape_check `--normals <level folders> [--gap <units>]`, the audit kept as the tool): at a bound
   of 6, 2.27 M curved edges stepped before and none after except 1,748 beside meshes with their own normals; 1.44 M
   edges under the crease are two flats meeting, 176,000 a faceted shape's. Vertices repeated: +23.7%. Normals 12 bytes
   a vertex (Slam City Jam 1.0 MB). Both passes take about 0.25 s for Slam City Jam. `[debug] rt_smooth_normals=0`

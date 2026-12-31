@@ -96,7 +96,6 @@ config::Capabilities rtx50()
             .rtx = kSeries,
             .surface_maps = true,
             .material_library = true,
-            .height_maps = false,
             .relief_maps = true,
             .refresh_hz = kRefresh,
             .gpu = "NVIDIA GeForce RTX 5070 Ti"};
@@ -165,9 +164,6 @@ config::Capabilities without(config::Capabilities caps, config::Cap cap)
     case config::Cap::kMaterialLibrary:
         caps.material_library = false;
         break;
-    case config::Cap::kHeightMaps:
-        caps.height_maps = false;
-        break;
     case config::Cap::kReliefMaps:
         caps.relief_maps = false;
         break;
@@ -214,7 +210,6 @@ Ini everything_on()
                        {"msaa", "0"},
                        {"AntiAliasing", "0"},
                        {"rt_shadow_rays", "4"},
-                       {"rt_displacement", "1"},
                        {"tod", "noon"},
                        {"tod_cycle", "on"},
                        {"rt_lights", "1"},
@@ -987,12 +982,12 @@ void check_machines()
     expect(!r86.on("rt_shadows") && r86.at("rt_shadows").reason == t::kNeeds64Bit, "x86: shadows out, at the root");
     expect(r86.value("upscaler") == "off", "x86: no upscaler");
     expect(r86.on("msaa"), "x86: msaa in effect (no upscaler)");
-    // no Vulkan: Direct3D 9, its reason; the Vulkan effects out; the time of day and smooth curves still in effect
-    const config::Resolution nvk = resolve(no_vulkan(), with(with(ini, "tod", "dusk"), "rt_tessellation", "1"));
+    // no Vulkan: Direct3D 9, its reason; the Vulkan effects out; the time of day still in effect
+    const config::Resolution nvk = resolve(no_vulkan(), with(ini, "tod", "dusk"));
     expect(nvk.value("renderer") == "d3d9" && nvk.at("renderer").reason == t::kNoVulkanGpu, "no Vulkan: Direct3D 9");
     expect(!nvk.on("rt_shadows") && nvk.at("rt_shadows").reason == t::kNoVulkanGpu, "no Vulkan: shadows out at the root");
     expect(!nvk.on("rt_water") && nvk.at("rt_water").reason == t::kNoVulkanGpu, "no Vulkan: water out, at the root");
-    expect(nvk.value("tod") == "dusk" && nvk.on("rt_tessellation"), "no Vulkan: the time of day and smooth curves");
+    expect(nvk.value("tod") == "dusk", "no Vulkan: the time of day");
     // renderer=d3d9 asked on a Vulkan machine
     const config::Resolution d3d = resolve(rtx50(), with(ini, "renderer", "d3d9"));
     expect(!d3d.on("rt_shadows") && d3d.at("rt_shadows").reason == t::kNeedsVulkan, "renderer=d3d9: Vulkan's effects out");
@@ -1055,7 +1050,7 @@ void check_forces()
     // THUGPRO's lobbies speak its messages
     const config::Resolution thugpro = resolve(rtx50(), {{"Miscellaneous/OnlineGameName", "thugpro"}});
     expect(thugpro.on("thugpro_peer") && thugpro.at("thugpro_peer").forced, "THUGPRO lobbies: its chat on");
-    // the haze, its air and the sky model; smooth curves' strength
+    // the haze, its air and the sky model
     // (changed by the physical air) the weather: clear by default; the ini's old numbers and "cinematic" as its steps;
     // the sky's aerosol too - in effect with the real sky or the sky model alone
     const config::Resolution air = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}});
@@ -1123,8 +1118,6 @@ void check_forces()
     expect(haze.on("rt_fog_haze"), "the haze with volumetric fog: on");
     expect(!resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_sky_model", "1"}}).at("rt_fog_haze").in_effect,
            "the haze without volumetric fog: out of effect (the fog pass draws it)");
-    const config::Resolution tess = resolve(rtx50(), {{"rt_tessellation", "1"}});
-    expect(!tess.at("rt_tess_smooth_strength").in_effect, "smooth curves without smooth shapes: its strength out");
     const config::Resolution noir = resolve(rtx50(), {{"rt_style", "noir"}});
     expect(noir.at("rt_style_vignette").in_effect && noir.at("rt_style_noir_contrast").in_effect, "noir: its own knobs in");
     // ray reconstruction: DLSS upscaling alone (auto on an RTX is DLSS)
@@ -1136,11 +1129,6 @@ void check_forces()
     expect(fsr.at("upscale_sharpness").in_effect, "auto on AMD is FSR: its sharpening in effect");
     expect(!resolve(rtx50(), {{"upscaler", "auto"}, {"upscale_sharpness", "0.5"}}).at("upscale_sharpness").in_effect,
            "auto on an RTX is DLSS: no FSR sharpening");
-    // rt_displacement: height maps or the test pattern
-    expect(resolve(rtx50(), {{"rt_tessellation", "1"}, {"rt_displacement", "2"}}).value("rt_displacement") == "0",
-           "displacement without height maps: 0");
-    expect(resolve(rtx50(), {{"rt_tessellation", "1"}, {"rt_displacement", "2"}, {"rt_tess_test_heights", "1"}}).on("rt_displacement"),
-           "displacement with the test pattern");
     // (added by building relief) on by default with Vulkan and the facade files; off without either; its strength
     // needs it
     expect(resolve(rtx50(), {}).on("building_relief"), "building relief: on by default with Vulkan and the files");
@@ -1435,7 +1423,7 @@ void check_levels()
     }
     // (Low runs on any machine the effects can; Ultra, on the RTX 50, has every ray tracing effect in effect)
     const config::Resolution ultra = config::resolve({.ini = with({}, levels::choose_enhanced({}, levels::kUltra)), .caps = rtx50(), .level = {}});
-    for (const char* key : {"ray_tracing", "rt_shadows", "rt_ao", "rt_gi", "rt_reflections", "rt_fog", "rt_clouds", "rt_pbr", "rt_tessellation"}) {
+    for (const char* key : {"ray_tracing", "rt_shadows", "rt_ao", "rt_gi", "rt_reflections", "rt_fog", "rt_clouds", "rt_pbr"}) {
         expect(ultra.on(key), std::string("Ultra on an RTX 50: ") + key + " in effect");
     }
     // (the screen's rows: a head's choices, Custom possible only while it is, the writes of a pick)

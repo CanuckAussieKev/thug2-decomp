@@ -120,13 +120,9 @@ std::vector<Group> make_groups()
                   {"rt_characters", {N, "0", "1", "1", "1"}},
                   {"rt_detail", {N, "0", "0", "1", "1"}},
                   {"rt_relief", {N, "0", "0", "1", "1"}},
-                  {"building_relief", {"0", "0", "1", "1", "1"}},
-                  {"rt_tessellation", {"0", "0", "0", "1", "1"}},
-                  {"rt_tess_max_deviation", {N, N, N, "2", "1"}},
-                  {"rt_tess_smooth", {N, N, N, "0", "1"}}},
+                  {"building_relief", {"0", "0", "1", "1", "1"}}},
          .members = {"rt_pbr", "rt_pbr_objects", "rt_characters", "rt_detail", "rt_relief", "building_relief",
-                     "building_relief_strength", "rt_tessellation", "rt_tess_max_deviation", "rt_tess_smooth",
-                     "rt_tess_smooth_strength", "rt_tess_level"}},
+                     "building_relief_strength"}},
         {.id = "scenery",
          .name = t::kGfxScenery,
          .level_key = "level_scenery",
@@ -196,7 +192,6 @@ const Resolution& classic_resolution()
                        .rtx = kEveryRtx,
                        .surface_maps = true,
                        .material_library = true,
-                       .height_maps = true,
                        .relief_maps = true};
         for (const Group& group : groups()) {
             for (const Row& row : group.rows) {

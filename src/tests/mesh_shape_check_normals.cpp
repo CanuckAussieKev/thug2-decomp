@@ -1,5 +1,5 @@
-// NOT ORIGINAL - (round RAMP1) thug2_tess_check: the shading normals of meshes without normals (tess_check_normals.h).
-#include "tests/tess_check_normals.h"
+// NOT ORIGINAL - (round RAMP1) thug2_mesh_shape_check: the shading normals of meshes without normals (mesh_shape_check_normals.h).
+#include "tests/mesh_shape_check_normals.h"
 
 #include <algorithm>
 #include <array>
@@ -24,7 +24,7 @@
 #include "base/core/checked_index.h"
 #include "engine/gfx/rt_brdf.h"
 #include "engine/gfx/shade_normals.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "formats/scene_format.h"
 
 namespace tests {
@@ -39,6 +39,7 @@ constexpr float kDegrees = 180.0F / kPi;
 constexpr uint32_t kStride = 24; // position, colour, one pair of texture coordinates: no normal
 constexpr std::size_t kFloat3 = 12;
 constexpr float kExact = 0.01F; // degrees: the same direction
+constexpr float kApartDegrees = 8.0F; // two normals at one point further apart than this: an edge seen
 
 int& failures()
 {
@@ -316,7 +317,7 @@ struct Corner {
 std::vector<std::array<Corner, 3>> drawn(std::span<const uint8_t> bytes, std::span<const uint16_t> strip)
 {
     std::vector<std::array<Corner, 3>> out;
-    for (const std::array<uint16_t, 3>& triangle : render::tess::strip_triangles(strip)) {
+    for (const std::array<uint16_t, 3>& triangle : render::smoothing::strip_triangles(strip)) {
         std::array<Corner, 3> corners{};
         for (std::size_t k = 0; k < 3; ++k) {
             const std::span<const uint8_t> vertex = bytes.subspan(std::size_t{core::at(triangle, k)} * kStride, kStride);
@@ -352,7 +353,7 @@ std::vector<std::array<Corner, 3>> drawn(std::span<const uint8_t> bytes, std::sp
 bool faces_shaded_flat(const Made& made, std::size_t mesh, std::span<const uint8_t> bytes, std::span<const uint16_t> strip)
 {
     bool flat = true;
-    for (const std::array<uint16_t, 3>& triangle : render::tess::strip_triangles(strip)) {
+    for (const std::array<uint16_t, 3>& triangle : render::smoothing::strip_triangles(strip)) {
         std::array<Vec3, 3> points{};
         for (std::size_t k = 0; k < 3; ++k) {
             std::memcpy(core::at(points, k).data(), bytes.subspan(std::size_t{core::at(triangle, k)} * kStride, kFloat3).data(),
@@ -818,7 +819,7 @@ void count_own_normals(const scene_format::MeshBody& body, const shade::MeshShap
                 for (std::size_t k = 0; k < 3; ++k) {
                     if (core::at(shape.positions, core::at(other.corner, k)) == here) {
                         apart = apart || degrees_between(normal_of(core::at(mine.corner, end)), normal_of(core::at(other.corner, k))) >
-                                             render::tess::kDefaultNormalAgreeDegrees;
+                                             kApartDegrees;
                     }
                 }
             }

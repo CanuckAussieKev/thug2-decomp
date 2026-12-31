@@ -88,7 +88,6 @@ export const SHARED: Record<string, string> = {
     "Graphics.rt_shafts": "0",
     "Graphics.rt_reflections": "0",
     "Graphics.rt_pbr": "0",
-    "Graphics.rt_tessellation": "0",
     "Graphics.rt_cel": "0",
     "Graphics.rt_style": "off",
     "Graphics.upscaler": "off",

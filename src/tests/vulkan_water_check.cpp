@@ -70,7 +70,7 @@
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_scene.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "engine/gfx/water_bodies.h"
 #include "engine/gfx/water_surfaces.h"
 #include "engine/gfx/water_waves.h"
@@ -1021,7 +1021,7 @@ std::vector<Vertex> split_quad(float x0, float x1, float z0, float z1)
     constexpr std::array<uint16_t, 4> kStrip{0, 1, 2, 3};
     std::vector<uint8_t> bytes(sizeof(corners));
     std::memcpy(bytes.data(), corners.data(), sizeof(corners));
-    const render::tess::VertexLayout layout{.stride = sizeof(Vertex),
+    const render::smoothing::VertexLayout layout{.stride = sizeof(Vertex),
                                             .normal_offset = -1,
                                             .colour_offset = static_cast<int>(offsetof(Vertex, colour)),
                                             .uv_offset = static_cast<int>(offsetof(Vertex, uv)),
@@ -1034,7 +1034,7 @@ std::vector<Vertex> split_quad(float x0, float x1, float z0, float z1)
     }
     std::vector<Vertex> vertices(split.vertex_count);
     std::memcpy(vertices.data(), split.vertices.data(), vertices.size() * sizeof(Vertex));
-    for (const auto& triangle : render::tess::strip_triangles(split.strip)) {
+    for (const auto& triangle : render::smoothing::strip_triangles(split.strip)) {
         for (const uint16_t index : triangle) {
             out.push_back(core::at(vertices, index));
         }

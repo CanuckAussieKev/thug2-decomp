@@ -130,18 +130,17 @@ if(TARGET thug2_base)
     target_link_libraries(thug2_viewer_check PRIVATE thug2_base)
 endif()
 
-# NOT ORIGINAL - thug2_tess_check.exe: the smoothed curves' tessellation (engine/gfx/smooth_tess.h) on a faceted
-# cylinder, a rail and a quarter pipe against their analytic surfaces - no cracks, the cap, displacement; smoothing
-# (rt_tess_smooth: prisms rounded, hard edges kept); the water's grid (engine/gfx/water_tess.h) on flat quads; the
-# shading normals of meshes without normals (engine/gfx/shade_normals.h; `--normals <folder>...`: their audit); with
-# `--level <folder>...` a level's own meshes measured against its collision, offline (src/tests/tess_check.cpp).
+# NOT ORIGINAL - thug2_mesh_shape_check.exe: what the load makes of a scene mesh - the water's grid
+# (engine/gfx/water_tess.h) on flat quads, texture coordinates that place nothing (engine/gfx/texture_mapping.h), the
+# shading normals of meshes without normals (engine/gfx/shade_normals.h; `--normals <folder>...`: their audit over
+# levels, offline) (src/tests/mesh_shape_check.cpp).
 if(TARGET thug2_base)
-    add_executable(thug2_tess_check tess_check.cpp tess_check_normals.cpp
-                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/smooth_tess.cpp"
-                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/shade_normals.cpp"
-                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/water_tess.cpp"
-                                    "${PROJECT_SOURCE_DIR}/src/engine/gfx/texture_mapping.cpp")
-    target_link_libraries(thug2_tess_check PRIVATE thug2_base)
+    add_executable(thug2_mesh_shape_check mesh_shape_check.cpp mesh_shape_check_normals.cpp
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/smoothing_groups.cpp"
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/shade_normals.cpp"
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/water_tess.cpp"
+                                          "${PROJECT_SOURCE_DIR}/src/engine/gfx/texture_mapping.cpp")
+    target_link_libraries(thug2_mesh_shape_check PRIVATE thug2_base)
 endif()
 
 # NOT ORIGINAL - thug2_relief_check.exe: building relief (engine/gfx/facade_relief.h) on walls whose result is known - a
@@ -149,7 +148,7 @@ endif()
 # the facade-structure file (formats/relief_format.h) against the tool's writer (src/tests/relief_check.cpp; pure).
 if(TARGET thug2_base AND TARGET thug2_formats)
     add_executable(thug2_relief_check relief_check.cpp "${PROJECT_SOURCE_DIR}/src/engine/gfx/facade_relief.cpp"
-                                      "${PROJECT_SOURCE_DIR}/src/engine/gfx/smooth_tess.cpp")
+                                      "${PROJECT_SOURCE_DIR}/src/engine/gfx/smoothing_groups.cpp")
     target_link_libraries(thug2_relief_check PRIVATE thug2_base thug2_formats)
 endif()
 

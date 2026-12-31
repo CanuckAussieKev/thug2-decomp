@@ -118,7 +118,7 @@ level's own sky is made once, with the side drawn when it was due.
 
 What can't differ per side is drawn as `[Graphics]` has it on both, and named in the Compare panel: the renderer,
 `ray_tracing`, `rt_hdr`, the upscaler (off while the split is on: both sides at the native resolution - it upscales a
-whole view), `rt_tessellation`, the relit mode (it changes how the world itself is drawn and keeps a cache), `msaa`,
+whole view), the relit mode (it changes how the world itself is drawn and keeps a cache), `msaa`,
 `anisotropy`. A `[Compare]` key among them is logged and left out. Direct3D 9 has no effects to
 split: both sides are the same there. An effect that B turns on and A has off needs the depth targets made samplable for it:
 with `compare_split=1` from the start they are (`rt::depth_sampling_wanted`); turned on later in the game, only once the

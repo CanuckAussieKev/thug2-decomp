@@ -121,7 +121,6 @@ enum class Cap : uint8_t {
     kRtx,             // an NVIDIA RTX (DLSS)
     kSurfaceMaps,     // surface maps made beside the textures (tools/pbr_maps)
     kMaterialLibrary, // the detail-material library (tools/detail_materials)
-    kHeightMaps,      // height maps for displacement (none are made yet)
     kReliefMaps,      // (added by building relief) facade structures made beside the level textures (tools/pbr_maps)
     kLevelWithoutFog, // the level has no fog of its own (true while no level is known)
     kLevelOutdoor,    // (added by the snow) the level is outdoors - it has a sky (true while no level is known)
@@ -251,7 +250,6 @@ struct Capabilities {
     int rtx = 0;         // an NVIDIA RTX's series (20, 30, 40, 50 ...; 0: none)
     bool surface_maps = false;
     bool material_library = false;
-    bool height_maps = false;
     bool relief_maps = false; // (added by building relief) "<dictionary>.relief" files: tools/pbr_maps/building_relief.ts
     int refresh_hz = 0;                    // the display's (0 unknown)
     std::string gpu;                       // the device's name (the report's)

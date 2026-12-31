@@ -20,7 +20,7 @@
 #include "platform/run_log.h"
 #include "render_pc/bitmap_texture.h"
 #include "render_pc/mesh_list.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/rt_record.h"
 #include "render_pc/sub_mesh.h"
 
@@ -64,7 +64,7 @@ parts::Coverage coverage_of(GpuTexture* texture)
     return out;
 }
 
-// A mesh as the sky's camera sees it: its vertices and its first level of detail's triangles (a mesh smoothed at load
+// A mesh as the sky's camera sees it: its vertices and its first level of detail's triangles (a mesh whose load made another strip
 // read on its original triangles - its original vertices come first).
 bool shape_of(const MeshRef* mesh, parts::MeshInput* out)
 {
@@ -93,7 +93,7 @@ bool shape_of(const MeshRef* mesh, parts::MeshInput* out)
         out->uvs.push_back(uv);
     }
     std::vector<uint32_t> indices;
-    const std::span<const uint16_t> original = mesh_smoothing::original_strip(core::at(mesh->index_buffers(), 0));
+    const std::span<const uint16_t> original = mesh_source::original_strip(core::at(mesh->index_buffers(), 0));
     bool strip = geometry.strip;
     if (!original.empty()) {
         indices.assign(original.begin(), original.end());

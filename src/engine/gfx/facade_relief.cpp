@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "base/core/checked_index.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 
 namespace render::relief {
 
@@ -250,7 +250,7 @@ struct Plane {
 
 class Builder {
 public:
-    Builder(std::span<const uint8_t> vertices, uint32_t vertex_count, const tess::VertexLayout& layout,
+    Builder(std::span<const uint8_t> vertices, uint32_t vertex_count, const smoothing::VertexLayout& layout,
             std::span<const uint16_t> strip, const Structure& structure, const Options& options)
         : vertices_(vertices), count_(vertex_count), layout_(layout), strip_(strip), structure_(&structure),
           options_(options)
@@ -299,7 +299,7 @@ private:
 
     std::span<const uint8_t> vertices_;
     uint32_t count_;
-    tess::VertexLayout layout_;
+    smoothing::VertexLayout layout_;
     std::span<const uint16_t> strip_;
     const Structure* structure_;
     Options options_;
@@ -318,7 +318,7 @@ private:
 
 void Builder::find_walls()
 {
-    triangles_ = tess::strip_triangles(strip_);
+    triangles_ = smoothing::strip_triangles(strip_);
     wall_of_.assign(triangles_.size(), -1);
     for (std::size_t index = 0; index < triangles_.size(); ++index) {
         const std::array<uint16_t, 3>& corners = core::at(triangles_, index);
@@ -919,7 +919,7 @@ float height_at(const Structure& structure, std::array<double, 2> uv, bool windo
     return height;
 }
 
-Result build(std::span<const uint8_t> vertices, uint32_t vertex_count, const tess::VertexLayout& layout,
+Result build(std::span<const uint8_t> vertices, uint32_t vertex_count, const smoothing::VertexLayout& layout,
              std::span<const uint16_t> strip, const Structure& structure, const Options& options)
 {
     Result result = Builder(vertices, vertex_count, layout, strip, structure, options).run();

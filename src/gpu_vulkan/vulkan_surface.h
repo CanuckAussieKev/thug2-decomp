@@ -31,9 +31,6 @@
 //   - the relit mode: ff_key.h kSurfaceRelit (reserved) - a key with it and kSurfaceLighting gets the per-pixel normal
 //     and specular from here; its own light replaces the bake where ff_shaders.cpp's surface_lighting builds
 //     surface_v0, and SurfaceUniforms::relit is its vector;
-//   - tessellation / displacement: a map's alpha is the height (0.5: the surface), bound at kSurfaceMapBinding for a
-//     key with kSurfaceMap, and in R3's material table as MaterialRecord::surface_texture (vulkan_rt_materials.h) with
-//     surface_map_for() below for anything else that has the colour texture;
 //   - ray-traced effects (reflections, GI): surface_map_for() and the material table's roughness / F0 / surface_texture.
 namespace render {
 struct GpuStateBlock;

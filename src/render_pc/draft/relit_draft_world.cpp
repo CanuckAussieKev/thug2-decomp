@@ -19,7 +19,7 @@
 #include "platform/platform_config.h"
 #include "platform/run_log.h"
 #include "render_pc/geom.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/sub_mesh.h"
 
 namespace render::relit_draft_world {
@@ -104,7 +104,7 @@ const LevelData& level_data(uint32_t level)
     return data;
 }
 
-// A source list (relief's, smoothing's) as the relit mesh keeps it.
+// A source list as the relit mesh keeps it.
 template <typename From> void copy_sources(std::span<const From> from, std::vector<rt::RelitMesh::Source>* out)
 {
     out->resize(from.size());
@@ -136,7 +136,7 @@ bool read_world_mesh(const WorldMesh& world, BakeMesh* out)
     made.animated = read.animated;
     // (added by building relief) a relieved mesh's made vertices take the flat wall's light: their sources, the last of
     // its vertices
-    const std::span<const relief::VertexSource> relieved = mesh_smoothing::sources_of(core::at(mesh->index_buffers(), 0));
+    const std::span<const smoothing::VertexSource> relieved = mesh_source::sources_of(core::at(mesh->index_buffers(), 0));
     if (!relieved.empty() && relieved.size() <= count && mesh->vertex_count() == count) {
         std::vector<rt::RelitMesh::Source> sources;
         copy_sources(relieved, &sources);
@@ -144,14 +144,14 @@ bool read_world_mesh(const WorldMesh& world, BakeMesh* out)
         std::copy(sources.begin(), sources.end(), relit.sources.begin() + (count - relieved.size()));
     }
     // (round LV) the mesh as the level's file gives it: its own vertices and every vertex the load's passes made
-    if (const mesh_smoothing::MadeVertices file = mesh_smoothing::made_of(core::at(mesh->index_buffers(), 0));
+    if (const mesh_source::MadeVertices file = mesh_source::made_of(core::at(mesh->index_buffers(), 0));
         file.original > 0 && file.original < count && file.made.size() == count - file.original &&
         mesh->vertex_count() == count) {
         relit.file_vertices = file.original;
-        copy_sources(std::span<const relief::VertexSource>(file.made), &relit.made);
+        copy_sources(std::span<const smoothing::VertexSource>(file.made), &relit.made);
     }
     // (the bake's evidence - rt_relit.h RelitMesh::baked_triangles) the file's strip over its original vertices
-    const std::span<const uint16_t> original = mesh_smoothing::original_strip(core::at(mesh->index_buffers(), 0));
+    const std::span<const uint16_t> original = mesh_source::original_strip(core::at(mesh->index_buffers(), 0));
     if (original.size() >= 3) {
         uint32_t highest = 0;
         bool fits = true;

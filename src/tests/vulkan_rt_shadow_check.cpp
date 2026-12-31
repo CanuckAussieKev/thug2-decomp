@@ -51,7 +51,7 @@
 #include "engine/gfx/gpu_handles.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_scene.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_context.h"
@@ -1262,7 +1262,7 @@ World relief_world()
         render::relief::build(bytes, 4, {.stride = sizeof(QuadVertex), .uv_offset = 12, .uv_sets = 1}, strip, sill, {});
     std::vector<std::array<float, 3>>& mesh = core::at(made.meshes, 1);
     mesh = box;
-    for (const std::array<uint16_t, 3>& triangle : render::tess::strip_triangles(relieved.strip)) {
+    for (const std::array<uint16_t, 3>& triangle : render::smoothing::strip_triangles(relieved.strip)) {
         for (const uint16_t corner : triangle) {
             std::array<float, 3> position{};
             std::memcpy(position.data(), &core::at(relieved.vertices, std::size_t{sizeof(QuadVertex)} * corner),

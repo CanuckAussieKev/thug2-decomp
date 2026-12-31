@@ -20,7 +20,6 @@
 #include "engine/gfx/surface_material.h"
 #include "render_pc/mesh_list.h"
 #include "render_pc/mesh_normals.h"
-#include "render_pc/mesh_smoothing.h"
 #include "render_pc/water_geometry.h"
 #include "render_pc/pc_mesh.h"
 #include "render_pc/pc_scene.h"
@@ -165,7 +164,6 @@ gsl::owner<PcScene*> load_scene_from_memory(const uint8_t* data, size_t size, co
     list->set_materials(read_materials_from_buffer(in, texture_table(textures)));
     gsl::owner<PcScene*> scene = read_sectors(in, list, with_super_sectors, flag_8d,
                                               [&in](PcSector* sector) { return sector->read_from_ram_block(in); });
-    mesh_smoothing::log_totals("(from memory)"); // (not original: smoothed curves' totals, mesh_smoothing.h)
     mesh_normals::log_totals("(from memory)"); // (not original - round RAMP1: mesh_normals.h)
     water_geometry::log_totals("(from memory)"); // (not original: the water's grid, water_geometry.h)
     building_relief::log_totals("(from memory)"); // (not original: building relief's totals, building_relief.h)
@@ -189,7 +187,6 @@ gsl::owner<PcScene*> load_scene_from_file(const char* name, const TextureSet* te
         return sector->ingest_from_file(in, arena);
     });
     file::shut(file);
-    mesh_smoothing::log_totals(name); // (not original: smoothed curves' totals, mesh_smoothing.h)
     mesh_normals::log_totals(name); // (not original - round RAMP1: mesh_normals.h)
     water_geometry::log_totals(name); // (not original: the water's grid, water_geometry.h)
     building_relief::log_totals(name); // (not original: building relief's totals, building_relief.h)

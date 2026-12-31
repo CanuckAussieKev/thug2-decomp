@@ -17,15 +17,14 @@
 #include "base/core/checked_index.h"
 #include "engine/config/settings_model.h"
 #include "engine/config/settings_state.h"
-#include "engine/gfx/facade_relief.h"
 #include "engine/gfx/gpu.h"
 #include "engine/gfx/mesh_formats.h"
 #include "engine/gfx/shade_normals.h"
-#include "engine/gfx/smooth_tess.h"
+#include "engine/gfx/smoothing_groups.h"
 #include "engine/gfx/surface_material.h"
 #include "formats/scene_format.h"
 #include "platform/run_log.h"
-#include "render_pc/mesh_smoothing.h"
+#include "render_pc/mesh_source.h"
 #include "render_pc/water_materials.h"
 
 namespace render::mesh_normals {
@@ -47,7 +46,7 @@ struct Waiting {
     const IndexBufferData* drawn = nullptr;
     uint32_t sector = 0;
     uint32_t vertex_count = 0;
-    std::vector<relief::VertexSource> made; // the vertices after the shape's, each from earlier ones
+    std::vector<smoothing::VertexSource> made; // the vertices after the shape's, each from earlier ones
 };
 
 struct Totals {
@@ -115,7 +114,7 @@ shade_normals::Options options()
 } // namespace
 
 Pending begin(scene_format::MeshBody* body, uint32_t fvf, const MaterialRef* material, bool dynamic,
-              std::vector<relief::VertexSource>* made)
+              std::vector<smoothing::VertexSource>* made)
 {
     Pending pending;
     // (a mesh whose positions are not the file's - skinned, bone-scaled - is no part of the scene's surface here)
@@ -123,9 +122,9 @@ Pending begin(scene_format::MeshBody* body, uint32_t fvf, const MaterialRef* mat
         !body->scaled.empty() || core::at(body->index_counts, 0) < 3 || !scene_format::vertices_fit(*body, body->stride)) {
         return pending;
     }
-    tess::VertexLayout layout;
+    smoothing::VertexLayout layout;
     const bool takes = material != nullptr && !dynamic && !body->has_vertex_bytes && (fvf & kFvfNormal) == 0U &&
-                       mesh_smoothing::layout_of(fvf, *body, &layout) && !water_materials::is_water(material);
+                       mesh_source::layout_of(fvf, *body, &layout) && !water_materials::is_water(material);
     const auto started = std::chrono::steady_clock::now();
     // the levels of detail the body has, the first first
     std::vector<std::span<const uint16_t>> strips;
@@ -171,7 +170,7 @@ Pending begin(scene_format::MeshBody* body, uint32_t fvf, const MaterialRef* mat
     return pending;
 }
 
-void end(Pending pending, const IndexBufferData* drawn, uint32_t vertex_count, std::span<const relief::VertexSource> made,
+void end(Pending pending, const IndexBufferData* drawn, uint32_t vertex_count, std::span<const smoothing::VertexSource> made,
          bool whole)
 {
     if (!pending.known || drawn == nullptr) {
@@ -217,11 +216,11 @@ void finish_scene(bool hierarchy)
         }
         const Waiting& waiting = core::at(st.waiting, mesh);
         std::vector<shade_normals::Vec3>& mine = core::at(normals, mesh);
-        // a made vertex's normal: its sources' blended (tessellation's points, relief's: the same whatever made them)
+        // a made vertex's normal: its sources' blended (the same whatever made it)
         const std::size_t first = mine.size();
         mine.resize(waiting.vertex_count);
         for (std::size_t at = first; at < mine.size() && at - first < waiting.made.size(); ++at) {
-            const relief::VertexSource& source = core::at(waiting.made, at - first);
+            const smoothing::VertexSource& source = core::at(waiting.made, at - first);
             shade_normals::Vec3 sum{};
             for (std::size_t k = 0; k < source.count && k < source.from.size(); ++k) {
                 if (core::at(source.from, k) < at) {
