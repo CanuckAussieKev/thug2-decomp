@@ -2546,7 +2546,7 @@ uint32_t debug_flags(bool check)
 
 class GiListener final : public rt::ViewListener {
 public:
-    // (after the lamps' light is in the inputs - ReSTIR DI's or the lamps pass's -, before the decals and the shading)
+    // (after the lamps' light is in the inputs - ReSTIR DI's or the lamps pass's -, before the shading)
     [[nodiscard]] int order() const override { return rt::ViewOrder::kLights + 1; }
     void opaque_drawn(const rt::ViewDrawn& view) override
     {

@@ -94,14 +94,14 @@ test("settingsFor: the main ini taken whole, the workspace's window and test key
 });
 
 test("settingsFor: a sidecar's settings over the workspace's ini - defaults taken out", () => {
-    const ws = "[Graphics]\r\nResolutionX=1280\r\nrt_tonemap=0\r\nclutter=1\r\n";
+    const ws = "[Graphics]\r\nResolutionX=1280\r\nrt_tonemap=0\r\nrain=1\r\n";
     const sidecar = parseSidecarSettings(
-        ["Graphics ResolutionX:   2560", "Graphics rt_tonemap:   2 (default)", "Graphics clutter:   0"].join("\n"),
+        ["Graphics ResolutionX:   2560", "Graphics rt_tonemap:   2 (default)", "Graphics rain:   0"].join("\n"),
     );
     const out = settingsFor(ws, { sidecar });
     assert.equal(getIniValue(out, "Graphics", "ResolutionX"), "1280");
     assert.equal(getIniValue(out, "Graphics", "rt_tonemap"), null);
-    assert.equal(getIniValue(out, "Graphics", "clutter"), "0");
+    assert.equal(getIniValue(out, "Graphics", "rain"), "0");
     assert.equal(removeIniValue("[a]\nk=1\n[b]\nk=2", "b", "K"), "[a]\nk=1\n[b]");
 });
 

@@ -178,9 +178,6 @@ add_library(thug2_engine STATIC
     gfx/look_panel.cpp
     gfx/surface_trail.cpp
     gfx/paint_trails.cpp
-    gfx/scatter.cpp
-    gfx/scatter_art.cpp
-    gfx/scatter_rays.cpp
     gfx/sky_parts.cpp
     gfx/rt_cel.cpp
     gfx/ui_backend.cpp

@@ -494,16 +494,6 @@ void read_paint(const Resolution& in_effect)
                                         .colour = render::paint::colour_from_text(in_effect.value("paint_trail_colour").c_str())});
 }
 
-// NOT ORIGINAL - decals and clutter (gpu_vulkan/vulkan_scatter.h): marks and small props over the level's surfaces
-void read_scatter(const Resolution& in_effect)
-{
-    const render::vulkan::ScatterSettings defaults;
-    render::vulkan::set_scatter_settings({.decals = in_effect.on("rt_decals"),
-                                          .decal_density = in_effect.number("rt_decals_density", defaults.decal_density),
-                                          .clutter = in_effect.on("clutter"),
-                                          .clutter_density = in_effect.number("clutter_density", defaults.clutter_density)});
-}
-
 // NOT ORIGINAL - water shading (gpu_vulkan/vulkan_water.h). rt_water_tint: auto (the water's own colour as the game
 // draws it) or r,g,b. (Changed by the physical waves: the waves are each body's from the weather's wind - rt_wind, auto
 // or metres a second, engine/gfx/wind.h; rt_water_waves, rt_water_wind and rt_water_wind_heading are retired.)
@@ -635,9 +625,6 @@ void read_effect(config::Effect effect, const Resolution& in_effect)
         break;
     case Effect::kGrass:
         read_grass(in_effect);
-        break;
-    case Effect::kScatter:
-        read_scatter(in_effect);
         break;
     case Effect::kWater:
         read_water(in_effect);

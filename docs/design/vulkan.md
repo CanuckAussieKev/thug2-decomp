@@ -1123,7 +1123,7 @@ Now:
   decoded), the sun's disc and glare, the sky pass, the reflections (the sky as radiance; a hit - still the bake's
   light, M8 - decoded), the bounce and the lamps (added, their albedos decoded), the shadows (`colour x factor` on the
   float frame; a ratio of display-referred light decoded, a share of linear light as it is). Effects whose own model
-  is still display-referred (the snow layer and flakes, clutter, water) encode what they read from the frame and
+  is still display-referred (the snow layer and flakes, water) encode what they read from the frame and
   decode what they write - their rounds replace the model.
 - **One output transform** (`vulkan_hdr`, `ViewOrder::kToneMapping` 972: after the upscaler, cel and the lens,
   before the art styles): exposure `2^rt_exposure` x the meter's `2^stops` on the
@@ -1934,7 +1934,7 @@ From launch to the first level's picture nothing is waited for that the picture 
 lines, `platform/startup_timeline.h`; measured with `tools/game/boot_time.ps1`):
 
 - **The device early** (`render_pc/device.cpp start_device_early`): the instance, the device and the swapchain are made
-  on a thread while the boot scripts load, and with them begun: the decal atlas and its mips, the day's light table, the
+  on a thread while the boot scripts load, and with them begun: the day's light table, the
   clouds' amounts, and the first level's pipelines - the keys file ends with the scene the last run showed first
   (`Pipelines::queue_scene`).
 - **Streamline beside it** (`gpu_vulkan/vulkan_streamline_needs`): `slInit` and its device set-up take ~2.5 s. What it
@@ -2866,11 +2866,11 @@ and its night was grey everywhere. Measured (the meter's readout and `rt probe`,
   the first transparent material, then the rest (`kSkyFreeScenePasses`).
   `opaque_drawn` came between the two, so every surface of the later group was drawn over what the passes did - New
   Jersey's roads and pavements (first pass blended, flags 0x64, blend 5) among them: no sun or object shadows, no lamps'
-  pools, no decals, AO or bounce light there; the game's own skater shadow, hidden while the pass casts the objects'
+  pools, no AO or bounce light there; the game's own skater shadow, hidden while the pass casts the objects'
   shadows, came back only while the pass waited for the baked sun's fit. At the user's spot the sun's ray from the
   shadow's place met the skater (the objects' casters block it) and the clouds' map kept the whole sun there (a gap:
   2.16 x the mean beam of 0.463 at cover 0.25) - not a cloud shadow. `opaque_drawn` now comes after both groups
-  (`draw_frame.cpp`; rt_scene.h ViewListener): the skater's, the peds' and the poles' shadows, and the decals, show on
+  (`draw_frame.cpp`; rt_scene.h ViewListener): the skater's, the peds' and the poles' shadows show on
   those roads.
 - **The lamps' switch read the pre-exposed sky** (`rt_lights.cpp lamp_sky_now`): the published state's sky is x the
   pre-exposure, the switches in the global unit - a night's sky read 65536 x brighter; only the open sky's photocell
@@ -3080,8 +3080,7 @@ and what its surfaces are made of, never flagged.
   turned 30 degrees by the Ekman spiral (the clouds), gusts whose spread is the turbulence intensity 1 / ln(10 / z0),
   times the air transport's share where the thing is. Every consumer reads it: the water's bodies (their shelter - the
   height-field sky openness is gone), the grass (a blade a cantilever bent by its drag: E 0.3 GPa leaf, 4 x 0.3 mm, the
-  log profile over its own z0 0.1 h; gusts carried downwind at the wind's speed), the clutter's leaves and weeds (the
-  same bend), the falling snow's drift and eddies, the rain's slant, the clouds' drift (`rt_cloud_speed` retired). On the
+  log profile over its own z0 0.1 h; gusts carried downwind at the wind's speed), the falling snow's drift and eddies, the rain's slant, the clouds' drift (`rt_cloud_speed` retired). On the
   device the GPU's consumers sample a window of the volume round the camera (`gpu_vulkan/vulkan_air.h`: 128 x 32 x 128
   cells of 32 units, RG8, filled on a worker). `tools/one_wind.test.ts` keeps any other wind constant out.
 - **Snow through the one light model** (`gpu_vulkan/vulkan_snow.cpp` - the audit's S1 - S4): the layer is lit with
@@ -3098,21 +3097,20 @@ and what its surfaces are made of, never flagged.
   straight down: flakes follow the air and settle where it slows, so a wall's lee gathers snow rather than staying dry as
   in a rain shadow (tried along the wind-slanted fall first: it bared the lee strips that fill in reality). Drifting
   (deposition by the wind's speed) is not modelled.
-- **Wet patches** (the decals' `kWet`) only where the rain reaches (the volume's sky).
 
-### Round W2: grass and clutter lit by the one light; the air's and the rain's leftovers
+### Round W2: grass lit by the one light; the air's and the rain's leftovers
 
 - **The light store round the camera** (`engine/gfx/light_window.h`, `gpu_vulkan/vulkan_light_window.h`): Round O's
   light field sampled at its own cells' centres in a box round the camera (96 x 16 x 96 cells of 128 units - 312 m
   across, 52 m up and down), one first-order probe a cell holding the whole indirect light (sky, bounce and every lamp:
-  the lamps pass lights only what was drawn before the blades and items). Three RGBA16F planes in one 2D image, filled on
+  the lamps pass lights only what was drawn before the blades). Three RGBA16F planes in one 2D image, filled on
   a worker when the camera moves an eighth of the window or the field changes (0.9 s for the 147k probes), read
   trilinearly (`window_probe`, `probe_light`). Without a field the probe at the camera (the field's, else the clock's
   open sky) stands everywhere.
-- **Thin sheets** (`engine/gfx/foliage_light.h`): a blade, a leaf, a weed, a scrap of paper is a thin sheet - the face
+- **Thin sheets** (`engine/gfx/foliage_light.h`): a blade is a thin sheet - the face
   toward the eye reflects through `rt_brdf.h` (the coupled Lambert and GGX with the material's albedo, F0 and roughness),
   the light on its other face comes through it by its diffuse transmittance (measured: Gates et al. 1965 for a green
-  leaf, Elvidge 1990 for dried plant material - `rt_material_table.h` kinds `leaf`, `leaf_dry`, `paper`, with per-channel
+  leaf, Elvidge 1990 for dried plant material - `rt_material_table.h` kinds `leaf`, `leaf_dry`, with per-channel
   colours), leaving through the near face's interface (1 - E). In a lawn the blades above shade a blade: the canopy's
   gap fraction (Beer's law, Monsi and Saeki 1953; a spherical leaf-angle distribution, G = 1/2) over the drawn blades'
   own leaf area (their count a square unit x a tapered blade's area, (1 - t)^2 of it above a height t). A tip facing up -
@@ -3121,19 +3119,6 @@ and what its surfaces are made of, never flagged.
   on), takes the window's probe there and works out its radiance toward the camera at its root and its tip (16 bytes a
   blade); the draw interpolates. The frame's colour is never read: the colour copy, the depth match and the "known"
   learning are gone. Albedo and transmittance the leaf's (a dried blade the dried leaf's) x (1 +- 10%) per blade.
-- **Clutter**: a compute pass traces each item's sun ray; the vertex shader lights each vertex through the same sheet
-  model with the item's material (fallen leaves the dried leaf's, weeds the living leaf's, paper, a can's bare metal and
-  painted label, pebbles the gravel's albedo range) and the mesh's normal turned with it. The ground's luminance over a
-  hand albedo and the mesh's baked shading are gone.
-- **Clutter where the air goes** (`scatter.h` Input::air): leaves and paper are kept as often as the level's air
-  transport says the wind reaches the place (sampled a cell and a half up: the ground's own cells are walls), weeds as
-  often as the sky's fall does; cans and pebbles keep their own rules. The scatter is made on a worker beside the
-  volume's own build (`air_world::coming`: it waits for the air only where it asks about it - round FASTBOOT), again
-  when either changes, and the loading cover stays until it is in (`scatter_world::settled`).
-- **Decals**: they still multiply the lit pixel (after the light). A material edit before lighting needs the decals in
-  front of the world's shading - a deferred decal buffer the world shader reads (albedo x, roughness, normal), which needs
-  the world's depth before its colour (a depth prepass or the path tracer's visibility buffer). The forward renderer
-  draws depth and colour together, so decals can't be put before the light without that prepass.
 - **God rays under a roof**: the march keeps the peak's potential under its own shadow (`kRawLit`: the sun's rays, the
   air's sun map, the clouds') beside the unshadowed one; the composite takes min(unshadowed x the screen's open share,
   shadowed) - air the world shadows (a roof the view doesn't show) gets none of the peak, whatever the screen shows.
@@ -3152,7 +3137,7 @@ and what its surfaces are made of, never flagged.
 ### Round V: a prepass and the light per surface (`gpu_vulkan/vulkan_surface_light.h`)
 
 Before, the world was drawn by the original's forward renderer with the one light model in its shading, and the
-ray-traced shadows, the lamps, the occlusion and the decals were full-screen passes multiplying and adding onto finished
+ray-traced shadows, the lamps and the occlusion were full-screen passes multiplying and adding onto finished
 colours at `opaque_drawn`. What was drawn after them lost them (New Jersey's roads, drawn with a blended first pass in
 a scene's later group, had no shadows until the passes were moved after both groups), and what was drawn before them
 took them whether or not they were its light (glass, water, glows under a shadow's multiply). Round V evaluates the
@@ -3218,9 +3203,9 @@ and without cel shading:
    write into them instead of over the colour (`surface_inputs`): the sun shadows the visibility and the share
    (`SURFACE_INPUTS` variant - no camera ray for the light store any more: the visibility itself), the occlusion its
    indirect visibility (the occlusion alone, not its share - the blue channel), the lamps their light and their light on
-   the albedo (two attachments, added), the decals their marks (their multiplying blend into the decals' input). The
+   the albedo (two attachments, added). The
    bounce pass adds nothing over colours there (a relit level's bounce is the store's).
-3. **The shading** (`ViewOrder::kSurfaceShading`, 392 - after the lamps and the decals, before the rain's wet mask and the
+3. **The shading** (`ViewOrder::kSurfaceShading`, 392 - after the lamps, before the rain's wet mask and the
    reflections): the depth is cleared and the kept draws emitted again in their order as prepared (the textures they
    sample put back in the layout their descriptors name first, if anything moved one), each with its own depth test and
    write - the prepass's depth, the nearest surface, would otherwise hide what a translucent layer drawn later lets
@@ -3300,27 +3285,19 @@ fragments at the visible surface's depth store, so the guides describe the surfa
 view's depth falls back), `thug2_ff_shader_check --light` (the laid keys compiled; the early test declared exactly in
 them).
 
-### Round DB: decals and painted layers as material layers
+### Round DB: painted layers as material layers
 
 The deferred decal's model (UE's DBuffer decals, RTX Remix's decal textures): a mark or a painted layer edits the
 surface's material before it is lit, and the surface is lit once with the composite material - by its own shading,
 ReSTIR GI's specular on its specular albedo, and Ray Reconstruction's guides alike. Before, a decal was an albedo factor
-(x 0.3 at an oil spot's core: at dusk, under the sky alone, a soft dark patch read exactly as a shadow), and a layer the
+(at dusk, under the sky alone, a soft dark patch read exactly as a shadow), and a layer the
 game paints over a surface (Boston's crosswalk, 0.8 units over its asphalt) was lit by two models across its alpha.
 
 - **Two layer inputs** (`vulkan_surface_light.h` SurfaceInputs::decals / layer, bindings 28 and 31; RGBA16F, begun as
   (0, 0, 0, 1)): albedo' = albedo x decals.a + decals.rgb, roughness' = roughness x layer.a + layer.r, F0' = F0 x
-  layer.a + layer.g. The decals' pass (`vulkan_scatter.h`, LAYER) lays each mark over the last with DBuffer's blend
-  (src x 1 + dst x src alpha; alpha dst x src alpha). A pigment mark writes (its colour x coverage, 1 - coverage) and
-  (its kind's roughness and F0 x coverage, 1 - coverage); the wet patch is water in the surface - (0, its darkening)
-  and water's roughness and F0 by its coverage, the puddles' wet mask the same coverage.
-- **One rule for the marks' materials** (`scatter.h` decal_material): the atlas's rgb is the mark's own colour
-  (display-encoded, as the game's textures), its alpha the coverage; crack, stain and grime the material table's
-  ground, tyre and gum rubber, oil a film of motor oil (index 1.47 - F0 0.036 - levelled to roughness 0.3), wet still
-  water (`rain.h`). The art composes inside a tile as layers do (coverage 1 - (1 - a1)(1 - a2), the colour's
-  premultiplied sum); oil's painted "sheen" (a lighter ring) became a thin film of its own colour - its gloss is its
-  material's now. Without per-surface lighting the marks still multiply the lit colour by mix(1, colour, coverage) -
-  for one mark exactly the old factor.
+  layer.a + layer.g. Each layer is laid over the last with DBuffer's blend
+  (src x 1 + dst x src alpha; alpha dst x src alpha): it writes (its colour x coverage, 1 - coverage) and
+  (its roughness and F0 x coverage, 1 - coverage).
 - **Where the layers are laid** (`ff_shaders.cpp` decal_layer_onto): where the surface's albedo is final - a relit
   surface's after its tint, an object's on both its ambient material and its lit one -, before any light. The
   environment's weight (the share of the store's specular estimate the reflections pass may take over) stays the
@@ -3976,7 +3953,7 @@ of the transparency layer - 0; the guides and the prepass kept as they were with
 (they never were: no depth) - no change. So not the guides alternating (round FA's guess), the transparency layer.
 
 The standard (UE's DBuffer decals; RTX Remix's decal textures): a mark lying on a surface edits that surface's material
-before it is lit, and the surface is lit once with the composite. Round DB built the inputs for the procedural marks
+before it is lit, and the surface is lit once with the composite. Round DB built the inputs
 (`SurfaceInputs::decals / layer`); now the game's own overlays use them:
 
 - **Which**: a kept draw of the relit world lit per pixel, blended by its alpha, writing no depth, without an
@@ -3985,7 +3962,7 @@ before it is lit, and the surface is lit once with the composite. Round DB built
 - **Where**: per fragment, where it lies on the surface the inputs were made for - round DB's layer test (`light_find`,
   the distance along the fragment's own normal from the prepass's surface) with `kLayerLift` now 4 units (was 2: the
   cards stand 2.7 - 3.3 off). Elsewhere (a card hanging off an edge, a sign in the air) it is drawn as before.
-- **Laid** (`vulkan_surface_light.cpp` `lay_layers`, at the shading's start - after the decals' pass): each such draw is
+- **Laid** (`vulkan_surface_light.cpp` `lay_layers`, at the shading's start): each such draw is
   emitted from its own preparation with its laying variant (`kLightLayerWrite`: the material the shading would light -
   a relit surface's albedo after its tint, roughness, F0 - written as (albedo x a, 1 - a) and (roughness x a, F0 x a, 0,
   1 - a)) into a pass of the two inputs alone (`PipelineKey::dbuffer`: DBuffer's blend, each layer over the last, the
@@ -4367,7 +4344,7 @@ estimate into the view's light inputs - the lamps input (the diffuse light a whi
 input (the specular light over the surface's specular albedo E), both demodulated - and DLSS Ray Reconstruction
 denoised the shaded frame. Without it (the upscaler off, FSR, DLSS Super Resolution alone, any GPU) nothing did: the
 native picture was grainy. The renderer now has its own denoiser for every other mode, at ViewOrder::kDenoise (380:
-after ReSTIR GI, before the decals and the shading), on the two inputs where the shading reads them - the shading then
+after ReSTIR GI, before the shading), on the two inputs where the shading reads them - the shading then
 puts the albedo and E back, so the textures stay sharp.
 - **Techniques** (written from the papers, no outside code): NVIDIA's ReLAX (Kozlowski & Cheblokov, "ReLAX: A Denoiser
   Tailored to Work with the ReSTIR Algorithm", GTC 2021) on SVGF (Schied et al. 2017) with A-SVGF's adaptive history
@@ -5350,7 +5327,7 @@ switched and written, nothing else -; the shading branch of a store surface (`ff
 model x its visibility traced at the pixel, the lamps (ReSTIR DI), the indirect light (ReSTIR GI) and its emission - no
 store environment, no vertex sun visibility; `hit_world_light` gave way to `hit_store` (the emission and the flags) in
 the geometry GLSL. Without the light field the objects' one light is the key alone (their indirect light is GI's), the
-unlit objects and billboards keep their own colours, grass and clutter take the open sky's probe (render-unify E7 to
+unlit objects and billboards keep their own colours, grass takes the open sky's probe (render-unify E7 to
 come), tod_manager's models keep the level's colour. `rt_relit`, `rt_relit_sky_rays`, `rt_relit_sun_rays`,
 `direct_light` and `indirect_light` are retired; the relit levels list's north is the light file's `"north"`. The
 relit bake, LAMPS1-6, the fixtures, the light cards and the relit data reader moved to `engine/gfx/draft` /
@@ -6065,7 +6042,7 @@ tracing needed; Direct3D 9 installs no `Sink` and draws none.
   shadows (90), so they would shade the blades from the depth the blades write: with the user's settings in BO every
   blade came out near black - a blade is a few pixels wide, and the normals the screen-space passes rebuild from its
   depth are noise (occlusion at radius 192 and strength 1 darkened them most). Per view (vulkan_grass.h has the formulas): the tiles in the view's
-  frustum whose tallest blade is at least half a pixel tall at their nearest point (the clutter's rule - no distance,
+  frustum whose tallest blade is at least half a pixel tall at their nearest point (no distance,
   round CULL2) chosen on the processor, each drawing its first blades - those whose rank is below the share kept at its
   nearest point (1 out to the near distance, where a root's 0.45 units span 0.9 pixels, then (near / d)^2: the blades a
   pixel of screen about the same at any distance, each 1 / that share wide so the ground they cover stays the same -
@@ -6121,7 +6098,7 @@ and the flakes' light are traced); Direct3D 9 draws none. The way RDR2 does its 
 level and a heightfield of what was pressed into it - not grains. Round 2 (the user's feedback): the default depth 8
 inches (choices 3 / 8 / 14 / 20, at most 24), the slope's smooth curve, the traced sky visibility, the cover replacing
 the surface's whole colour, body contacts and movers pressing, the falling snow as flakes in the world with a haze, the
-winter sky in the lighting state, the decals under the snow. Round 4 (the user: "snowfall still kind of looks like a
+winter sky in the lighting state. Round 4 (the user: "snowfall still kind of looks like a
 filter in front of the screen"; depth only where the trails were): the flakes anchored in the world on every axis with
 their own motion for the upscaler, streaks, the gusts' eddies, depth layering and the snow under them lighting them;
 the snow's layer over all the open ground round the camera, banked against kerbs and walls.
@@ -6274,8 +6251,6 @@ the snow's layer over all the open ground round the camera, banked against kerbs
   toward 16 degrees (soft shadows), the sky's light greyer (0.75 of the way to its luminance) and gaining half of what
   the deck took from the sun, the stars and the moon's disc hidden; the bounce, the shadows' strength and the exposure
   follow. Only while the time of day lights the level (tod=level: the original's look).
-- **The decals** (`rt_decals`) lie under the snow: each corner's weight x (1 - the sky map's cover there, where it is
-  that cell's top face) - vulkan_snow.h `SnowGround`.
 - **What presses** (round 2): a character's body joints (its rig's - `gfx::rig_data_of_matrices`: each joint's bind
   place through its bone's matrix; not the feet, whose bind pose stands under 14 units) within 5 units of the snow's top
   press their path 4.5 units wide (a bail's slide, a hand plant); an instance drawn without bones that moves 20 units a
@@ -6356,8 +6331,7 @@ the snow's layer over all the open ground round the camera, banked against kerbs
   sky map of 26,049 faces (3,633 indoor) in 85 ms - 2048 x 1989 cells of 5.7 units, 53,786 square metres open to the
   snow; the streets, sidewalks, planters and car roofs white, the building fronts not; a board's trail
   with its berms down the street, spray off a carve and a landing, flakes falling, the trail shallower a minute later.
-  Known: the decals (`rt_decals`: cracks, oil, tyre marks) are drawn over the snow (their pass reads the shaded
-  ground, not the cover); the trails' raised layer shows a soft step where its activity ends (24 units round a trail);
+  Known: the trails' raised layer shows a soft step where its activity ends (24 units round a trail);
   foliage and trees without collision keep no snow off what is under them.
 - **Not done:** the ray-traced reflections and bounce light see the ground's own colours, not the snow (their materials
   are the textures'; the hit shading would need the snow's state in each ray-traced pass - proposed: the snow's amount
@@ -6425,10 +6399,9 @@ white furnace through `brdf::specular_albedo` and the diffuse coupling over albe
 at most 1); the world shader applies its twin: stage 0's texel darkened, then the per-pixel lighting's BrdfMaterial takes
 the wet roughness and its F0 goes to water's by the flat share.
 
-**The wet mask** (opaque_drawn, `rt::ViewOrder::kRain` 395 - after the decals, before the reflections): a full-screen pass
+**The wet mask** (opaque_drawn, `rt::ViewOrder::kRain` 395 - after the shading, before the reflections): a full-screen pass
 puts the same `rain_wetness` (the depth back to the world, the normal from its neighbours) into an R8 mask - the film's or
-the puddle's share, the decals' puddles over it; the ray-traced reflections' trace reads it as the decals' (`rain_wet_mask`
-before `scatter_wet_mask`): a wet surface reflects as water (Fresnel from F0 0.02). Single-sampled targets (the
+the puddle's share; the ray-traced reflections' trace reads it (`rain_wet_mask`): a wet surface reflects as water (Fresnel from F0 0.02). Single-sampled targets (the
 reflections' own rule).
 
 **The drops** (world_drawn, the same order: before the fog and the tone mapping): 131,072 drops in a 12 x 12 x 8 m box
@@ -6566,130 +6539,6 @@ wherever it rides, and the line shows the combo as it is built. No score; the pa
   levels); a coat of another surface in the same texel is replaced when the new one covers more (a rail's stripe over
   the ground's line under it, within a texel); the windows reach 32 m round the camera, the paint beyond is kept but not
   drawn until the camera comes near; the ray-traced reflections and bounce light see the surfaces' own colours.
-
-### Decals and clutter (`rt_decals`, `clutter`)
-
-`engine/gfx/scatter.h` (the placement and the `Sink` contract), `engine/gfx/scatter_art.cpp` (the art),
-`render_pc/scatter_world` (the world read), `gpu_vulkan/vulkan_scatter` (the passes) - `[Graphics] rt_decals`,
-`rt_decals_density`, `clutter`, `clutter_density` (all off by default, all live; the Options screen's Surfaces group,
-after the grass, each density row shown only while its switch is on). No ray tracing needed; Direct3D 9 installs no
-`Sink` and draws none. Neither is ever in the acceleration structures; neither has collision.
-
-- **Where they go.** Read from the collision like the grass: every collidable face (not a trigger), its terrain's
-  surface (`scatter::surface_of_terrain`: ASPHALT asphalt; CONCSMOOTH, CONCROUGH, WETCONC and DEFAULT - the levels'
-  commonest, their concrete and paint - concrete; SIDEWALK, TILE paving; BRICK, ROCK brick; DIRT, DIRTPACKED, SAND dirt;
-  GRAVEL; GRASS, GRASSDRIED; the rest nothing), its vert flag and its shape by the game's winding
-  (`TriMeshSource::get_triangle_normal`'s (v1 - v0) x (v2 - v0); the placement had it the other way round until
-  2026-11-15, which made the ceilings and the undersides of slabs "ground" and most floors "ceilings" - found by the
-  flat faces with nothing at all above them, 55 - 75% of the ones it turned down, 1 - 6% of the ones it turned up):
-  ground (normal y >= 0.96), wall (|y| < 0.25), ramp
-  (between, or flagged vert; a slope of dirt, gravel or grass is a hillside, not a ramp), the rest (ceilings, steep
-  ground) nothing. The level's grind rails come through `render::GameHooks::level_rails` (the skate module's rail
-  manager; climbing nodes left out). Placed by hashes of each face's corners, the item's number and the level's checksum:
-  the same every run, whatever order the sectors load in; made again when the scenes, the rail count or a density change
-  (Boston: 26,049 faces, 1,024 rails, 66 - 108 ms at the load).
-- **Skate lines kept clear** (decals and clutter alike): nothing within 40 units of a ramp face (3D, from just below to
-  48 above the point), within 20 of an edge that drops 3 or more (a ledge's top, a step, a kerb's top, a platform's edge),
-  within 30 of a rail (seen from above, 12 below it to 72 over it), under anything 0.5 - 120 above, or on a raised
-  platform - the ground followed out in 8-unit steps (up and down slopes) ends in a drop or over nothing within 160 units
-  in six of eight ways (a wide ledge, a box, a planter). Clutter is also kept off the foot of stairs (a rise under 12
-  with another rise within 20 past its top).
-- **The decals.** Ground decals a square unit at density 1: asphalt 1.2e-4 (cracks 3, stains 2, oil 2, tyre marks 1.5,
-  wet 1.5 by weight), concrete 0.8e-4 (stains 3, cracks 2, gum 1.5, wet 1), paving 1e-4 (gum 3, stains 2, cracks 1),
-  brick 0.5e-4 (stains, a few cracks), dirt 0.3e-4 (wet only); nothing on gravel, grass, metal, wood, water, glass. A
-  wet patch stays only in a dip (eight points round it all there, none lower, one 0.25 higher) or in a gutter (a rise of
-  at most 10 within 14, on asphalt or concrete). Grime: at the foot of brick and concrete walls standing on flat ground
-  (found on either side), one per 150 units of the foot at density 1, from 1 below the ground up 0.25 - 0.5 of its width.
-  Each decal is a quad on its face's plane - sizes 14 - 96 units, turned by a hash - cut (Sutherland-Hodgman) to every
-  face of the same plane and surface it overlaps: it crosses the seams of coplanar triangles but never an edge. Its
-  vertices (24 bytes: where, the decal's uv, kind, variant, opacity, fade distance) are put in 512-unit tiles.
-- **The clutter.** Candidates a square unit at density 1: hard ground 4e-3 (3e-3 brick), kept only within 30 of a rise
-  (a wall or kerb at least 3 high starting at most 2 above), with the chance (1 - d/30)^2 - more the nearer, more in
-  corners; within 8 of it 35% are weeds, the rest leaves 60%, paper 30%, cans 10%. Dirt 4e-3 (pebbles 70%, weeds 15%,
-  leaves 15%), gravel 5e-3 (pebbles), grass 4e-4 (leaves). Items (32 bytes: root, rank, kind, variant, facing, colour
-  hash, size, tilt) in tiles, each tile's by rank.
-- **The art is made by code** (`scatter_art.cpp`, integer hashes and value noise: the same bytes every time - nothing
-  fetched, nothing third-party, so there is no licence to keep and nothing to download): a 1024 x 1792 RGBA8 atlas, a
-  row of four 256-square variants per kind - cracks (wandering branching lines with a dirty halo), stains (soft uneven
-  blots with a faint tide line), oil (a dark spot, a sheen, drips), tyre marks (a skid's band, streaked along it,
-  building up and fading), gum (clusters of round spots), wet patches (a soft blot, darker inside), grime (darkest at the
-  foot, fading up, drips) - rgb the mark's own colour, alpha its coverage faded to the cell's border (round DB: the marks
-  are material layers - "Round DB" under the ray tracing); and five
-  meshes of 48 vertices (a curled leaf, a crumpled scrap of paper, a can lying on its side, a weed of seven blades and four
-  leaves, a pebble), each vertex with its own shade.
-- **The decals' pass** (`ViewOrder::kDecals` 390, at opaque_drawn: after the shadows, occlusion, bounce and lamps,
-  before the reflections, the grass and the fog): the tiles in view (the frustum alone), their triangles drawn into
-  the colour alone; each fragment reads the depth under it and is kept only where the scene there is the decal's own
-  (within 0.3% of its distance + 1 unit - so nothing shows on the skater standing on a mark, through a wall, or from a
-  decal whose collision floats over the drawn ground; a wall standing in a decal may take its foot's pixel row); the
-  colour is multiplied - mix(1, texel rgb, alpha x opacity) - so a mark darkens the lit ground as its own colour
-  would: in shadow, in light, under a lamp. With four samples the fragment reads sample 0's depth.
-  **No distance fade, no cut-off** (since the sky-decals round, after the user's floor whose cracks appeared only near
-  the camera: each decal faded out from 60% to all of 48 x its larger side and none were drawn past 3,200 units - a
-  crack 40 units long was gone 1,900 units off, popping in as the skater came near): a decal is drawn wherever it is
-  seen, and a far one is resolved as any texture is - by its atlas's mips. Each mip is the alpha-weighted mean of the
-  2 x 2 above it (rgb the mean of rgb x alpha over the mean alpha), so a far mark is the mean of the light it takes away
-  over its texels (a far crack a faint darkening of its patch, not a line that shimmers); a cell never mixes with
-  another's (cells are 256, a power of two, and the fragment keeps its coordinate half a texel of the mip it reads -
-  `textureQueryLod` - inside its cell); the sampler is anisotropic as the game's textures are (`[Graphics] anisotropy`,
-  the device's most at most). The tiles are culled by the view's frustum only. Clutter is unchanged (items are 3D:
-  below).
-- **Puddles** (with `rt_reflections`, single-sampled targets): the decal pass also draws a wet mask (R8, the colour's
-  size, cleared over the viewport) - each wet patch's darkening as its wetness, the most of any; the reflection pass
-  (ViewOrder 400) reads it through a trace variant made from the trace's own text with the puddle lines put in (so the
-  trace without decals is the same text and the same SPIR-V as before): where a world surface lies under a puddle, its
-  reflectivity is the wetness (when more than its own) with water's Fresnel - `rt::kReflectWaterF0` 2% face-on, a mirror
-  at grazing angles - and no environment mask. A frame whose only reflective things are puddles runs the reflection
-  pass too.
-- **The clutter's pass** (`ViewOrder::kClutter` 445: after the reflections, before the grass): (round W2) a compute
-  pass traces each chosen item's sun ray; then each item drawn instanced, 48 vertices, depth-tested and written (and the
-  upscaler's motion), each vertex lit by the one light as a thin sheet of the item's material (see "Round W2": the light
-  store's window, the traced sun, rt_brdf.h) - a pebble the gravel's albedo range; the rest their own colours (leaves'
-  autumn colours, paper, a can's label, a weed's green) as albedo; a can's body bare metal. (Until round W2 the colour
-  under each root was copied from the frame and the items took the ground's luminance over 0.4 x the mesh's shade.) Leaves and weeds sway downwind with the grass's two waves. Distance (the clutter-LOD round): the game's
-  own rule for its small objects - drawn within an object's default lod_dist2 (1,500 units) x `lod_distance_scale`, every
-  item at its full size (no thinning by rank, no shrinking, no per-view budget); an item under half a pixel tall is left
-  out (sub-pixel, no pop).
-- **Off is as before.** Both off: no listener, no `Sink`, `scatter_world::frame` tests one pointer; no fixed-function
-  key or shader changes (`thug2_ff_shader_check --no-gpu`: 50,180 shaders, 0 failed); the reflection trace's text is
-  unchanged (its puddle variant is made only when a wet mask exists); the check's picture with both turned off again is
-  the same bytes as before they were on.
-- **Checked.** `thug2_vulkan_scatter_check` (32 checks; the RTX 5070 Ti and the integrated AMD Radeon, validation 0). The
-  placement on a synthetic street (an asphalt road of 96 triangles, a kerb, a paving sidewalk, a brick building, a
-  quarter pipe, a box ledge, a rail, three steps, dirt, a lawn): the same 400 decals and 389 items byte for byte, others
-  from another seed, the same counts from the faces reversed; every decal's kind its surface's, every vertex on its
-  face's plane, none past the kerb or the road's end; grime, gutter puddles, tyre marks and gum all placed; no decal or
-  item on a skate line (measured independently against the quarter pipe's ramp proper, the rail, the ledge's top and the
-  steps), none at the stairs' foot; hard ground's items all within reach of a kerb, wall, ledge or step side, weeds
-  within 8; pebbles only on dirt, only leaves on the lawn; the road's decals 303 for the rate's 372; the tiles hold each
-  vertex and item once; densities 0 place nothing; the atlas and meshes the same every time. The passes over a road drawn
-  in the view's depth with a wall standing on it: 13,131 pixels marked, every channel only darker, all inside a decal's
-  footprint, none behind the wall; the same picture from a new scatter; decals put 30 units over the road mark nothing;
-  the clutter only along the kerb's foot, finite, the same picture again; the wet mask drawn only while the reflections
-  run, only under the puddle (700 pixels), not under a stain beside it; the puddle trace compiles with and without the
-  sky; four samples run both passes; off as before. `thug2_vulkan_rt_reflections_check` unchanged (125). Cost (both
-  passes, density 1, a street of decals and clutter at a skater's eye, 2560 x 1440): 0.05 ms on the RTX 5070 Ti, 0.84 ms
-  on the integrated Radeon. `thug2_options_check` has the four keys.
-- **Placement alone** (`thug2_scatter_check`, no device, no game): ground wound as the game's collision gets decals and
-  the same faces the other way round (ceilings) none; a low roof covers, a canopy 400 above, a sheet 0.3 above the ground
-  and the side of a thin branch don't; no decal under a roof on a big patch, plenty round it. `--level <folder>...`
-  reads a level's own collision and counts what the placement makes (`--why` the faces' areas by shape and what covers
-  the flat ground).
-- **In the game** (load checks only, the workspace's 1280 x 720 with 8 samples): Boston - 1,105 decals (cracks 314,
-  stains 486, gum 247, grime 50, wet 8) and 2,533 items (leaves 1,170, paper 614, cans 190, weeds 559) from 26,049 faces
-  and 1,024 rails, 0.3 MB on the device; New Orleans 42 decals and 60 items; Skatopia almost nothing. Those counts
-  were made with the faces' winding read the wrong way round (below); the same level files, read offline by
-  `thug2_scatter_check --level <folder>` (density 1, no rails, the shipped terrain order), place as follows - before ->
-  after: Skatopia 3 decals / 0 items -> 566 / 36,666; Boston 1,119 / 2,946 -> 6,891 / 13,056; New Orleans 44 / 35 ->
-  3,756 / 6,032; Barcelona 84 / 275 -> 10,973 / 26,238; Los Angeles 960 / 957 -> 7,650 / 13,740; Australia 1,317 / 798 ->
-  5,456 / 46,353. The look - sizes, darkness, density, the art - is the user's to
-  judge.
-- **Not done yet:** puddles reflect only with single-sampled targets (no wet mask with MSAA); the decals don't change the
-  material's roughness for the ray-traced passes other than the reflections (GI, shadows) or for `rt_pbr`'s per-pixel
-  highlight; marks on a face whose collision is a different terrain than its texture follow the collision (as the grass);
-  no fetched CC0 decal scans - the art is procedural (a library like the detail materials' could replace the atlas's
-  rows later); clutter takes no push from the skater; tree positions aren't known, so leaves gather by kerbs and walls,
-  not under trees.
 
 ### Cel shading (`rt_cel`)
 
@@ -7206,7 +7055,7 @@ The conventions a change here follows (`CONTRIBUTING.md` has the general ones):
   `src/gpu_vulkan` and the check programs listed in `tools/vulkan_headers.test.ts` (`CHECKS`); only `src/app`
   includes the backend's headers. A new `src/tests/vulkan_*_check.cpp` is added to that list.
 - **The order of the passes** after the world is drawn is `rt::ViewOrder` in `src/engine/gfx/rt_scene.h` - each
-  effect is a view listener at its own number (shadows, occlusion, bounce light, the lamps, decals, grass, the
+  effect is a view listener at its own number (shadows, occlusion, bounce light, the lamps, grass, the
   upscaler, the lens, the tone mapping, the art styles last). A new effect takes a
   free number there, with a comment on what it must come after and before.
 - **The fixed-function key** (`FragmentKey`, `src/gpu_vulkan/ff_key.h`) has a fixed size: every byte is spoken for, so
@@ -7487,7 +7336,7 @@ through the tone curve at that EV. `pt off` ends it.
   foliage, walls drawn alpha-tested) now cast and occlude by their texels - and the relit bake's rays.
 - The BLASes are built with `VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR`: the light through blended surfaces
   is a product over the candidates a ray meets.
-- Particles, billboards and clutter: round PG ("What is drawn apart, in the rays" below); grass and decals stay out by design.
+- Particles and billboards: round PG ("What is drawn apart, in the rays" below); grass stays out by design.
   Not yet: objects' baked colours (an
   object drawn with its own colours - BO's lamp globes, lit yellow by their baked colours - is white and unlit in the
   reference: its colours are neither tint nor emission until objects are de-baked like the world).
@@ -7805,7 +7654,7 @@ and GI's temporal passes):
   -1.07 %), the boiling filter's dropped outliers -1.3 % more on the smooth floor (its rare bright glossy samples) -
   together glossy -1.0 %, smooth -2.3 %. RTXDI's stated trade.
 - **The depth's own surface**: a pixel whose camera ray doesn't find the drawn surface at its depth (outlines drawn
-  smoothed by the tessellation, skinned bodies, grass and litter with no ray-traced copy) is lit from the depth - its
+  smoothed by the tessellation, skinned bodies, grass with no ray-traced copy) is lit from the depth - its
   point, its normal from the nearer neighbours' depths, a diffuse material. Before, ReSTIR DI gave such a pixel no lamps
   and ReSTIR GI left it the light store's environment - another owner's light, far brighter at night than ReSTIR GI's:
   white halos round the archways and the skater that flickered with the jitter.
@@ -8127,7 +7976,7 @@ One light list, one way to sample it:
 
 ### What is drawn apart, in the rays (round PG)
 
-The last gap of stage 3: what the game draws in passes of its own after the ray-traced lighting - the clutter's items,
+The last gap of stage 3: what the game draws in passes of its own after the ray-traced lighting -
 the particles, the level's billboards - is in the acceleration structure as shipping path-traced games put it there,
 so it casts shadows and is met by the bounce, reflection and fog light rays and by the path tracer.
 
@@ -8139,12 +7988,6 @@ so it casts shadows and is met by the bounce, reflection and fog light rays and 
   class is the one classification (rt_surface_class.h): solid and cut-out ones 0x08 (by their alpha, `cutout_kept`),
   seen-through ones 0x80 with the flag (`seen_through` takes them when the ray's mask has 0x08), added ones 0x40 (light
   passes; a path's ray meets them). The relit bake never asks for 0x08: the baked light stays the level's.
-- **Clutter** (`render_pc/rt_record.cpp` record_clutter, `engine/gfx/scatter.h` "the clutter in the rays" - UE's
-  instanced static meshes / RTX Remix's instances): one static BLAS per item kind's part (the five kinds' meshes, a
-  can's label its own), an instance per item within the raster's range - the game's LOD distance of its small objects x
-  `lod_distance_scale`, measured from the first view's camera - placed by the vertex shader's transform without the
-  wind's bend; its material a flat colour (each part's colour at four shades of the item's colour hash). The item
-  pass's own sun ray leaves them out (an item never shadows itself). `[debug] rt_clutter=0`: not traced.
 - **Particles and billboards** (`render_pc/rt_apart.h`, `engine/gfx/rt_apart.h` - RTX Remix's captured particle draws,
   the alpha-tested particle BLAS of Cyberpunk 2077's RT Overdrive): the first view's particle draws (their material
   handed in, their vertices as the dynamic buffer took them, drawn as quads or a list) and billboard draws (the card as
@@ -8162,13 +8005,10 @@ so it casts shadows and is met by the bounce, reflection and fog light rays and 
   traces each blade's sun visibility against the scene): a grassy level's field is up to ~4 million blades (the logs:
   3.95 M, 3.73 M; BO 0.31 M) at ~7 triangles each - a BLAS of 25+ million triangles, rebuilt as the wind bends it -
   and a card proxy would put shadows where no blade is drawn.
-- **Decals stay material layers** (round DB): never geometry.
-- The geometry table's row is made once per mesh a frame (`write_instances`), the clutter's instances come in runs of
-  one mesh and material (no lookup in a run), the writer's arrays are the scene's own (no allocation a frame), and the
-  micromaps' planning skips what is drawn apart. Cost (BO, the archway, 1280x720 DLSS Quality + RR, clutter density 3,
-  `lod_distance_scale` 3 - 26,000 items within range, ~31,000 instances in the TLAS): the main thread ~+1.3 ms (the
-  TLAS's writer +0.8, the clutter's record 0.4), the device +0.15 ms (clutter) and +0.3 ms (particles) at equal clocks,
-  the scene's builds +0.07 ms.
+- The geometry table's row is made once per mesh a frame (`write_instances`), instances in a run of
+  one mesh and material take no lookup, the writer's arrays are the scene's own (no allocation a frame), and the
+  micromaps' planning skips what is drawn apart. Cost (BO, the archway, 1280x720 DLSS Quality + RR): the device
+  +0.3 ms (particles).
 - **The scene kept from frame to frame** (round PERSIST - the persistent GPU scene of 2026's engines: UE's GPU Scene,
   Frostbite's persistent TLAS instance data, updated where it changed). Three layers, each exact by construction:
   - *The geometry rows* (`vulkan_rt_scene.cpp` `mesh_row`): a mesh's row is kept and made again only when what it was
@@ -8405,8 +8245,8 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
     Ray Reconstruction's history gather the directions), and its reflected hit ends at the radiance cache where the
     footprint covers the cell; in a view ReSTIR GI lit, the map-shaded surfaces (weight 0 there) skip the reads.
   - Not done: folding the reflections into GI's specular path - water, glass, car paint and puddles replace E of the
-    game's painted environment map, painted glass keeps its own colour under the reflection, puddles follow the decals'
-    wet mask and the rain's rings: GI's specular has none of these classes; moving them is a design of its own.
+    game's painted environment map, painted glass keeps its own colour under the reflection, puddles follow the rain's
+    wet mask and its rings: GI's specular has none of these classes; moving them is a design of its own.
 - Not changed, measured equal: the light lists (175 lamps, 611 emitting triangles - one scan, one record per lamp),
   ReSTIR DI's estimator (an exact sum over every lamp at each pixel - a diagnostic - equal to ReSTIR's result within
   2 %; no grid, no boiling filter, no reuse: the same means), Ray Reconstruction (its output's mean its input's).
@@ -8772,7 +8612,7 @@ camera ray; ReSTIR GI kept a copy of DI's pass for the frames DI did not run.
   3.65 / 3.95 / 5.06 / 5.57 ms at 0.73 / 0.92 / 1.64 / 2.07 million pixels.
 - **Named compromises**: the sun's light on a seen surface is still its analytic BRDF times this visibility, not a
   sample in ReSTIR DI's reservoirs with the lamps; the sun's visibility at other points (the light list's disc sample
-  at the paths' and the reflections' vertices, the fog's, the clutter's) keep their own rays - other points, the same
+  at the paths' and the reflections' vertices, the fog's) keep their own rays - other points, the same
   sampler. A pixel uncovered without a cut (behind a moving thing, at the screen's edge in a pan) has one sample and
   no history of its own.
 - **What stops an object's shadow on an object** (not done here; the reference has the shoe in the leg's shadow): two

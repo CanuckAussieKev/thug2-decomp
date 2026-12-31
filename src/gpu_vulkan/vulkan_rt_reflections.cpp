@@ -47,7 +47,6 @@
 #include "gpu_vulkan/vulkan_ring.h"
 #include "engine/gfx/rain.h"
 #include "gpu_vulkan/vulkan_rain.h"
-#include "gpu_vulkan/vulkan_scatter.h"
 #include "platform/run_log.h"
 
 namespace render::vulkan {
@@ -940,7 +939,7 @@ constexpr uint32_t kBindingBase = 8; // (added for the glass) the base layer: wr
 constexpr uint32_t kBindingSky = 9;
 constexpr uint32_t kBindingSkyCloudLight = kBindingSky + 2;
 constexpr uint32_t kBindingSkyCloudInfo = kBindingSky + 3;
-constexpr uint32_t kBindingWet = 13; // (added by the decals) the puddles' wet mask (vulkan_scatter.h), WET only
+constexpr uint32_t kBindingWet = 13; // (added by the rain) the puddles' wet mask (vulkan_rain.h rain_wet_mask), WET only
 // (round WF) 14 - 21: the light list and the radiance cache (vulkan_light_list.h FrameLightList - the alias table, the
 // emitters, the lamps, the instances' first triangles, the triangles' slots, the sky's grid and its alias, the cache),
 // 22 their block (ListBlock) - the LIST variants only
@@ -998,7 +997,7 @@ struct ReflectionState {
     VkSampler sampler = VK_NULL_HANDLE;
     VkShaderModule vertex = VK_NULL_HANDLE;
     std::array<VkPipeline, 4> trace{}; // single-sampled depth, multisampled; then the same with the sky (SKY)
-    std::array<VkPipeline, 2> trace_wet{}; // (added by the decals) single-sampled, without and with the sky (on first use)
+    std::array<VkPipeline, 2> trace_wet{}; // (added by the rain) single-sampled, without and with the sky (on first use)
     // (round WF) the same lit by the light list (a view ReSTIR GI lit): the trace's 4, then the puddles' 2 (on first use)
     std::array<VkPipeline, 6> trace_listed{};
     bool listed_failed = false;
@@ -1008,7 +1007,7 @@ struct ReflectionState {
     std::vector<std::unique_ptr<ViewSlot>> slots;
     bool standard_samples = false;
     bool failed = false;
-    bool wet_failed = false; // (added by the decals) the puddles' trace couldn't be made
+    bool wet_failed = false; // (added by the rain) the puddles' trace couldn't be made
     std::string wet_error;   // ... and why
     uint64_t passes = 0;
     uint64_t without_mirrors = 0;
@@ -1236,7 +1235,7 @@ std::string compute_source(const char* body, bool multisampled, bool materials, 
     return source;
 }
 
-// (added by the decals - vulkan_scatter.h) The trace's body with the puddles: where the decals' wet mask (kBindingWet)
+// (added by the rain - vulkan_rain.h) The trace's body with the puddles: where the rain's wet mask (kBindingWet)
 // has a puddle and the surface shown is the world's, it reflects as water does - its reflectivity the mask's (if more
 // than its own), rt::kReflectWaterF0 face-on and Schlick's curve, the whole of it (no environment mask). (Round W2) A
 // surface the light model shades through its map (CLASS_SURFACE) is the world shader's wet material instead - its F0
@@ -2135,7 +2134,7 @@ VkImageUsageFlags rt_reflections_depth_usage(const Backend& state, VkFormat form
 
 namespace {
 
-// (added by the decals) The trace with the puddles (vulkan_scatter.h), single-sampled, with or without the sky - made on
+// (added by the rain) The trace with the puddles (vulkan_rain.h), single-sampled, with or without the sky - made on
 // first use; null (logged once, the reason in `why` when given) when it can't be.
 VkPipeline wet_pipeline(Backend& state, bool sky, std::string* why = nullptr)
 {
@@ -2243,10 +2242,9 @@ bool record_rt_reflection_pass(Backend& state, const rt::ViewDrawn& view)
         }
         return false;
     }
-    // (added by the decals) the puddles' wet mask the decals drew for this viewport (single-sampled targets); (added by the
-    // rain - vulkan_rain.h) the rain's when it drew one: its films and puddles over the decals' puddles
-    const Image* const rain_wet = rain_wet_mask(state, view.rect);
-    const Image* const wet = rain_wet != nullptr ? rain_wet : scatter_wet_mask(state, view.rect);
+    // (added by the rain - vulkan_rain.h) the wet mask it drew for this viewport (single-sampled targets): its films and
+    // puddles
+    const Image* const wet = rain_wet_mask(state, view.rect);
     if (scene.reflective_instances == 0 && wet == nullptr) {
         ++own.without_mirrors;
         if (first_report(state, kReportNoMirrors)) {

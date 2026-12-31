@@ -619,7 +619,7 @@ bool alike(Surface s, Surface other)
 
 #ifndef CHECK
 // (round PT4d) The depth's own surface at pixel `p` (its point `here`, seen along `dir`): where the drawn surface isn't the
-// one the rays find - its outline drawn smoothed by the tessellation, a skinned body's, grass and litter drawn without a
+// one the rays find - its outline drawn smoothed by the tessellation, a skinned body's, grass drawn without a
 // ray-traced copy - the point from the depth, its normal from the nearer neighbours' depths (facing the eye), a diffuse
 // material (the inputs carry the light a white diffuser gets: the shading puts it on the surface's own material; no
 // albedo for the lit-already colours' input). Before, such pixels got no lamps here - and none from the lamps pass (one

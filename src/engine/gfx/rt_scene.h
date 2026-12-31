@@ -87,9 +87,8 @@ enum InstanceFlag : uint32_t {
     // (rt_surface_class.h kAddsLight): no surface for a light ray (its own instance mask)
     kAddsLight = 1U << 8,
     // (round PG - an instance's flags only, with kObject) drawn by a pass of its own after the ray-traced lighting - the
-    // clutter's items, the particles, the level's billboards (render_pc/rt_apart.h, scatter_world.h): an occluder and a
-    // surface for the light rays and the secondary rays (shadows, occlusion, bounce, reflections, the path tracer),
-    // never a camera ray's surface (its pixels are not in the depth those passes read)
+    // particles, the level's billboards (render_pc/rt_apart.h): an occluder and a surface for the light rays and the
+    // secondary rays (shadows, occlusion, bounce, reflections, the path tracer), never a camera ray's surface (its pixels are not in the depth those passes read)
     kDrawnApart = 1U << 9,
     // (round EMIT - a Material's flags only) drawn with no culling (the material's two-sided flag): both its faces are
     // seen, so an emitting one sends its light from both; without it only its front (kFrontFaceSign) is ever drawn, and
@@ -569,12 +568,10 @@ inline constexpr int kUpscale = 950;      // (added by the upscaler) the view's 
 inline constexpr int kMeter = 940;        // (round AE) the camera's meter on the scene's light as drawn - after every lit
                                           // pass, before the upscaler / denoiser (world_drawn)
 inline constexpr int kStyle = 975;        // (added by the art style) the toon filter, at the output's size (world_drawn)
-inline constexpr int kDecals = 390;      // (added by the decals) the marks on the shaded ground, before the reflections
-inline constexpr int kRain = 395;        // (added by the rain) the wet mask after the decals, before the reflections; the
+inline constexpr int kRain = 395;        // (added by the rain) the wet mask after the shading, before the reflections; the
                                          // drops and splashes before the fog (opaque_drawn, world_drawn)
 inline constexpr int kSnow = 440;        // (added by the snow) the trails' layer over the shaded ground; its spray and the
                                          // falling snow before the fog (opaque_drawn, world_drawn)
-inline constexpr int kClutter = 445;     // (added by the clutter) the small props, after the reflections, before the grass
 inline constexpr int kGrass = 450;        // (added by the grass) the blades, over the shaded ground (opaque_drawn)
 inline constexpr int kCel = 960;          // (added by cel shading) the world's outlines, at the output's size (world_drawn)
 inline constexpr int kLens = 970;          // (added by the fisheye lens) the warp, before the art style (world_drawn)
@@ -584,14 +581,14 @@ inline constexpr int kDebugView = 990;     // (round FA) the lighting's debug vi
                                            // map over the finished picture (world_drawn)
 inline constexpr int kSurfaceInputs = 60;   // (round V - gpu_vulkan/vulkan_surface_light.h) a view lit per surface: its
                                             // light inputs begun from the prepass's depth, before the shadows
-inline constexpr int kSurfaceShading = 392; // ... its kept draws shaded with them: after the lamps and the decals (which
-                                            // write the inputs), before the rain's wet mask and the reflections
+inline constexpr int kSurfaceShading = 392; // ... its kept draws shaded with them: after the lamps (which write
+                                            // the inputs), before the rain's wet mask and the reflections
 inline constexpr int kLayerOne = 61;        // (round U1 LAYERS - gpu_vulkan/vulkan_front_layer.h) layer 1's G-buffer: the
                                             // nearest see-through surface's depth and tile list, before ReSTIR DI
 inline constexpr int kFrontLayer = 391;     // (round FL - gpu_vulkan/vulkan_front_layer.h) the disc's light on layer 1 and its
                                             // mirror and what is behind (after ReSTIR GI's light list), before the shading
 inline constexpr int kDenoise = 380;      // (round DENOISE - gpu_vulkan/vulkan_denoise.h) the light inputs denoised where
-                                          // Ray Reconstruction doesn't: after ReSTIR GI, before the decals and the shading
+                                          // Ray Reconstruction doesn't: after ReSTIR GI, before the shading
 inline constexpr int kDenoiseMotion = 951; // (round RR1) ... its view's motion begun where the upscaler didn't take the
                                            // view: view_begins, right after the upscaler's (kUpscale) has decided
 inline constexpr int kLights = 350;       // (added by the night lighting) the lamps' light: after the bounce, before the

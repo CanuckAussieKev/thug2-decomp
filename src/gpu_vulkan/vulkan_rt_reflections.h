@@ -61,7 +61,7 @@ struct Backend;
 
 inline constexpr uint32_t kReflectionMask = 0x01 | 0x02 | 0x04; // (world, objects, alpha-tested)
 // (round PG) the reflected rays' (not the camera's): + what is drawn apart (vulkan_rt_scene.h kMaskDrawnApart - the
-// clutter, particles, billboards are seen in a reflection; the camera's ray finds the pixel's own surface without them)
+// particles, billboards are seen in a reflection; the camera's ray finds the pixel's own surface without them)
 inline constexpr uint32_t kReflectedRayMask = kReflectionMask | 0x08;
 inline constexpr float kReflectionDistance = 20000.0F;         // how far a reflection ray looks (world units)
 // (added for the surface reflections; round M) the roughest surface-map texel the pass traces: its reflection fades out
@@ -73,8 +73,7 @@ inline constexpr float kReflectionRoughest = 0.7F;
 // rt_reflections is on, ray tracing is enabled and the format can be sampled, else none (make_depth_surface).
 [[nodiscard]] VkImageUsageFlags rt_reflections_depth_usage(const Backend& state, VkFormat format);
 
-// (added by the decals) Whether the reflections run (rt_reflections on, ray tracing enabled): the decals' pass then draws
-// the puddles' wet mask (vulkan_scatter.h scatter_wet_mask), which the trace reads - a puddle reflects as water. No lock.
+// Whether the reflections run (rt_reflections on, ray tracing enabled). No lock.
 [[nodiscard]] bool rt_reflections_active(const Backend& state);
 // (the check's) The trace with the puddles made (both variants): whether it compiled - why not in `error` (the shader
 // compiler's messages). The caller holds the lock.

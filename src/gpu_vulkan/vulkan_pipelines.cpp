@@ -1371,8 +1371,8 @@ VkPipeline Pipelines::make(const PipelineKey& key, std::string* error, bool draw
              .alphaBlendOp = VK_BLEND_OP_MAX,
              .colorWriteMask = motion_mask},
         }};
-        // (round DECAL - PipelineKey::dbuffer) the decals' two inputs, each layer over the last as the decals' pass lays
-        // its marks (vulkan_scatter.cpp): the base's weight a product, the layers' premultiplied values a sum over it
+        // (round DECAL - PipelineKey::dbuffer) the decals' two inputs, each layer over the last: the base's
+        // weight a product, the layers' premultiplied values a sum over it
         if (key.dbuffer != 0U) {
             for (VkPipelineColorBlendAttachmentState& over : blend_attachments) {
                 over = {.blendEnable = VK_TRUE,

@@ -83,7 +83,7 @@ inline constexpr uint32_t kFogMaxHistory = 32; // frames
 // a history that starts again is seeded with this many frames of the froxels' light (vulkan_rt_history.h seed_frames)
 inline constexpr uint32_t kFogSeedFrames = 8;
 inline constexpr uint32_t kFogViewSlots = 4;
-// (world, objects: what shadows the fog; round PG: what is drawn apart - the clutter, particles, billboards)
+// (world, objects: what shadows the fog; round PG: what is drawn apart - particles, billboards)
 inline constexpr uint32_t kFogMask = 0x01 | 0x02 | 0x08;
 // (added by the volumetric light) with the material table and the frame's geometry the cut-outs too, by their alpha
 // (vulkan_rt_scene.h cutout_rays_glsl: light through foliage, fences and grates - the one lighting path's test)

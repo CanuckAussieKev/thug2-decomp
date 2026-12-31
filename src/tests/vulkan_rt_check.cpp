@@ -45,7 +45,6 @@
 #include "engine/gfx/rt_poses.h"
 #include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_surface_class.h"
-#include "engine/gfx/scatter.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_context.h"
@@ -1519,7 +1518,7 @@ void check_micromaps(render::Gpu& gpu, Tally* tally, std::mt19937& random, uint6
     gpu.release_texture(texture);
 }
 
-// --- (round PG) what is drawn apart: particles, billboards, clutter -------------------------------------------------
+// --- (round PG) what is drawn apart: particles, billboards -------------------------------------------------
 
 constexpr uint32_t kMaskApart = 0x08;       // (vulkan_rt_scene.h kMaskDrawnApart)
 constexpr uint32_t kMaskCameraRay = 0x87;   // (a camera ray's kinds: RAY_DRAWN)
@@ -1559,13 +1558,12 @@ TracedRay apart_ray(float x, float z, float u, float v, uint32_t mask, bool cuto
             .cutouts = cutouts};
 }
 
-// (round PG - engine/gfx/rt_apart.h, render_pc/rt_record.cpp record_apart / record_clutter) Particles as a per-frame
+// (round PG - engine/gfx/rt_apart.h, render_pc/rt_record.cpp record_apart) Particles as a per-frame
 // mesh (the store's: built anew each frame) - a cut-out quad by the texture's alpha (the micromaps' disc: drawn in the
 // middle, empty in the corner), a blended one seen through by its coverage, an added one light that passes - each with
 // the instance flags the classification gives (rt_surface_class.h) and kDrawnApart: the light rays (kMaskDrawnApart)
 // meet them, a camera ray's kinds never; the next frame's quads somewhere else (more of them) are where the rays meet
-// them. And a clutter item (a can, turned, tilted, sized): its parts' meshes (scatter::ray_part_triangles) placed by
-// scatter::ray_item_transform, rays toward it compared with the processor's trace of the same triangles.
+// them.
 // --- (round MIST) a light ray through the water: the waves' facet ---------------------------------------------------
 
 // The water shader's waves (gpu_vulkan/water_shader.cpp water_wave / water_swell, no fade - a ray's footprint 0) at rest
@@ -1934,132 +1932,10 @@ void check_drawn_apart(render::Gpu& gpu, Tally* tally, uint64_t* frame)
     tally->check(store.size() == 0 && after_release.meshes + 3 == before_release.meshes,
                  text::format("drawn apart: the store's meshes released (%u -> %u)", before_release.meshes,
                               after_release.meshes));
-
-    // a clutter item: a can (body and label), turned, tilted, sized, at a root
-    const std::vector<render::scatter::MeshVertex> kinds = render::scatter::make_meshes();
-    std::vector<render::scatter::MeshVertex> all;
-    std::vector<std::pair<uint32_t, uint32_t>> runs;
-    for (const uint32_t part : render::scatter::ray_parts_of(render::scatter::ItemKind::kCan)) {
-        const std::vector<render::scatter::MeshVertex> triangles = render::scatter::ray_part_triangles(kinds, part);
-        runs.emplace_back(static_cast<uint32_t>(all.size()), static_cast<uint32_t>(triangles.size()));
-        all.insert(all.end(), triangles.begin(), triangles.end());
-    }
-    constexpr uint32_t kMeshVertexBytes = sizeof(render::scatter::MeshVertex);
-    std::vector<uint8_t> bytes(all.size() * kMeshVertexBytes);
-    std::memcpy(bytes.data(), all.data(), bytes.size());
-    render::GpuVertexBuffer* buffer = nullptr;
-    if (runs.size() != 2 || all.empty() ||
-        gpu.create_vertex_buffer(static_cast<uint32_t>(bytes.size()), 0, 0, value::kPoolDefault, &buffer) !=
-            value::kResultOk ||
-        !fill_vertices(gpu, buffer, bytes, false)) {
-        tally->check(false, "drawn apart: the clutter's can made");
-        gpu.release_texture(texture);
-        return;
-    }
-    render::scatter::Item can;
-    can.root = {500.0F, 3.0F, -20.0F};
-    can.packed = (static_cast<uint32_t>(render::scatter::ItemKind::kCan) << render::scatter::kItemKindShift) |
-                 (5U << render::scatter::kItemVariantShift) | (77U << render::scatter::kItemFacingShift) |
-                 (200U << render::scatter::kItemHashShift);
-    can.size = 6.0F;
-    can.tilt = 1.2F;
-    const Transform rows = render::scatter::ray_item_transform(can);
-    rt::Material painted;
-    painted.colour = {0.6F, 0.6F, 0.62F, 1.0F};
-    const rt::MaterialId can_material = rt::next_material_id();
-    backend->set_material(can_material, painted);
-    std::vector<rt::MeshId> can_meshes;
-    std::vector<rt::Instance> can_instances;
-    std::vector<WorldTriangle> reference;
-    for (std::size_t part = 0; part < runs.size(); ++part) {
-        const auto [first, count] = core::at(runs, part);
-        const rt::MeshId id = rt::next_mesh_id();
-        backend->add_mesh(id, {.vertices = buffer,
-                               .vertex_offset = first * kMeshVertexBytes,
-                               .vertex_stride = kMeshVertexBytes,
-                               .vertex_count = count,
-                               .position_offset = 0,
-                               .vertex_buffer_bytes = static_cast<uint32_t>(bytes.size()),
-                               .normal_offset = offsetof(render::scatter::MeshVertex, normal),
-                               .normal_format = rt::kNormalFloat3});
-        can_meshes.push_back(id);
-        rt::Instance instance = micro_instance(id, can_material, rt::kObject | rt::kDrawnApart | rt::kOpaque |
-                                                                     rt::kCastsShadow, 0.0F, 0.0F);
-        instance.object_to_world = rows;
-        can_instances.push_back(instance);
-        for (uint32_t k = 0; k + 3 <= count; k += 3) {
-            const auto corner = [&](uint32_t at) {
-                const render::scatter::MeshVertex& v = core::at(all, first + at);
-                return transformed(rows, {v.position[0], v.position[1], v.position[2]});
-            };
-            reference.push_back({.a = corner(k), .b = corner(k + 1), .c = corner(k + 2),
-                                 .instance = static_cast<uint32_t>(part), .primitive = k / 3,
-                                 .material = can_material, .mask = kMaskApart});
-        }
-    }
-    for (int i = 0; i < 3; ++i) {
-        micro_frame(gpu, can_instances, frame);
-    }
-    // rays toward the sun's way - each aimed at a point of one of the can's triangles from 100 units back (a shadow ray
-    // seen from its other end), and as many beside it
-    const V3 toward{.x = 0.35, .y = -0.85, .z = 0.4};
-    const V3 unit = toward * (1.0 / length(toward));
-    std::mt19937 random(7);
-    std::uniform_int_distribution<std::size_t> pick(0, reference.size() - 1);
-    std::uniform_real_distribution<double> share_of(0.05, 0.9);
-    std::vector<TracedRay> rays;
-    for (int i = 0; i < 2048; ++i) {
-        const WorldTriangle& t = core::at(reference, pick(random));
-        double u = share_of(random);
-        double v = share_of(random);
-        if (u + v > 0.95) {
-            u = 0.95 - u * 0.5;
-            v = 0.95 - u - 0.01;
-        }
-        V3 target = t.a + ((t.b - t.a) * u) + ((t.c - t.a) * v);
-        if ((i % 4) == 3) {
-            target = target + V3{.x = 0.0, .y = 0.0, .z = 40.0}; // (well beside the can)
-        }
-        const V3 from = target - (unit * 100.0);
-        rays.push_back({.origin = {static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
-                        .direction = {static_cast<float>(unit.x), static_cast<float>(unit.y), static_cast<float>(unit.z)},
-                        .t_min = 0.0F,
-                        .t_max = 200.0F,
-                        .cull_mask = (i % 8) == 1 ? 0x07U : kMaskApart,
-                        .cutouts = true});
-    }
-    std::vector<TracedHit> hits;
-    const bool traced = trace(rays, &hits);
-    int compared = 0;
-    int differ = 0;
-    int unclear = 0;
-    int hit_count = 0;
-    for (std::size_t i = 0; traced && i < rays.size(); ++i) {
-        const Reference expected = trace_reference(reference, core::at(rays, i));
-        const TracedHit& got = core::at(hits, i);
-        if (expected.unclear) {
-            ++unclear;
-            continue;
-        }
-        ++compared;
-        hit_count += got.hit ? 1 : 0;
-        const bool same = got.hit == expected.hit && (!got.hit || std::abs(got.t - expected.t) < 1e-2);
-        differ += same ? 0 : 1;
-    }
-    tally->check(traced && differ == 0 && hit_count > 0 && compared > 1000,
-                 text::format("drawn apart: a clutter item (a can, turned, tilted, sized) casts where its triangles are: "
-                              "%d rays compared with the processor's (%d hits), %d differ, %d too close to call; the "
-                              "world's and objects' kinds (0x07) never meet it",
-                              compared, hit_count, differ, unclear));
-    for (const rt::MeshId id : can_meshes) {
-        backend->remove_mesh(id);
-    }
     for (const rt::MaterialId id : ids) {
         backend->remove_material(id);
     }
-    backend->remove_material(can_material);
     micro_frame(gpu, {}, frame);
-    gpu.release_vertex_buffer(buffer);
     gpu.release_texture(texture);
 }
 

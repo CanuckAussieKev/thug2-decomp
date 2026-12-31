@@ -66,7 +66,7 @@ start-up one to a reason.
 
 - `ray_tracing` needs the Vulkan renderer, a ray tracing GPU and the 64-bit game. Shadows, occlusion, bounce light,
   lamps, reflections, volumetric fog, the relit mode, the sky model and Ray Reconstruction need ray tracing.
-- Vulkan only: every `rt_*` effect, grass, decals, clutter, water, the art styles, HDR, the
+- Vulkan only: every `rt_*` effect, grass, water, the art styles, HDR, the
   upscaler, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day, smooth curves,
   the frame pacing, anisotropy and msaa, the distance scales.
 - The upscaler and Reflex need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX. DLAA is its own switch

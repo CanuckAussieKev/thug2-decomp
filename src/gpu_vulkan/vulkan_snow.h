@@ -19,7 +19,7 @@
 //      kSnowUniformsBinding, the sky map at kSnowSkyBinding). It is lit as the surface is - the bake, the time of day's
 //      relit light, the per-pixel lighting, the traced shadows after: the one lighting path.
 //   2. The layer (opaque_drawn, rt::ViewOrder::kSnow: after the ray-traced shadows, occlusion, bounce, lamps and
-//      reflections have shaded the ground, before the clutter and the grass): the snow's own surface over all the open
+//      reflections have shaded the ground, before the grass): the snow's own surface over all the open
 //      ground round the camera - a camera-centred grid of levels (kSnowGridQuads cells a side, each level's cell twice
 //      the last's from the trails' texel, out to kSnowLayerReach; a level's vertices near its edge move onto the next
 //      level's grid, the inner level drawn where it is), each vertex the snow's top there (snow::surface_at's twin: the
@@ -119,18 +119,6 @@ void snow_key(Backend& state, const GpuStateBlock& block, const DrawCall& call, 
 // (round CACHED) Whether snow_key may cover any draw now (false: it leaves every draw's key and descriptors as they are).
 [[nodiscard]] bool snow_may_cover();
 
-// The snow on the ground as another pass reads it - the decals' (vulkan_scatter.h: the marks the scatter put on the
-// collision's faces lie under the snow, faded by its cover there). `on` false: snow off, or no sky map on the device.
-// The sky map's cells (nearest): each its top's height (the low 16 bits over [range.x, range.x + range.y], 0 none) and
-// the cover there (the high 16 bits: snow::slope_cover of the face) - a point no lower than the top less map.w is that
-// face. The caller holds the lock.
-struct SnowGround {
-    bool on = false;
-    VkDescriptorImageInfo sky{};
-    std::array<float, 4> map{};   // x, z: the first cell's corner; z: a cell's size; w: the slack (units)
-    std::array<float, 4> range{}; // x: the heights' low; y: their span; z, w: the map's columns and rows
-};
-[[nodiscard]] SnowGround snow_ground(Backend& state);
 
 // The listener's work (also the check's). The caller holds the lock. False: nothing recorded (off, no sky map, nothing
 // to draw, the targets can't take it, the pass can't be made - logged once).

@@ -184,7 +184,7 @@ inline std::string flags_problem(uint32_t flags)
         return "light only but not an opaque world mesh"; // (round GLAZING: a light file's seal)
     }
     if ((flags & kDrawnApart) != 0U && !object) {
-        return "drawn apart but not an object"; // (round PG: the clutter, particles, billboards are objects)
+        return "drawn apart but not an object"; // (round PG: particles, billboards are objects)
     }
     return "";
 }

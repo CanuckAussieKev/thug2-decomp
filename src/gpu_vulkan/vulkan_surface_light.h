@@ -26,8 +26,8 @@
 //      lamps' light on the traced albedo (RGBA16F), the decals' material layers (two RGBA16F: round DB) - and the passes
 //      write into them instead
 //      of over the colour: the sun shadows (vulkan_rt_shadows.h) the visibility and the share, the occlusion
-//      (vulkan_rt_effects.h) the indirect light's visibility, the lamps (vulkan_rt_lights.h) their light, the decals
-//      (vulkan_scatter.h) their marks - material layers (the deferred decal's DBuffer): the surface's albedo, roughness
+//      (vulkan_rt_effects.h) the indirect light's visibility, the lamps (vulkan_rt_lights.h) their light;
+//      the game's overlays are laid as material layers (the deferred decal's DBuffer): the surface's albedo, roughness
 //      and F0 edited before it is lit.
 //   3. At ViewOrder::kSurfaceShading the kept draws are drawn, in their order, with the inputs bound
 //      (FragmentKey::light kLightInputs; ff_shaders.cpp kLightInputsGlsl): a fragment that is the surface the inputs were
@@ -42,7 +42,7 @@
 //      (blended by their alpha, writing no depth: painted shadows, grime and stain cards over a wall) are laid where they
 //      lie on the surface the inputs were made for (the layer test, ff_key.h kLayerLift): each writes its material over
 //      the decals' inputs (FragmentKey::light kLightLayerWrite - albedo, roughness and F0 by its alpha, DBuffer's blend,
-//      PipelineKey::dbuffer) as the decals' pass lays its marks; then that surface is shaded with the composite material
+//      PipelineKey::dbuffer); then that surface is shaded with the composite material
 //      and writes Ray Reconstruction's guides from it, and the overlay's own shaded draw is discarded there
 //      (kLightLayer) - neither a second surface lit apart nor a transparency over the denoised picture. Before, such an
 //      overlay was a transparency: lit apart (its own light - the front layer's or the wall's raw inputs) and drawn into
@@ -71,7 +71,7 @@ struct SurfaceInputs {
     Image* depth = nullptr;
     // (round DB) The decals as material layers - the deferred decal's DBuffer (UE's DBuffer decals): the surface's material
     // before its light is albedo x decals.a + decals.rgb, roughness x layer.a + layer.r, F0 x layer.a + layer.g (RGBA16F
-    // each, (0, 0, 0, 1) where none: the decals' pass lays each mark over the last - vulkan_scatter.h)
+    // each, (0, 0, 0, 1) where none: each layer laid over the last - lay_layers)
     Image* decals = nullptr;
     Image* layer = nullptr;
     Image* guides = nullptr; // (RGBA32UI storage, 0 where none: Ray Reconstruction's guides, written by the surfaces)

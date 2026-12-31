@@ -18,8 +18,8 @@
 //      material wet before its light (ff_shaders.cpp kWetBlock, rain::surface_glsl: the albedo darkened by Lekner and
 //      Dorf's law where water fills the pores, lies as a film or stands in a puddle; the roughness toward still water's
 //      there; rings from the drops on the puddles). WetUniforms at kWetUniformsBinding, the map at kWetMapBinding.
-//   2. The wet mask (opaque_drawn, rt::ViewOrder::kRain: after the decals, before the reflections): the share of each
-//      pixel's surface under a film or a puddle - the same function - over the decals' puddles (the most of either):
+//   2. The wet mask (opaque_drawn, rt::ViewOrder::kRain: after the shading, before the reflections): the share of each
+//      pixel's surface under a film or a puddle - the same function:
 //      the ray-traced reflections' trace reads it (rain_wet_mask): there the ground reflects as water does.
 //   3. The drops (world_drawn, the same order: before the fog and the tone mapping): kRainNearDrops in a box round the
 //      camera and kRainFarDrops in a larger one round it, each a drop of the rate's size distribution (Marshall-Palmer
@@ -80,7 +80,7 @@ bool record_rain_air(Backend& state, const rt::ViewDrawn& view);
 // (round W2) The rings the rain makes on standing water now (rain.h ripple_glsl's `ripple`: x the cell, units - 0 no
 // rain -, y the layers, z the clock, w the life) - what the world shader's wet ground and the reflections' trace read.
 [[nodiscard]] std::array<float, 4> rain_ripples_now();
-// The wet mask drawn this frame for `rect` (R8, SHADER_READ_ONLY_OPTIMAL; the decals' puddles in it too), or null.
+// The wet mask drawn this frame for `rect` (R8, SHADER_READ_ONLY_OPTIMAL), or null.
 [[nodiscard]] const Image* rain_wet_mask(const Backend& state, const std::array<uint32_t, 4>& rect);
 
 struct RainStats {

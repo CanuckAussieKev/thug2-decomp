@@ -1452,7 +1452,7 @@ InstanceShape shape_of(const rt::Instance& given, bool alpha_tested)
     } else if ((given.flags & rt::kObject) != 0) {
         mask = kMaskObjects;
     }
-    // (round PG) drawn apart (clutter, particles, billboards): its solid and cut-out kinds a mask of their own - a light
+    // (round PG) drawn apart (particles, billboards): its solid and cut-out kinds a mask of their own - a light
     // ray's and a secondary ray's, never a camera ray's; seen-through and added ones keep theirs
     if ((given.flags & rt::kDrawnApart) != 0 && mask != kMaskAddsLight && mask != kMaskNoShadow) {
         mask = kMaskDrawnApart;
@@ -1610,7 +1610,7 @@ void plan_micromaps(Backend& state, Scene& made, const rt::FrameRecord& record)
     });
     for (const rt::Instance& given : record.instances) {
         if ((given.flags & rt::kDrawnApart) != 0U) {
-            continue; // (round PG: an object's - never a micromap; thousands of clutter instances, no lookup each)
+            continue; // (round PG: an object's - never a micromap)
         }
         const auto found = made.meshes.find(given.mesh);
         if (found == made.meshes.end()) {
@@ -1997,7 +1997,7 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     frame.meshes.clear();
     frame.meshes.reserve(record.instances.size());
     frame.reflective = 0;
-    // (round PG: the scene's own, kept from frame to frame - thousands of clutter instances made no new memory a frame)
+    // (round PG: the scene's own, kept from frame to frame - no new memory a frame)
     std::vector<VkAccelerationStructureInstanceKHR>& instances = made.instance_scratch;
     instances.clear();
     instances.reserve(record.instances.size());
@@ -2053,8 +2053,7 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     }
     const VkDeviceAddress waters_address =
         waters > 0 ? address_of(made.device, frame.water_surfaces) : VkDeviceAddress{0};
-    // (round PG) a mesh's row made once a frame - every instance of it has the same one but for its flags (the clutter:
-    // thousands of instances of a few meshes)
+    // (round PG) a mesh's row made once a frame - every instance of it has the same one but for its flags)
     // (round CPU: in the scene's map, kept from frame to frame - Scene::mesh_rows)
     // (round PERSIST: made again only when its inputs changed - mesh_row)
     const uint64_t now = ++made.rows_made;
@@ -2071,7 +2070,7 @@ void write_instances(Backend& state, Scene& made, FrameScene& frame, const rt::F
     if (made.places.size() < record.instances.size()) {
         made.places.resize(record.instances.size());
     }
-    // (the run of instances of one mesh and material before - the clutter's, emitted in such runs: no lookups)
+    // (the run of instances of one mesh and material before: no lookups)
     Scene::MeshRow* last_row = nullptr;
     rt::MeshId last_mesh = 0;
     uint64_t last_material = std::numeric_limits<uint64_t>::max();
@@ -4306,8 +4305,7 @@ bool hit_surface(uint instance, uint primitive, uint id, vec2 barycentrics, mat4
 // (round BAKEALB - one layer set) A camera ray's surface: trace_drawn's (its `expected` depth), its passes at the cone's
 // levels, and the blended world layer lying on it (a painted line, a grime card - trace_drawn_layered) laid over its
 // material by the layer's drawn alpha - albedo, F0 and roughness, the DBuffer's blend the raster lays it with (round
-// DECAL: kLightLayerWrite), so the rays' primary and the raster's albedo hold the same layer. The scatter's own marks
-// (vulkan_scatter.h decals) are the raster's alone: they aren't in the scene the rays trace.
+// DECAL: kLightLayerWrite), so the rays' primary and the raster's albedo hold the same layer.
 bool camera_surface(vec3 eye, vec3 dir, float reach, float expected, HitCone cone, out uint instance, out uint primitive,
                     out uint id, out vec2 barycentrics, out float t, out mat4x3 to_world, out HitSurface h)
 {

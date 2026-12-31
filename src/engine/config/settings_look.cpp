@@ -145,10 +145,6 @@ const std::vector<Knob>& knobs()
         {"grass", S::kStreet, false},
         {"grass_density", S::kStreet, true, P::kSlider, 0.25F, 4.0F},
         {"grass_height", S::kStreet, true, P::kSlider, 0.25F, 3.0F},
-        {"rt_decals", S::kStreet, false},
-        {"rt_decals_density", S::kStreet, true, P::kSlider, 0.25F, 4.0F},
-        {"clutter", S::kStreet, false},
-        {"clutter_density", S::kStreet, true, P::kSlider, 0.25F, 4.0F},
 
         {"rt_pbr", S::kSurfaces, false},
         {"rt_pbr_objects", S::kSurfaces, false},

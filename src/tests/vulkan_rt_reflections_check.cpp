@@ -2273,6 +2273,18 @@ int run(const Options& options, SDL_Window* window)
         render::vulkan::set_rt_pbr_settings({});
         rt::ray_tracing()->set_material(mirror.floor_material, floor_surface(0.0F));
         run_surface(gpu, mirror, &tally); // (added for the surface reflections)
+        // the trace with the rain's puddles (with and without the sky)
+        {
+            std::string wet_why;
+            bool wet_made = false;
+            {
+                render::vulkan::Backend& state = render::vulkan::backend();
+                const std::scoped_lock lock(state.mutex);
+                wet_made = render::vulkan::make_rt_reflection_wet_trace(state, &wet_why);
+            }
+            tally.check(wet_made, "the trace with the puddles made (with and without the sky)" +
+                                      (wet_made ? std::string() : ": " + wet_why));
+        }
         // (round WF) the traces whose hits the light list and the radiance cache light (a view ReSTIR GI lit)
         std::string why;
         bool listed = false;

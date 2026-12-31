@@ -993,7 +993,7 @@ void log_photometry(const LevelLights& lights)
 // (rt_daylight.h light_source: the clock's, or the level's own time's - day_clock publishes either), never a light worked
 // out here: before, with the clock off, the world's sun was made here from the level's own day (a default sun where the
 // light file gave none) while the scene's sun - the shadows', the world surfaces' - came from the file alone, so objects
-// and clutter were lit by a sun the world didn't have. A sealed interior's state has no sun or sky already
+// were lit by a sun the world didn't have. A sealed interior's state has no sun or sky already
 // (rt_daylight.h set_outside_none).
 // (round LD4b) Whether the level's light file seals its interior (`"outside": "none"`): the sun, the moon and the sky
 // light nothing. Told to the clock's published light (rt_daylight.h set_outside_none) as it changes.

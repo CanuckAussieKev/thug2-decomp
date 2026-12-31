@@ -27,7 +27,6 @@
 #include "engine/gfx/rt_material_table.h"
 #include "engine/gfx/rt_display.h"
 #include "engine/gfx/rt_scene.h"
-#include "engine/gfx/scatter.h"
 #include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/ff_uniforms.h"
 #include "gpu_vulkan/glsl_compiler.h"
@@ -654,7 +653,7 @@ float grass_keep(const GrassView& view, float distance) { return grass_thin(view
 
 bool grass_seen(const GrassView& view, float distance)
 {
-    return view.pixel > 0.0F && scatter::clutter_seen(view.height * kGrassTallest, distance, 1.0F / view.pixel);
+    return view.pixel > 0.0F && view.height * kGrassTallest >= 0.5F * distance * view.pixel;
 }
 
 float grass_wind_bend(float height_m, float near_ground)

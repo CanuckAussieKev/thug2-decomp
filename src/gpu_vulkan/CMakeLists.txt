@@ -69,7 +69,6 @@ add_library(thug2_gpu_vulkan STATIC
     vulkan_light_window.cpp
     vulkan_surface_trail.cpp
     vulkan_paint.cpp
-    vulkan_scatter.cpp
     vulkan_cel.cpp
     vulkan_surface_light.cpp
     vulkan_denoise.cpp

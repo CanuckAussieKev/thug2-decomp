@@ -12,7 +12,7 @@
 // (the specular input), both demodulated - into the view's light inputs; DLSS Ray Reconstruction denoises the shaded
 // frame when it runs. Without it (upscaler off, FSR, DLSS Super Resolution alone, any GPU) nothing did: the picture was
 // grainy. This pass denoises the two inputs where the shading reads them (ViewOrder::kDenoise: after ReSTIR GI, before
-// the decals and the shading), so the albedo and the specular term are put back after it - the textures stay sharp.
+// the shading), so the albedo and the specular term are put back after it - the textures stay sharp.
 // Our own implementation of NVIDIA's ReLAX (Kozlowski & Cheblokov, "ReLAX: A Denoiser Tailored to Work with the ReSTIR
 // Algorithm", GTC 2021) on SVGF (Schied et al. 2017) with A-SVGF's adaptive history (Schied et al. 2018) - no outside
 // code:

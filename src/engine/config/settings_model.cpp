@@ -469,7 +469,7 @@ std::vector<Decl> declarations()
 
         // ===== Surfaces: per-pixel lighting and the surface maps
         // (gpu_vulkan/vulkan_surface.h), detail materials (vulkan_detail.h), reflections (vulkan_rt_reflections.h),
-        // grass (vulkan_grass.h), decals and clutter (vulkan_scatter.h), water (vulkan_water.h)
+        // grass (vulkan_grass.h), water (vulkan_water.h)
         // (round LD2 - docs/design/lights-data.md: nothing of the original's bake lights a ray-traced level - every level
         // is lit by its light file's lamps and the sun, moon and sky; the relit mode and its rays are gone)
         gfx("rt_relit", K::kSwitch, "0").retire(t::kRetiredLightFile),
@@ -573,18 +573,6 @@ std::vector<Decl> declarations()
             .open()
             .need(on("paint_trails"))
             .live(E::kPaint),
-        gfx("rt_decals", K::kSwitch, "0").tab(G::kSurfaces, t::kOptDecals, t::kOptDecalsHelp).need(vulkan(), t::kNeedsVulkan).live(E::kScatter),
-        gfx("rt_decals_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptDecalsDensity, t::kHelpRtDecalsDensity)
-            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh), c("3", "Grimy")})
-            .need(on("rt_decals"))
-            .live(E::kScatter),
-        gfx("clutter", K::kSwitch, "0").tab(G::kSurfaces, t::kOptClutter, t::kOptClutterHelp).need(vulkan(), t::kNeedsVulkan).live(E::kScatter),
-        gfx("clutter_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptClutterDensity, t::kHelpClutterDensity)
-            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("2", t::kHigh), c("3", "Messy")})
-            .need(on("clutter"))
-            .live(E::kScatter),
         gfx("rt_water", K::kSwitch, "0").tab(G::kSurfaces, t::kOptWater, t::kOptWaterHelp).need(vulkan(), t::kNeedsVulkan).live(E::kWater),
         // (added by the physical waves: the weather's wind 10 m up, metres a second - engine/gfx/wind.h; auto: the air's
         // weather's, rt_fog_air. Each water body's waves are its wind's, fetch's and depth's - water_waves.h)
@@ -592,7 +580,7 @@ std::vector<Decl> declarations()
             .tab(G::kSurfaces, t::kOptWaterWind, t::kOptWindHelp)
             .pick({c("auto", t::kAuto), c("0", "Still"), c("2", "Light air"), c("5", "Breeze"), c("9", "Fresh"),
                    c("14", "Strong")})
-            .live(E::kWater), // (round W: the one wind - water, grass, clutter, snow, rain and clouds; not only rt_water's)
+            .live(E::kWater), // (round W: the one wind - water, grass, snow, rain and clouds; not only rt_water's)
         // (retired by the physical waves: the waves' height and the wind's strength and way are the weather's wind over
         // each body - rt_wind)
         gfx("rt_water_waves", K::kNumber, "1").retire(t::kRetiredWaves),
@@ -1132,7 +1120,6 @@ std::vector<Decl> declarations()
         debug("world_paint", K::kSwitch, "1").need(ray_tracing()).restart(t::kRestartStartUp),
         debug("world_paint_regions", K::kSwitch, "0").need(on("world_paint")).restart(t::kRestartStartUp),
         debug("rt_opacity_micromaps", K::kSwitch, "1").need(ray_tracing()).restart(t::kRestartDevice),
-        debug("rt_clutter", K::kSwitch, "1").need(ray_tracing()).live(O::kSelf),
         debug("rt_particles", K::kSwitch, "1").need(ray_tracing()).live(O::kSelf),
         debug("particles", K::kSwitch, "1").live(O::kSelf), // (round HAZE: 0 - drawn and traced neither)
         debug("rt_lights_log", K::kSwitch, "0").need(is_not("rt_lights", {"0"})).live(E::kLights),

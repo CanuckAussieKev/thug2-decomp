@@ -40,7 +40,7 @@ struct Backend;
 inline constexpr uint32_t kAoMaxHistory = 32;
 inline constexpr uint32_t kAoFilterPasses = 3;
 inline constexpr uint32_t kAoViewSlots = 4;
-// (world, objects, the cut-outs by their alpha; round PG: what is drawn apart - the clutter, particles, billboards)
+// (world, objects, the cut-outs by their alpha; round PG: what is drawn apart - particles, billboards)
 inline constexpr uint32_t kAoMask = 0x01 | 0x02 | 0x04 | 0x08;
 
 // The scene the rays are traced through: the frame's top-level acceleration structure (R2), VK_NULL_HANDLE when there is

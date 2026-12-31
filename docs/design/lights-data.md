@@ -218,7 +218,7 @@ same model stopped at the level's own time (`day_clock.cpp publish_own`: `fit_na
 time-of-day state now, the light `day_light_at` gives then, the weather's clouds over it). Nothing else works a sun
 out: the scene's sun the shadows, ReSTIR, the reflections and the air trace toward is that state's light
 (`rt_sun.h resolve_scene_sun`), the lit world's sun and sky are that state's (`rt_light_world.cpp
-publish_world_light` - which only copies it), the objects' key light, the clutter's and the grass's read the lit
+publish_world_light` - which only copies it), the objects' key light, the grass's read the lit
 world's, the sky, the clouds, the lamps' photocells, the meter and the frame's pre-exposure read the state itself.
 A direct light nothing traced is no light, for an object as for a world surface (`ff_shaders.cpp`).
 
@@ -230,7 +230,7 @@ air (`vulkan_rt_fog.cpp` `clock_air`).
 Before, `tod=level` published no state, and three places answered "is there a sun" apart: the scene's sun came from
 the file alone (no file, or a file without `sun`: none - so no shadow pass, no direct sun on the world, the original's
 projected skater shadow back), the lit world's sun was worked out in `publish_world_light` from the level's own day
-with a default sun (so the objects' key light, the clutter and the grass had a sun the world didn't - and an object
+with a default sun (so the objects' key light, the grass had a sun the world didn't - and an object
 whose key nothing traced took it whole: a white skater in a dark hall), and the lamps' photocells read a third copy
 kept with the emitters. The frame's pre-exposure exists only with a state, so at `tod=level` it was 1 and every
 display-referred colour (a glow card, a crowd sprite) took the whole camera factor - x 604 in a dark shop: white
@@ -681,7 +681,7 @@ longer needs relit data; it needs a light file (or lights nothing but the sun an
   `rt_relit_levels.json` to the light file (`"north"`; School's 105.6).
   - Deleted from the runtime: the relit world (per-vertex sun / sky retrace, the three bounce passes, the light stream's
     light / tint / lamps / sun / sky / colour words, write pacing, the first-light hold on a relight), the light field
-    and its window (grass and clutter now take the open sky's probe - render-unify's E7 gives them layer 0), the unlit
+    and its window (grass now takes the open sky's probe - render-unify's E7 gives it layer 0), the unlit
     objects' and billboards' field ratio, the objects' one light's ambient / fill / back (the key - the sun or moon - is
     the lit world's; their indirect light is ReSTIR GI's), cel shading's banding of the relit decomposition (cel shading
     bands the original's colours), the snow's relit-tint key, the shading branch's store environment and vertex sun

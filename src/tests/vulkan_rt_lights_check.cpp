@@ -2745,14 +2745,13 @@ LitGlowDraw& lit_glow_draw()
     return draw;
 }
 
-// (decals) A mark over the whole view - as the decals' pass lays one where rt_decals places it, at kDecals between the
-// inputs and the shading: (round DB) the decals' layers (the deferred decal's DBuffer - vulkan_surface_light.h) set to
+// A mark over the whole view, laid between the inputs and the shading: (round DB) the decals' layers (the deferred decal's DBuffer - vulkan_surface_light.h) set to
 // `albedo` (albedo x a + rgb) and `layer` (roughness x a + r, F0 x a + g). The default: a darkening by kMark (no colour
 // of its own, the material's roughness and F0 kept - a wet patch's kind).
 constexpr float kMark = 0.5F;
 class MarkListener final : public rt::ViewListener {
 public:
-    [[nodiscard]] int order() const override { return rt::ViewOrder::kDecals; }
+    [[nodiscard]] int order() const override { return rt::ViewOrder::kSurfaceShading - 2; }
     void opaque_drawn(const rt::ViewDrawn& /*view*/) override
     {
         render::vulkan::Backend& state = render::vulkan::backend();

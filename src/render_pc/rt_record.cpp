@@ -43,7 +43,6 @@
 #include "engine/gfx/rt_own_colour.h"
 #include "engine/gfx/rt_apart.h"
 #include "engine/gfx/rt_poses.h"
-#include "engine/gfx/scatter.h"
 #include "engine/gfx/draft/rt_relit.h"
 #include "engine/gfx/rt_dev.h"
 #include "engine/gfx/rt_scene.h"
@@ -70,7 +69,6 @@
 #include "render_pc/rt_light_world.h"
 #include "render_pc/light_fixtures.h"
 #include "render_pc/rt_openings.h"
-#include "render_pc/scatter_world.h"
 #include "render_pc/sub_mesh.h"
 #include "render_pc/vertex_buffers.h"
 #include "render_pc/water_bodies.h"
@@ -201,22 +199,8 @@ struct State {
     // draw's pose of the frame before, and are never registered
     rt::PoseStore poses;
     // (round PG) what is drawn apart (rt_apart.h): the particles' and billboards' triangles of the frame before, as
-    // per-frame meshes; and the clutter's items as instances of a mesh per part (scatter.h "the clutter in the rays")
+    // per-frame meshes
     rt::ApartStore apart;
-    struct ClutterRays {
-        GpuVertexBuffer* buffer = nullptr; // every part's triangles (scatter::MeshVertex), one after another
-        std::array<rt::MeshId, scatter::kRayParts> meshes{};
-        std::array<std::array<rt::MaterialId, scatter::kRayShades>, scatter::kRayParts> materials{};
-        bool tried = false; // (made once a device; not again after a failure)
-        std::vector<uint32_t> items; // (the frame's, reused)
-        std::array<std::vector<uint32_t>, std::size_t{scatter::kRayParts} * scatter::kRayShades> runs; // (by part, shade)
-        // each item's transform, made once a scatter (the items never move)
-        std::shared_ptr<const scatter::Scatter> placed_for;
-        std::vector<std::array<std::array<float, 4>, 3>> placed;
-    } clutter;
-    std::array<float, 3> camera{}; // the first viewport's camera, last drawn (the clutter is measured from it)
-    float camera_focal_pixels = 0.0F; // its projection's y scale x half its viewport's height (the clutter's size test)
-    bool camera_known = false;
     uint64_t frame = 0;
     bool recorded = false; // record_frame ran this frame (begin_frame not yet)
     bool begun = false;    // begin_frame called this frame
@@ -2792,130 +2776,6 @@ uint32_t decode_first_level(GpuTexture* texture, texel::Image* out)
     return desc.format;
 }
 
-// (round PG) The clutter's meshes - each part's triangles (scatter::ray_part_triangles) in one buffer of the Gpu's, a mesh
-// each - and its materials (each part's colour at each shade, untextured), made the first time they are wanted. False:
-// they couldn't be (logged once).
-bool clutter_ready(rt::RayTracing& rt)
-{
-    State::ClutterRays& own = state().clutter;
-    if (own.buffer != nullptr) {
-        return true;
-    }
-    if (own.tried) {
-        return false;
-    }
-    own.tried = true;
-    const std::vector<scatter::MeshVertex> meshes = scatter::make_meshes();
-    std::vector<scatter::MeshVertex> all;
-    std::array<std::pair<uint32_t, uint32_t>, scatter::kRayParts> runs{}; // first vertex, vertices
-    for (uint32_t part = 0; part < scatter::kRayParts; ++part) {
-        const std::vector<scatter::MeshVertex> triangles = scatter::ray_part_triangles(meshes, part);
-        core::at(runs, part) = {static_cast<uint32_t>(all.size()), static_cast<uint32_t>(triangles.size())};
-        all.insert(all.end(), triangles.begin(), triangles.end());
-    }
-    const auto bytes = static_cast<uint32_t>(all.size() * sizeof(scatter::MeshVertex));
-    void* data = nullptr;
-    if (bytes == 0 ||
-        gpu().create_vertex_buffer(bytes, gpu_value::kUsageWriteOnly, 0, gpu_value::kPoolDefault, &own.buffer) !=
-            gpu_value::kResultOk ||
-        own.buffer == nullptr) {
-        own.buffer = nullptr;
-        get_log("rt: the clutter's meshes couldn't be made - the clutter isn't in the rays");
-        return false;
-    }
-    if (gpu().lock_vertex_buffer(own.buffer, 0, 0, &data, 0) != gpu_value::kResultOk || data == nullptr) {
-        gpu().release_vertex_buffer(own.buffer);
-        own.buffer = nullptr;
-        get_log("rt: the clutter's meshes couldn't be written - the clutter isn't in the rays");
-        return false;
-    }
-    std::memcpy(data, all.data(), bytes);
-    gpu().unlock_vertex_buffer(own.buffer);
-    constexpr uint32_t kNormalAt = offsetof(scatter::MeshVertex, normal);
-    for (uint32_t part = 0; part < scatter::kRayParts; ++part) {
-        const auto [first, count] = core::at(runs, part);
-        rt::MeshId& id = core::at(own.meshes, part);
-        id = 0;
-        if (count == 0) {
-            continue;
-        }
-        id = rt::next_mesh_id();
-        rt.add_mesh(id, {.vertices = own.buffer,
-                         .vertex_offset = first * static_cast<uint32_t>(sizeof(scatter::MeshVertex)),
-                         .vertex_stride = sizeof(scatter::MeshVertex),
-                         .vertex_count = count,
-                         .position_offset = 0,
-                         .vertex_buffer_bytes = bytes,
-                         .normal_offset = kNormalAt,
-                         .normal_format = rt::kNormalFloat3});
-        for (uint32_t shade = 0; shade < scatter::kRayShades; ++shade) {
-            rt::MaterialId& material = core::at(core::at(own.materials, part), shade);
-            if (material != 0) {
-                continue; // (the materials outlive a device reset - the table's own)
-            }
-            const scatter::Vec3 colour = scatter::ray_part_colour(part, shade);
-            rt::Material surface;
-            surface.colour = {core::at(colour, 0), core::at(colour, 1), core::at(colour, 2), 1.0F};
-            material = rt::next_material_id();
-            rt.set_material(material, surface);
-        }
-    }
-    get_log("rt: the clutter's meshes made for the rays: %zu triangles in %u parts", all.size() / 3,
-            static_cast<unsigned>(scatter::kRayParts));
-    return true;
-}
-
-// (round PG) The clutter's items the raster draws from the first viewport's camera (round NOCULL: at any distance, at
-// least scatter::kClutterLeastPixels tall there - scatter::clutter_seen) - an instance of its part's mesh each (a can's body and label), drawn apart
-// (rt::kDrawnApart: a light ray's and a secondary ray's occluder, never a camera ray's), opaque, casting.
-void record_clutter(rt::RayTracing& rt)
-{
-    static build_info::LiveInt wanted{"debug", "rt_clutter", 1}; // (round CS: read again after the game writes the settings file - build_info::LiveInt)
-    const bool kWanted = wanted.on();
-    State& st = state();
-    const std::shared_ptr<const scatter::Scatter> made = scatter_world::current();
-    if (!kWanted || made == nullptr || made->items.empty() || !st.camera_known || !clutter_ready(rt)) {
-        return;
-    }
-    if (st.clutter.placed_for != made) {
-        st.clutter.placed_for = made;
-        st.clutter.placed.resize(made->items.size());
-        for (std::size_t i = 0; i < made->items.size(); ++i) {
-            core::at(st.clutter.placed, i) = scatter::ray_item_transform(core::at(made->items, i));
-        }
-    }
-    std::vector<uint32_t>& items = st.clutter.items;
-    scatter::ray_items(*made, st.camera, st.camera_focal_pixels, &items);
-    std::vector<rt::Instance>& out = rt::frame_record().instances;
-    out.reserve(out.size() + (items.size() * 2));
-    constexpr uint32_t kFlags = rt::kObject | rt::kDrawnApart | rt::kOpaque | rt::kCastsShadow;
-    // in runs of one part and shade (one mesh, one material: the TLAS's writer takes a run without a lookup)
-    for (std::vector<uint32_t>& run : st.clutter.runs) {
-        run.clear();
-    }
-    for (const uint32_t index : items) {
-        const scatter::Item& item = core::at(made->items, index);
-        const auto kind = static_cast<scatter::ItemKind>(
-            std::min<uint32_t>((item.packed >> scatter::kItemKindShift) & 0xFU, scatter::kItemKinds - 1));
-        const uint32_t shade = scatter::ray_shade(item);
-        for (const uint32_t part : scatter::ray_parts_of(kind)) {
-            core::at(st.clutter.runs, (part * scatter::kRayShades) + shade).push_back(index);
-        }
-    }
-    for (uint32_t part = 0; part < scatter::kRayParts; ++part) {
-        const rt::MeshId mesh = core::at(st.clutter.meshes, part);
-        for (uint32_t shade = 0; shade < scatter::kRayShades && mesh != 0; ++shade) {
-            const rt::MaterialId material = core::at(core::at(st.clutter.materials, part), shade);
-            for (const uint32_t index : core::at(st.clutter.runs, (part * scatter::kRayShades) + shade)) {
-                out.push_back({.mesh = mesh,
-                               .material = material,
-                               .flags = kFlags,
-                               .object_to_world = core::at(st.clutter.placed, index)});
-            }
-        }
-    }
-}
-
 // (round PG) The particles' and billboards' draws of the frame before (rt_apart.h), a mesh per material and vertex
 // layout (engine/gfx/rt_apart.h - built anew each frame), each an instance drawn apart with its material's class
 // (rt_surface_class.h: a cut-out or solid one an occluder by its alpha, a blended one seen through by its coverage, an
@@ -2975,18 +2835,17 @@ void record_apart(rt::RayTracing& rt)
     }
     std::vector<rt::MeshId> meshes;
     st.apart.commit(batches, gpu(), rt, &meshes);
-    // (what is in the rays, now and then: the draws kept, their triangles and meshes, and the clutter's instances)
+    // (what is in the rays, now and then: the draws kept, their triangles and meshes)
     constexpr uint64_t kLogEvery = 600;
-    if (st.frame % kLogEvery == 0 && (!draws.empty() || !st.clutter.items.empty())) {
+    if (st.frame % kLogEvery == 0 && !draws.empty()) {
         std::size_t triangles = 0;
         for (const rt::ApartStore::Batch& batch : batches) {
             triangles += batch.layout.vertex_stride > 0 ? batch.vertices.size() / batch.layout.vertex_stride / 3 : 0;
         }
         get_log("rt: drawn apart in the rays - %zu particle / billboard draws, %zu triangles in %zu meshes (%zu kept; %llu "
-                "made, %llu released ever); %zu clutter items within the range",
+                "made, %llu released ever)",
                 draws.size(), triangles, batches.size(), st.apart.size(),
-                static_cast<unsigned long long>(st.apart.made()), static_cast<unsigned long long>(st.apart.released()),
-                st.clutter.items.size());
+                static_cast<unsigned long long>(st.apart.made()), static_cast<unsigned long long>(st.apart.released()));
     }
     maths::Mat4 identity;
     identity.reset_to_identity();
@@ -3059,11 +2918,7 @@ void record_frame()
         }
     }
     st.poses.end_frame(st.frame, gpu(), *rt); // (the poses of instances gone or not drawn released)
-    { // (round PG: the clutter, the particles and the billboards - drawn apart)
-        const frame_profile::Scope phase("rt_clutter");
-        record_clutter(*rt);
-    }
-    {
+    { // (round PG: the particles and the billboards - drawn apart)
         const frame_profile::Scope phase("rt_apart");
         record_apart(*rt);
     }
@@ -3530,14 +3385,6 @@ void camera_chosen(int viewport)
                                           .projection = rows_of(gfx.projection_matrix()),
                                           .position = {core::at(camera.position, 0), core::at(camera.position, 1),
                                                        core::at(camera.position, 2)}});
-    if (viewport == 0) { // (round PG: the clutter is measured from it at the next record)
-        st.camera = {core::at(camera.position, 0), core::at(camera.position, 1), core::at(camera.position, 2)};
-        constexpr std::size_t kRowY = 1;
-        const std::array<std::array<float, 4>, 4> projection = rows_of(gfx.projection_matrix());
-        st.camera_focal_pixels =
-            core::at(core::at(projection, kRowY), kRowY) * static_cast<float>(gfx.device_viewport().height) * 0.5F;
-        st.camera_known = true;
-    }
     if (!st.begun) {
         st.begun = true;
         const frame_profile::Scope phase("rt_begin"); // (where a frame's time goes - platform/frame_profile.h)
@@ -3699,18 +3546,7 @@ void forget_meshes()
     st.lamp_medians.clear(); // (round PERF4: the level's textures go with it)
     st.least_texel_lumas.clear(); // (round FIXTURE: so do their least texels)
     st.poses.release_all(gpu(), rt); // (the device's buffers go: the poses made again at the next record)
-    st.apart.release_all(gpu(), rt);  // (round PG: the draws apart's meshes, and the clutter's - made again)
-    if (st.clutter.buffer != nullptr) {
-        for (rt::MeshId& id : st.clutter.meshes) {
-            if (id != 0) {
-                rt->remove_mesh(id);
-            }
-            id = 0;
-        }
-        gpu().release_vertex_buffer(st.clutter.buffer);
-        st.clutter.buffer = nullptr;
-    }
-    st.clutter.tried = false;
+    st.apart.release_all(gpu(), rt);  // (round PG: the draws apart's meshes - made again)
     rt_openings::forget_meshes(*rt); // (round GLAZING: the seals' mesh, made again)
 }
 

@@ -1473,9 +1473,9 @@ void draw_kept(Backend& state)
 // shading: each kept draw emitted from its own preparation with its laying variant (kLightLayerWrite: where it lies on
 // the inputs' surface - the layer test, kLayerLift - its albedo, roughness and F0 x its alpha over the decals' inputs,
 // the rest kept x (1 - alpha); nothing elsewhere) into a pass of the two inputs alone (PipelineKey::dbuffer: DBuffer's
-// blend - each over the last, as the decals' pass lays its marks), in the game's order. The surface under it is then
+// blend - each over the last), in the game's order. The surface under it is then
 // shaded once with the composite material - by the light inputs made for it - and writes Ray Reconstruction's guides
-// from it; the overlay's shaded draw discards those fragments (kLightLayer). Outside a pass, after the decals' pass.
+// from it; the overlay's shaded draw discards those fragments (kLightLayer). Outside a pass.
 void lay_layers(Backend& state)
 {
     LightState& own = light_state();
@@ -1546,7 +1546,7 @@ void lay_layers(Backend& state)
     }
     vkCmdEndRendering(commands);
     state.bound = BoundState{};
-    // (the layers' writes read by the shading's draws - and its guides - as the decals' pass's are)
+    // (the layers' writes read by the shading's draws and its guides)
     const VkMemoryBarrier written{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                                   .pNext = nullptr,
                                   .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,

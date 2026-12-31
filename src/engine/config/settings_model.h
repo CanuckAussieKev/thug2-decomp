@@ -84,7 +84,6 @@ enum class Effect : uint8_t {
     kStyle,
     kCel,
     kGrass,
-    kScatter,
     kWater,
     kFisheye,
     kDebugView,

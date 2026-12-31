@@ -9,7 +9,7 @@ namespace objects {
 // (online or LAN), where it stays the original's for fairness with original players. Elsewhere every object is updated
 // and animated on every step whatever the camera, the window or the settings (distance 0, never far: the simulation the
 // same for every player and every replay), and the drawing culls by its view only: nothing is hidden or thinned by its
-// distance to the camera (round NOCULL - a model, a particle system, the clutter: drawn wherever it is in view, up to
+// distance to the camera (round NOCULL - a model, a particle system: drawn wherever it is in view, up to
 // the far plane; a level's DistanceClipping is that far plane). The decision (2026-11-17): peds, traffic and most animated level objects are
 // AbsentInNetGames anyway (docs/design/simulation-rate.md "Objects' dormancy").
 bool dormancy_by_distance();

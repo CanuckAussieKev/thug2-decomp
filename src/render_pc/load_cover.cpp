@@ -36,7 +36,6 @@
 #include "render_pc/loading_console_panel.h"
 #include "render_pc/loading_screen.h"
 #include "render_pc/rt_light_world.h"
-#include "render_pc/scatter_world.h"
 #include "render_pc/screenshot_capture.h"
 
 namespace render::load_cover {
@@ -304,9 +303,7 @@ bool level_ready(Cover* own, bool light_held)
     const bool lit = !light_held && !rt::cut_settling();
     // (round LS2) the camera's exposure settled - asked once the light is ready: before it the picture still changes
     const bool exposure = lit && gpu().exposure_settled();
-    // (round FASTBOOT) its decals and clutter laid - made on a worker (scatter_world.h)
-    const bool laid = scatter_world::settled();
-    const bool ready = movie || (drew_from_ready && lit && exposure && laid);
+    const bool ready = movie || (drew_from_ready && lit && exposure);
     const double seconds = seconds_since(own->since);
     // (round QUITNET) each covered frame's time and what it waited on - where a level's first frames' time goes
     const double frame_ms = seconds_since(own->last_frame) * kMillisecondsPerSecond;
@@ -334,8 +331,6 @@ bool level_ready(Cover* own, bool light_held)
             own->why = "not ready: its first light";
         } else if (!drew_from_ready) {
             own->why = "not ready: still making pipelines";
-        } else if (!laid) {
-            own->why = "not ready: its decals and clutter";
         }
     }
     if (ready || seconds >= kMostSeconds) {

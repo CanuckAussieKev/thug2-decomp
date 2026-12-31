@@ -1,5 +1,5 @@
 // NOT ORIGINAL - round W's rule (docs/design/vulkan.md "Round W: the air and the wind"): one wind. Everything that moves
-// with the air (water, grass, clutter, falling snow, rain, clouds) reads src/engine/gfx/wind.h and the level's air transport
+// with the air (water, grass, falling snow, rain, clouds) reads src/engine/gfx/wind.h and the level's air transport
 // (engine/gfx/air_volume.h); no file declares a wind speed, direction or gust of its own. A constant whose name speaks of
 // the wind or its gusts outside wind.h fails unless it is listed below with what it is (a clock's wrap, the volume's own
 // storage, a physical threshold of the waves' growth law), and no shader writes a downwind direction of its own.

@@ -1,7 +1,7 @@
 #pragma once
 
 // NOT ORIGINAL - the one wind (docs/design/vulkan.md "Round W: the air and the wind"): every effect that moves with the
-// wind reads it here and nowhere else - the water's waves, the grass's sway, the clutter's, the falling snow's drift
+// wind reads it here and nowhere else - the water's waves, the grass's sway, the falling snow's drift
 // and eddies, the rain's slant and its drops' drift, the clouds' drift. Render-side only: the simulation never reads it.
 //
 // The wind is the weather's (the game has none of its own): a speed 10 m above open ground (the meteorologists'
@@ -67,7 +67,7 @@ inline void set_wind_setting(double metres_per_second)
 
 // --- the wind's profile with height ----------------------------------------------------------------------------------
 // The neutral logarithmic profile u(z) = u(10 m) ln(z / z0) / ln(10 / z0) over a town's scattered buildings (Davenport's
-// roughness classification, "very rough": z0 0.5 m); none under z0. What is near the ground - grass, clutter, falling
+// roughness classification, "very rough": z0 0.5 m); none under z0. What is near the ground - grass, falling
 // snow and rain round the eye - takes it at kNearGround (inside the town's canopy the profile no longer holds: 2 m, round
 // the eye, is where it is still meaningful and what a person feels).
 inline constexpr double kRoughness = 0.5;  // metres

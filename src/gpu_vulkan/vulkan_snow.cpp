@@ -2345,20 +2345,6 @@ void begin_snow_view(Backend& state, const rt::ViewDrawn& view)
     }
 }
 
-SnowGround snow_ground(Backend& state)
-{
-    SnowState& own = snow_state();
-    const std::shared_ptr<const snow::SkyMap>& map = own.sky_uploaded;
-    if (!own.settings.on || own.sky.image == VK_NULL_HANDLE || map == nullptr || own.nearest == VK_NULL_HANDLE) {
-        return {};
-    }
-    own.sky.used = state.frames.serial();
-    return {.on = true,
-            .sky = {.sampler = own.nearest, .imageView = own.sky.view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            .map = {map->x0, map->z0, map->cell, snow::kOpenSlack + (snow::kOpenCellShare * map->cell)},
-            .range = {map->low, map->span, static_cast<float>(map->columns), static_cast<float>(map->rows)}};
-}
-
 bool snow_may_cover()
 {
     const SnowState& own = snow_state();

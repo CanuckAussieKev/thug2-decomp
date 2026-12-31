@@ -23,8 +23,8 @@ opaque wall). The cause is structural: those pixels reach the output through rou
 
 The full ray-traced tier (a relit level, ray tracing on, `indirect_light` / `direct_light` auto = ReSTIR). Frame order
 (`engine/gfx/rt_scene.h` `ViewOrder`): prepass and light inputs 60 -> sun shadows 100 -> (AO 200, one-bounce GI 300:
-other tiers) -> ReSTIR DI 349, lamps 350, ReSTIR GI 351 -> **our denoiser 380** -> decals 390 -> front layer 391 ->
-surface shading 392 -> rain mask 395 -> **reflections 400** -> snow 440, clutter 445, grass 450 -> fog 500 -> sun disc /
+other tiers) -> ReSTIR DI 349, lamps 350, ReSTIR GI 351 -> **our denoiser 380** -> front layer 391 ->
+surface shading 392 -> rain mask 395 -> **reflections 400** -> snow 440, grass 450 -> fog 500 -> sun disc /
 bloom 600 -> meter 940 -> upscaler / Ray Reconstruction 950 -> tone map 972 -> art style -> HUD (display space).
 
 ### 1.1 Routes by surface kind
@@ -42,7 +42,7 @@ bloom 600 -> meter 940 -> upscaler / Ray Reconstruction 950 -> tone map 972 -> a
 | R9 | **Water with `rt_water`**: reflection, refraction, bottom | the front layer (rest surface); up-facing (n.y >= 0.82) | at the mirror's and the "behind" ray's hits: `hit_lit` (one sample) | cache at the hits | none | **an 8-frame moving average** (`REFLECT_FRAMES`, mirror-image reprojection; `tail_finish`) - no variance, no spatial filter. Not facing up: a 22-step screen-space march over a copy, or the sky capture | water's reactive share in motion.z (FSR's reactive mask, DLSS's bias hint) | texture mean x tint, `water_extinction` |
 | R10 | Water body, foam, glitter | front layer | front layer's (R5) | front layer's | front layer's | front layer's; glitter by the disc's visibility (16 frames, unfiltered) | colour | texture mean, `water_deep_reflectance` |
 | R11 | Additive / multiplied draws: glows, light cards, flares, grime multiplies | none | **none: the vertex light store / emission as drawn** | none | none | none | transparency layer under RR; reactive mask otherwise | draw colour |
-| R12 | Grass, clutter | grass: its own draws, not in the acceleration structure; clutter in it (mask 0x08) | `foliage_light`: light-store probes + one sun ray | light-store probes | none | none | colour, depth, motion; **no guides** (defaults 0.5 / 0 / 0) | material table leaf |
+| R12 | Grass | its own draws, not in the acceleration structure | `foliage_light`: light-store probes + one sun ray | light-store probes | none | none | colour, depth, motion; **no guides** (defaults 0.5 / 0 / 0) | material table leaf |
 | R13 | Snow layer, snowflakes, rain drops and splashes | snow layer: a draw over a copy of the shaded ground; flakes / drops: compute | `rt_brdf` on the copy + the sun's traced visibility; flakes / drops: their own light | - | none | none | colour + reactive | own |
 | R14 | Sky, clouds | far plane | sky model, clouds ray-marched | - | - | **its own** temporal pass (3 x 3 clamp) | colour, guide defaults | sky model |
 | R15 | Fog, haze, light shafts | froxels | the same light list (sun map / ray, lamps by RIS) | sky by a ray | - | **its own** froxel history | colour (before the upscaler) | medium |
@@ -312,7 +312,7 @@ code for every surface.
 
 ```mermaid
 flowchart LR
-  P0[layer 0 G-buffer<br/>opaque, cut-out, coverage, decals, grass] --> L
+  P0[layer 0 G-buffer<br/>opaque, cut-out, coverage, painted layers, grass] --> L
   P1[layer 1 G-buffer<br/>glass, nets, grilles, water surface] --> L
   L[ONE ReSTIR DI incl. the sun's disc<br/>ONE ReSTIR GI + radiance cache<br/>per layer, compacted] --> D[ONE denoiser<br/>diffuse + specular, virtual motion<br/>per layer]
   D --> S0[shade layer 0] --> S1[composite layer 1<br/>Fresnel, coverage, medium]
@@ -355,7 +355,7 @@ chosen, after it.
 | `vulkan_rt_effects.cpp`: AO pass, its denoiser, one-bounce `rt_gi` | ~2 000 | ReSTIR GI (tier C is the only per-surface tier) |
 | `vulkan_rt_lights.cpp` lamps pass as a surface light (tier B) | ~600 (the fog keeps its lamp choice through the list) | ReSTIR DI |
 | Every pass's "over the colour" fallback for ray tracing without relit data (tier A with RT) | ~400 across files | ray tracing requires relit data; without it, the original renderer (E8) |
-| Grass's `foliage_light` probes (+ scatter's share) | ~300 | layer 0, E7 |
+| Grass's `foliage_light` probes | ~300 | layer 0, E7 |
 | Snow layer's own lighting on a ground copy; rain's / snow's compute lighting of drops / flakes | ~400 | snow as a material layer (DBuffer, round DB); drops / flakes from the volume (E3) |
 | `vulkan_upscale.cpp` / `vulkan_surface_light.cpp` transparency routing for lit see-through draws | ~150 | layer 1 in the colour (RRLAYER's composite guides) |
 | **Settings** | | |
