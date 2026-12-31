@@ -61,7 +61,6 @@
 #include "gpu_vulkan/vulkan_rt_reflections.h"
 #include "gpu_vulkan/vulkan_rt_shadows.h"
 #include "gpu_vulkan/vulkan_style.h"
-#include "gpu_vulkan/vulkan_camera_fx.h"
 #include "gpu_vulkan/vulkan_grass.h"
 #include "gpu_vulkan/vulkan_scatter.h"
 #include "gpu_vulkan/vulkan_paint.h"
@@ -1310,7 +1309,8 @@ void release_draw_objects(Backend& state)
     release_rt_sun(state); // (NOT ORIGINAL - the sun's, the bloom's and the sky's: vulkan_rt_sun.h)
     release_upscale(state); // (NOT ORIGINAL - the upscaler's: vulkan_upscale.h)
     release_style(state); // (NOT ORIGINAL - the art style's: vulkan_style.h)
-    release_camera_fx(state); // (NOT ORIGINAL - the camera effects': vulkan_camera_fx.h)
+    release_fisheye(state); // (NOT ORIGINAL - the fisheye lens': vulkan_fisheye.h)
+    release_debug_view(state); // (NOT ORIGINAL - the lighting's debug views': vulkan_debug_view.h)
     release_grass(state); // (NOT ORIGINAL - the grass's: vulkan_grass.h)
     release_snow(state); // (NOT ORIGINAL - the snow's: vulkan_snow.h)
     release_paint(state); // (NOT ORIGINAL - the paint trails': vulkan_paint.h)
@@ -1322,6 +1322,7 @@ void release_draw_objects(Backend& state)
     release_cel(state); // (NOT ORIGINAL - cel shading's outlines: vulkan_cel_draw.h)
     release_water(state); // (NOT ORIGINAL - rt_water's: vulkan_water.h)
     release_film_looks(state); // (NOT ORIGINAL - the vhs / retro / watercolour styles': vulkan_style_film.h)
+    state.memory.destroy_image(&state.motion.image); // (NOT ORIGINAL - the motion vectors': vulkan_motion.h)
     state.memory.destroy_image(&state.blank);
     state.memory.destroy_image(&state.present_source);
     state.memory.destroy_image(&state.gamma_source);

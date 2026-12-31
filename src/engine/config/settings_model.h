@@ -47,7 +47,6 @@ enum class Group : uint8_t {
     kSurfaces,
     kSky,
     kColour,
-    kCamera,
     kStyle,
     kUpscaling,
     kInterface,
@@ -87,7 +86,8 @@ enum class Effect : uint8_t {
     kGrass,
     kScatter,
     kWater,
-    kCameraFx,
+    kFisheye,
+    kDebugView,
     kSnow,
     kPaint, // (added by the paint trails)
     kRain,  // (added by the rain)

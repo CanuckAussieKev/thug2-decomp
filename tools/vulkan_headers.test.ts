@@ -40,7 +40,7 @@ const CHECKS = new Set([
     "tests/vulkan_rt_relit_check.cpp",
     "tests/vulkan_upscale_check.cpp",
     "tests/vulkan_water_check.cpp",
-    "tests/vulkan_camera_fx_check.cpp",
+    "tests/vulkan_fisheye_check.cpp",
     "tests/vulkan_rt_lights_check.cpp",
     "tests/vulkan_path_check.cpp",
     "tests/vulkan_restir_check.cpp",

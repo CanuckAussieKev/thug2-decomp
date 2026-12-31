@@ -46,8 +46,8 @@ namespace {
 bool graphics_family(config::Group group)
 {
     return group == config::Group::kGraphics || group == config::Group::kLighting || group == config::Group::kSurfaces ||
-           group == config::Group::kSky || group == config::Group::kColour || group == config::Group::kCamera ||
-           group == config::Group::kStyle || group == config::Group::kUpscaling;
+           group == config::Group::kSky || group == config::Group::kColour || group == config::Group::kStyle ||
+           group == config::Group::kUpscaling;
 }
 
 // The tab a spec is shown in (the graphics families are one tab: Graphics).

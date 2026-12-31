@@ -511,15 +511,9 @@ struct ViewDrawn {
     // no picture): the one view an upscaler takes. False: drawn whole and unjittered - no upscaler's view, and so not
     // Ray Reconstruction's (the light's own denoiser cleans it: gpu_vulkan/vulkan_denoise.h).
     bool scaled = false;
-    // (added by the camera effects - the Vulkan Gpu's vulkan_camera_fx.h) `menu`: the game is paused under a menu, is in
-    // the front end, or the level editor owns it - the depth of field and the motion blur stay off. `game_blur`: the
-    // game's own screen blur (SetScreenBlur, with DisableBlur=0) is on - the motion blur stands aside. `level`: the
-    // level's main scene (its checksum; 0: none) - rt_grade=level's look. `focus_known` / `focus_distance`: how far
-    // along the view (ahead of the camera, positive) what the camera follows (the skater: focus_point below) is, in world
-    // units; not known when it isn't ahead or the view isn't drawn from the camera that follows it.
-    bool menu = false;
-    bool game_blur = false;
-    uint32_t level = 0;
+    // (the rain's and the snow's lens) `focus_known` / `focus_distance`: how far along the view (ahead of the camera,
+    // positive) what the camera follows (the skater: focus_point below) is, in world units; not known when it isn't ahead
+    // or the view isn't drawn from the camera that follows it.
     bool focus_known = false;
     float focus_distance = 0.0F;
     // (added by the fisheye lens - engine/gfx/fisheye_lens.h, set_view_lens below) This view's camera was widened for the
@@ -568,8 +562,8 @@ inline constexpr int kIndirect = 300;   // global illumination (one bounce)
 inline constexpr int kReflections = 400;
 inline constexpr int kFog = 500;        // volumetric fog / light shafts (world_drawn)
 inline constexpr int kSun = 600;        // (added by the sun's glare) the sun's disc, its rays and the bloom (world_drawn)
-inline constexpr int kToneMapping = 972; // linear light -> the display (world_drawn; round F: after the upscaler,
-                                         // the camera and the lens - which take linear light -, before the art styles)
+inline constexpr int kToneMapping = 972; // linear light -> the display (world_drawn; round F: after the upscaler
+                                         // and the lens - which take linear light -, before the art styles)
 inline constexpr int kSky = 50;          // (added by the sky) the atmosphere and the clouds (sky_drawn)
 inline constexpr int kUpscale = 950;      // (added by the upscaler) the view's lower resolution up to its output_rect
 inline constexpr int kMeter = 940;        // (round AE) the camera's meter on the scene's light as drawn - after every lit
@@ -583,9 +577,7 @@ inline constexpr int kSnow = 440;        // (added by the snow) the trails' laye
 inline constexpr int kClutter = 445;     // (added by the clutter) the small props, after the reflections, before the grass
 inline constexpr int kGrass = 450;        // (added by the grass) the blades, over the shaded ground (opaque_drawn)
 inline constexpr int kCel = 960;          // (added by cel shading) the world's outlines, at the output's size (world_drawn)
-inline constexpr int kCameraEffects = 965; // (added by the camera effects) depth of field, motion blur (world_drawn)
-inline constexpr int kLens = 970;          // (added by the fisheye lens) the warp, after the blur, before the art style (world_drawn)
-inline constexpr int kGrade = 985;         // (added by the camera effects) the colour grade, after the art style (world_drawn)
+inline constexpr int kLens = 970;          // (added by the fisheye lens) the warp, before the art style (world_drawn)
 inline constexpr int kPathReference = 971; // (gpu_vulkan/vulkan_path_reference.h) `pt ref`'s picture: after the
                                              // lens, before the tone mapping (world_drawn)
 inline constexpr int kDebugView = 990;     // (round FA) the lighting's debug views: the exposure held, the flicker heat
@@ -667,7 +659,7 @@ struct ViewLens {
 void set_view_lens(const ViewLens& lens);
 ViewLens view_lens();
 
-// (added by the camera effects) The point the game's camera follows (the skater camera's look-at, set each tick it
+// The point the game's camera follows (the skater camera's look-at, set each tick it
 // places itself, with where it put the camera; world units). focus_point gives it while it was set lately (half a
 // second: a camera that stopped following - a pause - leaves it stale) and only to the view drawn from that camera
 // (round FOUNLOOK): `drawn_camera` within a couple of units of where the noting camera was put this tick or the last (a

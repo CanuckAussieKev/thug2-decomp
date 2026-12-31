@@ -1032,7 +1032,7 @@ public:
         const std::scoped_lock lock(state.mutex);
         DenoiseState& own = denoise_state();
         if (own.began_motion) {
-            state.motion.active = false; // (the view's motion ends with its world; the camera effects read it after)
+            state.motion.active = false; // (the view's motion ends with its world)
             own.began_motion = false;
         }
     }

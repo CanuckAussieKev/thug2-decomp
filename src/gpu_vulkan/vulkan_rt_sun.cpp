@@ -70,7 +70,7 @@ layout(set = 0, binding = 6) uniform SunBlock {
     vec4 sun_screen;    // xy its place (the target's pixels, centres whole); z 1 in front
     vec4 disc;          // x its angular radius, y a pixel's angle, z the limb darkening
     vec4 aureole;       // (unused)
-    vec4 bloom;         // x the share of the light the glare spreads, z lens dirt, w unused (round F)
+    vec4 bloom;         // x the share of the light the glare spreads, yzw unused (round F)
     ivec4 rect;         // the viewport in the target's pixels
     ivec4 low;          // xy the half-resolution images' size, w the bloom's levels
     ivec4 flags;        // x the colour's samples, y the disc, w the bloom
@@ -247,31 +247,6 @@ vec3 tent(vec2 uv, vec2 t)
     return sum / 16.0;
 }
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-
-// a faint, even dirt on the lens: soft spots of a few sizes (procedural; the same every frame)
-float dirt(vec2 uv)
-{
-    float aspect = float(sun.rect.z) / float(max(sun.rect.w, 1));
-    float sum = 0.0;
-    for (int layer = 0; layer < 3; ++layer) {
-        float cells = 3.0 + 3.0 * float(layer);
-        vec2 g = uv * vec2(cells * aspect, cells);
-        vec2 cell = floor(g);
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                vec2 c = cell + vec2(dx, dy);
-                float h = hash(c + float(layer) * 17.0);
-                vec2 centre = c + vec2(hash(c + 3.1), hash(c + 7.7));
-                float radius = 0.15 + 0.3 * h;
-                float spot = 1.0 - smoothstep(radius * 0.5, radius, length(g - centre));
-                sum += spot * (0.3 + 0.7 * hash(c + 11.3)) * step(0.45, h);
-            }
-        }
-    }
-    return sum;
-}
-
 void main()
 {
     ivec2 p = ivec2(gl_FragCoord.xy) - sun.rect.xy;
@@ -283,9 +258,6 @@ void main()
         vec2 uv = (vec2(p) + 0.5) / (2.0 * vec2(level.size.xy));
         vec3 bloomed = tent(uv, 1.0 / vec2(level.size.xy));
         colour += bloomed - spread;
-        if (sun.bloom.z > 0.0) {
-            colour += sun.bloom.z * dirt((vec2(p) + 0.5) / vec2(sun.rect.zw)) * bloomed;
-        }
     }
     // (round F: written back as linear light, never clamped - the output encodes once)
     o_colour = vec4(min(max(colour, vec3(0.0)), vec3(65504.0)), 1.0);
@@ -1277,7 +1249,7 @@ SunBlock block_for(const BlockInput& input)
     block.sun_colour = {core::at(frame.colour, 0), core::at(frame.colour, 1), core::at(frame.colour, 2), 0.0F};
     block.sun_screen = {core::at(frame.screen, 0), core::at(frame.screen, 1), frame.in_front ? 1.0F : 0.0F, 0.0F};
     block.disc = {frame.disc_radius, frame.pixel_angle, static_cast<float>(rt::kSunLimbDarkening), 0.0F};
-    block.bloom = {plan.bloom ? glare_share(input.levels) : 0.0F, 0.0F, settings.lens_dirt ? 1.0F : 0.0F, 0.0F};
+    block.bloom = {plan.bloom ? glare_share(input.levels) : 0.0F, 0.0F, 0.0F, 0.0F};
     block.rect = {static_cast<int32_t>(core::at(view.rect, 0)), static_cast<int32_t>(core::at(view.rect, 1)),
                   static_cast<int32_t>(core::at(view.rect, 2)), static_cast<int32_t>(core::at(view.rect, 3))};
     const Extent half = half_of({.width = core::at(view.rect, 2), .height = core::at(view.rect, 3)});

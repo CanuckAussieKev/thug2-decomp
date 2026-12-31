@@ -165,9 +165,9 @@ struct RtReflectionSettings {
 void set_rt_reflection_settings(const RtReflectionSettings& settings);
 [[nodiscard]] RtReflectionSettings rt_reflection_settings();
 
-// NOT ORIGINAL - the linear frame, its exposure, tone mapping and colour grading (vulkan_hdr.h, docs/design/vulkan.md
+// NOT ORIGINAL - the linear frame, its exposure and tone mapping (vulkan_hdr.h, docs/design/vulkan.md
 // "HDR" and "A linear, scene-referred frame"): [Graphics] rt_exposure, rt_exposure_adapt, rt_local_exposure, rt_white_balance, rt_tonemap,
-// rt_saturation, rt_contrast, rt_white_point, rt_grade_lut. Independent of ray tracing. `on` (the game: always - round F; rt_hdr
+// rt_saturation, rt_contrast, rt_white_point. Independent of ray tracing. `on` (the game: always - round F; rt_hdr
 // retired): the world is drawn into 16-bit float targets in linear light and brought to the display's 0 - 1 by one
 // pass before the 2D; false (a check's): the 8-bit display-referred frame, nothing changed. Read when the device is made
 // (`on`; the rest any time).
@@ -192,7 +192,6 @@ struct HdrSettings {
     // (round U0b LIGHT COLOUR) the camera's auto white balance (vulkan_hdr.h, engine/gfx/rt_white_balance.h): balanced to
     // the light falling on the visible surfaces, along the Planckian locus; false: a fixed daylight (D65) white
     bool white_balance = true;
-    std::string grade_lut;  // a 3D LUT (.cube) applied last; empty: none (a path, as given)
 };
 void set_hdr_settings(const HdrSettings& settings);
 [[nodiscard]] HdrSettings hdr_settings();
@@ -253,7 +252,7 @@ void set_rt_fog_settings(const RtFogSettings& settings);
 [[nodiscard]] RtFogSettings rt_fog_settings();
 
 // NOT ORIGINAL - the sun, its glare and the bloom (vulkan_rt_sun.h, vulkan_rt_sky.h; docs/design/vulkan.md "The sun,
-// its glare and the sky"): [Graphics] rt_sun, rt_bloom, rt_sky_model, rt_lens_dirt. Nothing is drawn
+// its glare and the sky"): [Graphics] rt_sun, rt_bloom, rt_sky_model. Nothing is drawn
 // differently while all are off. The sun's parts need a sun - where the game shows one, else the level's baked one (ray
 // tracing enabled); the glare needs neither. (The screen-space rays, rt_shafts, were retired by the volumetric light:
 // the fog pass's shafts are the one light in the air. Retired by the physical air: rt_sun_size - the disc is the real
@@ -262,7 +261,6 @@ struct RtSunSettings {
     bool sun = false;          // the sun's disc drawn, the original's sun sprite and lens flare hidden
     bool bloom = false;        // the eye's glare: the frame's light spread (energy-conserving, a mip chain)
     bool sky_model = false;    // the sky model's colours used by the fog (aerial perspective) and the bounce light
-    bool lens_dirt = false;    // a faint dirt on the lens lit by the bloom (procedural)
 };
 void set_rt_sun_settings(const RtSunSettings& settings);
 [[nodiscard]] RtSunSettings rt_sun_settings();
@@ -393,8 +391,7 @@ enum class ArtStyle : uint8_t {
     kNoir = 8,        // a high-contrast duotone, film grain, a vignette (vulkan_style_looks.cpp)
     kThermal = 9,     // a false-colour heat camera (vulkan_style_looks.cpp)
     // (added by the fisheye lens - vulkan_fisheye.h: the camera widened and the picture through a 90s fisheye adapter,
-    // the camera effects' pass at rt::ViewOrder::kLens; its knobs rt_fisheye_strength, _vignette, _circle are
-    // CameraFxSettings')
+    // its pass at rt::ViewOrder::kLens; its knobs rt_fisheye_strength, _vignette, _circle are FisheyeSettings')
     kFisheye = 10,    // the lens alone: no style pass
     kFisheyeVhs = 11, // the lens and the vhs style's pass - without the vhs' own barrel (rt_style_vhs_fisheye): the lens replaces it
 };
@@ -520,57 +517,25 @@ struct WaterSettings {
 };
 void set_water_settings(const WaterSettings& settings);
 [[nodiscard]] WaterSettings water_settings();
-// NOT ORIGINAL - the camera effects (vulkan_camera_fx.h; docs/design/vulkan.md "Camera effects"): [Graphics]
-// rt_motion_blur, rt_motion_blur_strength, rt_dof, rt_dof_strength, rt_grade, rt_grade_strength, rt_grade_vignette,
-// rt_grade_grain, rt_grade_levels, the fisheye lens' knobs (vulkan_fisheye.h) - all put to use at once.
-// Post-processes over each viewport's world: motion blur and depth of field after the upscaler, the fisheye lens after
-// them (on with the art styles fisheye and fisheye_vhs - StyleSettings, style_has_lens), the grade after the art style,
-// all before the 2D. Everything off (the default): nothing changes - no pass, no motion vectors, the camera's field of
-// view as the game sets it. No ray tracing or HDR needed.
-// rt_grade's looks (tables made here from formulas, no files): neutral changes no colour (the vignette and grain only),
-// level the look rt_grade_levels names for the level being played (neutral when it names none).
-enum class GradeLook : uint8_t {
-    kOff = 0,
-    kNeutral = 1,
-    kWarm = 2,        // late afternoon sun: warm highlights, a touch of gold
-    kCool = 3,        // overcast morning: blue-green shadows, cooler whites
-    kFilmic = 4,      // a film print: a soft S curve, rich mid-tones, quieter highlights
-    kBleach = 5,      // bleach bypass: silvery, low saturation, hard contrast
-    kSkateVideo = 6,  // a 2000s skate video: punchy colour, deep blacks, teal shadows and warm skin
-    kLevel = 7,       // the level's own (rt_grade_levels)
+// NOT ORIGINAL - the fisheye lens' knobs (vulkan_fisheye.h; engine/gfx/fisheye_lens.h): [Graphics] rt_fisheye_strength,
+// rt_fisheye_vignette, rt_fisheye_circle. The lens itself is on with the art styles fisheye and fisheye_vhs (rt_style;
+// style_has_lens): the camera's field of view widened and the picture drawn through a 90s fisheye adapter, after the
+// upscaler, before the 2D. No ray tracing or HDR needed. strength: the distortion and the widening together (0 none, 0.5
+// equidistant, 0.75 equisolid, 1 orthographic); vignette: the adapter's dark corners; circle: 0 the whole frame, 1 a round
+// frame touching the picture's top and bottom.
+inline constexpr float kFisheyeStrength = 0.75F; // (rt_fisheye_strength's default: equisolid - fisheye_lens.h kStrengthDefault)
+inline constexpr float kFisheyeVignette = 0.5F;  // (rt_fisheye_vignette's)
+inline constexpr float kFisheyeCircle = 0.5F;    // (rt_fisheye_circle's: rounded - the adapter's black corners, the 90s look)
+struct FisheyeSettings {
+    float strength = kFisheyeStrength;
+    float vignette = kFisheyeVignette;
+    float circle = kFisheyeCircle;
 };
-inline constexpr unsigned kGradeLookCount = 8;
-// "off", "neutral", ... "skate_video", "level" (an unknown value: "off").
-[[nodiscard]] const char* grade_look_name(GradeLook look);
-// A name (any case; "skate video" and "skatevideo" read as skate_video); false (untouched) when it is none.
-bool parse_grade_look(const std::string& text, GradeLook* look);
-inline constexpr float kMotionBlurShutter = 0.5F; // (rt_motion_blur_strength's default: a 180-degree shutter)
-inline constexpr float kDofStrength = 1.4F;       // (rt_dof_strength's: the f-number - engine/gfx/camera_lens.h)
-inline constexpr float kFisheyeStrength = 0.75F;  // (rt_fisheye_strength's: equisolid - fisheye_lens.h kStrengthDefault)
-inline constexpr float kFisheyeVignette = 0.5F;   // (rt_fisheye_vignette's)
-inline constexpr float kFisheyeCircle = 0.5F;     // (rt_fisheye_circle's: rounded - the adapter's black corners, the 90s look)
-struct CameraFxSettings {
-    bool motion_blur = false;
-    float motion_blur_strength = kMotionBlurShutter; // the shutter's share of the frame's time (0 - 1)
-    bool dof = false;
-    float dof_strength = kDofStrength; // the lens's f-number (0.7 - 32; engine/gfx/camera_lens.h): lower, softer away from the focus
-    GradeLook grade = GradeLook::kOff;
-    float grade_strength = 1.0F; // the look over the picture (0 - 1)
-    float grade_vignette = 0.0F; // with a look: the corners darkened (0 - 1)
-    float grade_grain = 0.0F;    // with a look: film grain (0 - 1)
-    std::string grade_levels;    // rt_grade_levels: "<scene>:<look>,..." - the look of each level under rt_grade=level
-    // The fisheye lens' knobs (vulkan_fisheye.h; engine/gfx/fisheye_lens.h) - the lens itself is on with the art styles
-    // fisheye and fisheye_vhs ([Graphics] rt_style; style_has_lens): the camera's field of view widened and the picture
-    // drawn through a 90s fisheye adapter. strength: the distortion and the widening together (0 none, 0.5 equidistant,
-    // 0.75 equisolid, 1 orthographic); vignette: the adapter's dark corners; circle: 0 the whole frame, 1 a round frame
-    // touching the picture's top and bottom.
-    float fisheye_strength = kFisheyeStrength;
-    float fisheye_vignette = kFisheyeVignette;
-    float fisheye_circle = kFisheyeCircle;
-    // (round FA) [debug] rt_debug_view: the lighting's debug view (vulkan_debug_view.h - "off", "lamps", ... "flicker")
-    std::string debug_view = "off";
-};
-void set_camera_fx_settings(const CameraFxSettings& settings);
-[[nodiscard]] CameraFxSettings camera_fx_settings();
+void set_fisheye_settings(const FisheyeSettings& settings);
+[[nodiscard]] FisheyeSettings fisheye_settings();
+
+// (round FA) [debug] rt_debug_view: the lighting's debug view by its name (vulkan_debug_view.h - "off", "lamps", ...
+// "flicker"; an unknown one: off, logged).
+void set_debug_view_setting(const std::string& name);
 
 } // namespace render::vulkan

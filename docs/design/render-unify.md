@@ -25,7 +25,7 @@ The full ray-traced tier (a relit level, ray tracing on, `indirect_light` / `dir
 (`engine/gfx/rt_scene.h` `ViewOrder`): prepass and light inputs 60 -> sun shadows 100 -> (AO 200, one-bounce GI 300:
 other tiers) -> ReSTIR DI 349, lamps 350, ReSTIR GI 351 -> **our denoiser 380** -> decals 390 -> front layer 391 ->
 surface shading 392 -> rain mask 395 -> **reflections 400** -> snow 440, clutter 445, grass 450 -> fog 500 -> sun disc /
-bloom 600 -> meter 940 -> upscaler / Ray Reconstruction 950 -> tone map 972 -> art style, grade -> HUD (display space).
+bloom 600 -> meter 940 -> upscaler / Ray Reconstruction 950 -> tone map 972 -> art style -> HUD (display space).
 
 ### 1.1 Routes by surface kind
 

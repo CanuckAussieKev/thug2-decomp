@@ -996,8 +996,7 @@ by one pass, the last listener at `rt::world_view_drawn` (`ViewOrder::kToneMappi
   these values), saturation (Rec. 709 luma), contrast (a power about 0.5), the curve - `rt_tonemap=0`: unchanged up to a
   knee, then 1 - d exp(-(c - k)/d), the knee chosen so that `rt_white_point` (default 1.25: knee ~0.911, the original's
   white shown at ~247) is within half a step of white, `rt_white_point=1` an exact clip; `rt_tonemap=1`: Narkowicz's
-  ACES fit on the linearised colour, scaled so the white point is white - then an optional `.cube` 3D LUT
-  (`rt_grade_lut`, trilinear, from a storage buffer) and a clamp to 0 - 1. A multisampled target: each sample mapped,
+  ACES fit on the linearised colour, scaled so the white point is white - then a clamp to 0 - 1. A multisampled target: each sample mapped,
   their mean written to every sample (no sample-rate shading needed). A view drawn into an 8-bit target isn't mapped.
 - **What else knows:** the present blits the float back buffer into the swapchain (the conversion clamps); the gamma
   pass works in the frame's format; `read_front_buffer` and the screenshot's `read_render_target` convert to B8G8R8A8
@@ -1126,10 +1125,10 @@ Now:
   float frame; a ratio of display-referred light decoded, a share of linear light as it is). Effects whose own model
   is still display-referred (the snow layer and flakes, clutter, water) encode what they read from the frame and
   decode what they write - their rounds replace the model.
-- **One output transform** (`vulkan_hdr`, `ViewOrder::kToneMapping` 972: after the upscaler, cel, motion blur / depth
-  of field and the lens, before the art styles and the grade): exposure `2^rt_exposure` x the meter's `2^stops` on the
+- **One output transform** (`vulkan_hdr`, `ViewOrder::kToneMapping` 972: after the upscaler, cel and the lens,
+  before the art styles): exposure `2^rt_exposure` x the meter's `2^stops` on the
   light (the meter reads linear luminance), then the display's encoding once, then the display's preferences
-  (saturation, contrast, the Game / ACES curve, the grade LUT) on the encoded colour.
+  (saturation, contrast, the Game / ACES curve) on the encoded colour.
 - **Upscalers** take the linear HDR colour: DLSS / Ray Reconstruction `colorBuffersHDR`, FSR
   `ENABLE_HIGH_DYNAMIC_RANGE`; exposure 1 (the unit's white is 1).
 - **Not done**: an HDR display's output (an HDR10 / scRGB swap chain - a key of its own choosing only the output); the
@@ -1556,8 +1555,7 @@ only ever added light. Four settings, all off by default, change that; each work
   chain of half-size images (Jimenez's 13 taps, weights summing to 1) to 7 levels or a shorter side of 8, then up (a
   3 x 3 tent, each level's own added at weight 1/levels): B, a blur of X holding the same light; (4) the composite (a
   full-screen pass, alpha kept): frame + light + B - X - light moved, never made. An 8-bit target clips the result as
-  the game's draws do; with `rt_hdr=1` the tone mapping maps it. `rt_lens_dirt=1` adds faint procedural spots lit by B
-  (light added: off by default, and off in the energy checks).
+  the game's draws do; with `rt_hdr=1` the tone mapping maps it.
 - **The original's sun.** While the pass draws a sun (`rt_sun=1` and a sun to draw), `rt::set_sun_glare_replaced`
   tells `draw_viewport` to skip `sun::render` - no sprite, no corona, no occlusion query - and
   `sun::hide_for_replacement` fades the lens flare's container out (as the original does when the sun is behind the
@@ -7041,57 +7039,6 @@ timing logged every 300 passes as `rt_style <style>: the passes take`). Each sty
   (the picture pass), watercolour 0.51 ms. The BO demo (perf_BO, 22 s) saved as a video with vhs on: 659 frames, the run
   identical to the recording (1316 check points), the counter and band advancing frame by frame with the run's clock.
 
-### Camera effects (`rt_motion_blur`, `rt_dof`, `rt_grade`)
-
-Three optional post-processes in `src/gpu_vulkan/vulkan_camera_fx.cpp` (the looks' formulas and the grade's processor
-twin in `vulkan_grade_looks.cpp`; the full pass description is the header comment of `vulkan_camera_fx.h`). Everything
-off - the default - registers no listener and begins no motion vectors: every frame is drawn exactly as before. In
-the Options screen's Camera tab (right after Colour).
-
-- **Where.** Motion blur and depth of field at `rt::ViewOrder::kCameraEffects` (965): after the tone mapping (900), the
-  upscaler (950) and cel shading's outlines (960), at the output resolution - a lens's blur belongs to the final
-  picture, and the upscaler's history isn't smeared -, before the art styles (975), whose overlays (the VHS's REC, the
-  retro cells) stay sharp. The grade at `kGrade` (985), last before the 2D. The depth and the motion vectors stay at the
-  drawn (upscaler) resolution; each output pixel reads the drawn pixel under it.
-- **Motion vectors without the upscaler.** The motion attachment (`vulkan_motion.h`) used to start only for upscaled
-  views. Its start is now `begin_motion` (the upscaler calls it as before); with the blur on and no upscaler taking the
-  view, the blur's own `view_begins` calls it. Pixels no draw wrote (the sky, cleared pixels) get the camera's motion
-  from the depth, as the upscaler's preparation does.
-- **Motion blur.** McGuire et al.'s reconstruction filter (2012): K x K tile maxima (K = height / 36), their 3 x 3
-  neighbourhood maxima, a 16-tap gather along the neighbourhood's vector with depth-aware cone / cylinder weights and a
-  per-pixel jitter. The vector is the frame's motion times the shutter / 2 (`rt_motion_blur_strength`, default 0.5 -
-  180 degrees). With `max_fps` each render-only frame's vectors span its own time step, not a tick. Nothing is blurred
-  after `frame_blend::cuts()` changes (a teleport, a respawn), after a camera jump (> 300 units or > 30 degrees in a
-  frame - a level load, an unreported cut), under a menu, or while the game's own `SetScreenBlur` effect is on
-  (`DisableBlur=0`): the original's blur is never doubled.
-- **Depth of field.** Focused on the point the skater camera looks at (`rt::note_focus_point`, set each tick by the
-  skate and walk cameras; render_pc turns it into `ViewDrawn::focus_distance`). A real lens (round DOF,
-  engine/gfx/camera_lens.h): a thin lens on a 35 mm full-frame sensor (36 mm wide), its focal length from the view's
-  horizontal field of view (f = 18 mm / tan(half the angle): the skater camera's is a ~19 mm wide angle), its f-number
-  `rt_dof_strength` (default f/1.4; the Options screen's Low f/2.8, Medium f/1.4, High f/1, Max f/0.7; an older ini's
-  0.2 / 0.4 read as Low / Medium; its 0.7 / 1 as the f-numbers they are). In the game: the skater camera across 16:9 is an 18.6 mm lens; focused at
-  3.7 m, 1920 pixels across, a point at infinity has a radius of 0.9 pixels at f/2.8, 1.8 at f/1.4, 2.5 at f/1. The circle of confusion's diameter on the sensor A f |d - s| / (d (s - f)),
-  A = f / N, in output pixels by the sensor's width -> the output's width: as a signed radius
-  c(z) = clamp(K (1 - s / z), -cap, cap), K = f^2 / (N (s - f)) / 2 x output width / 36 mm, the cap 1.1% of the
-  output's height (at least 16 pixels). Rain and snow are defocused by the same lens while it is on (their aperture
-  A s / (2 (s - f)) draws the same circle). The technique is the scatter-as-gather with separate near and far fields
-  and a dilated near-field tile of modern games (Jimenez, SIGGRAPH 2014's Call of Duty: Advanced Warfare post
-  processing), at half resolution: the 2 x 2 blocks' colour (of the defocused pixels only: no fringe of a sharp edge's
-  colour) and circle, a near-field reach per tile (at least 8 x 8, wide enough for the cap) over its 3 x 3 neighbours,
-  a 24-tap Vogel-disc gather into a far field (a sample reaches a pixel only as far as the pixel's own circle: no halo
-  of the background over a sharp subject) and a near field with its coverage, composited at full resolution. In focus the picture is left bit for bit as it was. Off under a menu (paused, the front end), in the level
-  editor (`ViewDrawn::menu`) and whenever no focus point is fresh (a cut-scene camera, the viewer).
-- **Grade.** A 33^3 table per look, made on the processor from our own formulas (neutral, warm, cool, filmic, bleach
-  bypass, skate video), read trilinearly from a storage buffer, mixed by `rt_grade_strength`; then the vignette
-  (`rt_grade_vignette`) and monochrome grain (`rt_grade_grain`). An art style with its own vignette or grain keeps it.
-  `rt_grade=level` takes each level's look from `rt_grade_levels` (`scene:look` pairs, the level's main scene as
-  `LoadScene` names it). Independent of `rt_hdr`'s `rt_grade_lut`, which grades the HDR picture inside the tone map.
-- **Not done.** Multisampled targets get the grade only (no blur or depth of field: logged once). A split view's depth
-  of field focuses where the last camera to note a point looked. The live pause (the pause menu over a running game)
-  isn't seen by render_pc as a menu: the depth of field stays on there.
-- **Cost** (RTX 5070 Ti, 2560 x 1440, `thug2_vulkan_camera_fx_check`): motion blur and depth of field together about
-  0.5 ms, the grade about 0.09 ms.
-
 ### Fisheye lens (`rt_style=fisheye`, `fisheye_vhs`)
 
 Two art styles (`src/gpu_vulkan/vulkan_fisheye.cpp`, the maths in `src/engine/gfx/fisheye_lens.cpp`; the pass's full
@@ -7100,10 +7047,9 @@ barrel distortion over a wider field of view, the adapter's dark corners or a ro
 toward the edges. `fisheye` (Fish Eye) is the lens alone - no style pass (`style_has_pass` false, as cel);
 `fisheye_vhs` (Fish Eye + VHS) is the lens and the vhs style's pass at 975 with every `rt_style_vhs_*` knob but its own
 barrel (`rt_style_vhs_fisheye` - and the corners' darkening that goes with it - is 0 there: `record_film_pass`; the
-real lens replaces it). The lens is the camera effects' pass: `style_has_lens`, `apply_view_lens` (called by
-`set_style_settings` and `set_camera_fx_settings`), the knobs `rt_fisheye_strength` / `_vignette` / `_circle` in
-`CameraFxSettings`, listed in the Options screen's Style tab under the two styles. It combines with motion blur, depth
-of field and the grade (`rt_grade=skate_video`). Every other style - off, the default - sets no `rt::ViewLens` and
+real lens replaces it). The lens has a pass of its own: `style_has_lens`, `apply_view_lens` (called by
+`set_style_settings` and `set_fisheye_settings`), the knobs `rt_fisheye_strength` / `_vignette` / `_circle` in
+`FisheyeSettings`, listed in the Options screen's Style tab under the two styles. Every other style - off, the default - sets no `rt::ViewLens` and
 registers no listener: the camera and every frame exactly as before. The lens' old switch `rt_fisheye` is gone: an
 older ini's line does nothing (logged once) - no fallback turns the lens on from it (it would stay on under Art style
 Off, as an old `rt_cel` line once kept cel shading on).
@@ -7124,9 +7070,9 @@ Off, as an old `rt_cel` line once kept cel shading on).
   with it the culling follow -, and `ViewDrawn::lens` carries the fit to the listeners. Only the window's one
   viewport (as the upscaler's), in a level (not the front end), without the level editor, a split comparison or a
   picture; a paused game keeps the lens (the world behind the pause menu doesn't jump).
-- **Where.** The camera effects' listener at `rt::ViewOrder::kLens` (970): after the upscaler (950), cel shading's
-  outlines (960) and motion blur / depth of field (965), at the output resolution; before the art styles (975: the VHS's
-  REC stays straight) and the grade (985); the 2D after, undistorted. The motion vectors and the upscaler's history are
+- **Where.** Its listener at `rt::ViewOrder::kLens` (970): after the upscaler (950), cel shading's
+  outlines (960), at the output resolution; before the art styles (975: the VHS's
+  REC stays straight); the 2D after, undistorted. The motion vectors and the upscaler's history are
   the widened picture's - consistent, the warp comes after them.
 - **The pass** (one full-screen pass on `film_kit`): per output pixel its place n in the original view's focal units,
   r = |n|, the widened picture read at n tan(angle_of(r)) / r / widen; red and blue read 0.6% x s x e^2 further out and
@@ -7134,10 +7080,10 @@ Off, as an old `rt_cel` line once kept cel shading on).
   1 - `rt_fisheye_vignette` x 0.92 x smoothstep(0.35, 1, e); black past a round frame's soft edge.
 - **Checks.** `thug2_fisheye_check` (pure): the family's members, the centre's scale, the inverse, the fit tight for
   16:9 and 4:3 at each strength and frame, the widened projection's scale, the chain camera -> pass reading back what
-  was drawn, a straight line bowed. `thug2_vulkan_camera_fx_check`: the pass against `fisheye_reference`, a line
+  was drawn, a straight line bowed. `thug2_vulkan_fisheye_check`: the pass against `fisheye_reference`, a line
   bowed, the centre at the original camera's scale (a line d pixels off the widened picture's middle shown widen x d
   off it), the vignette, a view not widened and `rt_style=off` bit for bit as they were; the lens on with
-  `rt_style=fisheye` / `fisheye_vhs` (also with motion blur, depth of field and a grade), off with `vhs` and `off`.
+  `rt_style=fisheye` / `fisheye_vhs`, off with `vhs` and `off`.
   `thug2_vulkan_style_film_check`: `fisheye_vhs` against the vhs twin without its barrel, bit for bit the vhs at
   `rt_style_vhs_fisheye` 0 whatever that knob says; `fisheye` and `off` no style pass. `thug2_vulkan_style_check`:
   `fisheye` no pass, the names read back.
@@ -7150,7 +7096,7 @@ Off, as an old `rt_cel` line once kept cel shading on).
 
 `app/renderer_choice.cpp` reads each effect's settings in a function of its own (`read_rt_shadows`, `read_rt_ao`,
 `read_rt_gi`, `read_rt_reflections`, `read_hdr`, `read_rt_fog`, `read_rt_sun`, `read_rt_sky`, `read_rt_relit`,
-`read_upscale`, `read_rt_pbr`, `read_style`, `read_grass`, `read_rt_cel`, `read_water`, `read_camera_fx` - the camera effects and the fisheye lens) and installs `reload_live_key` through `render::graphics_options::set_live_reload`. When the new front
+`read_upscale`, `read_rt_pbr`, `read_style`, `read_grass`, `read_rt_cel`, `read_water`, `read_fisheye`, `read_debug_view`) and installs `reload_live_key` through `render::graphics_options::set_live_reload`. When the new front
 end's Options screen writes a `[Graphics]` key it calls `render::graphics_options::reload_live(key)`: a key of an
 effect (`kLiveKeys`: the shadows', occlusion's, the bounce's, the reflections', the tone mapping's numbers, the fog's,
 the sun / shafts / bloom / sky model's, the sky and clouds', relit's, the per-pixel lighting's - `rt_pbr`, `rt_pbr_*` -,
@@ -7261,7 +7207,7 @@ The conventions a change here follows (`CONTRIBUTING.md` has the general ones):
   includes the backend's headers. A new `src/tests/vulkan_*_check.cpp` is added to that list.
 - **The order of the passes** after the world is drawn is `rt::ViewOrder` in `src/engine/gfx/rt_scene.h` - each
   effect is a view listener at its own number (shadows, occlusion, bounce light, the lamps, decals, grass, the
-  upscaler, the art styles, the camera effects, the lens, the grade last). A new effect takes a
+  upscaler, the lens, the tone mapping, the art styles last). A new effect takes a
   free number there, with a comment on what it must come after and before.
 - **The fixed-function key** (`FragmentKey`, `src/gpu_vulkan/ff_key.h`) has a fixed size: every byte is spoken for, so
   a new shader variant takes spare bits of an existing field and says so in the key's text form (`ff_key.cpp`).
@@ -8093,8 +8039,8 @@ One light list, one way to sample it:
   emission stays in every view (the shading adds it, no producer carries it); the exposure is held at the whole frame's
   meter (set_manual_ev100) while a term view is on, so a term is as bright as it is in the picture. `flicker`: the
   finished picture as a heat map of each pixel's temporal standard deviation over the last 60 frames (display luma;
-  white at 16 / 255) - a running Welford mean and variance after the grade (ViewOrder::kDebugView = 990). The camera
-  effects own the setting (their listener runs only while a view is on). `sky_seen` (round REMASTER4): the whole frame,
+  white at 16 / 255) - a running Welford mean and variance over it (ViewOrder::kDebugView = 990). The
+  listener runs only while a view is on. `sky_seen` (round REMASTER4): the whole frame,
   the sky-seen step painting the sky samples it takes (red at a crack of the draws, green behind a blended surface over
   the world's back) and, blue, the sky it leaves behind culled faces (docs/design/lights-data.md 5.4); the exposure the
   meter's. `sky_drawn`: the frame without that step.

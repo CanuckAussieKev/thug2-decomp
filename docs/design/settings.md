@@ -66,7 +66,7 @@ start-up one to a reason.
 
 - `ray_tracing` needs the Vulkan renderer, a ray tracing GPU and the 64-bit game. Shadows, occlusion, bounce light,
   lamps, reflections, volumetric fog, the relit mode, the sky model and Ray Reconstruction need ray tracing.
-- Vulkan only: every `rt_*` effect, grass, decals, clutter, water, the art styles, the camera effects, HDR, the
+- Vulkan only: every `rt_*` effect, grass, decals, clutter, water, the art styles, HDR, the
   upscaler, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day, smooth curves,
   the frame pacing, anisotropy and msaa, the distance scales.
 - The upscaler and Reflex need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX. DLAA is its own switch
@@ -88,10 +88,8 @@ start-up one to a reason.
   (`rt_shadows`, `rt_ao`, `rt_lights`) need `rt_relit` and turn it on (a Force): none ever stacks on a bake. `rt_gi`,
   `rt_relit_detail`, `rt_relit_cache` are retired.
 - The haze is the volumetric fog's (it needs `rt_fog`) in a level without fog; its density and height need the haze and
-  the sky model. The sun's colour needs the sun, its rays, the bloom or the sky model; the lens dirt the bloom or the
-  sun; clouds the real sky.
-- The grade's vignette and grain are out under an art style with its own; each art style's knobs need that style; the
-  grade's strength needs a look other than neutral; per-level grades `rt_grade=level`.
+  the sky model. The sun's colour needs the sun, its rays, the bloom or the sky model; clouds the real sky.
+- Each art style's knobs need that style.
 - Smooth curves' knobs need `rt_tessellation`; the smoothing strength needs smooth shapes; displacement needs height
   maps or the test pattern.
 - Building relief (`building_relief`, on by default) needs the Vulkan renderer and the facade files

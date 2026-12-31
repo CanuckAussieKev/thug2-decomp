@@ -6,7 +6,7 @@
 //     random ones up to 8, and not-a-number, both infinities, negatives, the largest float, denormals - then the pass
 //     run through rt_scene's listener (rt::world_view_drawn, as draw_viewport calls it) and each channel compared with
 //     the reference: within 1/255, never outside 0 - 1, alpha untouched. Settings: the defaults, white point 1 (a clip),
-//     exposure +2 and -1.5 stops, ACES, saturation and contrast, white point 4, a grading table (17^3, not the identity);
+//     exposure +2 and -1.5 stops, ACES, saturation and contrast, white point 4;
 //   - identity: every value 0 - 1 bit for bit unchanged with white point 1, every value up to the knee with the
 //     defaults;
 //   - a viewport: only its rectangle mapped, the rest of the target left as it was;
@@ -17,7 +17,6 @@
 //     converted) matches the float resolve within one step;
 //   - the back buffer: float, its format reported 8-bit; drawn into, mapped, presented; read_front_buffer and the
 //     screenshot's read (read_render_target into a system surface) give the mapped colours as bytes;
-//   - .cube files: a good one read, a 1D one, a short one and a missing size refused;
 //   - (round EX) the camera: the histogram's meter on a uniform day view (middle grey) and a night street with lamp-lit
 //     patches (the window leaves them out; with the local exposure and ACES they stay below white), adaptation
 //     monotonic, the local exposure against its processor twin (a uniform view unchanged, a log mean kept, an edge
@@ -97,16 +96,12 @@ constexpr uint32_t kFvf = 0x044; // XYZRHW | DIFFUSE
 constexpr uint32_t kBackground = 0xFF204060;
 constexpr uint32_t kTriangleColour = 0xFFC08040; // added twice over the background: red 1.63
 constexpr uint32_t kFourSamples = 4;
-constexpr uint32_t kLutSize = 17;
 constexpr uint32_t kByteMask = 0xFF;
 constexpr uint32_t kHighByte = 8;      // (a 16-bit float's second byte)
 constexpr uint16_t kHalfSign = 0x8000;
 constexpr float kHalfRelative = 1.0F / 1024.0F; // (round F: a 16-bit float's step, relative)
 constexpr float kHalfDenormal = 1.0e-6F;        // (... near 0)
 constexpr float kByteSteps = 255.0F;
-constexpr double kLutBend = 0.8;       // the check's table: green bent by this power,
-constexpr double kLutRedScale = 0.9;   // red scaled
-constexpr double kLutRedLift = 0.05;   // and lifted
 constexpr int kLeastIdentityValues = 10000;
 constexpr float kCoverageSlack = 0.05F; // (samples)
 constexpr float kAboveOne = 1.4F;
@@ -295,41 +290,12 @@ uint64_t run_pass(render::Gpu& gpu, GpuSurface* target, std::array<uint32_t, 4> 
 struct CurveCase {
     const char* name = "";
     vk::HdrSettings settings;
-    bool lut = false;
 };
 
-// A grading table that is not the identity: channels swapped and bent.
-vk::GradeLut test_lut()
-{
-    std::string cube = "# the check's table\nTITLE \"swap\"\nLUT_3D_SIZE 17\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n";
-    const double top = kLutSize - 1;
-    for (uint32_t blue = 0; blue < kLutSize; ++blue) {
-        for (uint32_t green = 0; green < kLutSize; ++green) {
-            for (uint32_t red = 0; red < kLutSize; ++red) {
-                cube += text::format("%.6f %.6f %.6f\n", std::pow(green / top, kLutBend), blue / top,
-                                     (kLutRedScale * red / top) + kLutRedLift);
-            }
-        }
-    }
-    vk::GradeLut lut;
-    std::string error;
-    if (!vk::parse_cube(cube, &lut, &error)) {
-        text::print("  the check's own table refused: %s\n", error.c_str());
-    }
-    return lut;
-}
-
-void apply(const CurveCase& test, const vk::GradeLut& lut)
-{
-    vk::set_hdr_settings(test.settings);
-    vk::set_hdr_lut(test.lut ? lut : vk::GradeLut{});
-}
-
-void check_curve(render::Gpu& gpu, const CurveCase& test, const vk::GradeLut& lut, const std::vector<uint16_t>& values,
-                 Tally* tally)
+void check_curve(render::Gpu& gpu, const CurveCase& test, const std::vector<uint16_t>& values, Tally* tally)
 {
     text::print("%s:\n", test.name);
-    apply(test, lut);
+    vk::set_hdr_settings(test.settings);
     const vk::ToneParameters parameters = vk::tone_parameters(test.settings);
     GpuSurface* target = make_target(gpu, value::kFormatA16B16G16R16F, 0, true);
     tally->check(target != nullptr && fill(gpu, target, values), "a float target filled");
@@ -348,7 +314,7 @@ void check_curve(render::Gpu& gpu, const CurveCase& test, const vk::GradeLut& lu
         for (std::size_t pixel = 0; pixel < static_cast<std::size_t>(kWidth) * kHeight; ++pixel) {
             const std::array<uint16_t, 3> in = pixel_inputs(values, pixel);
             const std::array<float, 3> expected = vk::tone_map_reference(
-                parameters, test.lut ? &lut : nullptr,
+                parameters,
                 {from_half(core::at(in, 0)), from_half(core::at(in, 1)), from_half(core::at(in, 2))});
             for (std::size_t channel = 0; channel < kChannels; ++channel) {
                 const float got = from_half(half_at(out, {.pixel = pixel, .channel = channel}));
@@ -375,7 +341,7 @@ void check_curve(render::Gpu& gpu, const CurveCase& test, const vk::GradeLut& lu
         tally->check(alpha == 0, text::format("alpha untouched (%d changed)", alpha));
         // the special inputs: not a number and minus infinity give 0, plus infinity white
         const std::array<std::pair<uint16_t, float>, 3> specials{{{0x7E00, 0.0F}, {0xFC00, 0.0F}, {0x7C00, 1.0F}}};
-        if (test.settings.saturation == 1.0F && test.settings.contrast == 1.0F && !test.lut &&
+        if (test.settings.saturation == 1.0F && test.settings.contrast == 1.0F &&
             test.settings.tonemap == 0) {
             int special_wrong = 0;
             for (std::size_t pixel = 0; pixel < static_cast<std::size_t>(kWidth) * kHeight; ++pixel) {
@@ -400,7 +366,6 @@ void check_identity(render::Gpu& gpu, float white_point, const std::vector<uint1
     vk::HdrSettings settings{.on = true, .tonemap = 0, .exposure_adapt = 0.0F, .local_exposure = false};
     settings.white_point = white_point;
     vk::set_hdr_settings(settings);
-    vk::set_hdr_lut({});
     const float knee = vk::tone_parameters(settings).knee;
     const float linear_knee = render::rt::linear_from_display(knee);
     text::print("the encoding up to %.4f (white point %.2f):\n", static_cast<double>(linear_knee), static_cast<double>(white_point));
@@ -516,7 +481,6 @@ void check_meter(render::Gpu& gpu, const std::vector<uint16_t>& values, Tally* t
     constexpr float kTolerance = 2.0e-3F;
     const vk::HdrSettings metered{.on = true, .local_exposure = false};
     vk::set_hdr_settings(metered);
-    vk::set_hdr_lut({});
     const vk::ToneParameters parameters = vk::tone_parameters(metered);
     GpuSurface* target = make_target(gpu, value::kFormatA16B16G16R16F, 0, true);
     if (target == nullptr) {
@@ -531,7 +495,7 @@ void check_meter(render::Gpu& gpu, const std::vector<uint16_t>& values, Tally* t
         const float mean = vk::meter_light({1.0F, 1.0F, 1.0F});
         const float stops = vk::meter_target_stops(mean, vk::kMeterMostStops, parameters);
         const float factor = std::exp2(stops);
-        const std::array<float, 3> mapped = vk::tone_map_reference(parameters, nullptr, {factor, factor, factor});
+        const std::array<float, 3> mapped = vk::tone_map_reference(parameters, {factor, factor, factor});
         const float shown = core::at(mapped, 0);
         tally->check(filled && white.ran && std::abs(white.reading.mean - mean) < kTolerance * mean &&
                          std::abs(white.reading.stops - stops) < kTolerance && std::abs(white.shown - shown) < kStep + kSlack,
@@ -569,7 +533,7 @@ void check_meter(render::Gpu& gpu, const std::vector<uint16_t>& values, Tally* t
         const Metered grey = meter_pass(gpu, target, left_half);
         const float factor = std::exp2(grey_stops);
         const std::array<float, 3> mapped =
-            vk::tone_map_reference(parameters, nullptr, {0.5F * factor, 0.5F * factor, 0.5F * factor});
+            vk::tone_map_reference(parameters, {0.5F * factor, 0.5F * factor, 0.5F * factor});
         const float shown = core::at(mapped, 0);
         tally->check(filled && grey.ran && std::abs(grey.reading.stops - grey_stops) < kTolerance &&
                          std::abs(grey.shown - shown) < kStep + kSlack,
@@ -800,8 +764,8 @@ void check_meter(render::Gpu& gpu, const std::vector<uint16_t>& values, Tally* t
         const std::array<float, 3> red{6.0F * k, k, k};
         vk::ToneParameters exposed = camera;
         exposed.scale = camera.scale * std::exp2(vk::meter_target_stops(y, vk::kMeterMostStops, parameters));
-        const std::array<float, 3> shown = vk::tone_map_reference(exposed, nullptr, red);
-        const std::array<float, 3> day = vk::tone_map_reference(camera, nullptr, {0.6F, 0.1F, 0.1F});
+        const std::array<float, 3> shown = vk::tone_map_reference(exposed, red);
+        const std::array<float, 3> day = vk::tone_map_reference(camera, {0.6F, 0.1F, 0.1F});
         tally->check(shown[0] > 2.0F * shown[1] && shown[0] > 2.0F * shown[2] && std::abs(shown[1] - shown[2]) < 0.02F &&
                          day[0] > 2.0F * day[1],
                      text::format("a red surface at 0.01 cd/m^2 stays red after the tone pass: %.3f %.3f %.3f (by day "
@@ -819,7 +783,7 @@ void check_meter(render::Gpu& gpu, const std::vector<uint16_t>& values, Tally* t
         std::vector<uint8_t> bytes;
         const bool ran = filled && run_pass(gpu, target, whole) == 1 && vk::read_surface(target, &bytes);
         const float shown = ran ? from_half(half_at(bytes, {.pixel = 0, .channel = 0})) : 0.0F;
-        const std::array<float, 3> mapped = vk::tone_map_reference(vk::tone_parameters(off), nullptr, {1.0F, 1.0F, 1.0F});
+        const std::array<float, 3> mapped = vk::tone_map_reference(vk::tone_parameters(off), {1.0F, 1.0F, 1.0F});
         const float wanted = core::at(mapped, 0);
         tally->check(ran && std::abs(shown - wanted) < kStep + kSlack,
                      text::format("rt_exposure_adapt=0: white shown as the curve alone (%.4f, %.4f)",
@@ -949,7 +913,7 @@ Agreement compare_picture(const std::vector<float>& grey, const std::vector<floa
     out.wanted.resize(grey.size());
     for (std::size_t i = 0; i < grey.size(); ++i) {
         const float c = core::at(grey, i) * factor * core::at(out.local, i);
-        const std::array<float, 3> mapped = vk::tone_map_reference(tone, nullptr, {c, c, c});
+        const std::array<float, 3> mapped = vk::tone_map_reference(tone, {c, c, c});
         core::at(out.wanted, i) = core::at(mapped, 0);
         if (i < shown.size()) {
             const float error = std::abs(core::at(shown, i) - core::at(out.wanted, i));
@@ -991,7 +955,6 @@ void check_meter_source(render::Gpu& gpu, Tally* tally)
         tally->check(false, "a float target for the meter's source");
         return;
     }
-    vk::set_hdr_lut({});
     const std::array<uint32_t, 4> whole{0, 0, kWidth, kHeight};
     constexpr float kTolerance = 2.0e-3F;
     constexpr auto kGap = std::chrono::milliseconds(600);
@@ -1183,7 +1146,6 @@ void check_cover_exposure(render::Gpu& gpu, Tally* tally)
         tally->check(false, "a float target for the cover's meter");
         return;
     }
-    vk::set_hdr_lut({});
     vk::set_hdr_settings({.on = true, .local_exposure = false});
     const std::array<uint32_t, 4> whole{0, 0, kWidth, kHeight};
     const std::size_t pixels = static_cast<std::size_t>(kWidth) * kHeight;
@@ -1279,7 +1241,6 @@ void check_camera(render::Gpu& gpu, Tally* tally)
         tally->check(false, "a float target for the camera");
         return;
     }
-    vk::set_hdr_lut({});
     const std::array<uint32_t, 4> whole{0, 0, kWidth, kHeight};
     const vk::ToneParameters aces = vk::tone_parameters({.on = true});
     const std::size_t pixels = static_cast<std::size_t>(kWidth) * kHeight;
@@ -1295,7 +1256,7 @@ void check_camera(render::Gpu& gpu, Tally* tally)
         const bool filled = fill_picture(gpu, target, grey);
         const Metered day = meter_pass(gpu, target, whole);
         const float exposed = grey.front() * day.reading.factor;
-        const std::array<float, 3> mapped = vk::tone_map_reference(aces, nullptr, {exposed, exposed, exposed});
+        const std::array<float, 3> mapped = vk::tone_map_reference(aces, {exposed, exposed, exposed});
         const float wanted = core::at(mapped, 0);
         tally->check(filled && day.ran && std::abs(day.reading.key - vk::kMeterKey) < 1e-3F &&
                          std::abs(exposed - vk::kMeterKey) < kTolerance * vk::kMeterKey &&
@@ -1655,9 +1616,9 @@ void check_night_key(render::Gpu& gpu, Tally* tally)
         const float mean = picture_mean(grey, kPre);
         const float key = vk::meter_key(mean, aces);
         const float before_key = old_key(mean);
-        const std::array<float, 3> shoulder_shown = vk::tone_map_reference(shoulder, nullptr, {before_key, before_key, before_key});
+        const std::array<float, 3> shoulder_shown = vk::tone_map_reference(shoulder, {before_key, before_key, before_key});
         const float before = core::at(shoulder_shown, 0);
-        const std::array<float, 3> aces_shown = vk::tone_map_reference(aces, nullptr, {before_key, before_key, before_key});
+        const std::array<float, 3> aces_shown = vk::tone_map_reference(aces, {before_key, before_key, before_key});
         const float aces_before = core::at(aces_shown, 0);
         const float shoulder_now = vk::meter_key(mean, shoulder);
         // (round PHOTOMETRY) a street lit less than the full moon's world (0.018 cd/m^2) is exposed at the camera's
@@ -1668,7 +1629,7 @@ void check_night_key(render::Gpu& gpu, Tally* tally)
         const std::vector<float> local =
             vk::local_exposure_reference(kWidth, kHeight, std::vector<float>(pixels, mean * std::exp2(target_stops)), key);
         const float exposed = mean * std::exp2(target_stops) * (local.empty() ? 1.0F : local.front());
-        const std::array<float, 3> floor_picture = vk::tone_map_reference(aces, nullptr, {exposed, exposed, exposed});
+        const std::array<float, 3> floor_picture = vk::tone_map_reference(aces, {exposed, exposed, exposed});
         const float floor_shown = core::at(floor_picture, 0);
         const bool shown_right = floored ? std::abs(seen.shown - floor_shown) < 0.05F * floor_shown + (1.0F / kByteSteps) &&
                                                floor_shown < before
@@ -1696,7 +1657,6 @@ void check_skips(render::Gpu& gpu, const std::vector<uint16_t>& values, Tally* t
     text::print("a viewport, an 8-bit target, the setting off:\n");
     constexpr float kTwoStops = 2.0F;
     vk::set_hdr_settings({.on = true, .exposure = kTwoStops, .exposure_adapt = 0.0F, .local_exposure = false});
-    vk::set_hdr_lut({});
     GpuSurface* target = make_target(gpu, value::kFormatA16B16G16R16F, 0, true);
     constexpr uint32_t kLeft = 64;
     constexpr uint32_t kTop = 32;
@@ -1794,7 +1754,6 @@ void check_linear_blend(render::Gpu& gpu, Tally* tally)
     vk::HdrSettings settings{.on = true, .tonemap = 0, .exposure_adapt = 0.0F, .local_exposure = false};
     settings.white_point = 1.0F;
     vk::set_hdr_settings(settings);
-    vk::set_hdr_lut({});
     GpuSurface* target = make_target(gpu, value::kFormatA16B16G16R16F, 0, true);
     if (target == nullptr) {
         tally->check(false, "a float target for the linear blend");
@@ -1925,7 +1884,6 @@ void check_multisampled(render::Gpu& gpu, Tally* tally)
     text::print("four samples:\n");
     const vk::HdrSettings settings{.on = true, .exposure = 1.0F, .exposure_adapt = 0.0F, .local_exposure = false};
     vk::set_hdr_settings(settings);
-    vk::set_hdr_lut({});
     const vk::ToneParameters parameters = vk::tone_parameters(settings);
     GpuSurface* msaa = make_target(gpu, value::kFormatA16B16G16R16F, kFourSamples, false);
     GpuSurface* before = make_target(gpu, value::kFormatA16B16G16R16F, 0, true);
@@ -1965,8 +1923,8 @@ void check_multisampled(render::Gpu& gpu, Tally* tally)
     if (read) {
         const std::array<float, 3> background = colour_of(kBackground);
         const std::array<float, 3> shape = inside_colour();
-        const std::array<float, 3> mapped_background = vk::tone_map_reference(parameters, nullptr, background);
-        const std::array<float, 3> mapped_shape = vk::tone_map_reference(parameters, nullptr, shape);
+        const std::array<float, 3> mapped_background = vk::tone_map_reference(parameters, background);
+        const std::array<float, 3> mapped_shape = vk::tone_map_reference(parameters, shape);
         float brightest = 0.0F;
         int edges = 0;
         int wrong = 0;
@@ -2016,7 +1974,6 @@ void check_back_buffer(render::Gpu& gpu, Tally* tally)
     text::print("the back buffer:\n");
     const vk::HdrSettings settings{.on = true, .exposure = 1.0F, .exposure_adapt = 0.0F, .local_exposure = false};
     vk::set_hdr_settings(settings);
-    vk::set_hdr_lut({});
     GpuSurface* back = nullptr;
     render::GpuSurfaceDesc desc{};
     const bool have = gpu.back_buffer(&back) == value::kResultOk && back != nullptr &&
@@ -2080,8 +2037,8 @@ void check_back_buffer(render::Gpu& gpu, Tally* tally)
     tally->check(!front.empty(), "read_front_buffer");
     if (!shot.empty()) {
         const vk::ToneParameters parameters = vk::tone_parameters(settings);
-        const std::array<float, 3> inside = vk::tone_map_reference(parameters, nullptr, inside_colour());
-        const std::array<float, 3> outside = vk::tone_map_reference(parameters, nullptr, colour_of(kBackground));
+        const std::array<float, 3> inside = vk::tone_map_reference(parameters, inside_colour());
+        const std::array<float, 3> outside = vk::tone_map_reference(parameters, colour_of(kBackground));
         // the triangle's middle and a corner of the background
         constexpr std::size_t kInsidePixel = (60 * kWidth) + 110;
         constexpr std::size_t kOutsidePixel = (120 * kWidth) + 250;
@@ -2117,7 +2074,6 @@ void measure_cost(render::Gpu& gpu)
     constexpr int kTimedPasses = 20;
     constexpr double kNanosecondsPerMillisecond = 1.0e6;
     vk::set_hdr_settings({.on = true});
-    vk::set_hdr_lut({});
     vk::Backend& state = vk::backend();
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(state.context.physical_device(), &properties);
@@ -2191,7 +2147,7 @@ void check_grey_card(Tally* tally)
         settings.tonemap = curve;
         const vk::ToneParameters parameters = vk::tone_parameters(settings);
         for (float grey = 1.0e-4F; grey < 64.0F; grey *= 1.5F) {
-            const std::array<float, 3> mapped = vk::tone_map_reference(parameters, nullptr, {grey, grey, grey});
+            const std::array<float, 3> mapped = vk::tone_map_reference(parameters, {grey, grey, grey});
             const float most = std::max({mapped[0], mapped[1], mapped[2]});
             const float least = std::min({mapped[0], mapped[1], mapped[2]});
             worst = std::max(worst, static_cast<double>(most - least));
@@ -2322,40 +2278,6 @@ void check_white_balance(Tally* tally)
     }
 }
 
-void check_cube_files(Tally* tally)
-{
-    text::print(".cube files:\n");
-    vk::GradeLut lut;
-    std::string error;
-    constexpr std::size_t kCorners = 8;
-    tally->check(vk::parse_cube("LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n", &lut, &error) &&
-                     lut.size == 2 && lut.entries.size() == kCorners,
-                 "a 2^3 identity read");
-    const vk::ToneParameters clip = vk::tone_parameters({.on = true, .tonemap = 0, .white_point = 1.0F});
-    constexpr std::array<float, 3> kSome{0.25F, 0.5F, 0.75F};
-    constexpr float kExact = 1e-5F;
-    // (round F: the reference takes linear light - kSome's light, encoded once, is kSome)
-    const std::array<float, 3> graded = vk::tone_map_reference(
-        clip, &lut,
-        {render::rt::linear_from_display(core::at(kSome, 0)), render::rt::linear_from_display(core::at(kSome, 1)),
-         render::rt::linear_from_display(core::at(kSome, 2))});
-    bool same = true;
-    for (std::size_t channel = 0; channel < kSome.size(); ++channel) {
-        same = same && std::abs(core::at(graded, channel) - core::at(kSome, channel)) < kExact;
-    }
-    tally->check(same, "the identity table changes nothing");
-    const std::array<std::pair<const char*, const char*>, 3> refused{{
-        {"a 1D table", "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n"},
-        {"a short table", "LUT_3D_SIZE 2\n0 0 0\n1 1 1\n"},
-        {"no size", "0 0 0\n"},
-    }};
-    for (const auto& [name, cube] : refused) {
-        error.clear();
-        const bool read = vk::parse_cube(cube, &lut, &error);
-        tally->check(!read && !error.empty(), text::format("%s refused: %s", name, error.c_str()));
-    }
-}
-
 int window_position(int display)
 {
     int displays = 0;
@@ -2416,7 +2338,6 @@ int run(const Options& options, SDL_Window* window)
     tally.check(render::rt::hdr_colour(), "rt::hdr_colour() set by the device");
     render::Gpu& gpu = vk::gpu();
     const std::vector<uint16_t> values = input_values();
-    const vk::GradeLut lut = test_lut();
     // (the curve's cases unmetered - check_meter has the meter)
     const vk::HdrSettings defaults{.on = true, .tonemap = 0, .exposure_adapt = 0.0F, .local_exposure = false};
     vk::HdrSettings clip = defaults;
@@ -2427,7 +2348,6 @@ int run(const Options& options, SDL_Window* window)
     constexpr float kLessSaturated = 0.5F;
     constexpr float kMoreContrast = 1.3F;
     constexpr float kWideWhite = 4.0F;
-    constexpr float kHalfStop = 0.5F;
     brighter.exposure = kBrighter;
     vk::HdrSettings darker = defaults;
     darker.exposure = kDarker;
@@ -2440,9 +2360,7 @@ int run(const Options& options, SDL_Window* window)
     graded.contrast = kMoreContrast;
     vk::HdrSettings wide = defaults;
     wide.white_point = kWideWhite;
-    vk::HdrSettings lut_case = defaults;
-    lut_case.exposure = kHalfStop;
-    const std::array<CurveCase, 9> curves{{
+    const std::array<CurveCase, 8> curves{{
         {.name = "the shoulder (rt_tonemap 0, white point 1.25)", .settings = defaults},
         {.name = "ACES - the reference rendering and sRGB output transforms (rt_tonemap 2)", .settings = aces_fit},
         {.name = "white point 1: a clip", .settings = clip},
@@ -2451,10 +2369,9 @@ int run(const Options& options, SDL_Window* window)
         {.name = "ACES - Narkowicz's fit (rt_tonemap 1)", .settings = aces},
         {.name = "saturation 0.5, contrast 1.3", .settings = graded},
         {.name = "white point 4", .settings = wide},
-        {.name = "a grading table (17^3), exposure +0.5", .settings = lut_case, .lut = true},
     }};
     for (const CurveCase& test : curves) {
-        check_curve(gpu, test, lut, values, &tally);
+        check_curve(gpu, test, values, &tally);
     }
     check_identity(gpu, 1.0F, values, &tally);
     check_identity(gpu, vk::kHdrWhitePoint, values, &tally);
@@ -2476,7 +2393,6 @@ int run(const Options& options, SDL_Window* window)
     check_multisampled(gpu, &tally);
     check_back_buffer(gpu, &tally);
     check_linear_blend(gpu, &tally);
-    check_cube_files(&tally);
     check_grey_card(&tally);
     check_white_balance(&tally);
     measure_cost(gpu);

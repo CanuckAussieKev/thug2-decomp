@@ -400,7 +400,7 @@ endif()
 # this machine - float targets filled with synthetic colours (the 16-bit floats 0 - 16, random ones, not-a-number and
 # the infinities), the pass run through rt_scene's listener and compared with the processor's curve; identity below the
 # knee; a viewport; 8-bit targets left alone; four samples resolved in floats and mapped per sample; the back buffer's
-# read-backs and present; .cube files (src/tests/vulkan_hdr_check.cpp). No ray tracing needed.
+# read-backs and present (src/tests/vulkan_hdr_check.cpp). No ray tracing needed.
 if(TARGET thug2_gpu_vulkan)
     add_executable(thug2_vulkan_hdr_check vulkan_hdr_check.cpp)
     target_link_libraries(thug2_vulkan_hdr_check PRIVATE thug2_gpu_vulkan sdl3)
@@ -497,14 +497,14 @@ if(TARGET thug2_gpu_vulkan)
     target_compile_definitions(thug2_vulkan_water_check PRIVATE SDL_MAIN_HANDLED)
 endif()
 
-# NOT ORIGINAL - thug2_vulkan_camera_fx_check.exe: the camera effects (gpu_vulkan/vulkan_camera_fx.h) on this machine -
-# everything off (no listener, no motion vectors, the picture unchanged); each grade look against the processor's twin;
-# the depth of field sharp at the focus and blurred away from it, near and far; the motion blur along a known camera
-# move, none across a cut or a jump; the cost at 2560x1440 (src/tests/vulkan_camera_fx_check.cpp). No ray tracing needed.
+# NOT ORIGINAL - thug2_vulkan_fisheye_check.exe: the fisheye lens' pass (gpu_vulkan/vulkan_fisheye.h) on this machine -
+# off (no listener, the picture unchanged); each case against the processor's twin; a straight line bowed, the centre's
+# scale, the vignette; the lens on with its art styles alone; the lighting's debug views' names and terms
+# (src/tests/vulkan_fisheye_check.cpp). No ray tracing needed.
 if(TARGET thug2_gpu_vulkan)
-    add_executable(thug2_vulkan_camera_fx_check vulkan_camera_fx_check.cpp)
-    target_link_libraries(thug2_vulkan_camera_fx_check PRIVATE thug2_gpu_vulkan sdl3)
-    target_compile_definitions(thug2_vulkan_camera_fx_check PRIVATE SDL_MAIN_HANDLED)
+    add_executable(thug2_vulkan_fisheye_check vulkan_fisheye_check.cpp)
+    target_link_libraries(thug2_vulkan_fisheye_check PRIVATE thug2_gpu_vulkan sdl3)
+    target_compile_definitions(thug2_vulkan_fisheye_check PRIVATE SDL_MAIN_HANDLED)
 endif()
 
 # NOT ORIGINAL - thug2_vulkan_style_film_check.exe: the vhs, retro and watercolour art styles

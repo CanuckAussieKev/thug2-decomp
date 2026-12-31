@@ -218,7 +218,6 @@ Ini everything_on()
                        {"tod", "noon"},
                        {"tod_cycle", "on"},
                        {"rt_lights", "1"},
-                       {"rt_grade", "level"},
                        {"rt_style", "off"},
                        {"upscaler", "off"},
                        {"reflex", "on"},
@@ -277,7 +276,7 @@ void check_tables()
     }
     expect(rows == options::get_specs().size() && seen.size() == rows, "every offered setting in one tab, once");
     // (the Graphics tab: the guided setup, the look, then each group - every graphics setting in one group, once; the
-    // art styles' knobs and the colour grade's in the Style group, the camera effects in Image)
+    // art styles' knobs in the Style group)
     const std::vector<int> closed = options::graphics_rows({});
     expect(closed.size() == 2 + config::levels::groups().size(), "the Graphics tab closed: the setup, the look and the heads");
     const std::vector<config::levels::Group>& level_groups = config::levels::groups();
@@ -295,9 +294,8 @@ void check_tables()
         if (std::strcmp(core::at(level_groups, g).id, "style") == 0) {
             for (const char* key : core::at(level_groups, g).members) {
                 const std::string name = key;
-                expect(name.starts_with("rt_style") || name.starts_with("rt_cel") || name.starts_with("rt_fisheye") ||
-                           name.starts_with("rt_grade"),
-                       name + " isn't a style's or the grade's setting");
+                expect(name.starts_with("rt_style") || name.starts_with("rt_cel") || name.starts_with("rt_fisheye"),
+                       name + " isn't a style's setting");
             }
         }
     }
@@ -449,11 +447,11 @@ void check_look_live()
     expect(look_after(enhanced_ini, levels::other_look(enhanced_ini, 3)) == 0, "the other look than Enhanced: Classic");
     const config::IniValues classic_ini = {{slot("look"), "classic"}};
     expect(look_after(classic_ini, levels::other_look(classic_ini, 3)) == 1, "the other look than Classic: Enhanced");
-    const config::IniValues ran_ini = {{slot("rt_dof"), "0"}, {slot("building_relief"), "0"}};
+    const config::IniValues ran_ini = {{slot("rt_bloom"), "0"}, {slot("building_relief"), "0"}};
     const config::IniValues previewed = levels::with_preview(
-        ran_ini, {{slot("rt_dof"), "1"}, {slot("building_relief"), "1"}, {slot("ray_tracing"), "1"}});
+        ran_ini, {{slot("rt_bloom"), "1"}, {slot("building_relief"), "1"}, {slot("ray_tracing"), "1"}});
     const config::Setting& relief = core::at(config::settings(), config::find("Graphics", "building_relief"));
-    expect(value(previewed, "rt_dof") == "1" && value(previewed, "ray_tracing") == "1", "a preview runs what changes at once");
+    expect(value(previewed, "rt_bloom") == "1" && value(previewed, "ray_tracing") == "1", "a preview runs what changes at once");
     expect(relief.apply == config::Apply::kReload && value(previewed, "building_relief") == "0",
            "a preview leaves what a level's load makes as it is");
     expect(levels::with_preview(ran_ini, {}) == ran_ini, "no preview: the ini's values");
@@ -514,8 +512,8 @@ void check_ini()
     expect(old.value("rt_style") == "toon" && old.value("tod_cycle") == "on" && old.at("upscale_quality").asked == "dlaa" &&
                old.on("rt_bloom"),
            "older spellings read as their choices");
-    const config::Resolution bad = resolve(rtx50(), {{"rt_grade", "sepia"}, {"rt_gi_distance", "far"}});
-    expect(bad.value("rt_grade") == "off" && bad.at("rt_grade").reason == t::kNotAChoice, "a value that is no choice: the default, said so");
+    const config::Resolution bad = resolve(rtx50(), {{"rt_style", "sepia"}, {"rt_gi_distance", "far"}});
+    expect(bad.value("rt_style") == "off" && bad.at("rt_style").reason == t::kNotAChoice, "a value that is no choice: the default, said so");
     expect(same_value(bad.at("rt_gi_distance").asked, "600"), "a number that isn't one: the default");
 }
 
@@ -1057,7 +1055,7 @@ void check_forces()
     // THUGPRO's lobbies speak its messages
     const config::Resolution thugpro = resolve(rtx50(), {{"Miscellaneous/OnlineGameName", "thugpro"}});
     expect(thugpro.on("thugpro_peer") && thugpro.at("thugpro_peer").forced, "THUGPRO lobbies: its chat on");
-    // the haze, its air and the sky model; smooth curves' strength; the grade under an art style with its own
+    // the haze, its air and the sky model; smooth curves' strength
     // (changed by the physical air) the weather: clear by default; the ini's old numbers and "cinematic" as its steps;
     // the sky's aerosol too - in effect with the real sky or the sky model alone
     const config::Resolution air = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}});
@@ -1072,12 +1070,6 @@ void check_forces()
            "the weather with the real sky alone: in effect");
     expect(!resolve(rtx50(), {{"rt_fog_air", "hazy"}}).at("rt_fog_air").in_effect,
            "the weather without the fog or a sky: out");
-    // (round DOF) the depth of field's strength is the lens's f-number: f/1.4 by default; an older ini's Low and Medium
-    // read as the same steps
-    expect(resolve(rtx50(), {{"rt_dof", "1"}}).value("rt_dof_strength") == "1.4", "the depth of field: f/1.4 by default");
-    expect(resolve(rtx50(), {{"rt_dof", "1"}, {"rt_dof_strength", "0.2"}}).value("rt_dof_strength") == "2.8" &&
-               resolve(rtx50(), {{"rt_dof", "1"}, {"rt_dof_strength", "0.4"}}).value("rt_dof_strength") == "1.4",
-           "an older ini's depth of field strengths 0.2 / 0.4 (Low / Medium): f/2.8, f/1.4");
     // (added by the god rays) on by default with the fog; on or off (an older ini's strong: on)
     expect(air.value("rt_fog_god_rays") == "1" && air.at("rt_fog_god_rays").in_effect, "the god rays: on by default");
     expect(resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_fog", "1"}, {"rt_fog_god_rays", "2"}})
@@ -1133,9 +1125,7 @@ void check_forces()
            "the haze without volumetric fog: out of effect (the fog pass draws it)");
     const config::Resolution tess = resolve(rtx50(), {{"rt_tessellation", "1"}});
     expect(!tess.at("rt_tess_smooth_strength").in_effect, "smooth curves without smooth shapes: its strength out");
-    const config::Resolution noir = resolve(rtx50(), {{"rt_style", "noir"}, {"rt_grade", "warm"}, {"rt_grade_vignette", "0.65"}});
-    expect(!noir.at("rt_grade_vignette").in_effect && noir.at("rt_grade_vignette").reason == t::kStyleOwnVignette,
-           "noir: the grade's vignette out - the style's own");
+    const config::Resolution noir = resolve(rtx50(), {{"rt_style", "noir"}});
     expect(noir.at("rt_style_vignette").in_effect && noir.at("rt_style_noir_contrast").in_effect, "noir: its own knobs in");
     // ray reconstruction: DLSS upscaling alone (auto on an RTX is DLSS)
     expect(resolve(rtx50(), {{"ray_tracing", "1"}, {"upscaler", "auto"}, {"ray_reconstruction", "1"}}).on("ray_reconstruction"),
@@ -1319,9 +1309,9 @@ void check_level_looks()
     expect(look::check_table().empty(), "the look panel's table: " + look::check_table());
     std::string dropped;
     const look::Look kept = look::checked({{"rt_saturation", "1.3"}, {"rt_exposure", "bright"}, {"RT_CONTRAST", "1.1"},
-                                           {"ray_tracing", "0"}, {"rt_grade", "Warm"}, {"nonsense", "1"}, {"tod", "18:30"}},
+                                           {"ray_tracing", "0"}, {"rt_fog_air", "Misty"}, {"nonsense", "1"}, {"tod", "18:30"}},
                                           &dropped);
-    const look::Look wanted = {{"tod", "18:30"}, {"rt_contrast", "1.1"}, {"rt_saturation", "1.3"}, {"rt_grade", "warm"}};
+    const look::Look wanted = {{"tod", "18:30"}, {"rt_fog_air", "misty"}, {"rt_contrast", "1.1"}, {"rt_saturation", "1.3"}};
     expect(kept == wanted, "a level's look: what a level can have, in the table's order and the model's spelling");
     for (const char* gone : {"rt_exposure", "ray_tracing", "nonsense"}) {
         expect(dropped.find(gone) != std::string::npos, std::string("a level's look: told that ") + gone + " is left out");
@@ -1424,14 +1414,14 @@ void check_levels()
                original.value("draw_distance_scale") == "1" && original.value("anisotropy") == "0",
            "Classic: the original's lighting, colours, blur and draw distance");
     // (round CLASSICLOOK: the original's launcher at its best - its high-quality shadow, its anti-aliasing's 2 samples)
-    expect(original.on("HQShadows") && original.value("msaa") == "2" && !original.on("rt_dof") && !original.on("rt_motion_blur") &&
+    expect(original.on("HQShadows") && original.value("msaa") == "2" && !original.on("rt_bloom") &&
                original.value("rt_exposure") == "0" && original.value("rt_saturation") == "1" && original.value("rt_contrast") == "1",
-           "Classic: the original's best options, no camera effects, the colours as drawn");
-    // (Classic whatever the player had: an ini with depth of field and a colour of its own goes back to the original's)
-    const config::IniValues tuned = config::ini_values("[Graphics]\nrt_dof=1\nrt_saturation=1.2\nrt_exposure=0.5\n");
+           "Classic: the original's best options, no bloom, the colours as drawn");
+    // (Classic whatever the player had: an ini with bloom and a colour of its own goes back to the original's)
+    const config::IniValues tuned = config::ini_values("[Graphics]\nrt_bloom=1\nrt_saturation=1.2\nrt_exposure=0.5\n");
     const config::Resolution back = config::resolve({.ini = with(tuned, levels::choose_classic(tuned)), .caps = rtx50(), .level = {}});
-    expect(!back.on("rt_dof") && back.value("rt_saturation") == "1" && back.value("rt_exposure") == "0",
-           "Classic over a tuned ini: depth of field off, the colours the original's");
+    expect(!back.on("rt_bloom") && back.value("rt_saturation") == "1" && back.value("rt_exposure") == "0",
+           "Classic over a tuned ini: the bloom off, the colours the original's");
     for (int level = levels::kLow; level <= levels::kUltra; ++level) {
         const config::IniValues enhanced = with({}, levels::choose_enhanced({}, level));
         expect(levels::look_of(enhanced) == 1, std::string("Enhanced ") + levels::level_id(level) + " reads as Enhanced");
@@ -1490,22 +1480,22 @@ void check_follow()
     const auto resolved = [](const config::IniValues& ini) {
         return config::resolve({.ini = levels::follow_levels(ini), .caps = rtx50(), .level = {}});
     };
-    // (an ini written by an older build's Classic: its then-values - depth of field, no skater shadow, no anti-aliasing)
+    // (an ini written by an older build's Classic: its then-values - bloom, no skater shadow, no anti-aliasing)
     const config::IniValues stale = config::ini_values(
-        "[Graphics]\nray_tracing=0\nrt_dof=1\nrt_dof_strength=2.8\nHQShadows=0\nmsaa=0\nlevel_lighting=off\nlevel_shadows=off\n"
+        "[Graphics]\nray_tracing=0\nrt_bloom=1\nrt_saturation=1\nHQShadows=0\nmsaa=0\nlevel_lighting=off\nlevel_shadows=off\n"
         "level_reflections=off\nlevel_sky=off\nlevel_surfaces=off\nlevel_scenery=off\nlevel_image=off\nlook=classic\n");
     const config::Resolution old_classic = resolved(stale);
-    expect(!old_classic.on("rt_dof") && old_classic.on("HQShadows") && old_classic.value("msaa") == "2",
-           "a stale Classic ini: Classic's current values (no depth of field, the skater's shadow, 2 samples)");
+    expect(!old_classic.on("rt_bloom") && old_classic.on("HQShadows") && old_classic.value("msaa") == "2",
+           "a stale Classic ini: Classic's current values (no bloom, the skater's shadow, 2 samples)");
     expect(levels::look_of(stale) == 0, "a stale Classic ini reads as Classic");
     for (const levels::Group& group : groups) {
         if (group.level_key != nullptr) {
             expect(levels::level_of(group, stale) == levels::kOff, std::string("a stale Classic ini: ") + group.id + " is Off");
         }
     }
-    expect(levels::set_by_level(stale, "rt_dof") == std::string(config::text::kGfxImage) + " is at off" &&
+    expect(levels::set_by_level(stale, "rt_bloom") == std::string(config::text::kGfxImage) + " is at off" &&
                levels::set_by_level(stale, "HQShadows") == std::string(config::text::kGfxShadows) + " is at off" &&
-               levels::set_by_level(stale, "rt_dof_strength").empty() && levels::set_by_level(stale, "ray_tracing").empty(),
+               levels::set_by_level(stale, "rt_saturation").empty() && levels::set_by_level(stale, "ray_tracing").empty(),
            "the report names what a level sets over the ini's key (and nothing the ini already has so)");
     // (the same keys with the group at Custom: kept)
     config::IniValues custom = stale;
@@ -1513,9 +1503,9 @@ void check_follow()
     custom[config::ini_slot("Graphics", "level_image")] = "custom";
     custom[config::ini_slot("Graphics", "level_shadows")] = "custom";
     const config::Resolution kept = resolved(custom);
-    expect(kept.on("rt_dof") && !kept.on("HQShadows") && kept.value("msaa") == "0" &&
-               levels::level_of(groups.at(static_cast<size_t>(levels::group_of("rt_dof"))), custom) == levels::kCustom &&
-               levels::set_by_level(custom, "rt_dof").empty(),
+    expect(kept.on("rt_bloom") && !kept.on("HQShadows") && kept.value("msaa") == "0" &&
+               levels::level_of(groups.at(static_cast<size_t>(levels::group_of("rt_bloom"))), custom) == levels::kCustom &&
+               levels::set_by_level(custom, "rt_bloom").empty(),
            "a group at Custom keeps its members' keys");
     // (every group at every level: the table's values over whatever its members' keys say)
     for (const levels::Group& group : groups) {
@@ -1550,12 +1540,12 @@ void check_follow()
     const levels::Writes tuned = levels::change_setting(stale, "anisotropy", "4");
     const config::IniValues after = with(stale, tuned);
     const levels::Group& image = groups.at(static_cast<size_t>(levels::group_of("anisotropy")));
-    expect(writes_key(tuned, "level_image", "custom") && writes_key(tuned, "look", "enhanced") && writes_key(tuned, "rt_dof", "0") &&
+    expect(writes_key(tuned, "level_image", "custom") && writes_key(tuned, "look", "enhanced") && writes_key(tuned, "rt_bloom", "0") &&
                writes_key(tuned, "msaa", "2"),
            "a member changed at a named level: Custom stored, the level's values written over the stale keys");
     const config::Resolution custom_after = resolved(after);
     expect(levels::level_of(image, after) == levels::kCustom && custom_after.value("anisotropy") == "4" &&
-               !custom_after.on("rt_dof") && custom_after.value("msaa") == "2",
+               !custom_after.on("rt_bloom") && custom_after.value("msaa") == "2",
            "read back: Custom, the change and the values it ran with");
     expect(levels::level_of(groups.at(static_cast<size_t>(levels::group_of("rt_shadows"))), after) == levels::kOff,
            "the other groups stay at their level");
@@ -1567,7 +1557,7 @@ void check_follow()
     const config::IniValues enhanced = with({}, levels::choose_enhanced({}, levels::kHigh));
     const config::IniValues back = with(enhanced, levels::change_setting(enhanced, "look", "classic"));
     expect(levels::look_of(back) == 0 && levels::is_classic(levels::lookup_of(back)), "the look set to Classic alone writes Classic's values");
-    expect(!levels::level_keyed("show_fps") && levels::level_keyed("rt_dof") && levels::level_keyed("level_image") &&
+    expect(!levels::level_keyed("show_fps") && levels::level_keyed("rt_bloom") && levels::level_keyed("level_image") &&
                levels::level_keyed("look"),
            "the keys the levels follow: members, level keys, the look");
 }

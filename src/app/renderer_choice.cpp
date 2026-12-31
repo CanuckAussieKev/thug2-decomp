@@ -218,15 +218,9 @@ render::vulkan::RtReflectionSettings make_rt_reflections(const Resolution& in_ef
     return render::vulkan::RtReflectionSettings{.on = in_effect.on("rt_reflections")};
 }
 
-// NOT ORIGINAL - HDR rendering and tone mapping (gpu_vulkan/vulkan_hdr.h). The grading table's path is the game
-// folder's unless it is a full one.
+// NOT ORIGINAL - HDR rendering and tone mapping (gpu_vulkan/vulkan_hdr.h).
 render::vulkan::HdrSettings make_hdr(const Resolution& in_effect)
 {
-    std::string lut_path = in_effect.at("rt_grade_lut").in_effect ? in_effect.value("rt_grade_lut") : std::string();
-    const bool full = lut_path.find(':') == 1 || lut_path.starts_with('\\') || lut_path.starts_with('/');
-    if (!lut_path.empty() && !full) {
-        lut_path = build_info::executable_directory() + lut_path;
-    }
     const render::vulkan::HdrSettings defaults;
     // (round F - a linear, scene-referred frame: always; rt_hdr retired - the frame no longer depends on it)
     return render::vulkan::HdrSettings{.on = true,
@@ -238,8 +232,7 @@ render::vulkan::HdrSettings make_hdr(const Resolution& in_effect)
                                        .white_point = in_effect.number("rt_white_point", defaults.white_point),
                                        .exposure_adapt = in_effect.number("rt_exposure_adapt", defaults.exposure_adapt),
                                        .local_exposure = in_effect.on("rt_local_exposure"),
-                                       .white_balance = in_effect.on("rt_white_balance"),
-                                       .grade_lut = lut_path};
+                                       .white_balance = in_effect.on("rt_white_balance")};
 }
 
 // NOT ORIGINAL - volumetric fog, its light shafts and the haze of a level without fog (gpu_vulkan/vulkan_rt_fog.h).
@@ -272,8 +265,7 @@ render::vulkan::RtSunSettings make_rt_sun(const Resolution& in_effect)
 {
     return {.sun = in_effect.on("rt_sun"),
             .bloom = in_effect.on("rt_bloom"),
-            .sky_model = in_effect.on("rt_sky_model"),
-            .lens_dirt = in_effect.on("rt_lens_dirt")};
+            .sky_model = in_effect.on("rt_sky_model")};
 }
 
 // NOT ORIGINAL - a modern sky: the atmosphere and volumetric clouds (gpu_vulkan/vulkan_rt_sky_pass.h).
@@ -546,10 +538,10 @@ void read_water(const Resolution& in_effect)
     render::vulkan::set_water_settings(water);
 }
 
-// NOT ORIGINAL - the camera effects (gpu_vulkan/vulkan_camera_fx.h): motion blur, depth of field, the colour grade, the
-// fisheye lens' knobs (vulkan_fisheye.h - the lens itself is the art styles fisheye and fisheye_vhs: rt_style).
+// NOT ORIGINAL - the fisheye lens' knobs (gpu_vulkan/vulkan_fisheye.h - the lens itself is the art styles fisheye and
+// fisheye_vhs: rt_style).
 // An older ini's rt_fisheye line (the lens' own switch before it became an art style) does nothing - logged once.
-void read_camera_fx(const Resolution& in_effect)
+void read_fisheye(const Resolution& in_effect)
 {
     static bool old_switch_told = false;
     if (!old_switch_told) {
@@ -563,27 +555,17 @@ void read_camera_fx(const Resolution& in_effect)
                     old_switch.data());
         }
     }
-    const render::vulkan::CameraFxSettings defaults;
-    render::vulkan::CameraFxSettings settings{
-        .motion_blur = in_effect.on("rt_motion_blur"),
-        .motion_blur_strength = in_effect.number("rt_motion_blur_strength", defaults.motion_blur_strength),
-        .dof = in_effect.on("rt_dof"),
-        .dof_strength = in_effect.number("rt_dof_strength", defaults.dof_strength),
-        .grade = render::vulkan::GradeLook::kOff,
-        .grade_strength = in_effect.number("rt_grade_strength", defaults.grade_strength),
-        // (out of effect under an art style with its own: the style's is used)
-        .grade_vignette = in_effect.at("rt_grade_vignette").in_effect ? in_effect.number("rt_grade_vignette", defaults.grade_vignette) : 0.0F,
-        .grade_grain = in_effect.at("rt_grade_grain").in_effect ? in_effect.number("rt_grade_grain", defaults.grade_grain) : 0.0F,
-        .grade_levels = in_effect.value("rt_grade_levels"),
-        .fisheye_strength = in_effect.number("rt_fisheye_strength", defaults.fisheye_strength),
-        .fisheye_vignette = in_effect.number("rt_fisheye_vignette", defaults.fisheye_vignette),
-        .fisheye_circle = in_effect.number("rt_fisheye_circle", defaults.fisheye_circle),
-        // (round FA) the lighting's debug view (gpu_vulkan/vulkan_debug_view.h) - the camera effects' listener draws it
-        .debug_view = in_effect.at("rt_debug_view").in_effect ? in_effect.value("rt_debug_view") : std::string("off")};
-    if (!render::vulkan::parse_grade_look(in_effect.value("rt_grade"), &settings.grade)) {
-        settings.grade = render::vulkan::GradeLook::kOff;
-    }
-    render::vulkan::set_camera_fx_settings(settings);
+    const render::vulkan::FisheyeSettings defaults;
+    render::vulkan::set_fisheye_settings({.strength = in_effect.number("rt_fisheye_strength", defaults.strength),
+                                          .vignette = in_effect.number("rt_fisheye_vignette", defaults.vignette),
+                                          .circle = in_effect.number("rt_fisheye_circle", defaults.circle)});
+}
+
+// NOT ORIGINAL - (round FA) the lighting's debug view (gpu_vulkan/vulkan_debug_view.h).
+void read_debug_view(const Resolution& in_effect)
+{
+    render::vulkan::set_debug_view_setting(in_effect.at("rt_debug_view").in_effect ? in_effect.value("rt_debug_view")
+                                                                                   : std::string("off"));
 }
 
 // NOT ORIGINAL - (round LIVELOOK) [Graphics] ray_tracing: the device is made with ray tracing wherever the game could run
@@ -672,8 +654,11 @@ void read_effect(config::Effect effect, const Resolution& in_effect)
     case Effect::kRayTracing:
         read_ray_tracing(in_effect);
         break;
-    case Effect::kCameraFx:
-        read_camera_fx(in_effect);
+    case Effect::kFisheye:
+        read_fisheye(in_effect);
+        break;
+    case Effect::kDebugView:
+        read_debug_view(in_effect);
         break;
     case Effect::kNone:
     default:

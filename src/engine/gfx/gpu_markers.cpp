@@ -47,12 +47,10 @@ constexpr std::array kListeners{
     ListenerName{.order = rt::ViewOrder::kMeter, .name = "the camera's meter"},
     ListenerName{.order = rt::ViewOrder::kUpscale, .name = "upscaler"},
     ListenerName{.order = rt::ViewOrder::kCel, .name = "cel outlines"},
-    ListenerName{.order = rt::ViewOrder::kCameraEffects, .name = "depth of field / motion blur"},
     ListenerName{.order = rt::ViewOrder::kLens, .name = "fisheye lens"},
     ListenerName{.order = rt::ViewOrder::kPathReference, .name = "the path-traced reference"},
     ListenerName{.order = rt::ViewOrder::kToneMapping, .name = "tone mapping"},
     ListenerName{.order = rt::ViewOrder::kStyle, .name = "art style"},
-    ListenerName{.order = rt::ViewOrder::kGrade, .name = "colour grade"},
     ListenerName{.order = rt::ViewOrder::kDebugView, .name = "debug views"},
 };
 

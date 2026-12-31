@@ -110,12 +110,10 @@ constexpr std::array kOrders{
     render::rt::ViewOrder::kMeter,
     render::rt::ViewOrder::kUpscale,
     render::rt::ViewOrder::kCel,
-    render::rt::ViewOrder::kCameraEffects,
     render::rt::ViewOrder::kLens,
     render::rt::ViewOrder::kPathReference,
     render::rt::ViewOrder::kToneMapping,
     render::rt::ViewOrder::kStyle,
-    render::rt::ViewOrder::kGrade,
     render::rt::ViewOrder::kDebugView,
 };
 

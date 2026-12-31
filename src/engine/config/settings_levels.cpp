@@ -48,7 +48,7 @@ const Setting* setting_of(const char* key)
     return index < 0 ? nullptr : &core::at(settings(), index);
 }
 
-// The graphics settings of the Style group: the art styles' and the colour grade's.
+// The graphics settings of the Style group: the art styles'.
 std::vector<const char*> style_members()
 {
     std::vector<const char*> members;
@@ -56,9 +56,6 @@ std::vector<const char*> style_members()
         if (setting.group == config::Group::kStyle) {
             members.push_back(setting.key);
         }
-    }
-    for (const char* key : {"rt_grade", "rt_grade_strength", "rt_grade_vignette", "rt_grade_grain"}) {
-        members.push_back(key);
     }
     return members;
 }
@@ -158,16 +155,13 @@ std::vector<Group> make_groups()
                   {"rt_exposure", {"0", N, N, N, N}},
                   {"rt_saturation", {"1", N, N, N, N}},
                   {"rt_contrast", {"1", N, N, N, N}},
-                  {"rt_motion_blur", {"0", N, N, N, N}},
-                  {"rt_dof", {"0", N, N, N, N}},
                   // (the original's filtering: no anisotropy at today's sizes - engine/gfx/graphics_options.h)
                   {"anisotropy", {"0", "2", "4", "8", "16"}},
                   // (the original's best: its launcher's anti-aliasing - options & 0x20 - 2 samples)
                   {"msaa", {"2", N, N, N, N}},
                   {"DisableBlur", {"0", N, N, N, N}}},
          .members = {"level_looks", "rt_tonemap", "rt_white_point", "rt_exposure", "rt_exposure_adapt", "rt_local_exposure",
-                     "rt_white_balance", "rt_saturation", "rt_contrast", "rt_bloom", "rt_lens_dirt", "rt_motion_blur",
-                     "rt_motion_blur_strength", "rt_dof", "rt_dof_strength", "DisableBlur", "anisotropy", "msaa"}},
+                     "rt_white_balance", "rt_saturation", "rt_contrast", "rt_bloom", "DisableBlur", "anisotropy", "msaa"}},
         // (the groups without levels: what a player picks to taste, not a quality - their Off column is what Classic sets)
         {.id = "weather",
          .name = t::kGfxWeather,
@@ -181,7 +175,7 @@ std::vector<Group> make_groups()
         {.id = "style",
          .name = t::kGfxStyle,
          .level_key = nullptr,
-         .rows = {{"rt_style", {"off", N, N, N, N}}, {"rt_grade", {"off", N, N, N, N}}},
+         .rows = {{"rt_style", {"off", N, N, N, N}}},
          .members = style_members()},
         {.id = "upscaling",
          .name = t::kGfxUpscaling,

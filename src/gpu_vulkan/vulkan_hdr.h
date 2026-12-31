@@ -3,7 +3,6 @@
 #include <array>
 #include <cstdint>
 #include <string>
-#include <string_view>
 #include <vector>
 #include <volk.h>
 
@@ -23,8 +22,7 @@
 // to this pass (Backend::linear_phase) the game's draws decode their display-referred colours to linear light at the
 // fragment's output (ff_shaders.cpp fragment_linear_output, engine/gfx/rt_display.h), so every blend composes light;
 // the effects add and multiply linear light; nothing is clipped. Then, at rt::world_view_drawn
-// (rt::ViewOrder::kToneMapping: after the upscaler, the camera's blur and depth of field and the lens, before the art
-// styles and the grade), one full-screen pass over the viewport (where it is shown, once scaled up) maps the bound
+// (rt::ViewOrder::kToneMapping: after the upscaler and the lens, before the art styles), one full-screen pass over the viewport (where it is shown, once scaled up) maps the bound
 // colour target to the display in place - the one encode: the target's viewport copied out, read back through the
 // curve below and written over itself (colour only - alpha kept). The 2D is drawn after in the display's colours, as
 // the original's; the present blits the float back buffer into the swapchain (the conversion clamps to 0 - 1);
@@ -62,8 +60,7 @@
 //        camera's metering target below -, and its hue skews on saturated highlights are the look players know; PBR
 //        Neutral is made for product colours under even light (it keeps base colours, not a night's 12 stops), AgX is
 //        Blender's / Godot's, not the games' norm.
-//   7. the grade LUT (rt_grade_lut, a .cube 3D table): trilinear, inputs mapped through its DOMAIN_MIN / MAX
-//   8. clamped to 0 - 1
+//   7. clamped to 0 - 1
 // Multisampled targets: each sample through the curve, their mean written to all of the pixel's samples (so the
 // resolve gives the mean of the mapped samples - edges smoothed after the curve, as they would be on a display); no
 // sample-rate shading needed.
@@ -88,20 +85,6 @@ struct ToneParameters {
 };
 [[nodiscard]] ToneParameters tone_parameters(const HdrSettings& settings);
 
-// A 3D colour table (a .cube file): size^3 entries, red the fastest; inputs mapped from domain_min - domain_max.
-struct GradeLut {
-    uint32_t size = 0; // 0: none
-    std::array<float, 3> domain_min{0.0F, 0.0F, 0.0F};
-    std::array<float, 3> domain_max{1.0F, 1.0F, 1.0F};
-    std::vector<std::array<float, 3>> entries;
-};
-// A .cube file's text read into `lut` (LUT_3D_SIZE 2 - 128, DOMAIN_MIN / MAX, TITLE and comments allowed; a 1D table
-// refused); false with the reason.
-bool parse_cube(std::string_view text, GradeLut* lut, std::string* error);
-
-// The grading table used from now on, in place of rt_grade_lut's (the check's; set_hdr_settings reads the file's).
-void set_hdr_lut(GradeLut lut);
-
 // (round L - a camera, not an eye: the user, 2026-11-17) What is shown is what a camera records: no rod vision (no
 // scotopic desaturation, no Purkinje blue - round S's eye step is gone), its colours the sensor's at every light level.
 // White balance (round U0b LIGHT COLOUR - the user's choice, 2026-12-03; round L had a fixed daylight white): the
@@ -112,8 +95,7 @@ void set_hdr_lut(GradeLut lut);
 // Rec. 709 primaries' own white, as a camera set to "daylight"): moonlight (red 1.17 / blue 0.73 of the sun's:
 // rt_daylight.h moon_irradiance) records slightly warm, sodium lamps orange.
 // The curve on the processor (the pass's reference): an RGB colour of the target -> what the pass writes.
-[[nodiscard]] std::array<float, 3> tone_map_reference(const ToneParameters& parameters, const GradeLut* lut,
-                                                      std::array<float, 3> colour);
+[[nodiscard]] std::array<float, 3> tone_map_reference(const ToneParameters& parameters, std::array<float, 3> colour);
 
 // (added by the low sun's glare; rewritten by the physical air; round EX: a histogram, as shipping engines meter) The
 // metering - the camera's exposure, the one controller (rt_exposure_adapt: on / off). The frame is linear light in the
@@ -337,10 +319,8 @@ struct SettleReading {
 };
 [[nodiscard]] bool settled_reading(const SettleReading& reading);
 bool exposure_settled(Backend& state);
-// (path tracing, stage 1) The curve's parameters and grading table in use (the pass's - null: no table), for a picture
-// mapped on the processor as the pass maps the frame (tone_map_reference). The caller holds the lock.
+// (path tracing, stage 1) The curve's parameters in use (the pass's), for a picture mapped on the processor as the pass maps the frame (tone_map_reference). The caller holds the lock.
 [[nodiscard]] ToneParameters tone_parameters_locked();
-[[nodiscard]] const GradeLut* grade_lut_locked();
 
 // Whether the device's targets are made floating point - the linear frame: HdrSettings::on (the game's: always) and the
 // device draws, blends, samples and blits kHdrFormat (create_device_objects asks, before the back buffer is made; it

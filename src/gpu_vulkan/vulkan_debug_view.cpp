@@ -14,9 +14,12 @@
 #include <volk.h>
 
 #include "base/core/checked_index.h"
+#include "engine/gfx/rt_scene.h"
+#include "gpu_vulkan/gpu_vulkan.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_hdr.h"
 #include "gpu_vulkan/vulkan_style_kit.h"
+#include "gpu_vulkan/vulkan_upscale.h"
 #include "platform/run_log.h"
 
 namespace render::vulkan {
@@ -45,7 +48,7 @@ constexpr std::array<ViewName, 14> kNames{{{.view = DebugView::kOff, .name = "of
                                            {.view = DebugView::kSkyDrawn, .name = "sky_drawn"},
                                            {.view = DebugView::kFlicker, .name = "flicker"}}};
 
-// The view in use (set_debug_view: the camera effects' settings), and how many times it changed.
+// The view in use (set_debug_view), and how many times it changed.
 std::atomic<DebugView>& view_now()
 {
     static std::atomic<DebugView> made{DebugView::kOff};
@@ -271,6 +274,54 @@ bool record_flicker_view(Backend& state, const FilmTarget& target)
     film_kit::end(state, commands, target, "debug view flicker", {&own.image});
     own.running = true;
     return true;
+}
+
+namespace {
+
+// The views' listener, while one is on: each frame the exposure held for a term view, and the flicker view's heat map
+// over the finished picture.
+class DebugViewListener final : public rt::ViewListener {
+public:
+    [[nodiscard]] int order() const override { return rt::ViewOrder::kDebugView; }
+    void opaque_drawn(const rt::ViewDrawn& /*view*/) override { upscales_seen_ = upscale_passes(); }
+    void world_drawn(const rt::ViewDrawn& view) override
+    {
+        Backend& state = backend();
+        const std::scoped_lock lock(state.mutex);
+        if (!state.device_made || !state.draws_made) {
+            return;
+        }
+        keep_debug_view(state);
+        FilmTarget target;
+        if (debug_view() == DebugView::kFlicker && film_kit::view_target(state, view, &upscales_seen_, &target)) {
+            (void)record_flicker_view(state, target);
+        }
+    }
+
+private:
+    uint64_t upscales_seen_ = 0; // the upscaler's passes when the view's opaque world was drawn
+};
+
+DebugViewListener& debug_view_listener()
+{
+    static DebugViewListener instance;
+    return instance;
+}
+
+} // namespace
+
+void set_debug_view_setting(const std::string& name)
+{
+    DebugView view = DebugView::kOff;
+    if (!parse_debug_view(name, &view)) {
+        get_log("[debug] rt_debug_view=%s: not one of %s - off", name.c_str(), debug_view_names().c_str());
+    }
+    set_debug_view(view);
+    if (view != DebugView::kOff) {
+        rt::add_view_listener(&debug_view_listener());
+    } else {
+        rt::remove_view_listener(&debug_view_listener());
+    }
 }
 
 void release_debug_view(Backend& state)

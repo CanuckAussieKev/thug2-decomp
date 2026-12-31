@@ -758,59 +758,9 @@ std::vector<Decl> declarations()
             .pick(percent({{"0.9", "90%"}, {"1", "100%"}, {"1.1", "110%"}, {"1.2", "120%"}}))
             .need(vulkan(), t::kNeedsVulkan)
             .live(E::kHdr),
-        gfx("rt_grade_lut", K::kText, "").need(vulkan(), t::kNeedsVulkan).live(E::kHdr),
         gfx("rt_bloom", K::kSwitch, "0").tab(G::kColour, t::kOptBloom, t::kOptBloomHelp).need(vulkan(), t::kNeedsVulkan).live(E::kSun),
         // (retired by the physical air: the glare is the eye's - vulkan_rt_sun.h kGlarePerOctave)
         gfx("rt_bloom_strength", K::kNumber, "0.05").retire(t::kRetiredPhysical),
-        gfx("rt_lens_dirt", K::kSwitch, "0").tab(G::kGraphics, t::kOptLensDirt, t::kOptLensDirtHelp).need(any({on("rt_bloom"), on("rt_sun")}), t::kNeedsBloomOrSun).live(E::kSun),
-
-        // ===== Camera: motion blur, depth of field, the colour grade (gpu_vulkan/vulkan_camera_fx.h)
-        gfx("rt_motion_blur", K::kSwitch, "0")
-            .tab(G::kCamera, t::kOptMotionBlur, t::kOptMotionBlurHelp)
-            .need(vulkan(), t::kNeedsVulkan)
-            .live(E::kCameraFx),
-        gfx("rt_motion_blur_strength", K::kNumber, "0.5")
-            .tab(G::kCamera, t::kOptMotionBlurStrength, t::kHelpRtMotionBlurStrength)
-            .pick({c("0.25", t::kLow), c("0.5", t::kMedium), c("0.75", t::kHigh), c("1", "Max")})
-            .need(on("rt_motion_blur"))
-            .live(E::kCameraFx),
-        gfx("rt_dof", K::kSwitch, "0").tab(G::kCamera, t::kOptDof, t::kOptDofHelp).need(vulkan(), t::kNeedsVulkan).live(E::kCameraFx),
-        // (the lens's f-number since round DOF - engine/gfx/camera_lens.h; the old Low / Medium strengths read as those
-        // steps - the old High and Max, 0.7 and 1, are f-numbers of the new steps as they stand: Max and High)
-        gfx("rt_dof_strength", K::kNumber, "1.4")
-            .tab(G::kCamera, t::kOptDofStrength, t::kHelpRtDofStrength)
-            .pick({c("2.8", t::kLow), c("1.4", t::kMedium), c("1", t::kHigh), c("0.7", "Max")})
-            .alias("0.2", "2.8")
-            .alias("0.4", "1.4")
-            .need(on("rt_dof"))
-            .live(E::kCameraFx),
-        gfx("rt_grade", K::kChoice, "off")
-            .tab(G::kCamera, t::kOptGrade, t::kOptGradeHelp)
-            .pick({c("off", t::kOff), c("neutral", t::kGradeNeutral), c("warm", t::kGradeWarm), c("cool", t::kGradeCool),
-                   c("filmic", t::kGradeFilmic), c("bleach", t::kGradeBleach), c("skate_video", t::kGradeSkateVideo),
-                   c("level", t::kGradeLevel)})
-            .need(vulkan(), t::kNeedsVulkan)
-            .off("off")
-            .live(E::kCameraFx),
-        gfx("rt_grade_strength", K::kNumber, "1")
-            .tab(G::kCamera, t::kOptGradeStrength, t::kHelpRtGradeStrength)
-            .pick(percent({{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}}))
-            .need(is_not("rt_grade", {"off", "neutral"}), t::kNeedsLook)
-            .live(E::kCameraFx),
-        // (an art style with a vignette / grain of its own keeps it: vulkan_camera_fx.cpp)
-        gfx("rt_grade_vignette", K::kNumber, "0")
-            .tab(G::kCamera, t::kOptGradeVignette, t::kHelpRtGradeVignette)
-            .pick({c("0", t::kOff), c("0.35", t::kLow), c("0.65", t::kMedium), c("1", t::kHigh)})
-            .need(is_not("rt_grade", {"off"}))
-            .need(negate(is("rt_style", {"noir", "thermal"})), t::kStyleOwnVignette)
-            .live(E::kCameraFx),
-        gfx("rt_grade_grain", K::kNumber, "0")
-            .tab(G::kCamera, t::kOptGradeGrain, t::kHelpRtGradeGrain)
-            .pick({c("0", t::kOff), c("0.35", t::kLow), c("0.65", t::kMedium), c("1", t::kHigh)})
-            .need(is_not("rt_grade", {"off"}))
-            .need(negate(is("rt_style", {"noir", "thermal", "comic", "sketch"})), t::kStyleOwnGrain)
-            .live(E::kCameraFx),
-        gfx("rt_grade_levels", K::kText, "").need(is("rt_grade", {"level"}), t::kNeedsPerLevelGrade).live(E::kCameraFx),
 
         // ===== Style: the art styles (gpu_vulkan/vulkan_style.h, vulkan_style_looks.h, vulkan_style_film.h) - rt_style
         // first, then each style's knobs; cel is cel shading (engine/gfx/rt_cel.h), fisheye the lens (vulkan_fisheye.h)
@@ -834,17 +784,17 @@ std::vector<Decl> declarations()
             .tab(G::kStyle, t::kOptFisheyeStrength, t::kHelpRtFisheyeStrength)
             .pick({c("0.4", t::kLow), c("0.6", t::kMedium), c("0.75", t::kHigh), c("1", "Max")})
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
-            .live(E::kCameraFx),
+            .live(E::kFisheye),
         gfx("rt_fisheye_vignette", K::kNumber, "0.5")
             .tab(G::kStyle, t::kOptFisheyeVignette, t::kHelpRtFisheyeVignette)
             .pick({c("0", t::kOff), c("0.25", t::kLow), c("0.5", t::kMedium), c("1", t::kHigh)})
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
-            .live(E::kCameraFx),
+            .live(E::kFisheye),
         gfx("rt_fisheye_circle", K::kNumber, "0.5")
             .tab(G::kStyle, t::kOptFisheyeCircle, t::kOptFisheyeCircleHelp)
             .pick({c("0", t::kFisheyeFullFrame), c("0.5", t::kFisheyeRounded), c("1", t::kFisheyePorthole)})
             .need(is("rt_style", {"fisheye", "fisheye_vhs"}), t::kNeedsStyle)
-            .live(E::kCameraFx),
+            .live(E::kFisheye),
         gfx("rt_style_smooth", K::kNumber, "4")
             .tab(G::kStyle, t::kOptStyleSmooth, t::kHelpRtStyleSmooth)
             .pick({c("0", t::kOff), c("2", t::kLow), c("4", t::kMedium), c("6", t::kHigh)})
@@ -1191,15 +1141,14 @@ std::vector<Decl> declarations()
         debug("lamp_inventory", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
         // (round LD1 - render_pc/draft/lamp_inventory.h: the level's light file drafted from the inventory)
         debug("lights_draft", K::kSwitch, "0").need(ray_tracing()).live(O::kSelf),
-        // (round FA - gpu_vulkan/vulkan_debug_view.h: one term of the light at a time, or the flicker as a heat map; the
-        // camera effects' part of the renderer draws it)
+        // (round FA - gpu_vulkan/vulkan_debug_view.h: one term of the light at a time, or the flicker as a heat map)
         debug("rt_debug_view", K::kChoice, "off")
             .need(ray_tracing())
             .pick({c("off", "Off"), c("lamps", "Lamps"), c("lamps_specular", "Lamps specular"), c("gi", "Bounce"),
                    c("gi_specular", "Bounce specular"), c("sky", "Sky, sun and moon"), c("sun", "Sun and moon alone"), c("reflections", "Reflections"),
                    c("fog", "Fog"), c("front", "Front layer"), c("emission", "Emission"), c("sky_seen", "Sky taken away"),
                    c("sky_drawn", "Sky as drawn"), c("flicker", "Flicker")})
-            .live(E::kCameraFx),
+            .live(E::kDebugView),
         // (round RAMP1 - render_pc/mesh_normals.h: 0 loads and shades the meshes without normals as before, flat)
         debug("rt_smooth_normals", K::kSwitch, "1").reload(),
         // (the curves' bound: how far a curve's strips may stand off its round surface, in units - shade_normals.h)

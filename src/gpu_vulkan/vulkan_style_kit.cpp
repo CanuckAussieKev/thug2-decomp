@@ -13,12 +13,15 @@
 #include <volk.h>
 
 #include "base/core/checked_index.h"
+#include "engine/gfx/rt_scene.h"
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/glsl_compiler.h"
 #include "gpu_vulkan/vulkan_formats.h"
 #include "gpu_vulkan/vulkan_memory.h"
+#include "gpu_vulkan/vulkan_objects.h"
 #include "gpu_vulkan/vulkan_rt_glsl.h"
 #include "gpu_vulkan/vulkan_style_film.h"
+#include "gpu_vulkan/vulkan_upscale.h"
 #include "platform/run_log.h"
 
 namespace render::vulkan::film_kit {
@@ -27,6 +30,7 @@ namespace {
 
 constexpr VkShaderStageFlags kStages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 constexpr uint32_t kTimerPairs = 8;
+constexpr uint64_t kReportTarget = 0xF117'0001ULL;
 constexpr uint64_t kTimingLogEvery = 300;
 constexpr std::size_t kConstantBytes = 128;
 static_assert(sizeof(FilmConstants) == kConstantBytes, "the shaders' push-constant block");
@@ -767,6 +771,35 @@ FilmRgb bilinear(const std::vector<FilmRgb>& image, Extent size, FilmPoint at)
                                      mix(core::at(bottom_left, channel), core::at(bottom_right, channel), part_x), part_y);
     }
     return out;
+}
+
+bool view_target(Backend& state, const rt::ViewDrawn& view, uint64_t* upscales_seen, FilmTarget* target)
+{
+    Image* colour = nullptr;
+    if (Surface* const surface = core::at(state.targets, 0); surface != nullptr) {
+        if (surface->kind == SurfaceKind::kTextureLevel) {
+            colour = surface->level == 0 ? &surface->texture->image : nullptr;
+        } else if (surface->kind == SurfaceKind::kRenderTarget) {
+            colour = &surface->image;
+        }
+    }
+    const bool upscaled = upscale_passes() != *upscales_seen && view.output_rect != view.rect &&
+                          core::at(view.output_rect, 2) != 0 && core::at(view.output_rect, 3) != 0;
+    *upscales_seen = upscale_passes();
+    if (colour == nullptr || colour->attachment_view == VK_NULL_HANDLE || (colour->aspect & VK_IMAGE_ASPECT_COLOR_BIT) == 0 ||
+        (colour->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0) {
+        if (first_report(state, kReportTarget)) {
+            get_log("vulkan: a view drawn into a target that can't be read - no lens or debug view there");
+        }
+        return false;
+    }
+    const std::array<uint32_t, 4>& rect = upscaled ? view.output_rect : view.rect;
+    const uint32_t left = std::min(core::at(rect, 0), colour->extent.width);
+    const uint32_t top = std::min(core::at(rect, 1), colour->extent.height);
+    *target = {.colour = colour,
+               .shown = {left, top, std::min(core::at(rect, 2), colour->extent.width - left),
+                         std::min(core::at(rect, 3), colour->extent.height - top)}};
+    return core::at(target->shown, 2) != 0 && core::at(target->shown, 3) != 0;
 }
 
 Extent size_of(const FilmConstants& constants)
