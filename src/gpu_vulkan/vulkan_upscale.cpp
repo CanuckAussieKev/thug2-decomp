@@ -33,7 +33,7 @@
 #include "gpu_vulkan/vulkan_backend.h"
 #include "gpu_vulkan/vulkan_context.h"
 #include "gpu_vulkan/vulkan_formats.h"
-#include "gpu_vulkan/vulkan_framegen.h"
+#include "gpu_vulkan/vulkan_reflex.h"
 #include "gpu_vulkan/vulkan_hdr.h"
 #include "gpu_vulkan/vulkan_pipelines.h"
 #include "gpu_vulkan/vulkan_memory.h"
@@ -1108,9 +1108,9 @@ class UpscaleAdditions final : public ContextAdditions {
 public:
     void instance_extensions(std::vector<const char*>* names) override
     {
-        // (Streamline also for frame generation's DLSS-G and Reflex - vulkan_framegen.h)
-        dlss_ = dlss_context_additions() != nullptr && (wants_dlss() || upscale().dlss_ready || frame_generation_wants_dlss() ||
-                                                        frame_generation_settings_locked().reflex != Reflex::kOff);
+        // (Streamline also for Reflex - vulkan_reflex.h)
+        dlss_ = dlss_context_additions() != nullptr &&
+                (wants_dlss() || upscale().dlss_ready || reflex_locked() != Reflex::kOff);
         if (dlss_) {
             dlss_context_additions()->instance_extensions(names);
         }
@@ -1120,8 +1120,6 @@ public:
         if (dlss_) {
             dlss_context_additions()->device_extensions(physical, wants);
         }
-        // (frame generation's FSR: its present queues)
-        frame_generation_device_wants(physical, wants);
         if (upscale().settings.upscaler == Upscaler::kOff && !upscale().ready) {
             return; // (Reflex alone: none of the upscalers' shader features)
         }
@@ -1159,11 +1157,6 @@ public:
         if (dlss_) {
             dlss_context_additions()->device_made(made);
         }
-        frame_generation_device_made(made);
-    }
-    bool create_surface(VkInstance instance, SDL_Window* window, VkSurfaceKHR* surface) override
-    {
-        return dlss_ && dlss_context_additions()->create_surface(instance, window, surface);
     }
     // (round FASTBOOT) Streamline's device set-up on its own thread (vulkan_context.h)
     [[nodiscard]] bool device_set_up() const override { return dlss_ && dlss_context_additions()->device_set_up(); }
@@ -1202,8 +1195,8 @@ private:
 ContextAdditions* upscale_context_additions()
 {
     static UpscaleAdditions additions;
-    // (frame generation or Reflex alone asks for them too - vulkan_framegen.h)
-    return upscale().settings.upscaler == Upscaler::kOff && !upscale().ready && !frame_generation_wants_context()
+    // (Reflex alone asks for them too - vulkan_reflex.h)
+    return upscale().settings.upscaler == Upscaler::kOff && !upscale().ready && reflex_locked() == Reflex::kOff
                ? nullptr
                : &additions;
 }
@@ -1310,13 +1303,12 @@ void set_upscalers_ready(bool ready, bool dlss)
 
 bool dlss_ready_locked() { return upscale().dlss_ready; }
 
-void streamline_taken(Backend& state)
+void streamline_taken()
 {
     UpscaleState& own = upscale();
     if (!own.provider) {
         own.provider_tried = false; // (chosen at the next view: DLSS now where it may run)
     }
-    frame_generation_streamline_taken(state);
 }
 
 void release_unused_upscaler(Backend& state)
@@ -1697,10 +1689,6 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
         }
     }
     lens_of(frame.projection, &frame);
-    // (frame generation - vulkan_framegen.h: a cut throws the history away, for the made frames as well)
-    if (frame_generation_cut(state)) {
-        frame.reset = true;
-    }
     const auto started = std::chrono::steady_clock::now();
     const bool upscaled = own.provider->evaluate(state, frame, &error);
     own.evaluate_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
@@ -1718,8 +1706,6 @@ bool record_upscale(Backend& state, const rt::ViewDrawn& view)
     // (round AE - `pt upscaler`) a probe's copies read once finished; a new one recorded when asked
     finish_probe(state);
     start_probe(state, commands, render, output, frame.pre_exposure);
-    // (frame generation's inputs: this frame's depth, motion and camera - vulkan_framegen.h)
-    framegen_inputs(state, frame, view);
     // 4. the output over the view
     Memory::transition(commands, colour, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     Memory::transition(commands, &own.output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);

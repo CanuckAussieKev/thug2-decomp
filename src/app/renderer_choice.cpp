@@ -47,7 +47,7 @@
 
 // NOT ORIGINAL - every setting the renderer reads comes from the settings model (engine/config/settings_model.h): its
 // effective values - a setting out of effect is off (Shadows without ray tracing), one another sets has that value
-// (the relit mode under a time of day; the upscaler under frame generation), a choice this machine can't run has the
+// (the relit mode under a time of day), a choice this machine can't run has the
 // one that stands in for it. The model says why (the log, the Options screen, the settings report); nothing here
 // decides it again.
 
@@ -301,26 +301,18 @@ render::vulkan::RtSkySettings make_rt_sky(const Resolution& in_effect)
                                          .cloud_shadows = in_effect.on("rt_cloud_shadows")};
 }
 
-// NOT ORIGINAL - frame generation and Reflex (gpu_vulkan/vulkan_framegen.h): DLSS-G / FSR 3 from beside the exe. Read
-// at start-up only (the swapchain and the device's queues are made for it).
-void read_frame_generation(const Resolution& in_effect)
+// NOT ORIGINAL - Reflex (gpu_vulkan/vulkan_reflex.h). Read at start-up only (Streamline starts with it).
+void read_reflex(const Resolution& in_effect)
 {
-    render::vulkan::FrameGenSettings settings;
-    if (!render::vulkan::parse_frame_generation(in_effect.value("frame_generation"), &settings.mode)) {
-        settings.mode = render::vulkan::FrameGeneration::kOff;
+    render::vulkan::Reflex reflex = render::vulkan::Reflex::kOff;
+    if (!render::vulkan::parse_reflex(in_effect.value("reflex"), &reflex)) {
+        reflex = render::vulkan::Reflex::kOff;
     }
-    if (!render::vulkan::parse_frame_generation_source(in_effect.value("frame_generation_provider"), &settings.source)) {
-        settings.source = render::vulkan::FrameGenSource::kAuto;
-    }
-    if (!render::vulkan::parse_reflex(in_effect.value("reflex"), &settings.reflex)) {
-        settings.reflex = render::vulkan::Reflex::kOff;
-    }
-    render::vulkan::set_frame_generation_settings(settings);
+    render::vulkan::set_reflex(reflex);
 }
 
 // NOT ORIGINAL - upscaling (gpu_vulkan/vulkan_upscale.h): DLSS / FSR from beside the exe. Read at start-up only (the
-// device's targets and the provider are made for it). Under frame generation with no upscaler asked for, the model has
-// it on at its quality step (frame generation makes its frames from its motion vectors).
+// device's targets and the provider are made for it).
 render::vulkan::UpscaleSettings make_upscale(const Resolution& in_effect)
 {
     render::vulkan::UpscaleSettings upscale;
@@ -925,7 +917,7 @@ void install_vulkan(const Resolution& in_effect)
                                .upscalers = config::capabilities().x64,
                                .dlss = config::capabilities().rtx > 0,
                                .background_pipelines = true});
-    read_frame_generation(in_effect);
+    read_reflex(in_effect);
     read_upscale(in_effect);
     read_all_effects(in_effect);
     render::graphics_options::set_live_reload(&reload_live_key);

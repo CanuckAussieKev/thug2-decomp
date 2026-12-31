@@ -2831,7 +2831,6 @@ config::IniValues overrides()
         {"tod_cycle", "off"},
         {"tod_levels", ""},
         {"rt_sun_source", "level"},
-        {"frame_generation", "off"},
         {"upscaler", "off"},
         {"compare_split", "0"},
         {"vulkan_validation", "0"},

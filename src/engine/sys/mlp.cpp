@@ -120,7 +120,7 @@ void end_scene() { render::engine::end_render(); }      // EndScene, Present
 
 uint8_t cinema_bars_on() { return render::renderer().render_camera().letterbox_active_; }
 
-// NOT ORIGINAL - where the loop is in a frame, for the Vulkan renderer's frame generation and Reflex low latency
+// NOT ORIGINAL - where the loop is in a frame, for the Vulkan renderer's Reflex low latency
 // (GpuContext::latency_marker: Reflex waits at the simulation's start; nothing happens without them).
 void latency_marker(render::GpuContext::LatencyMarker marker) { render::gpu_context().latency_marker(marker); }
 
@@ -161,7 +161,6 @@ uint64_t counter_now()
 // it is (render_pc/frame_interp.h), then presented. No task runs, no vblank is counted, no input is read; the game's
 // random sequences are put back as they were (anything the draws took from them - the weather's splashes, a sort key -
 // is not the game's). Stops at anything that wouldn't draw (the window inactive, the device lost, a load, quitting).
-// Frame generation (DLSS-G / FSR 3 - gpu_vulkan/vulkan_framegen.h) sees each of these as a drawn frame of its own.
 struct ExtraFrames {
     double carry = 0.0;     // the frames-a-tick fraction carried (frame_pacing::frames_this_tick)
     uint64_t cost = 0;      // a render-only frame's time, smoothed (counter ticks)
@@ -176,7 +175,7 @@ ExtraFrames& extra_frames()
 }
 
 // NOT ORIGINAL - a render-only frame: the world drawn again as the last step left it (blended toward it by `alpha`
-// while blend.on - render_pc/frame_interp.h) and presented, as a frame of its own to frame generation and Reflex. No task
+// while blend.on - render_pc/frame_interp.h) and presented, as a frame of its own to Reflex. No task
 // runs, no clock or vblank is counted, no input is read, none of the renderer's simulation steps run (engine::render_frame's
 // - only Device::draw_world); the frame's pre-exposure is the camera's now (rt_daylight.h latch_pre_exposure); the game's
 // random sequences are put back as they were (anything the draws took from them - the weather's splashes, a sort key -
@@ -199,7 +198,7 @@ frame_pacing::ShownDelay& shown_delay()
 }
 void draw_render_only(frame_blend::Frame& blend, const BlendClock* clock)
 {
-    // (a render-only frame is a frame of its own to frame generation and Reflex: no simulation between its markers)
+    // (a render-only frame is a frame of its own to Reflex: no simulation between its markers)
     latency_marker(render::GpuContext::LatencyMarker::kSimulationStart);
     const uint32_t crt_random = crt::game_rand_state();
     const maths::RandomStreams streams = maths::random_streams();

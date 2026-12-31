@@ -71,7 +71,7 @@
 #include "gpu_vulkan/vulkan_rain.h"
 #include "gpu_vulkan/vulkan_snow.h"
 #include "gpu_vulkan/vulkan_style_film.h"
-#include "gpu_vulkan/vulkan_framegen.h"
+#include "gpu_vulkan/vulkan_reflex.h"
 #include "gpu_vulkan/vulkan_upscale.h"
 #include "gpu_vulkan/vulkan_samplers.h"
 #include "gpu_vulkan/vulkan_surface.h"
@@ -1079,8 +1079,6 @@ bool ensure_gamma_image(Backend& state, Image* image, const Image& like, VkImage
 
 } // namespace
 
-bool gamma_ramp_applies(const Backend& state) { return !state.settings.windowed && gamma_entries(state.gamma).has_value(); }
-
 Image* record_gamma_pass(Backend& state, Image* frame)
 {
     const std::optional<std::array<Float4, kGammaEntries>> entries = gamma_entries(state.gamma);
@@ -1236,7 +1234,7 @@ void record_present_copy(Backend& state, uint32_t index)
     to_present.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     to_present.dstAccessMask = 0;
     to_present.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    to_present.newLayout = state.context.present_layout(); // (NOT ORIGINAL - a swapchain owner's: frame generation)
+    to_present.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr,
                          0, nullptr, 1, &to_present);
     Memory::transition(commands, source, source->resting);
@@ -1311,7 +1309,6 @@ void release_draw_objects(Backend& state)
     release_rt_sky(state); // (NOT ORIGINAL - the sky's atmosphere and clouds: vulkan_rt_sky_pass.h)
     release_rt_sun(state); // (NOT ORIGINAL - the sun's, the bloom's and the sky's: vulkan_rt_sun.h)
     release_upscale(state); // (NOT ORIGINAL - the upscaler's: vulkan_upscale.h)
-    release_frame_generation(state); // (NOT ORIGINAL - frame generation's pictures: vulkan_framegen.h)
     release_style(state); // (NOT ORIGINAL - the art style's: vulkan_style.h)
     release_camera_fx(state); // (NOT ORIGINAL - the camera effects': vulkan_camera_fx.h)
     release_grass(state); // (NOT ORIGINAL - the grass's: vulkan_grass.h)
@@ -2276,8 +2273,6 @@ long record_present(Backend& state)
     VkSemaphore acquired = VK_NULL_HANDLE;
     VkSemaphore presented = VK_NULL_HANDLE;
     uint32_t index = 0;
-    // NOT ORIGINAL - frame generation (vulkan_framegen.h): the frame on or off, its UI image, before the swapchain's image
-    frame_generation_before_present(state);
     if (!context.swapchain_stale()) {
         const double before_acquire = seconds_now();
         const frame_profile::Scope acquire_phase("vk_acquire");
@@ -2304,21 +2299,21 @@ long record_present(Backend& state)
     state.bound = BoundState{};
     if (presented != VK_NULL_HANDLE) {
         const frame_profile::Scope phase("vk_queue_present");
-        frame_generation_present_marker(state, true); // (NOT ORIGINAL - Reflex's markers: vulkan_framegen.h)
+        reflex_present_marker(true); // (NOT ORIGINAL - Reflex's markers: vulkan_reflex.h)
         state.frames.note_lost("vkQueuePresentKHR", context.queue_present(index)); // (round GD: a loss noted)
-        frame_generation_present_marker(state, false);
+        reflex_present_marker(false);
     }
     check_device_lost(state); // (NOT ORIGINAL - round GD: reported once, the game asked to quit)
-    frame_generation_after_present(state); // (NOT ORIGINAL - the frames shown, the frame's token let go)
+    reflex_frame_done(); // (NOT ORIGINAL - the frame's token let go)
     present_ui_windows(state); // (the UI's own windows drawn this frame - vulkan_ui_windows.cpp)
     // NOT ORIGINAL - (round FASTBOOT) Streamline's device set-up, begun with the device on its own thread, done: taken
     // between this frame and the next - the work in flight done, the swapchain made again through Streamline's routes
-    // before the next frame (swapchain_stale above), the upscaler and frame generation chosen again
+    // before the next frame (swapchain_stale above), the upscaler chosen again
     // (vulkan_upscale.h streamline_taken). The first frames were drawn without it.
     if (context.additions_ready()) {
         finish_work(state);
         if (context.switch_to_additions(false)) {
-            streamline_taken(state);
+            streamline_taken();
         }
     }
     DrawStats& stats = state.stats;

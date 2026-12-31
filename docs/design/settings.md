@@ -12,13 +12,11 @@ start (and, for a live renderer setting, the part of the renderer it changes - `
 
 - **needs** - what it needs to be in effect: conditions over other settings' *effective* values (`is`, `is_not`,
   `all`, `any`, `negate`, across tabs), capabilities (`has(Cap::...)`: Vulkan, ray queries, the 64-bit game, NVIDIA, an
-  RTX / RTX 40 / RTX 50, surface maps, the material library, height maps, a level without fog), or a computed test (the time of day running, more frames than the display shows). A setting out of
+  RTX, surface maps, the material library, height maps, a level without fog), or a computed test (the time of day running). A setting out of
   effect takes its `off` value (a switch's 0), so whatever needs it is out of effect too.
-- **choices** - a choice may have needs of its own and a choice that stands in for it (`3x` frame generation needs an
-  RTX 50: on an RTX 40, `2x`; `upscaler=dlss` needs an RTX: elsewhere `fsr`; `renderer=vulkan` without a Vulkan GPU: `d3d9`).
+- **choices** - a choice may have needs of its own and a choice that stands in for it (`upscaler=dlss` needs an RTX: elsewhere `fsr`; `renderer=vulkan` without a Vulkan GPU: `d3d9`).
 - **forces** (`forces()`) - a value one setting sets on another while a condition holds. The target's needs still
   apply.
-- **conflicts** (`conflicts()`) - settings that work against each other; both stay in effect, each row says so.
 - **limits** (`limits()`) - a setting kept in effect but only in part while a condition holds; each row says so (the
   Options row's note, the settings report's `[limited: ...]`, the log). The time of day in a network session
   (`Cap::kNetworkGame`, the session a fact the simulation's clock publishes): its lighting only, never the level's own
@@ -28,8 +26,8 @@ start (and, for a live renderer setting, the part of the renderer it changes - `
 
 `config::resolve(Inputs)` - the ini's values, the machine's `Capabilities` and the level's facts - gives each setting:
 the value asked, the effective value, whether it is in effect, whether a force set it, the reason when it isn't what
-was asked (short, for the player: "Needs a ray tracing GPU", "On - needed by Frame generation", "Off while upscaling"),
-its conflicts, and which of its choices are possible here. It is a pure function (`thug2_options_check` runs it on six
+was asked (short, for the player: "Needs a ray tracing GPU", "DLAA is on", "Off while upscaling"),
+its limits, and which of its choices are possible here. It is a pure function (`thug2_options_check` runs it on six
 machines). A reason is given at the root: Shadow darkness on a GPU without ray queries says "Needs a ray tracing GPU",
 not "Needs Shadows".
 
@@ -69,17 +67,13 @@ start-up one to a reason.
 - `ray_tracing` needs the Vulkan renderer, a ray tracing GPU and the 64-bit game. Shadows, occlusion, bounce light,
   lamps, reflections, volumetric fog, the relit mode, the sky model and Ray Reconstruction need ray tracing.
 - Vulkan only: every `rt_*` effect, grass, decals, clutter, water, the art styles, the camera effects, HDR, the
-  upscaler, frame generation, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day, smooth curves,
+  upscaler, Reflex, `vulkan_*`, `compare_split`. Any renderer: the time of day, smooth curves,
   the frame pacing, anisotropy and msaa, the distance scales.
-- The upscaler and frame generation need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX; DLSS frame generation an
-  RTX 40 / 50, its 3x / 4x an RTX 50 (FSR's makes 2x).
-- Frame generation with no upscaler: the upscaler on (`auto`) at its quality step. DLAA is its own switch
-  (`dlaa`): nothing else turns it on, and while it is on `upscale_quality` is out of the player's hands. DLSS frame generation: Reflex
-  on. A sun other than the level's (`rt_sun_source`) or a running time of day: the relit mode on - and its knobs in
+- The upscaler and Reflex need the 64-bit game; Reflex an NVIDIA GPU; DLSS an RTX. DLAA is its own switch
+  (`dlaa`): nothing else turns it on, and while it is on `upscale_quality` is out of the player's hands. A sun other than the level's (`rt_sun_source`) or a running time of day: the relit mode on - and its knobs in
   effect with it. `OnlineGameName=thugpro`: `thugpro_peer` on.
-- The time of day's sun replaces `rt_sun_source=game`; a fixed direction beats the clock (a conflict). Online the time
-  of day is lighting only (a limit). Frame generation
-  under V-sync, and `max_fps` times the multiplier past the display's refresh rate, are conflicts.
+- The time of day's sun replaces `rt_sun_source=game`; a fixed direction beats the clock. Online the time
+  of day is lighting only (a limit).
 - msaa and `AntiAliasing` are off while upscaling; `AntiAliasing` is out while msaa picks the samples. The AO and
   bounce denoisers are out while Ray Reconstruction cleans up. FSR's sharpening and version need FSR upscaling (or
   `auto` off an RTX).
@@ -124,13 +118,13 @@ its native size, refresh rate and modes. The choice is data (src/engine/config/s
 - **The GPU's class** (entry, low, mid, high, top): its name against a table of families (the longest that matches; a
   laptop's one class lower), else by its memory - conservatively; without ray tracing (or in the 32-bit game) entry;
   little memory caps the class (under ~4 GB entry, ~8 GB low, ~12 GB mid). The anchor is an RTX 5070 Ti ("high"): Ultra
-  with DLSS Quality and Ray Reconstruction at 2560x1440, near 120 FPS without frame generation.
+  with DLSS Quality and Ray Reconstruction at 2560x1440, near 120 FPS.
 - **The output band** by the display's pixels: 1080p (up to 1920x1200), 1440p (up to 3440x1440), 4K.
 - **The plan** (class x band): the preset and the upscaler's quality - e.g. high: Ultra + Quality at 1080p and 1440p,
   Performance at 4K; entry: Original, no upscaler.
 - **The upscaler** by capability: an RTX DLSS with Ray Reconstruction (the denoiser on auto); any other ray tracing GPU
   FSR and our denoiser.
-- Always: frame generation off, Reflex on (where the model has it), max FPS the display's refresh rate up to 120 - the project's target (60 Hz or less:
+- Always: Reflex on (where the model has it), max FPS the display's refresh rate up to 120 - the project's target (60 Hz or less:
   the original's 60), the native resolution, full screen. `texture_set` and `hd_ui` (removed settings) are never written.
 
 The settings model judges every value: the rows are resolved on the machine - a choice it replaces is taken as it
@@ -158,7 +152,7 @@ settings_levels.cpp; the screen is src/frontend/new_frontend_options.* and the M
   group's `level_<group>` key); changing one setting writes that setting and sets the key to the level found (Custom).
   Classic is every group at Off - the Off column is the original's look (every effect off, `rt_tonemap=0`,
   `DisableBlur=0`, scales 1, `anisotropy=0`, `building_relief=0`...) - plus the groups without levels at their
-  original values (no upscaler, no art style, the level's own time of day, no snow or rain, no frame generation).
+  original values (no upscaler, no art style, the level's own time of day, no snow or rain).
 
 The ini stays the truth: `look` and each group's `level_*` are written by the screen and read only to choose between
 levels that share their values (Reflections' High and Ultra do). An ini written before them, or by hand, works: its

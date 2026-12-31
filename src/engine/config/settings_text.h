@@ -26,10 +26,8 @@ inline constexpr const char* kOptMaxFps = "Frame rate";
 inline constexpr const char* kOptMaxFpsHelp = "Smoother motion above 60. The game still plays at 60.";
 inline constexpr const char* kMaxFpsOriginal = "60 (original)";
 inline constexpr const char* kMaxFpsUncapped = "Uncapped";
-inline constexpr const char* kOptFrameGeneration = "Frame generation";
-inline constexpr const char* kOptFrameGenerationHelp = "Extra frames from DLSS or FSR. Turns the upscaler on.";
 inline constexpr const char* kOptReflex = "NVIDIA Reflex";
-inline constexpr const char* kOptReflexHelp = "Lower input lag. Always on with DLSS frame generation.";
+inline constexpr const char* kOptReflexHelp = "Lower input lag.";
 inline constexpr const char* kReflexBoost = "On + Boost";
 inline constexpr const char* kOptPresentMode = "V-sync";
 inline constexpr const char* kOptPresentModeHelp = "On waits for your display. Off can tear.";
@@ -91,7 +89,6 @@ inline constexpr const char* kGroupStyle = "Style";
 inline constexpr const char* kGroupUpscaling = "Upscaling";
 // (the graphics levels - settings_levels.h: the Graphics tab's look and groups)
 // (the short line under a setting on the Graphics tab)
-inline constexpr const char* kHelpFrameGenerationProvider = "Which maker's frame generation to use.";
 inline constexpr const char* kHelpBuildingReliefStrength = "How deep the bricks and panels look.";
 inline constexpr const char* kHelpClippingdistance = "How far the level draws when clipping is on.";
 inline constexpr const char* kHelpTodCycleMinutes = "Real minutes for a whole day.";
@@ -182,7 +179,6 @@ inline constexpr const char* kOptLookHelp = "Classic is the game as it was. Enha
 inline constexpr const char* kLookClassic = "Classic";
 inline constexpr const char* kLookEnhanced = "Enhanced";
 inline constexpr const char* kOptLevelHelp = "Pick a level for all of it. Change one setting and it reads Custom.";
-inline constexpr const char* kOptFrameGenerationProvider = "Frames by";
 inline constexpr const char* kOptWindowed = "Windowed";
 inline constexpr const char* kOptWindowedHelp = "Plays in a window.";
 inline constexpr const char* kOptBorderless = "Borderless";
@@ -492,8 +488,6 @@ inline constexpr const char* kNeedsRayGpu = "Needs a ray tracing GPU";
 inline constexpr const char* kNeeds64Bit = "Needs the 64-bit game";
 inline constexpr const char* kNeedsNvidia = "Needs an NVIDIA GPU";
 inline constexpr const char* kNeedsRtx = "Needs an NVIDIA RTX";
-inline constexpr const char* kNeedsRtx40 = "Needs an RTX 40 or 50";
-inline constexpr const char* kNeedsRtx50 = "Needs an RTX 50";
 inline constexpr const char* kNeedsSurfaceMaps = "Needs surface maps";
 inline constexpr const char* kNeedsMaterials = "Needs the material library";
 inline constexpr const char* kNeedsHeightMaps = "Needs height maps";
@@ -506,7 +500,7 @@ inline constexpr const char* kNoVulkanGpu = "Direct3D 9 - no Vulkan GPU here";
 // (round CS) Why a setting waits for the next start (Setting::restart): what is made only as the game starts.
 inline constexpr const char* kRestartRenderer = "The renderer is picked as the game starts";
 inline constexpr const char* kRestartDevice = "Set when the graphics device is made";
-inline constexpr const char* kRestartFrameGeneration = "Set up with the screen as the game starts";
+inline constexpr const char* kRestartReflex = "Set up with the screen as the game starts";
 inline constexpr const char* kRestartBikeRide = "The bike's ride is set as the game starts";
 inline constexpr const char* kRestartDpi = "Windows sets the game's scaling as it starts";
 inline constexpr const char* kRestartStartUp = "Only used as the game starts";
@@ -546,10 +540,7 @@ inline constexpr const char* kRayReconstructionDenoises = "Ray Reconstruction cl
 inline constexpr const char* kClockSetsSun = "Time of day sets the sun";
 inline constexpr const char* kNeedsStartLevel = "Needs a start level";
 inline constexpr const char* kDlssNeedsRtx = "FSR - DLSS needs an NVIDIA RTX";
-inline constexpr const char* kDlssgNeedsRtx40 = "FSR - DLSS frame generation needs an RTX 40 or 50";
-inline constexpr const char* kMultiNeedsRtx50 = "2x - 3x and 4x need an RTX 50";
 // (forced: a setting another one turns on)
-inline constexpr const char* kOnForFrameGeneration = "On - needed by Frame generation";
 inline constexpr const char* kDlaaIsOn = "DLAA is on";
 inline constexpr const char* kNeedsDlaaSwitch = "Quality - turn on DLAA for full size";
 // (round SKATERLIGHT) a ray-traced view is lit pixel by pixel on single-sampled targets: MSAA's anti-aliasing is the
@@ -559,10 +550,6 @@ inline constexpr const char* kOnForRayTracedAa = "On - anti-aliases ray tracing"
 inline constexpr const char* kOnForSun = "On - needed by Sun";
 inline constexpr const char* kOneShadowModel = "Shadows follow the sun alone now";
 inline constexpr const char* kOnForThugproLobbies = "On with THUGPRO lobbies";
-// (conflicts: two settings that work against each other - both stay in effect)
-inline constexpr const char* kVsyncHoldsFrames = "V-sync holds generated frames to your display's rate";
-inline constexpr const char* kPastRefresh = "More frames than your display can show";
-inline constexpr const char* kFixedSunStopsClock = "A fixed sun direction overrides the time of day's sun";
 // (limits: a setting in effect only in part)
 inline constexpr const char* kTodLightingOnline = "Online: lighting only - the level stays the same for every player";
 
@@ -582,7 +569,6 @@ inline constexpr const char* kRecQualityUltra = "Highest frame rate, for 4K";
 inline constexpr const char* kRecRayReconstruction = "Cleaner ray-traced lighting";
 inline constexpr const char* kRecDenoiserAuto = "Handled by Ray Reconstruction";
 inline constexpr const char* kRecDenoiserOurs = "Built-in denoiser";
-inline constexpr const char* kRecFrameGenerationOff = "Off. Lowest input lag";
 inline constexpr const char* kRecReflex = "Lower input lag";
 inline constexpr const char* kRecMaxFpsRefresh = "Your display's refresh rate";
 inline constexpr const char* kRecMaxFpsCap = "120 FPS cap";

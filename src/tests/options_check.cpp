@@ -159,12 +159,6 @@ config::Capabilities without(config::Capabilities caps, config::Cap cap)
     case config::Cap::kRtx:
         caps.rtx = 0;
         break;
-    case config::Cap::kRtx40:
-        caps.rtx = config::rtx_series("RTX 3080");
-        break;
-    case config::Cap::kRtx50:
-        caps.rtx = config::rtx_series("RTX 4080");
-        break;
     case config::Cap::kSurfaceMaps:
         caps.surface_maps = false;
         break;
@@ -227,7 +221,6 @@ Ini everything_on()
                        {"rt_grade", "level"},
                        {"rt_style", "off"},
                        {"upscaler", "off"},
-                       {"frame_generation", "off"},
                        {"reflex", "on"},
                        {"present_mode", "mailbox"},
                        {"features/start_level", "TR"},
@@ -259,7 +252,7 @@ bool exclusive(const config::Setting& setting)
     // (round SKATERLIGHT: msaa out under ray tracing - the upscaler anti-aliases at full size in its place)
     constexpr std::array kOthers = {"AntiAliasing",      "msaa",        "upscale_quality",          "dlaa",
                                     "ray_reconstruction",
-                                    "upscale_sharpness", "fsr_version", "frame_generation_provider",
+                                    "upscale_sharpness", "fsr_version",
                                     "rt_white_point"}; // (round LOOK: ACES has its own)
     return std::ranges::any_of(kStyleKnobs, [&key](const char* each) { return key.starts_with(each); }) ||
            std::ranges::any_of(kOthers, [&key](const char* each) { return key == each; });
@@ -954,15 +947,13 @@ void check_capabilities()
 void check_machines()
 {
     const Ini ini = {{"ray_tracing", "1"}, {"rt_shadows", "1"},     {"rt_shadow_rays", "4"},     {"rt_ao", "1"},
-                     {"upscaler", "dlss"}, {"frame_generation", "4x"}, {"ray_reconstruction", "1"}, {"rt_pbr", "1"},
+                     {"upscaler", "dlss"}, {"ray_reconstruction", "1"}, {"rt_pbr", "1"},
                      {"msaa", "4"},        {"grass", "1"}};
-    // RTX 50: everything as asked; DLSS-G makes 4x, Reflex on with it
+    // RTX 50: everything as asked
     const config::Resolution r50 = resolve(rtx50(), ini);
     expect(r50.on("rt_shadows") && r50.on("rt_pbr"), "RTX 50: the effects on");
-    expect(r50.value("frame_generation") == "4x" && r50.value("upscaler") == "dlss", "RTX 50: 4x frame generation over DLSS");
+    expect(r50.value("upscaler") == "dlss", "RTX 50: DLSS");
     expect(r50.on("ray_reconstruction"), "RTX 50: Ray Reconstruction in effect");
-    expect(r50.value("reflex") == "on" && r50.at("reflex").forced && r50.at("reflex").reason == t::kOnForFrameGeneration,
-           "RTX 50: Reflex on - DLSS frame generation needs it");
     // (round SKATERLIGHT: ray tracing's reason first - a ray-traced view is single-sampled whether it upscales or not)
     expect(!r50.at("msaa").in_effect && r50.value("msaa") == "0" && r50.at("msaa").reason == t::kMsaaUnderRayTracing,
            "RTX 50: msaa off under ray tracing");
@@ -973,19 +964,13 @@ void check_machines()
     expect(!r50.on("rt_ao_denoise") && r50.at("rt_ao_denoise").reason == t::kRayReconstructionDenoises,
            "RTX 50: the occlusion's denoiser left to Ray Reconstruction");
     expect(r50.on("grass"), "RTX 50: grass");
-    // RTX 40: DLSS-G at 2x - 3x and 4x need an RTX 50
-    const config::Resolution r40 = resolve(rtx40(), ini);
-    expect(r40.value("frame_generation") == "2x" && r40.at("frame_generation").reason == t::kMultiNeedsRtx50,
-           "RTX 40: 4x asked, 2x made");
-    expect(!core::at(r40.at("frame_generation").blocked, 3).empty() && core::at(r40.at("frame_generation").blocked, 1).empty(),
-           "RTX 40: 4x not offered, 2x offered");
-    expect(r40.value("reflex") == "on", "RTX 40: Reflex on with DLSS-G");
+    const config::Resolution r40 = resolve(rtx40(), with(ini, "reflex", "on"));
+    expect(r40.value("reflex") == "on", "RTX 40: Reflex as asked");
     expect(r40.on("ray_reconstruction"), "RTX 40: Ray Reconstruction");
-    // AMD: FSR for both; no Reflex, no Ray Reconstruction
-    const config::Resolution ramd = resolve(amd(), ini);
+    // AMD: FSR; no Reflex, no Ray Reconstruction
+    const config::Resolution ramd = resolve(amd(), with(ini, "reflex", "on"));
     expect(ramd.value("upscaler") == "fsr" && ramd.at("upscaler").reason == t::kDlssNeedsRtx, "AMD: DLSS asked, FSR used");
-    expect(ramd.value("frame_generation") == "2x", "AMD: FSR frame generation, 2x");
-    expect(!ramd.on("reflex") && !ramd.at("reflex").forced, "AMD: no Reflex");
+    expect(ramd.value("reflex") == "off" && !ramd.at("reflex").in_effect, "AMD: no Reflex");
     expect(!ramd.on("ray_reconstruction") && ramd.at("ray_reconstruction").reason == t::kNeedsDlss,
            "AMD: no Ray Reconstruction - it needs DLSS");
     expect(ramd.on("rt_shadows"), "AMD: ray tracing works");
@@ -998,11 +983,11 @@ void check_machines()
                std::string("no RT GPU: ") + key + " out - " + nort.at(key).reason);
     }
     expect(nort.on("rt_pbr") && nort.on("grass"), "no RT GPU: per-pixel lighting and grass still on");
-    // the 32-bit game: no ray tracing, no upscaler or frame generation
+    // the 32-bit game: no ray tracing, no upscaler
     const config::Resolution r86 = resolve(x86_build(), ini);
     expect(!r86.on("ray_tracing") && r86.at("ray_tracing").reason == t::kNeeds64Bit, "x86: ray tracing out - 64-bit");
     expect(!r86.on("rt_shadows") && r86.at("rt_shadows").reason == t::kNeeds64Bit, "x86: shadows out, at the root");
-    expect(r86.value("upscaler") == "off" && r86.value("frame_generation") == "off", "x86: no upscaler or frame generation");
+    expect(r86.value("upscaler") == "off", "x86: no upscaler");
     expect(r86.on("msaa"), "x86: msaa in effect (no upscaler)");
     // no Vulkan: Direct3D 9, its reason; the Vulkan effects out; the time of day and smooth curves still in effect
     const config::Resolution nvk = resolve(no_vulkan(), with(with(ini, "tod", "dusk"), "rt_tessellation", "1"));
@@ -1021,14 +1006,9 @@ void check_machines()
            "RTX series from the device's name");
 }
 
-// The choices' needs, the forces and the conflicts, one by one.
-void check_forces_and_conflicts()
+// The choices' needs and the forces, one by one.
+void check_forces()
 {
-    // frame generation turns the upscaler on, at its quality step, when none is asked for
-    const config::Resolution fg = resolve(rtx50(), {{"frame_generation", "2x"}});
-    expect(fg.value("upscaler") == "auto" && fg.at("upscaler").forced && fg.at("upscaler").reason == t::kOnForFrameGeneration,
-           "frame generation: the upscaler on");
-    expect(fg.value("upscale_quality") == "quality" && !fg.at("upscale_quality").forced, "frame generation: never DLAA by itself");
     // DLAA: its own switch - the only thing that gives it, whatever upscale_quality asks for
     const config::Resolution dlaa = resolve(rtx50(), {{"upscaler", "dlss"}, {"dlaa", "1"}, {"upscale_quality", "balanced"}});
     expect(dlaa.value("upscale_quality") == "dlaa" && dlaa.at("upscale_quality").forced &&
@@ -1039,9 +1019,6 @@ void check_forces_and_conflicts()
            "upscale_quality=dlaa without the switch: Quality, said so");
     const config::Resolution no_upscaler = resolve(rtx50(), {{"upscaler", "off"}, {"dlaa", "1"}});
     expect(no_upscaler.value("upscaler") == "off" && !no_upscaler.at("dlaa").in_effect, "dlaa without an upscaler: out of effect");
-    const config::Resolution fg_dlss = resolve(rtx50(), {{"frame_generation", "2x"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}});
-    expect(!fg_dlss.at("upscaler").forced && fg_dlss.value("upscale_quality") == "balanced",
-           "frame generation with an upscaler asked for: as asked");
     // (round SKATERLIGHT) multisampling under ray tracing: a ray-traced view is lit per pixel on single-sampled targets -
     // msaa (and the original's AntiAliasing) out, the upscaler on in its place; without ray tracing as asked
     const config::Resolution rt_msaa = resolve(rtx50(), {{"ray_tracing", "1"}, {"msaa", "2"}});
@@ -1064,15 +1041,6 @@ void check_forces_and_conflicts()
     expect(raster_msaa.on("msaa") && raster_msaa.value("upscaler") == "off", "no ray tracing: msaa as asked");
     const config::Resolution nort_msaa = resolve(no_rt_gpu(), {{"ray_tracing", "1"}, {"msaa", "2"}});
     expect(nort_msaa.on("msaa") && nort_msaa.value("upscaler") == "off", "no ray-tracing GPU: msaa as asked");
-    // the provider: DLSS-G on an RTX 40 / 50, else FSR; told FSR, no Reflex forced
-    const config::Resolution fsr_frames = resolve(rtx50(), {{"frame_generation", "4x"}, {"frame_generation_provider", "fsr"}});
-    expect(fsr_frames.value("frame_generation") == "2x" && fsr_frames.value("reflex") == "off",
-           "FSR's frame generation: 2x, Reflex as asked");
-    const config::Resolution dlssg_amd = resolve(amd(), {{"frame_generation", "2x"}, {"frame_generation_provider", "dlss"}});
-    expect(dlssg_amd.value("frame_generation_provider") == "fsr" && dlssg_amd.at("frame_generation_provider").reason == t::kDlssgNeedsRtx40,
-           "DLSS-G asked on AMD: FSR's");
-    const config::Resolution no_fg = resolve(rtx50(), {{"frame_generation_provider", "dlss"}});
-    expect(!no_fg.at("frame_generation_provider").in_effect, "a provider without frame generation: out of effect");
     const config::Resolution tod = resolve(rtx50(), {{"ray_tracing", "1"}, {"tod", "night"}});
     // (round S) the moon's phase: in effect with the clock
     expect(tod.at("tod_moon").in_effect && tod.value("tod_moon") == "full", "tod_moon: full by default, with the clock");
@@ -1084,25 +1052,11 @@ void check_forces_and_conflicts()
     // (round S) rt_sun_source and rt_shadow_softness retired: the clock's sun is the sun; the shadows' cone the light's own
     const config::Resolution retired = resolve(rtx50(), {{"ray_tracing", "1"}, {"rt_sun_source", "game"},
                                                          {"rt_shadow_softness", "2"}, {"tod", "dusk"}});
-    expect(!retired.at("rt_sun_source").in_effect && !retired.at("rt_shadow_softness").in_effect &&
-               retired.at("tod").conflicts.empty(),
+    expect(!retired.at("rt_sun_source").in_effect && !retired.at("rt_shadow_softness").in_effect,
            "rt_sun_source / rt_shadow_softness retired: the clock's sun, the light's own size");
     // THUGPRO's lobbies speak its messages
     const config::Resolution thugpro = resolve(rtx50(), {{"Miscellaneous/OnlineGameName", "thugpro"}});
     expect(thugpro.on("thugpro_peer") && thugpro.at("thugpro_peer").forced, "THUGPRO lobbies: its chat on");
-    // conflicts: frame generation under V-sync; more frames than the display shows
-    const config::Resolution vsync = resolve(rtx50(), {{"frame_generation", "2x"}});
-    expect(!vsync.at("present_mode").conflicts.empty() && vsync.at("present_mode").conflicts.front() == t::kVsyncHoldsFrames,
-           "frame generation with V-sync: a conflict");
-    const config::Resolution mailbox = resolve(rtx50(), {{"frame_generation", "2x"}, {"present_mode", "mailbox"}});
-    expect(mailbox.active.empty(), "frame generation, 60 x 2 under 144 Hz, mailbox: no conflict");
-    const config::Resolution fast = resolve(rtx50(), {{"frame_generation", "4x"}, {"present_mode", "immediate"}, {"max_fps", "120"}});
-    expect(!fast.at("max_fps").conflicts.empty() && fast.at("max_fps").conflicts.front() == t::kPastRefresh,
-           "120 x 4 on a 144 Hz display: a conflict");
-    config::Capabilities fast_display = rtx50();
-    fast_display.refresh_hz = 480;
-    expect(resolve(fast_display, {{"frame_generation", "4x"}, {"present_mode", "immediate"}, {"max_fps", "120"}}).active.empty(),
-           "120 x 4 on a 480 Hz display: none");
     // the haze, its air and the sky model; smooth curves' strength; the grade under an art style with its own
     // (changed by the physical air) the weather: clear by default; the ini's old numbers and "cinematic" as its steps;
     // the sky's aerosol too - in effect with the real sky or the sky model alone
@@ -1697,7 +1651,7 @@ void check_recommendations()
          .machine = fake(rtx50(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),
          .gpu_class = GpuClass::kHigh,
          .expected = {{"renderer", "vulkan"}, {"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "quality"},
-                      {"ray_reconstruction", "1"}, {"denoiser", "auto"}, {"frame_generation", "off"}, {"reflex", "on"},
+                      {"ray_reconstruction", "1"}, {"denoiser", "auto"}, {"reflex", "on"},
                       {"max_fps", "120"}, {"resolution", "2560x1440"}, {"window", "fullscreen"}}},
         {.what = "the anchor before the installer made the data (no surface maps): Ultra still",
          .machine = fake(no_data, "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 165),
@@ -1706,8 +1660,7 @@ void check_recommendations()
         {.what = "an RTX 4090 at 4K 120 Hz",
          .machine = fake(rtx40(), "NVIDIA GeForce RTX 4090", k24Gb, 3840, 2160, 120),
          .gpu_class = GpuClass::kTop,
-         .expected = {{"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}, {"max_fps", "120"},
-                      {"frame_generation", "off"}}},
+         .expected = {{"graphics_preset", "ultra"}, {"upscaler", "dlss"}, {"upscale_quality", "balanced"}, {"max_fps", "120"}}},
         {.what = "an RTX 5090 at 1080p 240 Hz",
          .machine = fake(rtx50(), "NVIDIA GeForce RTX 5090", 32607, 1920, 1080, 240),
          .gpu_class = GpuClass::kTop,
@@ -1737,7 +1690,7 @@ void check_recommendations()
          .machine = fake(rtx_amd, "AMD Radeon RX 7900 XTX", k24Gb, 2560, 1440, 165),
          .gpu_class = GpuClass::kLow,
          .expected = {{"graphics_preset", "high"}, {"upscaler", "fsr"}, {"upscale_quality", "performance"},
-                      {"ray_reconstruction", nullptr}, {"denoiser", "ours"}, {"reflex", nullptr}, {"frame_generation", "off"}}},
+                      {"ray_reconstruction", nullptr}, {"denoiser", "ours"}, {"reflex", nullptr}}},
         {.what = "an AMD RX 9070 XT at 4K 60 Hz",
          .machine = fake(rtx_amd, "AMD Radeon RX 9070 XT", k16Gb, 3840, 2160, 60),
          .gpu_class = GpuClass::kMid,
@@ -1753,7 +1706,7 @@ void check_recommendations()
         {.what = "the 32-bit game on an RTX 5070 Ti: no ray tracing, no upscalers",
          .machine = fake(x86_build(), "NVIDIA GeForce RTX 5070 Ti", k16Gb, 2560, 1440, 144),
          .gpu_class = GpuClass::kEntry,
-         .expected = {{"graphics_preset", "original"}, {"upscaler", nullptr}, {"frame_generation", nullptr}, {"reflex", nullptr},
+         .expected = {{"graphics_preset", "original"}, {"upscaler", nullptr}, {"reflex", nullptr},
                       {"max_fps", "120"}}},
         {.what = "no Vulkan GPU: the model's Direct3D 9",
          .machine = fake(no_vulkan(), "", 0, 1920, 1080, 60),
@@ -1882,7 +1835,7 @@ int main(int argc, char** argv)
     check_needs();
     check_capabilities();
     check_machines();
-    check_forces_and_conflicts();
+    check_forces();
     check_live();
     check_recommendations();
     check_levels();

@@ -240,9 +240,6 @@ std::vector<RowState> row_states(const config::Resolution& resolution, const std
         if (row.reason.empty() && !item.limits.empty()) {
             row.reason = item.limits.front(); // (in effect, only in part: the time of day online)
         }
-        if (!item.conflicts.empty()) {
-            row.conflict = item.conflicts.front();
-        }
         for (size_t choice = 0; choice < spec.choices.size() && choice < item.blocked.size(); ++choice) {
             core::at(row.possible, choice) = core::at(item.blocked, choice).empty();
         }

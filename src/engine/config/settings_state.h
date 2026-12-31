@@ -20,7 +20,6 @@ namespace config {
 
 void set_capabilities(const Capabilities& caps);
 [[nodiscard]] const Capabilities& capabilities();
-void set_display_refresh(int hz);
 // The level now (its fog): the rules about a level's facts (the haze: levels without fog). Unknown until set.
 void set_level_facts(const LevelFacts& level);
 // (added by the time of day's clock) whether the game now is a network session (engine/gfx/day_clock.cpp says, each
@@ -67,7 +66,7 @@ void refresh_running();
 // The running inputs with ([Graphics] key, value) pairs put over them (a split comparison's side B).
 [[nodiscard]] Resolution running_with(const std::vector<std::pair<std::string, std::string>>& graphics_overrides);
 
-// One line per setting that isn't what was asked or isn't in effect, and one per conflict ("" none) - the log's.
+// One line per setting that isn't what was asked or isn't in effect, and one per limit ("" none) - the log's.
 [[nodiscard]] std::string describe(const Resolution& resolution);
 
 } // namespace config

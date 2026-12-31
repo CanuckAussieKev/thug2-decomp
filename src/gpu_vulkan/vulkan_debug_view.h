@@ -90,7 +90,7 @@ void set_debug_view(DebugView view);
 // The view's frame kept (the caller holds the lock; once a frame, at a view's world_drawn): the exposure held at the
 // whole frame's while a term view is on, given back when it goes; the change logged.
 void keep_debug_view(Backend& state);
-// (`flicker`) The heat map over the view's picture (after the grade, before frame generation), its history started
+// (`flicker`) The heat map over the view's picture (after the grade), its history started
 // again when the view starts or the picture's size changes. False: nothing drawn (another view, or the pass couldn't
 // be made - logged once).
 // `target` the view's picture (the camera effects' listener at rt::ViewOrder::kDebugView plans it).

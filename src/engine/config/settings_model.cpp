@@ -158,34 +158,6 @@ Cond tod_runs()
 // DLSS upscales: asked for (its choice needs an RTX), or auto on an RTX (vulkan_upscale.cpp: DLSS first on NVIDIA).
 Cond dlss_upscaling() { return any({is("upscaler", {"dlss"}), all({is("upscaler", {"auto"}), has(Cap::kRtx)})}); }
 Cond fsr_upscaling() { return any({is("upscaler", {"fsr"}), all({is("upscaler", {"auto"}), negate(has(Cap::kRtx))})}); }
-// DLSS frame generation makes the frames (an RTX 40 / 50, not told to use FSR's).
-Cond dlss_frames()
-{
-    return all({is_not("frame_generation", {"off"}), has(Cap::kRtx40), negate(asked_is("frame_generation_provider", {"fsr"}))});
-}
-
-// More frames shown than the display shows: max_fps (0: the original's 60, uncapped: no limit) times frame
-// generation's multiplier, past its refresh rate.
-bool past_refresh(const Reader& reader)
-{
-    const int refresh = reader.caps().refresh_hz;
-    const std::string mode = reader.value("frame_generation");
-    if (refresh <= 0 || mode.size() != 2 || mode.back() != 'x') {
-        return false;
-    }
-    const double multiplier = mode.front() - '0';
-    constexpr double kRounding = 0.5; // (a refresh rate of 143.9 Hz is 144)
-    const std::string fps = reader.value("max_fps");
-    if (fps == "uncapped") {
-        return true;
-    }
-    constexpr double kOriginalRate = 60.0;
-    char* end = nullptr;
-    const double asked = std::strtod(fps.c_str(), &end);
-    const double rate = end == fps.c_str() || asked <= 0.0 ? kOriginalRate : asked;
-    return rate * multiplier > static_cast<double>(refresh) + kRounding;
-}
-
 // A group's level: Off, Low, ... Ultra, and Custom - the values match none (settings_levels.h).
 std::vector<Choice> level_choices()
 {
@@ -268,25 +240,7 @@ std::vector<Decl> declarations()
             .pick({c("0", t::kMaxFpsOriginal), c("120", "120"), c("144", "144"), c("165", "165"), c("240", "240"), c("uncapped", t::kMaxFpsUncapped)})
             .open()
             .live(O::kPacing),
-        // (frame generation and Reflex: gpu_vulkan/vulkan_framegen.h - FSR's makes 2x at most, DLSS-G's 4x on an RTX 50)
-        gfx("frame_generation", K::kChoice, "off")
-            .tab(G::kGraphics, t::kOptFrameGeneration, t::kOptFrameGenerationHelp)
-            .pick({c("off", t::kOff),
-                   c("2x", "2x"),
-                   {.value = "3x", .label = "3x", .needs = {{.cond = all({has(Cap::kRtx50), negate(asked_is("frame_generation_provider", {"fsr"}))}), .reason = t::kMultiNeedsRtx50}}, .instead = "2x"},
-                   {.value = "4x", .label = "4x", .needs = {{.cond = all({has(Cap::kRtx50), negate(asked_is("frame_generation_provider", {"fsr"}))}), .reason = t::kMultiNeedsRtx50}}, .instead = "2x"}})
-            .need(vulkan(), t::kNeedsVulkan)
-            .need(has(Cap::k64Bit))
-            .off("off")
-            .restart(t::kRestartFrameGeneration),
-        gfx("frame_generation_provider", K::kChoice, "auto")
-            .tab(G::kGraphics, t::kOptFrameGenerationProvider, t::kHelpFrameGenerationProvider)
-            .pick({c("auto", t::kAuto),
-                   {.value = "dlss", .label = "DLSS", .needs = {{.cond = has(Cap::kRtx40), .reason = t::kDlssgNeedsRtx40}}, .instead = "fsr"},
-                   c("fsr", "FSR")})
-            .need(is_not("frame_generation", {"off"}))
-            .off("auto")
-            .restart(t::kRestartFrameGeneration),
+        // (Reflex: gpu_vulkan/vulkan_reflex.h)
         gfx("reflex", K::kChoice, "off")
             .tab(G::kGraphics, t::kOptReflex, t::kOptReflexHelp)
             .pick({c("off", t::kOff), c("on", t::kOn), c("boost", t::kReflexBoost)})
@@ -294,7 +248,7 @@ std::vector<Decl> declarations()
             .need(has(Cap::k64Bit))
             .need(has(Cap::kNvidia))
             .off("off")
-            .restart(t::kRestartFrameGeneration),
+            .restart(t::kRestartReflex),
         gfx("present_mode", K::kChoice, "vsync")
             .tab(G::kGraphics, t::kOptPresentMode, t::kOptPresentModeHelp)
             .pick({c("vsync", t::kOn), c("mailbox", t::kPresentMailbox), c("immediate", t::kPresentImmediate)})
@@ -1304,14 +1258,8 @@ const std::vector<Setting>& settings()
 
 const std::vector<Force>& forces()
 {
-    // (frame generation makes its frames from the upscaler's motion vectors and depth: with none asked for, the upscaler
-    // runs at its quality step (upscale_quality; never DLAA by itself); DLSS-G needs Reflex running; THUGPRO's lobbies speak its
-    // messages)
+    // (THUGPRO's lobbies speak its messages)
     static const std::vector<Force> kForces = {
-        {.key = "upscaler",
-         .value = "auto",
-         .when = all({asked_is("upscaler", {"off"}), is_not("frame_generation", {"off"})}),
-         .reason = t::kOnForFrameGeneration},
         {.key = "upscale_quality", .value = "dlaa", .when = is("dlaa", {"1"}), .reason = t::kDlaaIsOn},
         // (round SKATERLIGHT) multisampling asked for under ray tracing: a ray-traced view is lit pixel by pixel on
         // single-sampled targets (gpu_vulkan/vulkan_surface_light.h view_can_be_lit) - a multisampled one fell back to a
@@ -1322,23 +1270,9 @@ const std::vector<Force>& forces()
          .when = all({asked_is("upscaler", {"off"}), ray_tracing(),
                       any({negate(asked_is("msaa", {"0"})), asked_is("AntiAliasing", {"1"})})}),
          .reason = t::kOnForRayTracedAa},
-        {.key = "reflex", .value = "on", .when = all({asked_is("reflex", {"off"}), dlss_frames()}), .reason = t::kOnForFrameGeneration},
         {.key = "thugpro_peer", .value = "1", .when = is("OnlineGameName", {"thugpro"}), .reason = t::kOnForThugproLobbies},
     };
     return kForces;
-}
-
-const std::vector<Conflict>& conflicts()
-{
-    static const std::vector<Conflict> kConflicts = {
-        {.keys = {"frame_generation", "present_mode"},
-         .when = all({is_not("frame_generation", {"off"}), is("present_mode", {"vsync"})}),
-         .reason = t::kVsyncHoldsFrames},
-        {.keys = {"frame_generation", "max_fps"},
-         .when = all({is_not("frame_generation", {"off"}), computed(&past_refresh, {"frame_generation", "max_fps"})}),
-         .reason = t::kPastRefresh},
-    };
-    return kConflicts;
 }
 
 const std::vector<Limit>& limits()

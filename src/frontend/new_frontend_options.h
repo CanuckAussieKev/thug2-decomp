@@ -99,9 +99,8 @@ struct RowState {
     bool in_effect = true; // greyed when not
     bool forced = false;   // another setting sets its value (`shown` is the one in use)
     std::string reason;    // why it is greyed, forced or not what was asked ("" none)
-    std::string conflict;  // what works against it ("" none)
     int shown = -1;        // the choice in use when it isn't the one asked (forced, or not possible here); -1: as asked
-    std::vector<bool> possible; // one per choice: offered here (3x on an RTX 50)
+    std::vector<bool> possible; // one per choice: offered here (DLSS on an RTX)
 };
 // One per get_specs() entry. `choices`: the choice each row shows now (a head's Custom is possible only while it is).
 std::vector<RowState> row_states(const config::Resolution& resolution, const std::vector<int>& choices = {});

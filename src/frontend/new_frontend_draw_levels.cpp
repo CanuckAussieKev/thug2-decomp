@@ -49,8 +49,6 @@ constexpr float kChoiceCutInset = 6.0F;
 constexpr float kChoicePadX = 14.0F;
 constexpr float kChoicePadY = 8.0F;
 constexpr float kChoiceGap = 6.0F;
-// (a setting that works against another: its note's colour)
-constexpr uint32_t kConflictColour = 0xFFF28C28;
 constexpr float kNoteLineBox = 15.6F; // the note's line: its size times its line height
 constexpr float kNoteGap = 8.0F;
 
@@ -137,21 +135,18 @@ std::string row_value(const Menu& menu, int option)
     return core::at(core::at(options::get_specs(), option).choices, in_use).label;
 }
 
-// How an option stands in the settings model, above its help line: what works against it, and why it is greyed or set
+// How an option stands in the settings model, above its help line: why it is greyed or set
 // by another setting. The panel's new bottom.
 float row_notes(Ctx& ctx, const options::RowState& state, float left, float bottom)
 {
-    for (const std::string* line : {&state.conflict, &state.reason}) {
-        if (line->empty()) {
-            continue;
-        }
-        const Style note = mono12(line == &state.conflict ? kConflictColour : accent(), false);
-        draw_text(ctx.dl, note, *ctx.f,
-                  {.x = ctx.f->get_x(left), .y = datum(note, *ctx.f, ctx.f->get_y(bottom - kNoteLineBox), kTextLineHeight)},
-                  line->c_str());
-        bottom -= kNoteLineBox + kNoteGap;
+    if (state.reason.empty()) {
+        return bottom;
     }
-    return bottom;
+    const Style note = mono12(accent(), false);
+    draw_text(ctx.dl, note, *ctx.f,
+              {.x = ctx.f->get_x(left), .y = datum(note, *ctx.f, ctx.f->get_y(bottom - kNoteLineBox), kTextLineHeight)},
+              state.reason.c_str());
+    return bottom - (kNoteLineBox + kNoteGap);
 }
 
 // The guided setup: one step at a time, in place of the tabs - the step's choices down the left (the recommended one marked),

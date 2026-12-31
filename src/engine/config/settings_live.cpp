@@ -486,9 +486,6 @@ std::string get(const std::string& name)
         out << " (" << runs.reason << ")";
     }
     out << "\n";
-    for (const std::string& conflict : runs.conflicts) {
-        out << "  conflict: " << conflict << "\n";
-    }
     for (const std::string& limit : runs.limits) {
         out << "  limited: " << limit << "\n";
     }

@@ -191,9 +191,8 @@ std::vector<Group> make_groups()
         {.id = "performance",
          .name = t::kGfxPerformance,
          .level_key = nullptr,
-         .rows = {{"frame_generation", {"off", N, N, N, N}}},
-         .members = {"renderer", "max_fps", "present_mode", "show_fps", "frame_generation", "frame_generation_provider",
-                     "reflex", "Windowed", "Borderless"}},
+         .rows = {},
+         .members = {"renderer", "max_fps", "present_mode", "show_fps", "reflex", "Windowed", "Borderless"}},
     };
 }
 

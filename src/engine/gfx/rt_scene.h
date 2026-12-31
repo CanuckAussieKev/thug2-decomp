@@ -590,7 +590,6 @@ inline constexpr int kPathReference = 971; // (gpu_vulkan/vulkan_path_reference.
                                              // lens, before the tone mapping (world_drawn)
 inline constexpr int kDebugView = 990;     // (round FA) the lighting's debug views: the exposure held, the flicker heat
                                            // map over the finished picture (world_drawn)
-inline constexpr int kFrameGeneration = 999; // (added by frame generation) the HUD-less colour copied out, last (world_drawn)
 inline constexpr int kSurfaceInputs = 60;   // (round V - gpu_vulkan/vulkan_surface_light.h) a view lit per surface: its
                                             // light inputs begun from the prepass's depth, before the shadows
 inline constexpr int kSurfaceShading = 392; // ... its kept draws shaded with them: after the lamps and the decals (which

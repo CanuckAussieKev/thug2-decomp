@@ -535,19 +535,18 @@ if(TARGET thug2_gpu_vulkan)
     endif()
 endif()
 
-# NOT ORIGINAL - thug2_vulkan_framegen_check.exe: frame generation and Reflex (gpu_vulkan/vulkan_framegen.h) on this
-# machine - off (no provider, no feature, Vulkan's own swapchain), DLSS-G (an NVIDIA RTX 40 / 50) and FSR 3 (its own
-# swapchain): the feature made and released, frames on while moving, more frames shown than drawn, off under a menu, a
-# cut resetting the history (src/tests/vulkan_framegen_check.cpp). The DLLs are copied beside it. Exit 2 when neither
-# provider runs here.
+# NOT ORIGINAL - thug2_vulkan_reflex_check.exe: NVIDIA Reflex (gpu_vulkan/vulkan_reflex.h) on this machine - off (it
+# doesn't run, the upscaler does), on and boost with the upscaler, on alone: running, every frame's start paced, the
+# frames presented, the picture as without it (src/tests/vulkan_reflex_check.cpp). The DLLs are copied beside it. Exit
+# 2 where Reflex doesn't run.
 if(TARGET thug2_gpu_vulkan)
-    add_executable(thug2_vulkan_framegen_check vulkan_framegen_check.cpp)
-    target_link_libraries(thug2_vulkan_framegen_check PRIVATE thug2_gpu_vulkan sdl3)
-    target_compile_definitions(thug2_vulkan_framegen_check PRIVATE SDL_MAIN_HANDLED)
+    add_executable(thug2_vulkan_reflex_check vulkan_reflex_check.cpp)
+    target_link_libraries(thug2_vulkan_reflex_check PRIVATE thug2_gpu_vulkan sdl3)
+    target_compile_definitions(thug2_vulkan_reflex_check PRIVATE SDL_MAIN_HANDLED)
     if(THUG2_UPSCALER_DLLS)
-        add_custom_command(TARGET thug2_vulkan_framegen_check POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${THUG2_UPSCALER_DLLS} "$<TARGET_FILE_DIR:thug2_vulkan_framegen_check>"
-            COMMENT "Copying the upscalers' and frame generation's DLLs next to thug2_vulkan_framegen_check.exe")
+        add_custom_command(TARGET thug2_vulkan_reflex_check POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${THUG2_UPSCALER_DLLS} "$<TARGET_FILE_DIR:thug2_vulkan_reflex_check>"
+            COMMENT "Copying the upscalers' and Reflex's DLLs next to thug2_vulkan_reflex_check.exe")
     endif()
 endif()
 

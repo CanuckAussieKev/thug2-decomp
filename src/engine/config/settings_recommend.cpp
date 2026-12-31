@@ -195,7 +195,6 @@ std::vector<Row> planned(const Machine& machine, const Plan& plan)
             break;
         }
     }
-    rows.push_back(single("frame_generation", "off", t::kRecFrameGenerationOff));
     rows.push_back(single("reflex", "on", t::kRecReflex));
     // The frame cap: the display's refresh rate, never past the project's 120 FPS target (the user, 2026-12-07); 60 Hz
     // and below keep the original's 60.
@@ -388,8 +387,8 @@ const char* class_id(GpuClass gpu_class)
 }
 
 // The families. The class is the path tracer's speed against the anchor - an RTX 5070 Ti, "high": the Ultra preset with
-// DLSS Quality and Ray Reconstruction at 2560x1440 near 120 FPS - from public benchmarks of ray-traced / path-traced games
-// (no frame generation): top above ~1.1x the anchor, high ~0.8-1.1x, mid ~0.55-0.8x, low ~0.3-0.55x, entry below.
+// DLSS Quality and Ray Reconstruction at 2560x1440 near 120 FPS - from public benchmarks of ray-traced / path-traced games:
+// top above ~1.1x the anchor, high ~0.8-1.1x, mid ~0.55-0.8x, low ~0.3-0.55x, entry below.
 // AMD's and Intel's cards sit lower than their raster speed says: the path tracer is ray-bound.
 const std::vector<GpuFamily>& gpu_families()
 {

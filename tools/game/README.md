@@ -615,8 +615,7 @@ and line endings kept), then put to use:
   game's own level load, then the skater put back where he stood, facing the same way; offline only (refused online,
   with the level editor open, in the front end), and the level's run starts again; asked for while paused it waits
   for the game to run;
-- at the next start - the few that say why (`restarts` lists them: `renderer`, `ray_tracing`, frame generation and
-  Reflex, `vulkan_device`, `vulkan_validation`, `gpu_crash_markers`, `rt_opacity_micromaps`, `dpi_aware`, the start-up
+- at the next start - the few that say why (`restarts` lists them: `renderer`, `ray_tracing`, Reflex, `vulkan_device`, `vulkan_validation`, `gpu_crash_markers`, `rt_opacity_micromaps`, `dpi_aware`, the start-up
   choices).
 
 Commands (keys as `section/key`, `[section]key` or the key alone; `help` lists them):

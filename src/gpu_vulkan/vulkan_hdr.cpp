@@ -1623,7 +1623,7 @@ void time_meter_slot(std::size_t slot_index, PassConstants* constants)
     // starts a new view's eye adaptation at its target (on a camera cut, a level loaded): each of them starts at its
     // target, so the first frame shown is exposed where the eye settles, with no adaptation after.
     // (round NOBIAS) A camera cut too - a teleport, a respawn, the camera snapped (frame_blend::note_cut): the one cut
-    // signal Ray Reconstruction's reset, the motion blur and frame generation read. The eye's state was of another
+    // signal Ray Reconstruction's reset, the motion blur read. The eye's state was of another
     // place; before, it adapted from there over seconds while every history had started again (UE5's auto exposure
     // starts at its target on a camera cut).
     const uint64_t cut = rt::day_light().cut;

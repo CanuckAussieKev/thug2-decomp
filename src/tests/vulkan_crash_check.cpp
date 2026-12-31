@@ -117,7 +117,6 @@ constexpr std::array kOrders{
     render::rt::ViewOrder::kStyle,
     render::rt::ViewOrder::kGrade,
     render::rt::ViewOrder::kDebugView,
-    render::rt::ViewOrder::kFrameGeneration,
 };
 
 void check_names()

@@ -95,7 +95,6 @@ export const SHARED: Record<string, string> = {
     "Graphics.rt_style": "off",
     "Graphics.rt_decals": "0",
     "Graphics.upscaler": "off",
-    "Graphics.frame_generation": "off",
 };
 export const CONFIGS = {
     bake: {

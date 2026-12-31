@@ -54,7 +54,6 @@ constexpr std::array kListeners{
     ListenerName{.order = rt::ViewOrder::kStyle, .name = "art style"},
     ListenerName{.order = rt::ViewOrder::kGrade, .name = "colour grade"},
     ListenerName{.order = rt::ViewOrder::kDebugView, .name = "debug views"},
-    ListenerName{.order = rt::ViewOrder::kFrameGeneration, .name = "frame generation's copy"},
 };
 
 constexpr std::array<const char*, section::kCount> kSections{

@@ -20,8 +20,8 @@ namespace {
 constexpr const char* kFile = "thug2-decomp-vulkan-streamline.txt";
 constexpr const char* kHeader = "streamline-needs 1";
 // Streamline's plugins and NGX's features: a change in any of them may change what they ask.
-constexpr std::array kFiles{"sl.interposer.dll", "sl.common.dll", "sl.dlss.dll",   "sl.dlss_d.dll",   "sl.dlss_g.dll",
-                            "sl.reflex.dll",     "sl.pcl.dll",    "nvngx_dlss.dll", "nvngx_dlssd.dll", "nvngx_dlssg.dll"};
+constexpr std::array kFiles{"sl.interposer.dll", "sl.common.dll", "sl.dlss.dll",    "sl.dlss_d.dll",
+                            "sl.reflex.dll",     "sl.pcl.dll",    "nvngx_dlss.dll", "nvngx_dlssd.dll"};
 
 // A feature structure's flags: the VkBool32s after its header.
 template <typename Features> constexpr std::size_t kFirstFlag = offsetof(Features, pNext) + sizeof(void*);
@@ -110,7 +110,7 @@ StreamlineNeeds gather_streamline_needs(const SlFunctions& calls, std::span<cons
             if (extension != "VK_EXT_buffer_device_address" && extension != "VK_KHR_buffer_device_address") {
                 add_name(&all.device_extensions, extension);
             }
-            // (added by frame generation) Reflex's VK_NV_low_latency2 needs VK_KHR_present_id, which its list
+            // Reflex's VK_NV_low_latency2 needs VK_KHR_present_id, which its list
             // leaves out
             if (extension == VK_NV_LOW_LATENCY_2_EXTENSION_NAME) {
                 add_name(&all.device_extensions, VK_KHR_PRESENT_ID_EXTENSION_NAME);
@@ -118,7 +118,7 @@ StreamlineNeeds gather_streamline_needs(const SlFunctions& calls, std::span<cons
         }
         or_into(sl::getVkPhysicalDeviceVulkan12Features(needs.vkNumFeatures12, needs.vkFeatures12), &all.features12);
         or_into(sl::getVkPhysicalDeviceVulkan13Features(needs.vkNumFeatures13, needs.vkFeatures13), &all.features13);
-        // (DLSS's two share their queues, as they always did here; frame generation's features each add theirs,
+        // (DLSS's two share their queues, as they always did here; Reflex and PCL each add theirs,
         // as Streamline's own device creation counts them)
         if (feature == sl::kFeatureDLSS || feature == sl::kFeatureDLSS_RR) {
             all.graphics_queues = std::max(all.graphics_queues, needs.vkNumGraphicsQueuesRequired);

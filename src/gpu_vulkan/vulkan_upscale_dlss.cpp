@@ -15,9 +15,6 @@
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_loadso.h>
-#include <SDL3/SDL_properties.h>
-#include <SDL3/SDL_video.h>
-#include <vulkan/vulkan_win32.h>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -43,7 +40,7 @@
 #include "platform/run_log.h"
 #include "platform/startup_timeline.h"
 
-#include "gpu_vulkan/vulkan_framegen.h"
+#include "gpu_vulkan/vulkan_reflex.h"
 #include "gpu_vulkan/vulkan_streamline.h"
 #include "gpu_vulkan/vulkan_streamline_needs.h"
 
@@ -96,30 +93,23 @@ std::wstring wide(const std::string& text) { return {text.begin(), text.end()}; 
 // held), before Streamline's own threads.
 struct Asked {
     std::vector<sl::Feature> features;
-    bool dlss = false;       // the upscaler may be DLSS
-    bool generation = false; // DLSS-G
-    bool latency = false;    // Reflex and PCL
+    bool dlss = false; // the upscaler may be DLSS
     Reflex reflex = Reflex::kOff;
     std::string folder; // the exe's
     std::string cache_folder;
 };
 
-// The features: DLSS's two when the upscaler may be DLSS; (added by frame generation) DLSS-G, Reflex and PCL when frame
-// generation may be DLSS-G or Reflex is asked for (nothing of them otherwise).
+// The features: DLSS's two when the upscaler may be DLSS; Reflex and PCL when Reflex is asked for (nothing of them
+// otherwise).
 Asked asked_now()
 {
     Asked asked;
     asked.dlss = upscaler_wants_streamline();
-    asked.generation = frame_generation_wants_dlss();
-    asked.reflex = frame_generation_settings_locked().reflex;
-    asked.latency = asked.generation || asked.reflex != Reflex::kOff;
+    asked.reflex = reflex_locked();
     if (asked.dlss) {
         asked.features.insert(asked.features.end(), {sl::kFeatureDLSS, sl::kFeatureDLSS_RR});
     }
-    if (asked.generation) {
-        asked.features.push_back(sl::kFeatureDLSS_G);
-    }
-    if (asked.latency) {
+    if (asked.reflex != Reflex::kOff) {
         asked.features.insert(asked.features.end(), {sl::kFeatureReflex, sl::kFeaturePCL});
     }
     const char* const base = SDL_GetBasePath();
@@ -165,7 +155,6 @@ bool initialise(SlState* into, const Asked& asked, std::string* why)
     calls.evaluate = function_of<PFun_slEvaluateFeature>(calls.library, "slEvaluateFeature");
     calls.free_resources = function_of<PFun_slFreeResources>(calls.library, "slFreeResources");
     calls.vulkan_info = function_of<PFun_slSetVulkanInfo>(calls.library, "slSetVulkanInfo");
-    calls.set_loaded = function_of<PFun_slSetFeatureLoaded>(calls.library, "slSetFeatureLoaded");
     if (calls.init == nullptr || calls.shutdown == nullptr || calls.requirements == nullptr || calls.frame_token == nullptr ||
         calls.constants == nullptr || calls.tag == nullptr || calls.evaluate == nullptr || calls.vulkan_info == nullptr ||
         calls.feature_function == nullptr) {
@@ -216,8 +205,7 @@ auto on_own_thread(Work work)
 Started start_streamline(const Asked& asked)
 {
     Started started;
-    started.state.generation_loaded = asked.generation;
-    started.state.latency_loaded = asked.latency;
+    started.state.reflex_loaded = asked.reflex != Reflex::kOff;
     std::string why;
     if (!initialise(&started.state, asked, &why)) {
         started.state.problem = why;
@@ -254,8 +242,7 @@ void set_up_device(SlState* sl_state, const sl::VulkanInfo& info, VkPhysicalDevi
         calls.dlssd_options = same_address<PFun_slDLSSDSetOptions*>(options);
     }
     sl::FeatureVersion version{};
-    if (calls.version != nullptr &&
-        calls.version(wants_dlss ? sl::kFeatureDLSS : sl::kFeatureDLSS_G, version) == sl::Result::eOk) {
+    if (wants_dlss && calls.version != nullptr && calls.version(sl::kFeatureDLSS, version) == sl::Result::eOk) {
         sl_state->version = "Streamline " + version.versionSL.toStr() + ", NGX " + version.versionNGX.toStr();
     }
     if (wants_dlss) {
@@ -263,8 +250,8 @@ void set_up_device(SlState* sl_state, const sl::VulkanInfo& info, VkPhysicalDevi
                 sl_state->dlss ? "supported" : "not supported", sl_state->ray_reconstruction ? "supported" : "not supported",
                 sl_state->version.empty() ? "" : "; ", sl_state->version.c_str());
     }
-    // (added by frame generation) DLSS-G, Reflex and PCL, where they were loaded (vulkan_framegen_dlss.cpp uses them)
-    streamline_latency_device_made(sl_state, adapter, reflex);
+    // (Reflex and PCL, where they were loaded: vulkan_reflex.cpp)
+    streamline_reflex_device_made(sl_state, adapter, reflex);
 }
 
 // The instance and device additions Streamline's features ask for.
@@ -273,8 +260,7 @@ void set_up_device(SlState* sl_state, const sl::VulkanInfo& info, VkPhysicalDevi
 // and NGX asked what they need) runs beside the instance's and device's creation when the last run's answer is known
 // (vulkan_streamline_needs.h; with none, or another device or driver, they wait for it). Then slSetVulkanInfo (NGX's
 // start, ~1.1 s), the features' support and functions and Reflex's mode, while the renderer draws its first frames
-// without Streamline (no DLSS, no Reflex, no DLSS-G - the upscaler and frame generation wait for it:
-// dlss_device_pending). The renderer switches over between two frames once it is done (take_device_set_up, through
+// without Streamline (no DLSS, no Reflex - the upscaler waits for it: dlss_device_pending). The renderer switches over between two frames once it is done (take_device_set_up, through
 // Context::switch_to_additions - the swapchain made again through Streamline's routes). The threads fill a state of
 // their own; the live one is the drawing thread's and changes only as it takes theirs.
 class StreamlineAdditions final : public ContextAdditions {
@@ -292,8 +278,7 @@ public:
         }
         started_ = on_own_thread([asked] { return start_streamline(asked); }).share();
         SlState& sl_state = streamline();
-        sl_state.generation_loaded = asked.generation;
-        sl_state.latency_loaded = asked.latency;
+        sl_state.reflex_loaded = asked.reflex != Reflex::kOff;
         if (!known_) {
             take_start();
         }
@@ -367,47 +352,17 @@ public:
             return false;
         }
         SlState& sl_state = streamline();
-        // (the frame's token and its constants are the drawing thread's own: kept)
+        // (the frame's token is the drawing thread's own: kept)
         const uint32_t frame_index = sl_state.frame_index;
         sl::FrameToken* const token = sl_state.token;
-        const bool constants_given = sl_state.constants_given;
         sl_state = set_up_.get(); // (and no longer pending)
         sl_state.frame_index = frame_index;
         sl_state.token = token;
-        sl_state.constants_given = constants_given;
         if (!sl_state.device_set) {
             return false;
         }
         route_through_streamline(device_);
         return true;
-    }
-
-    // (frame generation) DLSS-G finds the window of the swapchain it takes from the surface Streamline saw made: with
-    // DLSS-G loaded, the window's surface is made through Streamline's vkCreateWin32SurfaceKHR (one of its mandatory
-    // hooks) rather than SDL's - once Streamline has the device (round FASTBOOT: taken from its thread).
-    bool create_surface(VkInstance instance, SDL_Window* window, VkSurfaceKHR* surface) override
-    {
-        const SlState& sl_state = streamline();
-        if (!sl_state.initialised || !sl_state.generation_loaded || !sl_state.device_set) {
-            return false;
-        }
-        auto* const proxy = function_of<std::remove_pointer_t<PFN_vkGetInstanceProcAddr>>(sl_state.functions.library,
-                                                                                          "vkGetInstanceProcAddr");
-        auto* const hwnd = static_cast<HWND>(
-            SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-        if (proxy == nullptr || hwnd == nullptr) {
-            return false;
-        }
-        const auto create = same_address<PFN_vkCreateWin32SurfaceKHR>(proxy(instance, "vkCreateWin32SurfaceKHR"));
-        if (create == nullptr) {
-            return false;
-        }
-        const VkWin32SurfaceCreateInfoKHR info{.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
-                                               .pNext = nullptr,
-                                               .flags = 0,
-                                               .hinstance = GetModuleHandleW(nullptr),
-                                               .hwnd = hwnd};
-        return create(instance, &info, nullptr, surface) == VK_SUCCESS;
     }
 
     void before_destroy() override
@@ -617,8 +572,7 @@ public:
             *error = "Streamline's functions are missing";
             return false;
         }
-        // (added by frame generation) one token a frame, shared with DLSS-G's and Reflex's markers when they're loaded;
-        // else the provider's own count, as before
+        // (one token a frame, shared with Reflex's markers while it runs; else the provider's own count)
         sl::FrameToken* token = nullptr;
         if (streamline_frames_shared()) {
             token = streamline_frame_token();
@@ -639,7 +593,6 @@ public:
             *error = "slSetConstants failed";
             return false;
         }
-        streamline().constants_given = true;
         const Float4x4 view = as_floats(frame.view);
         Float4x4 to_world{};
         motion_inverse(view, &to_world);
@@ -826,7 +779,7 @@ sl::Constants streamline_constants(const Backend& state, const UpscaleFrame& fra
 bool streamline_frames_shared()
 {
     const SlState& sl_state = streamline();
-    return sl_state.device_set && (sl_state.reflex || sl_state.frame_generation);
+    return sl_state.device_set && sl_state.reflex;
 }
 
 sl::FrameToken* streamline_frame_token()
@@ -837,17 +790,11 @@ sl::FrameToken* streamline_frame_token()
         if (sl_state.functions.frame_token(sl_state.token, &index) != sl::Result::eOk) {
             sl_state.token = nullptr;
         }
-        sl_state.constants_given = false;
     }
     return sl_state.token;
 }
 
-void end_streamline_frame()
-{
-    SlState& sl_state = streamline();
-    sl_state.token = nullptr;
-    sl_state.constants_given = false;
-}
+void end_streamline_frame() { streamline().token = nullptr; }
 
 ContextAdditions* dlss_context_additions() { return &additions(); }
 

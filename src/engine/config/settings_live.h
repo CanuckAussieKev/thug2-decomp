@@ -11,7 +11,7 @@
 //   3. put to use as the model's Apply says, after running() is read again (settings_state.h):
 //      - kLive: its owner (Setting::owner) does it now - the applier the game installs for each (set_applier;
 //        app/settings_appliers.cpp, frontend/new_frontend_settings.cpp): the renderer's part read again, the display
-//        made again (the back buffer and its samples, the window, the upscaler, frame generation), a switch set...;
+//        made again (the back buffer and its samples, the window, the upscaler), a switch set...;
 //      - kReload: the level is loaded again and the skater put back where he stood, facing the same way (the game's own
 //        level load - the reloader the game installs, set_level_reloader); offline only, and the level's run (score,
 //        goals, peds, the clock's transitions) starts again;
