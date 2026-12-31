@@ -165,7 +165,6 @@ add_library(thug2_engine STATIC
     gfx/texel_decode.cpp
     gfx/rt_emission_map.cpp
     gfx/rt_volume_light.cpp
-    gfx/grass.cpp
     gfx/snow.cpp
     gfx/rain.cpp
     gfx/precip_occlusion.cpp

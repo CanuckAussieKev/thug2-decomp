@@ -79,8 +79,6 @@ const char* section_name(Section section)
         return "WATER";
     case Section::kWeather:
         return "WEATHER";
-    case Section::kStreet:
-        return "PLANTS AND STREET";
     case Section::kSurfaces:
         return "SURFACES";
     case Section::kStyle:
@@ -141,10 +139,6 @@ const std::vector<Knob>& knobs()
         {"snow_depth", S::kWeather, true, P::kSlider, 1.0F, 24.0F},
         {"snowfall", S::kWeather, true},
         {"snow_trail_quality", S::kWeather, false},
-
-        {"grass", S::kStreet, false},
-        {"grass_density", S::kStreet, true, P::kSlider, 0.25F, 4.0F},
-        {"grass_height", S::kStreet, true, P::kSlider, 0.25F, 3.0F},
 
         {"rt_pbr", S::kSurfaces, false},
         {"rt_pbr_objects", S::kSurfaces, false},

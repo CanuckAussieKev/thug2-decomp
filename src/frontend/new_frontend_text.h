@@ -297,7 +297,7 @@ inline constexpr const char* kGuidedRecommended = "Recommended";
 inline constexpr const char* kGuidedLookClassicLine = "The game as it was. No ray tracing, no new effects.";
 inline constexpr const char* kGuidedLookEnhancedLine = "The new renderer. Next you pick how far to push it.";
 inline constexpr const char* kGuidedLevelLow = "Sun, sky and lamp light. Easy on the GPU.";
-inline constexpr const char* kGuidedLevelMedium = "Adds shadows, occlusion, clouds, grass and building detail.";
+inline constexpr const char* kGuidedLevelMedium = "Adds shadows, occlusion, clouds and building detail.";
 inline constexpr const char* kGuidedLevelHigh = "Adds bounce light, reflections, fog and finer detail.";
 inline constexpr const char* kGuidedLevelUltra = "Everything on, as far as it goes.";
 // A group's head on the Graphics tab: what the group covers, then what its level means.
@@ -306,7 +306,7 @@ inline constexpr const char* kGroupShadows = "Shadows from the sun, the lamps an
 inline constexpr const char* kGroupReflections = "Water and mirror reflections.";
 inline constexpr const char* kGroupSky = "Sun, sky, clouds and fog.";
 inline constexpr const char* kGroupSurfaces = "Materials, relief and surface detail.";
-inline constexpr const char* kGroupScenery = "Grass and view distance.";
+inline constexpr const char* kGroupScenery = "How far you can see.";
 inline constexpr const char* kGroupImage = "Colour, exposure, bloom and texture filtering.";
 inline constexpr const char* kGroupWeather = "Time of day, snow and rain. Classic: the level's own.";
 inline constexpr const char* kGroupStyle = "A look laid over the picture. Classic: none.";

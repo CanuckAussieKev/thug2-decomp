@@ -458,15 +458,6 @@ void read_style(const Resolution& in_effect)
     read_style_film(in_effect);
 }
 
-// NOT ORIGINAL - grass (gpu_vulkan/vulkan_grass.h): blades where the level's collision says grass
-void read_grass(const Resolution& in_effect)
-{
-    const render::vulkan::GrassSettings defaults;
-    render::vulkan::set_grass_settings({.on = in_effect.on("grass"),
-                                        .density = in_effect.number("grass_density", defaults.density),
-                                        .height = in_effect.number("grass_height", defaults.height)});
-}
-
 // NOT ORIGINAL - snow (gpu_vulkan/vulkan_snow.h): a layer over every outdoor level's open ground, its trails and spray
 void read_snow(const Resolution& in_effect)
 {
@@ -622,9 +613,6 @@ void read_effect(config::Effect effect, const Resolution& in_effect)
         break;
     case Effect::kCel:
         read_rt_cel(in_effect);
-        break;
-    case Effect::kGrass:
-        read_grass(in_effect);
         break;
     case Effect::kWater:
         read_water(in_effect);

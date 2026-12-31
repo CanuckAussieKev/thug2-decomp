@@ -946,7 +946,7 @@ void check_machines()
 {
     const Ini ini = {{"ray_tracing", "1"}, {"rt_shadows", "1"},     {"rt_shadow_rays", "4"},     {"rt_ao", "1"},
                      {"upscaler", "dlss"}, {"ray_reconstruction", "1"}, {"rt_pbr", "1"},
-                     {"msaa", "4"},        {"grass", "1"}};
+                     {"msaa", "4"},        {"rt_water", "1"}};
     // RTX 50: everything as asked
     const config::Resolution r50 = resolve(rtx50(), ini);
     expect(r50.on("rt_shadows") && r50.on("rt_pbr"), "RTX 50: the effects on");
@@ -961,7 +961,7 @@ void check_machines()
     expect(!r50.on("rt_ao_denoise") || !r50.on("rt_ao"), "RTX 50: no AO denoiser while Ray Reconstruction cleans it up");
     expect(!r50.on("rt_ao_denoise") && r50.at("rt_ao_denoise").reason == t::kRayReconstructionDenoises,
            "RTX 50: the occlusion's denoiser left to Ray Reconstruction");
-    expect(r50.on("grass"), "RTX 50: grass");
+    expect(r50.on("rt_water"), "RTX 50: water");
     const config::Resolution r40 = resolve(rtx40(), with(ini, "reflex", "on"));
     expect(r40.value("reflex") == "on", "RTX 40: Reflex as asked");
     expect(r40.on("ray_reconstruction"), "RTX 40: Ray Reconstruction");
@@ -980,7 +980,7 @@ void check_machines()
         expect(!nort.at(key).in_effect && nort.at(key).reason == t::kNeedsRayGpu,
                std::string("no RT GPU: ") + key + " out - " + nort.at(key).reason);
     }
-    expect(nort.on("rt_pbr") && nort.on("grass"), "no RT GPU: per-pixel lighting and grass still on");
+    expect(nort.on("rt_pbr") && nort.on("rt_water"), "no RT GPU: per-pixel lighting and water still on");
     // the 32-bit game: no ray tracing, no upscaler
     const config::Resolution r86 = resolve(x86_build(), ini);
     expect(!r86.on("ray_tracing") && r86.at("ray_tracing").reason == t::kNeeds64Bit, "x86: ray tracing out - 64-bit");
@@ -991,7 +991,7 @@ void check_machines()
     const config::Resolution nvk = resolve(no_vulkan(), with(with(ini, "tod", "dusk"), "rt_tessellation", "1"));
     expect(nvk.value("renderer") == "d3d9" && nvk.at("renderer").reason == t::kNoVulkanGpu, "no Vulkan: Direct3D 9");
     expect(!nvk.on("rt_shadows") && nvk.at("rt_shadows").reason == t::kNoVulkanGpu, "no Vulkan: shadows out at the root");
-    expect(!nvk.on("grass") && nvk.at("grass").reason == t::kNoVulkanGpu, "no Vulkan: grass out, at the root");
+    expect(!nvk.on("rt_water") && nvk.at("rt_water").reason == t::kNoVulkanGpu, "no Vulkan: water out, at the root");
     expect(nvk.value("tod") == "dusk" && nvk.on("rt_tessellation"), "no Vulkan: the time of day and smooth curves");
     // renderer=d3d9 asked on a Vulkan machine
     const config::Resolution d3d = resolve(rtx50(), with(ini, "renderer", "d3d9"));

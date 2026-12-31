@@ -61,12 +61,9 @@ add_library(thug2_gpu_vulkan STATIC
     vulkan_detail.cpp
     vulkan_style.cpp
     vulkan_style_looks.cpp
-    vulkan_grass.cpp
     vulkan_snow.cpp
     vulkan_rain.cpp
     vulkan_precip.cpp
-    vulkan_air.cpp
-    vulkan_light_window.cpp
     vulkan_surface_trail.cpp
     vulkan_paint.cpp
     vulkan_cel.cpp

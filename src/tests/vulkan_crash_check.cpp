@@ -102,7 +102,6 @@ constexpr std::array kOrders{
     render::rt::ViewOrder::kRain,
     render::rt::ViewOrder::kReflections,
     render::rt::ViewOrder::kSnow,
-    render::rt::ViewOrder::kGrass,
     render::rt::ViewOrder::kFog,
     render::rt::ViewOrder::kSun,
     render::rt::ViewOrder::kMeter,

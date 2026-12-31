@@ -469,7 +469,7 @@ std::vector<Decl> declarations()
 
         // ===== Surfaces: per-pixel lighting and the surface maps
         // (gpu_vulkan/vulkan_surface.h), detail materials (vulkan_detail.h), reflections (vulkan_rt_reflections.h),
-        // grass (vulkan_grass.h), water (vulkan_water.h)
+        // water (vulkan_water.h)
         // (round LD2 - docs/design/lights-data.md: nothing of the original's bake lights a ray-traced level - every level
         // is lit by its light file's lamps and the sun, moon and sky; the relit mode and its rays are gone)
         gfx("rt_relit", K::kSwitch, "0").retire(t::kRetiredLightFile),
@@ -518,20 +518,6 @@ std::vector<Decl> declarations()
         // "off" is the surface keeping its own estimate, which rt_reflections=0 is; and the pass already traces only
         // the texels smoother than kReflectionRoughest)
         gfx("rt_reflection_surfaces", K::kNumber, "1").retire(t::kRetiredMaterials),
-        gfx("grass", K::kSwitch, "0").tab(G::kSurfaces, t::kOptGrass, t::kOptGrassHelp).need(vulkan(), t::kNeedsVulkan).live(E::kGrass),
-        gfx("grass_density", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptGrassDensity, t::kHelpGrassDensity)
-            .pick({c("0.5", t::kLow), c("1", t::kMedium), c("1.5", t::kHigh), c("2.5", "Thick")})
-            .need(on("grass"))
-            .live(E::kGrass),
-        gfx("grass_height", K::kNumber, "1")
-            .tab(G::kSurfaces, t::kOptGrassHeight, t::kHelpGrassHeight)
-            .pick({c("0.6", "Short"), c("1", t::kMedium), c("1.5", "Long"), c("2.2", "Wild")})
-            .need(on("grass"))
-            .live(E::kGrass),
-        // (round CULL2: the distance the blades sank into the ground by - grass is drawn as far as it is seen now,
-        // thinned with the distance)
-        gfx("grass_distance", K::kNumber, "50").retire(t::kRetiredGrassDistance),
         // (snow: a layer over every outdoor level's open ground, its trails, its spray, snow falling - vulkan_snow.h)
         gfx("snow", K::kSwitch, "0")
             .tab(G::kSurfaces, t::kOptSnow, t::kOptSnowHelp)
@@ -580,7 +566,7 @@ std::vector<Decl> declarations()
             .tab(G::kSurfaces, t::kOptWaterWind, t::kOptWindHelp)
             .pick({c("auto", t::kAuto), c("0", "Still"), c("2", "Light air"), c("5", "Breeze"), c("9", "Fresh"),
                    c("14", "Strong")})
-            .live(E::kWater), // (round W: the one wind - water, grass, snow, rain and clouds; not only rt_water's)
+            .live(E::kWater), // (round W: the one wind - water, snow, rain and clouds; not only rt_water's)
         // (retired by the physical waves: the waves' height and the wind's strength and way are the weather's wind over
         // each body - rt_wind)
         gfx("rt_water_waves", K::kNumber, "1").retire(t::kRetiredWaves),

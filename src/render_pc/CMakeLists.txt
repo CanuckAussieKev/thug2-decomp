@@ -52,7 +52,6 @@ add_library(thug2_render_pc STATIC
     pc_weather.cpp
     rt_record.cpp
     rt_apart.cpp
-    grass_world.cpp
     snow_world.cpp
     sky_scenery.cpp
     water_materials.cpp

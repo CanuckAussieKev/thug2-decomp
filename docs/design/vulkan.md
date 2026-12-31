@@ -2905,8 +2905,7 @@ six 8-bit words of pre-exposed light x 128: a lamp's head held at 2 (about 1.8 c
 - The frame's pre-exposure is applied where the light is read, one value a frame (`frame_pre_exposure`): the draws'
   `VertexUniforms::light_store`, the ray-traced passes' `GeometryFrame::light_exposure` (the geometry table's frame
   constants, read by hit_world_light - round PACE; it was each relit row's), the light field's reads
-  (`LightField::light_at / at / whole`; `physical_light_at` for the light window, whose halves hold physical light x
-  2^10 and whose origin's w carries P / 2^10), the relit sun of the surface and cel draws. relit's lighting
+  (`LightField::light_at / at / whole`; `LightField` in physical light), the relit sun of the surface and cel draws. relit's lighting
   (`day_scales`) divides the published state's pre-exposure out; `vertex_lamps` and the bulbs' emission no longer carry it;
   the lighting's hash no longer holds it - **a pre-exposure change writes nothing** (rt_relit_check: the same words at
   P 1, 4096 and 65 536).
@@ -3079,10 +3078,7 @@ and what its surfaces are made of, never flagged.
   log profile over a town (z0 0.5 m) to a thing's height - near the ground at 2 m -, aloft at the boundary layer's top
   turned 30 degrees by the Ekman spiral (the clouds), gusts whose spread is the turbulence intensity 1 / ln(10 / z0),
   times the air transport's share where the thing is. Every consumer reads it: the water's bodies (their shelter - the
-  height-field sky openness is gone), the grass (a blade a cantilever bent by its drag: E 0.3 GPa leaf, 4 x 0.3 mm, the
-  log profile over its own z0 0.1 h; gusts carried downwind at the wind's speed), the falling snow's drift and eddies, the rain's slant, the clouds' drift (`rt_cloud_speed` retired). On the
-  device the GPU's consumers sample a window of the volume round the camera (`gpu_vulkan/vulkan_air.h`: 128 x 32 x 128
-  cells of 32 units, RG8, filled on a worker). `tools/one_wind.test.ts` keeps any other wind constant out.
+  height-field sky openness is gone), the falling snow's drift and eddies, the rain's slant, the clouds' drift (`rt_cloud_speed` retired). `tools/one_wind.test.ts` keeps any other wind constant out.
 - **Snow through the one light model** (`gpu_vulkan/vulkan_snow.cpp` - the audit's S1 - S4): the layer is lit with
   `rt_brdf.h` and the material table's snow (fresh 0.86, packed 0.70 - Warren 1982; ice F0 from n 1.31): the
   snow-covered ground's radiance as the world drew it (the light store's sky, bounce and lamps, the sun and its traced
@@ -3098,27 +3094,8 @@ and what its surfaces are made of, never flagged.
   in a rain shadow (tried along the wind-slanted fall first: it bared the lee strips that fill in reality). Drifting
   (deposition by the wind's speed) is not modelled.
 
-### Round W2: grass lit by the one light; the air's and the rain's leftovers
+### Round W2: the air's and the rain's leftovers
 
-- **The light store round the camera** (`engine/gfx/light_window.h`, `gpu_vulkan/vulkan_light_window.h`): Round O's
-  light field sampled at its own cells' centres in a box round the camera (96 x 16 x 96 cells of 128 units - 312 m
-  across, 52 m up and down), one first-order probe a cell holding the whole indirect light (sky, bounce and every lamp:
-  the lamps pass lights only what was drawn before the blades). Three RGBA16F planes in one 2D image, filled on
-  a worker when the camera moves an eighth of the window or the field changes (0.9 s for the 147k probes), read
-  trilinearly (`window_probe`, `probe_light`). Without a field the probe at the camera (the field's, else the clock's
-  open sky) stands everywhere.
-- **Thin sheets** (`engine/gfx/foliage_light.h`): a blade is a thin sheet - the face
-  toward the eye reflects through `rt_brdf.h` (the coupled Lambert and GGX with the material's albedo, F0 and roughness),
-  the light on its other face comes through it by its diffuse transmittance (measured: Gates et al. 1965 for a green
-  leaf, Elvidge 1990 for dried plant material - `rt_material_table.h` kinds `leaf`, `leaf_dry`, with per-channel
-  colours), leaving through the near face's interface (1 - E). In a lawn the blades above shade a blade: the canopy's
-  gap fraction (Beer's law, Monsi and Saeki 1953; a spherical leaf-angle distribution, G = 1/2) over the drawn blades'
-  own leaf area (their count a square unit x a tapered blade's area, (1 - t)^2 of it above a height t). A tip facing up -
-  nothing above it - is lit exactly as a flat surface of its material is (the grass check's case, 6e-8).
-- **Grass**: a compute pass shapes each chosen blade as the draw will, traces its sun ray from its middle (ray tracing
-  on), takes the window's probe there and works out its radiance toward the camera at its root and its tip (16 bytes a
-  blade); the draw interpolates. The frame's colour is never read: the colour copy, the depth match and the "known"
-  learning are gone. Albedo and transmittance the leaf's (a dried blade the dried leaf's) x (1 +- 10%) per blade.
 - **God rays under a roof**: the march keeps the peak's potential under its own shadow (`kRawLit`: the sun's rays, the
   air's sun map, the clouds') beside the unshadowed one; the composite takes min(unshadowed x the screen's open share,
   shadowed) - air the world shadows (a roof the view doesn't show) gets none of the peak, whatever the screen shows.
@@ -3590,8 +3567,8 @@ from its point (`SurfaceUniforms::eye_to_world`) toward the light; the world's c
 shadows pass's rule: objects don't shadow objects), the world's and the objects' for the relit world's. Chosen over a
 translucency lighting volume (UE's: a froxel grid lit every frame, the surfaces sampling it) by cost at 1440p: the ray
 costs only the fragments that need it - none in a view without them -, where the volume is a fixed pass every frame
-(the fog's froxel light alone is 0.25 - 0.95 ms) and its shadows are a froxel wide. Compromise (the cel shading's, the
-grass's and the snow's sun rays make it too): solid casters only - a cut-out caster's holes and a seen-through caster's
+(the fog's froxel light alone is 0.25 - 0.95 ms) and its shadows are a froxel wide. Compromise (the cel shading's and the
+snow's sun rays make it too): solid casters only - a cut-out caster's holes and a seen-through caster's
 transmittance are the shadows pass's, which reads the geometry tables; this ray doesn't. Not changed: such a fragment
 takes no lamp light (the lamps reach a surface through the inputs or the front layer alone) - a translucency volume or
 the light list sampled in the forward pass is the technique for that. Check: `thug2_vulkan_rt_lights_check` "a lit
@@ -5327,8 +5304,7 @@ switched and written, nothing else -; the shading branch of a store surface (`ff
 model x its visibility traced at the pixel, the lamps (ReSTIR DI), the indirect light (ReSTIR GI) and its emission - no
 store environment, no vertex sun visibility; `hit_world_light` gave way to `hit_store` (the emission and the flags) in
 the geometry GLSL. Without the light field the objects' one light is the key alone (their indirect light is GI's), the
-unlit objects and billboards keep their own colours, grass takes the open sky's probe (render-unify E7 to
-come), tod_manager's models keep the level's colour. `rt_relit`, `rt_relit_sky_rays`, `rt_relit_sun_rays`,
+unlit objects and billboards keep their own colours, tod_manager's models keep the level's colour. `rt_relit`, `rt_relit_sky_rays`, `rt_relit_sun_rays`,
 `direct_light` and `indirect_light` are retired; the relit levels list's north is the light file's `"north"`. The
 relit bake, LAMPS1-6, the fixtures, the light cards and the relit data reader moved to `engine/gfx/draft` /
 `render_pc/draft` - the draft tool's (`-relit-bake`, `[debug] lights_draft` / `lamp_inventory`).
@@ -6011,83 +5987,6 @@ the frame's seed (the frame serial).
   thermal's "stands in front" is at the depth's resolution (with DLSS the edges of a glowing figure are stepped), and a
   rooftop's thin structures against the sky can glow; noir's local middle leaves a faint halo where a very bright and a
   very dark area meet; the Options screen shows Off for an ini that still says rt_style=1 (the game reads it as toon).
-
-### Grass (`grass`)
-
-`engine/gfx/grass.h` (the field and the `Sink` contract), `render_pc/grass_world` (the grass found), `gpu_vulkan/vulkan_grass`
-(the pass) - `[Graphics] grass` (off by default), `grass_density`, `grass_height`, all live (`grass_distance` retired in round CULL2: grass is drawn as far as it is seen). No ray
-tracing needed; Direct3D 9 installs no `Sink` and draws none.
-
-- **Where the grass is.** The collision's terrain types - the ones the skater's wheels sound on
-  (`engine/sound/surface_kind.h`): a face whose terrain is `TERRAIN_GRASS` or `TERRAIN_GRASSDRIED` (their indices looked
-  up in the loaded terrain table, the shipped order 20 / 21 when it isn't loaded), facing up (normal y at least 0.7),
-  collidable and not a trigger. The shipped levels' upward grass in square metres: ST 9,055 (+1,033 dried), PH 4,218,
-  SC 3,951, AU 2,265, TR 2,056 dried, BE 1,561, LA 1,141, BO 914 (the common's three lawns - their render textures are
-  the olive grass ones), BA 716; NO and SE have none. No texture heuristic is used: in BO, AU and BA the lawns the
-  player sees are the grass terrain (a top-down map of BO's collision by terrain beside one of its render textures'
-  mean colours), so the terrain alone decides. A level with none logs "no grass in this world's collision".
-- **The field** (`grass::make_field`, made on the processor once a world - the loaded scenes' key changed - or when the
-  density changes; Boston 30 - 50 ms, Skatopia 0.6 s, once at the load): each grass face gets area x 0.155 blades a square unit x density
-  (about 240 a square metre), placed by hashes of its corners' bits and the blade's number (a uniform point on the
-  triangle) - the same field every run, whatever order the sectors load in. A root is dropped when any other face covers
-  it seen from above from 0.5 to 120 units over it (a ramp, a box, a bench, a rail, a path's kerb laid over the lawn):
-  grass never grows through them; coplanar ground doesn't count. Roots are bucketed into 256-unit tiles, each tile's in
-  the order of a rank hash. A blade is 16 bytes (its root; rank, height, facing and shade hashes, a dried flag).
-- **The pass** at `opaque_drawn`, `ViewOrder::kGrass` (450: after the opaque world, the objects and the sky, and after
-  the ray-traced shadows, occlusion, bounce and reflections have shaded the ground; before the fog and the tone mapping
-  at `world_drawn`, which take the blades with the rest; never in the BLAS). (Round W2: the blades are lit by the one
-  light - the light store's window, their own traced sun ray, the canopy's gaps, the leaf's material through rt_brdf.h -
-  and no longer read the frame's colour; the copy, the depth match and the colours' learning below are history - see
-  "Round W2".) Until round W2 the blades took the shaded ground's colour at their roots. The first try ran the pass before the
-  shadows (90), so they would shade the blades from the depth the blades write: with the user's settings in BO every
-  blade came out near black - a blade is a few pixels wide, and the normals the screen-space passes rebuild from its
-  depth are noise (occlusion at radius 192 and strength 1 darkened them most). Per view (vulkan_grass.h has the formulas): the tiles in the view's
-  frustum whose tallest blade is at least half a pixel tall at their nearest point (no distance,
-  round CULL2) chosen on the processor, each drawing its first blades - those whose rank is below the share kept at its
-  nearest point (1 out to the near distance, where a root's 0.45 units span 0.9 pixels, then (near / d)^2: the blades a
-  pixel of screen about the same at any distance, each 1 / that share wide so the ground they cover stays the same -
-  fewer, wider blades, as the industry's foliage), with 3, 2 or 1 segments;
-  at most 1.5 million blades a view (the share lowered for all beyond). The viewport's colour is copied out (resolved
-  when multisampled); a compute pass puts every chosen blade's root on the screen and, where the depth there is the
-  root's own, keeps the colour there in a buffer of the blades' colours (so a root hidden this frame - under the skater -
-  keeps the last colour seen; a blade never seen isn't drawn and grows in over three sightings). Then the blades are
-  drawn as triangle strips, one instance each, depth-tested into the colour and depth (and the upscaler's motion
-  attachment when the view is upscaled - the camera's motion; the wind's sway isn't in it).
-- **A blade** (`grass_blade_shape` is the vertex shader's twin): 6 x grass_height x its own 0.55 - 1.45 units tall,
-  times its growth through the rank band, and how well its colour is known; bent by its own lean, the wind (two slow waves over
-  the ground, downwind) and each pusher within its reach - the skaters and peds (render_pc's instances drawn with bones,
-  the eight nearest the camera; 30 units, within 72 units of height), which bend it straight away - the tip as high as
-  its length allows; turned 60% of the way to face the camera; 0.45 units wide at the root (never under 0.9 pixels:
-  distant blades get wider as they get fewer), to nothing at the tip, along a quadratic curve. Its colour is the
-  ground's under it - the texture, the bake's light and shadow (dark corners stay dark), the per-pixel lighting when
-  `rt_pbr`, the traced shadow, occlusion and bounce - times 0.75 at the root (the contact darkening; 0.62 read as dark
-  specks from above) to 1.12 at the tip, +-10% per blade.
-- **Checked.** `thug2_vulkan_grass_check` (26 checks; the RTX 5070 Ti and the integrated AMD Radeon, validation with
-  synchronization validation 0): a 400 x 400 lawn of grass faces on a coplanar ground face, a box standing on it, a steep
-  grass bank and a dried patch - the field: the same 25,361 blades byte for byte from the same faces, the count within
-  3% of the area x the density (25,361 for 25,358), the box's 989 roots dropped (992 expected), every root on a lawn face,
-  none under the box or on the bank, the dried ones flagged, each tile in rank order; the pass over a ground drawn in the
-  view's depth (its left half green, its right half straw): only pixels whose ray meets the lawn below the tallest blade
-  and outside the box's footprint change (0 stray), 98% of the lawn's inside covered after three frames, the blades green
-  over green (0.21 0.53 0.16) and straw over straw (0.53 0.46 0.11), the same picture from a new field, every pixel and
-  colour finite with not-a-number and infinities poured into the ground under the roots; every one of the 25,361 blades'
-  tip and height on the device within 0.0001 units of the twin; the share kept and the height falling with the distance
-  to nothing at it, no blade tall and nothing drawn from beyond it, every blade full height near the camera, fewer blades
-  drawn from further away (19,140 against 5,235); the 237 blades within half a skater's reach bent straight away from
-  him, further than without him; four samples; off: no pass, no sink. Cost (copy, gather and draw, the defaults, a lawn
-  filling a 2560 x 1440 view from a skater's eye height - 161,107 blades in 64 draws): 0.18 - 0.26 ms on the RTX 5070 Ti,
-  3.7 - 4.7 ms on the integrated Radeon. `thug2_options_check` has the four keys.
-- **In the game** (the user's [Graphics]: ray tracing with every effect, HDR, DLSS Ray Reconstruction at 67%, the
-  relit levels and per-pixel lighting, 2560 x 1440): BO's common - 80 grass faces, 914 square metres, 204,707 blades in
-  42 tiles (4.7 MB on the device, made in 30 - 50 ms when the level loads, 14,782 roots under something dropped) -
-  reads as a short lawn at the skater's height and from above, the trees' traced shadows lying across it, none on the
-  paths, the steps or the statue's plinth; ST (Skatopia): 9,922 square metres of grass and dried grass, 2,066,269 blades
-  (47 MB, 582 ms at the load), a meadow with the wooden steps standing in it bare. The pass's own timing in the log:
-  0.05 - 0.27 ms on the device (40,000 - 77,000 blades a pass at 1707 x 960, DLSS's input); `[debug] frame_profile`'s
-  `grass` phase (the processor: the pushers each frame) 0.02 - 0.03 ms. Frame-time runs on a machine shared with other
-  workspaces' games were too noisy to see the pass in the frame (BO 34.9 -> 26.6 fps, ST 20.5 -> 23.7 fps, one run
-  each). Known: the blades' motion vectors carry the camera's motion, not the wind's sway (DLSS sees the sway as
-  change); the grass is only where the collision says grass - a lawn painted on a face of another terrain gets none.
 
 ### Snow (`snow`)
 
@@ -6945,11 +6844,11 @@ Off, as an old `rt_cel` line once kept cel shading on).
 
 `app/renderer_choice.cpp` reads each effect's settings in a function of its own (`read_rt_shadows`, `read_rt_ao`,
 `read_rt_gi`, `read_rt_reflections`, `read_hdr`, `read_rt_fog`, `read_rt_sun`, `read_rt_sky`, `read_rt_relit`,
-`read_upscale`, `read_rt_pbr`, `read_style`, `read_grass`, `read_rt_cel`, `read_water`, `read_fisheye`, `read_debug_view`) and installs `reload_live_key` through `render::graphics_options::set_live_reload`. When the new front
+`read_upscale`, `read_rt_pbr`, `read_style`, `read_rt_cel`, `read_water`, `read_fisheye`, `read_debug_view`) and installs `reload_live_key` through `render::graphics_options::set_live_reload`. When the new front
 end's Options screen writes a `[Graphics]` key it calls `render::graphics_options::reload_live(key)`: a key of an
 effect (`kLiveKeys`: the shadows', occlusion's, the bounce's, the reflections', the tone mapping's numbers, the fog's,
 the sun / shafts / bloom / sky model's, the sky and clouds', relit's, the per-pixel lighting's - `rt_pbr`, `rt_pbr_*` -,
-the art style's, the grass's - `grass`, `grass_*` -, cel shading's - `rt_cel`, `rt_cel_*` - and the water's - `rt_water`,
+the art style's, cel shading's - `rt_cel`, `rt_cel_*` - and the water's - `rt_water`,
 `rt_water_*` - and the time of day's - `tod`, `tod_*`: the clock's settings, then relit's)
 has that effect's settings read again and set
 through its `set_rt_*_settings` - each takes the backend's lock and adds or removes its view listener, as at
@@ -7055,7 +6954,7 @@ The conventions a change here follows (`CONTRIBUTING.md` has the general ones):
   `src/gpu_vulkan` and the check programs listed in `tools/vulkan_headers.test.ts` (`CHECKS`); only `src/app`
   includes the backend's headers. A new `src/tests/vulkan_*_check.cpp` is added to that list.
 - **The order of the passes** after the world is drawn is `rt::ViewOrder` in `src/engine/gfx/rt_scene.h` - each
-  effect is a view listener at its own number (shadows, occlusion, bounce light, the lamps, grass, the
+  effect is a view listener at its own number (shadows, occlusion, bounce light, the lamps, the
   upscaler, the lens, the tone mapping, the art styles last). A new effect takes a
   free number there, with a comment on what it must come after and before.
 - **The fixed-function key** (`FragmentKey`, `src/gpu_vulkan/ff_key.h`) has a fixed size: every byte is spoken for, so
@@ -7336,7 +7235,7 @@ through the tone curve at that EV. `pt off` ends it.
   foliage, walls drawn alpha-tested) now cast and occlude by their texels - and the relit bake's rays.
 - The BLASes are built with `VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR`: the light through blended surfaces
   is a product over the candidates a ray meets.
-- Particles and billboards: round PG ("What is drawn apart, in the rays" below); grass stays out by design.
+- Particles and billboards: round PG ("What is drawn apart, in the rays" below).
   Not yet: objects' baked colours (an
   object drawn with its own colours - BO's lamp globes, lit yellow by their baked colours - is white and unlit in the
   reference: its colours are neither tint nor emission until objects are de-baked like the world).
@@ -7654,7 +7553,7 @@ and GI's temporal passes):
   -1.07 %), the boiling filter's dropped outliers -1.3 % more on the smooth floor (its rare bright glossy samples) -
   together glossy -1.0 %, smooth -2.3 %. RTXDI's stated trade.
 - **The depth's own surface**: a pixel whose camera ray doesn't find the drawn surface at its depth (outlines drawn
-  smoothed by the tessellation, skinned bodies, grass with no ray-traced copy) is lit from the depth - its
+  smoothed by the tessellation, skinned bodies) is lit from the depth - its
   point, its normal from the nearer neighbours' depths, a diffuse material. Before, ReSTIR DI gave such a pixel no lamps
   and ReSTIR GI left it the light store's environment - another owner's light, far brighter at night than ReSTIR GI's:
   white halos round the archways and the skater that flickered with the jitter.
@@ -8001,10 +7900,6 @@ so it casts shadows and is met by the bounce, reflection and fog light rays and 
   processor's own copy (copied into the buffer at the unlock): the buffer's memory is made for writing in order, and
   reading it back to keep the draw was the particles' whole cost at first. A group's buffer and structure are kept for
   120 frames after its last use (a system the view culls for a moment makes nothing again).
-- **Grass stays out** (UE5's hardware ray tracing and Cyberpunk 2077 leave dense grass out of the BVH; its own pass
-  traces each blade's sun visibility against the scene): a grassy level's field is up to ~4 million blades (the logs:
-  3.95 M, 3.73 M; BO 0.31 M) at ~7 triangles each - a BLAS of 25+ million triangles, rebuilt as the wind bends it -
-  and a card proxy would put shadows where no blade is drawn.
 - The geometry table's row is made once per mesh a frame (`write_instances`), instances in a run of
   one mesh and material take no lookup, the writer's arrays are the scene's own (no allocation a frame), and the
   micromaps' planning skips what is drawn apart. Cost (BO, the archway, 1280x720 DLSS Quality + RR): the device

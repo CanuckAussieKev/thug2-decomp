@@ -24,7 +24,7 @@ opaque wall). The cause is structural: those pixels reach the output through rou
 The full ray-traced tier (a relit level, ray tracing on, `indirect_light` / `direct_light` auto = ReSTIR). Frame order
 (`engine/gfx/rt_scene.h` `ViewOrder`): prepass and light inputs 60 -> sun shadows 100 -> (AO 200, one-bounce GI 300:
 other tiers) -> ReSTIR DI 349, lamps 350, ReSTIR GI 351 -> **our denoiser 380** -> front layer 391 ->
-surface shading 392 -> rain mask 395 -> **reflections 400** -> snow 440, grass 450 -> fog 500 -> sun disc /
+surface shading 392 -> rain mask 395 -> **reflections 400** -> snow 440 -> fog 500 -> sun disc /
 bloom 600 -> meter 940 -> upscaler / Ray Reconstruction 950 -> tone map 972 -> art style -> HUD (display space).
 
 ### 1.1 Routes by surface kind
@@ -42,14 +42,13 @@ bloom 600 -> meter 940 -> upscaler / Ray Reconstruction 950 -> tone map 972 -> a
 | R9 | **Water with `rt_water`**: reflection, refraction, bottom | the front layer (rest surface); up-facing (n.y >= 0.82) | at the mirror's and the "behind" ray's hits: `hit_lit` (one sample) | cache at the hits | none | **an 8-frame moving average** (`REFLECT_FRAMES`, mirror-image reprojection; `tail_finish`) - no variance, no spatial filter. Not facing up: a 22-step screen-space march over a copy, or the sky capture | water's reactive share in motion.z (FSR's reactive mask, DLSS's bias hint) | texture mean x tint, `water_extinction` |
 | R10 | Water body, foam, glitter | front layer | front layer's (R5) | front layer's | front layer's | front layer's; glitter by the disc's visibility (16 frames, unfiltered) | colour | texture mean, `water_deep_reflectance` |
 | R11 | Additive / multiplied draws: glows, light cards, flares, grime multiplies | none | **none: the vertex light store / emission as drawn** | none | none | none | transparency layer under RR; reactive mask otherwise | draw colour |
-| R12 | Grass | its own draws, not in the acceleration structure | `foliage_light`: light-store probes + one sun ray | light-store probes | none | none | colour, depth, motion; **no guides** (defaults 0.5 / 0 / 0) | material table leaf |
 | R13 | Snow layer, snowflakes, rain drops and splashes | snow layer: a draw over a copy of the shaded ground; flakes / drops: compute | `rt_brdf` on the copy + the sun's traced visibility; flakes / drops: their own light | - | none | none | colour + reactive | own |
 | R14 | Sky, clouds | far plane | sky model, clouds ray-marched | - | - | **its own** temporal pass (3 x 3 clamp) | colour, guide defaults | sky model |
 | R15 | Fog, haze, light shafts | froxels | the same light list (sun map / ray, lamps by RIS) | sky by a ray | - | **its own** froxel history | colour (before the upscaler) | medium |
 | R16 | HUD, 2D | after the upscaler and tone map | - | - | - | - | never | display |
 
-**Count: 16 routes** in the full ray-traced tier, of which **6 light surfaces with their own lighting code** (R1, R5, R7,
-R8, R9, R12 - plus R13's own) and **8 temporal accumulators** (ours, RR, the front layer's history, the front layer's
+**Count: 15 routes** in the full ray-traced tier, of which **5 light surfaces with their own lighting code** (R1, R5, R7,
+R8, R9 - plus R13's own) and **8 temporal accumulators** (ours, RR, the front layer's history, the front layer's
 a-trous, the water tail's EMA, the sky's, the fog's, the upscalers'; the passes tier's AO denoiser makes 9). Glass and
 water alone reach the output by **four** routes (R5 diffuse, R7 behind a pane, R8 reflection, R9 water tail), and two of
 them (R8, R9's tail) are on no denoiser - the user's GLASS shots.
@@ -105,7 +104,6 @@ flowchart LR
     RF[reflections pass 400<br/>glass, mirrors R8]
     WT[water tail: 8-frame EMA<br/>or screen march R9]
     AD[glows: vertex bake R11]
-    GR[grass: probes R12]
   end
   S --> C[colour]
   FS --> C
@@ -113,7 +111,6 @@ flowchart LR
   RF --> C
   WT --> C
   AD --> C
-  GR --> C
   C --> FOG[fog froxels, own history] --> UP[upscaler / RR 950]
   FS -. under RR .-> TL[RR transparency layer<br/>composited undenoised]
   PT -. under RR .-> TL
@@ -299,7 +296,6 @@ picture converges toward it when both layers go through the same estimator.
 | E4 | Emitters drawn as light (glows, light cards, flares, lamp lenses): emission only, not lit; in RR's transparency layer under RR | they are light sources, not surfaces; the light list already samples them as emitters (round BIAS) | Streamline's transparency layer is for "particles or other similar transparent effects" |
 | E5 | Sky and clouds: their own pass and temporal filter | the sky is the light source at the end of every ray, not a surface; the clouds are a medium | every engine |
 | E6 | Fog / haze: the froxel volume with its own history | a medium; E3 makes it the particles' light too (one volume, two uses) | volumetric fog (Wronski 2014, Hillaire 2015) |
-| E7 | Grass: not in the acceleration structure (casts no ray-traced shadow, takes no ray), but written into layer 0's G-buffer and lit there by the one path (ReSTIR's "the depth's own surface" exists for this) | millions of blades in a BVH cost more than they show | UE5 / most RT titles keep dense foliage out of the ray-traced scene or use proxies |
 | E8 | The original renderer (no ray tracing, or a level without relit data) | the game's own look on hardware without ray tracing; the reference for parity | - |
 | E9 | HUD / 2D after the tone map | display-referred by design | every engine |
 | E10 | Water's medium as an analytic Beer-Lambert + single-scatter on the body, not a ray-marched volume | a water body in a skate game is shallow and calm; the reference uses the same medium | analytic water shading in every 2026 title |
@@ -312,7 +308,7 @@ code for every surface.
 
 ```mermaid
 flowchart LR
-  P0[layer 0 G-buffer<br/>opaque, cut-out, coverage, painted layers, grass] --> L
+  P0[layer 0 G-buffer<br/>opaque, cut-out, coverage, painted layers] --> L
   P1[layer 1 G-buffer<br/>glass, nets, grilles, water surface] --> L
   L[ONE ReSTIR DI incl. the sun's disc<br/>ONE ReSTIR GI + radiance cache<br/>per layer, compacted] --> D[ONE denoiser<br/>diffuse + specular, virtual motion<br/>per layer]
   D --> S0[shade layer 0] --> S1[composite layer 1<br/>Fresnel, coverage, medium]
@@ -355,7 +351,6 @@ chosen, after it.
 | `vulkan_rt_effects.cpp`: AO pass, its denoiser, one-bounce `rt_gi` | ~2 000 | ReSTIR GI (tier C is the only per-surface tier) |
 | `vulkan_rt_lights.cpp` lamps pass as a surface light (tier B) | ~600 (the fog keeps its lamp choice through the list) | ReSTIR DI |
 | Every pass's "over the colour" fallback for ray tracing without relit data (tier A with RT) | ~400 across files | ray tracing requires relit data; without it, the original renderer (E8) |
-| Grass's `foliage_light` probes | ~300 | layer 0, E7 |
 | Snow layer's own lighting on a ground copy; rain's / snow's compute lighting of drops / flakes | ~400 | snow as a material layer (DBuffer, round DB); drops / flakes from the volume (E3) |
 | `vulkan_upscale.cpp` / `vulkan_surface_light.cpp` transparency routing for lit see-through draws | ~150 | layer 1 in the colour (RRLAYER's composite guides) |
 | **Settings** | | |
@@ -468,7 +463,7 @@ for roughness below a bound is the named addition (E11's sibling), measured befo
 - Accept: mirror sharpness vs the reference, still-camera, cost.
 
 **U6 - TIERS AND SETTINGS.** Delete tier B (passes), `rt_gi`, AO, `denoiser=rr` without ours, ray tracing without
-relit data, the settings in section 4; grass into layer 0 (E7); the snow layer as a material layer. README notes for
+relit data, the settings in section 4; the snow layer as a material layer. README notes for
 every removed setting (the Options screen loses rows, defaults change).
 - Accept: `options_check`, README, every check program, frame_bench at the six spots.
 
@@ -484,7 +479,7 @@ every removed setting (the Options screen loses rows, defaults change).
 `direct_light` / `indirect_light` retired, a view lit per surface is ReSTIR DI's and GI's, every ray-traced level is lit
 (no relit data needed - tier A's "the level isn't relit" case gone), the light store is the light file's emission and
 flags. Left for U6: `rt_ao`, `rt_gi` and the lamps pass in the views not lit per surface (cel shading, MSAA), the VEIL
-pane path reachable only when ReSTIR GI fails, grass's layer 0 (E7 - its probe is the open sky's until then), and
+pane path reachable only when ReSTIR GI fails, and
 `thug2_vulkan_rt_lights_check`'s per-surface cases (round V, DB, DECAL, CPU2, EQUAL) written for the passes tier - (round
 LD2b) rewritten: their expected pictures worked out from the light inputs read back (ReSTIR DI's and GI's), every frame
 drawn after `restart_light_sequence_locked` (the light passes' histories and random sequences from a fresh start) so two

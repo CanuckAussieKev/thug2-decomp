@@ -39,7 +39,6 @@ constexpr std::array kListeners{
     ListenerName{.order = rt::ViewOrder::kRain, .name = "rain"},
     ListenerName{.order = rt::ViewOrder::kReflections, .name = "reflections"},
     ListenerName{.order = rt::ViewOrder::kSnow, .name = "snow / paint trails"},
-    ListenerName{.order = rt::ViewOrder::kGrass, .name = "grass / water"},
     ListenerName{.order = rt::ViewOrder::kFog, .name = "volumetric fog"},
     ListenerName{.order = rt::ViewOrder::kSun, .name = "sun glare and bloom"},
     ListenerName{.order = rt::ViewOrder::kMeter, .name = "the camera's meter"},

@@ -19,7 +19,7 @@
 //      kSnowUniformsBinding, the sky map at kSnowSkyBinding). It is lit as the surface is - the bake, the time of day's
 //      relit light, the per-pixel lighting, the traced shadows after: the one lighting path.
 //   2. The layer (opaque_drawn, rt::ViewOrder::kSnow: after the ray-traced shadows, occlusion, bounce, lamps and
-//      reflections have shaded the ground, before the grass): the snow's own surface over all the open
+//      reflections have shaded the ground): the snow's own surface over all the open
 //      ground round the camera - a camera-centred grid of levels (kSnowGridQuads cells a side, each level's cell twice
 //      the last's from the trails' texel, out to kSnowLayerReach; a level's vertices near its edge move onto the next
 //      level's grid, the inner level drawn where it is), each vertex the snow's top there (snow::surface_at's twin: the

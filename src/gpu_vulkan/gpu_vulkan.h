@@ -443,17 +443,6 @@ struct StyleSettings {
 };
 void set_style_settings(const StyleSettings& settings);
 [[nodiscard]] StyleSettings style_settings();
-// NOT ORIGINAL - grass (vulkan_grass.h; docs/design/vulkan.md "Grass"): [Graphics] grass, grass_density, grass_height -
-// all put to use at once (grass_distance retired, round CULL2: drawn as far as it is seen, thinned with the distance). Blades on the ground where the level's collision says grass, drawn after the
-// opaque world and the ray-traced effects (each blade takes the shaded ground at its root). `on` false (the default): nothing is gathered or
-// drawn. No ray tracing needed.
-struct GrassSettings {
-    bool on = false;
-    float density = 1.0F;              // x the blades a square metre (0.25 - 4)
-    float height = 1.0F;               // x the blades' height (0.25 - 3)
-};
-void set_grass_settings(const GrassSettings& settings);
-[[nodiscard]] GrassSettings grass_settings();
 // NOT ORIGINAL - snow (vulkan_snow.h; docs/design/vulkan.md "Snow"): [Graphics] snow, snow_depth, snow_trail_quality,
 // snowfall - all put to use at once. A layer of snow over every outdoor level's open ground that the skaters, peds and
 // vehicles part, its spray, snow falling. `on` false (the default): nothing is gathered or drawn. No ray tracing needed.

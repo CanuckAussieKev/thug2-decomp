@@ -61,10 +61,7 @@
 #include "gpu_vulkan/vulkan_rt_reflections.h"
 #include "gpu_vulkan/vulkan_rt_shadows.h"
 #include "gpu_vulkan/vulkan_style.h"
-#include "gpu_vulkan/vulkan_grass.h"
 #include "gpu_vulkan/vulkan_paint.h"
-#include "gpu_vulkan/vulkan_air.h"
-#include "gpu_vulkan/vulkan_light_window.h"
 #include "gpu_vulkan/vulkan_precip.h"
 #include "gpu_vulkan/vulkan_rain.h"
 #include "gpu_vulkan/vulkan_snow.h"
@@ -1310,13 +1307,10 @@ void release_draw_objects(Backend& state)
     release_style(state); // (NOT ORIGINAL - the art style's: vulkan_style.h)
     release_fisheye(state); // (NOT ORIGINAL - the fisheye lens': vulkan_fisheye.h)
     release_debug_view(state); // (NOT ORIGINAL - the lighting's debug views': vulkan_debug_view.h)
-    release_grass(state); // (NOT ORIGINAL - the grass's: vulkan_grass.h)
     release_snow(state); // (NOT ORIGINAL - the snow's: vulkan_snow.h)
     release_paint(state); // (NOT ORIGINAL - the paint trails': vulkan_paint.h)
     release_rain(state); // (NOT ORIGINAL - the rain's: vulkan_rain.h)
     release_precip(state); // (NOT ORIGINAL - the precipitation occlusion map: vulkan_precip.h)
-    release_air(state);    // (NOT ORIGINAL - round W: the air's window, vulkan_air.h)
-    release_light_window(state); // (NOT ORIGINAL - round W2: the light store round the camera)
     release_cel(state); // (NOT ORIGINAL - cel shading's outlines: vulkan_cel_draw.h)
     release_water(state); // (NOT ORIGINAL - rt_water's: vulkan_water.h)
     release_film_looks(state); // (NOT ORIGINAL - the vhs / retro / watercolour styles': vulkan_style_film.h)

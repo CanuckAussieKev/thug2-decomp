@@ -165,7 +165,7 @@ struct OwnSunFacts {
 // --- (round ONESUN) who makes the frame's lighting state -------------------------------------------------------------
 // One lighting state a frame (DayLight, below - published by day_clock, read by everything that lights: the scene's sun,
 // the lit world's sun and sky, the shadows, ReSTIR, the reflections, the air, the sky, the objects' key light, the
-// grass, the water, the particles, the meter, the frame's pre-exposure). Who makes it:
+// water, the particles, the meter, the frame's pre-exposure). Who makes it:
 //   - kClock: the time of day's clock - a time other than the level's, or the clock running, in a level whose time of
 //     day it may set (not the front end, and not while the original holds it: its own cycling day, a cutscene's
 //     temporary state, a script's set);

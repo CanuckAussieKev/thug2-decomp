@@ -1,7 +1,7 @@
 #pragma once
 
 // NOT ORIGINAL - the one wind (docs/design/vulkan.md "Round W: the air and the wind"): every effect that moves with the
-// wind reads it here and nowhere else - the water's waves, the grass's sway, the falling snow's drift
+// wind reads it here and nowhere else - the water's waves, the falling snow's drift
 // and eddies, the rain's slant and its drops' drift, the clouds' drift. Render-side only: the simulation never reads it.
 //
 // The wind is the weather's (the game has none of its own): a speed 10 m above open ground (the meteorologists'
@@ -67,7 +67,7 @@ inline void set_wind_setting(double metres_per_second)
 
 // --- the wind's profile with height ----------------------------------------------------------------------------------
 // The neutral logarithmic profile u(z) = u(10 m) ln(z / z0) / ln(10 / z0) over a town's scattered buildings (Davenport's
-// roughness classification, "very rough": z0 0.5 m); none under z0. What is near the ground - grass, falling
+// roughness classification, "very rough": z0 0.5 m); none under z0. What is near the ground - falling
 // snow and rain round the eye - takes it at kNearGround (inside the town's canopy the profile no longer holds: 2 m, round
 // the eye, is where it is still meaningful and what a person feels).
 inline constexpr double kRoughness = 0.5;  // metres
@@ -121,7 +121,7 @@ inline constexpr float kVerticalTurbulence = 0.5F;
     return static_cast<float>(1.0 / std::log(kReference / kRoughness));
 }
 
-// The wind's strength at `seconds` on its clock, over its mean (the shaders' twin: wind_glsl's wind_gust).
+// The wind's strength at `seconds` on its clock, over its mean.
 [[nodiscard]] inline float gust(float seconds)
 {
     constexpr float kSlowShare = 0.65F;
@@ -143,18 +143,6 @@ struct Air {
     return {.speed = static_cast<float>(speed_at_height(height) * static_cast<double>(sample.wind)),
             .shelter = sample.wind,
             .sky = sample.sky};
-}
-
-// The GLSL twin of gust(): `float wind_gust(float seconds)` (WIND_GUST_SHARE defined from gust_share()).
-[[nodiscard]] inline const char* wind_glsl()
-{
-    return R"(
-// (engine/gfx/wind.h wind_glsl: the gusts - gust()'s twin)
-float wind_gust(float seconds)
-{
-    return 1.0 + WIND_GUST_SHARE * (0.65 * sin(seconds * 0.13) + 0.35 * sin(seconds * 0.41 + 1.3));
-}
-)";
 }
 
 } // namespace render::wind
