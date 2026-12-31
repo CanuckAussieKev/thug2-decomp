@@ -189,6 +189,9 @@ void set_random_mode(int mode);
 void apply_track_volume();
 // 0x00451450: whether track `track` of playlist `list` is the one playing (same name).
 bool is_track_playing(int list, int track);
+// NOT ORIGINAL (round PORTGAP) - playlist 0's track `track`'s title as the music keeps it ("band: track title", as
+// LoadPermSongs and use_soundtrack title the tracks); null past its tracks or with the music off.
+const char* track_title_at(int track);
 // 0x004514C0: the number of tracks in playlist `list`.
 int track_total(int list);
 // 0x00451500: track `track` of playlist `list`'s file name after its last \ or /. With the music off: "Empty."
