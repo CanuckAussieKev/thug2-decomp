@@ -41,7 +41,7 @@ node tools/ffmpeg/build_ffmpeg.ts   (FFmpeg's DLLs: needed for the 64-bit build)
    - `tools/layers.test.ts`: the layers' include rules (`docs/architecture.md`).
 3. The check programs for what you changed, in the build folder: `thug2_options_check`, `thug2_daylight_check`,
    `thug2_rt_scene_check`, the Vulkan ones (`thug2_vulkan_*_check`, `thug2_ff_shader_check` - x64 with a ray-tracing GPU;
-   the `thug2_ff_shader_check --surface/--water/--detail` sweeps take a lot of memory).
+   the `thug2_ff_shader_check --surface/--water/--light` sweeps take a lot of memory).
 4. clang-tidy (the project's `.clang-tidy`) on the files you changed.
 
 ## Build problems
