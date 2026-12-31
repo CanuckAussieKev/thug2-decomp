@@ -3,8 +3,7 @@
 // kinds_file.test.ts).
 //   header: u32 "T2MK", u32 version 1, u32 count, u32 0
 //   entries (16 bytes): u32 checksum, u64 content hash (FNV-1a 64 of the texture's first level as stored), u8 kind
-//     (kinds.ts KINDS' place), u8 flags (FLAG_*), u8 mean albedo (round MATALB: the texels' mean linear albedo
-//     sRGB-encoded - meanAlbedoByte; 0 not measured), u8 0
+//     (kinds.ts KINDS' place), u8 flags (FLAG_*), u16 0
 import { KINDS, type KindName } from "./kinds.ts";
 
 export const MAGIC = 0x4b4d3254; // "T2MK"
@@ -22,7 +21,6 @@ export interface KindEntry {
     contentHash: bigint;
     kind: KindName;
     flags: number; // FLAG_*
-    meanAlbedo: number; // (round MATALB) the texels' mean albedo, linear 0 - 1 (0: not measured)
 }
 
 const FNV_BASIS = 0xcbf29ce484222325n;
@@ -54,20 +52,6 @@ export function contentHashReference(bytes: Uint8Array): bigint {
     return hash;
 }
 
-// (round MATALB) A linear mean albedo as the entry's byte - sRGB-encoded (the precision where albedos are low), at least
-// 1 when measured (0: not measured); and back (material_kind_format.h mean_albedo_byte / mean_albedo_of).
-export function meanAlbedoByte(linear: number): number {
-    if (!(linear > 0)) return 0;
-    const l = Math.min(1, linear);
-    const c = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
-    return Math.min(255, Math.max(1, Math.round(c * 255)));
-}
-export function meanAlbedoOf(byte: number): number {
-    if (byte === 0) return 0;
-    const c = byte / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
 export function writeKinds(entries: readonly KindEntry[]): Buffer {
     const out = Buffer.alloc(HEADER_SIZE + entries.length * ENTRY_SIZE);
     out.writeUInt32LE(MAGIC, 0);
@@ -79,7 +63,6 @@ export function writeKinds(entries: readonly KindEntry[]): Buffer {
         out.writeBigUInt64LE(e.contentHash, at + 4);
         out.writeUInt8(KINDS.indexOf(e.kind), at + 12);
         out.writeUInt8(e.flags, at + 13);
-        out.writeUInt8(meanAlbedoByte(e.meanAlbedo), at + 14);
     });
     return out;
 }
@@ -98,7 +81,6 @@ export function readKinds(data: Uint8Array): KindEntry[] {
             contentHash: view.readBigUInt64LE(at + 4),
             kind: KINDS[view.readUInt8(at + 12)] ?? "painted",
             flags: view.readUInt8(at + 13),
-            meanAlbedo: meanAlbedoOf(view.readUInt8(at + 14)),
         };
     });
 }

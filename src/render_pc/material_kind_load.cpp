@@ -98,8 +98,7 @@ void KindPack::attach(GpuTexture* texture, uint32_t checksum, std::span<const ui
     }
     kinds->attach(texture, {.kind = kind_of(entry->kind),
                             .model = (entry->flags & mkf::kFlagModel) != 0U,
-                            .strands_u = (entry->flags & mkf::kFlagStrandsU) != 0U,
-                            .mean_albedo = mkf::mean_albedo_of(entry->mean_albedo)});
+                            .strands_u = (entry->flags & mkf::kFlagStrandsU) != 0U});
     ++attached_;
 }
 

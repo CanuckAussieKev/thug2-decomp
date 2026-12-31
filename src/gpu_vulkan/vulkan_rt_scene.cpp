@@ -3899,8 +3899,8 @@ float hit_cone_level(uint instance, uint primitive, uint slot, uint set, vec2 ba
     return max(texture_level(slot, hit_uv_set(instance, primitive, bx, set) - uv, hit_uv_set(instance, primitive, by, set) - uv,
                              cone.bias, cone.most_anisotropy), 0.0);
 }
-// (round BAKEALB) The material's composed colour at a hit, decoded (linear): what a lamp drawn in it emits by, and - x its
-// calibration, hit_albedo_at - its albedo. With a cone (a camera ray's: the triangle's world corners a, b, c) each pass at
+// (round BAKEALB) The material's composed colour at a hit, decoded (linear): what a lamp drawn in it emits by, and -
+// hit_albedo_at - its albedo. With a cone (a camera ray's: the triangle's world corners a, b, c) each pass at
 // its texture's level for the pixel - the raster's mips, so the rays' primary and the raster's albedo are one; without,
 // every pass at its most detailed level.
 const uint HIT_INSTANCE_OWN_COLOUR = 2048u; // (round FIREFLY: rt::kOwnColour - a particle's vertex colour its own)
@@ -3971,8 +3971,8 @@ vec3 hit_texel_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec
                                           linear_from_display(clamp(material_colour_from_lod(id, first, layer_uv, layer_lod,
                                                                                              vertex_alpha).rgb, 0.0, 1.0))));
 }
-// (round BAKEALB, round MATALB - one albedo definition) The material's albedo at a hit: its composed colour calibrated
-// (material_albedo - the material table's measured range for its kind), never the light store's tint. hit_surface's
+// (round BAKEALB, round MATALB - one albedo definition) The material's albedo at a hit: its composed colour as
+// painted (material_albedo), never the light store's tint. hit_surface's
 // base_colour; the relit bake's bounce rays (the ray probe's hit albedo) read it too - what a hit reflects of the light
 // it receives.
 vec3 hit_albedo_at(uint instance, uint primitive, uint id, vec2 barycentrics, vec2 uv, float vertex_alpha, vec3 a,
@@ -4235,7 +4235,7 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
     vec2 uv = hit_uv_set(instance, primitive, barycentrics, surface.uv_set);
     vec3 linear = hit_texel_at(instance, primitive, id, barycentrics, uv, hit_colour(v, barycentrics).a, a, b, c, cone);
 
-    vec3 albedo = material_albedo(id, linear); // (round MATALB: hit_albedo_at's - the composed colour calibrated)
+    vec3 albedo = material_albedo(id, linear); // (round MATALB: hit_albedo_at's)
     // (stage 3: the alpha the game draws and tests - material_drawn_alpha -, not x the pass's fixed alpha)
     s.alpha = material_drawn_alpha(id, uv, hit_colour(v, barycentrics).a);
     s.cut_out = !material_alpha_passes(id, s.alpha);

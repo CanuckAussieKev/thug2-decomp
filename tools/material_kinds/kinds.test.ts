@@ -74,6 +74,10 @@ test("kinds: terrain names, the decision's rules", () => {
             evidence: "terrain",
         },
     );
+    // a metal terrain: bare metal only where the game draws the texture with a shine, else painted
+    assert.equal(decideKind("metal", evidence([["METALSMOOTH", 100]])).kind, "metal");
+    assert.equal(decideKind("concrete", evidence([["METALSMOOTH", 100]])).kind, "painted");
+    assert.equal(decideKind("default", evidence([["METALROUGH", 100]])).kind, "painted");
     // no majority: the class
     assert.deepEqual(
         decideKind(

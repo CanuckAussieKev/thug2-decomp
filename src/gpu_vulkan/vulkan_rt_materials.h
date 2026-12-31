@@ -63,7 +63,7 @@ inline constexpr uint32_t kMaterialTexturesBinding = 2;
 
 inline constexpr float kNoRoughness = -1.0F; // MaterialRecord::roughness: the texture's kind isn't known
 
-// A row of binding 0 (scalar layout: 188 bytes). The GLSL's `Material` has the same members in the same order.
+// A row of binding 0 (scalar layout: 184 bytes). The GLSL's `Material` has the same members in the same order.
 struct MaterialRecord {
     uint32_t texture = 0; // slot in textures[] (0: white)
     uint32_t sampler = 0; // index in samplers[]
@@ -93,9 +93,6 @@ struct MaterialRecord {
     std::array<uint32_t, rt::Material::kMaskPasses> mask_texture{};
     std::array<uint32_t, rt::Material::kMaskPasses> mask_sampler{};
     std::array<uint32_t, rt::Material::kMaskPasses> mask_mode{};
-    // (round MATALB) the factor the composed colour takes to be the material's albedo: its texture's mean albedo held in its
-    // kind's measured range (rt_material_table.h material_albedo_scale; 1: as painted)
-    float albedo_scale = 1.0F;
     // (round BIAS) rt::Material::layers: each later pass composed over the first - its texture slot (0: white), sampler
     // index, mode word (its blend mode in bits 0 - 7, its coordinate set in 8 - 11, kLayerTextureAlpha; 0: none) and its
     // colour (doubled) with its fixed alpha
@@ -104,7 +101,7 @@ struct MaterialRecord {
     std::array<uint32_t, rt::Material::kLayerPasses> layer_mode{};
     std::array<std::array<float, 4>, rt::Material::kLayerPasses> layer_colour{};
 };
-inline constexpr std::size_t kMaterialRecordBytes = 188;
+inline constexpr std::size_t kMaterialRecordBytes = 184;
 inline constexpr uint32_t kLayerUvSetShift = 8;
 inline constexpr uint32_t kLayerTextureAlpha = 1U << 12;
 inline constexpr uint32_t kMaskUvSetShift = 4;
@@ -118,7 +115,7 @@ uint32_t material_sampler_index(const rt::Material& material);
 MaterialRecord material_record(const rt::Material& material, uint32_t slot,
                                const std::array<uint32_t, rt::Material::kMaskPasses>& mask_slots = {},
                                const std::array<uint32_t, rt::Material::kLayerPasses>& layer_slots = {});
-// (rt_pbr) A record given its texture's kind: its F0 and roughness, its albedo's calibration, and - for a material that
+// (rt_pbr) A record given its texture's kind: its F0 and roughness, and - for a material that
 // isn't water or glass, isn't seen through and isn't a character model's - its reflections (rt::kReflectSurface: every
 // surface of a known kind reflects as its material does, whether or not the game gave it a shine; the reflections pass
 // adds its reflection where the light model left its own estimate out).
@@ -131,7 +128,6 @@ void apply_kind(const rt::Material& material, const surface::TextureKind& kind, 
 //                     vec4 colour; float reflectivity; uint environment_pass;
 //                     uint reflection_class; uint reflection_mask; float roughness; float f0;
 //                     uint mask_texture[3]; uint mask_sampler[3]; uint mask_mode[3];
-//                     float albedo_scale;
 //                     uint layer_texture[3]; uint layer_sampler[3]; uint layer_mode[3]; vec4 layer_colour[3]; };
 //   const uint MATERIAL_ALPHA_TESTED = 2u, MATERIAL_TRANSPARENT = 64u, MATERIAL_TWO_SIDED = 1024u;   (rt::InstanceFlag's values)
 //   Material material(uint id)                       - the record (id: rt::MaterialId; 0: untextured white)
@@ -146,8 +142,8 @@ void apply_kind(const rt::Material& material, const surface::TextureKind& kind, 
 //                                                      pass's fixed alpha, kept out of it by the game)
 //   bool material_alpha_passes_at(uint id, vec2 uv)  - the same for material_drawn_alpha(id, uv, 0.5) (the vertex alpha
 //                                                      the game's vertices usually hold, 128)
-//   vec3 material_albedo(uint id, vec3 linear)       - (round MATALB) its albedo from its composed colour (decoded): x
-//                                                      albedo_scale, at most 1 - every ray's surface albedo
+//   vec3 material_albedo(uint id, vec3 linear)       - (round MATALB) its albedo: its composed colour, decoded, as
+//                                                      painted - every ray's surface albedo
 //   (rt_pbr) bool material_known(uint id)            - whether its texture's kind is known (roughness, f0 set)
 //   float material_mask_alpha(uint id, uint k, vec2 uv, float lod) - mask pass k's texel alpha (uv: its set's
 //                                                      coordinates, (mask_mode[k] >> 4) & 15)

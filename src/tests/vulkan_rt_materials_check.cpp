@@ -992,33 +992,6 @@ void check_surface(render::Gpu& gpu, MaterialTable& table, Tally* tally)
         run_batch(surface_probe, table, batch, "the kind's F0 and roughness read through the material; none without", tally);
         surface_probe.shutdown();
     }
-    // (round MATALB) the albedo's calibration in the record: a smooth concrete texture whose texels' mean albedo is
-    // under concrete's measured range brought to its low end (0.25 / 0.1), one inside it as painted, one not measured
-    // (mean 0) as painted; the metal above (no diffuse range) as painted
-    const float metal_scale = record.albedo_scale;
-    const auto calibrated = [&](float mean, uint32_t seed) {
-        MadeTexture texture = make_texture(gpu, {.size = kSmall, .seed = Seed{seed}});
-        kinds->attach(texture.texture, {.kind = MaterialKind::kConcreteSmooth, .mean_albedo = mean});
-        const rt::MaterialId id = rt::next_material_id();
-        table.set(id, point_material(texture.texture));
-        const float scale = table.record(id).albedo_scale;
-        table.remove(id);
-        release(gpu, &texture);
-        return scale;
-    };
-    const float dark = calibrated(0.1F, kReleasedSeed + 1);
-    const float inside = calibrated(0.3F, kReleasedSeed + 2);
-    const float unknown = calibrated(0.0F, kReleasedSeed + 3);
-    const auto& concrete = render::rt::material_values(MaterialKind::kConcreteSmooth).albedo;
-    tally->check(std::abs(dark - (std::get<0>(concrete) / 0.1F)) < 1e-5F && inside == 1.0F && unknown == 1.0F &&
-                     metal_scale == 1.0F && table.record(without).albedo_scale == 1.0F &&
-                     render::rt::material_albedo_scale(MaterialKind::kConcreteSmooth, 0.9F) ==
-                         std::get<1>(concrete) / 0.9F,
-                 text::format("the albedo's calibration (round MATALB): concrete's mean 0.1 x %.3f (to %.2f), 0.3 x %.3f, "
-                              "not measured x %.3f, a metal x %.3f, no kind x %.3f",
-                              static_cast<double>(dark), static_cast<double>(std::get<0>(concrete)),
-                              static_cast<double>(inside), static_cast<double>(unknown), static_cast<double>(metal_scale),
-                              static_cast<double>(table.record(without).albedo_scale)));
     release(gpu, &colour);
     MadeTexture again = make_texture(gpu, {.size = kSmall, .seed = Seed{kSamplingSeed}}); // (its handle may be the same)
     table.set(with, point_material(again.texture));

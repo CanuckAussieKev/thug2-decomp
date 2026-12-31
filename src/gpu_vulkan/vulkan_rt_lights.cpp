@@ -212,7 +212,7 @@ const uint OBJECT_FLAG = 32u; // (rt::kObject: the skater, peds, vehicles)
 
 // The pixel's surface: a ray from the camera finds its triangle (kept where it ends at the depth's point); its albedo -
 // its material's texel at the hit's texture coordinates x the material's colour, at most 1 (the vertex colours, the
-// level's baked light, left out), decoded and calibrated (round MATALB: material_albedo) - in rgb, 1 in a when found; `object` whether it is an object's.
+// level's baked light, left out), decoded (round MATALB: material_albedo) - in rgb, 1 in a when found; `object` whether it is an object's.
 vec4 surface_albedo(vec3 here, float distance, float footprint, out bool object)
 {
     object = false;
@@ -239,7 +239,7 @@ vec4 surface_albedo(vec3 here, float distance, float footprint, out bool object)
     vec3 c = to_world * vec4(v.position[2], 1.0);
     vec2 uv = hit_uv(v, bary);
     vec3 albedo = (material_texel_lod(id, uv, level_for(id, v, a, b, c, footprint)) * material(id).colour).rgb;
-    // (round MATALB: the material's albedo - calibrated, material_albedo - in linear light)
+    // (round MATALB: the material's albedo - material_albedo - in linear light)
     return vec4(material_albedo(id, linear_from_display(min(albedo, vec3(1.0)))), 1.0);
 }
 
@@ -371,7 +371,7 @@ void main()
     vec3 lamps = u_lights.params.x * lit;
     // (round F: the frame is linear light) the surface's display-referred colours decoded - its albedo in linear light
     // (lighting round A2: the store's tint is a linear albedo factor - only the texel is decoded)
-    // (round MATALB: surface_albedo's is the material's albedo already - linear, calibrated; no tint)
+    // (round MATALB: surface_albedo's is the material's albedo already - linear; no tint)
     vec3 surface = albedo.rgb;
     vec3 added = surface * lamps;
     if (any(isnan(added)) || any(isinf(added)) || any(isnan(lamps)) || any(isinf(lamps))) {

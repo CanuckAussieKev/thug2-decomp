@@ -1,8 +1,6 @@
 // NOT ORIGINAL - material kinds' file (material_kind_format.h).
 #include "formats/material_kind_format.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -53,7 +51,7 @@ bool read_entries(std::span<const uint8_t> file, std::vector<Entry>* entries)
         entry.content_hash = (static_cast<uint64_t>(high) << kHighShift) | low;
         entry.kind = reader.u8();
         entry.flags = reader.u8();
-        entry.mean_albedo = reader.u8();
+        (void)reader.u8();
         (void)reader.u8();
         if (!reader.ok()) {
             return false;
@@ -78,26 +76,10 @@ std::vector<uint8_t> write_file(std::span<const Entry> entries)
         writer.u32(static_cast<uint32_t>(entry.content_hash >> kHighShift));
         writer.u8(entry.kind);
         writer.u8(entry.flags);
-        writer.u8(entry.mean_albedo);
+        writer.u8(0);
         writer.u8(0);
     }
     return file;
-}
-
-float mean_albedo_of(uint8_t encoded)
-{
-    if (encoded == 0) {
-        return 0.0F;
-    }
-    const double c = static_cast<double>(encoded) / 255.0;
-    return static_cast<float>(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
-}
-
-uint8_t mean_albedo_byte(float linear)
-{
-    const double l = std::clamp(static_cast<double>(linear), 0.0, 1.0);
-    const double c = l <= 0.0031308 ? l * 12.92 : (1.055 * std::pow(l, 1.0 / 2.4)) - 0.055;
-    return static_cast<uint8_t>(std::clamp(std::lround(c * 255.0), 1L, 255L));
 }
 
 const Entry* find(std::span<const Entry> entries, uint32_t checksum, uint64_t content_hash)

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -31,10 +30,9 @@ constexpr uint64_t kHashOfFoobar = 0x85944171f73967e8ULL;
 // The sample (tools/material_kinds/kinds_file.test.ts writes the same and compares its bytes' hash with this one).
 constexpr uint32_t kSampleChecksum = 0x1234ABCDU;
 constexpr uint64_t kSampleContent = 0x0102030405060708ULL;
-constexpr uint8_t kSampleMean = 137; // (0.25 linear, sRGB-encoded)
 constexpr uint32_t kSecondChecksum = 0xFEEDF00DU;
 constexpr uint64_t kSecondContent = 0xA0B0C0D0E0F00010ULL;
-constexpr uint64_t kSampleFileHash = 0xc789180b2d9974a2ULL; // (the file's own content_hash, as written)
+constexpr uint64_t kSampleFileHash = 0xf377029bd396de2fULL; // (the file's own content_hash, as written)
 constexpr std::size_t kCountOffset = 8;    // (the header's u32 count)
 constexpr uint8_t kTooMany = 0xFF;
 
@@ -58,8 +56,7 @@ std::array<mkf::Entry, 2> sample_entries()
 {
     return {{{.checksum = kSampleChecksum,
               .content_hash = kSampleContent,
-              .kind = number_of(render::rt::MaterialKind::kConcreteSmooth),
-              .mean_albedo = kSampleMean},
+              .kind = number_of(render::rt::MaterialKind::kConcreteSmooth)},
              {.checksum = kSecondChecksum,
               .content_hash = kSecondContent,
               .kind = number_of(render::rt::MaterialKind::kHair),
@@ -93,12 +90,6 @@ void check_round_trip()
     check(mkf::find(entries, kSecondChecksum, kSampleContent) == nullptr, "find: another content isn't the kind's");
     std::vector<mkf::Entry> none;
     check(mkf::read_entries(mkf::write_file({}), &none) && none.empty(), "an empty file is valid");
-    // (round MATALB) the mean albedo byte: 0.25 linear is byte 137 (kinds_file.test.ts's meanAlbedoByte); 0 is "not
-    // measured"; a measured mean never 0
-    check(mkf::mean_albedo_byte(0.25F) == kSampleMean && std::abs(mkf::mean_albedo_of(kSampleMean) - 0.25F) < 0.002F &&
-              mkf::mean_albedo_of(0) == 0.0F && mkf::mean_albedo_byte(1.0e-6F) == 1 && mkf::mean_albedo_byte(1.0F) == 255,
-          text::format("the mean albedo byte (0.25 as %u, decoded %.4f; 0 not measured)",
-                       unsigned{mkf::mean_albedo_byte(0.25F)}, static_cast<double>(mkf::mean_albedo_of(kSampleMean))));
 }
 
 void check_refused()

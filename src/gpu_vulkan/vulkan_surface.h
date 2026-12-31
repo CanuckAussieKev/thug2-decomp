@@ -48,9 +48,6 @@ struct SurfaceDraw {
     float roughness = rt::material_values(rt::MaterialKind::kPainted).roughness;
     bool strands_u = false;
     bool traced = false;
-    // (round MATALB) the factor its texture's colour takes to be its kind's albedo (rt_material_table.h
-    // material_albedo_scale: the texture's mean albedo held in the kind's measured range; 1 where it isn't known)
-    float albedo_scale = 1.0F;
 };
 // What `block`'s draw with `key` gets (all 0 with rt_pbr off): call with the backend's lock held.
 [[nodiscard]] SurfaceDraw surface_draw(const GpuStateBlock& block, const ShaderKey& key);

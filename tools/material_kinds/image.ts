@@ -117,8 +117,8 @@ const LINEAR = Float64Array.from({ length: 256 }, (_, i) => {
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 });
 // (round MATALB) The texels' mean albedo: the linear luminance (Rec. 709) of the texels the game draws opaque (alpha at
-// least half of opaque - statsOf's doubled-alpha rule), sRGB decoded - what the engine calibrates against the texture's
-// kind's measured range (src/engine/gfx/rt_material_table.h material_albedo_scale). 0 when none is opaque.
+// least half of opaque - statsOf's doubled-alpha rule), sRGB decoded - what albedo_census.ts
+// compares with the kind's measured range. 0 when none is opaque.
 export function meanAlbedo(image: Rgba): number {
     let alphaMax = 0;
     for (let i = 3; i < image.data.length; i += 4) alphaMax = Math.max(alphaMax, image.data[i]!);

@@ -5,7 +5,7 @@
 // dictionary's name + ".kinds" (src/formats/material_kind_format.h) - holds an entry per texture that shows a surface:
 // its class from how the level's materials use it and its pixels (classes.ts: text, decals, UI, overlays and atlases
 // left out), then the terrain of the collision faces drawn with it, where that says more (texture_terrain.ts, kinds.ts
-// decideKind), and its mean albedo. No texel is made or changed. The game matches an entry to its texture by checksum and
+// decideKind). No texel is made or changed. The game matches an entry to its texture by checksum and
 // the texture's content hash, so a texture changed later (a mod's) keeps no stale kind - make them again after replacing
 // textures.
 //
@@ -29,7 +29,7 @@ import { gameRoot } from "../qbjs/game_scripts.ts";
 import { classifyCharacter, hintOf, modelDictionaries, skinShare, strandsAlongU } from "./characters.ts";
 import { type ClassName, classify, type Usage } from "./classes.ts";
 import { type Dictionary, dataOverlays, dictionaries, levelOf, walk } from "./dictionaries.ts";
-import { meanAlbedo, statsOf, textureRgba } from "./image.ts";
+import { statsOf, textureRgba } from "./image.ts";
 import { type Decision, decideKind, type KindName, kindOfClass, type TerrainEvidence } from "./kinds.ts";
 import {
     contentHash,
@@ -105,7 +105,6 @@ interface Surface {
     checksum: number;
     contentHash: bigint;
     className: ClassName;
-    meanAlbedo: number;
     flags: number;
 }
 
@@ -139,7 +138,6 @@ function surfacesOf(
             checksum: texture.checksum,
             contentHash: contentHash(texture.levels[0]!),
             className: verdict.name,
-            meanAlbedo: meanAlbedo(image),
             flags: model ? FLAG_MODEL | strands : 0,
         });
     }
@@ -181,7 +179,6 @@ export function make(game: string, options: MakeOptions): MakeResult {
             contentHash: surface.contentHash,
             kind: kindOf(surface),
             flags: surface.flags,
-            meanAlbedo: surface.meanAlbedo,
         }));
         for (const { kind } of entries) result.kinds.set(kind, (result.kinds.get(kind) ?? 0) + 1);
         const out = join(options.out ?? root, dictionary.folder, `${dictionary.name}${SUFFIX}`);

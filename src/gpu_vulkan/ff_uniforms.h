@@ -185,8 +185,7 @@ struct SurfaceUniforms {
     Float4 params{};    // x: metalness (0 / 1); y: 1 - the reflections pass traces this surface's environment; z: the
                         // material's roughness; w: a dielectric's F0
     Float4 sheen{};     // rgb: the sheen's colour (cloth); w: its roughness
-    Float4 albedo{};    // (round MATALB) x: the factor the texture's colour takes to be the material's albedo
-                        // (SurfaceDraw::albedo_scale); y, z: (round SKIN) a shine mask's coat - its strength and its
+    Float4 albedo{};    // x: spare; y, z: (round SKIN) a shine mask's coat - its strength and its
                         // mask passes packed (GpuStateBlock::surface_coat, rt_surface_class.h surface_coat); w: (round U2)
                         // the coat's material (rt_surface_class.h in_place_material)
     // (NOT ORIGINAL - round SKIN2) camera space to the world (rows, w the offset - CelUniforms::eye_to_world's twin): set

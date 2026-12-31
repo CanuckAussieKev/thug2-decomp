@@ -20,9 +20,7 @@
 //       is used only for the texels it was worked out from (a texture a mod replaced keeps none)
 //   u8 the kind (rt::MaterialKind's number; one the engine doesn't know reads as painted)
 //   u8 flags (kFlag*)
-//   u8 the texture's texels' mean albedo - the linear luminance of its opaque texels, sRGB-encoded as a byte
-//      (mean_albedo_of); 0: not measured
-//   u8 reserved (0)
+//   u16 reserved (0)
 namespace material_kind_format {
 
 inline constexpr uint32_t kMagic = 0x4B4D3254U; // "T2MK"
@@ -39,7 +37,6 @@ struct Entry {
     uint64_t content_hash = 0;
     uint8_t kind = 0;
     uint8_t flags = 0;
-    uint8_t mean_albedo = 0;
     bool operator==(const Entry&) const = default;
 };
 
@@ -52,12 +49,6 @@ struct Entry {
 
 // The file made from entries (tests; the generator writes the same bytes from TypeScript).
 [[nodiscard]] std::vector<uint8_t> write_file(std::span<const Entry> entries);
-
-// (round MATALB) An entry's mean albedo byte as the linear albedo it encodes (the sRGB transfer function decoded); 0 for
-// 0 - not measured.
-[[nodiscard]] float mean_albedo_of(uint8_t encoded);
-// ... and a linear mean albedo (0 - 1) as the byte (at least 1: a measured mean is never "not measured").
-[[nodiscard]] uint8_t mean_albedo_byte(float linear);
 
 // The texture's entry in `entries` (by checksum and content hash), or null.
 [[nodiscard]] const Entry* find(std::span<const Entry> entries, uint32_t checksum, uint64_t content_hash);

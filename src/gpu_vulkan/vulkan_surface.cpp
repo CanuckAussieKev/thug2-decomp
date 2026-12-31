@@ -162,7 +162,6 @@ SurfaceDraw surface_draw(const GpuStateBlock& block, const ShaderKey& key)
             draw.kind = known.kind;
             draw.strands_u = known.strands_u;
             draw.roughness = surface::roughness_of(known);
-            draw.albedo_scale = rt::material_albedo_scale(draw.kind, known.mean_albedo); // (round MATALB)
             draw.flags = static_cast<uint8_t>(kSurfaceLighting | (lit && state.settings.objects ? kSurfaceLit : 0));
             if (known.model) {
                 draw.material = (draw.flags & kSurfaceLit) != 0U ? character_bits(known.kind) : uint8_t{0};
@@ -215,10 +214,9 @@ void fill_surface_uniforms(const GpuStateBlock& block, const VertexUniforms& ver
                         std::get<0>(f0)};
     uniforms->sheen = {std::get<0>(material.sheen), std::get<1>(material.sheen), std::get<2>(material.sheen),
                        material.sheen_roughness};
-    // (round MATALB) the texture's colour to its kind's albedo (rt_material_table.h material_albedo_scale; 1: as painted)
     // (round SKIN) y, z: a shine mask's coat - its strength and its mask passes (GpuStateBlock::surface_coat); (round U2)
     // w: the coat's material (rt_surface_class.h in_place_material - every in-place class's)
-    uniforms->albedo = {draw.albedo_scale, std::get<0>(block.surface_coat), std::get<1>(block.surface_coat),
+    uniforms->albedo = {0.0F, std::get<0>(block.surface_coat), std::get<1>(block.surface_coat),
                         std::get<2>(block.surface_coat)};
 }
 

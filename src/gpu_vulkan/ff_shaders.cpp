@@ -1657,8 +1657,7 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     // itself (the vertex's, the draw's own lights); the light this renderer makes (the store's, the lamps', the rays')
     // doesn't take it. Linear: the display's power law makes the colour's factor the light's.
     add(out, {"    vec3 surface_tint_light = linear_from_display(pass_tint_of(0));"});
-    // (round MATALB - one albedo definition: rt_material_table.h material_albedo_scale) the albedo is the texture's colour
-    // x the material's, calibrated to its kind's measured range (s.albedo.x), at most 1 - never the original's vertex
+    // (round MATALB - one albedo definition) the albedo is the texture's colour as painted - never the original's vertex
     // colours nor the relit store's tint (the original's light); surface_texel the colour as drawn
     // (round WORLDPAINT - engine/gfx/rt_world_paint.h) a world surface whose vertex colour is its paint (the store's paint
     // word: v_world_paint, its a 0 for none) takes its hue at the texel's luminance, x its brightness - the rays'
@@ -1666,7 +1665,7 @@ void surface_finish(std::string& out, const FragmentKey& key, uint32_t sampled)
     const bool paints = (key.surface & kSurfaceRelit) != 0U && (key.surface & kSurfaceCel) == 0U;
     add(out, {"    vec3 surface_texel = linear_from_display(clamp(colour.rgb, 0.0, 1.0));\n",
               paints ? "    surface_texel = world_paint(surface_texel, v_world_paint);\n" : "",
-              "    vec3 surface_albedo = min(surface_texel * s.albedo.x, vec3(1.0));\n"
+              "    vec3 surface_albedo = min(surface_texel, vec3(1.0));\n"
               "    float surface_nv = max(dot(surface_n, surface_v), 1.0e-4);\n"
               "    float surface_hemi = 0.5 + 0.5 * dot(surface_n, surface_geo);\n"
               "    vec3 surface_out = vec3(0.0);"});

@@ -16,9 +16,6 @@ struct TextureKind {
     rt::MaterialKind kind = rt::MaterialKind::kPainted;
     bool model = false;     // a character model's texture
     bool strands_u = false; // (hair) its strands run along u, else along v
-    // (round MATALB) the texture's texels' mean albedo, linear (0: not measured) - what its kind's measured range
-    // calibrates (rt_material_table.h material_albedo_scale)
-    float mean_albedo = 0.0F;
     // the surface's roughness where it isn't its kind's (the checks' mirrors and rough surfaces; no file holds one)
     std::optional<float> roughness = std::nullopt;
     bool operator==(const TextureKind&) const = default;

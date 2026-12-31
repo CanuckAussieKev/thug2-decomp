@@ -303,7 +303,7 @@ BrdfMaterial hit_material(uint id, vec3 albedo)
 // (round O - one light for everything, the audit's M8 / D1) The light a reflection ray's hit shows, as the surface's own
 // pixels show it, through round M's light model (engine/gfx/rt_brdf.h brdf_direct / brdf_ambient): `texel` its
 // texture's colour x its material's (display-referred), `point` / `n` where and which way it faces, `v` toward the
-// ray's start, `travelled` the path to it. Its material: the albedo the texel decoded and calibrated (round MATALB:
+// ray's start, `travelled` the path to it. Its material: the albedo the texel decoded (round MATALB:
 // material_albedo - no tint), F0 and roughness its material's (hit_material - round M's material table).
 //  - the relit world: the light store at the hit - the sky and the bounce (word 0: its every-direction light, as the
 //    ambient's diffuse and specular light), the sun's light x its visibility traced here, the lamps the store lights

@@ -81,7 +81,9 @@ export const TERRAIN_SHARE = 0.5;
 export const WALL_LEVEL_SHARE = 0.3;
 
 // A texture's kind: glass and water (see-through or liquid) stay what they are; else the terrain kind covering at least
-// TERRAIN_SHARE of its matched area; else - mostly over DEFAULT faces, mostly upright and a painted (default) class -
+// TERRAIN_SHARE of its matched area - but a metal terrain says how a surface sounds and grinds, not that its metal lies
+// bare: only a texture the game draws with a shine (classes.ts metal) is bare metal, which has no colour of its own but its
+// reflection; the others are painted metal, their texture's colour theirs (San Jose's lettering and ramps); else - mostly over DEFAULT faces, mostly upright and a painted (default) class -
 // plaster (the game's painted walls); else its class's kind.
 export function decideKind(className: ClassName, terrain: TerrainEvidence | undefined): Decision {
     const fromClass: Decision = { kind: kindOfClass(className), evidence: "class" };
@@ -103,7 +105,10 @@ export function decideKind(className: ClassName, terrain: TerrainEvidence | unde
             bestArea = area;
         }
     }
-    if (best && bestArea >= TERRAIN_SHARE * matched) return { kind: best, evidence: "terrain" };
+    if (best && bestArea >= TERRAIN_SHARE * matched) {
+        if (best === "metal" && className !== "metal") return { kind: "painted", evidence: "terrain" };
+        return { kind: best, evidence: "terrain" };
+    }
     const upright = terrain.total > 0 && terrain.level <= WALL_LEVEL_SHARE * terrain.total;
     if ((terrain.areas.get("DEFAULT") ?? 0) >= TERRAIN_SHARE * matched && className === "default" && upright) {
         return { kind: "plaster", evidence: "terrain" };

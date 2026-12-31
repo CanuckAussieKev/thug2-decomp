@@ -276,7 +276,7 @@ std::string_view cutout_rays_glsl();
 //     shading_normal: the mesh's vertex normals blended there (same side) where it has them, else `normal`; area: the
 //     triangle's (world units^2 - a light sample's pdf);
 //   - base_colour: linear - the material's albedo (round MATALB, every origin alike): its texel x its material's colour,
-//     decoded, x its calibration toward its kind's measured range (vulkan_rt_materials.h material_albedo); never the
+//     decoded (vulkan_rt_materials.h material_albedo); never the
 //     store's tint or the vertex colours (the original's light);
 //   - material: the light model's (rt_brdf.h) - F0 and roughness the material table's for its texture's kind (MaterialRecord); a metal's
 //     (HIT_KIND_METAL: F0 at least kHitMetalF0) F0 its base colour, no diffuse; without a known kind the table's painted
@@ -302,7 +302,7 @@ std::string_view hit_surface_glsl();
 //   vec3 hit_texel_at(... the same, vec3 a, vec3 b, vec3 c, HitCone cone) - that colour decoded (linear) - what a lamp
 //        drawn in it emits by; with a cone (the triangle's world corners) each pass at its texture's level for the pixel
 //        (ray differentials: the raster's mip); without, the most detailed
-//   vec3 hit_albedo_at(... the same) - (round MATALB) the material's albedo: hit_texel_at calibrated (material_albedo) -
+//   vec3 hit_albedo_at(... the same) - (round MATALB) the material's albedo: hit_texel_at's colour (material_albedo) -
 //        hit_surface's base_colour
 //   vec3 hit_albedo(uint instance, uint primitive, uint id, vec2 barycentrics) - the same without a cone, its uv and
 //        vertex alpha read (0 where the instance isn't live)

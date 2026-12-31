@@ -3421,7 +3421,7 @@ texel's) its own colour, a diffuse surface of the material's albedo, the remaind
 shader now does the same: `cover` is the drawn alpha of a blended sheet (1 for an opaque one), the body its albedo - the
 program run under the game's neutral light (v0 0.5: the texel x the material's colour, ff_shaders.cpp
 `water_albedo_program`; the game's colour made from it x 2 v0) - lit by the front layer, mixed over the copy behind the
-water by that coverage; the rays take water's albedo as drawn (no kind calibration: water has no diffuse range). The
+water by that coverage; the rays take water's albedo as drawn (as every texture). The
 front layer holds a water surface however close it lies over its bed (a ray at the layer's depth asks the material
 table's class: water - the 1 % rule that keeps overlays to their walls left a shallow pool's near half without its
 layer, its mirror falling back to the captured sky), and the water's match with the layer is the draws' rule (depths,
@@ -5170,7 +5170,8 @@ smooth vertex normal as one material: the roughness and F0 are the material's, t
   materials (one with an environment pass is shiny: grey - metal, see-through - glass, else glazed tile) and its colour
   statistics (hue, saturation, luma, grain, streaks). Then the terrain of the collision faces under the triangles drawn
   with it, over every level that draws it (`texture_terrain.ts`: a triangle's centre against the face within 6 units):
-  the terrain covering at least half of the matched area decides (`kinds.ts` `decideKind`), a painted texture mostly on
+  the terrain covering at least half of the matched area decides (`kinds.ts` `decideKind`) - a metal terrain only that the
+  surface is painted metal, bare metal being what the game draws with a shine (an environment pass) -, a painted texture mostly on
   upright faces of the DEFAULT terrain is plaster, glass and water stay what they are, else the class's kind.
 - **The characters** (`characters.ts`, `--models`): the dictionaries `models\Skater_*`, `Ped_*`, `Peds`, `Cutscenes`,
   `Animals` (shadows left out), with the model's `.skin.xbx` read as the scene. The CAS parts are one dictionary each, so
@@ -5250,20 +5251,16 @@ light face-on (the frame's unit).
   raster's mip (ray differentials from the neighbouring pixels, the upscaler's level bias, the anisotropy) and lays the
   blended world layer lying on it over its material as the raster's DBuffer does.
 - **A surface's reflectance from its texture and material alone** (round MATALB, after BAKEALB): the albedo is the
-  texel x the material's colour, calibrated to its kind's measured reflectance - never the relit store's tint. The tint
+  texel x the material's colour, as painted - never the relit store's tint. The tint
   is the original's vertex colours over the bake's light model; one fitted unit a level can't tell a surface's colour
   from the art's local fill light in it (BAKEALB's tints put New Orleans' brick at 0.61 - 0.67 and Training's concrete
   floor at 0.085), and a census of the test levels' vertex colours (`tools/material_kinds/albedo_census.ts`) found no colour
   in them that light doesn't explain as well. So: the light store's tint word holds 1 (rt_relit.h `kRelitStoreTint`; the
   bake still makes the tint and the data keeps it, reported), its lamps' word is L alone, and the relit bounce's hits
-  bring the light they receive x the hit's material albedo (`relit_received` x the ray probe's `hit_albedo`). The
-  calibration (rt_material_table.h `material_albedo_scale`): the texture's texels' mean albedo (linear luminance of its
-  opaque texels - `tools/material_kinds` measures it, the .kinds entry's mean albedo, sRGB-encoded; 0 not measured) inside its
-  kind's measured range (the table's `albedo`: LBNL, Oke 1987 ...) is the albedo as painted; outside, the texture is
-  brought to the range's nearest end, its texels' spread kept - the base-colour validation PBR pipelines do (Lagarde &
-  de Rousiers 2014's albedo range check; Substance's PBR Validate), applied. The kind is the texture's; metals, glass and water have no diffuse range (as painted). One factor
-  a material, read in one place by each side: the draws' `SurfaceUniforms::albedo` (surface_finish's `surface_albedo`)
-  and the rays' `MaterialRecord::albedo_scale` (`material_albedo` - hit_surface, the probe, the reflections, the
+  bring the light they receive x the hit's material albedo (`relit_received` x the ray probe's `hit_albedo`). (Round MATALB
+  also brought a texture whose mean albedo lay outside its kind's measured range to that range's end; removed
+  2026-12-31: it changed the brightness of the game's own textures, and the textures are the art as its authors painted
+  it.) Read in one place by each side: the draws' surface_finish (`surface_albedo`) and the rays' `material_albedo` (hit_surface, the probe, the reflections, the
   classic lamps and effects passes). A lamp's emission takes the colour as drawn. The relit bake reads the kinds
   (`rt_pbr` on in its settings) so its bounce's albedo is the game's. Relit data v20.
 - **Own colours** (round VCOLOUR): some object models are painted by their vertex colours over a texture with no
@@ -6602,7 +6599,7 @@ camera as it stood (another camera or scene starts it again), shows their mean i
 through the tone curve at that EV. `pt off` ends it.
 
 - One hit surface for every ray (vulkan_rt_scene.h `hit_surface_glsl`): position, triangle and shading normals, base
-  colour (round MATALB: the material's albedo - its texel x its colour, calibrated to its kind's measured range - for every surface alike), the light model's material, alpha and cut-out, and the light
+  colour (round MATALB: the material's albedo - its texel x its colour - for every surface alike), the light model's material, alpha and cut-out, and the light
   store's emission in the global unit.
 - A path: camera rays jittered in the pixel; at each hit next-event estimation to one light of the run's light list
   (below); the BSDF sampled (GGX visible normals + cosine Lambert); MIS by the power heuristic, a BSDF ray that meets a

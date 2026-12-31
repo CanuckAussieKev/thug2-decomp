@@ -101,7 +101,6 @@ struct Material {
     uint mask_texture[3];
     uint mask_sampler[3];
     uint mask_mode[3];
-    float albedo_scale;
     uint layer_texture[3];
     uint layer_sampler[3];
     uint layer_mode[3];
@@ -163,14 +162,13 @@ bool material_alpha_passes_at(uint id, vec2 uv)
 {
     return material_alpha_passes(id, material_drawn_alpha(id, uv, 0.5));
 }
-// (round MATALB - one albedo definition) The material's albedo from its composed colour `linear` (decoded): x the
-// calibration toward its kind's measured range (Material::albedo_scale - rt_material_table.h material_albedo_scale), at
-// most 1. Every ray's surface reads its albedo through here, as the draws' surface_finish does with the same factor;
+// (round MATALB - one albedo definition) The material's albedo from its composed colour `linear` (decoded): the texture
+// as painted. Every ray's surface reads its albedo through here, as the draws' surface_finish does;
 // the original's vertex colours and the relit store's tint never enter it (the original's light). A lamp's emission
 // takes the colour as drawn, not this.
 vec3 material_albedo(uint id, vec3 linear)
 {
-    return min(linear * material(id).albedo_scale, vec3(1.0));
+    return min(linear, vec3(1.0));
 }
 bool material_known(uint id)
 {
@@ -287,9 +285,6 @@ void apply_kind(const rt::Material& material, const surface::TextureKind& kind, 
     const float f0 = std::get<0>(rt::material_f0(kind.kind));
     record->roughness = surface::roughness_of(kind);
     record->f0 = water ? rt::kReflectWaterF0 : f0;
-    // (round MATALB: the albedo's calibration; round POOL - water's body colour is its own model, as rt_material_table.h
-    // material_albedo_scale says: its texture as drawn, the raster's water body's - water_shader.cpp)
-    record->albedo_scale = water ? 1.0F : rt::material_albedo_scale(kind.kind, kind.mean_albedo);
     // (the surface reflections) shaded by the light model, which leaves its environment's specular to the reflections pass
     // where the material is smooth (ff_shaders.cpp surface_finish), a surface reflects as its material does. Water and glass
     // keep their own classes (their materials the table's); one seen through - glows, panes, leaves - its own look

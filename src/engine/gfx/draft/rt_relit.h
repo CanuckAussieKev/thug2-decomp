@@ -45,8 +45,8 @@
 //     the sun's visibility from the rays.
 // Where E is small next to the level's median the tint is taken from its neighbours too (their tints averaged over the
 // mesh's edges, in logarithms, weighted by their confidence, smoothed kRelitSmoothPasses times). Tints are clamped to
-// kRelitMaxTint. (Round MATALB: the tint is reported and kept, never an albedo - the albedo is the material's, texture x
-// its kind's calibration (rt_material_table.h material_albedo_scale); the tint carried the art's fill light with any
+// kRelitMaxTint. (Round MATALB: the tint is reported and kept, never an albedo - the albedo is the texture's
+// colour as painted; the tint carried the art's fill light with any
 // colour, and one fitted unit a level could not tell them apart - kRelitStoreTint.)
 //
 // A vertex relit: albedo x (a' S N.L + b' K + g B' + L x the lamps on) - round MATALB: the albedo the material's, a', b' the model's sun and sky at the light now
@@ -114,8 +114,8 @@ inline constexpr uint32_t kRelitSmoothPasses = 4;
 inline constexpr float kRelitTintPerByte = 64.0F;
 inline constexpr float kRelitMaxTint = 255.0F / kRelitTintPerByte;
 // (round MATALB - a surface's reflectance from its texture and material alone) The light store's tint word holds 1: no
-// renderer takes the bake's tint as albedo any more (the albedo is the material's - rt_material_table.h
-// material_albedo_scale). The tint is the original's colours over the bake's light model - its art's fill light (TR's
+// renderer takes the bake's tint as albedo any more (the albedo is the texture's
+// colour as painted). The tint is the original's colours over the bake's light model - its art's fill light (TR's
 // dark room under bright vertex colours: tints at the word's top), not only colour - and the census of the test levels'
 // vertex colours (tools/material_kinds/albedo_census.ts) found no colour in them that light doesn't explain as well. The
 // bake still makes it (its fit's evidence, reported); the data keeps it.

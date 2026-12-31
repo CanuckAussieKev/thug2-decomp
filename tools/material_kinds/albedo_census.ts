@@ -31,13 +31,6 @@ export const MEASURED: Partial<Record<ClassName, [number, number]>> = {
 
 const luma = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-// The engine's rule (rt_material_table.h material_albedo_scale): a texture's mean albedo held in its class's range.
-export function calibrated(row: { className: ClassName; texel: number }): number {
-    const range = MEASURED[row.className];
-    if (!range || !(row.texel > 0)) return row.texel;
-    return Math.min(range[1], Math.max(range[0], row.texel));
-}
-
 export interface TextureRow {
     level: string;
     checksum: string;
@@ -278,7 +271,7 @@ export function main(args: string[]): void {
         const total = rows.reduce((s, r) => s + r.area, 0);
         console.log(`\n${level}: ${rows.length} textures, area ${total.toFixed(0)}`);
         console.log(
-            "class      share  n    texel p10/p50/p90    calibrated p10/p50/p90  vc light p50  texel in range        " +
+            "class      share  n    texel p10/p50/p90    vc light p50  texel in range        " +
                 "hue-varied (brighter) / vc-coloured area",
         );
         const byClass = new Map<ClassName, TextureRow[]>();
@@ -286,7 +279,6 @@ export function main(args: string[]): void {
         for (const [name, group] of [...byClass].sort((a, b) => a[0].localeCompare(b[0]))) {
             const area = group.reduce((s, r) => s + r.area, 0);
             const [t10, t50, t90] = quantiles(group, (r) => r.texel, [0.1, 0.5, 0.9]);
-            const [c10, c50, c90] = quantiles(group, calibrated, [0.1, 0.5, 0.9]);
             const [l50] = quantiles(group, (r) => r.light, [0.5]);
             const range = MEASURED[name];
             const inside = range ? group.filter((r) => r.texel >= range[0] && r.texel <= range[1]) : [];
@@ -301,7 +293,7 @@ export function main(args: string[]): void {
                 );
             console.log(
                 `${name.padEnd(10)} ${((100 * area) / total).toFixed(1).padStart(5)}% ${String(group.length).padStart(4)}  ` +
-                    `${t10!.toFixed(3)}/${t50!.toFixed(3)}/${t90!.toFixed(3)}  ${c10!.toFixed(3)}/${c50!.toFixed(3)}/${c90!.toFixed(3)}  ` +
+                    `${t10!.toFixed(3)}/${t50!.toFixed(3)}/${t90!.toFixed(3)}  ` +
                     `  ${l50!.toFixed(2)}        ${range ? `${(100 * insideShare).toFixed(0).padStart(3)}% of ${range.join("-")}` : "-".padEnd(17)}` +
                     `   ${(100 * varied).toFixed(1)}% (${(100 * brightVaried).toFixed(0)}% brighter) / ${(100 * coloured).toFixed(1)}%`,
             );

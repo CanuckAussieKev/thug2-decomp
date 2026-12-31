@@ -89,7 +89,7 @@ inline constexpr uint32_t kRelitDataMagic = 0x44523254U; // "T2RD"
 // renderers' texel x tint, not the tint alone) - the fit's g, so every tint, in another unit: a v18 file's tints are
 // the texture's mean too dark under every renderer. Older files are not read.
 // v20 (round MATALB - a surface's reflectance from its texture and material alone): the bake's bounce B each hit's light
-// x the material's albedo - its texture calibrated to its kind's measured range (the probe's hit albedo), the tint no
+// x the material's albedo - its texture's colour (the probe's hit albedo; then calibrated to its kind's measured range), the tint no
 // albedo - so the fit's g, the lamps' solved light and the data's bounce in another unit. Older files are not read.
 // v21 (round EMIT - an emitter's faces): a lamp's surface sends its flux from the faces the game draws (a one-sided
 // surface its front, a two-sided one both - RelitMesh::two_sided): its luminance the flux over pi x its drawn area x

@@ -2818,7 +2818,7 @@ config::IniValues overrides()
 {
     // (the level's bake in the buffers: no relit mode, no lighting pass to turn it on, the level's own time; ray tracing
     // for the rays; nothing the bake doesn't need - the geometry settings left as the user has them)
-    // (round MATALB: the textures' material kinds read - rt_pbr - for the albedo's calibration: the bounce's hits' albedo the game's)
+    // (round MATALB: the textures' material kinds read - rt_pbr: the bounce's hits' materials the game's)
     const std::array<std::pair<const char*, const char*>, 18> kGraphics{{
         {"renderer", "vulkan"},
         {"ray_tracing", "1"},
