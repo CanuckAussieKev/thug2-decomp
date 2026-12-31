@@ -60,15 +60,25 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Sound effects | Missing | Missing | Mostly original (THUG2 ships THUG1's level sounds; 29 missing) | Missing (glass: HitGlassPane2x, which THUG2 has too) |
 | Ambient sound emitters | Missing | Missing | Original | Missing (Casino's EmitterObjects) |
 | Music, ambient streams | Streams the scripts play: original (stream pack); music: THUG2's soundtrack | Streams the scripts play: original (stream pack) | Missing | Missing |
-| Goals, career, pickups (letters, tapes, stat points) | THUGPRO's goal scripts where it has any (TP-73) | THUGPRO's goal scripts (TP-73): generic score goals, Jnk / Sch letters and combos | THUGPRO's goal scripts (TP-73): the goals THUGPRO kept (SD race, SJ competition...) | THUGPRO's goal scripts (TP-73) but those naming its goal peds |
+| Goals, career, pickups (letters, tapes, stat points) | Network games: THUGPRO's goal scripts where it has any (TP-73); free skate: none, as THPS3's (its pick-ups' scripts end outside the career) | Network games: THUGPRO's goal scripts (TP-73): generic score goals, Jnk / Sch letters and combos; free skate: none | Network games: THUGPRO's goal scripts (TP-73): the goals THUGPRO kept (SD race, SJ competition...); free skate: none | Network games: THUGPRO's goal scripts (TP-73) but those naming its goal peds; free skate: none |
 | Cutscenes, panels, skater-state scripts | Missing | Missing | Missing | Missing |
 | Object variables (Obj_Var*) | Original (the engine has them on every object) | Original (the engine has them on every object) | (not used) | (not used) |
 | Lighting | Original (THPS3's lights) | Original | Original; LevelLights missing | Stand-in (THUG2's default; THAW's time of day not converted) |
 | Sky | Original | Original | Original | Stand-in (one shared sky for every level) |
 
+**THUGPRO's edits act in network games only** (the user's decision, 2026-12-31). Free skate's levels are the source game's
+own - what a conversion with `--compat none` makes -, except that kill zones and restarts follow THUGPRO there too. A
+converter converts its levels a second time for this (`--compat free-skate`) and writes what a network game has different
+as the files' network variants beside the level's own: `levels/<L>/<L>_network.qb`, `<L>_network.col.xbx`, the scene,
+textures, collision trees, a model (`thug2-level-converter-core/level_port/mode_layers.ts`). In a network game the engine
+reads a file's network variant in its place, whatever the file (src/engine/file/data_overlay.h). THUG2's own levels the
+same way (TP-42, `tools/pipeline/thug2_levels/thugpro_apply.ts`): outside network games they are THUG2's own but for two
+kill-zone entries (Barcelona's 23 trigger scripts, one of Boston's), and those not in story or classic mode. `--one-view` leaves the levels as a network game has them, in
+every mode.
+
 **In a ported career the levels are the source game's own** (the user's decision, 2026-12-18): none of THUGPRO's edits
 (node flags, setup states, moves, renames, removed and added nodes, rail terrains, collision face edits, its own content)
-reaches a career level; free skate and network games keep them. A converter that writes a career converts its levels a
+reaches a career level, its kill zones and restarts neither. A converter that writes a career converts its levels a
 second time from the source game alone (`--compat none`) and makes the difference the career's layer:
 `thug2-level-converter-core/level_port/career_source.ts` - career nodes in the changed nodes' places (THUGPRO's own
 nodes made bare GenericNodes), the source's scripts and globals in the career's .qb, and the source's collision as
@@ -118,15 +128,12 @@ back: the crash is in THUG2's code, which we are rewriting.
   back (`--collfix` keeps THUGPRO's).
 - Warehouse: the dark set (SkWare_Dark_*) dropped. THPS3 flickers between the lit and dark sets; we keep the lit one, always
   shown (the flicker script's Invisible of the lit set left out - with no dark set under it, half the room went black).
-- **Free skate's world is THUGPRO's offline free skate, not THPS3's, where THUGPRO rewrote a level script (TP-41, on
-  purpose: the user's decision 2026-10-21).** THUGPRO's free skate is THUG2's offline single session (not a network
-  game: its peds, all AbsentInNetGames, are there); its world differs from THPS3's free skate only where it edited
-  THPS3's scripts. Ours makes THPS3's own scripts take the same branches: Foundry's GENERATOR 1 CORE doors open (the
-  generator room reachable) and the five valve booths cleared; Subway's houses unboarded, blockers gone, open rails,
-  dish turned, curtain lit (online too, as THUGPRO's); Skater Island's cannon trigger not made at the start; Shipyard's
-  helicopter made and flown off at the start. What THUGPRO's rewrites kill that is the level's life (Subway's Thin Man,
-  Shipyard's ambient boats, Foundry's bucket - absent in THUGPRO's game, made by its scripts all the same) stays in ours.
-  Skater Island's outer door stays (THUGPRO's offline free skate has it). `--compat none`: THPS3's own free skate.
+- **A network game's world is THUGPRO's where THUGPRO rewrote a level script (TP-41); free skate's is THPS3's own** (the
+  user's decision 2026-12-31; from 2026-10-21 until then free skate had it too). In a network game: Foundry's GENERATOR 1
+  CORE doors open (the generator room reachable) and the five valve booths cleared; Subway's houses unboarded, blockers
+  gone, open rails, dish turned, curtain lit; Skater Island's cannon trigger not made at the start; Shipyard's helicopter
+  made and flown off at the start. What THUGPRO's rewrites kill that is the level's life (Subway's Thin Man, Shipyard's
+  ambient boats, Foundry's bucket) stays in ours.
   Not matched: THPS3's visibility culling (Rio's Sul bowl, Skater Island's inside / outside, Shipyard's sections,
   Tokyo's areas, Foundry's generator: hidden from where they can't be seen and shown on entering), which THUGPRO
   emptied - drawing only, collision the same.
@@ -237,11 +244,8 @@ nodes, run by THUG2's code.
   whose TriggerScript reaches SetupDrivableCar is a car, and the GoalManager_HasWonGoal goals of the ifs around its
   Create count as won (thug1_levels/drivable_cars.ts, from THUG1's data - no list). 9 cars: NJ's rally car, NY's
   Impala, FL's police car, SD's gardener's cart, HI's El Camino, VC's leaf blower and limo, RU's Lada, Hotter Than
-  Hell's baja. THUGPRO's script edits that cut a car's way (its form names neither the car nor another script on the
-  way - 8, VC_startup and the limo's script among them) run in network games only (the user's decision 2026-12-14):
-  each script is a dispatcher, `if InNetGame` THUGPRO's, else THUG1's. Its CreatedAtStart taken off a car (the baja) is
-  taken back in every mode (a node flag). THUGPRO's goals (TP-73) are followed, outside network games, by THUG1's car
-  creators its goals_script reached (Moscow's Lada: RU_CreateParkedCar). All 9 are there in free skate.
+  Hell's baja. Free skate has THUG1's own scripts and flags for all of them (THUGPRO's edits - 8 scripts that cut a car's way, the
+  baja not made at the start, its goals in place of the ones that make Moscow's Lada - are in the network games' files).
 - With Anteara Mod on, its own copies of the two files (THUG1's car scripts - given the same THUG2 edits by
   make_menu_level -, its own vehicle setups with LimoCar) are used instead.
 - The prompt and help texts keep THUG1's button codes (`\m5`, `\b3`...), which THUG2's font shows as other glyphs.
@@ -276,8 +280,8 @@ and VC's SJ kill zone (trp_death_SJ) kills, sending you to TRG_Restart_SJ.
 - Collision face bits 0x4000 and 0x8000 dropped (0x2000, not taggable, kept).
 - Collision-only geometry loses its TrickObject / Cluster marking (section 3); statements naming it are kept (round LEFTOUTNX).
 - The Mall: an invisible story blocker across the entrance doors removed (Z_MA_Mall_First_Rail_Blocker).
-- Node flags (pieces THAW makes from `CreatedFromVariable=NODEFLAG_...`): THAW's non-story values, **except 30 flags
-  set as THUGPRO's table has them, for online play with THUGPRO - so these areas differ from the real THAW** (TP-40,
+- Node flags (pieces THAW makes from `CreatedFromVariable=NODEFLAG_...`): THAW's non-story values, and in a
+  network game 30 flags as THUGPRO's table has them (free skate has THAW's own since 2026-12-31 - TP-40,
   thug2-thugpro-compat/thugpro/README.md): Skate Ranch has the dino head instead of its bare mound, the telescope, the crane's
   top and the camper corner's props; Oil Rig has its derrick and grate pieces before they were taken (not the
   wrecked derrick and the grate's 16 grind rails); Beverly Hills' exit to Skate Ranch is fenced and blocked and

@@ -14,6 +14,7 @@
 
 #include "engine/ext/extension.h"
 #include "engine/file/thugpro_cas.h"
+#include "engine/net/session_query.h"
 #include "platform/run_log.h"
 #include "base/core/checked_index.h"
 #include "engine/file/file_load.h"
@@ -99,6 +100,15 @@ bool anteara_mod()
 
 bool is_present() { return is_folder(get_folder()); }
 
+std::string network_variant(std::string_view name)
+{
+    const size_t slash = name.find_last_of("\\/");
+    const size_t dot = name.find('.', slash == std::string_view::npos ? 0 : slash + 1);
+    std::string variant(name);
+    variant.insert(dot == std::string_view::npos ? variant.size() : dot, "_network");
+    return variant;
+}
+
 bool get_overlay_path(const char* name, std::span<char, file::kOverlayPathSize> path)
 {
     static const bool kOverlay = is_folder(get_folder());
@@ -111,10 +121,14 @@ bool get_overlay_path(const char* name, std::span<char, file::kOverlayPathSize> 
     std::array<const char*, 4> folders{};
     const int count =
         kOverlay ? search_folders(anteara_mod(), ext::uses_front_end_overlay(), folders) : 0;
+    // (a network game reads a file's network variant in its place, where the overlay has one: network_variant)
+    const std::string network = net::manager_in_net_game() ? network_variant(relative.data()) : std::string();
     for (int i = 0; i < count && full.empty(); ++i) {
-        const std::string candidate = get_folder() + "\\" + core::at(folders, i) + relative.data();
-        if (is_file(candidate)) {
-            full = candidate;
+        const std::string folder = get_folder() + "\\" + core::at(folders, i);
+        if (!network.empty() && is_file(folder + network)) {
+            full = folder + network;
+        } else if (is_file(folder + relative.data())) {
+            full = folder + relative.data();
         }
     }
     // Last: a THUGPRO part's file from the user's THUGPRO install (TP-R10, engine/file/thugpro_cas.h).

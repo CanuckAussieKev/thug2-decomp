@@ -7,14 +7,14 @@
 //   node tools/compat/col_two_sided_audit.ts --compare <before folder> <after folder> [--objects]
 //   node tools/compat/col_two_sided_audit.ts --sides <source folder> <port folder> [--objects] [--json <file>]
 //
-// A folder is a converter's staging output (levels\<x>\<x>.col.xbx, plus <x>_network.col.xbx / <x>_outside_career.col.xbx
+// A folder is a converter's staging output (levels\<x>\<x>.col.xbx, plus <x>_network.col.xbx
 // variants, counted on their own) or any folder holding such level folders (THUG2's Data\levels). Per file: collidable
 // faces and two-sided pairs. --compare: per level the pairs that exist before and not after (an object's pair lost a
 // side), with the objects named under --objects. --sides (round ONESIDED): every surface the source has two-sided (both
 // windings collidable, found across the whole file by position - corners within 0.1, the port's whole-level move taken
 // out) and what the port made of it - kept, one-sided
 // (one winding left: the skater passes one way) or gone; the source is the same converter's `--compat none` output (face
-// for face THPS4's / THUG1's ... own), a port's scoped variants (_network, _outside_career) are compared with its main
+// for face THPS4's / THUG1's ... own), a port's scoped variants (_network) are compared with its main
 // file's source. Read only.
 
 import * as fs from "node:fs";
@@ -183,8 +183,8 @@ export function compareSides(source: thug2Col.ColFile, port: thug2Col.ColFile): 
     return r;
 }
 
-// A port's collision file's source counterpart: a scoped variant (<x>_network, <x>_outside_career) is made from <x>.
-export const sourceName = (name: string): string => name.replace(/_(network|outside_career)(\.col\.xbx)$/i, "$2");
+// A port's collision file's source counterpart: a scoped variant (<x>_network) is made from <x>.
+export const sourceName = (name: string): string => name.replace(/_network(\.col\.xbx)$/i, "$1");
 
 const total = (m: Map<number, ObjectCount>): ObjectCount =>
     [...m.values()].reduce((a, c) => ({ solid: a.solid + c.solid, pairs: a.pairs + c.pairs }), { solid: 0, pairs: 0 });
