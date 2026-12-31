@@ -3042,7 +3042,7 @@ its shader - thesame picture. `LaidDepthMode::kCheck` draws each view both ways 
 put back from a copy, over the cleared depth (kept) - and compares the two read-backs once the device is done
 (`laid_depth_stats`). The guides can differ where the cleared-depth replay's hidden fragments within `light_exact`'s
 tolerance of the visible surface ran their shader (their depth test after it) and stored theirs - over the laid depth only
-fragments at the visible surface's depth store, so the guides describe the surface shown. Surface relief's cut-outs: stage 0's alpha (the coverage) is read at the polygon's coordinates, its colour where the view ray meets the height field (ff_shaders.cpp ps_common) - the relief has no silhouette, so a surface covers the pixels its prepass and its rays take it to cover; before, a cut-out's edge moved with the relief and the shading kept other pixels than its prepass (kCheck at BA: 2 - 7 pixels a view). Checks:
+fragments at the visible surface's depth store, so the guides describe the surface shown. Checks:
 `thug2_vulkan_rt_lights_check` "round EQUAL" (ten scenes off / on / kCheck, colours byte for byte; a draw not kept into the
 view's depth falls back), `thug2_ff_shader_check --light` (the laid keys compiled; the early test declared exactly in
 them).
