@@ -99,10 +99,12 @@ void set_new_objects_update_same_frame(bool on);
 // NOT ORIGINAL (round TWINTH23) - a career whose game cut an object's first update short by the object's class
 // (career_physics.h EngineDifference kFirstUpdateByClass - THPS3's): a game object, pedestrian or vehicle made from a
 // node is marked when made (GameEntity::mark_first_update) and its first un-suspended update (GameEntity::tick_frame)
-// runs only its script (a game object), nothing (a pedestrian) or only its components (a vehicle). Off: THUG2's - the
-// whole update from the first; nothing is marked.
-void set_first_update_by_class(bool on);
-bool first_update_by_class();
+// runs only its script (a game object), nothing (a pedestrian) or only its components (a vehicle): kByClass.
+// (round PORTGAP 6) kGameObjects - THPS4's (kGameObjectScriptFirst): the game objects only, the others whole.
+// kWhole: THUG2's - the whole update from the first; nothing is marked.
+enum class FirstUpdateRule : uint8_t { kWhole, kByClass, kGameObjects };
+void set_first_update_by_class(FirstUpdateRule rule);
+FirstUpdateRule first_update_by_class();
 // NOT ORIGINAL (round TWINTH27) - a career whose game made its skater's update after the level's node objects
 // (career_physics.h EngineDifference kSkaterAfterLevelNodes - THPS3's): ParseNodeArray, once the node objects are made,
 // puts each skater back in the object list at the objects' priority, as its newest object there (set_entity_rank - the

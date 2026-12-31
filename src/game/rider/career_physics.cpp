@@ -219,6 +219,7 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "skater_after_level_nodes",
     "path_step_divides_by_heading",
     "path_corner_carry",
+    "game_object_script_first",
 }};
 
 struct Profile {
@@ -358,7 +359,7 @@ void use(script::Struct* profile, uint32_t career)
     objects::set_cam_anim_skip_gate(nullptr);                      // (round PHYS21: the profile's below)
     objects::set_object_exists_reads_id_zero(false);               // (round LIONS2: the profile's below)
     objects::set_new_objects_update_same_frame(false);             // (round TWINTH9: the profile's below)
-    objects::set_first_update_by_class(false);               // (round TWINTH23: the profile's below)
+    objects::set_first_update_by_class(objects::FirstUpdateRule::kWhole); // (round TWINTH23: the profile's below)
     objects::set_skater_after_level_nodes(false);            // (round TWINTH27: the profile's below)
     objects::set_path_step_divides(false);                   // (round TWINTH28: the profile's below)
     objects::set_path_corner_carry(false);                   // (round TWINTH28: the profile's below)
@@ -471,7 +472,10 @@ void use(script::Struct* profile, uint32_t career)
     // (round TWINTH22: an object stuck to the ground put on it at once, as its game did)
     objects::set_stick_to_ground_at_once(differs(EngineDifference::kStickToGroundAtOnce));
     // (round TWINTH23: an object's first update steps no script, as its game's)
-    objects::set_first_update_by_class(differs(EngineDifference::kFirstUpdateByClass));
+    objects::set_first_update_by_class(differs(EngineDifference::kFirstUpdateByClass) ? objects::FirstUpdateRule::kByClass
+                                       : differs(EngineDifference::kGameObjectScriptFirst)
+                                           ? objects::FirstUpdateRule::kGameObjects
+                                           : objects::FirstUpdateRule::kWhole);
     // (round TWINTH24: Obj_Hover's bob phased by the ms clock, as its game did)
     objects::set_hover_on_ms_clock(differs(EngineDifference::kHoverOnMsClock));
     // (round TWINTH27: the skater updated before the level's node objects, as its game's task list ran them)

@@ -321,13 +321,13 @@ bool GameEntity::tick_script_late()
 
 // NOT ORIGINAL (round TWINTH23) - compositemgr.h set_first_update_by_class.
 namespace {
-bool& first_update_by_class_on()
+FirstUpdateRule& first_update_rule()
 {
-    static bool on = false;
-    return on;
+    static FirstUpdateRule rule = FirstUpdateRule::kWhole;
+    return rule;
 }
 } // namespace
-void set_first_update_by_class(bool on) { first_update_by_class_on() = on; }
+void set_first_update_by_class(FirstUpdateRule rule) { first_update_rule() = rule; }
 void set_module_choice(ModuleChoice choice) { g_module_choice = choice; }
 namespace {
 bool& skater_after_level_nodes_on()
@@ -338,11 +338,14 @@ bool& skater_after_level_nodes_on()
 } // namespace
 void set_skater_after_level_nodes(bool on) { skater_after_level_nodes_on() = on; }
 bool skater_after_level_nodes() { return skater_after_level_nodes_on(); }
-bool first_update_by_class() { return first_update_by_class_on(); }
+FirstUpdateRule first_update_by_class() { return first_update_rule(); }
 
 void GameEntity::mark_first_update(FirstUpdate first)
 {
-    if (first_update_by_class()) {
+    const FirstUpdateRule rule = first_update_by_class();
+    // (kScriptOnly: a game object's - create_game_object)
+    if (rule == FirstUpdateRule::kByClass ||
+        (rule == FirstUpdateRule::kGameObjects && first == FirstUpdate::kScriptOnly)) {
         first_update_ = first;
     }
 }
@@ -363,7 +366,7 @@ void GameEntity::tick_frame()
     const OwnFrame own_frame(this);   // (not original - not deleted under this frame: Entity::in_own_frame)
     if (g_own_far_test != nullptr) {
         // (not original - set_own_far_test: the far test before the object moves, round TWINTH25)
-        g_own_far_test(this, first_update_ != FirstUpdate::kNothing);
+        g_own_far_test(this, first_update_ == FirstUpdate::kWhole || first_update_ == FirstUpdate::kComponentsOnly);
     }
     // (not original - set_first_update_by_class: the first un-suspended update of a node's object cut short by its class)
     FirstUpdate first = FirstUpdate::kWhole;
