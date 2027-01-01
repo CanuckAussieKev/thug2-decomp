@@ -39,6 +39,14 @@ test("the same outline without lamps in its picture, or a wall round the card, i
     assert.deepEqual(verdictOf(glow, [], [wall]), { verdict: "laid on", on: "wall" });
 });
 
+test("a surface in the card drawn with the card's own picture is the lamp under its glow, whatever its texels", () => {
+    const sign = { ...surface("sign", sheet(900, 90, 0, 50, 25), 0), picture: 7 };
+    assert.deepEqual(verdictOf(glow, [], [sign], 7), { verdict: "drawn lamp", on: "sign" });
+    assert.equal(verdictOf(glow, [], [sign], 8).verdict, "no fixture");
+    const beyond = { ...surface("wall", sheet(-3000, 90, 0, 9000, 25), 0), picture: 7 };
+    assert.notEqual(verdictOf(glow, [], [beyond], 7).verdict, "drawn lamp");
+});
+
 test("a glow with nothing at it has no fixture", () => {
     assert.equal(verdictOf(glow, [], []).verdict, "no fixture");
 });
@@ -61,4 +69,13 @@ test("Slam City Jam's file lights the floodlight rack whose glow it hides", () =
     assert.ok(file.cards?.hide?.some((key) => key.endsWith("4fdf3db3")));
     const lit = file.lights.filter((l) => l.surface?.sector === "51bfbce2" && l.surface.material === "f3c70fd5");
     assert.equal(lit.length, 1);
+});
+
+test("... and every EXIT sign: fourteen over its doorways in four sectors, six in its passages", () => {
+    const at = path.join(import.meta.dirname, "../../data/lights/17534f73.json");
+    const file = JSON.parse(fs.readFileSync(at, "utf8")) as LightFile;
+    const of = (material: string): number =>
+        new Set(file.lights.filter((l) => l.surface?.material === material).map((l) => l.surface?.sector)).size;
+    assert.equal(of("2a6f51da"), 4);
+    assert.equal(of("15443392"), 6);
 });

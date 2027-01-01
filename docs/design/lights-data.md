@@ -518,7 +518,8 @@ what hangs in the room (`rt probe` up at the ceiling; the materials `cards.hide`
 
 Hiding a glow can switch off its lamp: Slam City Jam's floodlight rack kept its lamp faces as an unlit picture when its
 glow sheet was hidden. `tools/game/lamp_card_audit.ts` lists such lamps - a hidden card no light of the file is in, over
-a surface of its own outline whose picture is of lit lamps. They are candidates: bright marble or a painted panel passes
+a surface of its own outline whose picture is of lit lamps, or a surface inside it drawn with its own picture (the EXIT
+signs there). They are candidates: bright marble or a painted panel passes
 too, so look at the surface before giving it a light.
 
 **Measured illuminance.** Console `lights lux <x> <y> <z> [<nx> <ny> <nz>]` gives the light the level's lamps put on a

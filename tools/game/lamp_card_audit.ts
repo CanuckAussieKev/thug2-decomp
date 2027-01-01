@@ -8,7 +8,8 @@
 //   lit         a light of the file has its surface in the card (its box, a fitting's depth round it)
 //   drawn lamp  none has, and a surface of the card's own outline lies within a fitting's depth of it whose picture is
 //               of lit lamps (half its drawn texels as bright as a lamp's): the lamp's face, drawn under its glow. A lamp
-//               the file doesn't light - what this reports. A candidate: bright marble or a painted panel with a
+//               the file doesn't light - what this reports. Or a surface in the card's outline is drawn with the card's
+//               own picture: the lamp under a larger sheet of its glow (Slam City Jam's EXIT signs). A candidate: bright marble or a painted panel with a
 //               sheen passes too, so look at the surface before giving it a light
 //   laid on     none has, and the card lies on a larger surface: light painted on a wall or a floor, or a halo on one
 //   no fixture  neither: a glow with nothing drawn at it. No lamp, no light (docs/design/lights-data.md)
@@ -104,6 +105,7 @@ export interface Surface {
     triangles: Triangle[];
     box: Box;
     lampShare: number; // (of its first picture: lampShare)
+    picture?: number | undefined; // its first picture
 }
 
 export type Verdict = "lit" | "drawn lamp" | "laid on" | "no fixture";
@@ -120,6 +122,7 @@ export function verdictOf(
     card: readonly Triangle[],
     lights: readonly V3[],
     surfaces: readonly Surface[],
+    picture?: number | undefined, // the card's own
 ): { verdict: Verdict; on?: string } {
     const box = boxOf(card);
     const size = sizeOf(box);
@@ -141,6 +144,10 @@ export function verdictOf(
             const facing = part.every((t) => Math.abs(dot(unitNormal(t), normal)) >= PARALLEL);
             if (same && facing) return { verdict: "drawn lamp", on: surface.name };
         }
+        const inside = (part: readonly Triangle[]): boolean =>
+            part.every((t) => t.p.every((p) => pointToBox(p, box) <= FITTING_DEPTH));
+        if (picture && surface.picture === picture && cardsOf(surface.triangles).some(inside))
+            return { verdict: "drawn lamp", on: surface.name };
         if (on !== undefined) continue;
         for (const t of surface.triangles) {
             const n = unitNormal(t);
@@ -204,6 +211,7 @@ export function hiddenCards(scene: Scene, file: LightFile, picture: (texture: nu
                 triangles,
                 box: boxOf(triangles),
                 lampShare: shareOf(first.get(mesh.material) ?? 0),
+                picture: first.get(mesh.material),
             };
             (!shown && (hide.has(name) || hide.has(material)) ? hidden : all).push(surface);
         }
@@ -232,7 +240,7 @@ export function hiddenCards(scene: Scene, file: LightFile, picture: (texture: nu
         cardsOf(surface.triangles).map((card) => ({
             key: surface.name,
             box: boxOf(card),
-            ...verdictOf(card, lights, all),
+            ...verdictOf(card, lights, all, surface.picture),
         })),
     );
 }
