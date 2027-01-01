@@ -516,6 +516,12 @@ REMASTER); each has one - a four-tube fluorescent fitting on its ceiling, whose 
 additively is still the lamp: such a surface goes in `cards.show` and gets a light. Before placing a fixture, list
 what hangs in the room (`rt probe` up at the ceiling; the materials `cards.hide` names).
 
+Hiding a glow can switch off its lamp: Slam City Jam's floodlight rack kept its lamp faces as an unlit picture when its
+glow sheet was hidden. `tools/game/lamp_card_audit.ts` lists such lamps - a hidden card no light of the file is in, over
+a surface of its own outline whose picture is of lit lamps, or a surface inside it drawn with its own picture (the EXIT
+signs there). They are candidates: bright marble or a painted panel passes
+too, so look at the surface before giving it a light.
+
 **Measured illuminance.** Console `lights lux <x> <y> <z> [<nx> <ny> <nz>]` gives the light the level's lamps put on a
 point (facing up by default), in lux: direct - every lit light's triangles cut into pieces small against their
 distance, each piece's ray to the point traced (`light_file.h illuminance_samples`: luminance x cos x cos x area /
@@ -523,6 +529,12 @@ distance^2, the point method of lighting practice) - and the first bounce (192 c
 direct light x its albedo). The lamps alone: no sun or sky, no light after the first bounce - a floor of what the
 renderer shows. A level's fluxes are set from it: choose each area's target (EN 12193 for sports floors, EN 12464-1
 for circulation and work areas), measure a grid of its floor, scale the lamps that light it.
+
+Two limits of the measures, for a surface whose picture emits in part (`pattern` `texels`) or repeats across it: `lights
+lux` takes the whole triangle as emitting, so it reads such a light too bright by the share of it that is dark; and the
+area a `flux_lm` is spread over is read at 36 points a triangle, which miss or repeat a picture that tiles many times
+(the rack: 4.0 m^2 read, 23.2 m^2 drawn). Give such a surface its `luminance_nits`: its lamps' flux over pi x their
+drawn area.
 
 ### 5.1 Leaks the renderer made (round SKYLEAK)
 

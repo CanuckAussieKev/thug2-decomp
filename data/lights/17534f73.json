@@ -1313,6 +1313,22 @@
    "by": "hand"
   },
   {
+   "id": "light-rack",
+   "surface": {
+    "sector": "51bfbce2",
+    "material": "f3c70fd5",
+    "texture": "44d100b4"
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "luminance_nits": 74100,
+   "faces": "front",
+   "pattern": "texels",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
    "id": "lobby-downlights",
    "surface": {
     "sector": "cc955da0",
@@ -1560,6 +1576,104 @@
    },
    "flux_lm": 80,
    "emitting_m2": 0.1662,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "exit-sign-5",
+   "surface": {
+    "sector": "ee7524a8",
+    "material": "15443392",
+    "texture": "c0ea24b0"
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 80,
+   "emitting_m2": 0.1659,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "exit-sign-6",
+   "surface": {
+    "sector": "b25f47fd",
+    "material": "15443392",
+    "texture": "c0ea24b0"
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "flux_lm": 80,
+   "emitting_m2": 0.1659,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "doorway-exits-north",
+   "surface": {
+    "sector": "6470b7c1",
+    "material": "2a6f51da",
+    "texture": "166fe684"
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "luminance_nits": 153,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "doorway-exits-south",
+   "surface": {
+    "sector": "4f5de402",
+    "material": "2a6f51da",
+    "texture": "166fe684"
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "luminance_nits": 153,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "doorway-exits-west",
+   "surface": {
+    "sector": "7a064299",
+    "material": "2a6f51da",
+    "texture": "166fe684"
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "luminance_nits": 153,
+   "faces": "front",
+   "pattern": "whole",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
+   "id": "doorway-exits-east",
+   "surface": {
+    "sector": "eab95f08",
+    "material": "2a6f51da",
+    "texture": "166fe684"
+   },
+   "colour": {
+    "kelvin": 6500
+   },
+   "luminance_nits": 153,
    "faces": "front",
    "pattern": "whole",
    "switch": "always",

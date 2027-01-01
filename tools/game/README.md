@@ -420,6 +420,9 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
 - `node tools/game/light_units.ts census --game <folder> [--json <file>] [--levels a,b]` - every level's lamps (cd, lm, surface
   cd/m^2, reach before / after and the light at the old reach), emitting triangles and fog (extinction per metre,
   visibility) through the one physical-unit conversion (docs/design/vulkan.md "Round UNITS"); only reads the folder.
+- `node tools/game/lamp_card_audit.ts --game <folder> [--level <name>]... [--all] [--list]` - lamps hidden with their
+  glow: each card a level's light file hides is lit, over a drawn lamp the file doesn't light (a candidate - look at it),
+  laid on a surface, or without a fixture (docs/design/lights-data.md 5.3).
 - `node tools/game/light_audit.ts walk|capture|compare|html|textures ...` - the light energy audit (docs/design/vulkan.md
   "Each light counted once"): `walk --game C:\Games\THUG2-<n> --build <x64 build> --out <folder> [--levels BO,BE,LA,NO,nj
   | all] [--restarts 4]` loads each level in a game of its own, takes the census there (`console rt census`: the world's
