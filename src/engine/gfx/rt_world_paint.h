@@ -28,8 +28,10 @@
 //     inside the hue's wedge), and never nearer than kPaintSameColour, one colour's step. The original showed texel x
 //     vertex colour: the paint is what the vertex colour carries that neither the texture nor the light around does.
 //   - texture: its material's first texture carries almost no colour against the paint - its texels' mean chromaticity
-//     distance from white (luminance-weighted) within the paint's cone (at least kPaintTextureMostChroma; untextured:
-//     none). Before round RAILCOLOUR the texture had to be within kPaintTextureMostChroma whatever the paint: a pipe rail's
+//     distance from white (luminance-weighted) at most kPaintTextureShare of the paint's (at least
+//     kPaintTextureMostChroma; untextured: none): the vertices carry most of the colour shown. Until round LAMPAREA it
+//     had to be within the paint's cone (0.34 of it): a teal banner (Slam City Jam's, 0.180 over a cloth of 0.078) lost
+//     its teal. Before round RAILCOLOUR the texture had to be within kPaintTextureMostChroma whatever the paint: a pipe rail's
 //     cool grey metal (THPS4 College's, 0.040 - the texture every rail of that level shares, painted orange, red or green by
 //     its vertex colours) lost a 0.35-saturated orange;
 //   - even: one paint lit unevenly - the region's corners (those bright enough to have a hue: kPaintLeastByte), weighted
@@ -117,6 +119,7 @@
 namespace render::rt {
 
 inline constexpr float kPaintTextureMostChroma = 0.02F;
+inline constexpr float kPaintTextureShare = 0.5F; // (round LAMPAREA)
 inline constexpr float kPaintSameColour = 0.02F;
 inline constexpr float kPaintLeastSaturation = 0.03F;
 inline constexpr float kPaintRareShare = 0.01F;
@@ -145,6 +148,8 @@ bool paint_chroma(const std::array<float, 3>& rgb, PaintChroma* out);
 // (round RAILCOLOUR) How far from a paint of `saturation` (its chromaticity's distance from white) a colour may lie and
 // still be that paint: saturation x sin(kPaintLampHue), at least kPaintSameColour.
 [[nodiscard]] float paint_cone(float saturation);
+// (round LAMPAREA) The most colour of its own a texture may have under a paint of `saturation` (kPaintTextureShare).
+[[nodiscard]] float paint_texture_most(float saturation);
 // A texture's colour of its own: its texels' (R, G, B bytes) chromaticity distance from white, mean weighted by their
 // linear luminance; 0 for no texels or black ones.
 [[nodiscard]] float paint_texture_chroma(std::span<const std::array<uint8_t, 3>> texels);

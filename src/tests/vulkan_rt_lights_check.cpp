@@ -704,6 +704,51 @@ void check_sources(Tally* tally)
                                   static_cast<double>(solid[1] / mean[1])));
         // (round SUBPIX) the split of a small emitter's directly seen light between the splat and the draws: whole at
         // most two pixels, none from eight, log-linear between (half at four), never above 1 or below 0
+        // (round LAMPAREA) the map's mean over a triangle of texture coordinates, against a dense grid of points: a few
+        // texels, many repeats, a narrow one, mirrored and negative ones, and one whose coordinates lie on a line
+        {
+            rt::EmissionLevel stripes{.width = 32, .height = 16, .texels = {}};
+            for (uint32_t y = 0; y < stripes.height; ++y) {
+                for (uint32_t x = 0; x < stripes.width; ++x) {
+                    const bool tube = x >= 3 && x < 7 && y >= 2 && y < 13;
+                    stripes.texels.push_back(tube ? std::array<float, 3>{1.0F, 0.5F, 0.25F} : std::array<float, 3>{});
+                }
+            }
+            const rt::EmissionArea area(stripes);
+            using Uvs = std::array<std::array<float, 2>, 3>;
+            const std::array<Uvs, 7> cases{Uvs{{{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}}},
+                                           Uvs{{{0.05F, 0.1F}, {0.3F, 0.2F}, {0.15F, 0.9F}}},
+                                           Uvs{{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 2.0F}}},
+                                           Uvs{{{-3.3F, 2.2F}, {5.1F, -1.4F}, {0.4F, 3.7F}}},
+                                           Uvs{{{0.11F, 0.0F}, {0.12F, 6.0F}, {0.16F, 6.0F}}},
+                                           Uvs{{{1.0F, 0.0F}, {0.0F, 0.0F}, {1.0F, -1.0F}}},
+                                           Uvs{{{0.0F, 0.5F}, {1.0F, 0.5F}, {0.5F, 0.5F}}}};
+            bool close = true;
+            for (const Uvs& uvs : cases) {
+                constexpr uint32_t kGrid = 1500;
+                double sum = 0.0;
+                for (uint32_t i = 0; i < kGrid; ++i) {
+                    for (uint32_t j = 0; i + j < kGrid; ++j) {
+                        const double b = (i + (1.0 / 3.0)) / kGrid;
+                        const double c = (j + (1.0 / 3.0)) / kGrid;
+                        const double u = ((1.0 - b - c) * uvs[0][0]) + (b * uvs[1][0]) + (c * uvs[2][0]);
+                        const double v = ((1.0 - b - c) * uvs[0][1]) + (b * uvs[1][1]) + (c * uvs[2][1]);
+                        const auto x = static_cast<uint32_t>((u - std::floor(u)) * stripes.width) % stripes.width;
+                        const auto y = static_cast<uint32_t>((v - std::floor(v)) * stripes.height) % stripes.height;
+                        sum += static_cast<double>(core::at(stripes.texels, (std::size_t{y} * stripes.width) + x)[0]);
+                    }
+                }
+                const double points = sum / (0.5 * kGrid * (kGrid + 1.0));
+                const std::array<float, 3> got = area.mean_over(uvs);
+                const bool same = std::fabs(static_cast<double>(got[0]) - points) <= 0.002 + (0.01 * points) &&
+                                  std::fabs(got[1] - (0.5F * got[0])) < 1e-5F;
+                if (!same) {
+                    std::printf("  emission area: %.5f, points %.5f\n", static_cast<double>(got[0]), points);
+                }
+                close = close && same;
+            }
+            tally->check(close, "an emission map's mean over a triangle is its exact area's (repeats, narrow, mirrored, a line)");
+        }
         tally->check(rt::emission_splat_share(0.01F) == 1.0F && rt::emission_splat_share(rt::kSplatWholeAtMost) == 1.0F &&
                          std::abs(rt::emission_splat_share(4.0F) - 0.5F) < 1e-6F &&
                          rt::emission_splat_share(rt::kSplatNoneAtLeast) == 0.0F && rt::emission_splat_share(1e6F) == 0.0F,

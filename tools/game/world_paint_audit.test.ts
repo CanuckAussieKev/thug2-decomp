@@ -33,6 +33,13 @@ test("a paint shaded by its bake - a few corners in another light - is paint aft
     assert.ok(verdictAfter(m, 0.04).candidate);
 });
 
+test("a texture may have half the paint's colour", () => {
+    const teal = measure([corner(61, 90, 92), corner(61, 90, 92), corner(61, 90, 92)]);
+    assert.ok(teal);
+    assert.ok(verdictAfter(teal, 0.078).candidate, "Slam City Jam's teal banner on its cloth");
+    assert.ok(!verdictAfter(teal, 0.12).candidate);
+});
+
 test("a gradient from a colour to grey is not one paint", () => {
     // the red lamp's spill across a quad: two red corners, two grey
     const m = measure([corner(72, 47, 47), corner(61, 61, 61), corner(61, 61, 61), corner(72, 47, 47)]);

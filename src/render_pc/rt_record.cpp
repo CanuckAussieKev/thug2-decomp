@@ -3197,8 +3197,8 @@ std::vector<std::array<float, 3>> emission_texels(std::span<const EmissionTexelQ
     };
     std::unordered_map<const MeshRef*, Read> reads;
     std::unordered_map<const void*, TextureLook> looks;
-    // (the points of a grid inside the triangle, off its edges - lamp_texels' kind, finer: kSide x (kSide + 1) / 2)
-    constexpr uint32_t kSide = 8;
+    // (each mesh's emission map by its texture and code, read once: level 0, what the draws and the rays read filtered)
+    std::map<std::pair<const TextureLook*, uint32_t>, rt::EmissionArea> areas;
     for (std::size_t qi = 0; qi < queries.size(); ++qi) {
         const EmissionTexelQuery& query = core::at(queries, qi);
         const auto mesh_at = by_id.find(query.mesh);
@@ -3228,34 +3228,16 @@ std::vector<std::array<float, 3>> emission_texels(std::span<const EmissionTexelQ
             have_uvs = tris.uv(core::at(query.corner, k), &core::at(uvs, k));
         }
         const uint32_t code = query.lamp_texels ? read.code : 0U;
-        std::array<double, 3> sum{};
-        uint32_t samples = 0;
-        for (uint32_t i = 0; i < kSide; ++i) {
-            for (uint32_t j = 0; i + j < kSide; ++j) {
-                std::array<uint8_t, 4> texel{255, 255, 255, 255}; // (no texture: the material's colour alone, as drawn)
-                const float b = (static_cast<float>(i) + (1.0F / 3.0F)) / static_cast<float>(kSide);
-                const float c = (static_cast<float>(j) + (1.0F / 3.0F)) / static_cast<float>(kSide);
-                const float a = 1.0F - b - c;
-                if (have_uvs) {
-                    const float u = (a * std::get<0>(std::get<0>(uvs))) + (b * std::get<0>(std::get<1>(uvs))) +
-                                    (c * std::get<0>(std::get<2>(uvs)));
-                    const float v = (a * std::get<1>(std::get<0>(uvs))) + (b * std::get<1>(std::get<1>(uvs))) +
-                                    (c * std::get<1>(std::get<2>(uvs)));
-                    texel = read.look->image.at(u, v);
-                }
-                ++samples;
-                // (round SUBPIX - one emission definition) the emission map's level 0 at the point (rt_emission_map.h
-                // emission_texel: the texel alone, its colour and its own alpha, under the mesh's code) - what the draws
-                // and the rays read, filtered, through the same map
-                const std::array<float, 3> emitted = rt::emission_texel(texel, code);
-                for (std::size_t k = 0; k < 3; ++k) {
-                    core::at(sum, k) += static_cast<double>(core::at(emitted, k));
-                }
-            }
-        }
-        for (std::size_t k = 0; k < 3; ++k) {
-            core::at(core::at(out, qi), k) = static_cast<float>(core::at(sum, k) / static_cast<double>(samples));
-        }
+        // (round LAMPAREA) no coordinates to read: white everywhere, the material's colour alone, as drawn
+        const TextureLook* look = have_uvs ? read.look : nullptr;
+        const auto area = areas.find({look, code});
+        const rt::EmissionArea& map =
+            area != areas.end()
+                ? area->second
+                : areas
+                      .try_emplace({look, code}, rt::emission_map(look != nullptr ? look->image : texel::Image{}, code).front())
+                      .first->second;
+        core::at(out, qi) = map.mean_over(uvs);
     }
     return out;
 }

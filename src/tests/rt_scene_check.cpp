@@ -925,6 +925,9 @@ void check_world_paint_rule()
     expect(std::fabs(rt::paint_cone(0.0F) - rt::kPaintSameColour) < 1.0e-7F &&
                std::fabs(rt::paint_cone(0.4F) - (0.4F * std::sin(rt::kPaintLampHue / 57.29577951308232F))) < 1.0e-6F,
            "the paint's cone: its hue's wedge, at least one colour's step");
+    const Built banner = quad(0.0F, 0.0F, {0xFF3D5A5CU, 0xFF3D5A5CU, 0xFF3D5A5CU, 0xFF3D5A5CU}); // (61,90,92)
+    expect(paint_of(banner, 0.078F, {}), "a teal banner on a cloth with less than half its colour (0.078): paint");
+    expect(!paint_of(banner, 0.12F, {}), "the same over a texture with more than half (0.12): light");
     const Built operation = quad(0.0F, 0.0F, {0xFF482F2FU, 0xFF3D3D3DU, 0xFF3D3D3DU, 0xFF482F2FU}); // (72,47,47 to 61 grey)
     expect(!paint_of(operation, 0.0F, {}), "the red lamp's spill across the OPERATION letters: a gradient - light");
     // a warm tint the surroundings share (the sun's on the hall): light
