@@ -12,6 +12,7 @@
 
 #include "base/core/checked_index.h"
 #include "engine/gfx/rt_material_table.h"
+#include "engine/gfx/rt_scene.h"
 #include "engine/gfx/rt_vertex_attributes.h"
 
 namespace render::rt {

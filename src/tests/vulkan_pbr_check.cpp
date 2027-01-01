@@ -375,7 +375,8 @@ bool expected(const Case& given, const Quad& quad, uint32_t px, uint32_t py, Vec
     }
     const auto column = static_cast<uint32_t>(std::clamp(tu, 0.0F, static_cast<float>(kTexels - 1)));
     const auto row = static_cast<uint32_t>(std::clamp(tv, 0.0F, static_cast<float>(kTexels - 1)));
-    const Vec3 texel = test.pane ? Vec3{} : test.environment ? mean_texel() : texel_at(column, row);
+    const Vec3 environment = test.pane ? Vec3{} : mean_texel();
+    const Vec3 texel = test.environment ? environment : texel_at(column, row);
     const Vec3 geo = quad_normal(quad);
     // (round M) the material table's: a texture without a kind is painted
     const MaterialKind kind = test.known ? test.kind : MaterialKind::kPainted;

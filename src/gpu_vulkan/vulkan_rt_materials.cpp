@@ -327,8 +327,8 @@ MaterialRecord material_record(const rt::Material& material, uint32_t slot,
                           .roughness = kNoRoughness,
                           .f0 = material.reflection_class == rt::kReflectWater ? rt::kReflectWaterF0 : 0.0F};
     if ((material.flags & rt::kPaintedReflection) != 0U) {
-        for (std::size_t c = 0; c < 3; ++c) {
-            core::at(record.colour, c) *= core::at(material.painted_reflection, c);
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            core::at(record.colour, channel) *= core::at(material.painted_reflection, channel);
         }
     }
 
@@ -363,8 +363,8 @@ MaterialRecord material_record(const rt::Material& material, uint32_t slot,
             const float alpha = std::clamp(std::get<3>(layer.painted_reflection), 0.0F, 1.0F);
             core::at(record.layer_mode, k) |=
                 kLayerEnvironment | (static_cast<uint32_t>(std::lround(alpha * kByte)) << kLayerAlphaShift);
-            for (std::size_t c = 0; c < 3; ++c) {
-                core::at(core::at(record.layer_colour, k), c) *= core::at(layer.painted_reflection, c);
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                core::at(core::at(record.layer_colour, k), channel) *= core::at(layer.painted_reflection, channel);
             }
         }
     }

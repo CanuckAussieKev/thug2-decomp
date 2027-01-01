@@ -436,10 +436,10 @@ std::array<std::array<uint8_t, 4>, kTexelsPerBlock> block_texels(uint32_t d3d_fo
     const std::array<uint8_t, 4> second = texel_565(word(2));
     std::array<std::array<uint8_t, 4>, 4> ends{first, second, {}, {}};
     for (std::size_t channel = 0; channel < 3; ++channel) {
-        const uint32_t a = core::at(first, channel);
-        const uint32_t b = core::at(second, channel);
-        core::at(core::at(ends, 2), channel) = static_cast<uint8_t>(four ? ((2 * a) + b) / 3 : (a + b) / 2);
-        core::at(core::at(ends, 3), channel) = static_cast<uint8_t>(four ? (a + (2 * b)) / 3 : 0);
+        const uint32_t from = core::at(first, channel);
+        const uint32_t to = core::at(second, channel);
+        core::at(core::at(ends, 2), channel) = static_cast<uint8_t>(four ? ((2 * from) + to) / 3 : (from + to) / 2);
+        core::at(core::at(ends, 3), channel) = static_cast<uint8_t>(four ? (from + (2 * to)) / 3 : 0);
     }
     const uint32_t indices = word(kBc1IndexAt) | (word(kBc1IndexAt + 2) << (2 * kByteBits));
     std::array<std::array<uint8_t, 4>, kTexelsPerBlock> texels{};
