@@ -116,8 +116,9 @@ void KinematicsModule::tick_frame()
         // the ground). THPS4's engine keeps the jump's own height and puts it on the object after the move (Skate4.exe
         // 0x004A1840: the jump at 0x004A15C0, then y = the jump's). No THUG2 script jumps an object it moves this way
         // (Sk5_PedSkater's jumps move with the ped logic, which leaves the height alone), so THUG2's own objects
-        // behave as before. Original behaviour: the height saved / restored below is not.
-        const bool jump_owns_height = (motion_flags_ & kMotionJumping) != 0U;
+        // behave as before. Original behaviour: the height saved / restored below is not. (round THPS4DRIFT) A THPS4
+        // script's jump keeps its height itself and lands by the move's: nothing put back for it (update_source_jump).
+        const bool jump_owns_height = (motion_flags_ & kMotionJumping) != 0U && !jump_.lands_where_started;
         const float height = entity()->at_point().y;
         if ((motion_flags_ & kMotionMoving) != 0U) {
             if (update_move_to()) {

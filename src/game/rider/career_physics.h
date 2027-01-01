@@ -1035,6 +1035,25 @@ enum class EngineDifference : uint8_t {
     // game objects and 1 on the peds, cars and pros at School's frame 0, so the cash icons are held off a frame later.
     // objects::set_first_update_by_class (compositemgr.h), FirstUpdateRule::kGameObjects.
     kGameObjectScriptFirst,
+    // (round THPS4DRIFT) THPS4's chase camera kept clear of the world by one probe: 0x004DA190 (0x004DBB16-0x004DBCDB) looks
+    // from the point `distance` in front of the camera back to it (0x005061B0, movables too; the faces THPS4's camera
+    // collides with, 0x80 - a converted face's passes flag is its inverse -, not collidable ones with them) and puts the
+    // camera at 0.9 of the hit's fraction, no nearer than 11.9 - nothing else. THUG2's 0x004E4360 looks 2 past the camera,
+    // stops 2 short of the hit, at least 13.9 out, then pushes the camera 8 off walls at its sides and turns it back
+    // to the skater. And its zoom by a script's look-around factor is put at once (0x004DC0A7: factor x the state's zoom),
+    // where THUG2 eases it. The far objects are measured from this camera (kSuspendAsSource): School's cash icons 05,
+    // 19 and 20 were held off and let go 1-2 frames away from THPS4's. skater_camera_update.cpp, get_zoomed_offsets.
+    kChaseCameraOneProbe,
+    // (round THPS4DRIFT) THPS4's chase camera turns with the skater's drawn matrix of the frame before: the skater's update
+    // 0x004C8ED0 moves the camera (0x004C9DA5 -> 0x004C86C0 -> 0x004DA190, which reads +0x32F4) before it renews that
+    // matrix at its end (0x004CA030 -> 0x004C5DC0, from +0x594). THUG2's camera object is updated after the whole skater.
+    // So the frame after a take-off still looks along the ramp's up: skater_camera_update.cpp seen_matrix.
+    kChaseCameraLastDrawnMatrix,
+    // (round THPS4DRIFT) Where the far objects are measured from (Skate::viewer_pos) noted after the objects and the
+    // skater, before the goals: THPS4's skate module copies the camera's place (0x004F92D8) in its own update, the last
+    // of the task list (kGoalsAfterObjects), and then runs its goals - so the frame a goal moves the skater and its
+    // camera, the objects are still measured from the old place. Skate::late_goals_tick.
+    kViewerNotedAfterObjects,
     kCount,
 };
 // NOT ORIGINAL (round CAREERFIX) - the skater's frame length `length` (THUG2's: the slow-motion frame) as the career's

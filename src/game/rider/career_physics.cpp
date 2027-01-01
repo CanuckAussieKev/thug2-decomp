@@ -220,6 +220,9 @@ constexpr std::array<const char*, kDifferenceCount> kDifferenceNames = {{
     "path_step_divides_by_heading",
     "path_corner_carry",
     "game_object_script_first",
+    "chase_camera_one_probe",
+    "chase_camera_last_drawn_matrix",
+    "viewer_noted_after_objects",
 }};
 
 struct Profile {

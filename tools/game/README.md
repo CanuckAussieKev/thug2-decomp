@@ -423,6 +423,9 @@ TypeScript tools' --game / --thug2 the same, thug2-level-converter-core/lib/inst
 - `node tools/game/lamp_card_audit.ts --game <folder> [--level <name>]... [--all] [--list]` - lamps hidden with their
   glow: each card a level's light file hides is lit, over a drawn lamp the file doesn't light (a candidate - look at it),
   laid on a surface, or without a fixture (docs/design/lights-data.md 5.3).
+- `node tools/game/light_triangle_audit.ts --game <folder> [--level <name>]... [--fix]` - lights that name triangles the
+  level doesn't draw, and so give no light from them (docs/design/lights-data.md 3.2); `--fix` names the triangles they
+  lie on.
 - `node tools/game/light_audit.ts walk|capture|compare|html|textures ...` - the light energy audit (docs/design/vulkan.md
   "Each light counted once"): `walk --game C:\Games\THUG2-<n> --build <x64 build> --out <folder> [--levels BO,BE,LA,NO,nj
   | all] [--restarts 4]` loads each level in a game of its own, takes the census there (`console rt census`: the world's

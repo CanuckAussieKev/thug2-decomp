@@ -203,6 +203,11 @@ public:
     // land_height or on whatever a feeler from col_dist_above over to col_dist_below under finds (no longer
     // jumping - the position isn't snapped to it).
     void update_jump();
+    // NOT ORIGINAL - a THPS4 script's jump (Obj_Jump ... lands_where_started) as THPS4's engine steps it: its own
+    // height over the frame's move, landed at the place it began or on the ground the object sticks to.
+    void update_source_jump();
+    // NOT ORIGINAL - the object put on the ground DistAbove over to DistBelow under it at once (THPS4's). Whether found.
+    bool put_on_ground_at_once();
     // 0x00425F40: false without DistAbove / DistBelow. Height only (+0x70): the right axis rebuilt from up and at,
     // the ground between |DistAbove| feet over and |DistBelow| under found (get_ground_hit, the cached triangle first)
     // and the height to make up kept as the ground offset. Else three feelers (behind right, behind left, ahead -
@@ -436,13 +441,13 @@ private:
         float gravity{};         // +0x04 (+0x1FC)
         maths::Vec4 direction{}; // +0x08 (+0x200) along (x, z; w kept)
         bool has_heading{};      // +0x18 (+0x210)
-        maths::Vec4 pos{};       // +0x1C (+0x214) its position this frame
+        maths::Vec4 pos{};       // +0x1C (+0x214) its position this frame (a THPS4 script's: its y kept from frame to frame)
         float start_speed{};     // +0x2C (+0x224)
         float col_above{};       // +0x30 (+0x228) col_dist_above
         float col_below{};       // +0x34 (+0x22C) col_dist_below
         uint32_t unknown38{};    // +0x38 (+0x230)
         bool has_land_height{};  // +0x3C (+0x234)
-        bool lands_where_started{}; // NOT ORIGINAL (in the padding): THPS4's landing - update_jump
+        bool lands_where_started{}; // NOT ORIGINAL (in the padding): THPS4's jump - update_source_jump
         float land_height{};     // +0x40 (+0x238) land_height
         maths::Vec4 start{};     // +0x44 (+0x23C)
     };

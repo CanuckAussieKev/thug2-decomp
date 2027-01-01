@@ -60,7 +60,8 @@ The release runs these phases in order:
    - 0 scripts that don't translate;
    - overlay names 0 and endless waits 0;
    - `career_resolution --check`;
-   - the reach gates.
+   - the reach gates;
+   - `light_triangle_audit`: every lamp set by hand on a triangle the level draws.
 
 `--min-free <GB>` makes every heavy step (npm ci, npm test, the build, each convert, make_menu_level, the checks) wait
 until that much commit is free - for a machine shared with other sessions' games.

@@ -18,4 +18,8 @@ maths::X87 frame_blend(float rate, float seconds);
 void avoid_camera_collisions(maths::Vec4* position, maths::Mat4* matrix, const maths::Vec4* target,
                              const maths::Vec4* focus, bool sideways, bool refocus);
 
+// NOT ORIGINAL (round THPS4DRIFT) - THPS4.exe 0x004DBBFC-0x004DBCD7: the camera at `position`, `distance` behind `focus`,
+// with something `fraction` of the way out to it: put at 0.9 of that, no nearer than 11.9.
+maths::Vec4 pulled_short_of_hit(const maths::Vec4& position, const maths::Vec4& focus, float distance, float fraction);
+
 } // namespace objects

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace script {
 class Struct;
@@ -80,5 +81,12 @@ public:
     // name, else midgoal / wait / `type`'s pro streams).
     void play_objective_voice_line(const char* type, script::Struct* params);
 };
+
+// NOT ORIGINAL (round THPS4DRIFT) - the animation list of `type` ("wait", "success"...) for the pro `pro` (null: none -
+// the skater is the goal's pro and it has no alternate) in a career whose data has its source game's lists behind
+// `prefix`: <prefix><pro>_goal_<type>, else <prefix>generic_pro_anims_<type>, as THPS4 (0x004E85C0) looks in its own -
+// never THUG2's list of the same name (Tony_goal_wait), which plays THUG2's animations. 0 when the data has no generic
+// list of the type behind the prefix (no career, or one without such lists): THUG2's own look-up then.
+[[nodiscard]] uint32_t source_pro_animations(const std::string& prefix, const char* pro, const char* type);
 
 } // namespace goals

@@ -230,7 +230,14 @@ void DormancyModule::test_far_as_source(bool base_update)
         object->hold_off(false);
     }
     far_ = far;
-    if (!far && base_update && source_counter_ > 0) {
+    if (!far && base_update && counts_by_itself_) {
+        count_base_update();
+    }
+}
+
+void DormancyModule::count_base_update()
+{
+    if (source_counter_ > 0) {
         --source_counter_;
     }
 }

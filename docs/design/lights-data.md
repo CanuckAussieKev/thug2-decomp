@@ -147,6 +147,12 @@ match the level - open the editor"), drawn in the editor in red, never silently 
 (replacements keyed by asset hashes, the toolkit flags hashes that no longer appear) with keys that are the level
 format's own names, so a reconversion with the same names keeps its lights; a renamed sector is reported, not lost.
 
+The centroids are the drawn triangles'. A change of what is drawn loses them: files drafted while curved surfaces were cut
+into smaller triangles named the pieces, and 66 lamps in five levels lost some or all of theirs when the cutting went.
+`tools/game/light_triangle_audit.ts` finds such lights from the level's file and, with `--fix`, names the whole triangle
+each piece was cut from; the release tool runs it and fails on a lamp set by hand. Drafts are only listed: some had taken a
+piece of a window or a wall for a lamp, so each is looked at before it is lit again.
+
 ### 3.3 What a light is
 
 An **emissive surface** - the fixture's own triangles - with:

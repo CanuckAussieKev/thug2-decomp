@@ -675,6 +675,15 @@ if(TARGET thug2_game)
                           thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
 endif()
 
+# NOT ORIGINAL - thug2_source_objects_check.exe (round THPS4DRIFT): a THPS4 level's objects stepped as THPS4's engine
+# steps them - a jump its move carries, the bouncy object's knock (src/tests/source_objects_check.cpp). No script runs.
+if(TARGET thug2_game)
+    add_executable(thug2_source_objects_check source_objects_check.cpp)
+    target_link_libraries(thug2_source_objects_check PRIVATE thug2_game thug2_render_pc thug2_gpu_d3d9 thug2_audio_dsound
+                          thug2_media_ffmpeg thug2_input_dinput thug2_fs_win32 thug2_net_winsock
+                          thug2_engine thug2_wire thug2_formats thug2_platform thug2_base)
+endif()
+
 # NOT ORIGINAL - thug2_script_walk_check.exe (round WALKMEMBER): the script-call walk (level_nodes::for_each_script_call)
 # over synthetic QB - a name after a `.` is a member's key, never a call (src/tests/script_walk_check.cpp).
 if(TARGET thug2_game)

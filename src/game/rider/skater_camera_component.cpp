@@ -217,7 +217,11 @@ RiderChaseView::ZoomOffsets RiderChaseView::get_zoomed_offsets()
     if (look_around->turning() && std::bit_cast<uint32_t>(look_around->factor()) != kFloatOneBits) {
         zoom_target_ = static_cast<float>(maths::X87(look_around->factor()) * zoom_target_);
     }
-    const maths::X87 eased = ((maths::X87(zoom_target_) - zoom_) * zoom_ease_rate_) + zoom_;
+    // (not original, round THPS4DRIFT: or put at once by a look-around factor - career_physics.h kChaseCameraOneProbe)
+    const bool at_once = look_around->turning() && std::bit_cast<uint32_t>(look_around->factor()) != kFloatOneBits &&
+                         skater::career_physics::differs(skater::career_physics::EngineDifference::kChaseCameraOneProbe);
+    const maths::X87 eased =
+        at_once ? maths::X87(zoom_target_) : ((maths::X87(zoom_target_) - zoom_) * zoom_ease_rate_) + zoom_;
     zoom_ = static_cast<float>(eased);
     const maths::X87 behind = eased * behind_;
     *distance = static_cast<float>(behind);
