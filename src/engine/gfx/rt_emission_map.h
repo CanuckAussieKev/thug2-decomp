@@ -49,6 +49,27 @@ struct EmissionLevel {
 // A level's mean (the whole map's level 0 mean - every level's, the filter conserving it).
 [[nodiscard]] std::array<float, 3> emission_mean(const EmissionLevel& level);
 
+// A level's integral along its rows, to average it over any triangle of texture coordinates: the texture repeats, so a
+// span of a row, however many repeats long, is two reads. (Points on a fixed grid alias against a repeating picture: a
+// floodlight rack of 23.2 m^2 lit read 4.02 at 36 points a triangle, and some fittings read nothing.)
+class EmissionArea {
+public:
+    explicit EmissionArea(const EmissionLevel& level);
+    // The level's mean over the triangle `uvs` (texture coordinates, wrapped). A triangle whose coordinates lie on one
+    // line has no area in the texture: points of it, two a texel. Not finite, or an empty level: the level's mean.
+    [[nodiscard]] std::array<float, 3> mean_over(const std::array<std::array<float, 2>, 3>& uvs) const;
+
+private:
+    using Sum = std::array<double, 3>;
+    [[nodiscard]] Sum up_to(uint32_t row, double u) const; // (the row's integral from 0 to u, in texture widths)
+    [[nodiscard]] Sum mean_of_points(const std::array<std::array<double, 2>, 3>& at) const;
+
+    uint32_t width_ = 0;
+    uint32_t height_ = 0;
+    std::vector<Sum> before_; // width_ + 1 a row: the sum of the row's texels before each
+    std::array<float, 3> whole_{};
+};
+
 // The map as a texture of `gpu`'s: four halves a texel (R G B linear, 1), every level written - what the renderers sample
 // (gpu_value::kFormatA16B16G16R16F). Null when it can't be made; the caller releases it.
 [[nodiscard]] GpuTexture* emission_map_texture(Gpu& gpu, const std::vector<EmissionLevel>& levels);

@@ -132,6 +132,151 @@ std::array<float, 3> emission_mean(const EmissionLevel& level)
             static_cast<float>(std::get<2>(sum) / count)};
 }
 
+EmissionArea::EmissionArea(const EmissionLevel& level)
+{
+    const std::size_t count = static_cast<std::size_t>(level.width) * level.height;
+    if (count == 0 || level.texels.size() < count) {
+        return;
+    }
+    width_ = level.width;
+    height_ = level.height;
+    whole_ = emission_mean(level);
+    before_.reserve((static_cast<std::size_t>(width_) + 1) * height_);
+    for (uint32_t y = 0; y < height_; ++y) {
+        Sum sum{};
+        before_.push_back(sum);
+        for (uint32_t x = 0; x < width_; ++x) {
+            const std::array<float, 3>& texel = core::at(level.texels, (static_cast<std::size_t>(y) * width_) + x);
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(sum, k) += static_cast<double>(core::at(texel, k));
+            }
+            before_.push_back(sum);
+        }
+    }
+}
+
+EmissionArea::Sum EmissionArea::up_to(uint32_t row, double u) const
+{
+    const double repeats = std::floor(u);
+    const double texels = (u - repeats) * static_cast<double>(width_);
+    const uint32_t x = std::min(static_cast<uint32_t>(texels), width_ - 1);
+    const double into = texels - static_cast<double>(x);
+    const std::size_t first = static_cast<std::size_t>(row) * (static_cast<std::size_t>(width_) + 1);
+    const Sum& here = core::at(before_, first + x);
+    const Sum& next = core::at(before_, first + x + 1);
+    const Sum& whole = core::at(before_, first + width_);
+    Sum out{};
+    for (std::size_t k = 0; k < 3; ++k) {
+        const double part = core::at(here, k) + (into * (core::at(next, k) - core::at(here, k)));
+        core::at(out, k) = ((repeats * core::at(whole, k)) + part) / static_cast<double>(width_);
+    }
+    return out;
+}
+
+EmissionArea::Sum EmissionArea::mean_of_points(const std::array<std::array<double, 2>, 3>& at) const
+{
+    const auto& [p, q, r] = at;
+    double longest = 0.0; // (texels)
+    for (const auto& [from, to] : {std::pair{p, q}, std::pair{q, r}, std::pair{r, p}}) {
+        longest = std::max({longest, std::fabs(to[0] - from[0]) * static_cast<double>(width_),
+                            std::fabs(to[1] - from[1]) * static_cast<double>(height_)});
+    }
+    constexpr double kFewest = 8.0;
+    constexpr double kMost = 512.0;
+    const auto side = static_cast<uint32_t>(std::clamp(std::ceil(longest * 2.0), kFewest, kMost));
+    Sum sum{};
+    for (uint32_t i = 0; i < side; ++i) {
+        for (uint32_t j = 0; i + j < side; ++j) {
+            const double b = (static_cast<double>(i) + (1.0 / 3.0)) / static_cast<double>(side);
+            const double c = (static_cast<double>(j) + (1.0 / 3.0)) / static_cast<double>(side);
+            const double a = 1.0 - b - c;
+            const double u = (a * p[0]) + (b * q[0]) + (c * r[0]);
+            const double v = (a * p[1]) + (b * q[1]) + (c * r[1]);
+            const auto x = std::min(static_cast<uint32_t>((u - std::floor(u)) * static_cast<double>(width_)), width_ - 1);
+            const auto y = std::min(static_cast<uint32_t>((v - std::floor(v)) * static_cast<double>(height_)), height_ - 1);
+            const std::size_t texel = (static_cast<std::size_t>(y) * (static_cast<std::size_t>(width_) + 1)) + x;
+            for (std::size_t k = 0; k < 3; ++k) {
+                core::at(sum, k) += core::at(core::at(before_, texel + 1), k) - core::at(core::at(before_, texel), k);
+            }
+        }
+    }
+    const double count = 0.5 * static_cast<double>(side) * (static_cast<double>(side) + 1.0);
+    for (double& channel : sum) {
+        channel /= count;
+    }
+    return sum;
+}
+
+std::array<float, 3> EmissionArea::mean_over(const std::array<std::array<float, 2>, 3>& uvs) const
+{
+    constexpr double kFarthest = 65536.0; // (texture sizes from 0: past it a float holds no place within a texel)
+    std::array<std::array<double, 2>, 3> at{};
+    for (std::size_t k = 0; k < 3; ++k) {
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            const auto value = static_cast<double>(core::at(core::at(uvs, k), axis));
+            if (!(std::fabs(value) < kFarthest)) {
+                return whole_;
+            }
+            core::at(core::at(at, k), axis) = value;
+        }
+    }
+    if (before_.empty()) {
+        return whole_;
+    }
+    std::ranges::sort(at, {}, [](const std::array<double, 2>& p) { return p[1]; });
+    const auto& [low, middle, high] = at;
+    const auto rows = static_cast<double>(height_);
+    // (the triangle's width where it is widest - at the middle corner - and its height, in texels)
+    const double tall = high[1] - low[1];
+    const double long_side = tall > 0.0 ? low[0] + ((high[0] - low[0]) * (middle[1] - low[1]) / tall) : low[0];
+    const double wide = std::fabs(middle[0] - long_side);
+    constexpr double kLeastTexels = 1.0e-3;
+    Sum sum{};
+    double area = 0.0;
+    if (tall * rows > kLeastTexels && wide * static_cast<double>(width_) > kLeastTexels) {
+        // Each row of texels it crosses, in strips that end at the middle corner: a strip's span at its mid height.
+        constexpr uint32_t kStrips = 4;
+        const auto strip = [&](double from, double to, uint32_t row) {
+            for (uint32_t s = 0; s < kStrips; ++s) {
+                const double step = (to - from) / static_cast<double>(kStrips);
+                const double v = from + ((static_cast<double>(s) + 0.5) * step);
+                const double one = low[0] + ((high[0] - low[0]) * (v - low[1]) / tall);
+                const double other = v < middle[1]
+                                         ? low[0] + ((middle[0] - low[0]) * (v - low[1]) / (middle[1] - low[1]))
+                                         : middle[0] + ((high[0] - middle[0]) * (v - middle[1]) / (high[1] - middle[1]));
+                const Sum begin = up_to(row, std::min(one, other));
+                const Sum end = up_to(row, std::max(one, other));
+                for (std::size_t k = 0; k < 3; ++k) {
+                    core::at(sum, k) += (core::at(end, k) - core::at(begin, k)) * step;
+                }
+                area += std::fabs(other - one) * step;
+            }
+        };
+        const auto last = static_cast<int64_t>(std::ceil(high[1] * rows));
+        for (auto r = static_cast<int64_t>(std::floor(low[1] * rows)); r < last; ++r) {
+            const double from = std::max(static_cast<double>(r) / rows, low[1]);
+            const double to = std::min(static_cast<double>(r + 1) / rows, high[1]);
+            const auto tall_texels = static_cast<int64_t>(height_);
+            const auto row = static_cast<uint32_t>(((r % tall_texels) + tall_texels) % tall_texels);
+            const double split = std::clamp(middle[1], from, to);
+            if (split > from) {
+                strip(from, split, row);
+            }
+            if (to > split) {
+                strip(split, to, row);
+            }
+        }
+    }
+    if (area > 0.0) {
+        for (double& channel : sum) {
+            channel /= area;
+        }
+    } else {
+        sum = mean_of_points(at);
+    }
+    return {static_cast<float>(std::get<0>(sum)), static_cast<float>(std::get<1>(sum)), static_cast<float>(std::get<2>(sum))};
+}
+
 // (round SUBPIX) An emission map's levels as a texture of the Gpu's: four halves a texel (R G B, 1), every level written.
 GpuTexture* emission_map_texture(Gpu& gpu, const std::vector<EmissionLevel>& levels)
 {
