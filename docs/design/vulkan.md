@@ -7680,12 +7680,16 @@ environment-mapped pass: a small picture of a reflection in place of their textu
 texture is clear (mode 13) or laid over it (5, 6, 12, 1, 2), lit by the same vertex light as any texture. Round BIAS took
 that pass as black; where the picture is the only colour a surface has, the surface was black (San Jose's rail: 0.013 for
 the original's 0.32). Over every level's materials (`node tools/material_kinds/painted_reflections.ts --game <folder>`)
-2,440 of 4,816 such materials in 79 levels composed to under half their colour, 1,003 to under a tenth.
+1,518 of the 3,177 such materials on solid meshes (79 levels) composed to under half their colour, 527 to a tenth.
 
 - **The rule** (rt::Material::painted_reflection): the surface's texel there is the picture's mean - its texels' mean light,
   `RayTracing::texture_mean` / vulkan_formats.h `level_mean` -, one colour at every pixel and view, composed by the pass's
   mode. The reflection over it stays the traced one. The picture itself is never lit (a lit window's square in it is no
   white wall under a lamp - round BIAS's finding stands). Water has none: its body and reflection are physical.
+- **A pane light passes has none either** (rt_surface_class.h `paints_reflection`: a mesh of class kSeenThrough or
+  kAddsLight): its picture is only what it mirrors, and that is traced. With the mean as well, BO's bank windows were a
+  milky sheet over their frames. The mesh's class decides (its vertex alpha), so an instance takes its material's variant
+  (`material_on`, as the shine mask's coat) and a draw GpuStateBlock::surface_coat's w.
 - **One definition:** the material's record holds it (vulkan_rt_materials.h `material_first`, the layers' colours; no texture
   read), so the reference, ReSTIR, the caches and the reflections' hits agree; the raster's stages read the same texel from
   FragmentUniforms::painted_reflection (ff_shaders.cpp `environment_texel`).

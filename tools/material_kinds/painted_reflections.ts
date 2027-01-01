@@ -1,7 +1,9 @@
 // NOT ORIGINAL - the surfaces whose colour the game paints with a picture of a reflection (an environment-mapped pass:
 // src/engine/gfx/rt_scene.h Material::painted_reflection): every level's materials with one, the colour their passes
 // compose to with the picture's mean (what the original shows on average, before its vertex light) and with the picture
-// taken as black - how much of the surface's colour is in the picture alone.
+// taken as black - how much of the surface's colour is in the picture alone. Each mesh is solid or a pane light passes
+// (src/engine/gfx/rt_surface_class.h surface_class, paints_reflection): the picture is a solid one's colour; on a pane it
+// is only what the pane mirrors.
 //
 //   node tools/material_kinds/painted_reflections.ts --game <folder> [--levels sj,bo] [--top N] [--json <file>]
 import { writeFileSync } from "node:fs";
@@ -14,6 +16,7 @@ import { type Rgba, textureRgba } from "./image.ts";
 
 export type Colour = [number, number, number];
 const DISPLAY_GAMMA = 2.2; // (src/engine/gfx/rt_display.h)
+const PASS_TEXTURE_ALPHA = 0x1000; // (src/render_pc/pc_material.cpp kPassTextureAlpha)
 const GRID = 64; // the points a material's passes are composed at, a side (all at the same texture coordinates)
 
 const linear = (display: number): number => Math.max(0, display) ** DISPLAY_GAMMA;
@@ -30,6 +33,12 @@ export function meanTexel(image: Rgba): [number, number, number, number] {
     }
     const colour = per((c) => (sum[c]! / count) ** (1 / DISPLAY_GAMMA));
     return [...colour, sum[3]! / count];
+}
+
+function leastTexel(image: Rgba | null): number {
+    let least = 255;
+    for (let k = 3; k < (image?.data.length ?? 0); k += 4) least = Math.min(least, image!.data[k]!);
+    return least / 255;
 }
 
 export interface PassTexel {
@@ -76,13 +85,39 @@ export interface Row {
     picture: string;
     pass: number; // the environment-mapped one
     mode: number; // its blend mode (the first pass's: how the material blends)
-    blended: boolean; // the material is drawn blended
+    pane: boolean; // light passes the meshes it is on
     area: number;
     shown: number; // the mean albedo (luminance, linear) with the picture's mean
     black: number; // ... and with the picture black
 }
 
+// Whether light passes a mesh drawn with these passes (rt_surface_class.cpp surface_class; a blended cut-out is solid).
+export function isPane(
+    first: { transparent: boolean; mode: number; fixedAlpha: number; textureAlpha: boolean },
+    leastTexel: number,
+    leastVertex: number,
+    cutOut: boolean,
+): boolean {
+    if (!first.transparent) return false;
+    if ((first.mode >= 1 && first.mode <= 4) || [7, 8, 9, 10, 15].includes(first.mode)) return true;
+    let drawn = 1;
+    if (first.mode === 5) drawn = first.textureAlpha ? leastTexel : Math.min(1, 2 * leastVertex * leastTexel);
+    else if (first.mode === 6) drawn = first.fixedAlpha;
+    return drawn < 1 && !cutOut;
+}
+
 const hex = (checksum: number): string => checksum.toString(16).toUpperCase().padStart(8, "0");
+
+// A mesh's least vertex alpha (0 - 1; 1 without vertex colours).
+function leastVertexAlpha(mesh: scene.Mesh): number {
+    const buffer = mesh.buffers[0]?.[1];
+    const at = mesh.offsets[1] ?? 0;
+    if (!buffer || at < 12 || at + 4 > mesh.stride) return 1;
+    let least = 255;
+    for (let i = 0; i < mesh.vertexCount && (i + 1) * mesh.stride <= buffer.length; i++)
+        least = Math.min(least, buffer[i * mesh.stride + at + 3]!);
+    return least / 255;
+}
 
 function meshArea(mesh: scene.Mesh): number {
     const buffer = mesh.buffers[0]?.[1];
@@ -125,8 +160,10 @@ export function audit(root: string, levels?: string[]): Row[] {
             return images.get(checksum) ?? null;
         };
         const areas = new Map<number, number>();
+        const alphas = new Map<number, number>();
         for (const mesh of parsed.sectors.flatMap((sector) => sector.meshes)) {
             areas.set(mesh.material, (areas.get(mesh.material) ?? 0) + meshArea(mesh));
+            alphas.set(mesh.material, Math.min(alphas.get(mesh.material) ?? 1, leastVertexAlpha(mesh)));
         }
         for (const material of parsed.materials) {
             const painted = material.passes.map((p) => (p.flags & scene.PASS_ENVIRONMENT) !== 0 && p.texture !== 0);
@@ -172,7 +209,17 @@ export function audit(root: string, levels?: string[]): Row[] {
                 picture: hex(material.passes[pass]!.texture),
                 pass,
                 mode: material.passes[pass]!.blendMode & 0xff,
-                blended: (first.flags & scene.PASS_TRANSPARENT) !== 0,
+                pane: isPane(
+                    {
+                        transparent: (first.flags & scene.PASS_TRANSPARENT) !== 0,
+                        mode: first.blendMode & 0xff,
+                        fixedAlpha: first.fixedAlpha / 128,
+                        textureAlpha: (first.flags & PASS_TEXTURE_ALPHA) !== 0,
+                    },
+                    leastTexel(image(first.texture)),
+                    alphas.get(material.checksum) ?? 1,
+                    material.alphaCutoff > 1,
+                ),
                 area: areas.get(material.checksum) ?? 0,
                 shown: sums[0]!,
                 black: sums[1]!,
@@ -199,19 +246,27 @@ export function main(args: string[]): void {
                 `  under a tenth ${String(darker(part, 0.1)).padStart(4)}`,
         );
     line(`all (${new Set(rows.map((r) => r.level)).size} levels)`, rows);
+    const solid = rows.filter((r) => !r.pane);
+    line("solid: the picture its colour", solid);
+    line(
+        "panes: the picture what they mirror",
+        rows.filter((r) => r.pane),
+    );
     const groups = Map.groupBy(
         rows,
-        (r) => `${r.pass === 0 ? "first pass" : `later pass, mode ${r.mode}`}, ${r.blended ? "blended" : "opaque"}`,
+        (r) => `${r.pass === 0 ? "first pass" : `later pass, mode ${r.mode}`}, ${r.pane ? "pane" : "solid"}`,
     );
     for (const [name, part] of [...groups].sort((a, b) => b[1].length - a[1].length)) line(`  ${name}`, part);
-    console.log("how dark each level's are with the picture black: under half / all, the median of black over shown");
-    for (const [level, part] of [...Map.groupBy(rows, (r) => r.level)].sort((a, b) => a[0].localeCompare(b[0]))) {
+    console.log(
+        "how dark each level's solid ones are with the picture black: under half / all, the median of black over shown",
+    );
+    for (const [level, part] of [...Map.groupBy(solid, (r) => r.level)].sort((a, b) => a[0].localeCompare(b[0]))) {
         const ratios = part.map((r) => (r.shown > 0 ? r.black / r.shown : 1)).sort((a, b) => a - b);
         console.log(
             `  ${level.padEnd(24)} ${darker(part, 0.5)} / ${part.length}  ${ratios[ratios.length >> 1]!.toFixed(2)}`,
         );
     }
-    const dark = rows.filter((r) => r.black < 0.5 * r.shown).sort((a, b) => b.area - a.area);
+    const dark = solid.filter((r) => r.black < 0.5 * r.shown).sort((a, b) => b.area - a.area);
     for (const r of dark.slice(0, Number(argValue(args, "--top") ?? "0"))) {
         console.log(
             `  ${r.level} ${r.material} texture ${r.texture} picture ${r.picture} pass ${r.pass} mode ${r.mode}` +

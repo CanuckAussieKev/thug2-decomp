@@ -174,6 +174,8 @@ struct State {
     // (round SHINE) each material's other reflection class an instance takes on its mesh (rt_surface_class.h
     // reflection_class_on: a shine mask's coat where the mesh is solid to every ray) - its own id, the same passes
     std::unordered_map<const MaterialRef*, MaterialEntry> coats;
+    // ... and its variant on a mesh light passes (material_on: its painted reflections not its colour)
+    std::unordered_map<const MaterialRef*, MaterialEntry> panes;
     // (round PERF4) each texture's texels' median luminance (lamp_texel_code_of; negative: unreadable), decoded once a
     // level - every mesh with a lamp drawn in a texture decoded its texture again when the lamps first switched on (BO
     // at dusk: a 1 - 2 s stall of the main loop)
@@ -673,6 +675,7 @@ bool cutout_material(const MaterialRef* material)
 
 // The texel a material's environment-mapped pass gives the surface's colour (rt::Material::painted_reflection): its
 // picture's mean; water's none - opaque black.
+// (a mesh that isn't solid has none either: rt_surface_class.h material_on)
 std::array<float, 4> painted_reflection(const MaterialRef* material, uint32_t pass, const rt::Material& out)
 {
     const TextureImage* texture = core::at(material->textures(), pass);
@@ -912,8 +915,8 @@ rt::MaterialId material_id(const MaterialRef* material, rt::RayTracing& rt, Mate
 }
 
 // (round SHINE) The id an instance of `material` on a mesh of class `surface` takes: the material's own, or - where
-// rt_surface_class.h reflection_class_on gives it another reflection class (a shine mask's coat on a solid mesh) - its
-// variant with that class (its passes the same, once a frame with the material's). 0 for none.
+// rt_surface_class.h material_on gives it another reflection class (a shine mask's coat on a solid mesh) or no painted
+// reflection (a pane) - its variant on such meshes (once a frame with the material's). 0 for none.
 rt::MaterialId material_id_on(const MaterialRef* material, rt::SurfaceClass surface, rt::RayTracing& rt,
                               MaterialEntry* kept = nullptr)
 {
@@ -924,11 +927,11 @@ rt::MaterialId material_id_on(const MaterialRef* material, rt::SurfaceClass surf
     }
     State& st = state();
     const rt::Material& own = kept != nullptr ? kept->material : st.materials.at(material).material;
-    const uint32_t kind = rt::reflection_class_on(own, surface);
-    if (kind == own.reflection_class) {
+    if (!rt::material_varies_on(own, surface)) {
         return base;
     }
-    auto [found, made] = st.coats.try_emplace(material);
+    const bool pane = !rt::paints_reflection(own, surface);
+    auto [found, made] = (pane ? st.panes : st.coats).try_emplace(material);
     MaterialEntry& entry = found->second;
     if (made) {
         entry.id = rt::next_material_id();
@@ -936,14 +939,14 @@ rt::MaterialId material_id_on(const MaterialRef* material, rt::SurfaceClass surf
         return entry.id;
     }
     entry.frame = st.frame;
-    rt::Material now = own;
-    now.reflection_class = kind;
+    const rt::Material now = rt::material_on(own, surface);
     if (made) {
         static const bool kWanted = build_info::fetch_flag("debug", "rt_reflection_materials", false);
         if (kWanted) {
-            get_log("rt: material %u = %08X on a %s mesh: reflection class %u (a shine mask's coat), as material %u",
+            get_log("rt: material %u = %08X on a %s mesh: reflection class %u (%s), as material %u",
                     static_cast<unsigned>(entry.id), material->checksum(), rt::surface_class_name(surface),
-                    static_cast<unsigned>(kind), static_cast<unsigned>(base));
+                    static_cast<unsigned>(now.reflection_class), pane ? "a pane: its picture only what it mirrors" : "a shine mask's coat",
+                    static_cast<unsigned>(base));
         }
     }
     if (made || !same_material(entry.material, now)) {
@@ -3463,8 +3466,10 @@ std::array<float, 4> surface_coat(const MeshRef* mesh)
         return {}; // (a coat is glass or water - round U2: every in-place class -; the common case leaves here)
     }
     const rt::Material& own = made->second.material;
-    const rt::SurfaceCoat coat = rt::surface_coat(own, rt::reflection_class_on(own, surface_class_of(mesh, own)));
-    return {coat.strength, static_cast<float>(coat.masks), static_cast<float>(coat.material), 0.0F};
+    const rt::SurfaceClass surface = surface_class_of(mesh, own);
+    const rt::SurfaceCoat coat = rt::surface_coat(own, rt::reflection_class_on(own, surface));
+    return {coat.strength, static_cast<float>(coat.masks), static_cast<float>(coat.material),
+            rt::paints_reflection(own, surface) ? 0.0F : 1.0F};
 }
 
 bool own_colour(const MeshRef* mesh)
@@ -3524,9 +3529,11 @@ void material_released(const MaterialRef* material)
         st.materials.erase(found);
         ++st.materials_dropped; // (round PERSIST)
     }
-    if (const auto coat = st.coats.find(material); coat != st.coats.end()) { // (round SHINE)
-        rt->remove_material(coat->second.id);
-        st.coats.erase(coat);
+    for (auto* variants : {&st.coats, &st.panes}) { // (round SHINE)
+        if (const auto variant = variants->find(material); variant != variants->end()) {
+            rt->remove_material(variant->second.id);
+            variants->erase(variant);
+        }
     }
 }
 
@@ -3589,11 +3596,13 @@ void forget_all()
     for (const auto& [material, entry] : st.materials) {
         rt->remove_material(entry.id);
     }
-    for (const auto& [material, entry] : st.coats) {
-        rt->remove_material(entry.id);
+    for (auto* variants : {&st.coats, &st.panes}) {
+        for (const auto& [material, entry] : *variants) {
+            rt->remove_material(entry.id);
+        }
+        variants->clear();
     }
     st.materials.clear();
-    st.coats.clear();
     ++st.materials_dropped;
     ++st.volumes_dropped;
     st.world_places.clear();

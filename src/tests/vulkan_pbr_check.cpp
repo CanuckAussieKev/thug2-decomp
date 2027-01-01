@@ -325,6 +325,7 @@ struct Case {
     // (round VCOLOUR) the vertex colour the material's colour (Gpu::set_own_colour - engine/gfx/rt_own_colour.h)
     bool own_colour = false;
     bool environment = false; // the stage sampled along the reflection vector: a painted reflection
+    bool pane = false;        // ... on a pane light passes: not its colour (rt_surface_class.h paints_reflection)
 };
 
 constexpr Vec3 kAmbient{0.15F, 0.15F, 0.18F};
@@ -374,7 +375,7 @@ bool expected(const Case& given, const Quad& quad, uint32_t px, uint32_t py, Vec
     }
     const auto column = static_cast<uint32_t>(std::clamp(tu, 0.0F, static_cast<float>(kTexels - 1)));
     const auto row = static_cast<uint32_t>(std::clamp(tv, 0.0F, static_cast<float>(kTexels - 1)));
-    const Vec3 texel = test.environment ? mean_texel() : texel_at(column, row);
+    const Vec3 texel = test.pane ? Vec3{} : test.environment ? mean_texel() : texel_at(column, row);
     const Vec3 geo = quad_normal(quad);
     // (round M) the material table's: a texture without a kind is painted
     const MaterialKind kind = test.known ? test.kind : MaterialKind::kPainted;
@@ -612,7 +613,7 @@ void draw_case(render::Gpu& gpu, const Case& test, const Quad& quad, GpuTexture*
     if (tint > 0.0F) {
         gpu.set_pass_tint({tint, tint, tint}, 1U);
     }
-    gpu.set_surface_coat({test.coat, static_cast<float>(test.coat_masks), static_cast<float>(render::rt::kInPlaceLacquer), 0.0F}); // (round SKIN; round U2: the lacquer's)
+    gpu.set_surface_coat({test.coat, static_cast<float>(test.coat_masks), static_cast<float>(render::rt::kInPlaceLacquer), test.pane ? 1.0F : 0.0F}); // (round SKIN; round U2: the lacquer's)
     gpu.set_own_colour(test.own_colour); // (round VCOLOUR)
     if (test.normals) {
         gpu.set_vertex_format(kFvfPosition | kFvfNormal | kFvfDiffuse | kFvfTex1);
@@ -935,7 +936,7 @@ int run(const Options& options, SDL_Window* window)
         constexpr uint32_t kCoatClearTexel = render::rt::kMaskClear | render::rt::kCoatMaskTexelAlpha;
         const Vec3 yellow{0.5F, 0.5F, 0.0F}; // (round VCOLOUR: the C-O-M-B-O letters' vertex colour, 128 128 0)
         const Vec3 black_paint{0.03F, 0.03F, 0.03F}; // (round VCOLOUR2: the PT Cruiser body's one vertex colour, 08 08 08)
-        const std::array<Case, 25> cases{{
+        const std::array<Case, 26> cases{{
             {.name = "lit, facing the camera"},
             {.name = "lit, turned 35 / 20 degrees", .yaw = kYaw, .pitch = kPitch},
             {.name = "lit, u mirrored", .yaw = kYaw, .pitch = kPitch, .mapping = Mapping::kMirrored},
@@ -1009,6 +1010,8 @@ int run(const Options& options, SDL_Window* window)
              .pitch = kPitch,
              .lit = false,
              .environment = true},
+            {.name = "an environment map on a pane, lit: no colour of its own", .yaw = kYaw, .pitch = kPitch, .environment = true,
+             .pane = true},
             {.name = "lit, metal under a coat where the texel is opaque",
              .yaw = kYaw,
              .pitch = kPitch,

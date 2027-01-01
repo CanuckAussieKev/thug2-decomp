@@ -150,15 +150,53 @@ uint32_t surface_instance_flags(SurfaceClass surface, const Material& material)
     return kOpaque | kCastsShadow;
 }
 
+namespace {
+
+// A mesh every ray meets as solid.
+bool is_solid(SurfaceClass surface)
+{
+    return surface == SurfaceClass::kOpaque || surface == SurfaceClass::kBlendedOpaque || surface == SurfaceClass::kCutOut;
+}
+
+} // namespace
+
 uint32_t reflection_class_on(const Material& material, SurfaceClass surface)
 {
-    const bool solid = surface == SurfaceClass::kOpaque || surface == SurfaceClass::kBlendedOpaque ||
-                       surface == SurfaceClass::kCutOut;
+    const bool solid = is_solid(surface);
     if (material.reflection_class == kReflectGlass && material.reflection_mask == kReflectEverywhere &&
         material.reflectivity > 0.0F && solid) {
         return kReflectCoat;
     }
     return material.reflection_class;
+}
+
+bool paints_reflection(const Material& material, SurfaceClass surface)
+{
+    return is_solid(surface) && material.reflection_class != kReflectWater;
+}
+
+Material material_on(const Material& material, SurfaceClass surface)
+{
+    Material now = material;
+    now.reflection_class = reflection_class_on(material, surface);
+    if (!paints_reflection(material, surface)) {
+        const auto blacken = [](std::array<float, 4>& texel) { texel = {0.0F, 0.0F, 0.0F, std::get<3>(texel)}; };
+        blacken(now.painted_reflection);
+        for (Material::LayerPass& layer : now.layers) {
+            blacken(layer.painted_reflection);
+        }
+    }
+    return now;
+}
+
+bool material_varies_on(const Material& material, SurfaceClass surface)
+{
+    if (reflection_class_on(material, surface) != material.reflection_class) {
+        return true;
+    }
+    return !paints_reflection(material, surface) &&
+           ((material.flags & kPaintedReflection) != 0U ||
+            std::ranges::any_of(material.layers, [](const Material::LayerPass& layer) { return layer.environment; }));
 }
 
 uint32_t in_place_material(uint32_t reflection_class)

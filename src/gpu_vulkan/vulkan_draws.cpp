@@ -40,7 +40,6 @@
 #include "engine/gfx/rt_coverage.h"
 #include "engine/gfx/rt_daylight.h"
 #include "engine/gfx/rt_display.h"
-#include "engine/gfx/rt_surface_class.h"
 #include "gpu_vulkan/ff_key.h"
 #include "gpu_vulkan/ff_uniforms.h"
 #include "gpu_vulkan/vulkan_backend.h"
@@ -428,14 +427,14 @@ bool set_uniforms(Backend& state, const GpuStateBlock& block, const VertexKey& k
     }
     // (NOT ORIGINAL - round BIAS) the stages sampled along the reflection vector - the game's environment maps (w: a bit
     // per stage) - and the texel a surface lit per pixel takes from each (ff_shaders.cpp environment_texel): its picture's
-    // mean, the colour the rays' material has (rt_scene.h Material::painted_reflection); water's black
+    // mean, the colour the rays' material has (rt_scene.h Material::painted_reflection); a pane's and water's black
     uint32_t environment_stages = 0;
     for (uint32_t stage = 0; stage < kStageCount; ++stage) {
         if ((key.coord_mask & (1U << stage)) != 0U && core::at(key.coords, stage).gen == TexGen::kCameraSpaceReflection) {
             environment_stages |= 1U << stage;
             std::array<float, 4> texel =
                 texture_mean(core::at(block.textures, stage)).value_or(std::array<float, 4>{0.0F, 0.0F, 0.0F, 1.0F});
-            if (std::get<2>(block.surface_coat) == static_cast<float>(rt::kInPlaceWater)) {
+            if (std::get<3>(block.surface_coat) > 0.0F) { // (not its colour: rt_surface_class.h paints_reflection)
                 texel = {0.0F, 0.0F, 0.0F, std::get<3>(texel)};
             }
             core::at(fragment.painted_reflection, stage) = packed_texel(texel);

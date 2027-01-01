@@ -268,7 +268,8 @@ struct Material {
     // the one light model's, of the world that is there. Lit as a picture, its highlights were a second reflection (a
     // night city's lit squares white under the lamps - round BIAS); taken as black, as from then on, every surface the
     // game draws so was its texture's clear part: black (San Jose's rails, 0.01 for 0.32). Water has none (black): what
-    // is seen in water is its body and its reflection, both physical. The raster's stages take the same texel
+    // is seen in water is its body and its reflection, both physical; nor has a pane light passes, whose picture is only
+    // what it mirrors (rt_surface_class.h paints_reflection - a mesh's class decides, so its instance's material). The raster's stages take the same texel
     // (gpu_vulkan/vulkan_draws.cpp, ff_shaders.cpp environment_texel). This one the first pass's (kPaintedReflection).
     std::array<float, 4> painted_reflection{};
     // (round PT-B - rt_surface_class.h) the least alpha of its texture's texels (0 - 1), as the device samples them

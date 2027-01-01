@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compose, meanTexel, type PassTexel } from "./painted_reflections.ts";
+import { compose, isPane, meanTexel, type PassTexel } from "./painted_reflections.ts";
 
 const pass = (mode: number, texel: PassTexel["texel"], fixedAlpha = 0): PassTexel => ({
     mode,
@@ -29,4 +29,14 @@ test("a picture over the base by its alpha, by a fixed one, added", () => {
     near(compose([base, pass(5, [1, 0, 0.2, 0.5])]), [0.6, 0.1, 0.2]);
     near(compose([base, pass(6, [1, 0, 0.2, 0], 0.5)]), [0.6, 0.1, 0.2]);
     near(compose([base, pass(1, [1, 0, 0.2, 0.5])]), [0.7, 0.2, 0.3]);
+});
+
+test("light passes a pane: added, or blended by an alpha that is under 1 somewhere", () => {
+    const first = { transparent: true, mode: 5, fixedAlpha: 0, textureAlpha: false };
+    assert.equal(isPane(first, 1, 38 / 255, false), true);
+    assert.equal(isPane(first, 1, 128 / 255, false), false);
+    assert.equal(isPane({ ...first, textureAlpha: true }, 1, 0, false), false);
+    assert.equal(isPane(first, 0, 1, true), false); // (a blended cut-out)
+    assert.equal(isPane({ ...first, mode: 1 }, 1, 1, false), true);
+    assert.equal(isPane({ ...first, transparent: false }, 0, 0, false), false);
 });
