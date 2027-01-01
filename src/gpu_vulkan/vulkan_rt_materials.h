@@ -104,6 +104,10 @@ struct MaterialRecord {
 inline constexpr std::size_t kMaterialRecordBytes = 184;
 inline constexpr uint32_t kLayerUvSetShift = 8;
 inline constexpr uint32_t kLayerTextureAlpha = 1U << 12;
+// The layer is a painted reflection (rt::Material::painted_reflection): its texel's colour is in layer_colour already, its
+// alpha in bits 16 - 23 - no texture read
+inline constexpr uint32_t kLayerEnvironment = 1U << 13;
+inline constexpr uint32_t kLayerAlphaShift = 16;
 inline constexpr uint32_t kMaskUvSetShift = 4;
 inline constexpr uint32_t kMaskTextureAlpha = 1U << 8; // the alpha the texel's alone (else x the vertex alpha, doubled)
 static_assert(sizeof(MaterialRecord) == kMaterialRecordBytes);
@@ -133,7 +137,10 @@ void apply_kind(const rt::Material& material, const surface::TextureKind& kind, 
 //   Material material(uint id)                       - the record (id: rt::MaterialId; 0: untextured white)
 //   vec4 material_texel(uint id, vec2 uv)            - its texture at level 0 through its sampler (non-uniform indexing)
 //   vec4 material_texel_lod(uint id, vec2 uv, float lod)
-//   vec4 material_sample(uint id, vec2 uv)           - the texel times the material's colour
+//   vec4 material_first(uint id, vec4 texel)         - the first pass's colour from its texel: x the material's colour; a
+//                                                      painted reflection's (MATERIAL_PAINTED_REFLECTION - the record's
+//                                                      colour holds its mean) is that colour whatever the texel
+//   vec4 material_sample(uint id, vec2 uv)           - the same of its texel at `uv`
 //   bool material_alpha_passes(uint id, float alpha) - the alpha test: true unless MATERIAL_ALPHA_TESTED and the
 //                                                      8-bit alpha is below the 8-bit reference (GREATEREQUAL)
 //   float material_drawn_alpha(uint id, vec2 uv, float vertex_alpha) - (path tracing, stage 3) the alpha the game draws

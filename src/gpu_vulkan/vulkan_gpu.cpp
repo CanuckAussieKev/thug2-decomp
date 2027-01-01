@@ -227,6 +227,7 @@ bool upload_level(Backend& state, Texture* texture, uint32_t level)
     const auto start = std::chrono::steady_clock::now();
     if (level == 0) {
         texture->alpha_read = false; // (round PT-B: read again when next asked - texture_alpha)
+        texture->mean_read = false;  // (texture_mean likewise)
         ++texture->level0_uploads;   // (round OM: an opacity micromap baked from it looks again)
         ++state.baked_input_writes;
     }
@@ -1887,6 +1888,22 @@ std::optional<LevelAlpha> texture_alpha(GpuTexture* texture)
                           : level_alpha(kept->desc.format, texture_extent(*kept), kept->levels.front());
     }
     return kept->alpha;
+}
+
+std::optional<std::array<float, 4>> texture_mean(GpuTexture* texture)
+{
+    if (texture == nullptr) {
+        return std::nullopt;
+    }
+    Texture* const kept = object(texture);
+    if (!kept->mean_read) {
+        kept->mean_read = true;
+        const bool drawn_into = (kept->desc.usage & (gpu_value::kUsageRenderTarget | kUsageDepthStencil)) != 0U;
+        kept->mean = drawn_into || kept->levels.empty()
+                         ? std::nullopt
+                         : level_mean(kept->desc.format, texture_extent(*kept), kept->levels.front());
+    }
+    return kept->mean;
 }
 
 bool read_texture_level(GpuTexture* texture, uint32_t level, std::vector<uint8_t>* texels)

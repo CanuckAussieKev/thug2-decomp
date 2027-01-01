@@ -298,8 +298,9 @@ bool same_material(const rt::Material& a, const rt::Material& b)
            a.colour == b.colour && a.flags == b.flags && a.address_u == b.address_u && a.address_v == b.address_v &&
            a.filter == b.filter && a.reflectivity == b.reflectivity && a.environment_pass == b.environment_pass &&
            a.reflection_class == b.reflection_class && a.reflection_mask == b.reflection_mask &&
-           a.mask_passes == b.mask_passes && a.layers == b.layers && a.least_texel_alpha == b.least_texel_alpha &&
-           a.partial_texels == b.partial_texels && a.partial_tiles == b.partial_tiles;
+           a.mask_passes == b.mask_passes && a.layers == b.layers && a.painted_reflection == b.painted_reflection &&
+           a.least_texel_alpha == b.least_texel_alpha && a.partial_texels == b.partial_texels &&
+           a.partial_tiles == b.partial_tiles;
 }
 
 // The vertex buffer a mesh was last drawn from (MeshRef::render: the current one, then the next is current).
@@ -670,10 +671,32 @@ bool cutout_material(const MaterialRef* material)
     return true;
 }
 
+// The texel a material's environment-mapped pass gives the surface's colour (rt::Material::painted_reflection): its
+// picture's mean; water's none - opaque black.
+std::array<float, 4> painted_reflection(const MaterialRef* material, uint32_t pass, const rt::Material& out)
+{
+    const TextureImage* texture = core::at(material->textures(), pass);
+    const rt::RayTracing* rt = rt::ray_tracing();
+    std::array<float, 4> texel{0.0F, 0.0F, 0.0F, 1.0F};
+    if (texture != nullptr && rt != nullptr) {
+        texel = rt->texture_mean(texture->texture);
+    }
+    if (out.reflection_class == rt::kReflectWater) {
+        return {0.0F, 0.0F, 0.0F, std::get<3>(texel)};
+    }
+    return texel;
+}
+
+bool environment_mapped(const MaterialRef* material, uint32_t pass)
+{
+    return (core::at(material->pass_flags(), pass) & kPassEnvironment) != 0U &&
+           core::at(material->textures(), pass) != nullptr;
+}
+
 // (round BIAS) The later passes composed over the first into the surface's colour (rt::Material::layers - the game's
 // generated pixel shader's blends, pixel_shaders.cpp): each pass's texture, mode, coordinates, alpha source and colour;
-// the environment-mapped passes black (their colour is the reflection). Modes that compose no colour (0, 11 - the
-// specular's vertex alpha, and the rest) aren't kept.
+// an environment-mapped pass's texel its painted reflection's. Modes that compose no colour (0, 11 - the specular's
+// vertex alpha, and the rest) aren't kept.
 void layers_of(const MaterialRef* material, rt::Material* out)
 {
     const uint32_t passes = std::min(material->pass_count(), kPassCount);
@@ -685,9 +708,7 @@ void layers_of(const MaterialRef* material, rt::Material* out)
         if (!composes) {
             continue;
         }
-        // (an environment-mapped pass is a painted reflection: composed as black - its alpha kept for the blends -, as
-        // the frame's shading takes it: ff_shaders.cpp environment_texel_black)
-        const float paint = (core::at(material->pass_flags(), pass) & kPassEnvironment) != 0U ? 0.0F : kDoubled;
+        const bool environment = environment_mapped(material, pass);
         const TextureImage* texture = core::at(material->textures(), pass);
         const uint32_t address = core::at(material->address_modes(), pass);
         const std::array<float, 4>& colour = core::at(material->pass_color(), pass);
@@ -698,8 +719,10 @@ void layers_of(const MaterialRef* material, rt::Material* out)
             .address_u = sampler_address(address & kLowHalf),
             .address_v = sampler_address(address >> kHalfBits),
             .texture_alpha = (core::at(material->pass_flags(), pass) & kPassTextureAlpha) != 0U,
-            .colour = {core::at(colour, 0) * paint, core::at(colour, 1) * paint, core::at(colour, 2) * paint,
-                       std::clamp(core::at(colour, 3), 0.0F, 1.0F)}};
+            .colour = {core::at(colour, 0) * kDoubled, core::at(colour, 1) * kDoubled, core::at(colour, 2) * kDoubled,
+                       std::clamp(core::at(colour, 3), 0.0F, 1.0F)},
+            .environment = environment,
+            .painted_reflection = environment ? painted_reflection(material, pass, *out) : std::array<float, 4>{}};
     }
 }
 
@@ -760,6 +783,10 @@ rt::Material material_of(const MaterialRef* material)
     // table's), whether it has an environment pass or not (Barcelona's fountain pool has none)
     if (water_materials::is_water(material)) {
         out.reflection_class = rt::kReflectWater;
+    }
+    if (environment_mapped(material, 0)) {
+        out.flags |= rt::kPaintedReflection;
+        out.painted_reflection = painted_reflection(material, 0, out);
     }
     layers_of(material, &out);
     return out;

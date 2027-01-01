@@ -386,6 +386,8 @@ void present_ui_windows(Backend& state);
 // (vulkan_formats.h level_alpha, read once after each upload of level 0): none for a render target, a level never
 // written, a format it doesn't read. The caller holds the lock.
 std::optional<LevelAlpha> texture_alpha(GpuTexture* texture);
+// Its first level's mean texel the same way (vulkan_formats.h level_mean) - what a painted reflection gives its surface.
+std::optional<std::array<float, 4>> texture_mean(GpuTexture* texture);
 
 // The checks' views (src/tests/vulkan_gpu_check.cpp): an object's image, a level read back in the image's format, a
 // buffer's device memory read back.

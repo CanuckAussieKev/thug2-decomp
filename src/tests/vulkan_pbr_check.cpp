@@ -282,6 +282,22 @@ Vec3 texel_at(uint32_t column, uint32_t row)
     return as_bytes({kRedBase + (kRedStep * static_cast<float>(column)), kGreen, kBlueBase + (kBlueStep * static_cast<float>(row))});
 }
 
+// The colour whose light is the texels' mean light: what the texture gives a surface as an environment map (engine/gfx/
+// rt_scene.h Material::painted_reflection).
+Vec3 mean_texel()
+{
+    Vec3 mean{};
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        double light = 0.0;
+        for (uint32_t texel = 0; texel < kTexels * kTexels; ++texel) {
+            const Vec3 shown = texel_at(texel % kTexels, texel / kTexels);
+            light += render::rt::linear_from_display(static_cast<double>(core::at(shown, channel)));
+        }
+        mean.at(channel) = static_cast<float>(render::rt::display_from_linear(light / (kTexels * kTexels)));
+    }
+    return as_bytes(mean);
+}
+
 struct Light {
     Vec3 toward{}; // camera space (the view is the identity)
     Vec3 colour{};
@@ -308,6 +324,7 @@ struct Case {
     uint32_t coat_masks = 0;
     // (round VCOLOUR) the vertex colour the material's colour (Gpu::set_own_colour - engine/gfx/rt_own_colour.h)
     bool own_colour = false;
+    bool environment = false; // the stage sampled along the reflection vector: a painted reflection
 };
 
 constexpr Vec3 kAmbient{0.15F, 0.15F, 0.18F};
@@ -357,7 +374,7 @@ bool expected(const Case& given, const Quad& quad, uint32_t px, uint32_t py, Vec
     }
     const auto column = static_cast<uint32_t>(std::clamp(tu, 0.0F, static_cast<float>(kTexels - 1)));
     const auto row = static_cast<uint32_t>(std::clamp(tv, 0.0F, static_cast<float>(kTexels - 1)));
-    const Vec3 texel = texel_at(column, row);
+    const Vec3 texel = test.environment ? mean_texel() : texel_at(column, row);
     const Vec3 geo = quad_normal(quad);
     // (round M) the material table's: a texture without a kind is painted
     const MaterialKind kind = test.known ? test.kind : MaterialKind::kPainted;
@@ -419,6 +436,10 @@ bool expected(const Case& given, const Quad& quad, uint32_t px, uint32_t py, Vec
             core::at(m.f0, channel) += (lacquer_f0 - core::at(m.f0, channel)) * share;
         }
         m.roughness += (lacquer_rough - m.roughness) * share;
+        for (std::size_t channel = 0; channel < 3;
+             ++channel) { // (where it lies on a bare metal, the colour is a diffuse one)
+            core::at(m.albedo, channel) = metal ? core::at(albedo, channel) * share : core::at(m.albedo, channel);
+        }
     }
     // (added for the characters) a character model's cloth has its sheen, its hair its fibres
     if (test.model && test.lit && (kind == MaterialKind::kCloth || kind == MaterialKind::kDenim)) {
@@ -569,7 +590,7 @@ void draw_case(render::Gpu& gpu, const Case& test, const Quad& quad, GpuTexture*
     }
     gpu.set_sampler_state(0, GpuSamplerState::kAddressU, value::kAddressClamp);
     gpu.set_sampler_state(0, GpuSamplerState::kAddressV, value::kAddressClamp);
-    gpu.set_stage_state(0, GpuStageState::kTexCoordIndex, 0);
+    gpu.set_stage_state(0, GpuStageState::kTexCoordIndex, test.environment ? value::kTexGenCameraReflection : 0);
     gpu.set_pixel_shader(shader);
     const std::array<float, 4> c0{kMid, kMid, kMid, kMid};
     gpu.set_pixel_constants(0, c0.data(), 1);
@@ -602,6 +623,7 @@ void draw_case(render::Gpu& gpu, const Case& test, const Quad& quad, GpuTexture*
     }
     gpu.set_surface_coat({});
     gpu.set_own_colour(false);
+    gpu.set_stage_state(0, GpuStageState::kTexCoordIndex, 0);
 }
 
 void run_case(render::Gpu& gpu, GpuSurface* target, const Case& test, render::GpuPixelShader* shader, Tally* tally)
@@ -913,15 +935,24 @@ int run(const Options& options, SDL_Window* window)
         constexpr uint32_t kCoatClearTexel = render::rt::kMaskClear | render::rt::kCoatMaskTexelAlpha;
         const Vec3 yellow{0.5F, 0.5F, 0.0F}; // (round VCOLOUR: the C-O-M-B-O letters' vertex colour, 128 128 0)
         const Vec3 black_paint{0.03F, 0.03F, 0.03F}; // (round VCOLOUR2: the PT Cruiser body's one vertex colour, 08 08 08)
-        const std::array<Case, 22> cases{{
+        const std::array<Case, 25> cases{{
             {.name = "lit, facing the camera"},
             {.name = "lit, turned 35 / 20 degrees", .yaw = kYaw, .pitch = kPitch},
             {.name = "lit, u mirrored", .yaw = kYaw, .pitch = kPitch, .mapping = Mapping::kMirrored},
             {.name = "lit, mapping turned 90 degrees", .yaw = -kYaw, .pitch = kPitch, .mapping = Mapping::kRotated},
             {.name = "lit, u and v mirrored", .yaw = kYaw, .pitch = -kPitch, .mapping = Mapping::kBoth},
             {.name = "baked, sunlit", .yaw = kYaw, .pitch = kPitch, .lit = false},
-            {.name = "baked, in the shade", .yaw = -kYaw, .pitch = kPitch, .mapping = Mapping::kMirrored, .lit = false, .bake = dark},
-            {.name = "baked, no normals in the vertices", .yaw = kYaw, .pitch = -kPitch, .lit = false, .normals = false},
+            {.name = "baked, in the shade",
+             .yaw = -kYaw,
+             .pitch = kPitch,
+             .mapping = Mapping::kMirrored,
+             .lit = false,
+             .bake = dark},
+            {.name = "baked, no normals in the vertices",
+             .yaw = kYaw,
+             .pitch = -kPitch,
+             .lit = false,
+             .normals = false},
             {.name = "lit, metal", .yaw = kYaw, .pitch = kPitch, .kind = MaterialKind::kMetal},
             {.name = "baked, metal", .yaw = -kYaw, .pitch = kPitch, .lit = false, .kind = MaterialKind::kMetal},
             {.name = "lit, glass (roughness 0)", .yaw = kYaw, .pitch = kPitch, .kind = MaterialKind::kGlass},
@@ -929,22 +960,61 @@ int run(const Options& options, SDL_Window* window)
             {.name = "lit, no kind: painted", .yaw = kYaw, .pitch = kPitch, .known = false},
             {.name = "rt_pbr off, lit: the original's", .yaw = kYaw, .pitch = kPitch, .pbr = false},
             {.name = "rt_pbr off, baked: the original's", .yaw = kYaw, .lit = false, .pbr = false},
-            {.name = "lit, a shine mask's coat where the texel is opaque", .yaw = kYaw, .pitch = kPitch, .coat = 1.0F,
+            {.name = "lit, a shine mask's coat where the texel is opaque",
+             .yaw = kYaw,
+             .pitch = kPitch,
+             .coat = 1.0F,
              .coat_masks = kCoatWhereOpaque},
-            {.name = "baked, a coat where the texture is clear (vertex alpha)", .yaw = kYaw, .pitch = kPitch, .lit = false,
-             .coat = 1.0F, .coat_masks = kCoatWhereClear},
-            {.name = "lit, a coat at 0.6 under two masks", .yaw = -kYaw, .pitch = kPitch, .coat = 0.6F,
+            {.name = "baked, a coat where the texture is clear (vertex alpha)",
+             .yaw = kYaw,
+             .pitch = kPitch,
+             .lit = false,
+             .coat = 1.0F,
+             .coat_masks = kCoatWhereClear},
+            {.name = "lit, a coat at 0.6 under two masks",
+             .yaw = -kYaw,
+             .pitch = kPitch,
+             .coat = 0.6F,
              .coat_masks = kCoatWhereOpaque | (kCoatClearTexel << render::rt::kCoatMaskBits)},
             // (round VCOLOUR) an object whose vertex colour is its material's colour: lit, baked with normals and without
-            {.name = "own colour, lit: the vertex colour in the albedo", .yaw = kYaw, .pitch = kPitch, .bake = yellow,
+            {.name = "own colour, lit: the vertex colour in the albedo",
+             .yaw = kYaw,
+             .pitch = kPitch,
+             .bake = yellow,
              .own_colour = true},
-            {.name = "own colour, baked: the vertex colour in the albedo, not the light", .yaw = kYaw, .pitch = kPitch,
-             .lit = false, .bake = yellow, .own_colour = true},
-            {.name = "own colour, baked, no normals (the letters' vertex format)", .yaw = -kYaw, .pitch = kPitch,
-             .lit = false, .normals = false, .bake = yellow, .own_colour = true},
+            {.name = "own colour, baked: the vertex colour in the albedo, not the light",
+             .yaw = kYaw,
+             .pitch = kPitch,
+             .lit = false,
+             .bake = yellow,
+             .own_colour = true},
+            {.name = "own colour, baked, no normals (the letters' vertex format)",
+             .yaw = -kYaw,
+             .pitch = kPitch,
+             .lit = false,
+             .normals = false,
+             .bake = yellow,
+             .own_colour = true},
             // (round VCOLOUR2) one vertex colour over a grey texture: the PT Cruiser's black body
-            {.name = "own colour, lit: one dark vertex colour over the texture", .yaw = kYaw, .pitch = kPitch,
-             .bake = black_paint, .own_colour = true},
+            {.name = "own colour, lit: one dark vertex colour over the texture",
+             .yaw = kYaw,
+             .pitch = kPitch,
+             .bake = black_paint,
+             .own_colour = true},
+            // a painted reflection (an environment map): its picture's mean colour at every pixel, whatever the view; a coat
+            // on a bare metal: the share it covers has the texture's colour again
+            {.name = "an environment map, lit: its mean colour", .yaw = kYaw, .pitch = kPitch, .environment = true},
+            {.name = "an environment map, baked: its mean colour",
+             .yaw = -kYaw,
+             .pitch = kPitch,
+             .lit = false,
+             .environment = true},
+            {.name = "lit, metal under a coat where the texel is opaque",
+             .yaw = kYaw,
+             .pitch = kPitch,
+             .kind = MaterialKind::kMetal,
+             .coat = 1.0F,
+             .coat_masks = kCoatWhereOpaque},
         }};
         for (const Case& test : cases) {
             run_case(gpu, target, test, shader, &tally);

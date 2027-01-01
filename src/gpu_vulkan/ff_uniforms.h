@@ -170,6 +170,9 @@ struct FragmentUniforms {
     // Russian roulette (the experiment rt dev coverage_roulette 1, a view under a temporal resolve); w: 1 - its part a half or under takes the light of
     // its kept part beside it (ff_shaders.cpp light_find_beside; 0: rt dev coverage_beside 0)
     Float4 coverage{};
+    // (NOT ORIGINAL) The texel each environment-mapped stage gives a surface lit per pixel (engine/gfx/rt_scene.h
+    // Material::painted_reflection): r in the low byte, then g, b, a; read where alpha_reference.w has the stage's bit
+    std::array<uint32_t, kStageCount> painted_reflection{};
 };
 
 // (NOT ORIGINAL - rt_pbr) Binding 6, the per-pixel lighting's (fragment shader). Directions are in camera space (the
@@ -278,7 +281,7 @@ constexpr std::size_t kVectorBytes = 16;
 static_assert(offsetof(VertexUniforms, texture_matrix) == 3 * kMatrixBytes, "std140: matrices are 64 bytes");
 static_assert(offsetof(VertexUniforms, pixel) == (3 + kStageCount) * kMatrixBytes, "std140");
 constexpr std::size_t kVectorsBeforeLights = 10; // pixel ... point_scale
-constexpr std::size_t kFragmentVectors = kPixelShaderConstants + 6;
+constexpr std::size_t kFragmentVectors = kPixelShaderConstants + 7;
 static_assert(offsetof(VertexUniforms, light_direction) == offsetof(VertexUniforms, pixel) + (kVectorsBeforeLights * kVectorBytes),
               "std140: vectors are 16 bytes");
 static_assert(offsetof(VertexUniforms, previous_clip) == offsetof(VertexUniforms, light_direction) + (4 * kMaxLights * kVectorBytes),

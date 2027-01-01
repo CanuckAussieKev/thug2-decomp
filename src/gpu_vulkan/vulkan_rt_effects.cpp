@@ -418,8 +418,8 @@ vec3 hit_albedo(uint id, uint instance, uint primitive, vec2 barycentrics, mat4x
     vec2 uv = hit_uv(v, barycentrics);
     // (round F) the game's display-referred colours decoded: an albedo in linear light, as the frame's inputs are; (round
     // MATALB) as every ray's albedo is (material_albedo)
-    return material_albedo(id, linear_from_display(min((material_texel_lod(id, uv, level_for(id, v, a, b, c, width)) *
-                                                        material(id).colour).rgb,
+    return material_albedo(id, linear_from_display(min(material_first(id, material_texel_lod(id, uv, level_for(id, v, a, b,
+                                                                                                                c, width))).rgb,
                                                        vec3(1.0))));
 }
 

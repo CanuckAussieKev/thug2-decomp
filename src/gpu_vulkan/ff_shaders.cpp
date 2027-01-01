@@ -1581,7 +1581,10 @@ void surface_coat_layer(std::string& out, const FragmentKey& key, uint32_t sampl
               num(rt::kInPlaceMaterials - 1U),
               ")];\n"
               "        surface_m.f0 = mix(surface_m.f0, vec3(coat_material.x), surface_coat);\n"
-              "        surface_m.roughness = mix(surface_m.roughness, coat_material.y, surface_coat);\n    }"});
+              "        surface_m.roughness = mix(surface_m.roughness, coat_material.y, surface_coat);\n"
+              // (the coat is a dielectric's: on a bare metal the surface is as much less of a metal - the rays'
+              // hit_surface_at the same)
+              "        surface_m.albedo = mix(surface_m.albedo, surface_albedo, s.params.x * surface_coat);\n    }"});
 }
 
 // (NOT ORIGINAL - round GPU2) Whether a see-through fragment that traces its own light (surface_sun_key) leaves anything
@@ -1949,8 +1952,9 @@ bool layer_laid(const FragmentKey& key) { return layer_key(key) && (key.light & 
 void fragment_declarations(std::string& out, const FragmentKey& key, uint32_t sampled)
 {
     add(out, {"layout(set = 0, binding = ", num(kFragmentUniformsBinding), ", std140) uniform FragmentUniforms {"});
-    add(out, {"    vec4 constant[8];\n    vec4 texture_factor;\n    vec4 fog_colour;\n    vec4 fog;\n"
-              "    vec4 alpha_reference;\n    vec4 pass_tint;\n    vec4 coverage;\n} u;"});
+    add(out,
+        {"    vec4 constant[8];\n    vec4 texture_factor;\n    vec4 fog_colour;\n    vec4 fog;\n"
+         "    vec4 alpha_reference;\n    vec4 pass_tint;\n    vec4 coverage;\n    uvec4 painted_reflection;\n} u;"});
     // (round RR2: not a key with the forward rays' declarations - surface_traced_declarations: the rays' own text has it,
     // vulkan_rt_scene.cpp cutout_rays_glsl)
     if ((key.light & kLightDepthHalf) != 0U && !surface_sun_key(key)) {
@@ -2194,22 +2198,23 @@ std::string op_value(StageOp op, const OpArgs& args, bool alpha)
 }
 
 // (NOT ORIGINAL - round BIAS) On a surface lit per pixel, a stage sampled along the reflection vector (the game's
-// environment-mapped pass: a painted reflection) adds no colour to the albedo - its texel reads black, its alpha kept for
-// the blends. The surface's reflection is the reflections pass's (its traced light on the specular albedo); lit as an
-// albedo, the painted one was a second reflection under the lamps - BO's bank windows a glass pane whose environment
-// map (a night city with lit squares) the lamps lit as a white wall. The rays' surfaces take the same rule
-// (vulkan_rt_materials.h material_colour: the first pass black when it is the environment pass, environment layers
-// none).
+// environment-mapped pass: a painted reflection) reads one texel at every pixel: its picture's mean - the colour the game
+// gives the surface there (engine/gfx/rt_scene.h Material::painted_reflection says why) -, the first stage's alpha its
+// own pixel's (what the draw blends by and tests). The surface's reflection is the traced one on its specular albedo; lit
+// as a picture, the painted one was a second reflection under the lamps - BO's bank windows a glass pane whose
+// environment map (a night city with lit squares) the lamps lit as a white wall. The rays' surfaces take the same rule
+// (vulkan_rt_materials.h material_first, material_colour).
 // Which stages those are is the draw's (u.alpha_reference.w: a bit per stage - vulkan_draws.cpp set_uniforms, from the
 // vertex half's coordinates; the fragment key has no room for them).
-void environment_texel_black(std::string& out, const FragmentKey& key, std::size_t stage, const std::string& texel,
-                             std::string_view indent)
+void environment_texel(std::string& out, const FragmentKey& key, std::size_t stage, const std::string& texel,
+                       std::string_view indent)
 {
     if ((key.surface & kSurfaceLighting) == 0U) {
         return;
     }
-    add(out, {std::string(indent), "if ((int(u.alpha_reference.w) & ", num(1U << stage), ") != 0) ", texel,
-              ".rgb = vec3(0.0);"});
+    const std::string part = stage == 0 ? ".rgb" : "";
+    add(out, {std::string(indent), "if ((int(u.alpha_reference.w) & ", num(1U << stage), ") != 0) ", texel, part,
+              " = unpackUnorm4x8(u.painted_reflection[", num(stage), "])", part, ";"});
 }
 
 // The texture stages: CURRENT starts as the diffuse colour; each enabled stage computes its colour and alpha from its
@@ -2226,7 +2231,7 @@ void fragment_stages(std::string& out, const FragmentKey& key, uint32_t sampled)
         add(out, {"    {"});
         if (has_stage(sampled, stage)) {
             add(out, {"        vec4 tex = stage_texel(", num(stage), ", texture(t", num(stage), "_map, ", coord_of(key, stage), "));"});
-            environment_texel_black(out, key, stage, "tex", "        ");
+            environment_texel(out, key, stage, "tex", "        ");
             if (stage == 0) { // (NOT ORIGINAL - the surface trails: stage 0's texel covered)
                 trail_albedo(out, key, "tex.rgb", "        ");
             } else if ((key.trails & kTrailSnow) != 0U) {
@@ -2324,7 +2329,7 @@ void ps_common(std::string& out, const FragmentKey& key, uint32_t textures)
     for (uint32_t index = 0; index < textures; ++index) {
         add(out, {"    vec4 t", num(index), " = stage_texel(", num(index), ", texture(t", num(index), "_map, ",
                   coord_of(key, index), "));"});
-        environment_texel_black(out, key, index, "t" + num(index), "    ");
+        environment_texel(out, key, index, "t" + num(index), "    ");
         if ((key.surface & kSurfaceCel) != 0U && (key.surface & kSurfaceCelHull) == 0U) {
             // (added by cel shading - rt_cel_flatten) the colour toward a blurrier mip, its alpha (cut-outs) as it was
             add(out, {"    t", num(index), ".rgb = mix(t", num(index), ".rgb, texture(t", num(index), "_map, ",

@@ -103,6 +103,8 @@ enum InstanceFlag : uint32_t {
     // sky's, the lamps', the bounce light's, the path tracer's -, never a camera ray's or a reflection's (its own instance
     // mask: vulkan_rt_scene.h kMaskLightOnly); not drawn, no collision
     kLightOnly = 1U << 12,
+    // (a Material's flags only) its first pass is a painted reflection: Material::painted_reflection is its colour
+    kPaintedReflection = 1U << 13,
 };
 
 // (round EMIT) The front of a triangle the game draws one-sided: (b - a) x (c - a) x kFrontFaceSign points out of it, the
@@ -242,8 +244,8 @@ struct Material {
     // shading lights. A hit's base colour is the same composite (vulkan_rt_materials.h material_colour), so every ray
     // reflects off the surface the frame shows: before, the first pass alone - BO's bank windows (a frosted white pass
     // under a dark one with the lit panes' holes) white in every ray and the path tracer, ~3 x the frame's albedo.
-    // Environment-mapped passes compose as black (their colour is the reflection, the reflections pass's - colour 0 here;
-    // an environment-mapped first pass likewise: material_colour); pass k + 1 is layers[k] (mode 0: none).
+    // An environment-mapped pass is a painted reflection, `painted_reflection` its picture's mean texel (below); pass
+    // k + 1 is layers[k] (mode 0: none).
     struct LayerPass {
         GpuTexture* texture = nullptr;           // null: untextured (white)
         uint32_t mode = 0;                       // its blend mode (kBlendMode*, 1 - 13); 0: not composed
@@ -252,10 +254,23 @@ struct Material {
         uint32_t address_v = 1;
         bool texture_alpha = false;              // its alpha the texel's (flag 0x1000), else 2 x the vertex alpha x it
         std::array<float, 4> colour{1.0F, 1.0F, 1.0F, 0.0F}; // the pass's colour doubled (rgb) and its fixed alpha
+        bool environment = false; // environment mapped: its texel `painted_reflection`, everywhere
+        std::array<float, 4> painted_reflection{};
         bool operator==(const LayerPass&) const = default;
     };
     static constexpr std::size_t kLayerPasses = 3;
     std::array<LayerPass, kLayerPasses> layers{};
+    // The colour a painted reflection gives its surface. The game draws its shiny things - a steel rail, a chromed
+    // truss, a window in a wall's texture - with a small picture of a reflection in place of (or over) their texture, lit by
+    // the same vertex light as any texture: that picture is the only place the surface's own colour is in the game's data.
+    // Where on the picture a pixel reads turns with the view, so the surface itself has its mean (the texels' mean light -
+    // RayTracing::texture_mean) at every pixel, x the pass's colour, blended as the pass is; the reflection over it is
+    // the one light model's, of the world that is there. Lit as a picture, its highlights were a second reflection (a
+    // night city's lit squares white under the lamps - round BIAS); taken as black, as from then on, every surface the
+    // game draws so was its texture's clear part: black (San Jose's rails, 0.01 for 0.32). Water has none (black): what
+    // is seen in water is its body and its reflection, both physical. The raster's stages take the same texel
+    // (gpu_vulkan/vulkan_draws.cpp, ff_shaders.cpp environment_texel). This one the first pass's (kPaintedReflection).
+    std::array<float, 4> painted_reflection{};
     // (round PT-B - rt_surface_class.h) the least alpha of its texture's texels (0 - 1), as the device samples them
     // (RayTracing::texture_alpha): 1 untextured, 0 not known. With the vertex alpha it decides a blended surface's class.
     float least_texel_alpha = 0.0F;
@@ -381,6 +396,13 @@ public:
     {
         (void)texture;
         return {};
+    }
+    // The mean texel of the texture's first level (r, g, b, a; 0 - 1): the colour whose light is its texels' mean light
+    // (Material::painted_reflection). Opaque black where it isn't known.
+    [[nodiscard]] virtual std::array<float, 4> texture_mean(GpuTexture* texture) const
+    {
+        (void)texture;
+        return {0.0F, 0.0F, 0.0F, 1.0F};
     }
     virtual void begin_frame(const FrameRecord& record) = 0;
     // (R2) The ray through the last frame's scene, traced now (slow: the frame's work is finished first) - for tools,

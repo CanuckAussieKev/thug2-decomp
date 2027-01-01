@@ -13,6 +13,7 @@
 
 #include "base/core/checked_index.h"
 #include "engine/gfx/gpu.h"
+#include "engine/gfx/rt_display.h"
 
 namespace render::vulkan {
 
@@ -417,6 +418,103 @@ std::optional<LevelAlpha> level_alpha(uint32_t d3d_format, Extent extent, std::s
     }
     count_tiles();
     return out;
+}
+
+namespace {
+
+// A DXT block's texels (b, g, r, a), its 16 in rows of 4: the colour block's two RGB565 ends and what lies between them
+// (two steps of a third - or, DXT1 with its first end not above its second, a half and transparent black).
+std::array<std::array<uint8_t, 4>, kTexelsPerBlock> block_texels(uint32_t d3d_format, std::span<const uint8_t> block)
+{
+    const std::array<uint32_t, kTexelsPerBlock> alphas = block_alphas(d3d_format, block);
+    const std::span<const uint8_t> colours = block.last(kBc1BlockBytes);
+    const auto word = [&colours](std::size_t at) {
+        return uint32_t{core::at(colours, at)} | (uint32_t{core::at(colours, at + 1)} << kByteBits);
+    };
+    const bool four = d3d_format != gpu_value::kFormatDxt1 || word(0) > word(2);
+    const std::array<uint8_t, 4> first = texel_565(word(0));
+    const std::array<uint8_t, 4> second = texel_565(word(2));
+    std::array<std::array<uint8_t, 4>, 4> ends{first, second, {}, {}};
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        const uint32_t a = core::at(first, channel);
+        const uint32_t b = core::at(second, channel);
+        core::at(core::at(ends, 2), channel) = static_cast<uint8_t>(four ? ((2 * a) + b) / 3 : (a + b) / 2);
+        core::at(core::at(ends, 3), channel) = static_cast<uint8_t>(four ? (a + (2 * b)) / 3 : 0);
+    }
+    const uint32_t indices = word(kBc1IndexAt) | (word(kBc1IndexAt + 2) << (2 * kByteBits));
+    std::array<std::array<uint8_t, 4>, kTexelsPerBlock> texels{};
+    for (uint32_t texel = 0; texel < kTexelsPerBlock; ++texel) {
+        core::at(texels, texel) = core::at(ends, (indices >> (2 * texel)) & 3U);
+        core::at(core::at(texels, texel), 3) = static_cast<uint8_t>(core::at(alphas, texel));
+    }
+    return texels;
+}
+
+} // namespace
+
+std::optional<std::array<float, 4>> level_mean(uint32_t d3d_format, Extent extent, std::span<const uint8_t> source)
+{
+    const LevelLayout layout = d3d_level_layout(d3d_format, extent);
+    if (layout.bytes() == 0 || source.size() < layout.bytes()) {
+        return std::nullopt;
+    }
+    std::array<double, 4> sum{}; // (b, g, r in linear light, a)
+    const auto add = [&sum](const std::array<uint8_t, 4>& bgra) {
+        for (std::size_t channel = 0; channel < 4; ++channel) {
+            const double value = static_cast<double>(core::at(bgra, channel)) / kFull;
+            core::at(sum, channel) += channel < 3 ? rt::linear_from_display(value) : value;
+        }
+    };
+    if (is_block_compressed(d3d_format)) {
+        const uint32_t block_bytes = d3d_block_bytes(d3d_format);
+        for (uint32_t row = 0; row < layout.rows; ++row) {
+            for (uint32_t column = 0; column * kBlockSide < extent.width; ++column) {
+                const std::array<std::array<uint8_t, 4>, kTexelsPerBlock> texels =
+                    block_texels(d3d_format, source.subspan((static_cast<std::size_t>(row) * layout.pitch) +
+                                                                (std::size_t{column} * block_bytes),
+                                                            block_bytes));
+                for (uint32_t texel = 0; texel < kTexelsPerBlock; ++texel) {
+                    if ((column * kBlockSide) + (texel % kBlockSide) < extent.width &&
+                        (row * kBlockSide) + (texel / kBlockSide) < extent.height) {
+                        add(core::at(texels, texel));
+                    }
+                }
+            }
+        }
+    } else {
+        const uint32_t texel_bytes = d3d_pixel_bytes(d3d_format);
+        for (uint32_t line = 0; line < extent.height; ++line) {
+            const std::span<const uint8_t> texels =
+                source.subspan(static_cast<std::size_t>(line) * layout.pitch, std::size_t{extent.width} * texel_bytes);
+            for (std::size_t at = 0; at < texels.size(); at += texel_bytes) {
+                const uint32_t word =
+                    texel_bytes == kTexelBytes16
+                        ? uint32_t{core::at(texels, at)} | (uint32_t{core::at(texels, at + 1)} << kByteBits)
+                        : 0U;
+                switch (d3d_format) {
+                case gpu_value::kFormatA8R8G8B8:
+                case gpu_value::kFormatX8R8G8B8:
+                    add({core::at(texels, at), core::at(texels, at + 1), core::at(texels, at + 2),
+                         d3d_format == gpu_value::kFormatA8R8G8B8 ? core::at(texels, at + 3) : uint8_t{kFull}});
+                    break;
+                case gpu_value::kFormatR5G6B5:
+                    add(texel_565(word));
+                    break;
+                case gpu_value::kFormatA1R5G5B5:
+                case gpu_value::kFormatX1R5G5B5:
+                    add(texel_1555(word, d3d_format == gpu_value::kFormatA1R5G5B5));
+                    break;
+                default:
+                    return std::nullopt;
+                }
+            }
+        }
+    }
+    const double texels = static_cast<double>(extent.width) * extent.height;
+    const auto colour = [&sum, texels](std::size_t channel) {
+        return static_cast<float>(rt::display_from_linear(core::at(sum, channel) / texels));
+    };
+    return std::array<float, 4>{colour(2), colour(1), colour(0), static_cast<float>(core::at(sum, 3) / texels)};
 }
 
 std::optional<bool> level_alpha_opaque(uint32_t d3d_format, Extent extent, std::span<const uint8_t> source)
