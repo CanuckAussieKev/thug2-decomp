@@ -107,13 +107,18 @@ public:
     void test_far_as_source(bool base_update);
     // NOT ORIGINAL (round TWINTH28) - that counter (dormancy.h source_far_counter).
     [[nodiscard]] int source_counter() const { return source_counter_; }
+    // NOT ORIGINAL (round THPS4DRIFT) - an object whose updates don't all run the base update (THPS4's bouncy object: none
+    // while at rest): off, the far test takes nothing off the counter and the object's count_base_update does.
+    void set_counts_by_itself(bool on) { counts_by_itself_ = on; }
+    void count_base_update();
 
 private:
     // NOT ORIGINAL (round TWINTH19) - configure_from_data's suspension under set_suspend_as_source (THPS4.exe's).
     void configure_as_source(script::Struct* params);
 
     bool never_suspend_{true}; // +0x18
-    std::array<uint8_t, 3> pad19{};
+    bool counts_by_itself_{true}; // (not original - set_counts_by_itself)
+    std::array<uint8_t, 2> pad1A{};
     float suspend_distance_;         // +0x1C (inches)
     float suspend_distance_squared_; // +0x20
     float distance_squared_{};       // +0x24 to the camera, at the last check (0 when not checked)

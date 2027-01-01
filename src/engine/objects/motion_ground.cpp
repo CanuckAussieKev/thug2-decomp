@@ -85,9 +85,39 @@ bool get_ground_hit(std::array<maths::Vec4, 3>& triangle, const maths::Vec4* end
     return true;
 }
 
+// NOT ORIGINAL (rounds VERTLAND, THPS4DRIFT) - a THPS4 script's jump (Obj_Jump ... lands_where_started), as THPS4's engine
+// steps it (THPS4.exe 0x004A15C0, called at 0x004A1C41 after the frame's move): the jump's height is its own (+0x320,
+// from Obj_Jump's place on), the object's meanwhile the move's. Under the height it began at, straight above that place
+// it lands there; moved sideways since, the object - at the move's height - is put on the ground under it by its own
+// stick-to-ground distances (0x004A8600: none found, or none set, and it stays), that is the new place and height, and
+// the jump lands there when it is under it. The height lies in the object's afterwards (0x004A1C46).
+void KinematicsModule::update_source_jump()
+{
+    // (0x004A15C3-0x004A1607: frame x frame x 0.5 x gravity + speed x frame + height, then the speed)
+    const maths::X87 frame = step_seconds_;
+    jump_.pos.y = static_cast<float>((frame * frame * 0.5 * jump_.gravity) + (maths::X87(jump_.speed) * frame) + jump_.pos.y);
+    jump_.speed = static_cast<float>((maths::X87(jump_.gravity) * frame) + jump_.speed);
+    const maths::Vec4& pos = entity()->at_point();
+    if (jump_.pos.y < jump_.start.y) {
+        if (jump_.start.x != pos.x || jump_.start.z != pos.z) {
+            put_on_ground_at_once();
+            jump_.start = pos;
+        }
+        if (jump_.pos.y < jump_.start.y) {
+            jump_.pos.y = jump_.start.y;
+            motion_flags_ &= ~kMotionJumping;
+        }
+    }
+    jump_.pos = {.x = pos.x, .y = jump_.pos.y, .z = pos.z, .w = pos.w};
+}
+
 // 0x00424870
 void KinematicsModule::update_jump()
 {
+    if (jump_.lands_where_started) {
+        update_source_jump();
+        return;
+    }
     const maths::Vec4& pos = entity()->at_point();
     float x = pos.x;
     float z = pos.z;
@@ -107,24 +137,7 @@ void KinematicsModule::update_jump()
     }
     auto y = static_cast<float>(maths::X87(pos.y) + rise);
     jump_.speed = static_cast<float>(fall + jump_.speed);
-    if (jump_.lands_where_started) {
-        // NOT ORIGINAL (round VERTLAND) - a THPS4 script's jump, ended as THPS4's engine ends it (0x004A15C0 in its
-        // exe): at the height it began at while the object is straight above it, else on the ground under the object.
-        // THUG2's end (below) is the first thing a short line down meets: on a vertical wall that is the curve far
-        // under the lip - the skate shop's pros fell past the lip their way in starts at, and were then taken up again.
-        if (y < jump_.start.y && (x != jump_.start.x || z != jump_.start.z)) {
-            render::ProbeRay feeler; // (from the height before this step: no ground skipped by a fast fall)
-            auto above = static_cast<float>(maths::X87(w) + 1.0F);
-            feeler.line().start = {.x = x, .y = pos.y + jump_.col_above, .z = z, .w = above};
-            feeler.line().end = {.x = x, .y = y - jump_.col_below, .z = z, .w = above};
-            const bool ground = feeler.get_hit_shape(true, false) != 0;
-            jump_.start = {.x = x, .y = ground ? feeler.contact_pos().y : y, .z = z, .w = w};
-        }
-        if (y < jump_.start.y) {
-            motion_flags_ &= ~kMotionJumping;
-            y = jump_.start.y;
-        }
-    } else if (rise < 0.0) {
+    if (rise < 0.0) {
         // (coming down: landed at land_height, or on whatever is below)
         if (jump_.has_land_height) {
             if (y < jump_.land_height) {
@@ -152,46 +165,56 @@ bool g_stick_to_ground_at_once = false; // (NOT ORIGINAL - set_stick_to_ground_a
 
 void set_stick_to_ground_at_once(bool on) { g_stick_to_ground_at_once = on; }
 
-// 0x00425F40
-bool KinematicsModule::stick_to_ground()
+// NOT ORIGINAL (round TWINTH22) - THPS4.exe's 0x004A8600 (set_stick_to_ground_at_once; a THPS4 jump's landing)
+bool KinematicsModule::put_on_ground_at_once()
 {
     if (ground_.above == 0.0F && ground_.below == 0.0F) {
         return false;
     }
     maths::Mat4& matrix = entity()->basis_frame();
     maths::Vec4& pos = entity()->at_point();
-    if (g_stick_to_ground_at_once) {
-        // NOT ORIGINAL (round TWINTH22) - THPS4.exe's 0x004A8600 (set_stick_to_ground_at_once): the right row, then
-        // the line's ends (x87 sums stored once), the object put at the ground's point
-        const maths::Vec4& up = core::at(matrix.row, 1);
-        const maths::Vec4& at = core::at(matrix.row, 2);
-        core::at(matrix.row, 0) = {.x = static_cast<float>((maths::X87(up.y) * at.z) - (maths::X87(up.z) * at.y)),
-                                   .y = static_cast<float>((maths::X87(up.z) * at.x) - (maths::X87(up.x) * at.z)),
-                                   .z = static_cast<float>((maths::X87(up.x) * at.y) - (maths::X87(up.y) * at.x)),
-                                   .w = 0.0F};
-        core::at(matrix.row, 0).make_unit();
-        const auto w = static_cast<float>(maths::X87(pos.w) + 1.0F);
-        const maths::Vec4 start = {
-            .x = pos.x,
-            .y = static_cast<float>((maths::x87fn::fabs(maths::X87(ground_.above)) * maths::kInchesPerFoot) + pos.y),
-            .z = pos.z,
-            .w = w};
-        const maths::Vec4 end = {
-            .x = pos.x,
-            .y = static_cast<float>(-(maths::x87fn::fabs(maths::X87(ground_.below)) * maths::kInchesPerFoot) + pos.y),
-            .z = pos.z,
-            .w = w};
-        maths::Vec4 hit;
-        if (!get_ground_hit(ground_.triangle, &end, &start, &hit)) {
-            return false;
-        }
-        // (THPS4 puts the whole point, its w the line's - pos.w + 1; the w kept here)
-        pos.x = hit.x;
-        pos.y = hit.y;
-        pos.z = hit.z;
-        ground_offset_ = 0.0F;
-        return true;
+    // The right row, then the line's ends (x87 sums stored once), the object put at the ground's point
+    const maths::Vec4& up = core::at(matrix.row, 1);
+    const maths::Vec4& at = core::at(matrix.row, 2);
+    core::at(matrix.row, 0) = {.x = static_cast<float>((maths::X87(up.y) * at.z) - (maths::X87(up.z) * at.y)),
+                               .y = static_cast<float>((maths::X87(up.z) * at.x) - (maths::X87(up.x) * at.z)),
+                               .z = static_cast<float>((maths::X87(up.x) * at.y) - (maths::X87(up.y) * at.x)),
+                               .w = 0.0F};
+    core::at(matrix.row, 0).make_unit();
+    const auto w = static_cast<float>(maths::X87(pos.w) + 1.0F);
+    const maths::Vec4 start = {
+        .x = pos.x,
+        .y = static_cast<float>((maths::x87fn::fabs(maths::X87(ground_.above)) * maths::kInchesPerFoot) + pos.y),
+        .z = pos.z,
+        .w = w};
+    const maths::Vec4 end = {
+        .x = pos.x,
+        .y = static_cast<float>(-(maths::x87fn::fabs(maths::X87(ground_.below)) * maths::kInchesPerFoot) + pos.y),
+        .z = pos.z,
+        .w = w};
+    maths::Vec4 hit;
+    if (!get_ground_hit(ground_.triangle, &end, &start, &hit)) {
+        return false;
     }
+    // (THPS4 puts the whole point, its w the line's - pos.w + 1; the w kept here)
+    pos.x = hit.x;
+    pos.y = hit.y;
+    pos.z = hit.z;
+    ground_offset_ = 0.0F;
+    return true;
+}
+
+// 0x00425F40
+bool KinematicsModule::stick_to_ground()
+{
+    if (ground_.above == 0.0F && ground_.below == 0.0F) {
+        return false;
+    }
+    if (g_stick_to_ground_at_once) {
+        return put_on_ground_at_once();
+    }
+    maths::Mat4& matrix = entity()->basis_frame();
+    maths::Vec4& pos = entity()->at_point();
     if (ground_.height_only) {
         // The right axis from up and at, then the ground under it: the height to make up (Update eases it in).
         const maths::Vec4& up = core::at(matrix.row, 1);

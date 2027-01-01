@@ -7,17 +7,17 @@
 #include "base/maths/mat4.h"
 #include "base/maths/vec4.h"
 #include "engine/objects/entity.h"
+#include "engine/script/param_struct.h"
 
 namespace script {
 class Script;
-class Struct;
 } // namespace script
 
-// NOT ORIGINAL (round TWINTH27) - THPS3's bouncy object (its class BouncyObject: THPS3.exe's CBouncyObj, made by
-// 0x004847A0 -> 0x00483320, its task 0x00484790 -> 0x004843D0), in the place of THUG2's rigid body for the nodes the
+// NOT ORIGINAL (rounds TWINTH27, THPS4DRIFT) - THPS3's and THPS4's bouncy object. THPS3's (its class
+// BouncyObject: made by 0x004847A0 -> 0x00483320, its task 0x00484790 -> 0x004843D0) stands in the place of THUG2's rigid body for the nodes the
 // THPS3 converter gives THPS3's own parameters (SourceBouncy - the node's THPS3 fields, its model's box). THUG2's own
-// bouncy objects (and THPS4's ports) keep THUG2's rigid body: the component is chosen by the node's data
-// (choose_bouncy_component), not by a mode.
+// bouncy objects keep THUG2's rigid body: the component is chosen by the node's data (choose_bouncy_component), not by
+// a mode.
 //
 // Its frame (0x004843D0), after the object's script:
 //   - the knock test, unless BouncyObj_PlayerCollisionOff is on, or it is flying (state 2) and either dies at rest or
@@ -40,6 +40,16 @@ class Struct;
 //      (pitch rnd(40) + 80, volume speed / (Bounciness x 1000) x 100) and turns the matrix by rnd(2 x BounceRot) -
 //      BounceRot degrees about each axis, the spin chosen again;
 //   2  the settle (RestOrientationType 1-3): the matrix slerped to the rest orientation over half a second.
+// THPS4's (THPS4.exe's set-up 0x00496E90, task 0x004981A0, Go 0x00498000, motion 0x004976D0, members 0x00496D90) is the
+// same object but for these, which a SourceBouncy with a KnockRadius (the THPS4 converter's) says:
+//   - the knock test is a sphere's: a skater nearer than KnockRadius to it (+0x70C: half the diagonal of its collision's
+//     box - also the radius of its flight, +0x708, here ContactRadius - or without a CollisionMode its CollisionRadius,
+//     with no flight radius);
+//   - a knock first runs the node's CollideScript on the object, at once (0x00425930), then reads the skater's velocity;
+//   - at rest it has no base update (0x004984B8): the far test's first-frames counter stands still meanwhile;
+//   - its flight meets the movable objects too (0x00505C40), and it has its own collision (CollisionMode: +0x60C);
+//   - the flight's direction is normalised x x + y y first (0x004979E5).
+// (Each bounce runs the node's BounceScript too, 0x00497AFF - no THPS4 node names one that exists.)
 // THPS3's integer parameters are read as integers only (0x00429890: BounceRot = 7.5 is no integer - the default 45);
 // the floats take integers too (0x00429B50). The maths is THPS3's at its x87's 24 bits: plain float arithmetic in its
 // order of operations. Where THUG2's engine has no equivalent the port uses THUG2's: the static world's line test
@@ -54,7 +64,7 @@ public:
     BouncyObjectModule& operator=(const BouncyObjectModule&) = delete;
     static constexpr uint32_t kType = 0x74BBC83A; // Thps3Bouncy (our name: the component's type)
     static constexpr uint32_t kSourceParams =
-        0x7AF2604A; // SourceBouncy (the node's THPS3 fields - the THPS3 converter's)
+        0x7AF2604A; // SourceBouncy (the node's THPS3 or THPS4 fields - their converters')
 
     // Registered with the component types (app/component_types.cpp).
     static gsl::owner<ObjectModule*> fabricate();
@@ -64,16 +74,22 @@ public:
     void configure_from_data(script::Struct* params) override;
     // The task (0x004843D0) after the object's script.
     void tick_frame() override;
+    // (not original) THPS4's: the object's own collision, once its model is there.
+    void seal() override;
     // BouncyObj_Go, BouncyObj_PlayerCollisionOff / On (0x00483230): 1; anything else isn't handled (2).
     int invoke_method_by_name(uint32_t name, script::Struct* params, script::Script* script) override;
     // Its member functions as script symbols - once at start-up, before the scripts load; and the choice of this
     // component for a rigid body whose structure carries SourceBouncy (objects::set_module_choice).
     static void register_script_functions();
 
+    // Its frame's first part: each skater that meets it knocks it (by itself for src/tests/source_objects_check.cpp).
+    void knock_test();
     [[nodiscard]] int state() const { return state_; }
 
 private:
-    void knock_test();
+    // Whether the skater knocks it: THPS3's box test, THPS4's sphere.
+    [[nodiscard]] bool met_by(GameEntity* skater, float reach, float distance);
+    void run_collide_script();
     void go(const maths::Vec4& velocity); // 0x004842A0
     void move();                          // 0x00483A50
     void choose_spin();                   // step 0
@@ -100,7 +116,12 @@ private:
     float min_initial_vel_ = 180.0F; // +0x408 MinInitialVel (x 12)
     maths::Vec4 box_min_{};          // +0x5C (its model's: 0x004FB390)
     maths::Vec4 box_max_{};          // +0x6C
-    float radius_ = 0.0F;            // +0x8C
+    float radius_ = 0.0F;            // +0x8C (THPS4's +0x708)
+    // (THPS4's: see the top)
+    bool thps4_ = false;
+    float knock_reach_ = 0.0F;        // +0x70C (squared)
+    uint32_t collide_script_ = 0;     // (the node's CollideScript)
+    script::StructPtr node_{};        // (the node's fields: CallbackParams, CollisionMode, Class, Name)
     // (its state)
     bool no_knock_ = false;                                        // +0x3C8 bit 0 (BouncyObj_PlayerCollisionOff)
     int state_ = 0;                                                // +0x41E 0 new, 1 at rest, 2 flying

@@ -839,8 +839,9 @@ void MoveExecutor::tick_frame()
     skater::physics_observer::update_begin_frame(
         core::down_cast<skater::SkaterPhysicsModule>(entity()->fetch_module(kSkaterCorePhysics)));
     // NOT ORIGINAL (round PHYS10): a career whose game undid the ground turn when rolling backwards keeps the display
-    // matrix the update began with (career_physics.h kGroundBackwardsUndoesTurn)
-    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundBackwardsUndoesTurn)) {
+    // matrix the update began with (career_physics.h kGroundBackwardsUndoesTurn; kChaseCameraLastDrawnMatrix's too)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kGroundBackwardsUndoesTurn) ||
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kChaseCameraLastDrawnMatrix)) {
         if (const auto* core = core::down_cast<skater::SkaterPhysicsModule>(entity()->fetch_module(kSkaterCorePhysics))) {
             skater::career_physics::note_update_start_display(core->display_matrix());
         }

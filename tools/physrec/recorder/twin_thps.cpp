@@ -587,6 +587,17 @@ bool t4_install_extras(const std::string& /*calls*/)
     return ok;
 }
 
+// (round THPS4DRIFT) " view=<bits>": where the far objects are measured from this frame - the skate module's +0x8DC, the
+// skater's camera as the module's frame began (0x004F9280) -, or "none" (+0x8D8: none is far).
+std::string t4_viewer_text()
+{
+    const uintptr_t skate = read<uintptr_t>(kT4SkateModule);
+    if (skate == 0) {
+        return {};
+    }
+    return read<uint8_t>(skate + 0x8D8) != 0 ? " view=none" : " view=" + bits_text(skate + 0x8DC, 3);
+}
+
 // The K line: the physics state and the position, up and facing rows as float bits (ours' pb= / ub= / fb=), then the
 // frame's step notes (gc= fe=, round TWINTH7; wa=, round TWINTH8).
 std::string t4_physics_line(uintptr_t skater)
@@ -619,7 +630,8 @@ std::string t4_physics_line(uintptr_t skater)
         stats += one;
     }
     return std::string(text) + stats + notes + " pb=" + bits_text(phys, 3) + " ub=" + bits_text(phys + 0x50, 3) +
-           " fb=" + bits_text(phys + 0x60, 3) + " vl=" + bits_text(phys + 0x30, 3); // (round TWINTH12: vl= the velocity)
+           " fb=" + bits_text(phys + 0x60, 3) + " vl=" + bits_text(phys + 0x30, 3) + // (round TWINTH12: vl= the velocity)
+           t4_viewer_text();
 }
 
 // (round TWINTH12) The object manager: the skate module's +0x3C (0x004FA400 - SendFlag 0x0050C908 walks it), its list
