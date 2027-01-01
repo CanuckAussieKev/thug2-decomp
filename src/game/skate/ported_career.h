@@ -157,6 +157,9 @@ bool cfunc_show_menu(script::Struct* params, script::Context context); // Ported
 // waypoints, horse spots, ped arrows... are its scripts, not THUG2's of the same name (or, for the horse and tour spots,
 // none at all).
 [[nodiscard]] uint32_t hook_script(const char* name, uint32_t original);
+// NOT ORIGINAL (round THPS4DRIFT) - the active career's `script_prefix` ("": no career, or one without), which the
+// source game's data has in front of its names too (goals/goal_ped.cpp's animation lists).
+[[nodiscard]] const char* source_name_prefix();
 // NOT ORIGINAL (round TWINTH22) - hook_script the other way round: the source game's name of `script` when the active
 // career's entry has a `script_prefix` and the script's name is that prefix + a name (thps4_GenericProWaiting ->
 // GenericProWaiting, the converter's rename), else 0 (no career, no prefix, a name not known or not prefixed). For the

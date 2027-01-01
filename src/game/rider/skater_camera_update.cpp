@@ -114,6 +114,38 @@ maths::X87 dot_zyx(const maths::Vec4& a, const maths::Vec4& b)
     return ((maths::X87(a.z) * b.z) + (maths::X87(a.y) * b.y)) + (maths::X87(a.x) * b.x);
 }
 
+// The local skater's matrix the chase camera turns with: its drawn one - or, NOT ORIGINAL (round THPS4DRIFT), the one
+// its update began with (career_physics.h kChaseCameraLastDrawnMatrix), unless the component that notes it is held (the
+// physics paused: the matrix stands still).
+const maths::Mat4& seen_matrix(GameEntity* skater)
+{
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kChaseCameraLastDrawnMatrix)) {
+        constexpr uint32_t kTrick = 0x270F56E1; // Trick
+        const ObjectModule* trick = skater->fetch_module(kTrick);
+        const maths::Mat4& began = skater::career_physics::update_start_display();
+        if (trick != nullptr && (trick->flag_bits() & objects::kComponentFlagSuspended) == 0U &&
+            core::at(began.row, 1) != maths::Vec4{}) {
+            return began;
+        }
+    }
+    return *skater_display_matrix(skater);
+}
+
+// NOT ORIGINAL (round THPS4DRIFT) - THPS4.exe 0x004DBB16-0x004DBCDB (career_physics.h kChaseCameraOneProbe): the camera
+// at `position`, `distance` behind `focus`, put at 0.9 of the way to what is between them, no nearer than 11.9.
+bool one_probe()
+{
+    return skater::career_physics::differs(skater::career_physics::EngineDifference::kChaseCameraOneProbe);
+}
+void pull_in_by_one_probe(maths::Vec4& position, const maths::Vec4& focus, float distance)
+{
+    render::ProbeRay probe;
+    probe.set_excluded({.ignore = render::FaceFlag::kCameraPasses, .require = render::kNoFaceFlags});
+    if (probe.get_collision_along(&focus, &position, true) != 0) {
+        position = pulled_short_of_hit(position, focus, distance, probe.reach());
+    }
+}
+
 } // namespace
 
 // 0x004FA860
@@ -213,7 +245,7 @@ void RiderChaseView::follow_skater(maths::Mat4& orient, ChaseFrame& chase)
     if (physics_state != 2 && (!core || (core->point_rail_spin() == 0U))) {
         wall_ride_frames_ = 0;
         skater = rider_ref_;
-        orient = (skater->is_local_skater() != 0U) ? *skater_display_matrix(skater) : skater->display_matrix();
+        orient = (skater->is_local_skater() != 0U) ? seen_matrix(skater) : skater->display_matrix();
         skater_matrix_ = orient;
     } else {
         orient = skater_matrix_;
@@ -453,7 +485,8 @@ void RiderChaseView::look_along_lip(maths::Mat4& orient, const ChaseFrame& chase
             auto reach_x = static_cast<float>(side.x * maths::X87(kLipReach));
             const maths::Vec4 end(start.x - reach_x, start.y - reach_y, static_cast<float>(start_z) - reach_z,
                                   static_cast<float>(start_w - reach_w));
-            feeler.set_excluded({.ignore = render::kCameraIgnoredFaceFlags, .require = render::kNoFaceFlags});
+            feeler.set_excluded({.ignore = one_probe() ? render::FaceFlag::kCameraPasses : render::kCameraIgnoredFaceFlags,
+                                 .require = render::kNoFaceFlags});
             if (feeler.get_collision_along(&start, &end, true) != 0) {
                 const float first_distance = feeler.reach();
                 orient.rotate_y(lip_turn() * -kLipTurnFactor);
@@ -637,7 +670,11 @@ void RiderChaseView::place_view(maths::Mat4& view, const ChaseFrame& chase, Obje
         auto bw = static_cast<float>(maths::X87(distance) * at.w);
         const maths::Vec4 focus(target.x - bx, static_cast<float>(target.y - by), static_cast<float>(target.z - bz),
                                 target.w - bw);
-        avoid_camera_collisions(&target, &view, &focus, &eye, true, true);
+        if (one_probe()) {
+            pull_in_by_one_probe(target, focus, distance);
+        } else {
+            avoid_camera_collisions(&target, &view, &focus, &eye, true, true);
+        }
     }
     target.w = 1.0F;
     camera_component->entity()->at_point() = target;

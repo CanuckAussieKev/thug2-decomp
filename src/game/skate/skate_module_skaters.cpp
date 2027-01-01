@@ -1039,7 +1039,12 @@ void Skate::run_frame_logic()
             object_movies_->tick_frame();
         }
     }
-    prepare_entity_update_data();
+    // (not original, round THPS4DRIFT: or after the objects - late_goals_tick)
+    const bool viewer_late =
+        skater::career_physics::differs(skater::career_physics::EngineDifference::kViewerNotedAfterObjects);
+    if (!viewer_late) {
+        prepare_entity_update_data();
+    }
     if (!goals_after_objects()) {
         script::launch_script(kGameUpdate, nullptr, nullptr, false, nullptr);
     }
@@ -1176,8 +1181,12 @@ void Skate::front_end_tick(tasks::Task<Skate>* task)
 }
 
 // NOT ORIGINAL (round SEALEND) - skate_module.h
-void Skate::late_goals_tick(tasks::Task<Skate>* /*task*/)
+void Skate::late_goals_tick(tasks::Task<Skate>* task)
 {
+    // (round THPS4DRIFT: THPS4's notes the camera's place first - career_physics.h kViewerNotedAfterObjects)
+    if (skater::career_physics::differs(skater::career_physics::EngineDifference::kViewerNotedAfterObjects)) {
+        task->content()->prepare_entity_update_data();
+    }
     if (goals_after_objects()) {
         script::launch_script(kGameUpdate, nullptr, nullptr, false, nullptr);
     }

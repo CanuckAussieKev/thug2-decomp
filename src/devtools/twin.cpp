@@ -976,11 +976,13 @@ std::string physics_line()
            " ub=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 1)) +
            " fb=" + skater::collision_events::bits_text(::core::at(rider->basis_frame().row, 2)) +
            // (round TWINTH12) and the velocity's (the THPS sides' vl=: twin_bits compares it where the original writes it)
-           " vl=" + skater::collision_events::bits_text(rider->vel());
+           " vl=" + skater::collision_events::bits_text(rider->vel()) +
+           // (round THPS4DRIFT) where the far objects are measured from this frame (THPS4's recorder writes its own)
+           " view=" + (skate->no_camera() ? "none" : skater::collision_events::bits_text(skate->viewer_pos()));
 }
 
 // (round TWINTH10) -twin-objects: `O <epoch> <frame> <id> <x> <y> <z>` (float bits) for each object with a motion or
-// rigid body component (round TWINTH27: or THPS3's bouncy object), in the object list's order, as the frame's pad is read.
+// rigid body component (round TWINTH27: or THPS3's and THPS4's bouncy object), in the object list's order, as the frame's pad is read.
 void object_line(objects::Entity* object, void* /*data*/)
 {
     auto* composite = core::down_cast<objects::GameEntity>(object);

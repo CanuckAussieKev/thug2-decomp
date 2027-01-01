@@ -22,12 +22,15 @@
 #include "base/maths/transform_blend.h"
 #include "base/maths/vec4.h"
 #include "base/maths/x87.h"
+#include "engine/objects/collision_component.h"
 #include "engine/objects/compositemgr.h"
 #include "engine/objects/entity.h"
 #include "engine/objects/game_hooks.h"
 #include "engine/objects/sound_component.h"
+#include "engine/objects/suspend_component.h"
 #include "engine/render/coll_line.h"
 #include "engine/render/probe_ray.h"
+#include "engine/script/host.h"
 #include "engine/script/names.h"
 #include "engine/script/param_struct.h"
 #include "engine/sys/stopwatch.h"
@@ -61,6 +64,11 @@ constexpr uint32_t kKnockableFlag =
 constexpr uint32_t kMinInitialVel = 0x96763C79; // MinInitialVel
 constexpr uint32_t kBoxMin = 0x47C0A0B3;        // ContactBoxMin
 constexpr uint32_t kBoxMax = 0x7BCD9FEA;        // ContactBoxMax
+constexpr uint32_t kKnockRadius = 0xF6125567;   // KnockRadius (THPS4's)
+constexpr uint32_t kContactRadius = 0x63916D36; // ContactRadius (THPS4's)
+constexpr uint32_t kCollideScript = 0x58CDC0F0;  // CollideScript
+constexpr uint32_t kCallbackParams = 0x0DD85BDA; // CallbackParams
+constexpr uint32_t kCollisionMode = 0x2D7E583B;  // CollisionMode
 constexpr uint32_t kVol = 0xF6A36814;           // vol
 constexpr uint32_t kPitch = 0xD8604126;         // pitch
 
@@ -187,6 +195,18 @@ void BouncyObjectModule::configure_from_data(script::Struct* params)
     source->fetch_vec(kBoxMin, &box_min_, 0);
     source->fetch_vec(kBoxMax, &box_max_, 0);
     radius_ = thps3_box::radius_of(box_min_, box_max_);
+    float knock_radius = 0.0F;
+    thps4_ = source->fetch_float(kKnockRadius, &knock_radius, 0);
+    if (thps4_) {
+        knock_reach_ = knock_radius * knock_radius;
+        source->fetch_float(kContactRadius, &radius_, 0);
+        params->read_hash_value(kCollideScript, &collide_script_, 0);
+        node_ = script::make_struct();
+        node_->append_structure_if_any(params);
+        if (ObjectModule* dormancy = entity()->fetch_module(DormancyModule::kType)) {
+            core::down_cast<DormancyModule>(dormancy)->set_counts_by_itself(false); // (its base update: tick_frame)
+        }
+    }
     get_log("bouncy-object: %08x radius %.2f gravity %.0f up %.0f min speed %.0f, spin %d / %d", entity()->ident(),
             static_cast<double>(radius_), static_cast<double>(gravity_), static_cast<double>(up_magnitude_),
             static_cast<double>(min_initial_vel_), const_rot_, bounce_rot_);
@@ -224,11 +244,24 @@ int BouncyObjectModule::invoke_method_by_name(uint32_t name, script::Struct* par
     }
 }
 
+// (THPS4.exe 0x004971E5: a CollisionMode's collision object, the sector's of its name - here with the others' component)
+void BouncyObjectModule::seal()
+{
+    if (!thps4_ || !node_->has_entry_named(kCollisionMode) ||
+        entity()->fetch_module(ContactShapeModule::kType) != nullptr) {
+        return;
+    }
+    gsl::owner<ObjectModule*> shape = ContactShapeModule::fabricate();
+    if (shape == nullptr) {
+        return;
+    }
+    entity()->attach_module(shape);
+    shape->configure_from_data(node_.get());
+}
+
 // 0x004843D0 (after the object's script, which its frame ran first)
 void BouncyObjectModule::tick_frame()
 {
-    // (THPS3's task runs no script: its draws - the knock's, the bounces' - are the engine's own, for no object)
-    const maths::EngineDraws engine;
     knock_test();
     if ((entity()->object_flags() & kObjectFlagDead) != 0U) {
         return;
@@ -240,13 +273,40 @@ void BouncyObjectModule::tick_frame()
     case 1:
         last_pos_ = entity()->at_point(); // (the base update 0x0048B630: the last position kept)
         break;
-    case 2:
+    case 2: {
         last_pos_ = entity()->at_point();
+        if (thps4_) {
+            if (ObjectModule* dormancy = entity()->fetch_module(DormancyModule::kType)) {
+                core::down_cast<DormancyModule>(dormancy)->count_base_update(); // (0x0049849E)
+            }
+        }
+        // (the source's task runs no script here: its draws are the engine's own, for no object)
+        const maths::EngineDraws engine;
         move();
         break;
+    }
     default:
         break;
     }
+}
+
+bool BouncyObjectModule::met_by(GameEntity* skater, float reach, float distance)
+{
+    if (thps4_) {
+        return distance < knock_reach_; // (THPS4.exe 0x0049827A)
+    }
+    return distance < reach && thps3_box::skater_meets(entity(), box_min_, box_max_, radius_, skater);
+}
+
+// (THPS4.exe 0x00425930: the node's script on the object, its first step run at once)
+void BouncyObjectModule::run_collide_script()
+{
+    if (collide_script_ == 0U) {
+        return;
+    }
+    script::Struct* arguments = nullptr;
+    node_->read_sub_struct(kCallbackParams, &arguments, 0);
+    script::host().tick_frame(entity()->spawn_script(collide_script_, arguments, 0, false));
 }
 
 // (0x00484468-0x004846F9)
@@ -277,9 +337,12 @@ void BouncyObjectModule::knock_test()
         // (0x00484760 object - skater; 0x0040E410 (z z + y y) + x x)
         const maths::Vec4 apart{.x = at.x - him.x, .y = at.y - him.y, .z = at.z - him.z, .w = at.w - him.w};
         const float distance = ((apart.z * apart.z) + (apart.y * apart.y)) + (apart.x * apart.x);
-        if (!(distance < reach) || !thps3_box::skater_meets(object, box_min_, box_max_, radius_, skater)) {
+        if (!met_by(skater, reach, distance)) {
             continue;
         }
+        run_collide_script();
+        // (the source's task runs no script from here: its draws are the engine's own, for no object)
+        const maths::EngineDraws engine;
         // (0x0048451F) his velocity, raised to MinInitialVel if slower: (z z + y y) + x x
         maths::Vec4 velocity = skater->vel();
         const float squared = ((velocity.z * velocity.z) + (velocity.y * velocity.y)) + (velocity.x * velocity.x);
@@ -405,8 +468,9 @@ void BouncyObjectModule::fly()
     }
     // (0x00483CD4) the direction: (x x + z z) + y y
     maths::Vec4 direction = v;
-    const float length =
-        std::sqrt(((direction.x * direction.x) + (direction.z * direction.z)) + (direction.y * direction.y));
+    const float length = std::sqrt(
+        thps4_ ? length_squared(direction)
+               : ((direction.x * direction.x) + (direction.z * direction.z)) + (direction.y * direction.y));
     if (length > 0.0F) {
         const float inverse = 1.0F / length;
         direction.x = direction.x * inverse;
@@ -418,11 +482,11 @@ void BouncyObjectModule::fly()
                           .z = (direction.z * radius_) + pos.z,
                           .w = (direction.w * radius_) + pos.w};
     v.y = v.y - (frame * gravity_);
-    // (0x004129B0: THPS3's static world, faces flagged 0x10 passed over - THUG2's converted collision here)
+    // (0x004129B0: THPS3's static world - THPS4's 0x00505C40 the movable objects too -, faces flagged 0x10 passed over - THUG2's converted collision here)
     const maths::Vec4 start{.x = last_pos_.x, .y = last_pos_.y, .z = last_pos_.z, .w = 1.0F};
     const maths::Vec4 finish{.x = end.x, .y = end.y, .z = end.z, .w = 1.0F};
     render::ProbeRay ray;
-    if (ray.get_collision_along(&start, &finish, false) == 0) {
+    if (ray.get_collision_along(&start, &finish, thps4_) == 0) {
         ray.destruct();
         return;
     }

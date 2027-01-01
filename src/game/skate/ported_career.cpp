@@ -1941,15 +1941,21 @@ bool anchored_model_shown(uint32_t object)
 
 } // namespace
 
-// (round C4RACE) The goal scripts the engine starts by name - the race's next waypoint, the horse's next spot, the
-// counter's update... - as the active career brings them: its entry's script_prefix + the name, when that script exists.
-uint32_t hook_script(const char* name, uint32_t original)
+const char* source_name_prefix()
 {
     static const uint32_t kScriptPrefix = name_hash("script_prefix");
     const uint32_t career = state().career;
     script::Struct* entry = career != 0U ? career_entry(career) : nullptr;
     const char* prefix = nullptr;
-    if (entry == nullptr || !entry->fetch_text(kScriptPrefix, &prefix, 0) || prefix == nullptr || prefix[0] == '\0') {
+    return entry != nullptr && entry->fetch_text(kScriptPrefix, &prefix, 0) && prefix != nullptr ? prefix : "";
+}
+
+// (round C4RACE) The goal scripts the engine starts by name - the race's next waypoint, the horse's next spot, the
+// counter's update... - as the active career brings them: its entry's script_prefix + the name, when that script exists.
+uint32_t hook_script(const char* name, uint32_t original)
+{
+    const char* prefix = source_name_prefix();
+    if (prefix[0] == '\0') {
         return original;
     }
     const uint32_t brought = name_hash((std::string(prefix) + name).c_str());
@@ -1958,11 +1964,8 @@ uint32_t hook_script(const char* name, uint32_t original)
 
 uint32_t unprefixed_source_name(uint32_t script)
 {
-    static const uint32_t kScriptPrefix = name_hash("script_prefix");
-    const uint32_t career = state().career;
-    script::Struct* entry = career != 0U ? career_entry(career) : nullptr;
-    const char* prefix = nullptr;
-    if (entry == nullptr || !entry->fetch_text(kScriptPrefix, &prefix, 0) || prefix == nullptr || prefix[0] == '\0') {
+    const char* prefix = source_name_prefix();
+    if (prefix[0] == '\0') {
         return 0U;
     }
     const char* name = script::look_up_hash_name(script);

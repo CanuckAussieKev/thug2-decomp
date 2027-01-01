@@ -73,6 +73,22 @@ maths::X87 frame_blend(float rate, float seconds)
     return scaled / ((1.0F - maths::X87(rate)) + scaled);
 }
 
+maths::Vec4 pulled_short_of_hit(const maths::Vec4& position, const maths::Vec4& focus, float distance, float fraction)
+{
+    constexpr float kShortOfHit = 0.9F; // (0x0058ADEC)
+    constexpr float kNearest = 11.9F;   // (0x0058B0EC)
+    maths::X87 share = fraction;
+    if (share * distance * kShortOfHit < kNearest) {
+        share = maths::X87(kNearest) / (maths::X87(distance) * kShortOfHit);
+    }
+    share *= kShortOfHit;
+    const auto along = [&share](float to, float from) { return from + static_cast<float>(maths::X87(to - from) * share); };
+    return {.x = along(position.x, focus.x),
+            .y = along(position.y, focus.y),
+            .z = along(position.z, focus.z),
+            .w = along(position.w, focus.w)};
+}
+
 // 0x004E4360
 void avoid_camera_collisions(maths::Vec4* position, maths::Mat4* matrix, const maths::Vec4* target,
                              const maths::Vec4* focus, bool sideways, bool refocus)

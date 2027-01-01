@@ -322,6 +322,18 @@ void ObjectiveNpc::cut_voice_line() const
     }
 }
 
+// NOT ORIGINAL (round THPS4DRIFT) - goal_ped.h.
+uint32_t source_pro_animations(const std::string& prefix, const char* pro, const char* type)
+{
+    const std::string generic = prefix + "generic_pro_anims_" + type;
+    if (prefix.empty() || script::fetch_list(generic.c_str()) == nullptr) {
+        return 0;
+    }
+    const std::string own = prefix + (pro != nullptr ? pro : "") + "_goal_" + type;
+    return checksums::hash_from_text(pro != nullptr && script::fetch_list(own.c_str()) != nullptr ? own.c_str()
+                                                                                             : generic.c_str());
+}
+
 // 0x0055F270
 uint32_t ObjectiveNpc::get_objective_anim_sets(const char* type) const
 {
@@ -334,6 +346,9 @@ uint32_t ObjectiveNpc::get_objective_anim_sets(const char* type) const
     }
     if (!type) {
         return 0;
+    }
+    if (const uint32_t source = source_pro_animations(ported_career::source_name_prefix(), get_pro_given_name(), type)) {
+        return source;
     }
     std::array<char, kVoiceNameSize> pro_name{};
     text::format_to(pro_name, "%s_goal_%s", get_pro_given_name(), type); // "%s_goal_%s"

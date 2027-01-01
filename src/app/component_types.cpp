@@ -225,7 +225,7 @@ constexpr auto kComponentTypes = std::to_array<ComponentType>({
     // NOT ORIGINAL (round TWINTH26): a THPS3 career's ped dodging the skater (spawn_pedestrian adds it)
     {.type = objects::PedAvoidModule::kType, .create = &create_with<&objects::PedAvoidModule::fabricate>,
      .register_functions_ = nullptr}, // Thps3PedAvoid
-    // NOT ORIGINAL (round TWINTH27): a THPS3 bouncy object (made in a rigid body's place for SourceBouncy nodes)
+    // NOT ORIGINAL (round TWINTH27): a THPS3 or THPS4 bouncy object (made in a rigid body's place for SourceBouncy nodes)
     {.type = objects::BouncyObjectModule::kType, .create = &create_with<&objects::BouncyObjectModule::fabricate>,
      .register_functions_ = nullptr}, // Thps3Bouncy
 });

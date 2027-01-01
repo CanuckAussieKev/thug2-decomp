@@ -341,6 +341,7 @@ bool KinematicsModule::obj_jump(script::Struct* params, script::Script* /*script
     jump_.gravity = -kLeapPull;
     params->fetch_float(kGravity, &jump_.gravity, 0);
     jump_.start = entity()->at_point();
+    jump_.pos = jump_.start; // NOT ORIGINAL (a THPS4 script's jump steps on from it - update_source_jump)
     jump_.col_above = kJumpProbeAbove;
     params->fetch_float(kColDistAbove, &jump_.col_above, 0);
     jump_.col_below = kJumpProbeBelow;

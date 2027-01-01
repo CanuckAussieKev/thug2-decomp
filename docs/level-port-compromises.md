@@ -50,7 +50,7 @@ and moving objects have mostly not been seen working. The "what to try" lists ar
 | Traffic cars: driving | THUG2's Car_Generic01 on the original roads | Same (only the skate shop and Chicago have any; College none) | Same | THAW's own Car_Generic01 (as THAW_Car_Generic01) on THAW's roads |
 | Other vehicles (trains, trams, boats, rides) | Original models | Original models; skinned ones body only (no wheels, orientation guessed) | Original where THUG2 has the model and skeleton | Santa Monica's ferris cars: original (THAW's model, its rails); story vehicles missing |
 | Moving objects (fans, doors, presses) | Original models, moved by their scripts | Original | Original | Original (now drawn at their nodes, not the origin) |
-| Bouncy objects (cones, trash cans, boxes) | THUG2 rigid bodies (THPS3's BouncyObjects as THUG2's Bouncy level objects): knocked about by the skater; their scripted bursts (BouncyObj_Go) as the rigid body's RigidBody_SetVelocities - THPS3's velocity, its spin and bounce sound THUG2's | Static (as level objects) | Original, with physics | Original, with physics; story-only props missing |
+| Bouncy objects (cones, trash cans, boxes) | THPS3's and THPS4's own bouncy object (src/game/world/bouncy_object.h): their knock, flight, bounces, sounds and scripted bursts (BouncyObj_Go) from the node's own parameters | Static (as level objects) | Original, with physics | Original, with physics; story-only props missing |
 | Collision on moving objects and vehicles | Missing (skater passes through) | Where the original had collision | Original | Where the original had collision |
 | Ride cars locked to a head (Obj_LockToObject) | n/a | Missing: they stay put | Missing | Original: Santa Monica's ferris wheel turns, its cars hang upright (THAW's no_rotate, added to THUG2's lock) and carry their grind rails |
 | Proximity areas (things that appear or switch near you) | Original (THUG2 node, as THUGPRO has them; THPS3's lifecycle - ProximAlwaysLive: nothing runs as it's made, Kill / Create leave it) | Original (THUG2 node: in and out by the camera, `if Inside` the engine's command; THPS4's lifecycle - ProximAlwaysLive, as THPS3's) | Original (THUG2 node) | Missing |
@@ -152,9 +152,7 @@ counts across all levels:
   per linked node (THUG2's node commands ignore Links); a script nodes with different links run is copied per node.
   In a shared script no node of the level runs (13 per level: other levels' nodes run them) the statement is left
   out - there are no links to name.
-- Translated, not left out: BouncyObj_Go (191) - THPS3's world velocity in inches a second (FLAG_MAX_COORDS: Max's
-  axes, -x -z y) as THUG2's RigidBody_SetVelocities vel= on the bouncy object's rigid body; the spin THPS3 picks at
-  random, its bounce sound and its "Bounce" exception are the rigid body's own (`thps3_levels/thps3_bouncy.ts`).
+- BouncyObj_Go (191) kept: a command of THPS3's bouncy object (src/game/world/bouncy_object.h).
 - (TriggerType lip checks and DuplicateTrigger are translated.)
 - Clump animations (Obj_PlayAnim) (Obj_ApplyScaling is kept: THUG2's model component reads THPS3's x= y= z=; Obj_SetGroundOffset
   too since round BATCH12 - an engine member added for THPS3's cars: the model drawn that far up, feet unless `inches`).
