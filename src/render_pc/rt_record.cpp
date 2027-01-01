@@ -945,7 +945,8 @@ rt::MaterialId material_id_on(const MaterialRef* material, rt::SurfaceClass surf
         if (kWanted) {
             get_log("rt: material %u = %08X on a %s mesh: reflection class %u (%s), as material %u",
                     static_cast<unsigned>(entry.id), material->checksum(), rt::surface_class_name(surface),
-                    static_cast<unsigned>(now.reflection_class), pane ? "a pane: its picture only what it mirrors" : "a shine mask's coat",
+                    static_cast<unsigned>(now.reflection_class),
+                    pane ? "a pane: its picture only what it mirrors" : "a shine mask's coat",
                     static_cast<unsigned>(base));
         }
     }

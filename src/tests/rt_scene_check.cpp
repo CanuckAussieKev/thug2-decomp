@@ -699,8 +699,8 @@ void check_shine_masks()
     expect(shows(C::kOpaque, kSteel) && shows(C::kBlendedOpaque, kSteel) && shows(C::kCutOut, kSteel) &&
                !rt::material_varies_on(rail, C::kOpaque),
            "a painted reflection on a solid mesh: its colour");
-    expect(shows(C::kSeenThrough, kNone) && shows(C::kAddsLight, kNone) && rt::material_varies_on(rail, C::kSeenThrough) &&
-               !rt::material_varies_on(painted, C::kSeenThrough),
+    expect(shows(C::kSeenThrough, kNone) && shows(C::kAddsLight, kNone) &&
+               rt::material_varies_on(rail, C::kSeenThrough) && !rt::material_varies_on(painted, C::kSeenThrough),
            "on a pane light passes: only what it mirrors");
     expect(!rt::paints_reflection(water, C::kOpaque), "on water: none");
     // (round SKIN) the raster's coat for the same: the ramp's strength and its mask (pass 1's texel where clear, 2 x the

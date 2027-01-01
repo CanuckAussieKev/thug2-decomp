@@ -155,7 +155,8 @@ namespace {
 // A mesh every ray meets as solid.
 bool is_solid(SurfaceClass surface)
 {
-    return surface == SurfaceClass::kOpaque || surface == SurfaceClass::kBlendedOpaque || surface == SurfaceClass::kCutOut;
+    return surface == SurfaceClass::kOpaque || surface == SurfaceClass::kBlendedOpaque ||
+           surface == SurfaceClass::kCutOut;
 }
 
 } // namespace

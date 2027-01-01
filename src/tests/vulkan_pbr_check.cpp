@@ -613,7 +613,9 @@ void draw_case(render::Gpu& gpu, const Case& test, const Quad& quad, GpuTexture*
     if (tint > 0.0F) {
         gpu.set_pass_tint({tint, tint, tint}, 1U);
     }
-    gpu.set_surface_coat({test.coat, static_cast<float>(test.coat_masks), static_cast<float>(render::rt::kInPlaceLacquer), test.pane ? 1.0F : 0.0F}); // (round SKIN; round U2: the lacquer's)
+    gpu.set_surface_coat({test.coat, static_cast<float>(test.coat_masks),
+                          static_cast<float>(render::rt::kInPlaceLacquer),
+                          test.pane ? 1.0F : 0.0F}); // (round SKIN; round U2: the lacquer's)
     gpu.set_own_colour(test.own_colour); // (round VCOLOUR)
     if (test.normals) {
         gpu.set_vertex_format(kFvfPosition | kFvfNormal | kFvfDiffuse | kFvfTex1);
@@ -1010,7 +1012,10 @@ int run(const Options& options, SDL_Window* window)
              .pitch = kPitch,
              .lit = false,
              .environment = true},
-            {.name = "an environment map on a pane, lit: no colour of its own", .yaw = kYaw, .pitch = kPitch, .environment = true,
+            {.name = "an environment map on a pane, lit: no colour of its own",
+             .yaw = kYaw,
+             .pitch = kPitch,
+             .environment = true,
              .pane = true},
             {.name = "lit, metal under a coat where the texel is opaque",
              .yaw = kYaw,
