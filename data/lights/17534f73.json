@@ -1313,6 +1313,22 @@
    "by": "hand"
   },
   {
+   "id": "light-rack",
+   "surface": {
+    "sector": "51bfbce2",
+    "material": "f3c70fd5",
+    "texture": "44d100b4"
+   },
+   "colour": {
+    "kelvin": 4200
+   },
+   "luminance_nits": 74100,
+   "faces": "front",
+   "pattern": "texels",
+   "switch": "always",
+   "by": "hand"
+  },
+  {
    "id": "lobby-downlights",
    "surface": {
     "sector": "cc955da0",
