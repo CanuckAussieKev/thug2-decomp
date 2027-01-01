@@ -238,7 +238,7 @@ vec4 surface_albedo(vec3 here, float distance, float footprint, out bool object)
     vec3 b = to_world * vec4(v.position[1], 1.0);
     vec3 c = to_world * vec4(v.position[2], 1.0);
     vec2 uv = hit_uv(v, bary);
-    vec3 albedo = (material_texel_lod(id, uv, level_for(id, v, a, b, c, footprint)) * material(id).colour).rgb;
+    vec3 albedo = material_first(id, material_texel_lod(id, uv, level_for(id, v, a, b, c, footprint))).rgb;
     // (round MATALB: the material's albedo - material_albedo - in linear light)
     return vec4(material_albedo(id, linear_from_display(min(albedo, vec3(1.0)))), 1.0);
 }

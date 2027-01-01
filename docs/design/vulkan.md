@@ -7421,10 +7421,10 @@ what the camera sees emit), each mismatch traced to the side that was wrong:
   vulkan_rt_materials.h `material_colour` composes them as the pixel shader does (modes 1 - 10, 12, 13); hit_surface and
   hit_emission read it (`hit_composed_colour`) - so the path tracer, ReSTIR DI's traced albedo, GI's secondary
   surfaces, the reflections' hits and the emitters' scan see the frame's surface. Record 112 -> 196 bytes.
-- **An environment-mapped pass is no albedo** (both wrong). Its colour is a painted reflection; the reflections pass
-  traces the surface's reflection. On a surface lit per pixel the frame took the environment map's texel (sampled
+- **An environment-mapped pass is no albedo** (both wrong; since round LITMETAL its picture's mean colour is the
+  surface's - below). Its colour is a painted reflection; the reflections pass traces the surface's reflection. On a surface lit per pixel the frame took the environment map's texel (sampled
   along the reflection vector) as albedo and lit it - a second, lamp-lit reflection; now that stage's texel reads black
-  (ff_shaders.cpp `environment_texel_black`, its alpha kept; the stages are the draw's: u.alpha_reference.w - the
+  (ff_shaders.cpp `environment_texel`, its alpha kept; the stages are the draw's: u.alpha_reference.w - the
   fragment key has no room), and the rays' composite takes the same rule (an environment first pass black, environment
   layers colour 0). BO's bank windows are dark glass with their reflection.
 - **The lamps input on the diffuse lobe is A (1 - E)** (realtime wrong). The light model's diffuse (brdf_direct,
@@ -7672,6 +7672,29 @@ reflections pass 0.93 -> 0.99; p2 0.83 -> 0.88, direct 0.88 -> 0.95, GI 0.40 -> 
     whole picture 0.8 / 1.6 % (whole frame 0.4 %), `pt ref` 1.002; New Orleans' street at night (the parade float that
     drives through the view left out) the lamps view's cells 4 -> 2 % median, the fog view's 15 -> 7 %. Cost (the grid,
     bounds + cells, 853 x 480): Training 0.55 -> 0.49 ms, New Orleans (2665 entries) 0.80 -> 0.78 ms.
+
+### A painted reflection's colour (round LITMETAL)
+
+The game draws its shiny things - San Jose's rails, trusses and posts, chromed bars, windows in a wall's texture - with an
+environment-mapped pass: a small picture of a reflection in place of their texture (the first pass), lerped in where the
+texture is clear (mode 13) or laid over it (5, 6, 12, 1, 2), lit by the same vertex light as any texture. Round BIAS took
+that pass as black; where the picture is the only colour a surface has, the surface was black (San Jose's rail: 0.013 for
+the original's 0.32). Over every level's materials (`node tools/material_kinds/painted_reflections.ts --game <folder>`)
+1,518 of the 3,177 such materials on solid meshes (79 levels) composed to under half their colour, 527 to a tenth.
+
+- **The rule** (rt::Material::painted_reflection): the surface's texel there is the picture's mean - its texels' mean light,
+  `RayTracing::texture_mean` / vulkan_formats.h `level_mean` -, one colour at every pixel and view, composed by the pass's
+  mode. The reflection over it stays the traced one. The picture itself is never lit (a lit window's square in it is no
+  white wall under a lamp - round BIAS's finding stands). Water has none: its body and reflection are physical.
+- **A pane light passes has none either** (rt_surface_class.h `paints_reflection`: a mesh of class kSeenThrough or
+  kAddsLight): its picture is only what it mirrors, and that is traced. With the mean as well, BO's bank windows were a
+  milky sheet over their frames. The mesh's class decides (its vertex alpha), so an instance takes its material's variant
+  (`material_on`, as the shine mask's coat) and a draw GpuStateBlock::surface_coat's w.
+- **One definition:** the material's record holds it (vulkan_rt_materials.h `material_first`, the layers' colours; no texture
+  read), so the reference, ReSTIR, the caches and the reflections' hits agree; the raster's stages read the same texel from
+  FragmentUniforms::painted_reflection (ff_shaders.cpp `environment_texel`).
+- **A coat on a bare metal** (`surface_coat_layer`, `hit_surface_at`): the coat is a dielectric's, so by its share the metal's
+  colour is a diffuse one again. Before, the coat took the metal's F0 to 0.04 and its diffuse stayed 0: black.
 
 ### Every ray-traced view lit per surface (round SKATERLIGHT)
 

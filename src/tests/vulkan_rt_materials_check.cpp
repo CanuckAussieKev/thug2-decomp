@@ -1006,17 +1006,21 @@ void check_surface(render::Gpu& gpu, MaterialTable& table, Tally* tally)
 // (round BIAS) A material's later passes composed over its first as the game's pixel shader composes them
 // (material_colour - render_pc/pixel_shaders.cpp generated_pixel_shader): an alpha blend lerps toward the layer by its
 // texel's alpha, a modulate multiplies by it, an add adds the layer x it, a fixed blend lerps by the pass's fixed alpha;
-// an environment-mapped first pass is black (a painted reflection - the reflections pass's light), a layer over it
-// still drawn. Texel for texel against the closed form; before, a hit read the first pass alone.
+// an environment-mapped pass (a painted reflection) has its picture's mean for a texel everywhere
+// (rt::Material::painted_reflection): under a layer, and - a rail's steel - lerped in where the base
+// is clear. Texel for texel against the closed form; before, a hit read the first pass alone.
 void check_layers(render::Gpu& gpu, MaterialTable& table, Tally* tally)
 {
     MadeTexture base = make_texture(gpu, {.size = kSmall, .seed = Seed{kSamplingSeed}});
     MadeTexture over = make_texture(gpu, {.size = kSmall, .seed = Seed{kReleasedSeed}});
     constexpr float kFixed = 0.25F;
+    constexpr Rgba kPainted{0.2F, 0.4F, 0.6F, 0.8F};
     const auto layered = [&](uint32_t mode, bool environment_first) {
         rt::Material material = point_material(base.texture);
         if (environment_first) {
             material.environment_pass = 0;
+            material.flags |= rt::kPaintedReflection;
+            material.painted_reflection = kPainted;
         }
         rt::Material::LayerPass& layer = std::get<0>(material.layers);
         layer.texture = over.texture;
@@ -1037,6 +1041,24 @@ void check_layers(render::Gpu& gpu, MaterialTable& table, Tally* tally)
     const rt::MaterialId modulate = layered(kModulate, false);
     const rt::MaterialId add = layered(kAdd, false);
     const rt::MaterialId mirror = layered(kAlpha, true);
+    // (the layer's own texture never read: `over` in it is not what the surface is)
+    constexpr uint32_t kLerpFromPrevious = 13;
+    const auto painted_layer = [&](uint32_t mode) {
+        rt::Material material = point_material(base.texture);
+        material.flags |= rt::kTextureAlpha;
+        std::get<0>(material.layers) = {.texture = over.texture,
+                                        .mode = mode,
+                                        .uv_set = 1,
+                                        .texture_alpha = true,
+                                        .colour = {1.0F, 1.0F, 1.0F, kFixed},
+                                        .environment = true,
+                                        .painted_reflection = kPainted};
+        const rt::MaterialId id = rt::next_material_id();
+        table.set(id, material);
+        return id;
+    };
+    const rt::MaterialId rail = painted_layer(kLerpFromPrevious);
+    const rt::MaterialId chrome = painted_layer(kAlpha);
     Probe colour_probe;
     if (!colour_probe.init(render::vulkan::backend().context.device(), table.layout(), kColourProbeBody)) {
         tally->check(false, "the composed colour's probe pipeline made");
@@ -1066,17 +1088,34 @@ void check_layers(render::Gpu& gpu, MaterialTable& table, Tally* tally)
                                            .tolerance = kLayerTolerance});
                 batch.add(add, u, v, {.colour = rgb([&](float x, float y) { return x + (y * alpha); }),
                                       .tolerance = kLayerTolerance});
-                batch.add(mirror, u, v, {.colour = rgb([&](float /*x*/, float y) { return y * alpha; }),
-                                         .tolerance = kLayerTolerance});
+                const auto painted = [&](const auto& per) {
+                    Rgba out{0.0F, 0.0F, 0.0F, core::at(a, 3)};
+                    for (std::size_t c = 0; c < 3; ++c) {
+                        core::at(out, c) =
+                            std::clamp(per(core::at(a, c), core::at(b, c), core::at(kPainted, c)), 0.0F, 1.0F);
+                    }
+                    return out;
+                };
+                batch.add(mirror, u, v,
+                          {.colour = painted([&](float /*x*/, float y, float p) { return p + ((y - p) * alpha); }),
+                           .tolerance = kLayerTolerance});
+                batch.add(
+                    rail, u, v,
+                    {.colour = painted([&](float x, float /*y*/, float p) { return p + ((x - p) * core::at(a, 3)); }),
+                     .tolerance = kLayerTolerance});
+                batch.add(chrome, u, v,
+                          {.colour = painted(
+                               [&](float x, float /*y*/, float p) { return x + ((p - x) * core::at(kPainted, 3)); }),
+                           .tolerance = kLayerTolerance});
             }
         }
         run_batch(colour_probe, table, batch,
-                  "a material's passes composed (alpha blend, fixed blend, modulate, add; an environment-mapped first "
-                  "pass black) - texel for texel",
+                  "a material's passes composed (alpha blend, fixed blend, modulate, add; an environment-mapped "
+                  "pass its picture's mean: first, where the base is clear, over it) - texel for texel",
                   tally);
         colour_probe.shutdown();
     }
-    for (const rt::MaterialId id : {blend, fixed_blend, modulate, add, mirror}) {
+    for (const rt::MaterialId id : {blend, fixed_blend, modulate, add, mirror, rail, chrome}) {
         table.remove(id);
     }
     release(gpu, &base);

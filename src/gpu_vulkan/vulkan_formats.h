@@ -99,6 +99,11 @@ struct LevelAlpha {
     uint32_t partial_tiles = 0; // is neither: what is left of a shape four levels down (a net's every tile, a seat's outline)
 };
 std::optional<LevelAlpha> level_alpha(uint32_t d3d_format, Extent extent, std::span<const uint8_t> source);
+// The level's mean texel (r, g, b, a; 0 - 1), each decoded as the device samples it: the colour whose light is the mean of
+// its texels' light (display-referred - rt_display.h's transfer), the alpha the plain mean. What a painted reflection (an
+// environment map) makes of a surface seen from everywhere (engine/gfx/rt_scene.h Material::painted_reflection). None as
+// level_alpha.
+std::optional<std::array<float, 4>> level_mean(uint32_t d3d_format, Extent extent, std::span<const uint8_t> source);
 
 // Direct3D 9's sampler values as Vulkan's.
 VkFilter filter_of(uint32_t d3d_filter);               // POINT / NONE: nearest; LINEAR, ANISOTROPIC: linear

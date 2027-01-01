@@ -684,6 +684,25 @@ void check_shine_masks()
     rt::Material dull = ramp;
     dull.reflectivity = 0.0F;
     expect(rt::reflection_class_on(dull, C::kBlendedOpaque) == rt::kReflectGlass, "no reflectivity: unchanged");
+    // a painted reflection (an environment-mapped pass's mean texel) is the colour of a solid mesh, never of a pane light
+    // passes or of water
+    constexpr std::array<float, 4> kSteel{0.6F, 0.6F, 0.5F, 0.7F};
+    constexpr std::array<float, 4> kNone{0.0F, 0.0F, 0.0F, 0.7F};
+    rt::Material rail = painted;
+    rail.flags |= rt::kPaintedReflection;
+    rail.painted_reflection = kSteel;
+    rail.layers[0] = {.mode = 13, .environment = true, .painted_reflection = kSteel};
+    const auto shows = [&rail](C surface, const std::array<float, 4>& colour) {
+        const rt::Material on = rt::material_on(rail, surface);
+        return on.painted_reflection == colour && on.layers[0].painted_reflection == colour;
+    };
+    expect(shows(C::kOpaque, kSteel) && shows(C::kBlendedOpaque, kSteel) && shows(C::kCutOut, kSteel) &&
+               !rt::material_varies_on(rail, C::kOpaque),
+           "a painted reflection on a solid mesh: its colour");
+    expect(shows(C::kSeenThrough, kNone) && shows(C::kAddsLight, kNone) &&
+               rt::material_varies_on(rail, C::kSeenThrough) && !rt::material_varies_on(painted, C::kSeenThrough),
+           "on a pane light passes: only what it mirrors");
+    expect(!rt::paints_reflection(water, C::kOpaque), "on water: none");
     // (round SKIN) the raster's coat for the same: the ramp's strength and its mask (pass 1's texel where clear, 2 x the
     // vertex alpha x it); none where the class isn't the coat
     const rt::SurfaceCoat coat = rt::surface_coat(ramp, rt::reflection_class_on(ramp, C::kBlendedOpaque));

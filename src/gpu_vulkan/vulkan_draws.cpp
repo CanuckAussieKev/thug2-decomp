@@ -16,6 +16,7 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -389,6 +390,19 @@ bool linear_target(const Backend& state)
     return state.linear_phase && state.pass.colour_image != nullptr && state.pass.colour_image->format == kHdrFormat;
 }
 
+// A texel (r, g, b, a; 0 - 1) as a word GLSL's unpackUnorm4x8 reads.
+uint32_t packed_texel(const std::array<float, 4>& texel)
+{
+    constexpr float kByte = 255.0F;
+    constexpr uint32_t kBits = 8;
+    uint32_t word = 0;
+    for (uint32_t channel = 0; channel < texel.size(); ++channel) {
+        word |= static_cast<uint32_t>(std::lround(std::clamp(core::at(texel, channel), 0.0F, 1.0F) * kByte))
+                << (kBits * channel);
+    }
+    return word;
+}
+
 // The uniform blocks into the ring (when they differ from the last ones copied).
 bool set_uniforms(Backend& state, const GpuStateBlock& block, const VertexKey& key, const std::array<Image*, kStageCount>& images)
 {
@@ -412,11 +426,18 @@ bool set_uniforms(Backend& state, const GpuStateBlock& block, const VertexKey& k
         core::at(fragment.alpha_reference, 2) = static_cast<float>(linear_stages);
     }
     // (NOT ORIGINAL - round BIAS) the stages sampled along the reflection vector - the game's environment maps (w: a bit
-    // per stage): a surface lit per pixel takes no albedo from them (ff_shaders.cpp environment_texel_black)
+    // per stage) - and the texel a surface lit per pixel takes from each (ff_shaders.cpp environment_texel): its picture's
+    // mean, the colour the rays' material has (rt_scene.h Material::painted_reflection); a pane's and water's black
     uint32_t environment_stages = 0;
     for (uint32_t stage = 0; stage < kStageCount; ++stage) {
         if ((key.coord_mask & (1U << stage)) != 0U && core::at(key.coords, stage).gen == TexGen::kCameraSpaceReflection) {
             environment_stages |= 1U << stage;
+            std::array<float, 4> texel =
+                texture_mean(core::at(block.textures, stage)).value_or(std::array<float, 4>{0.0F, 0.0F, 0.0F, 1.0F});
+            if (std::get<3>(block.surface_coat) > 0.0F) { // (not its colour: rt_surface_class.h paints_reflection)
+                texel = {0.0F, 0.0F, 0.0F, std::get<3>(texel)};
+            }
+            core::at(fragment.painted_reflection, stage) = packed_texel(texel);
         }
     }
     core::at(fragment.alpha_reference, 3) = static_cast<float>(environment_stages);

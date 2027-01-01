@@ -1015,6 +1015,34 @@ void check_texel_alpha(Tally* tally)
                      !vk::level_alpha_opaque(render::gpu_value::kFormatD16, four, words).has_value() &&
                      !vk::level_alpha_opaque(render::gpu_value::kFormatA8R8G8B8, four, words).has_value(),
                  "R5G6B5 opaque, A1R5G5B5 with its alpha bits clear not; a depth format or too few bytes: not known");
+    // the mean texel (level_mean): the colour whose light is the texels' mean light, the alpha the plain mean
+    const auto mean_is = [&four](uint32_t format, const Bytes& bytes, const std::array<float, 4>& want) {
+        constexpr float kClose = 0.002F;
+        const std::optional<std::array<float, 4>> got = vk::level_mean(format, four, bytes);
+        bool close = got.has_value();
+        for (std::size_t channel = 0; close && channel < want.size(); ++channel) {
+            close = std::fabs(core::at(*got, channel) - core::at(want, channel)) < kClose;
+        }
+        return close;
+    };
+    const float half_light = render::rt::display_from_linear(0.5F);
+    Bytes halves(kTexels * kArgbBytes, 0);
+    for (std::size_t texel = 0; texel < kTexels / 2; ++texel) { // (half white and solid, half black and clear)
+        for (std::size_t k = 0; k < kArgbBytes; ++k) {
+            core::at(halves, (texel * kArgbBytes) + k) = kFull;
+        }
+    }
+    const Bytes dxt1_ends{0x00, 0xF8, 0x1F, 0x00, 0x00, 0x00, 0x55, 0x55}; // (red above, blue below)
+    Bytes dxt5_ends = dxt5(kHalfAlpha, 0, 0);
+    std::ranges::copy(dxt1_ends, dxt5_ends.begin() + 8);
+    tally->check(
+        mean_is(render::gpu_value::kFormatA8R8G8B8, halves, {half_light, half_light, half_light, 0.5F}) &&
+            mean_is(render::gpu_value::kFormatDxt1, dxt1_ends, {half_light, 0.0F, half_light, 1.0F}) &&
+            mean_is(render::gpu_value::kFormatDxt1, dxt1_four, {1.0F / 3.0F, 0.0F, 2.0F / 3.0F, 1.0F}) &&
+            mean_is(render::gpu_value::kFormatDxt5, dxt5_ends, {half_light, 0.0F, half_light, 128.0F / 255.0F}) &&
+            !vk::level_mean(render::gpu_value::kFormatD16, four, words).has_value(),
+        "the mean texel: half white, half black is half the light; DXT1's ends and its step between, DXT5's "
+        "alpha; a depth format none");
     // (round CUTEDGE) the texels and the tiles neither clear nor solid: a shape's halves, a pattern of single texels, glass
     constexpr uint32_t kSide = 32;
     const auto counts = [](auto alpha_at) {

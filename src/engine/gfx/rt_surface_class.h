@@ -94,6 +94,18 @@ uint32_t surface_instance_flags(SurfaceClass surface, const Material& material);
 // WhereBaseOpaque - the windows in a wall's texture), water, shiny and a light-adding surface keep their class.
 uint32_t reflection_class_on(const Material& material, SurfaceClass surface);
 
+// Whether a mesh of class `surface` shows its material's painted reflection as its own colour (rt_scene.h
+// Material::painted_reflection): every solid one - the picture is all there is to see where it is drawn. A pane that light
+// passes (kSeenThrough, kAddsLight: glass over a room, a sheen laid on a floor) has no colour of its own: the picture on
+// it is only what it mirrors, and that is traced - with its mean as well, a bank's window was a milky sheet over its
+// frame and the notice behind it. Water has none anywhere.
+[[nodiscard]] bool paints_reflection(const Material& material, SurfaceClass surface);
+// The material an instance takes on a mesh of class `surface`: its reflection class there (reflection_class_on), its painted
+// reflections black where they aren't its colour (paints_reflection). material_varies_on: whether that differs from the
+// material itself.
+[[nodiscard]] Material material_on(const Material& material, SurfaceClass surface);
+[[nodiscard]] bool material_varies_on(const Material& material, SurfaceClass surface);
+
 // (round SKIN) A shine mask's coat as the raster's draw takes it (Gpu::set_surface_coat - the per-pixel material's coat
 // layer, the rays' hit_coat_share's twin): its strength (the material's reflectivity, 0 - 1) and its mask passes packed,
 // five bits a mask pass k (0 - 2) from bit 5k - bits 0 - 1 its kind (kMaskClear / kMaskOpaque), bit 2 its alpha the

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -111,6 +112,7 @@ layout(set = THUG2_MATERIAL_SET, binding = 1) uniform sampler material_samplers[
 layout(set = THUG2_MATERIAL_SET, binding = 2) uniform texture2D material_textures[];
 const uint MATERIAL_ALPHA_TESTED = 2u;
 const uint MATERIAL_TRANSPARENT = 64u;
+const uint MATERIAL_PAINTED_REFLECTION = 8192u; // (rt::kPaintedReflection)
 const uint MATERIAL_TWO_SIDED = 1024u; // (round EMIT: rt::kTwoSided - drawn without culling; an emitter's faces are its light's since round LD3)
 // (round PERF4) An id past the table reads its last row - always the default record (MaterialTable keeps one spare row:
 // texture 0, white, no environment pass). One record loaded by index: the compiler loads only the fields the caller
@@ -132,9 +134,16 @@ vec4 material_texel(uint id, vec2 uv)
 {
     return material_texel_lod(id, uv, 0.0);
 }
+// The first pass's colour from its texel (rt::Material::painted_reflection: a painted reflection's is its picture's mean -
+// the record's colour holds it -, never where the picture would be read at the surface's own coordinates).
+vec4 material_first(uint id, vec4 texel)
+{
+    Material m = material(id);
+    return vec4((m.flags & MATERIAL_PAINTED_REFLECTION) != 0u ? m.colour.rgb : texel.rgb * m.colour.rgb, texel.a * m.colour.a);
+}
 vec4 material_sample(uint id, vec2 uv)
 {
-    return material_texel_lod(id, uv, 0.0) * material(id).colour;
+    return material_first(id, material_texel_lod(id, uv, 0.0));
 }
 bool material_alpha_passes(uint id, float alpha)
 {
@@ -188,8 +197,10 @@ float material_mask_alpha(uint id, uint k, vec2 uv, float lod)
 // into r0 by its mode - 1 / 2 add L x a / x the fixed alpha, 3 / 4 subtract, 5 / 6 lerp toward L by a / the fixed alpha,
 // 7 / 8 multiply by a / the fixed alpha, 9 / 10 brighten (r0 x (1 + a)), 12 / 13 lerp by the pass before's alpha.
 // Display-referred, held to 0 - 1 (the pixel shader's registers); alpha the first pass's texel's (the coverage).
-// Environment-mapped passes (painted reflections) add no colour: a first one is black, later ones aren't layers.
+// An environment-mapped pass (a painted reflection) has one texel everywhere, its picture's mean (rt::Material::
+// painted_reflection) - the frame's rule (ff_shaders.cpp environment_texel).
 const uint MATERIAL_LAYER_TEXTURE_ALPHA = 4096u;
+const uint MATERIAL_LAYER_ENVIRONMENT = 8192u;
 // (round PERF2) ... from the first pass's texel already read (material_texel_lod at the point's uv, lod 0) - a caller
 // that has it (its drawn alpha's) doesn't sample the texture twice
 // (round BAKEALB - ray cones) each layer at its own level (layer_lod[k]: its texture's level for the footprint - the
@@ -197,18 +208,19 @@ const uint MATERIAL_LAYER_TEXTURE_ALPHA = 4096u;
 vec4 material_colour_from_lod(uint id, vec4 first, vec2 layer_uv[3], float layer_lod[3], float vertex_alpha)
 {
     Material m = material(id);
-    // (an environment-mapped first pass is a painted reflection - the reflections pass's light -, no albedo: ff_shaders.cpp
-    // environment_texel_black, the frame's rule)
-    vec3 r0 = m.environment_pass == 0u ? vec3(0.0) : first.rgb * m.colour.rgb;
+    vec3 r0 = material_first(id, first).rgb;
     float before = (m.flags & MATERIAL_TEXTURE_ALPHA) != 0u ? first.a : clamp(2.0 * vertex_alpha * first.a, 0.0, 1.0);
     for (uint k = 0u; k < 3u; ++k) {
         uint mode = m.layer_mode[k] & 255u;
         if (mode == 0u) {
             continue;
         }
-        uint chosen = min(m.layer_sampler[k], 31u);
-        vec4 t = textureLod(sampler2D(material_textures[nonuniformEXT(m.layer_texture[k])],
-                                      material_samplers[nonuniformEXT(chosen)]), layer_uv[k], layer_lod[k]);
+        vec4 t = vec4(1.0, 1.0, 1.0, float((m.layer_mode[k] >> 16) & 255u) / 255.0);
+        if ((m.layer_mode[k] & MATERIAL_LAYER_ENVIRONMENT) == 0u) {
+            uint chosen = min(m.layer_sampler[k], 31u);
+            t = textureLod(sampler2D(material_textures[nonuniformEXT(m.layer_texture[k])],
+                                     material_samplers[nonuniformEXT(chosen)]), layer_uv[k], layer_lod[k]);
+        }
         vec3 l = t.rgb * m.layer_colour[k].rgb;
         float a = (m.layer_mode[k] & MATERIAL_LAYER_TEXTURE_ALPHA) != 0u ? t.a : 2.0 * vertex_alpha * t.a;
         if (mode == 5u) {
@@ -314,6 +326,11 @@ MaterialRecord material_record(const rt::Material& material, uint32_t slot,
                           .reflection_mask = material.reflection_mask,
                           .roughness = kNoRoughness,
                           .f0 = material.reflection_class == rt::kReflectWater ? rt::kReflectWaterF0 : 0.0F};
+    if ((material.flags & rt::kPaintedReflection) != 0U) {
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            core::at(record.colour, channel) *= core::at(material.painted_reflection, channel);
+        }
+    }
 
     for (std::size_t k = 0; k < rt::Material::kMaskPasses; ++k) {
         const rt::Material::MaskPass& mask = core::at(material.mask_passes, k);
@@ -341,6 +358,15 @@ MaterialRecord material_record(const rt::Material& material, uint32_t slot,
         core::at(record.layer_mode, k) = (layer.mode & 0xFFU) | ((layer.uv_set & 0xFU) << kLayerUvSetShift) |
                                          (layer.texture_alpha ? kLayerTextureAlpha : 0U);
         core::at(record.layer_colour, k) = layer.colour;
+        if (layer.environment) {
+            constexpr float kByte = 255.0F;
+            const float alpha = std::clamp(std::get<3>(layer.painted_reflection), 0.0F, 1.0F);
+            core::at(record.layer_mode, k) |=
+                kLayerEnvironment | (static_cast<uint32_t>(std::lround(alpha * kByte)) << kLayerAlphaShift);
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                core::at(core::at(record.layer_colour, k), channel) *= core::at(layer.painted_reflection, channel);
+            }
+        }
     }
     return record;
 }

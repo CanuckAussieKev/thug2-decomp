@@ -607,7 +607,7 @@ void main()
                     if (kind == CLASS_SURFACE) {
                         vec2 uv = hit_uv(v, bary);
                         r = surface.roughness;
-                        vec3 albedo = linear_from_display(clamp((material_texel_lod(id, uv, lod) * surface.colour).rgb,
+                        vec3 albedo = linear_from_display(clamp(material_first(id, material_texel_lod(id, uv, lod)).rgb,
                                                                 0.0, 1.0));
                         f0 = surface.f0 >= HIT_METAL_F0 ? albedo : vec3(surface.f0);
                         adds = true;

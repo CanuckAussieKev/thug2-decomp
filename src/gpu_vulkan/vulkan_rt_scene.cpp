@@ -590,6 +590,7 @@ public:
     void set_material(rt::MaterialId material, const rt::Material& surface) override;
     void remove_material(rt::MaterialId material) override;
     [[nodiscard]] rt::TexelAlpha texture_alpha(GpuTexture* texture) const override; // (round PT-B)
+    [[nodiscard]] std::array<float, 4> texture_mean(GpuTexture* texture) const override;
     void update_mesh(rt::MeshId mesh, const rt::Geometry& geometry) override;
     void begin_frame(const rt::FrameRecord& record) override;
     void new_world() override;
@@ -2504,6 +2505,12 @@ rt::TexelAlpha VulkanRayTracing::texture_alpha(GpuTexture* texture) const
             .tiles = alpha->tiles, .partial_tiles = alpha->partial_tiles};
 }
 
+std::array<float, 4> VulkanRayTracing::texture_mean(GpuTexture* texture) const
+{
+    const std::scoped_lock lock(backend().mutex);
+    return vulkan::texture_mean(texture).value_or(std::array<float, 4>{0.0F, 0.0F, 0.0F, 1.0F});
+}
+
 void VulkanRayTracing::remove_mesh(rt::MeshId mesh)
 {
     Backend& state = backend();
@@ -4269,12 +4276,14 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
         s.origin = object ? HIT_OBJECT : HIT_BAKED_WORLD;
         s.base_colour = albedo;
     }
+    bool metal = false;
     if (!material_known(id) || surface.f0 <= 0.0) {
         s.material = brdf_material(s.base_colour, vec3(HIT_SURFACE_F0), HIT_SURFACE_ROUGHNESS);
     } else {
         float r = surface.roughness;
         if (surface.f0 >= HIT_SURFACE_METAL_F0) {
             s.kind = HIT_KIND_METAL;
+            metal = true;
             s.material = brdf_material(vec3(0.0), s.base_colour, r);
         } else {
             s.material = brdf_material(s.base_colour, vec3(surface.f0), r);
@@ -4293,6 +4302,11 @@ bool hit_surface_at(uint instance, uint primitive, uint id, vec2 barycentrics, m
         float coat = laid.z > 0.5 ? 1.0 : hit_coat_share(instance, primitive, id, barycentrics, v, a, b, c, cone);
         s.material.f0 = mix(s.material.f0, vec3(laid.x), coat);
         s.material.roughness = mix(s.material.roughness, laid.y, coat);
+        // (the coat is a dielectric's: where it lies on a bare metal the surface is as much less of a metal - its colour
+        // a diffuse one again, by the coat's share; before, neither: black)
+        if (metal) {
+            s.material.albedo = s.base_colour * coat;
+        }
     }
     return true;
 }

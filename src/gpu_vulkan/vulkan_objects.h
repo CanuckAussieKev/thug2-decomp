@@ -42,6 +42,8 @@ struct Texture {
     // uploaded (alpha_read false until then; none: not known)
     bool alpha_read = false;
     std::optional<LevelAlpha> alpha;
+    bool mean_read = false; // level 0's mean texel (vulkan_formats.h level_mean), read and forgotten as the alpha is
+    std::optional<std::array<float, 4>> mean;
     uint64_t level0_uploads = 0; // (round OM) level 0 uploaded, counted (an opacity micromap's bake reads its texels)
 };
 
