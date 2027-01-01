@@ -5295,7 +5295,8 @@ light face-on (the frame's unit).
   board (texture aa95b5e5 on the grey panel 9c046496): CLEAR's box dim blue, POURING's red - white before. The rule
   (engine/gfx/rt_world_paint.h, pure): a material drawn as a surface (its first pass's blend shows it -
   `blend_shows_surface`; round WORLDPAINT2: an added glow, a light pool, a subtracted shadow is light), its first
-  texture's colour - the texture's own (luma-normalised a / b, mean of its texels) <= 0.02 (`kPaintTextureMostChroma`); its meshes'
+  texture's colour - the texture's own (luma-normalised a / b, mean of its texels) <= 0.02 (`kPaintTextureMostChroma`), or up to half the paint's
+  saturation (`kPaintTextureShare`, round LAMPAREA: San Jose's teal banner, 0.180 over a cloth of 0.078); its meshes'
   vertices joined into regions (shared triangles, and same-place corners of alike colour); a region is paint when its
   vertex colours are **even** (chromaticity spread <= 0.02, `kPaintSameColour`), **coloured** (saturation >= 0.03,
   `kPaintLeastSaturation`), **rare** around it (< 1% of the other materials' vertices within 200 units share its

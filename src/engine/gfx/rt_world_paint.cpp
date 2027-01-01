@@ -333,6 +333,8 @@ float paint_cone(float saturation)
     return std::max(kPaintSameColour, saturation * kHueSine);
 }
 
+float paint_texture_most(float saturation) { return std::max(kPaintTextureMostChroma, saturation * kPaintTextureShare); }
+
 float paint_texture_chroma(std::span<const std::array<uint8_t, 3>> texels)
 {
     double sum = 0.0;
@@ -596,7 +598,8 @@ void decide_world_paint(std::span<const PaintMesh> meshes, std::span<const Paint
             }
             region.saturation = paint_distance(region.mean, {kWhite, kWhite});
             const float cone = paint_cone(region.saturation);
-            if (region.saturation < kPaintLeastSaturation || region.radius > cone || mesh.texture_chroma > cone) {
+            if (region.saturation < kPaintLeastSaturation || region.radius > cone ||
+                mesh.texture_chroma > paint_texture_most(region.saturation)) {
                 continue;
             }
             // rare around it: the other materials' known vertices within kPaintSurroundings of its bounds, not touching it,

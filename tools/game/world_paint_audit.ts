@@ -9,7 +9,8 @@
 // For each level's world (<name>.scn.xbx and its .tex.xbx) every region of a world mesh - its triangles joined where they
 // share a vertex - whose first pass shows the surface (blend 0, 5, 6, 11), with a coloured mean (kPaintLeastSaturation),
 // judged as the rule judges it before (round WORLDPAINT's: the texture almost colourless, every corner one colour) and
-// after (round RAILCOLOUR's: both measured against the paint's own hue - rt_world_paint.h paint_cone). Per level: the
+// after (the rule's now: round RAILCOLOUR's evenness against the paint's own hue - rt_world_paint.h paint_cone -, round
+// LAMPAREA's texture share - paint_texture_most). Per level: the
 // regions painted before and after, those the change adds and takes away, and the materials added. --rows lists each
 // painted region (sector, material, texture, its measures and both verdicts); --hist writes, for every coloured region
 // rare around it by the old test, its measures one a line (level, material, texture chroma, saturation, median radius,
@@ -34,6 +35,7 @@ RAILCOLOUR (tools/game/README.md).`;
 // rt_world_paint.h
 export const PAINT = {
     textureMostChroma: 0.02,
+    textureShare: 0.5,
     sameColour: 0.02,
     leastSaturation: 0.03,
     rareShare: 0.01,
@@ -145,7 +147,10 @@ export function verdictBefore(m: RegionMeasures, texture: number): Verdict {
 export function verdictAfter(m: RegionMeasures, texture: number): Verdict {
     const cone = paintCone(m.saturation);
     return {
-        candidate: texture <= cone && m.radius <= cone && m.saturation >= PAINT.leastSaturation,
+        candidate:
+            texture <= Math.max(PAINT.textureMostChroma, PAINT.textureShare * m.saturation) &&
+            m.radius <= cone &&
+            m.saturation >= PAINT.leastSaturation,
         alike: Math.max(PAINT.sameColour, m.radius),
     };
 }
