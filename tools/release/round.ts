@@ -662,6 +662,14 @@ function release(planFile: string, from: Phase | undefined): number {
             print(gates.status === 0 ? "gates-ok" : "GATES-FAILED");
             if (gates.status !== 0) problems.push("reach gates (gates.log)");
         }
+        // The light files name lamps by the level's triangles: a change of the drawn geometry leaves lamps with no surface
+        // and no light (AUTHENTIC took the smoothed curves out and 40 of New Orleans' lamps went dark with them).
+        const lamps = node(["tools/game/light_triangle_audit.ts", "--game", gameRoot], {
+            log: path.join(dir, "lamps.log"),
+            allowFail: true,
+        });
+        print(lamps.status === 0 ? "lamps-ok" : "LAMPS-WITHOUT-A-SURFACE");
+        if (lamps.status !== 0) problems.push("light_triangle_audit (lamps.log)");
         if (problems.length > 0) throw new Error(`CHECKS-FAILED:\n${problems.join("\n")}`);
     });
 
